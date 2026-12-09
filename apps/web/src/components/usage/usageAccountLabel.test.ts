@@ -15,7 +15,10 @@ const account = (over: Partial<LimitAccount> = {}): LimitAccount => ({
   sourceLabel: null,
   offline: false,
   redeem: null,
-  limits: { checkedAt: "2026-11-28T12:00:00.000Z", windows: [] } as unknown as LimitAccount["limits"],
+  limits: {
+    checkedAt: "2026-11-28T12:00:00.000Z",
+    windows: [],
+  } as unknown as LimitAccount["limits"],
   ...over,
 });
 
@@ -40,7 +43,9 @@ describe("instanceLabel", () => {
 describe("limitAccountLabel", () => {
   it("masks an email and names the machine it is signed in on", () => {
     expect(
-      limitAccountLabel(account({ email: "antonabyzov@gmail.com", environments: [onMachine("M5")] })),
+      limitAccountLabel(
+        account({ email: "antonabyzov@gmail.com", environments: [onMachine("M5")] }),
+      ),
     ).toEqual({
       primary: "an••••ov@gmail.com",
       machine: "M5",
@@ -50,9 +55,7 @@ describe("limitAccountLabel", () => {
 
   it("joins several machines", () => {
     expect(
-      limitAccountLabel(
-        account({ plan: "Pro", environments: [onMachine("M4"), onMachine("M5")] }),
-      ),
+      limitAccountLabel(account({ plan: "Pro", environments: [onMachine("M4"), onMachine("M5")] })),
     ).toEqual({ primary: "Pro", machine: "M4, M5", summary: "Pro on M4, M5" });
   });
 

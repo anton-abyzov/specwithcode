@@ -89,6 +89,8 @@ const setup = (
     readonly launched?: ReadonlyArray<string>;
     /** That work's grant was kept from before grants were scoped (the owner's own machine). */
     readonly legacy?: boolean;
+    /** The caller is a single-hop worker (a personal assistant's, started from another machine). */
+    readonly singleHop?: boolean;
     /** Whose machine sent that work (default the owner's own). */
     readonly owner?: "self" | "other";
   } = {},
@@ -212,7 +214,12 @@ const setup = (
     originOf: (thread) =>
       Effect.succeed(
         grantPath !== undefined && thread.id === callerId
-          ? { coordinatorEnvironmentId: grantPath[0]!, path: grantPath, hops: grantPath.length }
+          ? {
+              coordinatorEnvironmentId: grantPath[0]!,
+              path: grantPath,
+              hops: grantPath.length,
+              ...(options.singleHop === true ? { singleHop: true as const } : {}),
+            }
           : undefined,
       ),
     forCoordinator: (environmentId) =>
@@ -296,7 +303,7 @@ const setup = (
         Effect.succeed(
           Option.some({
             id,
-            title: options.personal ? "Percy" : "App",
+            title: options.personal ? "Persi" : "App",
             workspaceSettings: { kind: options.personal ? "personal" : "code" },
           } as never),
         ),
@@ -660,6 +667,19 @@ it.effect("lets a legacy grant's work reach and steer threads as before", () => 
       yield* elsewhere.call("studio_thread_read", { machine: "m1", threadId: "other-thread" }),
     ).not.toMatchObject({ code: "outside_grant_scope" });
     expect(elsewhere.proxied.map((entry) => entry.tool)).toEqual(["studio_thread_read"]);
+  });
+});
+
+it.effect("keeps a single-hop worker from reading threads on a further machine", () => {
+  const { call, proxied } = setup({ grantPath: ["env-a"], legacy: true, singleHop: true });
+  return Effect.gen(function* () {
+    for (const [tool, params] of [
+      ["studio_thread_read", { machine: "m1", threadId: "other-thread" }],
+      ["studio_thread_wait", { machine: "m1", threadId: "other-thread" }],
+      ["studio_thread_send", { machine: "m1", threadId: "other-thread", message: "x" }],
+    ] as const)
+      expect(yield* call(tool, params), tool).toMatchObject({ code: "delegation_limit" });
+    expect(proxied).toEqual([]);
   });
 });
 

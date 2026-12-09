@@ -461,7 +461,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                       subtitle={
                         hasMultipleProjects
                           ? `${scope.projects.length} workspaces`
-                          : selectionTarget.workspaceRoot
+                          : (selectionTarget.workspaceRoot ?? "No folder")
                       }
                       disabled={reservedDestinationProject !== null}
                       onPress={() => void selectProject(selectionTarget)}
@@ -511,7 +511,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
                         >
                           {hasMultipleProjects
                             ? `${scope.projects.length} workspaces`
-                            : selectionTarget.workspaceRoot}
+                            : (selectionTarget.workspaceRoot ?? "No folder")}
                         </Text>
                       </View>
                       <SymbolView

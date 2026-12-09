@@ -16,6 +16,7 @@ export function ProjectCreationAction({
   busy,
   failure = null,
   folderProblem = null,
+  withoutFolder = false,
   onCreate,
 }: {
   kind: NewProjectKind;
@@ -28,12 +29,15 @@ export function ProjectCreationAction({
   failure?: NewProjectFailure | null;
   /** Why the machine cannot use the chosen folder. */
   folderProblem?: string | null;
+  /** The project starts with no folder (1646): the folder neither enables nor blocks Create. */
+  withoutFolder?: boolean;
   onCreate: () => void;
 }) {
   const hintId = useId();
-  const blockedByFolder = kind === "code" && folderProblem !== null;
+  const needsFolder = kind === "code" && !withoutFolder;
+  const blockedByFolder = needsFolder && folderProblem !== null;
   const ready =
-    hasName && (kind === "personal" || hasFolder) && canCreate && connected && !blockedByFolder;
+    hasName && (!needsFolder || hasFolder) && canCreate && connected && !blockedByFolder;
   const hint = busy
     ? "Creating your project…"
     : !connected
@@ -42,7 +46,7 @@ export function ProjectCreationAction({
         ? "This connection needs permission to create projects."
         : !hasName
           ? "Enter a project name at the top."
-          : kind === "code" && !hasFolder
+          : needsFolder && !hasFolder
             ? "Open the folder for the project under Project location."
             : blockedByFolder
               ? "Choose another folder under Project location."

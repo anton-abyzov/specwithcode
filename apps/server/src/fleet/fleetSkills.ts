@@ -753,6 +753,7 @@ export const layer = Layer.effect(
         const project = yield* projects.get(id.value).pipe(Effect.orElseSucceed(Option.none));
         if (Option.isNone(project)) return null;
         const root = project.value.workspaceRoot;
+        if (root === null) return null;
         const info = yield* fs.stat(root).pipe(Effect.option);
         return Option.isSome(info) && info.value.type === "Directory" ? root : null;
       });

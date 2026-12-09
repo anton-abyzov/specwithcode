@@ -41,12 +41,6 @@ function iconChanged(previousStamp: string | null, iconStamp: string): boolean {
   return previousStamp !== iconStamp;
 }
 
-/**
- * The service writes this to the app's state folder on its first run, so a
- * first launch after an update is told apart from a new install.
- */
-const PRIOR_LAUNCH_MARKER = "environment-id";
-
 export interface IconRefreshRecord {
   readonly version: string;
   readonly iconStamp: string | null;
@@ -84,8 +78,6 @@ export function planIconRefresh(input: {
   readonly appVersion: string;
   readonly previous: IconRefreshRecord | null;
   readonly iconStamp: string | null;
-  /** An earlier version has run with this user data folder. */
-  readonly hadPriorLaunch: boolean;
 }): IconRefreshPlan {
   if (input.platform !== "darwin" || !input.isPackaged) return { kind: "skip", reason: "platform" };
   const bundle = resolveRunningAppBundle(input.execPath);
@@ -94,11 +86,14 @@ export function planIconRefresh(input: {
     return { kind: "skip", reason: "temporary-copy" };
   }
   if (input.previous?.version === input.appVersion) return { kind: "skip", reason: "same-version" };
+  // Only a saved record proves the icon changed. Without one (a new install,
+  // a first install after running from the disk image, a data folder from
+  // before the record existed) there is no old icon to compare, so the Dock
+  // is never offered a reload. A kept record with a different icon still is.
   const offerDockRestart =
     input.iconStamp !== null &&
-    (input.previous === null
-      ? input.hadPriorLaunch
-      : iconChanged(input.previous.iconStamp, input.iconStamp));
+    input.previous !== null &&
+    iconChanged(input.previous.iconStamp, input.iconStamp);
   return { kind: "refresh", bundle, offerDockRestart };
 }
 
@@ -135,7 +130,7 @@ export interface IconRefreshHost {
   readonly isPackaged: boolean;
   readonly execPath: string;
   readonly appVersion: string;
-  /** The app's state folder, where the service writes `environment-id`. */
+  /** The app's state folder, where the icon record is kept. */
   readonly stateDir: string;
   /** False in automated runs, where a native dialog must never open. */
   readonly canAsk: boolean;
@@ -244,7 +239,6 @@ export async function refreshMacIconAfterUpdate(host: IconRefreshHost): Promise<
     appVersion: host.appVersion,
     previous: parseIconRefreshRecord(readText(recordPath)),
     iconStamp,
-    hadPriorLaunch: NodeFS.existsSync(NodePath.join(host.stateDir, PRIOR_LAUNCH_MARKER)),
   });
   if (plan.kind === "skip") return plan;
 

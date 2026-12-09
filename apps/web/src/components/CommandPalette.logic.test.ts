@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { applyMeaningRanks } from "./finderSearch";
 import {
   EnvironmentId,
   ProjectId,
@@ -7,6 +8,11 @@ import {
 } from "@specweave-studio/contracts";
 import type { Project, Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
+import {
+  searchSettingsBySection,
+  SETTINGS_SEARCH_ITEMS,
+  SETTINGS_SECTION_LABELS,
+} from "./settings/settingsSearch";
 import {
   collapseRestartedBrowsePath,
   buildCommandPaletteProjectMetadata,
@@ -191,7 +197,7 @@ describe("buildCommandPaletteProjectMetadata", () => {
 });
 
 describe("personalAssistantActionOffered", () => {
-  it("offers Personal assistant only while Percy is on and a machine can hold it", () => {
+  it("offers Personal assistant only while Persi is on and a machine can hold it", () => {
     expect(personalAssistantActionOffered({ aideEnabled: true, newProjectMachineCount: 1 })).toBe(
       true,
     );
@@ -203,7 +209,7 @@ describe("personalAssistantActionOffered", () => {
     );
   });
 
-  it("leaves setup out once this machine has its assistant, which the Percy entry opens", () => {
+  it("leaves setup out once this machine has its assistant, which the Persi entry opens", () => {
     expect(
       personalAssistantActionOffered({
         aideEnabled: true,
@@ -261,7 +267,7 @@ describe("buildRootGroups", () => {
     run: async () => {},
   });
 
-  it("puts Percy in a group of its own, after the actions", () => {
+  it("puts Persi in a group of its own, after the actions", () => {
     expect(
       buildRootGroups({
         projectItems: [],
@@ -271,7 +277,7 @@ describe("buildRootGroups", () => {
       }).map((group) => [group.value, group.label]),
     ).toEqual([
       ["actions", "Actions"],
-      ["assistant", "Percy"],
+      ["assistant", "Persi"],
       ["recent-threads", "Recent Threads"],
     ]);
   });
@@ -355,7 +361,7 @@ describe("reduceCommandPaletteUiState", () => {
       mode: "command",
       openIntent: { kind: "new-assistant" },
     });
-    // While Percy is off, the sidebar's or another surface's setup request changes nothing.
+    // While Persi is off, the sidebar's or another surface's setup request changes nothing.
     expect(
       reduceCommandPaletteUiState(filesOpen, { _tag: "OpenNewAssistant", aideEnabled: false }),
     ).toBe(filesOpen);
@@ -861,6 +867,84 @@ describe("filterCommandPaletteGroups", () => {
       "setting:keybinding-modelPicker.toggle",
     ]);
   });
+
+  it("preserves pre-filtered Settings recovery results and ranking for macOS sharing queries", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const macDesktopItems = SETTINGS_SEARCH_ITEMS.map((item) =>
+      item.id === "macos-sharing-remote-login" ? { ...item, desktopOnly: false } : item,
+    );
+    try {
+      const runPaletteSettingsSearch = (query: string) => {
+        const settingsSearchItems: CommandPaletteActionItem[] = searchSettingsBySection(
+          query,
+          macDesktopItems,
+        ).flatMap((result): CommandPaletteActionItem[] => {
+          if (result.kind === "section") {
+            if (!result.matched) return [];
+            return [
+              {
+                kind: "action",
+                value: `setting-section:${result.section}`,
+                searchTerms: [result.label, "settings"],
+                title: result.label,
+                icon: null,
+                run: async () => undefined,
+              },
+            ];
+          }
+          const item = result.row;
+          return [
+            {
+              kind: "action",
+              value: `setting:${item.id}`,
+              searchTerms: [
+                item.title,
+                SETTINGS_SECTION_LABELS[item.to],
+                ...(item.searchTerms ?? []),
+              ],
+              title: item.title,
+              ...(item.secondary ? { secondary: true } : {}),
+              icon: null,
+              run: async () => undefined,
+            },
+          ];
+        });
+
+        const [group] = filterCommandPaletteGroups({
+          activeGroups: [],
+          query,
+          isInSubmenu: false,
+          projectSearchItems: [],
+          settingsSearchItems,
+          settingsSearchPreFiltered: true,
+          threadSearchItems: [],
+        });
+        return group?.items.map((entry) => entry.value) ?? [];
+      };
+
+      for (const query of ["sharing", "sharing word", "remote login", "ssh", "file transfer"]) {
+        const values = runPaletteSettingsSearch(query);
+        expect(
+          values[0] === "setting:machines" || values[0] === "setting-section:/settings/machines",
+          `expected Machines first in palette for "${query}", got ${values.join(", ")}`,
+        ).toBe(true);
+        expect(values, `expected Machines row in palette for "${query}"`).toContain(
+          "setting:machines",
+        );
+        expect(values, `expected macOS Sharing action in palette for "${query}"`).toContain(
+          "setting:macos-sharing-remote-login",
+        );
+        const githubIndex = values.indexOf("setting:github-routing");
+        if (githubIndex !== -1) {
+          expect(values.indexOf("setting:machines")).toBeLessThan(githubIndex);
+        }
+      }
+
+      expect(runPaletteSettingsSearch("github sharing")[0]).toBe("setting:github-routing");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("root Projects group", () => {
@@ -1100,4 +1184,87 @@ it("retains an explicit machine through the add-project intent", () => {
       { _tag: "OpenAddProject", environmentId: target },
     ).openIntent,
   ).toEqual({ kind: "add-project", environmentId: target });
+});
+
+describe("filterCommandPaletteGroups meaning matches", () => {
+  const item = (value: string, title: string, extra: Record<string, unknown> = {}) => ({
+    kind: "action" as const,
+    value,
+    title,
+    searchTerms: [title],
+    icon: null,
+    run: async () => undefined,
+    ...extra,
+  });
+
+  it("lists items reached by meaning after word matches, in their ranked order", () => {
+    const query = "the thread where we fixed the iPhone notifications last week";
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query,
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:old", "iPhone notification design", { searchRecency: 3 }),
+          item("thread:fix", "Fix iPhone notification badge", { searchRecency: 1 }),
+          item("thread:other", "Android build cache", { searchRecency: 9 }),
+        ],
+        ["thread:fix", "thread:old"],
+      ),
+    });
+    // Recency would put "old" first; the meaning order (time clue) wins, and "other" stays out.
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual(["thread:fix", "thread:old"]);
+  });
+
+  it("keeps exact typed matches ahead of meaning matches", () => {
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "badge",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:content", "Morning triage"),
+          item("thread:fix", "Fix iPhone notification badge"),
+        ],
+        ["thread:content"],
+      ),
+    });
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual([
+      "thread:fix",
+      "thread:content",
+    ]);
+  });
+});
+
+describe("filterCommandPaletteGroups meaning ranks and recency", () => {
+  it("still breaks ties between word matches by recency when both also carry a meaning rank", () => {
+    const item = (value: string, title: string, searchRecency: number) => ({
+      kind: "action" as const,
+      value,
+      title,
+      searchTerms: [title],
+      searchRecency,
+      icon: null,
+      run: async () => undefined,
+    });
+    const [threadsGroup] = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "notification",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: applyMeaningRanks(
+        [
+          item("thread:older", "iPhone notification design", 1),
+          item("thread:newer", "Fix iPhone notification badge", 5),
+        ],
+        ["thread:older", "thread:newer"],
+      ),
+    });
+    expect(threadsGroup?.items.map((entry) => entry.value)).toEqual([
+      "thread:newer",
+      "thread:older",
+    ]);
+  });
 });

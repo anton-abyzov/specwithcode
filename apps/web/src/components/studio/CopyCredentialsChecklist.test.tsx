@@ -667,7 +667,7 @@ describe("CopyCredentialsList", () => {
     const note = String(host(slot("copy-credential-tool-note"))[0]!.children[0]);
     expect(note).toContain("npm comes with the Node.js that SpecWithCode installs");
     expect(note).toContain("Use these commands in Terminal");
-    expect(note).toContain("Settings > General");
+    expect(note).toContain("Settings > Machines > Updates");
     expect(note).toContain("add its folder to PATH first");
     expect(commands()).toEqual([
       ["Run this in a terminal on m5:", `${reach}npm login`],

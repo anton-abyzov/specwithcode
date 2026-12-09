@@ -9,13 +9,15 @@ import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { ModelLanesSettings } from "./ModelLanesSettings";
 import { ModelTracksSettings } from "./ModelTracksSettings";
 import { ReplaceModelControls } from "./ReplaceModelDialog";
+import { SharedModelSetupCard } from "./SharedModelSetupCard";
 import { ProviderLimitSettings } from "./ProviderLimitSettings";
 import { ProviderModelTiersSettings } from "./ProviderModelTiersSettings";
 import { SettingsGroup } from "./SettingsGroup";
 import { searchableSetting } from "./settingsSearch";
 import { TaskRoutingSettings } from "./TaskRoutingSettings";
 import { useScopedSettings } from "./useScopedSettings";
-import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
+import { SettingsPageContainer, SettingsSearchTarget, SettingsSection } from "./settingsLayout";
+import { ModelProviderStrip } from "./ModelProviderStrip";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useNamedEnvironments } from "./useNamedEnvironments";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -50,6 +52,11 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         reach={{ kind: "machine", name: environmentLabel }}
         variant="plain"
       >
+        <ModelProviderStrip environment={environment} />
+        {/* Project settings > Models links here when the machines' global setups differ (1733). */}
+        <SettingsSearchTarget id="shared-model-setup">
+          <SharedModelSetupCard environmentId={environmentId} />
+        </SettingsSearchTarget>
         {canWriteSettings ? (
           <ReplaceModelControls
             environmentId={environmentId}

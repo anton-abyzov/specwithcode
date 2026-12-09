@@ -9,8 +9,8 @@ export const skillInstallScopeFr: PhraseCatalog = {
   "No project is open, so skills install for you in every project.":
     "Aucun projet n’est ouvert : les skills s’installent pour vous dans tous les projets.",
   "This project's default.": "Valeur par défaut de ce projet.",
-  "Percy installs skills for you in every project by default.":
-    "Percy installe les skills pour vous dans tous les projets par défaut.",
+  "Persi installs skills for you in every project by default.":
+    "Persi installe les skills pour vous dans tous les projets par défaut.",
   "{machine}'s default for projects.": "Valeur par défaut de {machine} pour les projets.",
   "Installing {skill} for you in every project on {machine}…":
     "Installation de {skill} pour vous dans tous les projets sur {machine}…",
@@ -30,8 +30,8 @@ export const skillInstallScopeFr: PhraseCatalog = {
     "Les skills installés ici sont pour vous, dans tous les projets sur {machine}.",
   "When a project is open, install for": "Quand un projet est ouvert, installer pour",
   "Default for projects on {machine}": "Valeur par défaut pour les projets sur {machine}",
-  "A project can choose its own in its Skills view. Percy installs for you.":
-    "Un projet peut choisir la sienne dans sa vue Skills. Percy installe pour vous.",
+  "A project can choose its own in its Skills view. Persi installs for you.":
+    "Un projet peut choisir la sienne dans sa vue Skills. Persi installe pour vous.",
   "the project folder": "le dossier du projet",
   "This install only.": "Cette installation seulement.",
   "Make this the default for this project": "En faire la valeur par défaut de ce projet",

@@ -82,6 +82,8 @@ const check = (
   origins: Record<string, EnvironmentId> = {},
   work: WorkGrantContext = fromM4,
   claimed?: WorkerEpochStore.WorkerEpochRecord,
+  /** Threads whose recorded origin is single-hop. */
+  singleHop: ReadonlyArray<string> = [],
 ) =>
   Effect.exit(
     assertThreadWritable(work, {
@@ -100,7 +102,12 @@ const check = (
               Effect.succeed(
                 origins[thread.id] === undefined
                   ? undefined
-                  : { coordinatorEnvironmentId: origins[thread.id]!, path: [], hops: 1 },
+                  : {
+                      coordinatorEnvironmentId: origins[thread.id]!,
+                      path: [],
+                      hops: 1,
+                      ...(singleHop.includes(thread.id) ? { singleHop: true as const } : {}),
+                    },
               ),
           }),
           Layer.succeed(WorkerEpochStore.WorkerEpochStore, {
@@ -143,6 +150,40 @@ describe("assertThreadWritable", () => {
         // A legacy kept copy (no binding) runs its own coordinator too.
         refusal(yield* check(linked(undefined), "started-on-minis"));
       }),
+  );
+
+  it.effect("holds a single-hop worker to the single-hop threads its machine started here", () =>
+    Effect.gen(function* () {
+      const origin = {
+        coordinatorEnvironmentId: M4,
+        path: [M4],
+        hops: 1,
+        singleHop: true as const,
+      };
+      const origins = { own: M4, "other-worker": M4 };
+      for (const grant of [
+        { coordinatorEnvironmentId: M4 },
+        { coordinatorEnvironmentId: M4, legacy: true },
+      ]) {
+        const work = { ...fromM4, grant: grant as WorkGrantContext["grant"], origin };
+        for (const current of [
+          projectFixture(project, { title: "EasyChamp" }),
+          // Where this copy runs no coordinator, the project's coordinator steers; this worker does not.
+          linked({ epoch: 0, state: "transferred", operationId: "link-op" }),
+        ]) {
+          expect(
+            Exit.isSuccess(yield* check(current, "own", origins, work, undefined, ["own"])),
+          ).toBe(true);
+          // Another worker M4 started here without the limit would carry the task on.
+          const other = refusal(
+            yield* check(current, "other-worker", origins, work, undefined, ["own"]),
+          );
+          expect(other).toContain("steers only the threads it started here");
+          // This machine's own threads, which a legacy grant otherwise steers.
+          refusal(yield* check(current, "started-on-minis", origins, work, undefined, ["own"]));
+        }
+      }
+    }),
   );
 
   it.effect("names the refusing machine and points an agent to coordinator messages", () =>

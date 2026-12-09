@@ -1,4 +1,17 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
+import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
+import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
+import * as LooseFileGrants from "./project/LooseFileGrants.ts";
+import { SharedProjectPathResolver } from "./project/SharedProjectPathResolver.ts";
+import { isOwnAppSession } from "./auth/personDevice.ts";
+import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
+import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
+import { forgetOfficeScans } from "./project/ProjectLibrary.ts";
+import {
+  type ConnectionFileWatches,
+  makeConnectionFileWatches,
+  openFilePath,
+} from "./workspace/OpenFileWatch.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -21,6 +34,7 @@ import {
   AdversarialReviewError,
   type CardAnswerProvenance,
   OrchestrationDispatchCommandError,
+  type ProjectCreateNewResult,
 } from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -109,9 +123,9 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
-  type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ProjectId,
   ThreadId,
   type TerminalAttachStreamEvent,
   type TerminalError,
@@ -155,6 +169,7 @@ import * as ThreadMoveService from "./orchestration-v2/ThreadMoveService.ts";
 import * as ThreadWorkspaceRestore from "./orchestration-v2/ThreadWorkspaceRestore.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as CardAnswerIntake from "./orchestration-v2/CardAnswerIntake.ts";
+import * as ConnectDeviceTrust from "./fleet/ConnectDeviceTrust.ts";
 import { arrivedFromThisMachine } from "./auth/deviceApprover.ts";
 import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
@@ -246,7 +261,7 @@ import {
   type UnnamedLaunchModel,
 } from "./project/TracksLaunch.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
-import { projectMutationOperation } from "./project/ProjectMutation.ts";
+import { projectMutationOperation, touchesPersonOnlySettings } from "./project/ProjectMutation.ts";
 import * as ProjectActionRequests from "./project/ProjectActionRequests.ts";
 import { ProjectFolderService } from "./project/ProjectFolderChange.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
@@ -858,22 +873,27 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
           // loadSnapshot, so later identity completions push refreshed
           // shells for multi-env grouping without blocking the initial
           // snapshot or completion marker on slow git probes.
-          projectEnrichment.getAvailable(project.workspaceRoot).pipe(
-            Effect.map((enrichment) => ({
-              project: {
-                ...project,
-                repositoryIdentity: enrichment.repositoryIdentity,
-              },
-              repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
-            })),
-          ),
+          // A project with no folder has no repository to look up.
+          project.workspaceRoot === null
+            ? Effect.succeed({ project, repositoryIdentityResolved: false })
+            : projectEnrichment.getAvailable(project.workspaceRoot).pipe(
+                Effect.map((enrichment) => ({
+                  project: {
+                    ...project,
+                    repositoryIdentity: enrichment.repositoryIdentity,
+                  },
+                  repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
+                })),
+              ),
         { concurrency: 16 },
       ).pipe(
         Effect.map((enriched) => ({
           projects: enriched.map((entry) => entry.project),
-          resolvedRepositoryIdentityRoots: enriched
-            .filter((entry) => entry.repositoryIdentityResolved)
-            .map((entry) => entry.project.workspaceRoot),
+          resolvedRepositoryIdentityRoots: enriched.flatMap((entry) =>
+            entry.repositoryIdentityResolved && entry.project.workspaceRoot !== null
+              ? [entry.project.workspaceRoot]
+              : [],
+          ),
         })),
       ),
     ),
@@ -1215,7 +1235,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           );
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
           const changedProjects = (yield* projects.listShells()).flatMap((project) =>
-            identities.has(project.workspaceRoot)
+            project.workspaceRoot !== null && identities.has(project.workspaceRoot)
               ? [{ ...project, repositoryIdentity: identities.get(project.workspaceRoot) ?? null }]
               : [],
           );
@@ -1350,6 +1370,8 @@ const layerWsRpc = (
   designLayers: ProjectWorkspaceRpc.DesignWsHandlers["Service"],
   /** Who this connection's session is when it answers a card (1550), classified per answer. */
   answeredBy: Effect.Effect<CardAnswerProvenance>,
+  /** The files this connection has read, which are the ones it may follow for changes (1728). */
+  fileWatches: ConnectionFileWatches,
 ) =>
   ServerWsCoreRpcGroup.toLayer(
     Effect.gen(function* () {
@@ -1579,7 +1601,20 @@ const layerWsRpc = (
                 message: `Project ${projectId} was not found.`,
               }),
             ),
-          onSome: Effect.succeed,
+          // ACP sessions of a project with no folder live in its app-managed folder.
+          onSome: (found) =>
+            runtimeRootOf(found).pipe(
+              Effect.flatMap((root) =>
+                root === null
+                  ? Effect.fail(
+                      new AcpRegistryOperationError({
+                        reason: "project_not_found",
+                        message: `Project ${projectId} has no folder this machine can use.`,
+                      }),
+                    )
+                  : Effect.succeed({ ...found, workspaceRoot: root }),
+              ),
+            ),
         });
       });
 
@@ -1961,6 +1996,7 @@ const layerWsRpc = (
             threadSnapshotPagination: true,
             specweaveSetUp: true,
             firstFeatureSample: true,
+            folderlessProjects: true,
             ...(firstFeatureFinished ? { firstFeatureFinished: true } : {}),
             ...Option.match(scratchWorkspaceRoot, {
               onNone: () => ({}),
@@ -2047,13 +2083,13 @@ const layerWsRpc = (
 
       const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
         const result = yield* projectMutationOperation(
-          { ...projectService, changeFolder: projectFolders.change },
+          {
+            ...projectService,
+            changeFolder: projectFolders.change,
+            detachFolder: projectFolders.detach,
+          },
           mutation,
-          mutation.type === "project.create" ||
-            (mutation.type === "project.update" &&
-              (mutation.workspaceSettings?.origin !== undefined ||
-                mutation.workspaceSettings?.notifications !== undefined ||
-                mutation.workspaceSettings?.secretFiles !== undefined))
+          touchesPersonOnlySettings(mutation)
             ? yield* TemporaryProjects.temporarySessionIdFor(currentSessionId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               )
@@ -2754,7 +2790,13 @@ const layerWsRpc = (
         [WS_METHODS.modsList]: (_input) => studioMods.list,
         [WS_METHODS.modsSpecweave]: (_input) =>
           projectStore.list().pipe(
-            Effect.flatMap((rows) => readSharedSpecweaveProgress(rows)),
+            Effect.flatMap((rows) =>
+              readSharedSpecweaveProgress(
+                rows.flatMap((row) =>
+                  row.workspaceRoot === null ? [] : [{ ...row, workspaceRoot: row.workspaceRoot }],
+                ),
+              ),
+            ),
             Effect.mapError(
               (cause) => new ModsError({ detail: "Could not read SpecWeave progress.", cause }),
             ),
@@ -2780,6 +2822,7 @@ const layerWsRpc = (
         [WS_METHODS.googleAccountDisconnect]: (input) => googleAccount.disconnect(input),
         [WS_METHODS.googleAccountRemove]: (_input) => googleAccount.remove,
         [WS_METHODS.googleAccountSetLabel]: (input) => googleAccount.setLabel(input),
+        [WS_METHODS.googleAccountDrivePicker]: (input) => googleAccount.drivePicker(input),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({
             traceFilePath: config.serverTracePath,
@@ -2973,8 +3016,22 @@ const layerWsRpc = (
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
-        [WS_METHODS.projectsCreateNew]: (input) =>
-          managedFolders.createNamedProject(input).pipe(
+        [WS_METHODS.projectsCreateNew]: (input) => {
+          // No folder: options that need one are refused, never dropped (1646).
+          const refusal =
+            input.noFolder === true
+              ? ManagedProjectFolders.folderlessCreateRefusal(input)
+              : undefined;
+          if (refusal !== undefined)
+            return Effect.fail(new OrchestrationDispatchCommandError({ message: refusal }));
+          return (
+            (input.noFolder === true
+              ? managedFolders.createFolderlessProject({ name: input.name })
+              : managedFolders.createNamedProject(input)) as Effect.Effect<
+              ProjectCreateNewResult,
+              ManagedProjectFolders.NamedProjectError
+            >
+          ).pipe(
             Effect.mapError(
               (cause) =>
                 new OrchestrationDispatchCommandError({
@@ -2983,7 +3040,8 @@ const layerWsRpc = (
                   cause,
                 }),
             ),
-          ),
+          );
+        },
         [WS_METHODS.projectCloneCancel]: (input) =>
           projectCloneTracker.cancel(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
         [WS_METHODS.projectCloneRetry]: (input) =>
@@ -3036,6 +3094,9 @@ const layerWsRpc = (
           ),
         [WS_METHODS.projectsReadFile]: (input) =>
           workspaceFileSystem.readFile(input).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => fileWatches.noteRead(openFilePath(input.cwd, input.relativePath))),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProjectReadFileError({
@@ -3048,15 +3109,24 @@ const layerWsRpc = (
           ),
         [WS_METHODS.projectsWriteFile]: (input) =>
           workspaceFileSystem.writeFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectWriteFileError({
-                  cwd: input.cwd,
-                  relativePath: input.relativePath,
-                  ...projectFileFailureContext(cause),
-                  cause,
-                }),
-            ),
+            Effect.mapError((cause) => {
+              // A sheet, whiteboard or form outside every project: the writer's own words.
+              const refusal = officeWriteRefusalOf(cause);
+              return refusal === null
+                ? new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    ...projectFileFailureContext(cause),
+                    cause,
+                  })
+                : new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    failure: "workspace_path_outside_root",
+                    // The constructor keeps a message it is given (as a decoded error has).
+                    ...({ message: refusal } as object),
+                  });
+            }),
           ),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
@@ -3173,10 +3243,16 @@ const layerWsRpc = (
                 resource: input.resource,
               });
             }
+            const assetRoot = thread.thread.worktreePath ?? (yield* runtimeRootOf(project.value));
+            if (assetRoot === null) {
+              return yield* new AssetWorkspaceContextNotFoundError({
+                resource: input.resource,
+              });
+            }
             return yield* issueAssetUrl({
               resource: input.resource,
               variant: input.variant,
-              workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
+              workspaceRoot: assetRoot,
             });
           }),
         [WS_METHODS.assetsPersistChatAttachments]: (input) =>
@@ -3709,17 +3785,38 @@ const inferredWebSocketLayer = Layer.unwrap(
     const designLayers = yield* ProjectWorkspaceRpc.DesignWsHandlers;
     const skillsActionsHandlers = yield* ProjectSkillsActionsRpc.makeSkillsActionsRpcHandlers;
     const answerProvenanceOf = yield* CardAnswerIntake.makeAnswerProvenanceResolver;
+    // The real device list, in context here as for card answers: voice-only calls check it (1690).
+    const deviceTrust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    // One list of project folders for the server (1728): the file writer asks it before a
+    // sheet, whiteboard or form is saved, and `projects.resolvePath` answers from it.
+    const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
+    (yield* SharedProjectPathResolver).set(projectPathResolver);
+    (yield* OfficeWriteRoots.OfficeWriteRoots).register(
+      projectPathResolver.isProjectFolder,
+      forgetOfficeScans,
+    );
+    const fileWatchDeps = yield* ProjectPathRpc.makeServerFileWatchDeps;
+    const looseFileGrants = yield* LooseFileGrants.LooseFileGrants;
     return HttpRouter.add(
       "GET",
       "/ws",
-      serveRpcWebSocket(({ session, clientOrigin, clientAnalyticsProps, ...client }) =>
-        Effect.gen(function* () {
+      serveRpcWebSocket(({ session, clientOrigin, clientAnalyticsProps, ...client }) => {
+        const fileWatches = makeConnectionFileWatches(fileWatchDeps);
+        // The desktop app's own session, straight from this machine: only it uses loose-file grants.
+        const ownAppHere = isOwnAppSession(session) && client.arrivedFromThisMachine;
+        return Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withTerminalOutputWindow(protocol)),
             Effect.provide(
               Layer.mergeAll(
-                RpcAuthorization.layer(session.scopes, session.principal, session.deviceKey),
+                RpcAuthorization.layer(
+                  session.scopes,
+                  session.principal,
+                  session.deviceKey,
+                  deviceTrust,
+                  ownAppHere,
+                ),
                 rpcDeadlineLayer,
                 rpcInstrumentationLayer,
                 CardAnswerIntake.reservedCommandIdsLayer,
@@ -3739,6 +3836,7 @@ const inferredWebSocketLayer = Layer.unwrap(
               serverBrowser,
               designLayers,
               answerProvenanceOf(session, client.arrivedFromThisMachine),
+              fileWatches,
             ).pipe(
               Layer.merge(ComposerDrafts.layerRpcHandlers),
               Layer.merge(StatusMonitor.layerRpcHandlers),
@@ -3754,6 +3852,10 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.merge(
                 Layer.mergeAll(
                   PersonalLinkService.layerRpcHandlers,
+                  ProjectPathRpc.layerRpcHandlers(projectPathResolver, fileWatches, {
+                    grants: looseFileGrants,
+                    caller: { sessionId: session.sessionId, ownAppHere },
+                  }),
                   PersonalShare.layerRpcHandlers,
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),
@@ -3803,8 +3905,8 @@ const inferredWebSocketLayer = Layer.unwrap(
               ),
             ),
           ),
-        ),
-      ).pipe(
+        );
+      }).pipe(
         Effect.catchTags({
           EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
           EnvironmentInternalError: HttpServerRespondable.toResponse,

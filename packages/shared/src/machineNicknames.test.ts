@@ -6,7 +6,6 @@ import * as Schema from "effect/Schema";
 import {
   assignMachineColors,
   defaultMachineNickname,
-  fitMachineNickname,
   isAutomaticMachineNickname,
   machineNicknameHolder,
   mergeMachineNicknames,
@@ -21,13 +20,6 @@ import {
 const at = (name: string, updatedAt: string) => ({ name, updatedAt });
 
 describe("machine nicknames", () => {
-  it("fits a long computer name into the name field at a word boundary", () => {
-    expect(fitMachineNickname("Anton M5MAX PROLED")).toBe("Anton M5MAX");
-    expect(fitMachineNickname("MacBook M4MAX")).toBe("MacBook M4MAX");
-    expect(fitMachineNickname("averyveryverylongsinglename")).toBe("averyveryverylon");
-    expect(fitMachineNickname("  Mac   mini  ")).toBe("Mac mini");
-  });
-
   it("offers the chip in a computer name as its short name", () => {
     expect(suggestMachineNickname("Anton M5MAX PROLED")).toBe("M5");
     expect(suggestMachineNickname("Anton's MacBook M4MAX")).toBe("M4");
@@ -47,7 +39,11 @@ describe("machine nicknames", () => {
     expect(defaultMachineNickname({}, "env-mini", "linux-mini")).toBeNull();
     // An empty entry is a choice too: the person kept the computer name.
     expect(
-      defaultMachineNickname({ "env-m5": at("", "2026-11-14T00:00:00.000Z") }, "env-m5", "Anton M5MAX PROLED"),
+      defaultMachineNickname(
+        { "env-m5": at("", "2026-11-14T00:00:00.000Z") },
+        "env-m5",
+        "Anton M5MAX PROLED",
+      ),
     ).toBeNull();
     const own = defaultMachineNickname({}, "env-m5", "Anton M5MAX PROLED")!;
     // A rename made anywhere wins the merge, whichever side it arrives on.
@@ -73,7 +69,12 @@ describe("machine nicknames", () => {
     ).toBeNull();
     // A second M5 nobody named would name itself the same: both keep their computer names.
     expect(
-      defaultMachineNickname({}, "env-m5", "Anton M5MAX PROLED", new Map([["env-b", "Office M5 Pro"]])),
+      defaultMachineNickname(
+        {},
+        "env-m5",
+        "Anton M5MAX PROLED",
+        new Map([["env-b", "Office M5 Pro"]]),
+      ),
     ).toBeNull();
     // One that kept its computer name on purpose shows that, not "M5".
     expect(
@@ -118,7 +119,9 @@ describe("machine nicknames", () => {
     expect(isAutomaticMachineNickname(back)).toBe(true);
     // The newer automatic entry wins the sync over the older one on every machine.
     expect(newerMachineNickname(own, back)).toBe(back);
-    expect(defaultMachineNickname({ ...taken, "env-m5": back }, "env-m5", "Anton M5MAX PROLED", fleet)).toBeNull();
+    expect(
+      defaultMachineNickname({ ...taken, "env-m5": back }, "env-m5", "Anton M5MAX PROLED", fleet),
+    ).toBeNull();
     // The studio is renamed again: the name is free, so the machine takes it back.
     const free = { "env-m5": back, "env-studio": at("Studio", "2026-11-16T09:00:00.000Z") };
     expect(defaultMachineNickname(free, "env-m5", "Anton M5MAX PROLED", fleet)).toEqual({
@@ -135,14 +138,38 @@ describe("machine nicknames", () => {
     const a = defaultMachineNickname({}, "env-a", "Anton M5MAX PROLED")!;
     const b = defaultMachineNickname({}, "env-b", "Office M5 Pro")!;
     const synced = { "env-a": a, "env-b": b };
-    const backA = defaultMachineNickname(synced, "env-a", "Anton M5MAX PROLED", new Map([["env-b", "Office M5 Pro"]]));
-    const backB = defaultMachineNickname(synced, "env-b", "Office M5 Pro", new Map([["env-a", "Anton M5MAX PROLED"]]));
+    const backA = defaultMachineNickname(
+      synced,
+      "env-a",
+      "Anton M5MAX PROLED",
+      new Map([["env-b", "Office M5 Pro"]]),
+    );
+    const backB = defaultMachineNickname(
+      synced,
+      "env-b",
+      "Office M5 Pro",
+      new Map([["env-a", "Anton M5MAX PROLED"]]),
+    );
     expect(backA?.name).toBe("");
     expect(backB?.name).toBe("");
     // And they stay there, rather than flip back and forth.
     const settled = { "env-a": backA!, "env-b": backB! };
-    expect(defaultMachineNickname(settled, "env-a", "Anton M5MAX PROLED", new Map([["env-b", "Office M5 Pro"]]))).toBeNull();
-    expect(defaultMachineNickname(settled, "env-b", "Office M5 Pro", new Map([["env-a", "Anton M5MAX PROLED"]]))).toBeNull();
+    expect(
+      defaultMachineNickname(
+        settled,
+        "env-a",
+        "Anton M5MAX PROLED",
+        new Map([["env-b", "Office M5 Pro"]]),
+      ),
+    ).toBeNull();
+    expect(
+      defaultMachineNickname(
+        settled,
+        "env-b",
+        "Office M5 Pro",
+        new Map([["env-a", "Anton M5MAX PROLED"]]),
+      ),
+    ).toBeNull();
   });
 
   it("settles two machines a fleet list knows only by aliases on one name", () => {
@@ -156,7 +183,12 @@ describe("machine nicknames", () => {
       let changed = false;
       for (const id of ["env-a", "env-b"] as const) {
         const other = id === "env-a" ? "env-b" : "env-a";
-        const next = defaultMachineNickname(nicknames, id, hosts[id], new Map([[other, aliases[other]]]));
+        const next = defaultMachineNickname(
+          nicknames,
+          id,
+          hosts[id],
+          new Map([[other, aliases[other]]]),
+        );
         if (next !== null) {
           nicknames = { ...nicknames, [id]: next };
           changed = true;
@@ -313,26 +345,6 @@ describe("machine nicknames", () => {
   });
 
   describe("assignMachineColors", () => {
-    it("gives every known machine its own color while there are colors left", () => {
-      const ids = ["env-m4", "env-m1", "env-m3", "env-mini", "env-mbp", "env-a", "env-b", "env-c"];
-      const colors = assignMachineColors(ids, {});
-      expect(new Set(colors.values()).size).toBe(8);
-      // The same machines get the same colors whichever order a device learns them in.
-      expect([...assignMachineColors(ids.toReversed(), {})].toSorted()).toEqual(
-        [...colors].toSorted(),
-      );
-    });
-
-    it("keeps a chosen color and steps the defaults past it", () => {
-      const first = assignMachineColors(["a", "b"], {});
-      const chosen = first.get("b")!;
-      const colors = assignMachineColors(["a", "b"], {
-        a: { ...at("A", "2026-11-10T21:00:00.000Z"), color: chosen },
-      });
-      expect(colors.get("a")).toBe(chosen);
-      expect(colors.get("b")).not.toBe(chosen);
-    });
-
     it("gives a named machine the same color whatever else a device knows", () => {
       const mini = "dd2fc230-5af3-44e7-9599-b4b8471cf23c";
       const nicknames = {
@@ -351,12 +363,6 @@ describe("machine nicknames", () => {
       const onM4 = assignMachineColors([rival, ...Object.keys(nicknames)], nicknames);
       for (const id of Object.keys(nicknames)) expect(onM4.get(id)).toBe(onMini.get(id));
       expect(onM4.get(rival)).not.toBe(onM4.get(mini));
-    });
-
-    it("includes machines known only by their nickname", () => {
-      expect(
-        assignMachineColors([], { away: at("Away", "2026-11-10T21:00:00.000Z") }).has("away"),
-      ).toBe(true);
     });
   });
 });

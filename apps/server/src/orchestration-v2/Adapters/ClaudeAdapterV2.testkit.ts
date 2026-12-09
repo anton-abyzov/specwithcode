@@ -407,6 +407,60 @@ function withoutProviderHostedDocumentTools(expected: unknown, actual: unknown):
   };
 }
 
+const LEGACY_READ_ONLY_TOOLS = ["Read", "Glob", "Grep"] as const;
+const CURRENT_READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "ToolSearch"] as const;
+
+function arrayEquals(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+/**
+ * Recordings made before Studio allowed ToolSearch in read-only Claude sessions
+ * (1609) record ["Read", "Glob", "Grep"] for tools/allowedTools. Only that exact
+ * legacy allowlist upgraded with ToolSearch is tolerated; any other tool list
+ * compares in full. ClaudeReadOnlyConnectors.test.ts and ClaudeAdapterV2.test.ts
+ * strictly assert ToolSearch is sent.
+ */
+function withoutReadOnlyToolSearch(expected: unknown, actual: unknown): unknown {
+  if (
+    typeof expected !== "object" ||
+    expected === null ||
+    Reflect.get(expected, "type") !== "query.open" ||
+    typeof actual !== "object" ||
+    actual === null ||
+    Reflect.get(actual, "type") !== "query.open"
+  ) {
+    return actual;
+  }
+  const actualOptions = objectField(actual, "options");
+  const expectedOptions = objectField(expected, "options");
+  if (actualOptions === undefined || expectedOptions === undefined) return actual;
+  const normalizeList = (key: "tools" | "allowedTools"): ReadonlyArray<string> | undefined => {
+    const expectedList = stringArray(expectedOptions[key]);
+    const actualList = stringArray(actualOptions[key]);
+    if (
+      expectedList !== undefined &&
+      actualList !== undefined &&
+      arrayEquals(expectedList, LEGACY_READ_ONLY_TOOLS) &&
+      arrayEquals(actualList, CURRENT_READ_ONLY_TOOLS)
+    ) {
+      return expectedList;
+    }
+    return undefined;
+  };
+  const nextTools = normalizeList("tools");
+  const nextAllowedTools = normalizeList("allowedTools");
+  if (nextTools === undefined && nextAllowedTools === undefined) return actual;
+  return {
+    ...(actual as Record<string, unknown>),
+    options: {
+      ...actualOptions,
+      ...(nextTools === undefined ? {} : { tools: nextTools }),
+      ...(nextAllowedTools === undefined ? {} : { allowedTools: nextAllowedTools }),
+    },
+  };
+}
+
 function objectField(value: unknown, key: string): Record<string, unknown> | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const field: unknown = Reflect.get(value, key);
@@ -948,7 +1002,10 @@ function makeReplayQueryRunner(
             expected,
             withoutAgentSecretDenySettings(
               expected,
-              withoutProviderHostedDocumentTools(expected, withoutPromptOfferUuid(actual)),
+              withoutProviderHostedDocumentTools(
+                expected,
+                withoutReadOnlyToolSearch(expected, withoutPromptOfferUuid(actual)),
+              ),
             ),
           ),
         ),

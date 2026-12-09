@@ -27,7 +27,7 @@ public struct ThreadRef: Hashable, Sendable, Codable {
   }
 }
 
-/// Where a message goes. Percy and projects talk to their coordinator.
+/// Where a message goes. Persi and projects talk to their coordinator.
 public enum ChatTarget: Hashable, Sendable, Codable {
   case aide(ProjectRef)
   case project(ProjectRef)
@@ -93,6 +93,9 @@ public struct MachineSummary: Identifiable, Hashable, Sendable {
   /// back to the front is still inside the connecting grace (3 seconds), so
   /// it reads "Connecting" instead of offline. A failed attempt ends it at once.
   public var isSettling: Bool = false
+  /// When its thread list last finished catching up over a live connection;
+  /// nil while offline or before the first catch-up.
+  public var caughtUpAt: Date? = nil
   /// The computer is refusing sign-ins from this network for a while after
   /// too many failed attempts, usually from another device on the same Wi-Fi.
   public var isRefusingSignIns: Bool = false
@@ -166,7 +169,7 @@ public struct ProjectSummary: Identifiable, Hashable, Sendable {
   public var coordinatorElsewhereId: String?
   /// The linked project its copies share; nil for an unlinked project.
   public var logicalProjectId: String?
-  /// An assistant that is not part of the linked Percy listed beside it, so
+  /// An assistant that is not part of the linked Persi listed beside it, so
   /// its row says which machine it is on.
   public var aideNotJoined = false
 
@@ -391,6 +394,7 @@ public struct TranscriptRow: Identifiable, Hashable, Sendable {
 
   public let id: String
   public var kind: Kind
+  public var questions: [UserInputQuestion] = []
 
   public init(id: String, kind: Kind) {
     self.id = id
@@ -542,7 +546,7 @@ public final class ChatSession: Identifiable {
   /// Opening this chat may create the project's coordinator thread.
   public var startsCoordinator = true
 
-  /// The line under a thread's title. A chat with Percy stays on the machine it was started on, so it names that machine.
+  /// The line under a thread's title. A chat with Persi stays on the machine it was started on, so it names that machine.
   public static func threadSubtitle(_ projectTitle: String, machine: String, isPersonal: Bool) -> String {
     isPersonal && !machine.isEmpty ? "\(projectTitle) · \(machine)" : projectTitle
   }
@@ -682,8 +686,12 @@ public protocol AppEngine: AnyObject {
   /// Every thread each machine holds, for resolving links. Nil to use the model's lists.
   func threadLinkMachines() -> [ThreadLinkResolver.Machine]?
   func archivedThreadLinkMachines() async -> [ThreadLinkResolver.Machine]
+  /// Threads whose messages match a finder query, from every machine that
+  /// can answer. Best effort: a machine that cannot answer adds nothing.
+  func searchThreadContent(_ query: String) async -> [ThreadContentMatch]
   /// Stops the active run and holds the queue.
   func stop(_ target: ChatTarget) async throws
+  func answerQuestions(_ answers: [String: UserInputAnswer], requestId: String, in target: ChatTarget) async throws
   func respond(to requestId: String, in target: ChatTarget, decision: ApprovalDecision) async throws
   /// Answers an access request card with `access.answerRequest`.
   func answerAccess(_ request: AccessRequestRow, in target: ChatTarget, answer: AccessAnswer) async throws
@@ -747,6 +755,7 @@ extension AppEngine {
 
   public func threadLinkMachines() -> [ThreadLinkResolver.Machine]? { nil }
   public func archivedThreadLinkMachines() async -> [ThreadLinkResolver.Machine] { [] }
+  public func searchThreadContent(_ query: String) async -> [ThreadContentMatch] { [] }
 
   public func incrementProgress(for target: ChatTarget) async throws -> IncrementRead {
     .unavailable("SpecWeave increment progress is unavailable in this connection.")
@@ -810,11 +819,11 @@ public final class AppModel {
   public var machineColors: [String: MachineColor] = [:]
   /// The personal assistant project, if one exists on any machine.
   public var aide: ProjectSummary?
-  /// Percy's rows, `aide` first: one for the seats machines linked, whose
+  /// Persi's rows, `aide` first: one for the seats machines linked, whose
   /// members are those seats, then one per assistant that is not linked.
   public var aideSeats: [ProjectSummary] = []
-  /// Whether Percy is shown: true when any machine's settings turn it on.
-  /// While false, `aide` is nil and Percy's chats are left out of every list.
+  /// Whether Persi is shown: true when any machine's settings turn it on.
+  /// While false, `aide` is nil and Persi's chats are left out of every list.
   public var aideEnabled = false
   /// Code projects across machines, pinned first, then by title.
   public var projects: [ProjectSummary] = []
@@ -825,7 +834,7 @@ public final class AppModel {
   /// True until every enabled machine has answered once (or failed).
   public var isLoading = true
   /// False while a paired machine's projects and threads have not arrived
-  /// yet, so a missing Percy or project may only be missing for now.
+  /// yet, so a missing Persi or project may only be missing for now.
   public var allShellsLoaded = true
   /// Machines whose live projects and threads have not arrived, enabled or
   /// not: a thread missing from one of them may only be missing for now.
@@ -902,7 +911,7 @@ public final class AppModel {
     detailChoice = detailChoice.changingScope(to: scope, for: shownThread(for: target))
   }
 
-  /// The project whose reply style a chat follows: Percy's or a project's
+  /// The project whose reply style a chat follows: Persi's or a project's
   /// coordinator, or the project a thread belongs to.
   public func replyStyleProject(for target: ChatTarget) -> ProjectRef? {
     switch target {
@@ -926,7 +935,7 @@ public final class AppModel {
 
   public func machine(_ id: String) -> MachineSummary? { machines.first { $0.id == id } }
 
-  /// Whether a project is a machine's Percy: a row, or a seat of a linked one.
+  /// Whether a project is a machine's Persi: a row, or a seat of a linked one.
   public func isAideSeat(_ ref: ProjectRef) -> Bool {
     aide?.contains(ref) == true || aideSeats.contains { $0.contains(ref) }
   }
@@ -962,6 +971,16 @@ public final class AppModel {
     if startingCoordinator || sessionViewers[session.id] == nil { session.startsCoordinator = startingCoordinator }
     sessionViewers[session.id, default: 0] += 1
     engine.open(session)
+    clearDeliveredNotifications(for: session.id)
+  }
+
+  /// Removes the thread's notifications from Notification Center: called when
+  /// the person opens it, answers it or resolves it.
+  public func clearDeliveredNotifications(for target: ChatTarget) {
+    let thread: ThreadRef?
+    if case let .thread(ref) = target { thread = ref } else { thread = shownThread(for: target) }
+    guard let thread else { return }
+    Task { await DeliveredNotifications.clear(thread) }
   }
 
   /// The engine stops following a chat only when its last viewer goes.

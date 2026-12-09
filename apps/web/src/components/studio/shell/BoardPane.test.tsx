@@ -279,7 +279,7 @@ describe("BoardPane", () => {
       { done: 558 },
     );
     await render();
-    // Stacked: Active, Ready to close, Planned, Done.
+    // Stacked: Active, Ready to close, Planned, Done; Needs you only while something waits.
     expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
     expect(headings()).toEqual([
       "Active1 increment",
@@ -423,7 +423,7 @@ describe("BoardPane", () => {
     const line = article("0002-build").querySelector<HTMLButtonElement>(
       'button[aria-label="Open thread Thread t1, Working"]',
     )!;
-    expect(line.textContent).toContain("Working");
+    expect(line.closest("li")?.textContent).toContain("Working");
     await act(async () => line.click());
     expect(opened).toEqual(["t1"]);
     expect(view()).toBeNull();
@@ -561,9 +561,11 @@ describe("BoardPane", () => {
     expect(asked[0]).not.toContain("Check first");
     asked.length = 0;
     expect(action("0005-unplanned")).toEqual(["Plan the tasks"]);
-    // The first thread that can be opened, not the first in the list.
+    // A thread that waits on the person: the card's Needs you block opens it,
+    // with no second "Open thread" beside it.
     expect(action("0004-two")).toEqual(["Open thread"]);
-    await act(async () => button("Open thread Thread t5 on 0004")!.click());
+    expect(article("0004-two").querySelector(".sws-board-needs-you")).not.toBeNull();
+    await act(async () => button("Open thread Thread t5")!.click());
     expect(opened).toEqual(["t5"]);
     expect(asked).toEqual([]);
   });
@@ -702,19 +704,21 @@ describe("BoardPane", () => {
       ]);
       await render();
       // Backlog and paused work is in the Parked drawer, folded, and a thread never moves it.
+      // A waiting thread surfaces its open increment in Needs you.
       expect(cardIds("planned")).toEqual(["0005-e"]);
       expect(cardIds("parked")).toEqual([]);
-      expect(cardIds("active").toSorted()).toEqual([
-        "0001-a",
-        "0002-b",
-        "0003-c",
-        "0004-d",
-        "0006-f",
-      ]);
-      expect([heading("planned"), heading("parked"), heading("active")]).toEqual([
+      expect(cardIds("needsYou")).toEqual(["0002-b"]);
+      expect(cardIds("active").toSorted()).toEqual(["0001-a", "0003-c", "0004-d", "0006-f"]);
+      expect([
+        heading("planned"),
+        heading("parked"),
+        heading("active"),
+        heading("needsYou"),
+      ]).toEqual([
         "Planned1 increment",
         "Parked2 increments",
-        "Active5 increments",
+        "Active4 increments",
+        "Needs you1 increment",
       ]);
     });
 
@@ -948,6 +952,8 @@ describe("BoardPane", () => {
       expect(pill("needsFix").textContent).toBe("Needs fix1");
       expect(pill("unstarted").textContent).toBe("Not started2");
       expect(pill("ready").textContent).toContain("Ready to close");
+      // Nothing waits on the person here: no Needs you pill (an empty pill is not drawn).
+      expect(container.querySelector('[data-health="needsYou"]')).toBeNull();
       expect(pill("stalled").textContent).toContain("Stalled");
 
       await act(async () => pill("blocked").click());
@@ -1076,6 +1082,26 @@ describe("BoardPane", () => {
         container.querySelector<HTMLButtonElement>(".sws-board-move-dismiss")!.click(),
       );
       expect(container.querySelector(".sws-board-move-notice")).toBeNull();
+
+      // A real browser never fires drop on a refused group (dropEffect "none"):
+      // letting go over it still explains why, from dragend.
+      await act(async () => {
+        const start = new Event("dragstart", { bubbles: true, cancelable: true });
+        Object.defineProperty(start, "dataTransfer", { value: dataTransfer });
+        cardEl.dispatchEvent(start);
+      });
+      await act(async () => {
+        const over = new Event("dragover", { bubbles: true, cancelable: true });
+        Object.defineProperty(over, "dataTransfer", { value: dataTransfer });
+        doneGroup.dispatchEvent(over);
+      });
+      await act(async () => {
+        cardEl.dispatchEvent(new Event("dragend", { bubbles: true, cancelable: true }));
+      });
+      expect(runtime.moveCalls).toEqual([]);
+      expect(container.querySelector(".sws-board-move-notice")?.textContent).toContain(
+        "specweave complete",
+      );
     });
   });
 

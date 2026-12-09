@@ -7,9 +7,13 @@ import { teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules } from "../../../teamRules/TeamRules.ts";
 import * as Effect from "effect/Effect";
 import * as Google from "../../../integrations/google/GoogleAccountService.ts";
-import { requirePersonalData } from "../../../personalData/personalDataGate.ts";
+import {
+  allowedPersonalDataSources,
+  requirePersonalData,
+} from "../../../personalData/personalDataGate.ts";
 import * as Access from "../../McpToolAccess.ts";
 import { readCaller } from "../../threadAccess.ts";
+import { refuseNarrowWorkerTools } from "../../../project/assistantAccess.ts";
 import { refuseRevoked, workGrantOf } from "../../workGrantAccess.ts";
 import { proposeSend, sendApproved } from "./sendApproval.ts";
 import { GoogleToolkit } from "./tools.ts";
@@ -20,7 +24,7 @@ import { GoogleToolkit } from "./tools.ts";
  * another machine started here also needs the owner to have allowed that
  * machine the source `tool` reads: the project's own switch is not enough.
  */
-const callerProject = Effect.fn("mcp.google.callerProject")(function* (tool: string) {
+const callerContext = Effect.fn("mcp.google.callerContext")(function* (tool: string) {
   const refused = teamRulesToolRefusal(yield* currentTeamRules, "google");
   if (refused !== null) {
     return yield* new OrchestratorMcpFailure({
@@ -38,9 +42,14 @@ const callerProject = Effect.fn("mcp.google.callerProject")(function* (tool: str
   const work = yield* workGrantOf({ scope: context.scope, caller: context.caller });
   // A stopped or ended grant reads nothing, even while its threads wind down.
   if (work !== undefined) yield* refuseRevoked(work);
+  // A Percy worker holds no personal data while narrow mode is on (1687 AC-05).
+  yield* refuseNarrowWorkerTools(context.caller);
   yield* requirePersonalData(work, tool);
-  return context.caller.projectId;
+  return { projectId: context.caller.projectId, work };
 });
+
+const callerProject = (tool: string) =>
+  callerContext(tool).pipe(Effect.map(({ projectId }) => projectId));
 
 const failure = (error: GoogleAccountError) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message: error.detail });
@@ -61,9 +70,10 @@ const read = <A>(
 export const layer = Access.toLayer(GoogleToolkit, {
   studio_google_status: Access.reads((input) =>
     Effect.gen(function* () {
-      const projectId = yield* callerProject("studio_google_status");
+      const { projectId, work } = yield* callerContext("studio_google_status");
+      const allowedSources = yield* allowedPersonalDataSources(work);
       const service = yield* Google.GoogleAccountService;
-      return yield* service.projectAccess(projectId, input);
+      return yield* service.projectAccess(projectId, input, allowedSources);
     }),
   ),
   studio_google_gmail_search: Access.reads((input) =>
@@ -80,6 +90,12 @@ export const layer = Access.toLayer(GoogleToolkit, {
   studio_google_gmail_create_draft: Access.actsAsCaller((input) =>
     read("studio_google_gmail_create_draft", (service, projectId) =>
       service.gmailCreateDraft(projectId, input),
+    ),
+  ),
+  // Keeps a new message inside SpecWithCode; it is never sent from here.
+  studio_google_gmail_compose: Access.actsAsCaller((input) =>
+    read("studio_google_gmail_compose", (service, projectId) =>
+      service.gmailComposeDraft(projectId, input),
     ),
   ),
   // Shows the reply card in the caller's own thread.

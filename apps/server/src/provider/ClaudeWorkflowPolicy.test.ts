@@ -15,6 +15,7 @@ import {
   mergeClaudeWorkflowSettings,
   readClaudeInChromeDefault,
   readClaudeSubagentPromptFile,
+  resolveClaudeUltracode,
 } from "./ClaudeWorkflowPolicy.ts";
 import { STUDIO_HEADLESS_INSTRUCTIONS } from "./RuntimeInstructions.ts";
 
@@ -283,6 +284,34 @@ describe("Claude workflow policy", () => {
       compileClaudeWorkflowPolicy({ extraArgs: { effort: "ultracode" }, environment: {} }).settings
         .ultracode,
     );
+  });
+
+  it("applies the Automatic default only to models that offer Ultracode", () => {
+    const ultracode = (
+      mode: "disabled" | "on-request" | "automatic",
+      toggle: boolean | undefined,
+      offersUltracode: boolean | undefined,
+      coordinator = false,
+    ) =>
+      compileClaudeWorkflowPolicy({
+        mode,
+        coordinator,
+        ultracode: toggle,
+        offersUltracode,
+        environment: {},
+      }).settings.ultracode;
+    assert.isTrue(ultracode("automatic", undefined, true));
+    assert.isFalse(ultracode("automatic", undefined, false));
+    // Unknown keeps the mode's answer.
+    assert.isTrue(ultracode("automatic", undefined, undefined));
+    assert.isTrue(ultracode("automatic", true, false));
+    assert.isFalse(ultracode("automatic", false, true));
+    assert.isFalse(ultracode("on-request", undefined, true));
+    assert.isFalse(ultracode("disabled", true, true));
+    assert.isFalse(ultracode("automatic", true, true, true));
+    assert.isTrue(resolveClaudeUltracode("on-request", undefined, true, false));
+    assert.isTrue(resolveClaudeUltracode("automatic", undefined, false, true));
+    assert.isFalse(resolveClaudeUltracode("automatic", undefined, false, false));
   });
 
   it("on-request disables automatic orchestration and preserves native permissions", () => {

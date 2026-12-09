@@ -12,7 +12,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import * as NodeOS from "node:os";
 
-import { AuthAccessWriteScope } from "@specweave-studio/contracts";
+import { AuthAccessWriteScope, AuthVoiceConverseScope } from "@specweave-studio/contracts";
 import { DESKTOP_OWNER_PROOF_HEADER } from "@specweave-studio/shared/httpObservability";
 import * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -76,6 +76,9 @@ export const deviceApprover = (
 ): Effect.Effect<DeviceApprover | null> =>
   Effect.gen(function* () {
     if (session.principal?.kind === "coordinator") return null;
+    // A locked phone's voice login (1690 AC-02) is that phone's key, but it may
+    // only talk to Persi: never list, approve, deny or remove devices.
+    if (session.scopes.has(AuthVoiceConverseScope)) return null;
     const device = ConnectDeviceTrust.gatedDevice(session);
     if (device !== null) {
       if (device.key === null || !(yield* isApproved(device.key))) return null;

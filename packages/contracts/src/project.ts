@@ -21,6 +21,8 @@ import {
   TrimmedString,
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
+import { logicalProjectTitle, type LogicalProject } from "./logicalProject.ts";
+import { decodeProjectFolderWire, encodeProjectFolderWire } from "./projectFolderWire.ts";
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
@@ -120,7 +122,31 @@ export const PERSONAL_ASSISTANT_LABEL = "Personal assistant";
 export const PERSONAL_ASSISTANT_DESCRIPTION =
   "Your own agent with memory, routines and tools. No Git required.";
 /** The name a new assistant starts with. It is a display name the owner can change. */
-export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Percy";
+export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Persi";
+
+/** Read-only display alias for the former defaults. Stored titles keep their original values. */
+export function personalAssistantDisplayName(title: string): string {
+  return title === "Percy" || title === "Persy" ? DEFAULT_PERSONAL_ASSISTANT_NAME : title;
+}
+
+/** Show a project title with the display alias limited to personal projects. */
+export function projectDisplayTitle(
+  project: {
+    readonly title: string;
+    readonly workspaceSettings?:
+      | {
+          readonly kind?: string | undefined;
+          readonly logicalProject?: Pick<LogicalProject, "title"> | null | undefined;
+        }
+      | null
+      | undefined;
+  },
+  title = logicalProjectTitle(project),
+): string {
+  return project.workspaceSettings?.kind === "personal"
+    ? personalAssistantDisplayName(title)
+    : title;
+}
 /**
  * Default names earlier releases gave a new assistant. A personal project whose
  * title is still exactly one of these never had a name chosen for it, so it is
@@ -187,10 +213,9 @@ export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, "k
   ),
 );
 
-export const Project = Schema.Struct({
+const projectSharedFields = {
   id: ProjectId,
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   projectIcon: Schema.optional(Schema.NullOr(ReceivedProjectIcon)),
@@ -203,7 +228,35 @@ export const Project = Schema.Struct({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
+} as const;
+
+/**
+ * A project as clients and the server work with it. `workspaceRoot` is `null` when no
+ * folder is attached; `managedWorkspaceRoot` is then the app-managed folder its threads
+ * run in, when the server said where that is.
+ */
+export const ProjectStruct = Schema.Struct({
+  ...projectSharedFields,
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
+  managedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
 });
+
+const ProjectWire = Schema.Struct({
+  ...projectSharedFields,
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
+  folderless: Schema.optional(Schema.Boolean),
+});
+
+/** Encodes a project with no folder in the form older clients read; see projectFolderWire. */
+export const Project = ProjectWire.pipe(
+  Schema.decodeTo(
+    Schema.toType(ProjectStruct),
+    SchemaTransformation.transform<typeof ProjectStruct.Type, typeof ProjectWire.Type>({
+      decode: (wire) => decodeProjectFolderWire(wire),
+      encode: (project) => encodeProjectFolderWire(project),
+    }),
+  ),
+);
 export type Project = typeof Project.Type;
 
 export const ProjectSnapshot = Schema.Struct({
@@ -225,7 +278,8 @@ export type ProjectChange = typeof ProjectChange.Type;
 export const ProjectCreatePayload = Schema.Struct({
   kind: Schema.optional(Schema.Literals(["code", "personal"])),
   title: TrimmedNonEmptyString,
-  workspaceRoot: TrimmedNonEmptyString,
+  /** The folder to attach; null makes a project with no folder. */
+  workspaceRoot: Schema.NullOr(TrimmedNonEmptyString),
   createWorkspaceRootIfMissing: Schema.optional(Schema.Boolean),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
@@ -241,6 +295,12 @@ export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
  * caller checks its `projectCreateOptions` feature first.
  */
 export const ProjectCreateToolOptions = Schema.Struct({
+  noFolder: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true: a project with no folder, with just its title. Nothing is made on disk, no Git repository and no SpecWeave; its threads run in its own app folder and it keeps goal, instructions, memory and artifacts. Attach a folder later with studio_project_request change_folder. Not with workspaceRoot, parentPath, github or kind personal.",
+    }),
+  ),
   machine: Schema.optional(
     TrimmedNonEmptyString.check(Schema.isMaxLength(80)).annotate({
       description:
@@ -343,6 +403,16 @@ export const ProjectMutation = Schema.Union([
     /** The user accepted that plan cards will read another SpecWeave planning root. */
     confirmPlanningImpact: Schema.optional(Schema.Boolean),
   }),
+  /**
+   * Detach the project's folder: the project keeps its threads, goal,
+   * instructions and memory, and its threads run in its app folder. Nothing on
+   * disk is deleted. Refused while threads run. Only servers with `folderlessProjects`.
+   */
+  Schema.Struct({
+    type: Schema.Literal("project.folder.detach"),
+    commandId: CommandId,
+    projectId: ProjectId,
+  }),
 ]);
 export type ProjectMutation = typeof ProjectMutation.Type;
 
@@ -392,6 +462,11 @@ export const ProjectFolderCheck = Schema.Struct({
   targetRoot: Schema.String,
   unchanged: Schema.Boolean,
   targetExists: Schema.Boolean,
+  /**
+   * The project has no folder yet, so this attaches one: `currentRoot` is its
+   * internal app folder, never shown or offered as an undo. Absent from older servers.
+   */
+  attaching: Schema.optionalKey(Schema.Boolean),
   /** Canonical remote of each folder, or null when it has none. */
   currentRepository: Schema.NullOr(Schema.String),
   targetRepository: Schema.NullOr(Schema.String),
@@ -825,6 +900,148 @@ export class ProjectListEntriesError extends Schema.TaggedError<ProjectListEntri
   }
 }
 
+/** The longest host path a resolve request may carry. */
+const PROJECT_RESOLVE_PATH_MAX_LENGTH = 4096;
+
+/** An absolute path on the server's machine whose owning project is wanted (1728). */
+export const ProjectResolvePathInput = Schema.Struct({
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_RESOLVE_PATH_MAX_LENGTH)),
+});
+export type ProjectResolvePathInput = typeof ProjectResolvePathInput.Type;
+
+export const ProjectPathRootKind = Schema.Literals(["folder", "managed", "additional", "worktree"]);
+export type ProjectPathRootKind = typeof ProjectPathRootKind.Type;
+
+/** One project that holds the path, through the folder of it that holds the path most closely. */
+export const ProjectPathMatch = Schema.Struct({
+  projectId: ProjectId,
+  rootKind: ProjectPathRootKind,
+  /** The folder to pass back as `cwd` when reading or saving the file. */
+  rootPath: TrimmedNonEmptyString,
+  /** The path inside `rootPath`, with forward slashes; empty for the folder itself. */
+  relativePath: Schema.String,
+  /** The thread whose worktree `rootPath` is. */
+  threadId: Schema.optional(ThreadId),
+});
+export type ProjectPathMatch = typeof ProjectPathMatch.Type;
+
+export const ProjectResolvePathResult = Schema.Struct({
+  /** The owner first; empty when no project on this machine holds the path. */
+  matches: Schema.Array(ProjectPathMatch),
+});
+export type ProjectResolvePathResult = typeof ProjectResolvePathResult.Type;
+
+export const ProjectResolvePathFailure = Schema.Literals(["protected", "not_absolute", "failed"]);
+export type ProjectResolvePathFailure = typeof ProjectResolvePathFailure.Type;
+
+export class ProjectResolvePathError extends Schema.TaggedError<ProjectResolvePathError>()(
+  "ProjectResolvePathError",
+  {
+    failure: ProjectResolvePathFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
+/** A file open in a viewer, named as its read named it (1728). */
+export const ProjectWatchFileInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePath: TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_READ_FILE_PATH_MAX_LENGTH)),
+});
+export type ProjectWatchFileInput = typeof ProjectWatchFileInput.Type;
+
+/** The file was written by something else; the viewer reads it again. */
+export const ProjectFileChange = Schema.Struct({
+  /** Counts the changes seen by this watch, from 1. */
+  sequence: PositiveInt,
+});
+export type ProjectFileChange = typeof ProjectFileChange.Type;
+
+export const ProjectWatchFileFailure = Schema.Literals([
+  "invalid",
+  "protected",
+  "not_read",
+  "too_many",
+  "missing",
+]);
+export type ProjectWatchFileFailure = typeof ProjectWatchFileFailure.Type;
+
+export class ProjectWatchFileError extends Schema.TaggedError<ProjectWatchFileError>()(
+  "ProjectWatchFileError",
+  {
+    failure: ProjectWatchFileFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
+/**
+ * A board no project owns, opened from Finder (1728 D-03): read and saved only
+ * by the grant the desktop app's own process got for it, never by a path.
+ */
+export const LOOSE_FILE_GRANT_PATH = "/api/loose-files/grant";
+/** The longest grant id worth looking up; a real one is 43 characters. */
+const LOOSE_FILE_GRANT_ID_MAX_LENGTH = 128;
+/** What every refused grant use answers, whatever the reason: it says nothing about the id. */
+export const LOOSE_FILE_REFUSAL =
+  "This file is no longer open for editing here. Open it again from Finder.";
+
+export const LooseFileGrantId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(LOOSE_FILE_GRANT_ID_MAX_LENGTH),
+);
+
+/** The longest path the desktop process may post to `LOOSE_FILE_GRANT_PATH`, as JSON `{ path }`. */
+export const LOOSE_FILE_GRANT_MAX_PATH_LENGTH = PROJECT_RESOLVE_PATH_MAX_LENGTH;
+
+/** A file a live project owns gets no grant: it opens in its project. */
+export const LooseFileGrantResponse = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("granted"), grantId: LooseFileGrantId }),
+  Schema.Struct({ kind: Schema.Literal("owned") }),
+]);
+export type LooseFileGrantResponse = typeof LooseFileGrantResponse.Type;
+
+export const ProjectReadLooseFileInput = Schema.Struct({ grantId: LooseFileGrantId });
+export type ProjectReadLooseFileInput = typeof ProjectReadLooseFileInput.Type;
+
+export const ProjectReadLooseFileResult = Schema.Struct({
+  contents: Schema.String,
+  byteLength: NonNegativeInt,
+  /** The file's real path, which the viewer names when it asks to follow changes. */
+  path: TrimmedNonEmptyString,
+});
+export type ProjectReadLooseFileResult = typeof ProjectReadLooseFileResult.Type;
+
+export const ProjectWriteLooseFileInput = Schema.Struct({
+  grantId: LooseFileGrantId,
+  contents: Schema.String,
+  /** The revision the edit builds on; a loose save only ever replaces the file that is there. */
+  expectedRevision: TrimmedNonEmptyString,
+});
+export type ProjectWriteLooseFileInput = typeof ProjectWriteLooseFileInput.Type;
+
+export const ProjectWriteLooseFileResult = Schema.Struct({});
+export type ProjectWriteLooseFileResult = typeof ProjectWriteLooseFileResult.Type;
+
+/**
+ * `refused` is the one answer for any grant that is not this window's to use;
+ * `changed` means the file is no longer the one granted (replaced by a link, a
+ * second name, moved); `invalid` is a save that is not a board within limits.
+ */
+export const ProjectLooseFileFailure = Schema.Literals([
+  "refused",
+  "conflict",
+  "changed",
+  "invalid",
+  "failed",
+]);
+export type ProjectLooseFileFailure = typeof ProjectLooseFileFailure.Type;
+
+export class ProjectLooseFileError extends Schema.TaggedError<ProjectLooseFileError>()(
+  "ProjectLooseFileError",
+  {
+    failure: ProjectLooseFileFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
 export const ProjectReadFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   // Workspace-relative, or an absolute host path for a file outside the
@@ -991,6 +1208,14 @@ export const ProjectCreateNewInput = Schema.Struct({
    * `existing: true`. Send only to servers with `firstFeatureSample`.
    */
   sample: Schema.optional(Schema.Literal("first-feature")),
+  /**
+   * Make a project with no folder: nothing is made on disk, no Git and no
+   * SpecWeave; its threads run in its app-managed folder until a folder is
+   * attached. With `parentPath`, `specweave: true`, `sample` or kind
+   * `personal` the create is refused. Send only to servers with
+   * `folderlessProjects`.
+   */
+  noFolder: Schema.optional(Schema.Boolean),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 
@@ -1026,7 +1251,8 @@ export type ProjectCreateFailure = typeof ProjectCreateFailure.Type;
 
 export const ProjectCreateNewResult = Schema.Struct({
   projectId: ProjectId,
-  workspaceRoot: FilesystemPathString,
+  /** Null for a project made with `noFolder`. */
+  workspaceRoot: Schema.NullOr(FilesystemPathString),
   /** Why the first commit failed. The project and its files exist either way. */
   commitError: Schema.optionalKey(TrimmedNonEmptyString),
   /** The chosen folder was already a project and was used as-is. */

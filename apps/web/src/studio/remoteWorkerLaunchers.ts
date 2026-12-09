@@ -1,8 +1,9 @@
 /**
  * The coordinator machine of each remote worker thread, as the views that
- * already read remote workers (the sidebar, Overview) last saw it. Alerts read
- * it here at delivery time, so they pick the same owner machine as those views
- * without keeping a remote worker poll of their own alive.
+ * read remote workers last saw it: the app's own always-mounted reader
+ * ("app", see appRemoteWorkerLaunchers), the sidebar and Overview. Alerts and
+ * `thread.nextNeedsYou` read it here at delivery time, so they pick the same
+ * owner machine as those views without a remote worker poll of their own.
  *
  * @module remoteWorkerLaunchers
  */
@@ -33,8 +34,8 @@ export function withdrawRemoteWorkerLaunchers(sourceId: string): void {
  * Every published source together. A worker two sources name differently
  * keeps the coordinator of the source whose id sorts first, so the outcome
  * does not depend on which view mounted or published first. "overview" sorts
- * before "sidebar", and Overview reads every visible project, so it is the
- * fuller of the two.
+ * before "sidebar", and "app" before both: the app's reader covers every
+ * active checkout, so it is the fullest.
  */
 export function currentRemoteWorkerLaunchers(): ReadonlyMap<string, string> {
   if (union !== null) return union;

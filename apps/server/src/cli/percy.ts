@@ -2,15 +2,17 @@
  * `specwithcode percy` - the owner's switch for the one personal assistant of
  * a SpecWithCode Connect account (1448 D-12), from this machine's terminal.
  *
- * `percy on` lets this machine use your Percy, `percy off` takes it out again
+ * `percy on` lets this machine use your Persi, `percy off` takes it out again
  * (its own memory and chats stay), `percy status` says where this machine and
- * the others stand, and `percy undo` puts this machine's Percy back to a saved
+ * the others stand, and `percy undo` puts this machine's Persi back to a saved
  * copy. Each command asks the service running from this home over its socket,
  * with the credential that service published for the local command line, so it
  * acts as this machine's owner and opens no database.
  */
 import {
+  DEFAULT_PERSONAL_ASSISTANT_NAME,
   EnvironmentId,
+  personalAssistantDisplayName,
   type PersonalLinkSetSharedInput,
   type PersonalShareMachine,
   type PersonalShareMachineState,
@@ -72,7 +74,7 @@ const ENVIRONMENT_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
  * id, or a name that matches exactly one machine in this machine's fleet list
  * (its label or its short id, in any case). A name that matches none or
  * several is refused with the ids to use instead: confirming the wrong
- * machine would share Percy's memory with it.
+ * machine would share Persi's memory with it.
  */
 export const resolveWithMachines = (
   values: ReadonlyArray<string>,
@@ -119,12 +121,12 @@ export const resolveWithMachines = (
 const STATE_WORDS: Readonly<Record<PersonalShareMachineState, string>> = {
   joined: "joined",
   waiting: "waiting to link",
-  switch_off: "its Percy switch is off",
+  switch_off: "its Persi switch is off",
   not_confirmed: "it has not confirmed this machine",
   no_grant: "the two machines have no access to each other",
   legacy_grant: "its access is an older kind; pair the two machines again",
   other_account: "it is linked to another SpecWithCode Connect account",
-  older_version: "it runs a version without the shared Percy; update it",
+  older_version: "it runs a version without the shared Persi; update it",
   offline: "offline",
 };
 
@@ -150,7 +152,7 @@ const machineLine = (machine: PersonalShareMachine, timeZone: string | undefined
 
 const REFUSAL_WORDS = {
   not_connected: "this machine is not linked to SpecWithCode Connect",
-  assistant_off: "the personal assistant is turned off in Settings > General",
+  assistant_off: "the personal assistant is turned off in Settings > Persi",
 } as const;
 
 /** What `percy status` prints: plain sentences, or the service's answer as one JSON line. */
@@ -166,14 +168,14 @@ export function formatPercyStatus(
   if (options.json) return JSON.stringify(status);
   const name = options.cliName ?? cliName();
   const lines = [
-    `Your Percy is ${status.enabled ? "on" : "off"} for ${status.machineLabel}.`,
+    `Your Persi is ${status.enabled ? "on" : "off"} for ${status.machineLabel}.`,
     `This machine's id: ${status.environmentId}`,
     status.linkId === null
       ? "This machine is not linked to SpecWithCode Connect, so it has no link to join."
       : `Link: ...${status.linkId.slice(-8)}, the same on every machine of your SpecWithCode Connect account.`,
     status.projectId === null
-      ? "This machine has no personal assistant yet; turning Percy on makes one."
-      : `Assistant here: ${status.assistantName ?? "Percy"}, ${
+      ? "This machine has no personal assistant yet; turning Persi on makes one."
+      : `Assistant here: ${personalAssistantDisplayName(status.assistantName ?? DEFAULT_PERSONAL_ASSISTANT_NAME)}, ${
           status.linked
             ? `linked with ${status.members.length - 1} other ${status.members.length === 2 ? "machine" : "machines"}`
             : "not linked yet"
@@ -193,7 +195,7 @@ export function formatPercyStatus(
     for (const machine of status.machines) lines.push(machineLine(machine, options.timeZone));
   }
   if (status.restorePoints.length === 0) {
-    lines.push("No copy of this machine's Percy has been saved yet.");
+    lines.push("No copy of this machine's Persi has been saved yet.");
   } else {
     lines.push(`Saved copies (\`${name} percy undo --restore-point <id>\` goes back to one):`);
     for (const point of status.restorePoints)
@@ -272,7 +274,7 @@ const withService = <A>(
   run: (input: {
     readonly url: string;
     readonly baseDir: string;
-    /** Where the running service keeps this machine's copies of its Percy. */
+    /** Where the running service keeps this machine's copies of its Persi. */
     readonly copies: string;
   }) => Effect.Effect<A, PercyCommandError>,
 ) =>
@@ -287,7 +289,7 @@ const withService = <A>(
 /** Where the copies are, in the words `percy on` and `percy undo` print. */
 export const copiesLine = (copies: string, after: "on" | "undo", name = cliName()) =>
   after === "on"
-    ? `Before this machine first links, it saves a copy of its Percy in ${copies}. \`${name} percy undo\` goes back to it.`
+    ? `Before this machine first links, it saves a copy of its Persi in ${copies}. \`${name} percy undo\` goes back to it.`
     : `The copy it went back to, and the state from just before this undo, are in ${copies}.`;
 
 const fleetMachines = (baseDir: string) =>
@@ -308,7 +310,7 @@ const statusCommand = Command.make("status", {
   ),
 }).pipe(
   Command.withDescription(
-    "Say whether this machine uses your Percy, the link it joins and where the other machines stand.",
+    "Say whether this machine uses your Persi, the link it joins and where the other machines stand.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url }) =>
@@ -323,7 +325,7 @@ const onCommand = Command.make("on", {
   ...projectLocationFlags,
   with: Flag.String("with").pipe(
     Flag.withDescription(
-      "Another machine of yours to share Percy with: its environment id, or its name when exactly one machine in `fleet list` has it. Repeat it or separate with commas. Given, it replaces the machines confirmed here; left out, they stay.",
+      "Another machine of yours to share Persi with: its environment id, or its name when exactly one machine in `fleet list` has it. Repeat it or separate with commas. Given, it replaces the machines confirmed here; left out, they stay.",
     ),
     Flag.atLeast(0),
   ),
@@ -339,7 +341,7 @@ const onCommand = Command.make("on", {
   ),
 }).pipe(
   Command.withDescription(
-    "Use your Percy on this machine. Needs SpecWithCode Connect; makes this machine's assistant when it has none.",
+    "Use your Persi on this machine. Needs SpecWithCode Connect; makes this machine's assistant when it has none.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url, baseDir, copies }) =>
@@ -372,7 +374,7 @@ const onCommand = Command.make("on", {
 
 const offCommand = Command.make("off", { ...projectLocationFlags }).pipe(
   Command.withDescription(
-    "Stop using your Percy on this machine and leave the link. This machine keeps its own memory and chats.",
+    "Stop using your Persi on this machine and leave the link. This machine keeps its own memory and chats.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url }) =>
@@ -397,7 +399,7 @@ const undoCommand = Command.make("undo", {
   ),
 }).pipe(
   Command.withDescription(
-    "Put this machine's Percy back to a saved copy: memory and settings only, never chats. The current state is saved first.",
+    "Put this machine's Persi back to a saved copy: memory and settings only, never chats. The current state is saved first.",
   ),
   Command.withHandler((flags) =>
     withService(flags, ({ url, copies }) => {
@@ -410,7 +412,7 @@ const undoCommand = Command.make("undo", {
     }).pipe(
       Effect.flatMap(({ status, copies }) =>
         Console.log(
-          `This machine's Percy is back to the saved copy.\n${formatPercyStatus(status, { json: false })}\n${copiesLine(copies, "undo")}`,
+          `This machine's Persi is back to the saved copy.\n${formatPercyStatus(status, { json: false })}\n${copiesLine(copies, "undo")}`,
         ),
       ),
     ),

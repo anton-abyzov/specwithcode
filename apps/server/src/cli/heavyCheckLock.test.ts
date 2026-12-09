@@ -1,6 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - real processes contend for a real lock file; their order is read from wall-clock times they write.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off - real processes contend for a real lock file; each held command ends only when the test lets it.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -45,35 +46,90 @@ const result = await gate.runUnderHeavyCheckGate({
 process.exit(result.exitCode);
 `;
 
-/** Appends start and end times. A release file keeps the command alive during contention tests. */
+/** Appends "start NAME", runs to its end at once, appends "end NAME". */
 const WORK = `
 const fs = require("node:fs");
-const [log, name, ms, release] = process.argv.slice(1);
-fs.appendFileSync(log, "start " + name + " " + Date.now() + "\\n");
-const finish = () => fs.appendFileSync(log, "end " + name + " " + Date.now() + "\\n");
-if (release) {
-  const deadline = Date.now() + 30_000;
-  const timer = setInterval(() => {
-    if (!fs.existsSync(log) || Date.now() > deadline) {
-      clearInterval(timer);
-      process.exitCode = 1;
-    } else if (fs.existsSync(release)) {
-      clearInterval(timer);
-      finish();
-    }
-  }, 10);
-} else {
-  setTimeout(finish, Number(ms));
-}
+const [log, name] = process.argv.slice(1);
+fs.appendFileSync(log, "start " + name + "\\n");
+fs.appendFileSync(log, "end " + name + "\\n");
+`;
+
+/**
+ * Appends "start NAME", tells the test it runs, and appends "end NAME" only
+ * when the test releases it: how long it holds the gate is up to the test.
+ */
+const HELD_WORK = `
+const fs = require("node:fs");
+const net = require("node:net");
+const [log, name, port] = process.argv.slice(1);
+const socket = net.connect(Number(port), "127.0.0.1", () => {
+  fs.appendFileSync(log, "start " + name + "\\n");
+  socket.write(name + "\\n");
+});
+socket.once("data", () => {
+  fs.appendFileSync(log, "end " + name + "\\n");
+  socket.end();
+});
 `;
 
 let root: string;
 let paths: HeavyCheckPaths;
 let log: string;
 let runner: string;
+let control: Control;
 const started: Array<NodeChildProcess.ChildProcess> = [];
 
-beforeEach(() => {
+/** Resolves on the first `event` of `emitter`. */
+const once = (
+  emitter: { once: (event: string, listener: () => void) => unknown },
+  event: string,
+): Promise<void> => new Promise((resolve) => void emitter.once(event, () => resolve()));
+
+/** The held commands: each reports when it runs and ends when it is released. */
+interface Control {
+  readonly port: number;
+  readonly running: (name: string) => Promise<void>;
+  readonly release: (name: string) => void;
+  readonly close: () => Promise<void>;
+}
+
+async function makeControl(): Promise<Control> {
+  const sockets = new Map<string, NodeNet.Socket>();
+  const waiting = new Map<string, () => void>();
+  const server = NodeNet.createServer((socket) => {
+    let text = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      text += chunk;
+      const end = text.indexOf("\n");
+      if (end < 0) return;
+      const name = text.slice(0, end);
+      text = text.slice(end + 1);
+      sockets.set(name, socket);
+      waiting.get(name)?.();
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    port: (server.address() as NodeNet.AddressInfo).port,
+    running: (name) =>
+      sockets.has(name)
+        ? Promise.resolve()
+        : new Promise((resolve) => waiting.set(name, () => resolve())),
+    release: (name) => {
+      sockets.get(name)!.write("go\n");
+    },
+    close: async () => {
+      for (const socket of sockets.values()) socket.destroy();
+      server.close();
+      await once(server, "close");
+    },
+  };
+}
+
+beforeEach(async () => {
+  control = await makeControl();
   root = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "heavy-checks-")));
   paths = heavyCheckPaths(NodePath.join(root, "locks"));
   log = NodePath.join(root, "work.log");
@@ -82,8 +138,14 @@ beforeEach(() => {
   NodeFS.writeFileSync(log, "");
 });
 
-afterEach(() => {
-  for (const child of started.splice(0)) if (child.exitCode === null) child.kill("SIGKILL");
+afterEach(async () => {
+  const children = started.splice(0);
+  const exits = children.map((child) =>
+    child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : once(child, "exit"),
+  );
+  for (const child of children) if (child.exitCode === null) child.kill("SIGKILL");
+  await Promise.all(exits);
+  await control.close();
   NodeFS.rmSync(root, { recursive: true, force: true });
 });
 
@@ -92,15 +154,18 @@ interface Finished {
   readonly stderr: string;
 }
 
+interface Gate {
+  readonly child: NodeChildProcess.ChildProcess;
+  readonly done: Promise<Finished>;
+  /** Resolves once the caller has written `text` to its stderr. */
+  readonly said: (text: string) => Promise<void>;
+}
+
 function gateProcess(
   label: string,
   command: ReadonlyArray<string>,
   options: { readonly timeout?: number; readonly env?: NodeJS.ProcessEnv } = {},
-): {
-  readonly child: NodeChildProcess.ChildProcess;
-  readonly done: Promise<Finished>;
-  readonly readStderr: () => string;
-} {
+): Gate {
   const child = NodeChildProcess.spawn(
     process.execPath,
     [runner, MODULE, paths.dir, label, String(options.timeout ?? "none"), ...command],
@@ -108,44 +173,46 @@ function gateProcess(
   );
   started.push(child);
   let stderr = "";
-  child.stderr!.on("data", (chunk) => (stderr += String(chunk)));
+  const listeners: Array<() => void> = [];
+  child.stderr!.on("data", (chunk) => {
+    stderr += String(chunk);
+    for (const listener of listeners.splice(0)) listener();
+  });
+  const said = (text: string): Promise<void> =>
+    stderr.includes(text)
+      ? Promise.resolve()
+      : new Promise((resolve) => listeners.push(() => void said(text).then(resolve)));
   return {
     child,
-    readStderr: () => stderr,
     done: new Promise((resolve) => child.once("exit", (code) => resolve({ code, stderr }))),
+    said,
   };
 }
 
-const work = (name: string, ms: number, release?: string) => [
-  process.execPath,
-  "-e",
-  WORK,
-  log,
-  name,
-  String(ms),
-  ...(release ? [release] : []),
-];
+const work = (name: string) => [process.execPath, "-e", WORK, log, name];
+const held = (name: string) => [process.execPath, "-e", HELD_WORK, log, name, String(control.port)];
 
-async function until(what: string, check: () => boolean, timeoutMs = 20_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
-function events(): ReadonlyArray<{ kind: string; name: string; at: number }> {
-  return NodeFS.readFileSync(log, "utf8")
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => {
-      const [kind, name, at] = line.split(" ");
-      return { kind: kind!, name: name!, at: Number(at) };
+/** Resolves once `check` holds, read again on every change in the lock folder. */
+function whenLocks(check: () => boolean): Promise<void> {
+  NodeFS.mkdirSync(paths.queueDir, { recursive: true });
+  return new Promise((resolve) => {
+    const watcher = NodeFS.watch(paths.dir, { recursive: true }, () => {
+      if (!check()) return;
+      watcher.close();
+      resolve();
     });
+    if (check()) {
+      watcher.close();
+      resolve();
+    }
+  });
 }
 
-const at = (kind: string, name: string) =>
-  events().find((event) => event.kind === kind && event.name === name)!.at;
+/** The work log in the order it was written. */
+const events = () =>
+  NodeFS.readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line.length > 0);
 
 /** A lock record for a process that is not this test. */
 function writeLock(record: Partial<HeavyCheckRecord>): HeavyCheckRecord {
@@ -190,7 +257,7 @@ describe("heavy-check gate", () => {
     const result = await runUnderHeavyCheckGate({
       paths,
       probe,
-      command: work("after-rename", 0),
+      command: work("after-rename"),
       pollMs: 10,
       waitTimeoutMs: 1_000,
     });
@@ -210,7 +277,7 @@ describe("heavy-check gate", () => {
     git("init", "--quiet");
     git("commit", "--quiet", "--allow-empty", "-m", "first");
     const expectedRef = git("rev-parse", "HEAD");
-    const command = work("guarded", 0);
+    const command = work("guarded");
     const receiptEvents: string[] = [];
     const messages: Array<string> = [];
     const options = {
@@ -245,31 +312,28 @@ describe("heavy-check gate", () => {
   });
 
   it("starts the second command only after the first has exited, and says who it waits for", async () => {
-    const release = NodePath.join(root, "release-first");
-    const first = gateProcess("first suite", work("a", 0, release));
-    let holder: HeavyCheckRecord;
-    let second: ReturnType<typeof gateProcess>;
-    try {
-      await until("the first to hold the gate", () => readHolder(paths)?.childPid !== undefined);
-      holder = readHolder(paths)!;
-      assert.strictEqual(holder.label, "first suite");
-      assert.strictEqual(holder.pid, first.child.pid);
-      assert.strictEqual(holder.startedAt, processStartTime(first.child.pid!));
-      assert.strictEqual(holder.host, NodeOS.hostname());
-      assert.deepStrictEqual(holder.command.slice(-4), [log, "a", "0", release]);
-      assert.isFalse(Number.isNaN(Date.parse(holder.acquiredAt)));
+    const first = gateProcess("first suite", held("a"));
+    await control.running("a");
+    await whenLocks(() => readHolder(paths)?.childPid !== undefined);
+    const holder = readHolder(paths)!;
+    assert.strictEqual(holder.label, "first suite");
+    assert.strictEqual(holder.pid, first.child.pid);
+    assert.strictEqual(holder.startedAt, processStartTime(first.child.pid!));
+    assert.strictEqual(holder.host, NodeOS.hostname());
+    assert.deepStrictEqual(holder.command.slice(-3), [log, "a", String(control.port)]);
+    assert.isFalse(Number.isNaN(Date.parse(holder.acquiredAt)));
 
-      second = gateProcess("second suite", work("b", 50));
-      await until("the second to report its wait", () =>
-        second.readStderr().includes("still waiting after"),
-      );
-    } finally {
-      NodeFS.writeFileSync(release, "");
-    }
+    const second = gateProcess("second suite", held("b"));
+    // The first still holds the gate, so the second waits and says so more than once.
+    await second.said("still waiting after");
+    assert.deepStrictEqual(events(), ["start a"]);
+    control.release("a");
+    await control.running("b");
+    control.release("b");
     const [a, b] = await Promise.all([first.done, second.done]);
     assert.strictEqual(a.code, 0);
     assert.strictEqual(b.code, 0);
-    assert.isAtLeast(at("start", "b"), at("end", "a"));
+    assert.deepStrictEqual(events(), ["start a", "end a", "start b", "end b"]);
     assert.include(b.stderr, "waiting for the heavy-check gate, held by first suite");
     assert.include(b.stderr, `PID ${first.child.pid}`);
     assert.include(b.stderr, `since ${holder.acquiredAt}`);
@@ -279,32 +343,29 @@ describe("heavy-check gate", () => {
   });
 
   it("serves three callers in arrival order, one at a time", async () => {
-    const release = NodePath.join(root, "release-first");
-    const first = gateProcess("a", work("a", 0, release));
-    let second: ReturnType<typeof gateProcess>;
-    let third: ReturnType<typeof gateProcess>;
-    try {
-      await until("a to hold the gate", () => readHolder(paths) !== null);
-      second = gateProcess("b", work("b", 150));
-      await until("b to queue", () => readQueue(paths).length === 1);
-      third = gateProcess("c", work("c", 10));
-      await until("c to queue", () => readQueue(paths).length === 2);
-      assert.deepStrictEqual(
-        readQueue(paths).map((ticket) => ticket.label),
-        ["b", "c"],
-      );
-    } finally {
-      NodeFS.writeFileSync(release, "");
-    }
+    const first = gateProcess("a", held("a"));
+    await control.running("a");
+    const second = gateProcess("b", held("b"));
+    await second.said("Position 1 of 1 waiting");
+    const third = gateProcess("c", held("c"));
+    await third.said("Position 2 of 2 waiting");
+    assert.deepStrictEqual(
+      readQueue(paths).map((ticket) => ticket.label),
+      ["b", "c"],
+    );
+    // Each runs only once the one before it has ended.
+    control.release("a");
+    await control.running("b");
+    assert.deepStrictEqual(events(), ["start a", "end a", "start b"]);
+    control.release("b");
+    await control.running("c");
+    control.release("c");
     const results = await Promise.all([first.done, second.done, third.done]);
     assert.deepStrictEqual(
       results.map((result) => result.code),
       [0, 0, 0],
     );
-    assert.deepStrictEqual(
-      events().map((event) => `${event.kind} ${event.name}`),
-      ["start a", "end a", "start b", "end b", "start c", "end c"],
-    );
+    assert.deepStrictEqual(events(), ["start a", "end a", "start b", "end b", "start c", "end c"]);
   });
 
   it("returns the command's exit code and frees the gate", async () => {
@@ -342,7 +403,7 @@ describe("heavy-check gate", () => {
   it("keeps a lock whose holder exited while the command it started still runs", async () => {
     const command = NodeChildProcess.spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
     started.push(command);
-    await until("the command to start", () => command.pid !== undefined);
+    await once(command, "spawn");
     const record = writeLock({
       pid: exitedPid(),
       startedAt: null,
@@ -357,8 +418,9 @@ describe("heavy-check gate", () => {
       pollMs: 20,
     });
     assert.strictEqual(waiting.status, "timeout");
+    const exited = once(command, "exit");
     command.kill("SIGKILL");
-    await until("the command to exit", () => command.exitCode !== null || command.killed);
+    await exited;
     const acquired = await acquireHeavyCheckLock({
       paths,
       command: ["x"],
@@ -395,21 +457,10 @@ describe("heavy-check gate", () => {
   });
 
   it("runs a nested call directly instead of waiting for its own gate", async () => {
-    const inner = [
-      process.execPath,
-      runner,
-      MODULE,
-      paths.dir,
-      "inner",
-      "2000",
-      ...work("inner", 10),
-    ];
+    const inner = [process.execPath, runner, MODULE, paths.dir, "inner", "2000", ...work("inner")];
     const result = await runUnderHeavyCheckGate({ paths, command: inner, stdio: "ignore" });
     assert.strictEqual(result.exitCode, 0);
-    assert.deepStrictEqual(
-      events().map((event) => `${event.kind} ${event.name}`),
-      ["start inner", "end inner"],
-    );
+    assert.deepStrictEqual(events(), ["start inner", "end inner"]);
     // A lock id left in the environment by an earlier gate does not open this one.
     writeLock({});
     const stale = await runUnderHeavyCheckGate({
@@ -431,7 +482,7 @@ describe("heavy-check gate", () => {
         "-e",
         "setTimeout(() => {}, 60000)",
       ]);
-      await until("the command to start", () => readHolder(paths)?.childPid !== undefined);
+      await whenLocks(() => readHolder(paths)?.childPid !== undefined);
       const commandPid = readHolder(paths)!.childPid!;
       holder.child.kill("SIGTERM");
       const finished = await holder.done;

@@ -15,12 +15,6 @@ export const guidedTourEs: PhraseCatalog = {
     "Catorce paradas muestran dónde están las habilidades, otros equipos, las pistas de modelos y los ajustes, y nada cambia mientras miras.",
   "Each project keeps its chats here, and a chat's menu holds Project settings for it.":
     "Cada proyecto guarda aquí sus chats, y el menú de un chat incluye Project settings para él.",
-  "Settings for one project": "Ajustes de un proyecto",
-  "Pages under {project} change one project at a time, never all of them.":
-    "Las páginas bajo {project} cambian un proyecto cada vez, nunca todos.",
-  "Global settings": "Ajustes globales",
-  "{app} and the groups below it apply to the whole app or one machine, and each section says This project, This machine or This device.":
-    "{app} y los grupos de debajo se aplican a toda la app o a un equipo, y cada sección indica Este proyecto, Este equipo o Este dispositivo.",
   "{skills} lists what each agent loads on one machine, and Across machines compares them.":
     "{skills} muestra lo que carga cada agente en un equipo, y Entre equipos los compara.",
   "Find and install a skill": "Buscar e instalar una habilidad",
@@ -45,4 +39,7 @@ export const guidedTourEs: PhraseCatalog = {
   "Take it again": "Verla de nuevo",
   "Start this tour again here or from Quick guides on Overview.":
     "Vuelve a empezar esta visita aquí o desde Guías rápidas en Resumen.",
+  "Settings for projects": "Ajustes de proyectos",
+  "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
+    "{projects} define cómo funciona el trabajo en los proyectos, y su pestaña Project cambia un proyecto cada vez, nunca todos.",
 };

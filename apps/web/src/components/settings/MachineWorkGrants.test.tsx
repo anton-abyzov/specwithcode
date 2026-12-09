@@ -459,7 +459,6 @@ describe("who can run work on this Mac", () => {
       canManage: true,
       pending: null,
       error: null,
-      notice: null,
       onRefresh: vi.fn(),
       onChange: vi.fn(),
     });

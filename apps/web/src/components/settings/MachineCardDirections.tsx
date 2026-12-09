@@ -9,7 +9,7 @@
  *
  * @module MachineCardDirections
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AuthAccessWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
 import type {
   StudioWorkGrantDuration,
@@ -53,6 +53,13 @@ export function useWorkGrantChanges(
   const [notice, setNotice] = useState<string | null>(null);
   /** The machine the last notice or error is about, so its card row shows it too. */
   const [about, setAbout] = useState<EnvironmentId | null>(null);
+  useEffect(() => {
+    if (about === null) return;
+    const current = snapshot?.grants.find(
+      (candidate) => candidate.coordinatorEnvironmentId === about,
+    );
+    if (current?.status === "active") setNotice(null);
+  }, [about, snapshot]);
   async function change(next: GrantChange) {
     if (pending || !canManage || environmentId === null) return;
     const before = snapshot?.grants.find(
@@ -76,7 +83,7 @@ export function useWorkGrantChanges(
       const changed = await changeMachineWorkGrant(environmentId, next);
       const label =
         before?.machineLabel ?? workGrantMachineLabel(changed, (id) => machineNickname(id));
-      if (next.action === "revoke")
+      if (next.action === "revoke" && changed.status === "revoked")
         setNotice(
           changed.runningThreads > 0 && changed.interruptAt
             ? `${label} can no longer start work here. Its ${changed.runningThreads} running thread${changed.runningThreads === 1 ? "" : "s"} stop at ${formatTime(changed.interruptAt)}.`

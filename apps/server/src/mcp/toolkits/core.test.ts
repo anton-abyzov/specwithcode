@@ -772,6 +772,10 @@ it.effect.each([
     card: "a reopened reply card",
     requestId: "update-reopen:gmail-send:full-access-thread:0123abcd",
   },
+  {
+    card: "a cloud-delete confirm card",
+    requestId: "cloud-delete:v1:full-access-thread:0123abcd:1",
+  },
 ])("an agent cannot answer $card", ({ requestId }) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

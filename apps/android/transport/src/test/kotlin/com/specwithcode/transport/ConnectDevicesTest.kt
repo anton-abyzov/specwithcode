@@ -51,7 +51,7 @@ class AwaitingApprovalTest {
         )
         val waiting = assertIs<TransportException.AwaitingApproval>(error)
         assertEquals("BWQ35F", waiting.code)
-        assertEquals("Open SpecWithCode on the computer and type this code: BWQ35F", waiting.message)
+        assertEquals("Open Persi on the computer and type this code: BWQ35F", waiting.message)
         assertFalse(waiting.isPermanent)
     }
 

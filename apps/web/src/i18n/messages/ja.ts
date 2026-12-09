@@ -115,7 +115,7 @@ export const ja: Messages = {
   "wizard.access.keepSupervised": "監督付きのままにする",
   "wizard.access.keepCurrent": "現在のアクセスのままにする",
   "wizard.access.saving": "保存中…",
-  "wizard.access.askedOnce": "一度だけ確認します。設定 > 一般 で変更できます。",
+  "wizard.access.askedOnce": "一度だけ確認します。設定 > プロジェクト > スレッド で変更できます。",
   "wizard.access.saveFailed":
     "フルアクセスを保存できませんでした。接続を確認して、もう一度お試しください。",
   "wizard.access.calloutTitle": "おすすめ：フルアクセス",
@@ -129,9 +129,10 @@ export const ja: Messages = {
   "wizard.access.close": "閉じる",
   "wizard.access.onTitle": "フルアクセスがオンです",
   "wizard.access.onDescription":
-    "このチャットと新しいチャットに適用されます。メッセージ欄または 設定 > 一般 で変更できます。",
+    "このチャットと新しいチャットに適用されます。メッセージ欄または 設定 > プロジェクト > スレッド で変更できます。",
   "wizard.access.undo": "元に戻す",
-  "wizard.access.undoFailed": "元に戻せませんでした。設定 > 一般 で変更してください。",
+  "wizard.access.undoFailed":
+    "元に戻せませんでした。設定 > プロジェクト > スレッド で変更してください。",
 
   "update.downloadFailed": "アップデートをダウンロードできませんでした",
   "update.startFailed": "アップデートのダウンロードを開始できませんでした",
@@ -172,7 +173,8 @@ export const ja: Messages = {
   "limit.reset.at": "{clock} にリセット",
   "limit.next.waiting": "リセットが近いため、このスレッドは切り替えずに待機し、ここで再開します。",
   "limit.next.resumingNow": "上限がリセットされたので、ここで再開します。",
-  "limit.next.continuesAtReset": "このスレッドはリセット時に自動で続行します。",
+  "limit.next.continuesAtReset":
+    "このスレッドはリセット時に自動で続行します。制限が早く解除されれば、その時点で続行します。",
   "limit.next.continuingNow": "上限がリセットされたので続行します。",
   "limit.next.byRule": "プロジェクトのルールにより {label} で続行します。",
   "limit.title.credits": "API クレジットを使い切りました",
@@ -193,9 +195,9 @@ export const ja: Messages = {
   "limit.project.hint": "すでに上限で待機しているこのプロジェクトのスレッドも続行します。",
   "limit.project.label": "上限のリセット時にこのプロジェクトのスレッドを自動で続行",
   "limit.noReset.withHandoffs":
-    "プロバイダーがこの上限のリセット時刻を示していないため、スレッドは自動で続行できません。今すぐ別のモデルかマシンに切り替えるか、リセット後にメッセージを送ってください。",
+    "プロバイダーがこの上限のリセット時刻を示していません。自動続行がオンなら、スレッドは自動で数回再試行し、アカウントに再度サインインするとすぐに再試行します。今すぐ別のモデルかマシンに切り替えるか、リセット後にメッセージを送ってください。",
   "limit.noReset":
-    "プロバイダーがこの上限のリセット時刻を示していないため、スレッドは自動で続行できません。リセット後にメッセージを送ってください。",
+    "プロバイダーがこの上限のリセット時刻を示していません。自動続行がオンなら、スレッドは自動で数回再試行し、アカウントに再度サインインするとすぐに再試行します。リセット後にメッセージを送ってください。",
   "limit.orElsewhere": "または今すぐ別のモデルかマシンに切り替え：",
   "limit.insteadOfWaiting": "待たずに別のモデルかマシンに切り替え：",
   "limit.fallback.hint":
@@ -204,6 +206,7 @@ export const ja: Messages = {
   "limit.otherModelsAria": "ほかのフォールバックモデル",
   "limit.otherModels": "ほかのモデル",
   "limit.chooseModel": "モデルを選択",
+  "limit.chooseAnyModel": "任意のモデルを選択…",
   "limit.device.hint":
     "この会話の要約を添えて {label}（{model}）でスレッドを開始します。このデバイスからプッシュしていない変更は引き継がれません。",
   "limit.device.fresh": "{label} で新しく始める（要約のみ）",

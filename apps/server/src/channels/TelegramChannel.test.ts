@@ -92,9 +92,13 @@ const makeHarness = Effect.gen(function* () {
               projectId === PROJECT_ID
                 ? Option.some({
                     projectId: PROJECT_ID,
-                    title: "Errands",
+                    title: "Percy",
                     deletedAt: null,
-                    workspaceSettings: { coordinatorThreadId: COORDINATOR, paused: false },
+                    workspaceSettings: {
+                      kind: "personal",
+                      coordinatorThreadId: COORDINATOR,
+                      paused: false,
+                    },
                   })
                 : Option.none(),
             ),
@@ -108,9 +112,13 @@ const makeHarness = Effect.gen(function* () {
           getProjectThreadRecords: (
             _key: unknown,
             _fields: unknown,
-            filter: { messageIds?: ReadonlyArray<string>; messageRunIds?: ReadonlyArray<string> },
+            filter: {
+              messageIds?: ReadonlyArray<string>;
+              messageRunIds?: ReadonlyArray<string>;
+            } = {},
           ) =>
             Effect.succeed({
+              runs: [],
               messages: messages.filter(
                 (message) =>
                   (filter.messageIds === undefined || filter.messageIds.includes(message.id)) &&
@@ -170,7 +178,7 @@ it.effect("pairs the chat that sends the code, then forwards and answers", () =>
           yield* Queue.offer(harness.updates, [update(2, `/start ${code}`)]);
           const pairedReply = yield* Queue.take(harness.sent);
           assert.strictEqual(pairedReply.chatId, 42);
-          assert.include(pairedReply.text, "Errands");
+          assert.include(pairedReply.text, "go to the coordinator of “Persi”");
           const status = yield* channel.status;
           assert.strictEqual(status.paired, true);
           assert.isNull(status.pairingCode);
@@ -243,7 +251,7 @@ it.effect("pairs the chat that sends the code, then forwards and answers", () =>
             payload: { id: "request-1", status: "pending" },
           } as unknown as OrchestrationV2DomainEvent);
           assert.strictEqual((yield* Queue.take(harness.sent)).text, "Here is your week.");
-          assert.include((yield* Queue.take(harness.sent)).text, "“Book flights” in Errands");
+          assert.include((yield* Queue.take(harness.sent)).text, "“Book flights” in Persi");
           assert.strictEqual(yield* Queue.size(harness.sent), 0);
 
           // A routine's run in its own thread goes back, headed by the thread's
@@ -309,6 +317,9 @@ it.effect("pairs the chat that sends the code, then forwards and answers", () =>
             "“Book flights”\n\nSearch traffic is steady.",
           );
           assert.strictEqual(yield* Queue.size(harness.sent), 0);
+
+          yield* Queue.offer(harness.updates, [update(6, "/status")]);
+          assert.include((yield* Queue.take(harness.sent)).text, "Project: Persi");
 
           const unpaired = yield* channel.unpair;
           assert.strictEqual(unpaired.paired, false);

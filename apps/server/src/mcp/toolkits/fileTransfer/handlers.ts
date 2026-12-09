@@ -36,6 +36,8 @@ import {
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { threadIsConversation } from "../../../project/assistantNarrowMode.ts";
+import { refuseNarrowProjectFileTransfer } from "../../../project/assistantAccess.ts";
 import { mayReturnToOrigin, projectInGrant } from "../../../fleet/workGrantPolicy.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -116,7 +118,8 @@ const offerCaller = Effect.gen(function* () {
   const roots = yield* io(() =>
     realRoots([
       ...covered.flatMap((shell) => [
-        shell.workspaceRoot,
+        // A project with no folder offers no folder of its own.
+        ...(shell.workspaceRoot === null ? [] : [shell.workspaceRoot]),
         ...(shell.workspaceSettings?.environment?.additionalFolders ?? []),
       ]),
       // These hold every project's checkouts, so they belong to a grant over all of them.
@@ -155,7 +158,7 @@ const localRoots = (thread: {
         ...(project === undefined
           ? []
           : [
-              project.workspaceRoot,
+              ...(project.workspaceRoot === null ? [] : [project.workspaceRoot]),
               ...(project.workspaceSettings?.environment?.additionalFolders ?? []),
             ]),
         ...(thread.worktreePath ? [thread.worktreePath] : []),
@@ -453,6 +456,10 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       if (input.machine === undefined || input.direction === undefined || input.path === undefined)
         return yield* invalid("Pass machine, direction and path, or transferId alone.");
       const { machine: machineName, direction, path } = input;
+      yield* refuseNarrowProjectFileTransfer(
+        thread.projectId,
+        threadIsConversation(thread) && direction === "get" && input.destinationPath === undefined,
+      );
       const remote = yield* RemoteWorkers.RemoteWorkers;
       const work = yield* workGrantOf(context);
       // Work another machine started here moves files only with that machine, and only

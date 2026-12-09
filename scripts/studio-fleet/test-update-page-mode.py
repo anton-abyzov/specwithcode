@@ -27,6 +27,11 @@ spec.loader.exec_module(f)
 START, END = '2026-10-22T14:00:00Z', '2026-10-22T14:06:00Z'
 
 
+# A release whose only FULL_READ migration is 069: the room checks below are about 069 and 072.
+def only_069():
+    return patch.dict(additive_migrations.FULL_READ, {69: additive_migrations.FULL_READ[69]}, clear=True)
+
+
 MIGRATED_THROUGH_71 = (
     ('CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, created_at TEXT, name TEXT)', []),
     ("INSERT INTO effect_sql_migrations VALUES (71, 'now', 'HotReadPartialIndexes')", []))
@@ -409,7 +414,8 @@ class Pipeline(unittest.TestCase):
         self.addCleanup(self.flow.kept.clear)
         mode = update_apply.PageMode.prepare(self.n, 'm4', self.expected, True, migrations=True)
         before, auth, _ = mode.snapshot()
-        self.assertEqual(mode.assert_fallback_room(), [])  # 072 pending asks no full-read room.
+        with only_069():  # 072 pending asks no full-read room, whatever disk this host has.
+            self.assertEqual(mode.assert_fallback_room(), [])
         self.flow.mark();self.flow.stop();self.flow.clone()
         mode.stopped(self.flow.held, before, auth, START, 'browser-cookie')
         new = self.flow.restart(writes=False);self.pid = 101
@@ -445,6 +451,10 @@ class Pipeline(unittest.TestCase):
         self.assertIsNone(mode.verdict)
 
     def test_fallback_room_counts_only_migrations_the_database_has_not_run(self):
+        with only_069():
+            self.fallback_room_counts_only_migrations_the_database_has_not_run()
+
+    def fallback_room_counts_only_migrations_the_database_has_not_run(self):
         mode, _, _ = self.prepare()
         self.assertIsNone(mode.live_migration)  # No migrations table: nothing to place it by, nothing counted.
         with patch.object(kept_lines, 'available_disk', return_value=1):
@@ -456,12 +466,12 @@ class Pipeline(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, 'migration 069'): mode.assert_fallback_room()
             self.flow.old.commit(("INSERT INTO effect_sql_migrations VALUES (69, 'now', 'AuthSessionProofKeyThumbprint')", []))
             mode.read()
-            self.assertEqual(mode.assert_fallback_room(), [])  # Already migrated: the page proof applies.
+            self.assertEqual(mode.assert_fallback_room(), additive_migrations.full_read_pending(69))  # 069 ran: not counted.
             # 072 still to run asks no room: its declared rebuild keeps the page proof.
             self.flow.old.commit(("INSERT INTO effect_sql_migrations VALUES (71, 'now', 'HotReadPartialIndexes')", []))
             mode.read()
             self.assertEqual(mode.live_migration, 71)
-            self.assertEqual(mode.assert_fallback_room(), [])
+            self.assertEqual(mode.assert_fallback_room(), additive_migrations.full_read_pending(71))
 
     def test_unheld_admission_keeps_full_protocol(self):
         self.assertIsNone(update_apply.PageMode.prepare(self.n, 'm4', {}, True))
@@ -578,7 +588,7 @@ class ApplyBranches(unittest.TestCase):
         self.old.commit(*MIGRATED_THROUGH_68)  # 069 still to run.
         with patch.object(kept_lines, 'available_disk', return_value=12 * 10 ** 9), \
              patch.object(update_apply, 'largest_table_bytes', return_value=11_500_000_000), \
-             self.assertRaisesRegex(AssertionError, r'full database read that migration 069 needs.*needs (\d+\.\d) GB, 12.0 GB free') as caught:
+             self.assertRaisesRegex(AssertionError, r'full database read that migration 069(, \d{3})* needs.*needs (\d+\.\d) GB, 12.0 GB free') as caught:
             self.run_apply()
         reserve = self.update.backup_space_needed(self.h.own, self.h.home, self.update._clonefile())[0]
         self.assertIn('needs %.1f GB' % ((int(update_apply.FULL_READ_LINE_FACTOR * 11_500_000_000) + kept_lines.DISK_FLOOR_MARGIN + reserve) / 1e9), str(caught.exception))
@@ -598,10 +608,10 @@ class ApplyBranches(unittest.TestCase):
             self.run_apply()
         result = json.loads(self.h.output.read_text())
         self.assertEqual(result['phase'], 'verified')
-        self.assertEqual(result['fullReadMigrations'], [69])
+        self.assertEqual(result['fullReadMigrations'], additive_migrations.full_read_pending(68))
 
     def test_database_that_already_ran_every_full_read_migration_is_not_checked(self):
-        self.old.commit(*MIGRATED_THROUGH_68, ("INSERT INTO effect_sql_migrations VALUES (69, 'now', 'AuthSessionProofKeyThumbprint')", []))
+        self.old.commit(*MIGRATED_THROUGH_68, ("INSERT INTO effect_sql_migrations VALUES (%d, 'now', 'Newest')" % max(additive_migrations.FULL_READ), []))
         with patch.object(kept_lines, 'available_disk', return_value=1):
             self.run_apply()
         result = json.loads(self.h.output.read_text())
@@ -695,12 +705,16 @@ class FallbackRoom(unittest.TestCase):
             return update_apply.fallback_room(self.database, live, reserve, freed)
 
     def test_boundary_with_the_real_floor(self):
+        with only_069():
+            self.boundary_with_the_real_floor()
+
+    def boundary_with_the_real_floor(self):
         need = (int(update_apply.FULL_READ_LINE_FACTOR * update_apply.largest_table_bytes(self.database))
                 + kept_lines.DISK_FLOOR_MARGIN + 3 * 10 ** 9)
-        self.assertEqual(self.room(need, reserve=3 * 10 ** 9), [69])
+        self.assertEqual(self.room(need, reserve=3 * 10 ** 9), additive_migrations.full_read_pending(68))
         with self.assertRaisesRegex(AssertionError, 'migration 069'):
             self.room(need - 1, reserve=3 * 10 ** 9)
-        self.assertEqual(self.room(need - 10 ** 9, reserve=3 * 10 ** 9, freed=10 ** 9), [69])  # Kept lines let go first.
+        self.assertEqual(self.room(need - 10 ** 9, reserve=3 * 10 ** 9, freed=10 ** 9), additive_migrations.full_read_pending(68))  # Kept lines let go first.
         self.assertEqual(self.room(1, live=71), [])  # 072 pending: a declared rebuild, no full read.
         with self.assertRaisesRegex(AssertionError, 'GB free'):
             self.room(None)  # Cannot tell: refused.
@@ -714,8 +728,8 @@ class FallbackRoom(unittest.TestCase):
         with patch.object(update_apply, 'largest_table_bytes', return_value=11_500_000_000):
             need = int(update_apply.FULL_READ_LINE_FACTOR * 11_500_000_000) + kept_lines.DISK_FLOOR_MARGIN + reserve
             self.assertLess(need, kept_lines.disk_floor(22_400_000_000))
-            self.assertEqual(self.room(need, reserve=reserve), [69])
-            self.assertEqual(self.room(40 * 10 ** 9, reserve=reserve), [69])
+            self.assertEqual(self.room(need, reserve=reserve), additive_migrations.full_read_pending(68))
+            self.assertEqual(self.room(40 * 10 ** 9, reserve=reserve), additive_migrations.full_read_pending(68))
             with self.assertRaisesRegex(AssertionError, 'needs 34.2 GB, 18.0 GB free'):
                 self.room(18 * 10 ** 9, reserve=reserve)
 
@@ -726,7 +740,7 @@ class FallbackRoom(unittest.TestCase):
             update_apply.fallback_room(self.database, 68)
         room.assert_called_once_with(int(update_apply.FULL_READ_LINE_FACTOR * update_apply.largest_table_bytes(self.database)))
         with patch.object(kept_lines, 'spill_folder', return_value=None), patch.object(kept_lines, 'memory_room', return_value=True):
-            self.assertEqual(update_apply.fallback_room(self.database, 68), [69])
+            self.assertEqual(update_apply.fallback_room(self.database, 68), additive_migrations.full_read_pending(68))
 
     def test_live_migration_reads_the_newest_row_or_none(self):
         self.assertEqual(update_apply.live_migration(self.database), 71)

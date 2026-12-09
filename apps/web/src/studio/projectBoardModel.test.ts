@@ -18,17 +18,21 @@ import {
   boardCardBlocked,
   boardCardCanDemoteToPlanned,
   boardCardGroup,
+  boardCardKind,
   boardCardShelf,
   boardCardMachines,
   boardCardMatchesHealth,
+  boardCardMatchesKind,
   boardCardMoveOptions,
   boardCardOnMachine,
   boardCardPaused,
+  boardCardReadyToClose,
   boardCardTitle,
   boardColumnMore,
   boardDropRefusalReason,
   boardDropTargetAllowed,
   boardEdgeLabel,
+  boardExceptionRoutines,
   boardGroupCounts,
   boardGroups,
   boardHealthOptions,
@@ -40,9 +44,11 @@ import {
   boardPullRequestChip,
   boardPullRequestStates,
   boardReasons,
+  boardRoutineMatchesKind,
   boardStuckChip,
   boardRestCanContinue,
   boardThreadEvidence,
+  boardWaitingEvidence,
   boardThreadOrder,
   boardWithPromotions,
   incrementNumber,
@@ -361,7 +367,15 @@ describe("board groups", () => {
   ];
 
   it("lists the columns with the two drawers beside Planned, and four columns side by side", () => {
-    expect(BOARD_GROUPS).toEqual(["active", "review", "needsFix", "planned", "parked", "done"]);
+    expect(BOARD_GROUPS).toEqual([
+      "needsYou",
+      "active",
+      "review",
+      "needsFix",
+      "planned",
+      "parked",
+      "done",
+    ]);
     expect(BOARD_GROUPS_WIDE).toEqual(["planned", "active", "review", "done"]);
     expect(BOARD_SHELVES).toEqual(["needsFix", "parked"]);
   });
@@ -402,6 +416,7 @@ describe("board groups", () => {
   it("takes the shelved cards out of the Planned count, with or without the server's counts", () => {
     const columns = { planned: 5, active: 3, review: 1, done: 40 };
     expect(boardGroupCounts({ ...columns, parked: 2, needsFix: 2 })).toEqual({
+      needsYou: 0,
       planned: 1,
       active: 3,
       review: 1,
@@ -411,9 +426,18 @@ describe("board groups", () => {
     });
     // An older server counts no shelves: the cards at hand do.
     const counts = boardGroupCounts(columns, cards);
-    expect(counts).toEqual({ planned: 1, active: 3, review: 1, done: 40, parked: 2, needsFix: 2 });
+    expect(counts).toEqual({
+      needsYou: 0,
+      planned: 1,
+      active: 3,
+      review: 1,
+      done: 40,
+      parked: 2,
+      needsFix: 2,
+    });
     expect(Object.values(counts).reduce((sum, value) => sum + value, 0)).toBe(49);
     expect(boardGroupCounts({ planned: 0, active: 0, review: 0, done: 0 })).toEqual({
+      needsYou: 0,
       planned: 0,
       active: 0,
       review: 0,
@@ -502,6 +526,7 @@ describe("board health strip", () => {
 
     expect(BOARD_HEALTH_FILTERS).toEqual([
       "live",
+      "needsYou",
       "ready",
       "blocked",
       "needsFix",
@@ -521,6 +546,11 @@ describe("board health strip", () => {
     expect(boardCardMatchesHealth(liveCard, [{ tone: "working" }], "stalled", now)).toBe(false);
     expect(boardCardMatchesHealth(stalledCard, [], "stalled", now)).toBe(true);
     expect(boardCardMatchesHealth(reviewCard, [], "ready", now)).toBe(true);
+    // Ready to close is an agent's job; a waiting thread moves the card to Needs you instead.
+    expect(boardCardMatchesHealth(reviewCard, [], "needsYou", now)).toBe(false);
+    expect(boardCardMatchesHealth(reviewCard, [{ tone: "waiting" }], "needsYou", now)).toBe(true);
+    expect(boardCardMatchesHealth(reviewCard, [{ tone: "waiting" }], "ready", now)).toBe(false);
+    expect(boardCardMatchesHealth(parkedCard, [{ tone: "waiting" }], "needsYou", now)).toBe(false);
     expect(boardCardMatchesHealth(blockedOnly, [], "blocked", now)).toBe(true);
     expect(boardCardMatchesHealth(notStartedCard, [], "unstarted", now)).toBe(true);
     // Done cards never match open health filters.
@@ -530,6 +560,7 @@ describe("board health strip", () => {
 
     expect(boardHealthOptions(all, threads, now)).toEqual([
       { id: "live", label: "Live", count: 1 },
+      { id: "needsYou", label: "Needs you", count: 0 },
       { id: "ready", label: "Ready to close", count: 1 },
       { id: "blocked", label: "Blocked", count: 1 },
       { id: "needsFix", label: "Needs fix", count: 1 },
@@ -926,7 +957,9 @@ describe("cards moved into Active by their threads", () => {
       ["0006-f", [{ tone: "working" }]],
       ["0007-g", [{ tone: "working" }]],
     ]);
-    expect(boardThreadEvidence(cards, threads)).toEqual(["0001-a", "0003-c"]);
+    // A thread waiting on the person is not at work: Needs you lists the card,
+    // and once answered and idle it goes back to Planned, not Active.
+    expect(boardThreadEvidence(cards, threads)).toEqual(["0001-a"]);
   });
 
   it("only grows within one refresh and settles on the next", () => {
@@ -1056,4 +1089,204 @@ describe("where a card comes from and what is left", () => {
     expect(boardBehindLine({ ref: "origin/main", count: 0, fetchedAt: null }, english)).toBeNull();
     expect(boardBehindLine(undefined, english)).toBeNull();
   });
+});
+
+describe("Needs you, Kind filter, and exception-only routines", () => {
+  it("separates waiting-on-user Needs you cards from ready-to-close cards", () => {
+    const waitingActive = {
+      ...card("0010-wait", "active"),
+      tasks: { total: 4, done: 1 },
+    };
+    const parked = { ...card("0011-park", "planned"), status: "paused", paused: true };
+    const ready = {
+      ...card("0012-done-tasks", "review"),
+      tasks: { total: 3, done: 3 },
+    };
+    // Every task done and a question open: the person's answer comes first.
+    const readyAsking = {
+      ...card("0013-done-asks", "review"),
+      tasks: { total: 2, done: 2 },
+    };
+    const threads = new Map([
+      ["0010-wait", [{ tone: "waiting" }]],
+      ["0011-park", [{ tone: "waiting" }]],
+      ["0012-done-tasks", [{ tone: "idle" }]],
+      ["0013-done-asks", [{ tone: "limited" }]],
+    ]);
+
+    const all = [waitingActive, parked, ready, readyAsking];
+    const waiting = boardWaitingEvidence(all, threads);
+    expect([...waiting]).toEqual(["0010-wait", "0013-done-asks"]);
+
+    const base = { cards: all, counts: { planned: 1, active: 1, review: 2, done: 0 } };
+    const promoted = boardWithPromotions(base, new Set());
+    const movedWaiting = promoted.cards.find((c) => c.incrementId === "0010-wait")!;
+    const readyCard = promoted.cards.find((c) => c.incrementId === "0012-done-tasks")!;
+
+    // The column stays; Needs you is the group the waiting set lists it under.
+    expect(movedWaiting.column).toBe("active");
+    const groups = boardGroups(promoted.cards, waiting);
+    expect(groups.needsYou.map((c) => c.incrementId)).toEqual(["0010-wait", "0013-done-asks"]);
+    expect(groups.review.map((c) => c.incrementId)).toEqual(["0012-done-tasks"]);
+    expect(groups.active).toEqual([]);
+    expect(boardGroupCounts(promoted.counts, promoted.cards, waiting)).toMatchObject({
+      needsYou: 2,
+      active: 0,
+      review: 1,
+      planned: 0,
+      parked: 1,
+    });
+    // Answered: the same cards with no waiting thread go straight back.
+    const answered = boardWaitingEvidence(all, new Map([["0010-wait", [{ tone: "working" }]]]));
+    expect(answered.size).toBe(0);
+    expect(boardGroups(promoted.cards, answered).active.map((c) => c.incrementId)).toEqual([
+      "0010-wait",
+    ]);
+    expect(boardDropRefusalReason(ready, "needsYou")).toContain("waits on you");
+    expect(boardDropRefusalReason(movedWaiting, "review")).toContain("An agent then verifies");
+    expect(boardCardReadyToClose(movedWaiting)).toBe(false);
+    expect(boardCardReadyToClose(readyCard)).toBe(true);
+    expect(boardCardMoveOptions(movedWaiting).map((o) => o.target)).not.toContain("done");
+    expect(boardDropTargetAllowed(movedWaiting, "done")).toBeNull();
+    expect(boardAsk(movedWaiting)?.label).toBe("Continue");
+    expect(boardCardMoveOptions(readyCard).map((o) => o.target)).toContain("done");
+    expect(boardAsk(readyCard)?.label).toBe("Review and close");
+  });
+
+  it("classifies and filters Engineering vs Marketing cards conservatively", () => {
+    const eng = card("0100-thread-launch-post", "active");
+    const mkt = { ...card("0101-linkedin-campaign", "active"), kind: "marketing" as const };
+    expect(boardCardKind(eng)).toBe("engineering");
+    expect(boardCardKind(mkt)).toBe("marketing");
+    expect(boardCardMatchesKind(eng, "all")).toBe(true);
+    expect(boardCardMatchesKind(eng, "engineering")).toBe(true);
+    expect(boardCardMatchesKind(eng, "marketing")).toBe(false);
+    expect(boardCardMatchesKind(eng, "routines")).toBe(false);
+    expect(boardCardMatchesKind(mkt, "marketing")).toBe(true);
+    expect(boardCardMatchesKind(mkt, "engineering")).toBe(false);
+  });
+
+  it("surfaces only enabled, failed/waiting/draft-ready routines for this project without increment duplicates", () => {
+    const threadsById = new Map([
+      ["t-wait", { tone: "waiting", status: "Needs input" }],
+      ["t-draft", { tone: "idle", status: "Idle" }],
+      ["t-draft-settled", { tone: "resolved", status: "Resolved" }],
+      ["t-draft-running", { tone: "working", status: "Working" }],
+      ["t-inc", { tone: "waiting", status: "Needs input" }],
+    ]);
+    const tasks = [
+      {
+        id: "r-fail",
+        projectId: "atlas",
+        title: "Nightly backup",
+        enabled: true,
+        lastRunStatus: "failed",
+        lastRunError: "Disk full on /srv",
+        lastRunAt: "2026-11-14T11:00:00.000Z",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+      {
+        id: "r-wait",
+        projectId: "atlas",
+        title: "Social queue triage",
+        enabled: true,
+        threadId: "t-wait",
+        lastRunStatus: "succeeded",
+        updatedAt: "2026-11-14T11:30:00.000Z",
+      },
+      {
+        id: "r-draft",
+        projectId: "atlas",
+        title: "Weekly newsletter draft",
+        enabled: true,
+        threadId: "t-draft",
+        lastRunStatus: "succeeded",
+        brief: { prepareOnly: true },
+        updatedAt: "2026-11-14T11:15:00.000Z",
+      },
+      {
+        id: "r-draft-settled",
+        projectId: "atlas",
+        title: "Settled draft",
+        enabled: true,
+        threadId: "t-draft-settled",
+        lastRunStatus: "succeeded",
+        brief: { prepareOnly: true },
+        updatedAt: "2026-11-14T11:10:00.000Z",
+      },
+      {
+        id: "r-draft-running",
+        projectId: "atlas",
+        title: "Running draft",
+        enabled: true,
+        threadId: "t-draft-running",
+        lastRunStatus: "succeeded",
+        brief: { prepareOnly: true },
+        updatedAt: "2026-11-14T11:10:00.000Z",
+      },
+      {
+        id: "r-disabled",
+        projectId: "atlas",
+        title: "Disabled failing routine",
+        enabled: false,
+        lastRunStatus: "failed",
+        lastRunError: "Old error",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+      {
+        id: "r-other-project",
+        projectId: "other",
+        title: "Other project failure",
+        enabled: true,
+        lastRunStatus: "failed",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+      {
+        id: "r-dup-increment",
+        projectId: "atlas",
+        title: "Increment-bound routine",
+        enabled: true,
+        threadId: "t-inc",
+        lastRunStatus: "succeeded",
+        updatedAt: "2026-11-14T11:20:00.000Z",
+      },
+      {
+        id: "r-healthy",
+        projectId: "atlas",
+        title: "Healthy cron",
+        enabled: true,
+        lastRunStatus: "succeeded",
+        updatedAt: "2026-11-14T11:00:00.000Z",
+      },
+    ];
+
+    const exceptions = boardExceptionRoutines(tasks, "atlas", threadsById, new Set(["t-inc"]));
+    expect(exceptions.map((r) => [r.id, r.exception, r.kind])).toEqual([
+      ["r-wait", "waiting", "marketing"],
+      ["r-draft", "draft", "marketing"],
+      ["r-fail", "failed", "engineering"],
+    ]);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "all")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "routines")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "marketing")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[0]!, "engineering")).toBe(false);
+    expect(boardRoutineMatchesKind(exceptions[2]!, "engineering")).toBe(true);
+    expect(boardRoutineMatchesKind(exceptions[2]!, "marketing")).toBe(false);
+  });
+});
+
+it("emits one scheduled marketing card unless a visible increment represents its thread", () => {
+  const schedule = {
+    id: "newsletter",
+    projectId: "project",
+    title: "Weekly newsletter",
+    enabled: true,
+    environmentId: "desk",
+    threadId: "writer",
+  };
+  const list = (ids: string[]) =>
+    boardExceptionRoutines([schedule], "project", new Map(), new Set(ids), true);
+  expect(list([])).toMatchObject([{ id: "newsletter", exception: "schedule" }]);
+  expect(list(["writer"])).toEqual([]);
+  expect(list(["desk\u0000writer"])).toEqual([]);
 });

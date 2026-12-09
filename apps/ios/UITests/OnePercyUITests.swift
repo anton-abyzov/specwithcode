@@ -1,6 +1,6 @@
 import XCTest
 
-/// One Percy for linked machines (1448 AC-14), on the `one-percy` sample
+/// One Persi for linked machines (1448 AC-14), on the `one-percy` sample
 /// data: Studio and Laptop hold linked seats, Desktop's assistant never joined.
 @MainActor
 final class OnePercyUITests: SWCUITestCase {
@@ -13,22 +13,22 @@ final class OnePercyUITests: SWCUITestCase {
 
     let percy = app.buttons["drawer.percy.env-studio"]
     let own = app.buttons["drawer.percy.env-desktop"]
-    waitFor(percy, "The drawer should list the linked Percy")
+    waitFor(percy, "The drawer should list the linked Persi")
     waitFor(own, "The drawer should list the assistant that did not join")
     XCTAssertFalse(app.buttons["drawer.percy.env-laptop"].exists, "Laptop's seat should not be a row of its own")
     XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "drawer.percy.")).count, 2)
     // The linked row names no machine; the other says where it is and that it did not join.
     XCTAssertFalse(percy.label.contains("Studio") || percy.label.contains("Laptop"), "The linked row should name no machine: \(percy.label)")
-    XCTAssertTrue(own.label.contains("Percy on Desktop"), "Unexpected label: \(own.label)")
+    XCTAssertTrue(own.label.contains("Persi on Desktop"), "Unexpected label: \(own.label)")
     XCTAssertTrue(own.label.contains("not joined"), "Unexpected label: \(own.label)")
-    attachScreenshot("Drawer with one Percy")
+    attachScreenshot("Drawer with one Persi")
   }
 
   func testPercysChatsComeFromEverySeatWithTheirMachine() throws {
     launch(fixture: "one-percy")
     waitForHome()
     tap(hittableButton("Topics"))
-    waitFor(text(startingWith: "Topics"), "Percy's chat list did not open")
+    waitFor(text(startingWith: "Topics"), "Persi's chat list did not open")
 
     // Chats from both seats, each naming its machine.
     let onStudio = button(startingWith: "Plan the week")
@@ -39,8 +39,8 @@ final class OnePercyUITests: SWCUITestCase {
     XCTAssertTrue(onLaptop.label.contains("Laptop") || (onLaptop.value as? String)?.contains("Laptop") == true, "The chat should name Laptop: \(onLaptop.label) / \(String(describing: onLaptop.value))")
     XCTAssertFalse(button(startingWith: "Sort the old notes").exists, "Desktop's assistant did not join, so its chats stay out")
     XCTAssertFalse(element(containing: offlineLine).exists)
-    waitFor(element(containing: "Percy is the same on each machine where you turned it on."))
-    attachScreenshot("Percy chats with machine tags")
+    waitFor(element(containing: "Persi is the same on each machine where you turned it on."))
+    attachScreenshot("Persi chats with machine tags")
 
     // A chat opens on the machine that owns it.
     tap(onLaptop)
@@ -49,19 +49,19 @@ final class OnePercyUITests: SWCUITestCase {
     let machine = app.buttons["chat.machine"]
     waitFor(machine)
     XCTAssertTrue(machine.label.hasPrefix("Laptop,"), "Unexpected chat machine: \(machine.label)")
-    attachScreenshot("Percy chat on Laptop")
+    attachScreenshot("Persi chat on Laptop")
   }
 
   func testAnOfflineSeatIsOneQuietLine() throws {
     launch(fixture: "one-percy-away")
     waitForHome()
     // The phone talks to Studio, which is online.
-    XCTAssertTrue(button(startingWith: "Percy, Coordinator").label.contains("Studio"))
+    XCTAssertTrue(button(startingWith: "Persi, Coordinator").label.contains("Studio"))
     tap(hittableButton("Topics"))
-    waitFor(text(startingWith: "Topics"), "Percy's chat list did not open")
+    waitFor(text(startingWith: "Topics"), "Persi's chat list did not open")
     waitFor(element(containing: offlineLine), "The list should say Laptop is offline")
     waitFor(button(startingWith: "Plan the week"))
     XCTAssertFalse(button(startingWith: "Book flights to Lisbon").exists, "Laptop's chats wait for Laptop")
-    attachScreenshot("Percy chats with Laptop offline")
+    attachScreenshot("Persi chats with Laptop offline")
   }
 }

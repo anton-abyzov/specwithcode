@@ -254,6 +254,7 @@ it("offers agents reads, reply drafts and card-approved sending only, and no way
     "studio_google_calendar_events",
     "studio_google_drive_read",
     "studio_google_drive_search",
+    "studio_google_gmail_compose",
     "studio_google_gmail_create_draft",
     "studio_google_gmail_propose_send",
     "studio_google_gmail_read",

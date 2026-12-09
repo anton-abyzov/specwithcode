@@ -47,6 +47,12 @@ export const OrchestratorMcpMachineLoadSample = Schema.Struct({
   diskFreeGiB: Schema.optionalKey(Schema.Number),
   /** Actively working thread runs on this machine (excluding runs waiting on user input). */
   activeRuns: NonNegativeInt,
+  /**
+   * Nothing at all is running or waiting: no runs, queued messages, open
+   * requests, scheduled task runs or folder copies (the same check a quiet
+   * update uses). Older servers omit it, and a missing value is never quiet.
+   */
+  quiet: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestratorMcpMachineLoadSample = typeof OrchestratorMcpMachineLoadSample.Type;
 

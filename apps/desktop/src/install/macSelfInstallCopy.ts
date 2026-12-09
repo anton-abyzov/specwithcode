@@ -47,7 +47,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
       "SpecWithCode is running from the disk image. Install it in the {folder} folder so it stays after you eject the disk image and keeps itself up to date.",
     replaceDetail: "The older version in the {folder} folder is replaced. Your settings stay.",
     userFolderDetail:
-      "This Mac only lets administrators add apps to the main Applications folder, so SpecWithCode goes into the Applications folder in your home folder, for you only. If you put the disk image copy in the Dock, replace it with the new one.",
+      "This Mac only lets administrators add apps to the main Applications folder, so SpecWithCode goes into the Applications folder in your home folder, for you only.",
     install: "Install",
     notNow: "Not now",
     installedTitle: "SpecWithCode is already installed",
@@ -72,7 +72,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
       "SpecWithCode запущен с образа диска. Установите его в папку {folder}: тогда он останется после извлечения образа и будет обновляться сам.",
     replaceDetail: "Старая версия в папке {folder} будет заменена. Настройки сохранятся.",
     userFolderDetail:
-      "На этом Mac добавлять приложения в общую папку «Программы» могут только администраторы, поэтому SpecWithCode будет установлен в папку «Программы» в вашей домашней папке, только для вас. Если вы закрепили копию с образа диска в Dock, замените её новой.",
+      "На этом Mac добавлять приложения в общую папку «Программы» могут только администраторы, поэтому SpecWithCode будет установлен в папку «Программы» в вашей домашней папке, только для вас.",
     install: "Установить",
     notNow: "Не сейчас",
     installedTitle: "SpecWithCode уже установлен",
@@ -97,7 +97,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
     replaceDetail:
       "Se reemplaza la versión anterior de la carpeta {folder}. Tus ajustes se conservan.",
     userFolderDetail:
-      "En este Mac solo los administradores pueden añadir apps a la carpeta Aplicaciones principal, así que SpecWithCode se instala en la carpeta Aplicaciones de tu carpeta de inicio, solo para ti. Si pusiste la copia de la imagen de disco en el Dock, cámbiala por la nueva.",
+      "En este Mac solo los administradores pueden añadir apps a la carpeta Aplicaciones principal, así que SpecWithCode se instala en la carpeta Aplicaciones de tu carpeta de inicio, solo para ti.",
     install: "Instalar",
     notNow: "Ahora no",
     installedTitle: "SpecWithCode ya está instalado",
@@ -122,7 +122,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
       "SpecWithCode 正在从磁盘映像运行。将它安装到“{folder}”文件夹，推出磁盘映像后它仍然可用，并会自动更新。",
     replaceDetail: "“{folder}”文件夹中的旧版本将被替换，你的设置会保留。",
     userFolderDetail:
-      "这台 Mac 只允许管理员向主“应用程序”文件夹添加应用，因此 SpecWithCode 会安装到你个人文件夹中的“应用程序”文件夹，仅供你使用。如果你把磁盘映像中的副本放进了程序坞，请换成新的副本。",
+      "这台 Mac 只允许管理员向主“应用程序”文件夹添加应用，因此 SpecWithCode 会安装到你个人文件夹中的“应用程序”文件夹，仅供你使用。",
     install: "安装",
     notNow: "以后再说",
     installedTitle: "SpecWithCode 已安装",
@@ -147,7 +147,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
     replaceDetail:
       "{folder}フォルダにある古いバージョンは置き換えられます。設定はそのまま残ります。",
     userFolderDetail:
-      "この Mac では、メインの「アプリケーション」フォルダにアプリを追加できるのは管理者だけです。そのため SpecWithCode はホームフォルダ内の「アプリケーション」フォルダに、あなた専用としてインストールされます。ディスクイメージのコピーを Dock に置いている場合は、新しいものに置き換えてください。",
+      "この Mac では、メインの「アプリケーション」フォルダにアプリを追加できるのは管理者だけです。そのため SpecWithCode はホームフォルダ内の「アプリケーション」フォルダに、あなた専用としてインストールされます。",
     install: "インストール",
     notNow: "今はしない",
     installedTitle: "SpecWithCode はインストール済みです",
@@ -174,7 +174,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
       "O SpecWithCode está rodando a partir da imagem de disco. Instale-o na pasta {folder} para que ele continue disponível depois de ejetar a imagem e se atualize sozinho.",
     replaceDetail: "A versão antiga na pasta {folder} será substituída. Suas configurações ficam.",
     userFolderDetail:
-      "Neste Mac, só administradores podem adicionar apps à pasta Aplicativos principal. Por isso o SpecWithCode será instalado na pasta Aplicativos da sua pasta pessoal, só para você. Se você colocou a cópia da imagem de disco no Dock, troque pela nova.",
+      "Neste Mac, só administradores podem adicionar apps à pasta Aplicativos principal. Por isso o SpecWithCode será instalado na pasta Aplicativos da sua pasta pessoal, só para você.",
     install: "Instalar",
     notNow: "Agora não",
     installedTitle: "O SpecWithCode já está instalado",
@@ -199,7 +199,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
       "SpecWithCode가 디스크 이미지에서 실행 중입니다. {folder} 폴더에 설치하면 디스크 이미지를 추출한 뒤에도 남아 있고 스스로 업데이트됩니다.",
     replaceDetail: "{folder} 폴더에 있는 이전 버전이 교체됩니다. 설정은 그대로 유지됩니다.",
     userFolderDetail:
-      "이 Mac에서는 관리자만 기본 응용 프로그램 폴더에 앱을 추가할 수 있어서, SpecWithCode는 홈 폴더의 응용 프로그램 폴더에 나만 쓰도록 설치됩니다. 디스크 이미지의 사본을 Dock에 넣었다면 새 사본으로 바꾸세요.",
+      "이 Mac에서는 관리자만 기본 응용 프로그램 폴더에 앱을 추가할 수 있어서, SpecWithCode는 홈 폴더의 응용 프로그램 폴더에 나만 쓰도록 설치됩니다.",
     install: "설치",
     notNow: "나중에",
     installedTitle: "SpecWithCode가 이미 설치되어 있습니다",
@@ -224,7 +224,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
     replaceDetail:
       "Die ältere Version im Ordner {folder} wird ersetzt. Deine Einstellungen bleiben.",
     userFolderDetail:
-      "Auf diesem Mac dürfen nur Administratoren Apps zum Hauptordner „Programme“ hinzufügen. SpecWithCode wird deshalb in den Ordner „Programme“ in deinem Benutzerordner installiert, nur für dich. Wenn du die Kopie vom Disk-Image ins Dock gelegt hast, ersetze sie durch die neue.",
+      "Auf diesem Mac dürfen nur Administratoren Apps zum Hauptordner „Programme“ hinzufügen. SpecWithCode wird deshalb in den Ordner „Programme“ in deinem Benutzerordner installiert, nur für dich.",
     install: "Installieren",
     notNow: "Nicht jetzt",
     installedTitle: "SpecWithCode ist schon installiert",
@@ -251,7 +251,7 @@ const COPY: Readonly<Record<SelfInstallLocale, SelfInstallCopy>> = {
     replaceDetail:
       "L’ancienne version du dossier {folder} est remplacée. Vos réglages sont conservés.",
     userFolderDetail:
-      "Sur ce Mac, seuls les administrateurs peuvent ajouter des apps au dossier Applications principal. SpecWithCode est donc installé dans le dossier Applications de votre dossier personnel, pour vous seul. Si vous avez placé la copie de l’image disque dans le Dock, remplacez-la par la nouvelle.",
+      "Sur ce Mac, seuls les administrateurs peuvent ajouter des apps au dossier Applications principal. SpecWithCode est donc installé dans le dossier Applications de votre dossier personnel, pour vous seul.",
     install: "Installer",
     notNow: "Plus tard",
     installedTitle: "SpecWithCode est déjà installé",

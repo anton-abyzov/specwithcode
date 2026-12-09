@@ -1,6 +1,7 @@
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { ModelCapabilities } from "@specweave-studio/contracts";
 import {
+  CLAUDE_FAST_MODE_DESCRIPTION,
   CLAUDE_ULTRACODE_DESCRIPTOR,
   type ClaudeCatalogModel,
   type ClaudeModelCatalog,
@@ -79,7 +80,16 @@ function capabilities(row: ModelInfo, existing?: ClaudeCatalogModel): ModelCapab
   if (row.supportsFastMode !== undefined)
     replace(
       "fastMode",
-      row.supportsFastMode ? [{ id: "fastMode", label: "Fast Mode", type: "boolean" }] : [],
+      row.supportsFastMode
+        ? [
+            {
+              id: "fastMode",
+              label: "Fast Mode",
+              type: "boolean",
+              description: CLAUDE_FAST_MODE_DESCRIPTION,
+            },
+          ]
+        : [],
     );
   return { optionDescriptors: descriptors };
 }

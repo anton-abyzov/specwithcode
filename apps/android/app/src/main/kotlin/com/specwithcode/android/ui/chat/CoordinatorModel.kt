@@ -11,7 +11,7 @@ import androidx.compose.ui.platform.testTag
 import com.specwithcode.sync.ProjectSettingsDraft
 
 /**
- * A project coordinator's or Percy's model above the composer. Port of the iPhone's coordinator
+ * A project coordinator's or Persi's model above the composer. Port of the iPhone's coordinator
  * model button: it shows the saved model and, where the phone may operate the machine, opens the
  * picker.
  */

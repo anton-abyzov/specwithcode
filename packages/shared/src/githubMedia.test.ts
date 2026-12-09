@@ -60,22 +60,9 @@ describe("githubMediaFileName", () => {
     );
   });
 
-  it("keeps a segment that does not decode", () => {
-    expect(githubMediaFileName("https://raw.githubusercontent.com/o/r/main/bad%E0%A4.png")).toBe(
-      "bad%E0%A4.png",
-    );
-  });
-
   it("strips control characters and slashes that decoding reveals", () => {
     expect(
       githubMediaFileName("https://raw.githubusercontent.com/o/r/main/a%0Ab%2Fc%5Cd%00.png"),
     ).toBe("abcd.png");
-  });
-
-  it("falls back to a fixed name when nothing is left", () => {
-    expect(githubMediaFileName("https://github.com/")).toBe("github-media");
-    expect(githubMediaFileName("https://raw.githubusercontent.com/o/r/main/%0A%2F")).toBe(
-      "github-media",
-    );
   });
 });

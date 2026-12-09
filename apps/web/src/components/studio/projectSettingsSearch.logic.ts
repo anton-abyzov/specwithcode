@@ -6,6 +6,7 @@ import {
 
 export type ProjectSettingsTab =
   | "general"
+  | "models"
   | "memory"
   | "services"
   | "environment"
@@ -14,7 +15,9 @@ export type ProjectSettingsTab =
 
 export const PROJECT_SETTINGS_TAB_LABELS: Readonly<Record<ProjectSettingsTab, string>> = {
   general: "General",
-  memory: "Memory",
+  models: "Models",
+  // The page holds the project's instructions and knowledge; its id stays "memory" for saved links.
+  memory: "Instructions",
   services: "Services",
   environment: "Environment",
   usage: "Usage",
@@ -23,6 +26,7 @@ export const PROJECT_SETTINGS_TAB_LABELS: Readonly<Record<ProjectSettingsTab, st
 
 export const PROJECT_SETTINGS_TABS: readonly ProjectSettingsTab[] = [
   "general",
+  "models",
   "memory",
   "environment",
   "usage",
@@ -32,7 +36,7 @@ export const PROJECT_SETTINGS_TABS: readonly ProjectSettingsTab[] = [
 /** Only the personal assistant has Services: its connections are one person's accounts. */
 export function projectSettingsTabs(personal: boolean): readonly ProjectSettingsTab[] {
   return personal
-    ? ["general", "memory", "services", "environment", "usage", "routines"]
+    ? ["general", "models", "memory", "services", "environment", "usage", "routines"]
     : PROJECT_SETTINGS_TABS;
 }
 
@@ -62,15 +66,17 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
   },
   {
     id: "project-folder",
-    title: "Project folder",
-    tab: "general",
-    anchors: ["Project folder"],
-    searchTerms: ["move path workspace root"],
+    title: "Where it runs (folder, optional)",
+    tab: "environment",
+    anchors: ["Where it runs"],
+    searchTerms: [
+      "project folder move path workspace root attach detach repository machine optional",
+    ],
   },
   {
     id: "project-use-worktrees",
     title: "Use worktrees",
-    tab: "general",
+    tab: "environment",
     anchors: ["Workspace"],
     searchTerms: ["worktree isolated checkout branch new threads"],
   },
@@ -84,44 +90,84 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
   {
     id: "project-coordinator-model",
     title: "Coordinator model",
-    tab: "general",
-    anchors: ["Coordinator model", "Percy's model"],
+    tab: "models",
+    anchors: ["Coordinator model", "Persi's model"],
     searchTerms: ["provider reasoning thinking effort advanced"],
+  },
+  {
+    id: "thread-model-mode",
+    title: "New threads use",
+    tab: "models",
+    anchors: ["New threads use"],
+    searchTerms: ["tracks one model default start"],
   },
   {
     id: "project-worker-model",
     title: "Recommended model for threads",
-    tab: "general",
+    tab: "models",
     anchors: ["Recommended model for threads", "Recommended model for topics"],
     searchTerms: ["default worker subagent provider reasoning"],
   },
   {
-    id: "project-usage-limits",
-    title: "When a model runs out",
-    tab: "general",
-    anchors: ["When a model runs out"],
-    searchTerms: ["usage limits fallback provider runs out quota"],
-  },
-  {
     id: "project-recommended-model-providers",
     title: "Also served by",
-    tab: "general",
+    tab: "models",
     anchors: ["Also served by"],
     searchTerms: ["provider order copilot same model fallback"],
   },
   {
+    id: "project-models-customize",
+    title: "Customize for this project",
+    tab: "models",
+    anchors: ["Using your global setup", "Global setup, with"],
+    searchTerms: ["inherit follow global override own reset customize models setup"],
+  },
+  {
+    id: "project-daily-track",
+    title: "Daily track",
+    tab: "models",
+    anchors: ["Daily track"],
+    searchTerms: ["routine everyday model order fallback"],
+  },
+  {
+    id: "project-complex-track",
+    title: "Complex track",
+    tab: "models",
+    anchors: ["Complex track"],
+    searchTerms: ["hard work frontier model order fallback"],
+  },
+  {
     id: "project-adversarial-review",
-    title: "Adversarial review",
-    tab: "general",
-    anchors: ["Adversarial review"],
-    searchTerms: [
-      "review second opinion critique other model family reviewer order frontier automatic finished feature",
-    ],
+    title: "Reviewer order",
+    tab: "models",
+    anchors: ["Reviewer order"],
+    searchTerms: ["adversarial review second opinion critique other model family reviewer"],
+  },
+  {
+    id: "project-automatic-review",
+    title: "Automatic review",
+    tab: "models",
+    anchors: ["Automatic review"],
+    searchTerms: ["adversarial review finished feature increment automatic follow global on off"],
+  },
+  {
+    id: "project-review-depth",
+    title: "Review depth",
+    tab: "models",
+    anchors: ["Review depth"],
+    searchTerms: ["adversarial review frontier regular model tier"],
+  },
+  {
+    id: "project-usage-limits",
+    title: "When a limit hits",
+    tab: "models",
+    anchors: ["When a limit hits"],
+    searchTerms: ["usage limits fallback provider runs out quota model runs out"],
   },
   {
     id: "project-advisor",
     title: "Advisor",
-    tab: "general",
+    tab: "models",
     anchors: ["Advisor"],
     searchTerms: [
       "advisor second opinion stronger model consult review approach fable claude built-in brief consults",
@@ -132,8 +178,22 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     id: "project-auto-resume",
     title: "Auto-continue when limits reset",
     tab: "general",
-    anchors: ["Auto-continue this project's threads", "Auto-continue Percy's topics"],
+    anchors: ["Auto-continue this project's threads", "Auto-continue Persi's topics"],
     searchTerms: ["resume quota limit stop auto-continue recovery"],
+  },
+  {
+    id: "project-assistant-access",
+    title: "Persi can read and send work here",
+    tab: "general",
+    anchors: ["Persi can read and send work here"],
+    searchTerms: ["personal assistant persi percy access route status reach project switch"],
+  },
+  {
+    id: "project-shared-or-work",
+    title: "Shared or work project",
+    tab: "general",
+    anchors: ["Shared or work project"],
+    searchTerms: ["shared work employer team personal assistant persi percy access"],
   },
   {
     id: "project-worker-machine",
@@ -199,6 +259,20 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
     searchTerms: ["search mode index library rebuild rag"],
   },
   {
+    id: "project-narrow-conversations",
+    title: "Narrow conversations",
+    tab: "environment",
+    anchors: ["Narrow conversations"],
+    searchTerms: ["percy no shell narrow mode writes folder personal assistant safety"],
+  },
+  {
+    id: "project-assistant-reach",
+    title: "Use all my projects",
+    tab: "environment",
+    anchors: ["Use all my projects"],
+    searchTerms: ["persi percy reach all projects route approved folders card"],
+  },
+  {
     id: "project-additional-folders",
     title: "Other folders agents can use",
     tab: "environment",
@@ -250,8 +324,9 @@ export const PROJECT_SETTINGS_SEARCH_ROWS: readonly ProjectSettingsSearchRow[] =
 ];
 
 const TAB_SEARCH_TERMS: Readonly<Record<ProjectSettingsTab, readonly string[]>> = {
-  general: ["settings name goal model"],
-  memory: ["instructions notes knowledge"],
+  general: ["settings name goal"],
+  models: ["model tracks review advisor limits global customize"],
+  memory: ["instructions notes knowledge memory"],
   services: ["connect google email calendar drive notion todoist health finances browser"],
   environment: ["folders repositories connections"],
   usage: ["limits tokens"],

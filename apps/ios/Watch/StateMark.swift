@@ -1,9 +1,9 @@
 import SwiftUI
 import SWCWatchCore
 
-/// The SpecWithCode tile (a prompt chevron beside two lines) as the session's
-/// state: still when ready, its lines sweeping while thinking, and level bars
-/// while talking.
+/// The Persi tile (a prompt chevron and its underscore) as the session's
+/// state: still when ready, the underscore sweeping while thinking, and level
+/// bars while talking.
 struct StateMark: View {
   let phase: SessionPhase
   var size: CGFloat = 76
@@ -42,7 +42,7 @@ struct StateMark: View {
     switch phase {
     case .needsYou: WatchTheme.warn
     case .talking, .listening: WatchTheme.iris
-    default: Color(red: 0.36, green: 0.42, blue: 0.96)
+    default: Color(red: 0x5e / 255, green: 0x3f / 255, blue: 0xb6 / 255)
     }
   }
 
@@ -59,8 +59,8 @@ struct StateMark: View {
     let side = min(area.width, area.height)
     let tile = Path(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: side * 0.26, style: .continuous)
     canvas.fill(tile, with: .linearGradient(
-      Gradient(colors: [Color(red: 0.43137, green: 0.49020, blue: 1), Color(red: 0.29020, green: 0.34510, blue: 0.90980)]),
-      startPoint: .zero, endPoint: CGPoint(x: 0, y: side)
+      Gradient(colors: WatchTheme.tileColors),
+      startPoint: .zero, endPoint: CGPoint(x: side, y: side)
     ))
     let white = GraphicsContext.Shading.color(.white)
     let stroke = StrokeStyle(lineWidth: side * 0.085, lineCap: .round, lineJoin: .round)
@@ -93,20 +93,17 @@ struct StateMark: View {
 
     case .ready, .heard, .thinking:
       var chevron = Path()
-      chevron.move(to: CGPoint(x: side * 0.24, y: side * 0.34))
-      chevron.addLine(to: CGPoint(x: side * 0.42, y: side * 0.5))
-      chevron.addLine(to: CGPoint(x: side * 0.24, y: side * 0.66))
+      chevron.move(to: CGPoint(x: side * 0.26, y: side * 0.3))
+      chevron.addLine(to: CGPoint(x: side * 0.48, y: side * 0.5))
+      chevron.addLine(to: CGPoint(x: side * 0.26, y: side * 0.7))
       canvas.stroke(chevron, with: white, style: stroke)
-      // Two text lines; while thinking each grows and shrinks in turn.
-      let rows: [(y: CGFloat, full: CGFloat, shift: Double)] = [(0.42, 0.24, 0), (0.6, 0.16, 1.6)]
-      for row in rows {
-        let grow = phase == .thinking ? CGFloat(sin(time * 3.2 + row.shift) * 0.5 + 0.5) : 1
-        let length = side * (0.05 + (row.full - 0.05) * grow)
-        var line = Path()
-        line.move(to: CGPoint(x: side * 0.54, y: side * row.y))
-        line.addLine(to: CGPoint(x: side * 0.54 + length, y: side * row.y))
-        canvas.stroke(line, with: .color(.white.opacity(0.92)), style: stroke)
-      }
+      // The underscore; while thinking it grows and shrinks like a cursor.
+      let grow = phase == .thinking ? CGFloat(sin(time * 3.2) * 0.5 + 0.5) : 1
+      let length = side * (0.06 + 0.16 * grow)
+      var line = Path()
+      line.move(to: CGPoint(x: side * 0.56, y: side * 0.7))
+      line.addLine(to: CGPoint(x: side * 0.56 + length, y: side * 0.7))
+      canvas.stroke(line, with: .color(.white.opacity(0.92)), style: stroke)
     }
   }
 }

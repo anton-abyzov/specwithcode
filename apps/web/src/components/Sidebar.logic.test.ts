@@ -1068,6 +1068,49 @@ describe("searchSidebarThreads", () => {
       threads[2],
     ]);
   });
+
+  describe("by meaning (typed or spoken)", () => {
+    const now = new Date(2026, 11, 7, 12);
+    const day = (month: number, date: number) => new Date(2026, month - 1, date, 10).toISOString();
+    const dated = (id: string, title: string, created: string) => ({
+      ...searchThread(id, title, "Alpha"),
+      createdAt: created,
+      updatedAt: created,
+    });
+    const history = [
+      dated("old", "iPhone notification design", day(9, 10)),
+      dated("triage", "Morning triage", day(12, 1)),
+      dated("fix", "Fix iPhone notification badge", day(12, 2)),
+      dated("cleanup", "Old cleanup", day(8, 4)),
+    ];
+    const serverMatch = (threadId: string, messageAt: string) => ({
+      environmentId: localEnvironmentId,
+      threadId,
+      projectId: "project-a",
+      messageCreatedAt: messageAt,
+    });
+
+    it("ranks a spoken sentence's thread first and an older same-topic thread after the window", () => {
+      const result = searchSidebarThreads(
+        history,
+        "the thread where we fixed the iPhone notifications last week",
+        contentKeys("cleanup", "triage"),
+        {
+          now,
+          contentMatches: [serverMatch("cleanup", day(8, 4)), serverMatch("triage", day(12, 1))],
+        },
+      );
+      expect(result.map((thread) => thread.id)).toEqual(["fix", "triage", "old", "cleanup"]);
+    });
+
+    it("keeps exact title matches first and content matches in the server's order", () => {
+      const result = searchSidebarThreads(history, "triage", contentKeys("cleanup", "fix"), {
+        now,
+        contentMatches: [serverMatch("fix", day(12, 2)), serverMatch("cleanup", day(8, 4))],
+      });
+      expect(result.map((thread) => thread.id)).toEqual(["triage", "fix", "cleanup"]);
+    });
+  });
 });
 
 describe("sidebarProjectScopeItems", () => {
@@ -1083,7 +1126,7 @@ describe("sidebarProjectScopeItems", () => {
       },
     ],
   });
-  const groups = [group("Percy", "personal"), group("app")];
+  const groups = [group("Persi", "personal"), group("app")];
 
   it("never lists the personal assistant among projects", () => {
     expect(sidebarProjectScopeItems(groups, () => "/scratch", null)).toEqual([
@@ -1092,11 +1135,11 @@ describe("sidebarProjectScopeItems", () => {
     ]);
   });
 
-  it("shows Percy as the current scope without offering it", () => {
-    expect(sidebarProjectScopeItems(groups, () => "/scratch", "Percy")[1]).toEqual({
-      value: "Percy",
-      label: "Percy",
-      unavailable: "Percy is opened from its own entry, not as a project",
+  it("shows Persi as the current scope without offering it", () => {
+    expect(sidebarProjectScopeItems(groups, () => "/scratch", "Persi")[1]).toEqual({
+      value: "Persi",
+      label: "Persi",
+      unavailable: "Persi is opened from its own entry, not as a project",
     });
   });
 });

@@ -365,3 +365,47 @@ describe("carryDisplacedCustomAnswerIntoPrompt", () => {
     );
   });
 });
+
+describe("recommended multi-select seeding (1687)", () => {
+  const seededQuestion = {
+    id: "projects",
+    header: "Projects",
+    question: "Which projects may Persi reach?",
+    options: [
+      { value: "a", label: "Alpha", description: "Reachable.", recommended: true },
+      { value: "b", label: "Beta", description: "Stays off." },
+    ],
+    allowCustomAnswer: false,
+    required: false,
+    multiSelect: true,
+  } as const;
+
+  it("opens with the recommended options ticked and resolvable", () => {
+    expect(resolvePendingUserInputAnswer(seededQuestion, undefined)).toEqual(["a"]);
+    const progress = derivePendingUserInputProgress([seededQuestion], {}, 0);
+    expect(progress.selectedOptionValues).toEqual(["a"]);
+    expect(progress.canAdvance).toBe(true);
+  });
+
+  it("unticks a seeded option on its first toggle", () => {
+    expect(togglePendingUserInputOptionSelection(seededQuestion, undefined, "a")).toEqual({
+      customAnswer: "",
+    });
+    expect(togglePendingUserInputOptionSelection(seededQuestion, undefined, "b")).toEqual({
+      customAnswer: "",
+      selectedOptionValues: ["a", "b"],
+    });
+  });
+
+  it("lets an optional multi-select be answered with nothing ticked, and does not resurrect the seed", () => {
+    const untickedAll = togglePendingUserInputOptionSelection(seededQuestion, undefined, "a");
+    expect(resolvePendingUserInputAnswer(seededQuestion, untickedAll)).toEqual([]);
+    expect(buildPendingUserInputAnswers([seededQuestion], { projects: untickedAll })).toEqual({
+      projects: [],
+    });
+  });
+
+  it("still requires an answer when the multi-select is not optional", () => {
+    expect(resolvePendingUserInputAnswer(multiSelectQuestion, { customAnswer: "" })).toBeNull();
+  });
+});

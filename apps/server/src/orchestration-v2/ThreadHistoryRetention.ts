@@ -179,6 +179,7 @@ export const PURGED_THREAD_TABLES = [
   "orchestration_v2_projection_turn_items",
   "orchestration_v2_projection_nodes",
   "orchestration_v2_projection_messages",
+  "orchestration_v2_projection_blocker_verdicts",
   "orchestration_v2_projection_provider_turns",
   "orchestration_v2_projection_runtime_requests",
   "orchestration_v2_projection_run_attempts",

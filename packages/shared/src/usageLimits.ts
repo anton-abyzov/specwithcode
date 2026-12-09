@@ -1,3 +1,4 @@
+import { accountMaskNumbers } from "./maskEmail.ts";
 /**
  * Selection and pace maths for the provider limits view, shared by web and
  * mobile so both agree on which providers show, what "ahead of pace" means,
@@ -165,6 +166,9 @@ export interface LimitAccount {
    */
   readonly iconUrl?: string | undefined;
   readonly email: string | undefined;
+  readonly maskNumber?: number | undefined;
+  /** The account name the provider's CLI reports (a GitHub login), for naming it without an email. */
+  readonly login?: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
   /** Environments the account is signed in on; empty when only a hub reports it. */
@@ -258,6 +262,7 @@ export function collectLimitAccounts(
       displayName: previous.displayName ?? next.displayName,
       iconUrl: previous.iconUrl ?? next.iconUrl,
       plan: previous.plan ?? next.plan,
+      login: previous.login ?? next.login,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
       offline: previous.offline && next.offline,
@@ -291,6 +296,7 @@ export function collectLimitAccounts(
           displayName: provider.displayName?.trim() || null,
           iconUrl: provider.iconUrl,
           email: provider.auth.email,
+          login: provider.auth.login,
           plan: provider.auth.label,
           accentColor: provider.accentColor,
           environments: [{ environmentId, label }],
@@ -342,7 +348,12 @@ export function collectLimitAccounts(
       }
     }
   }
-  return [...accounts.values()];
+  const pooled = [...accounts.values()];
+  const numbers = accountMaskNumbers(pooled.map((account) => account.email));
+  return pooled.map((account) => {
+    const number = numbers.get(account.email?.trim().toLowerCase() ?? "");
+    return number === undefined ? account : { ...account, maskNumber: number };
+  });
 }
 
 function isConnected(presentation: {

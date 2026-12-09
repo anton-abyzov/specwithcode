@@ -11,6 +11,7 @@ import {
 import { routesViaCoordinator, useProjectMessageRouting } from "../../studio/projectMessageRouting";
 import { questionAskerLabel } from "../../studio/coordinatorQuestionAnswers";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
+import { isThisMachineCatchingUp } from "../../lib/machineStatus";
 import { runtimeModeConfig, runtimeModeOptions as runtimeModes } from "./runtimeModeConfig";
 import {
   AccessRecommendationAnchor,
@@ -1683,6 +1684,8 @@ export interface ChatComposerProps {
   environmentUnavailable: {
     readonly label: string;
     readonly connection: EnvironmentConnectionPresentation;
+    /** The app's own machine: it catches up by itself, and a send meanwhile is held. */
+    readonly isThisMachine?: boolean;
   } | null;
 
   // Pending approvals / inputs
@@ -2371,6 +2374,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Same rule as the coordinator picker: only a machine known to be down is offline;
   // one still reconnecting keeps its last read, judged by its age.
   const environmentPhase = environmentUnavailable?.connection.phase;
+  // Send stays available while this machine catches up: the thread view holds
+  // the message and sends it once the connection is back.
+  const sendHeldWhileBusy =
+    environmentUnavailable?.isThisMachine === true &&
+    isThisMachineCatchingUp(environmentUnavailable.connection.phase);
   const environmentConnected = environmentPhase !== "offline" && environmentPhase !== "error";
   const selectedProviderStatus = useMemo(
     () => selectedProviderEntry?.snapshot ?? null,
@@ -8327,11 +8335,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     sendDisabledReason={sendDisabledReason}
                     isConnecting={isConnecting}
                     isEnvironmentUnavailable={
-                      environmentUnavailable !== null ||
+                      (environmentUnavailable !== null && !sendHeldWhileBusy) ||
                       noProviderAvailable ||
                       projectSelectionRequired
                     }
-                    waitingFor={environmentUnavailable?.label ?? null}
+                    waitingFor={sendHeldWhileBusy ? null : (environmentUnavailable?.label ?? null)}
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={composerSendState.hasSendableContent}
                     canResume={showResumeAction}

@@ -1002,6 +1002,7 @@ describe("presentProviderGoal", () => {
       title: "Goal paused",
       objective: "Ship the feature",
       usage: "12k / 50k tokens · 4m 5s",
+      lastCheck: null,
       canResume: true,
     });
   });
@@ -1013,6 +1014,7 @@ describe("presentProviderGoal", () => {
       title: "Pursuing goal",
       objective: "All tests pass",
       usage: "1 check",
+      lastCheck: null,
       canResume: false,
     });
     expect(
@@ -1022,5 +1024,49 @@ describe("presentProviderGoal", () => {
     expect(
       presentProviderGoal({ objective: "All tests pass", status: "active" }, false).title,
     ).toBe("Goal set");
+  });
+
+  it("carries the last reason an active goal is not met, with the check count", () => {
+    const presentation = presentProviderGoal(
+      {
+        objective: "Label every star",
+        status: "active",
+        checks: 3,
+        lastCheck: "  Orion and Taurus have no label yet\n",
+      },
+      true,
+    );
+    expect(presentation.lastCheck).toBe("3 checks · last check: Orion and Taurus have no label yet");
+    expect(presentation.usage).toBeNull();
+    expect(presentation.title).toBe("Pursuing goal");
+  });
+
+  it("caps a long reason at 500 characters", () => {
+    const lastCheck = presentProviderGoal(
+      { objective: "Label every star", status: "active", checks: 1, lastCheck: "x".repeat(2_000) },
+      true,
+    ).lastCheck;
+    expect(lastCheck).toBe(`1 check · last check: ${"x".repeat(499)}…`);
+  });
+
+  it("shows no reason before the first check, without a reason or once the goal is met", () => {
+    expect(
+      presentProviderGoal(
+        { objective: "Label every star", status: "active", checks: 0, lastCheck: "stale" },
+        true,
+      ).lastCheck,
+    ).toBeNull();
+    expect(
+      presentProviderGoal(
+        { objective: "Label every star", status: "active", checks: 2, lastCheck: "   " },
+        true,
+      ),
+    ).toMatchObject({ lastCheck: null, usage: "2 checks" });
+    expect(
+      presentProviderGoal(
+        { objective: "Label every star", status: "complete", checks: 2, lastCheck: "Orion" },
+        false,
+      ),
+    ).toMatchObject({ lastCheck: null, usage: "2 checks", title: "Goal complete" });
   });
 });

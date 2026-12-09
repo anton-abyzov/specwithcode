@@ -125,7 +125,7 @@ export const es: Messages = {
   "wizard.access.keepSupervised": "Mantener supervisado",
   "wizard.access.keepCurrent": "Mantener el acceso actual",
   "wizard.access.saving": "Guardando…",
-  "wizard.access.askedOnce": "Solo se pregunta una vez. Cámbialo en Ajustes > General.",
+  "wizard.access.askedOnce": "Solo se pregunta una vez. Cámbialo en Ajustes > Proyectos > Hilos.",
   "wizard.access.saveFailed":
     "No se guardó el acceso total. Revisa la conexión e inténtalo de nuevo.",
   "wizard.access.calloutTitle": "Recomendado: acceso total",
@@ -139,9 +139,9 @@ export const es: Messages = {
   "wizard.access.close": "Cerrar",
   "wizard.access.onTitle": "El acceso total está activado",
   "wizard.access.onDescription":
-    "Para este chat y los nuevos. Cámbialo desde el cuadro de mensaje o en Ajustes > General.",
+    "Para este chat y los nuevos. Cámbialo desde el cuadro de mensaje o en Ajustes > Proyectos > Hilos.",
   "wizard.access.undo": "Deshacer",
-  "wizard.access.undoFailed": "No se pudo deshacer. Cámbialo en Ajustes > General.",
+  "wizard.access.undoFailed": "No se pudo deshacer. Cámbialo en Ajustes > Proyectos > Hilos.",
 
   "update.downloadFailed": "No se pudo descargar la actualización",
   "update.startFailed": "No se pudo iniciar la descarga de la actualización",
@@ -183,7 +183,8 @@ export const es: Messages = {
   "limit.next.waiting":
     "El reinicio está cerca, así que este hilo espera y continúa aquí en lugar de cambiar.",
   "limit.next.resumingNow": "Continuando aquí ahora que el límite se reinició.",
-  "limit.next.continuesAtReset": "Este hilo continúa por sí solo al reiniciarse.",
+  "limit.next.continuesAtReset":
+    "Este hilo continúa por sí solo al reiniciarse, o antes si el límite se libera antes.",
   "limit.next.continuingNow": "Continuando ahora que el límite se reinició.",
   "limit.next.byRule": "Continuando con {label} según la regla del proyecto.",
   "limit.title.credits": "Créditos de API agotados",
@@ -205,9 +206,9 @@ export const es: Messages = {
   "limit.project.label":
     "Continuar automáticamente los hilos de este proyecto cuando se reinicien los límites",
   "limit.noReset.withHandoffs":
-    "El proveedor no indicó cuándo se reinicia este límite, así que el hilo no puede continuar por sí solo. Cambia ahora a otro modelo o equipo, o envía un mensaje después del reinicio.",
+    "El proveedor no indicó cuándo se reinicia este límite. Con la continuación automática activada, el hilo lo intenta de nuevo por sí solo unas cuantas veces, y en cuanto se vuelve a iniciar sesión en su cuenta. Cambia ahora a otro modelo o equipo, o envía un mensaje después del reinicio.",
   "limit.noReset":
-    "El proveedor no indicó cuándo se reinicia este límite, así que el hilo no puede continuar por sí solo. Envía un mensaje después del reinicio.",
+    "El proveedor no indicó cuándo se reinicia este límite. Con la continuación automática activada, el hilo lo intenta de nuevo por sí solo unas cuantas veces, y en cuanto se vuelve a iniciar sesión en su cuenta. Envía un mensaje después del reinicio.",
   "limit.orElsewhere": "O cambia ahora a otro modelo o equipo:",
   "limit.insteadOfWaiting": "Cambia a otro modelo o equipo en vez de esperar:",
   "limit.fallback.hint":
@@ -216,6 +217,7 @@ export const es: Messages = {
   "limit.otherModelsAria": "Otros modelos de respaldo",
   "limit.otherModels": "Otros modelos",
   "limit.chooseModel": "Elegir un modelo",
+  "limit.chooseAnyModel": "Elegir cualquier modelo…",
   "limit.device.hint":
     "Iniciar un hilo en {label} ({model}) con un resumen escrito de esta conversación. Los cambios no enviados desde este dispositivo no se llevan.",
   "limit.device.fresh": "Empezar de cero en {label} (solo resumen)",

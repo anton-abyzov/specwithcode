@@ -435,8 +435,13 @@ describe("sources the person ranked", () => {
     ).toEqual(sel("claude-work", "claude-opus-5-5"));
   });
 
-  it("do not apply when none is ranked or the list is the whole chain", () => {
-    expect(resolveProviderFallback({ ...stop, rule: order })).toEqual(sel("codex", "gpt-6.1-sol"));
+  it("are not needed for the same model on a source that reads room (1684)", () => {
+    expect(resolveProviderFallback({ ...stop, rule: order })).toEqual(
+      sel("claude-work", "claude-opus-5-5"),
+    );
+  });
+
+  it("do not apply when the list is the whole chain", () => {
     expect(
       resolveProviderFallback({
         ...stop,

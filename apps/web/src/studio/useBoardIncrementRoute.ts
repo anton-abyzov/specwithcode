@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 
+import type { BoardFilterSearch } from "./boardFilterSearch";
 import { parseProjectWorkspaceSearch } from "./projectPaneThreads";
 
 /** Where the Board tab stands, so a link naming an increment can bring it up. */
@@ -24,15 +25,31 @@ export interface BoardIncrementPane {
  * increment: someone who then moves to another tab is left there.
  */
 export function useBoardIncrementRoute(pane: BoardIncrementPane): {
+  readonly filters: BoardFilterSearch;
+  readonly replaceFilters: (filters: BoardFilterSearch) => void;
   readonly incrementId: string | null;
   readonly open: (incrementId: string | null, options?: { readonly replace?: boolean }) => void;
 } {
-  const incrementId = useSearch({
-    strict: false,
-    select: (search) =>
-      parseProjectWorkspaceSearch(search as Record<string, unknown>).increment ?? null,
-  });
+  const filters =
+    useSearch({
+      strict: false,
+      select: (search) => parseProjectWorkspaceSearch(search as Record<string, unknown>),
+    }) ?? {};
+  const incrementId = filters.increment ?? null;
   const navigate = useNavigate();
+  const replaceFilters = useCallback(
+    (next: BoardFilterSearch) => {
+      void navigate({
+        to: ".",
+        replace: true,
+        search: ({ kind: _kind, status: _status, ...rest }: Record<string, unknown>) => ({
+          ...rest,
+          ...next,
+        }),
+      });
+    },
+    [navigate],
+  );
   const open = useCallback(
     (next: string | null, options?: { readonly replace?: boolean }) =>
       void navigate({
@@ -45,16 +62,18 @@ export function useBoardIncrementRoute(pane: BoardIncrementPane): {
   );
   const { available, shown, show } = pane;
   const brought = useRef<string | null>(null);
+  const requested =
+    incrementId ?? (!filters.thread && (filters.kind || filters.status) ? "filtered-board" : null);
   useEffect(() => {
-    if (incrementId === null) {
+    if (requested === null) {
       brought.current = null;
       return;
     }
     // Until the project has said whether it has a board, wait.
-    if (brought.current === incrementId || !available) return;
-    brought.current = incrementId;
+    if (brought.current === requested || !available) return;
+    brought.current = requested;
     if (!shown) show();
-  }, [available, incrementId, show, shown]);
+  }, [available, requested, show, shown]);
   // A kept project page is hidden, not unmounted, while another project is
   // open, and the tab it left may have changed there. Coming back to a link
   // that names an increment brings the board up again.
@@ -64,5 +83,5 @@ export function useBoardIncrementRoute(pane: BoardIncrementPane): {
     },
     [],
   );
-  return { incrementId, open };
+  return { incrementId, open, filters, replaceFilters };
 }

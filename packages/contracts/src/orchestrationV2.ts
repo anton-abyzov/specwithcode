@@ -456,6 +456,17 @@ export const OrchestrationV2ThreadOrigin = Schema.Struct({
 });
 export type OrchestrationV2ThreadOrigin = typeof OrchestrationV2ThreadOrigin.Type;
 
+/**
+ * What a review thread reviews: the thread whose work it reads and that
+ * thread's increment, null when it had none. Written once, when the review
+ * starts.
+ */
+export const OrchestrationV2ReviewOf = Schema.Struct({
+  threadId: ThreadId,
+  incrementId: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type OrchestrationV2ReviewOf = typeof OrchestrationV2ReviewOf.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -528,12 +539,19 @@ export const OrchestrationV2AppThread = Schema.Struct({
   limitPreswitchFrom: Schema.optional(Schema.NullOr(OrchestrationV2LimitPreswitchOrigin)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /**
+   * When the person last dismissed the decision the thread's report asked
+   * them for. A Blockers part reported after it is a new decision.
+   */
+  reportBlockerDismissedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /** The thread's own advisor choice; absent or null follows the project. */
   advisorMode: Schema.optional(Schema.NullOr(ThreadAdvisorMode)),
   /** The thread's own adversarial review choice; absent or null follows the project. */
   reviewMode: Schema.optional(Schema.NullOr(ThreadReviewMode)),
   /** Set on a child that exists only to advise its parent; never changed. */
   purpose: Schema.optional(AdvisorTaskPurpose),
+  /** Set on a review thread: the work it reviews. A review thread is known by this, not its title. */
+  reviewOf: Schema.optional(OrchestrationV2ReviewOf),
   // Fractional-index slot in the user-arranged pinned order. Optional so
   // payloads from pre-reorder servers still decode.
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -1436,6 +1454,11 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   // The sending agent's thread in this environment, separate from the receiving thread.
   senderThreadId: Schema.optional(ThreadId),
+  /**
+   * The sending thread's run that was going when it sent this, written by the
+   * server. The automatic review walks it back to who started the work.
+   */
+  senderRunId: Schema.optional(RunId),
   peerMessage: Schema.optional(CoordinatorPeerMessage), // Another machine's coordinator message.
   id: MessageId,
   threadId: ThreadId,
@@ -2644,6 +2667,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  reportBlockerDismissedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtcFromString).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -3443,6 +3467,12 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request (#8160); absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
+    /**
+     * Close the decision the thread's last Blockers report asked the person
+     * for: they answered it elsewhere or no longer need it. A server from
+     * before this field ignores it.
+     */
+    dismissReportBlocker: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),
@@ -4018,7 +4048,8 @@ export type OrchestrationV2ServerCommand =
           | "thread.auto-settle"
           | "thread.runtime-mode.set"
           | "runtime-request.respond"
-          | "thread.user-input.dismiss";
+          | "thread.user-input.dismiss"
+          | "message.dispatch";
       }
     >
   | (Extract<OrchestrationV2Command, { readonly type: "thread.runtime-mode.set" }> & {
@@ -4054,6 +4085,18 @@ export type OrchestrationV2ServerCommand =
        * no client can set a thread's origin badge.
        */
       readonly origin?: OrchestrationV2ThreadOrigin;
+      /** Server only, like `origin`: marks a review thread, so no client can pose as one. */
+      readonly reviewOf?: OrchestrationV2ReviewOf;
+    })
+  | (Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> & {
+      /**
+       * Server only: the sending thread's live run, filled in from
+       * `senderThreadId` when the command is taken. A replay of a stored
+       * message passes that message's own value, null when it had none, so
+       * a run going now is never named for it. Absent from the public command
+       * schema and stripped at transport decoding.
+       */
+      readonly senderRunId?: RunId | null;
     })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }> & {
       /** Server only: absent from the public command schema and stripped at transport decoding. */

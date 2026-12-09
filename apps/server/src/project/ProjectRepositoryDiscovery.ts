@@ -48,6 +48,8 @@ export interface ProjectRepositoryDiscovery {
   readonly truncated: boolean;
   readonly skippedLinks: ReadonlyArray<{ readonly path: string; readonly target: string | null }>;
   readonly redundantEntries: ReadonlyArray<ProjectRedundantRepositoryEntry>;
+  /** The folder's own repository as `owner/name` when the folder is a checkout (1721). */
+  readonly rootOrigin?: string | null;
 }
 
 const git = (cwd: string, args: ReadonlyArray<string>): Promise<string | null> =>
@@ -297,8 +299,14 @@ async function discover(
       threadWorktrees: 0,
     });
   }
+  // The folder's own repository is not in `found` (a launch names it "."), so its
+  // origin is read here for matching across projects (1721).
+  const rootOrigin = layout.rootIsRepository
+    ? originLabel(await git(root, ["config", "--get", "remote.origin.url"]))
+    : null;
   return {
     root,
+    rootOrigin,
     kind: layout.kind,
     rootIsRepository: layout.rootIsRepository,
     separateClones: layout.separateClones,
@@ -316,10 +324,37 @@ const cache = new Map<
   string,
   {
     readonly key: string;
+    readonly workspaceRoot: string;
     readonly at: number;
     readonly value: Promise<ProjectRepositoryDiscovery | null>;
+    /** The answer once it arrived; absent while the walk still runs. */
+    settled?: { readonly value: ProjectRepositoryDiscovery | null };
   }
 >();
+
+/**
+ * A project's last known repositories without running Git (1721): the settled cached
+ * list for that folder whatever its age, or undefined when none was read yet. `stale`
+ * says the list is over 60 seconds old or was read with other saved entries, so the
+ * caller may use it now and queue a background refresh.
+ */
+export function peekProjectRepositories(
+  projectId: string,
+  workspaceRoot: string,
+  saved?: ReadonlyArray<SavedRepositoryEntry>,
+  now: number = Date.now(),
+): { readonly value: ProjectRepositoryDiscovery | null; readonly stale: boolean } | undefined {
+  const cached = cache.get(projectId);
+  if (cached?.workspaceRoot !== workspaceRoot || cached.settled === undefined) return undefined;
+  const sameSaved = saved === undefined || cached.key === cacheKeyOf(workspaceRoot, saved);
+  return {
+    value: cached.settled.value,
+    stale: !sameSaved || now - cached.at >= CACHE_MS,
+  };
+}
+
+const cacheKeyOf = (workspaceRoot: string, saved: ReadonlyArray<SavedRepositoryEntry>) =>
+  JSON.stringify([workspaceRoot, saved.map((e) => [e.id, e.url, e.localPath])]);
 
 /** Forget a project's cached list, or every list. */
 export function forgetProjectRepositories(projectId?: string): void {
@@ -340,15 +375,74 @@ export function discoverProjectRepositories(input: {
   readonly now?: number | undefined;
 }): Promise<ProjectRepositoryDiscovery | null> {
   const saved = input.saved ?? [];
-  const key = JSON.stringify([input.workspaceRoot, saved.map((e) => [e.id, e.url, e.localPath])]);
+  const key = cacheKeyOf(input.workspaceRoot, saved);
   const now = input.now ?? Date.now();
   const cached = cache.get(input.projectId);
   if (input.refresh !== true && cached?.key === key && now - cached.at < CACHE_MS)
     return cached.value;
   const value = discover(input.workspaceRoot, saved).catch(() => null);
-  cache.set(input.projectId, { key, at: now, value });
+  const entry: {
+    key: string;
+    workspaceRoot: string;
+    at: number;
+    value: Promise<ProjectRepositoryDiscovery | null>;
+    settled?: { readonly value: ProjectRepositoryDiscovery | null };
+  } = {
+    key,
+    workspaceRoot: input.workspaceRoot,
+    at: now,
+    value,
+    // A refresh keeps the last answer readable until the new one arrives.
+    ...(cached?.workspaceRoot === input.workspaceRoot && cached.settled !== undefined
+      ? { settled: cached.settled }
+      : {}),
+  };
+  void value.then((result) => {
+    entry.settled = { value: result };
+  });
+  cache.set(input.projectId, entry);
   if (cache.size > 200) cache.delete(cache.keys().next().value!);
   return value;
+}
+
+/** Projects whose repository lists are being read in the background (1721). */
+let warming: Promise<void> | null = null;
+const warmQueue = new Map<
+  string,
+  { readonly workspaceRoot: string; readonly saved: ReadonlyArray<SavedRepositoryEntry> }
+>();
+
+/** Reads never-read or stale projects' repository lists one at a time, off the turn's path. */
+export function warmProjectRepositories(
+  projects: ReadonlyArray<{
+    readonly projectId: string;
+    readonly workspaceRoot: string;
+    readonly saved: ReadonlyArray<SavedRepositoryEntry>;
+  }>,
+): void {
+  for (const project of projects)
+    if (warmQueue.size < 200) warmQueue.set(project.projectId, project);
+  if (warming !== null) return;
+  warming = (async () => {
+    try {
+      while (warmQueue.size > 0) {
+        const [projectId, project] = warmQueue.entries().next().value!;
+        warmQueue.delete(projectId);
+        if (
+          peekProjectRepositories(projectId, project.workspaceRoot, project.saved)?.stale === false
+        )
+          continue;
+        await discoverProjectRepositories({
+          projectId,
+          workspaceRoot: project.workspaceRoot,
+          saved: project.saved,
+        }).catch(() => null);
+      }
+    } finally {
+      // Reset as the loop ends, so a project queued right after still starts a new run.
+      warming = null;
+    }
+  })();
 }
 
 /** Whether a clone has a commit a worktree can start from; a fresh `git init` has none. */

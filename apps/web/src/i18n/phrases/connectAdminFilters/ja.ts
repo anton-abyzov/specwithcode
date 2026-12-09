@@ -1,0 +1,32 @@
+import type { PhraseCatalog } from "../../phrases";
+
+/** Japanese: the Connect admin Accounts filters (1708). */
+export const connectAdminFiltersJa: PhraseCatalog = {
+  Filters: "フィルター",
+  "Add filter": "フィルターを追加",
+  Founder: "ファウンダー",
+  "First seen": "初回確認",
+  "Last seen": "最終確認",
+  "Founder number": "ファウンダー番号",
+  "Set by an owner": "オーナーが設定",
+  "Free plan": "無料プラン",
+  "{min} to {max}": "{min}〜{max}",
+  "{min} or more": "{min}以上",
+  "at most {max}": "{max}以下",
+  "last 24 hours": "過去24時間",
+  "last {count} days": "過去{count}日",
+  "since {date}": "{date}以降",
+  "{field}: {value}": "{field}: {value}",
+  "Founders only": "ファウンダーのみ",
+  "Not founders": "ファウンダー以外",
+  "At least": "最小",
+  "At most": "最大",
+  To: "終了日",
+  "Remove filter {name}": "フィルター「{name}」を削除",
+  "Matching accounts: {count}": "一致するアカウント: {count}",
+  "Sort accounts by": "アカウントの並び替え",
+  "Sort: {field}": "並び順: {field}",
+  Descending: "降順",
+  Ascending: "昇順",
+  "No account matches these filters.": "これらのフィルターに一致するアカウントはありません。",
+};

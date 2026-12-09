@@ -6,6 +6,7 @@ import {
   AuthSettingsWriteScope,
   PERSONAL_ASSISTANT_LABEL,
   TELEGRAM_BOT_TOKEN_PATTERN,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   isAtomCommandInterrupted,
@@ -85,7 +86,7 @@ export function MessagingSettingsPanel() {
         aideEnabled,
         [savedProjectId, projectDraft],
       )
-        // Percy first: it is the natural home for a phone agent.
+        // Persi first: it is the natural home for a phone agent.
         .toSorted(
           (left, right) =>
             Number(right.workspaceSettings?.kind === "personal") -
@@ -256,13 +257,20 @@ export function MessagingSettingsPanel() {
                     className="max-w-sm"
                   >
                     <SelectValue>
-                      {() => (selectedProject ? selectedProject.title : "Choose a project")}
+                      {() =>
+                        selectedProject
+                          ? projectDisplayTitle(selectedProject, selectedProject.title)
+                          : "Choose a project"
+                      }
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup alignItemWithTrigger={false}>
                     {unavailableProject ? (
                       <SelectItem value={unavailableProject.project.id} disabled>
-                        {unavailableProject.project.title}
+                        {projectDisplayTitle(
+                          unavailableProject.project,
+                          unavailableProject.project.title,
+                        )}
                         <span className="ms-2 text-muted-foreground text-xs">
                           {ineligibleProjectLabel(unavailableProject.reason)}
                         </span>
@@ -270,7 +278,7 @@ export function MessagingSettingsPanel() {
                     ) : null}
                     {projectChoices.map((project) => (
                       <SelectItem key={project.id} value={project.id}>
-                        {project.title}
+                        {projectDisplayTitle(project, project.title)}
                         {project.workspaceSettings?.kind === "personal" ? (
                           <span className="ms-2 text-muted-foreground text-xs">
                             {tx(PERSONAL_ASSISTANT_LABEL)}
@@ -283,7 +291,7 @@ export function MessagingSettingsPanel() {
                 <span className="text-muted-foreground text-xs">
                   {renderRich(
                     selectedProject?.workspaceSettings?.kind === "personal"
-                      ? tx("{value}Messages go to Percy. {value2}")
+                      ? tx("{value}Messages go to Persi. {value2}")
                       : tx("{value}Messages go to this project's coordinator. {value2}"),
                     {
                       value: unavailableProject

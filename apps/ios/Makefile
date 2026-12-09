@@ -8,7 +8,8 @@ DERIVED_DATA ?= build/DerivedData
 .PHONY: watch-build watch-shots watch-roundtrip project build test-core test-app shots fault-shots sim sim-build sim-test sim-smoke sim-run sim-stop testflight
 
 # The device viewer's stream script is bundled from the shared transport first.
-# WATCH=1 adds the Apple Watch app and its complication (project-watch.yml).
+# Local projects are iPhone-only by default. WATCH=1 includes the watch app
+# and complication, as every TestFlight build does.
 project:
 	node Tools/generate-device-stream.mjs
 	xcodegen generate $(if $(filter 1,$(WATCH)),--spec project-watch.yml)

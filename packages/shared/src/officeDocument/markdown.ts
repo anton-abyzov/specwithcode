@@ -62,7 +62,11 @@ export function parseInlineMarkdown(source: string, base: Marks = {}): DocumentR
   while (index < source.length) {
     const rest = source.slice(index);
     const char = source[index]!;
-    if (char === "\\" && index + 1 < source.length && /[\\`*_{}[\]()#+\-.!~|<>]/.test(source[index + 1]!)) {
+    if (
+      char === "\\" &&
+      index + 1 < source.length &&
+      /[\\`*_{}[\]()#+\-.!~|<>]/.test(source[index + 1]!)
+    ) {
       text += source[index + 1];
       index += 2;
       continue;
@@ -104,7 +108,13 @@ export function parseInlineMarkdown(source: string, base: Marks = {}): DocumentR
       index += 4;
       continue;
     }
-    const pair = rest.startsWith("**") ? "**" : rest.startsWith("__") ? "__" : rest.startsWith("~~") ? "~~" : null;
+    const pair = rest.startsWith("**")
+      ? "**"
+      : rest.startsWith("__")
+        ? "__"
+        : rest.startsWith("~~")
+          ? "~~"
+          : null;
     if (pair !== null) {
       const key = pair === "~~" ? "strike" : "bold";
       if (marks[key] && !base[key]) {
@@ -192,7 +202,11 @@ export function markdownToDocument(markdown: string): OfficeDocument {
       flushParagraph();
       index += 1;
       while (index < lines.length && !lines[index]!.trim().startsWith(fence[1]!)) {
-        blocks.push({ type: "paragraph", style: "code", runs: mergeRuns([{ text: lines[index]! }]) });
+        blocks.push({
+          type: "paragraph",
+          style: "code",
+          runs: mergeRuns([{ text: lines[index]! }]),
+        });
         index += 1;
       }
       index += 1;
@@ -275,7 +289,11 @@ export function markdownToDocument(markdown: string): OfficeDocument {
           const continuation = /^\s{2,}\S/.test(lines[index]!) && items.length > 0;
           if (!continuation) break;
           const last = items[items.length - 1]!;
-          last.runs = mergeRuns([...last.runs, { text: " " }, ...parseInlineMarkdown(lines[index]!.trim())]);
+          last.runs = mergeRuns([
+            ...last.runs,
+            { text: " " },
+            ...parseInlineMarkdown(lines[index]!.trim()),
+          ]);
           index += 1;
           continue;
         }
@@ -351,7 +369,9 @@ export function documentToMarkdown(document: OfficeDocument): string {
         parts.push(`${"#".repeat(block.level)} ${runsToMarkdown(block.runs)}`);
         break;
       case "paragraph":
-        parts.push(block.style === "quote" ? `> ${runsToMarkdown(block.runs)}` : runsToMarkdown(block.runs));
+        parts.push(
+          block.style === "quote" ? `> ${runsToMarkdown(block.runs)}` : runsToMarkdown(block.runs),
+        );
         break;
       case "list": {
         const counters: number[] = [];
@@ -369,14 +389,20 @@ export function documentToMarkdown(document: OfficeDocument): string {
       }
       case "table": {
         const cols = Math.max(1, ...block.rows.map((row) => row.cells.length));
-        const row = (cells: ReadonlyArray<{ paragraphs: ReadonlyArray<ReadonlyArray<DocumentRun>> }>) =>
+        const row = (
+          cells: ReadonlyArray<{ paragraphs: ReadonlyArray<ReadonlyArray<DocumentRun>> }>,
+        ) =>
           `| ${Array.from({ length: cols }, (_, col) =>
             (cells[col]?.paragraphs ?? []).map((runs) => runsToMarkdown(runs)).join("<br>"),
           ).join(" | ")} |`;
         const [first, ...rest] = block.rows;
         if (first === undefined) break;
         parts.push(
-          [row(first.cells), `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`, ...rest.map((entry) => row(entry.cells))].join("\n"),
+          [
+            row(first.cells),
+            `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`,
+            ...rest.map((entry) => row(entry.cells)),
+          ].join("\n"),
         );
         break;
       }

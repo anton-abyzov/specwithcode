@@ -24,6 +24,7 @@ function retainRepositoryIdentity(
   if (
     next.repositoryIdentity == null &&
     previous?.repositoryIdentity != null &&
+    next.workspaceRoot !== null &&
     previous.workspaceRoot === next.workspaceRoot
   ) {
     return { ...next, repositoryIdentity: previous.repositoryIdentity };
@@ -72,7 +73,10 @@ export function mergeShellSnapshotProjects(
         if (candidate === undefined || candidate.workspaceRoot !== project.workspaceRoot) {
           return project;
         }
-        if (resolvedRootSet?.has(project.workspaceRoot) === true) {
+        if (
+          project.workspaceRoot !== null &&
+          resolvedRootSet?.has(project.workspaceRoot) === true
+        ) {
           return { ...project, repositoryIdentity: candidate.repositoryIdentity };
         }
         if (project.repositoryIdentity == null && candidate.repositoryIdentity != null) {
@@ -88,7 +92,7 @@ export function mergeShellSnapshotProjects(
     ...next,
     projects: next.projects.map((project) => {
       const prior = previousById.get(project.id);
-      if (resolvedRootSet?.has(project.workspaceRoot) === true) {
+      if (project.workspaceRoot !== null && resolvedRootSet?.has(project.workspaceRoot) === true) {
         return project;
       }
       return retainRepositoryIdentity(prior, project);

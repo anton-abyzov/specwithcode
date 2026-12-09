@@ -12,7 +12,9 @@ public enum TranscriptMapper {
       .sorted { $0.position < $1.position }
       .compactMap { row in
         kind(for: row.item, requests: requests, environmentId: environmentId, machineLabel: machineLabel).map { kind in
-          TranscriptRow(id: row.id, kind: placed(kind, visibility: row.visibility))
+          var result = TranscriptRow(id: row.id, kind: placed(kind, visibility: row.visibility))
+          if case let .userInputRequest(request) = row.item.content { result.questions = request.questions }
+          return result
         }
       }
     return timeline + queuedRows(projection, machineLabel: machineLabel)

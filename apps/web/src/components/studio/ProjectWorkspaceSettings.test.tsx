@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   initialFocus: null as React.RefObject<HTMLElement | null> | null,
   fleet: null as Record<string, unknown> | null,
   worktreesOn: true as boolean | null,
+  folderless: false,
   environment: {
     revision: 7,
     workspaceRoot: "/scratch/atlas",
@@ -108,7 +109,11 @@ vi.mock("../../studio/fleet", () => ({
 vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({
     connection: { phase: "connected" },
-    serverConfig: { providers: state.providers, settings: state.hostSettings },
+    serverConfig: {
+      providers: state.providers,
+      settings: state.hostSettings,
+      ...(state.folderless ? { folderlessProjects: true } : {}),
+    },
   }),
 }));
 vi.mock("../../state/projects", () => ({
@@ -163,6 +168,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal)
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: React.PropsWithChildren) => <a>{children}</a>,
+  useNavigate: () => () => undefined,
 }));
 vi.mock("./ProjectModels", () => ({
   ProjectModels: ({ label, value }: { label: string; value: { model: string } | null }) => (
@@ -197,37 +203,18 @@ vi.mock("../settings/settingsLayout", () => ({
     </section>
   ),
 }));
-vi.mock("../settings/ProviderLimitSettings", () => ({
-  ProviderLimitSettings: () => <p>When a provider runs out</p>,
-}));
-vi.mock("../settings/ModelTracksSettings", () => ({
-  ModelTracksSettings: ({ sources }: { sources?: boolean }) => (
-    <p data-model-tracks={String(sources ?? true)}>Daily Complex Review</p>
+// The Models page has its own test; here it shows the two rows the dialog saves.
+vi.mock("./ProjectModelsTab", () => ({
+  ProjectModelsTab: (props: {
+    personal: boolean;
+    coordinator: React.ReactNode;
+    worker: React.ReactNode;
+  }) => (
+    <div data-project-models-tab={props.personal ? "personal" : "project"}>
+      {props.coordinator}
+      {props.worker}
+    </div>
   ),
-}));
-vi.mock("../settings/FoldedSettingsSection", () => ({
-  FoldedSettingsSection: ({ title, children }: React.PropsWithChildren<{ title: string }>) => (
-    <section>
-      <h3>{title}</h3>
-      {children}
-    </section>
-  ),
-}));
-vi.mock("../settings/SettingsGroup", () => ({
-  SettingsGroup: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
-}));
-vi.mock("../settings/AdversarialReviewSettings", () => ({
-  AdversarialReviewSettings: () => null,
-}));
-vi.mock("../settings/AdvisorSettings", () => ({
-  AdvisorSettings: (props: { id: string }) => (
-    <section data-advisor={props.id}>
-      <h3>Advisor</h3>
-    </section>
-  ),
-}));
-vi.mock("../settings/ThreadModelModeSetting", () => ({
-  ThreadModelModeSetting: () => <p data-thread-model-mode="">New threads use</p>,
 }));
 vi.mock("../settings/RecommendedModelProviders", () => ({
   RecommendedModelProviders: () => <h3>Also served by</h3>,
@@ -252,9 +239,11 @@ vi.mock("./ProjectFolderChange", () => ({
   ProjectFolderChange: ({
     disabled,
     blockedReason,
+    detach,
   }: {
     disabled: boolean;
     blockedReason?: string | null;
+    detach?: React.ReactNode;
   }) => (
     <section
       className="project-setting-row"
@@ -262,9 +251,15 @@ vi.mock("./ProjectFolderChange", () => ({
       data-folder-blocked={blockedReason ?? ""}
     >
       <div>
-        <h3>Project folder</h3>
+        <h3>Where it runs</h3>
+        {detach}
       </div>
     </section>
+  ),
+}));
+vi.mock("./ProjectFolderDetach", () => ({
+  ProjectFolderDetach: ({ blockedReason }: { blockedReason?: string | null }) => (
+    <p data-folder-detach={blockedReason ?? ""}>Detach folder</p>
   ),
 }));
 vi.mock("../computerUse/ComputerUsePermissions", () => ({
@@ -352,6 +347,7 @@ beforeEach(() => {
         : [],
     },
   }));
+  Object.assign(project, { title: "Atlas" });
   delete (project as { workspaceSettings?: unknown }).workspaceSettings;
   state.prepare.mockResolvedValue({
     _tag: "Success",
@@ -477,82 +473,142 @@ function twoMachineFleet() {
     ],
   };
 }
-describe("project folder placement", () => {
-  it("puts Project folder right under Name and icon, before Goal and Machines for workers", async () => {
-    state.fleet = twoMachineFleet();
+describe("Detach folder (1646)", () => {
+  afterEach(() => {
+    state.folderless = false;
+  });
+  it("sits beside the project folder only on servers that keep projects with no folder", async () => {
+    state.folderless = true;
+    await render("environment", true, { kind: "code" });
+    const text = container.textContent ?? "";
+    expect(container.querySelector("[data-folder-detach]")).not.toBeNull();
+    expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Detach folder"));
+    expect(text.indexOf(ENVIRONMENT_LEAD)).toBeLessThan(text.indexOf("Where it runs"));
+
+    // An older server, and the personal assistant, never offer it.
+    state.folderless = false;
     await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-folder-detach]")).toBeNull();
+    state.folderless = true;
+    await render("general", true, { kind: "personal" });
+    expect(container.querySelector("[data-folder-detach]")).toBeNull();
+  });
+});
+
+describe("project with no folder (1646)", () => {
+  afterEach(() => {
+    (project as { workspaceRoot: string | null }).workspaceRoot = "/scratch/atlas";
+  });
+  it("offers no worktrees or SpecWeave setup until a folder is attached", async () => {
+    await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-use-worktrees]")).not.toBeNull();
+    const withFolder = container.textContent ?? "";
+    (project as { workspaceRoot: string | null }).workspaceRoot = null;
+    await render("general", true, { kind: "code" });
+    expect(container.querySelector("[data-use-worktrees]")).toBeNull();
+    const text = container.textContent ?? "";
+    expect(withFolder).toContain("SpecWeave");
+    expect(text).not.toContain("SpecWeave");
+  });
+});
+
+const ENVIRONMENT_LEAD = "What this project's threads can reach on this machine";
+
+describe("project folder placement", () => {
+  it("puts Where it runs first in Environment, not in General (1721)", async () => {
+    state.fleet = twoMachineFleet();
+    await render("environment", true, { kind: "code" });
     const text = container.textContent ?? "";
     const at = (label: string) => {
       const index = text.indexOf(label);
       expect(index, label).toBeGreaterThanOrEqual(0);
       return index;
     };
-    expect(at("Name and icon")).toBeLessThan(at("Project folder"));
-    expect(at("Project folder")).toBeLessThan(at("Goal"));
-    expect(at("Project folder")).toBeLessThan(at("Machines for workers"));
+    // Under the Environment heading and its lead, before the repositories.
+    expect(at(ENVIRONMENT_LEAD)).toBeLessThan(at("Where it runs"));
+    expect(container.querySelector('[hidden] [aria-labelledby="project-folder-title"]')).toBeNull();
+    // The folder and machine are not listed a second time under Environment.
+    expect(text).not.toContain("Folder on this machine");
   });
-  it("shows the project's Use worktrees switch under Project folder, scoped to this project", async () => {
-    await render("general", true, { kind: "code" });
+  it("shows the project's Use worktrees switch under Where it runs, scoped to this project", async () => {
+    await render("environment", true, { kind: "code" });
     const text = container.textContent ?? "";
     const row = container.querySelector("[data-use-worktrees]");
     expect(row?.closest("[data-settings-project]")?.getAttribute("data-settings-project")).toBe(
       "atlas",
     );
-    expect(text.indexOf("Project folder")).toBeLessThan(text.indexOf("Use worktrees"));
-    expect(text.indexOf("Use worktrees")).toBeLessThan(text.indexOf("Goal"));
+    expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Use worktrees"));
+    expect(text.indexOf(ENVIRONMENT_LEAD)).toBeLessThan(text.indexOf("Where it runs"));
   });
-  it("says topics and Percy for the personal assistant, threads and the coordinator for a project", async () => {
+  it("says topics and Persi for the personal assistant, threads and the coordinator for a project", async () => {
+    await render("models", true, { kind: "personal" });
+    const models = container.textContent ?? "";
+    for (const text of [
+      "Persi's model",
+      "Persi runs on this model.",
+      "Recommended model for topics",
+      "Topics Persi starts, including the ones a routine needs",
+    ])
+      expect(models, text).toContain(text);
+    for (const text of ["Coordinator model", "model for threads"])
+      expect(models, text).not.toContain(text);
     await render("general", true, { kind: "personal" });
     const aide = container.textContent ?? "";
     for (const text of [
-      "Percy's model",
-      "Percy runs on this model.",
-      "Recommended model for topics",
-      "Topics Percy starts, including the ones a routine needs",
-      "Auto-continue Percy's topics when limits reset",
-      "Blocks new work from Percy and its routines.",
+      "Auto-continue Persi's topics when limits reset",
+      "Blocks new work from Persi and its routines.",
       "Running topics are preserved.",
-      "Permanently delete Percy and all of its topics.",
-      "Delete Percy and topics",
-      "Standing context supplied to Percy.",
+      "Permanently delete Persi and all of its topics.",
+      "Delete Persi and topics",
+      "Standing context supplied to Persi.",
     ])
       expect(aide, text).toContain(text);
-    for (const text of ["Coordinator model", "model for threads", "Delete project and threads"])
+    for (const text of ["Persi's model", "Delete project and threads"])
       expect(aide, text).not.toContain(text);
     await render("general", true, { kind: "code" });
+    expect(container.textContent).toContain("Delete project and threads");
+    // The model rows live on Models, not General.
+    expect(container.textContent).not.toContain("Coordinator model");
+    await render("models", true, { kind: "code" });
     const code = container.textContent ?? "";
     expect(code).toContain("Coordinator model");
     expect(code).toContain("Recommended model for threads");
-    expect(code).toContain("Delete project and threads");
   });
-  it("has no Project folder for a personal project", async () => {
+  it("has no Where it runs for a personal project", async () => {
     await render("general", true, { kind: "personal" });
     expect(container.textContent).toContain("Name and icon");
-    expect(container.textContent).not.toContain("Project folder");
+    expect(container.textContent).not.toContain("Where it runs");
     expect(container.querySelector("[data-use-worktrees]")).toBeNull();
   });
-  it("lists the General search rows in the order the tab renders them", async () => {
-    state.fleet = twoMachineFleet();
-    await render("general", true, { kind: "code" });
-    const rows = PROJECT_SETTINGS_SEARCH_ROWS.filter((row) => row.tab === "general");
-    const anchors = rows.map((row) => {
-      const anchor = findProjectSettingsAnchor(container, row);
-      expect(anchor, row.id).not.toBeNull();
-      return anchor!;
-    });
-    const rendered = [...rows.keys()].toSorted((a, b) =>
-      anchors[a] === anchors[b]
-        ? 0
-        : anchors[a]!.compareDocumentPosition(anchors[b]!) & Node.DOCUMENT_POSITION_FOLLOWING
-          ? -1
-          : 1,
-    );
-    expect(rendered.map((index) => rows[index]!.id)).toEqual(rows.map((row) => row.id));
-  });
-  it("finds Percy's renamed model and auto-continue rows from settings search", async () => {
-    await render("general", true, { kind: "personal" });
+  it.each(["general", "environment"] as const)(
+    "lists the %s search rows in the order the tab renders them",
+    async (tab) => {
+      state.fleet = twoMachineFleet();
+      await render(tab, true, { kind: "code" });
+      // Environment: the rows 1721 moved there come before the repositories.
+      const shown = ["project-folder", "project-use-worktrees", "project-repositories"];
+      const rows = PROJECT_SETTINGS_SEARCH_ROWS.filter(
+        (row) => row.tab === tab && (tab === "general" || shown.includes(row.id)),
+      );
+      const anchors = rows.map((row) => {
+        const anchor = findProjectSettingsAnchor(container, row);
+        expect(anchor, row.id).not.toBeNull();
+        return anchor!;
+      });
+      const rendered = [...rows.keys()].toSorted((a, b) =>
+        anchors[a] === anchors[b]
+          ? 0
+          : anchors[a]!.compareDocumentPosition(anchors[b]!) & Node.DOCUMENT_POSITION_FOLLOWING
+            ? -1
+            : 1,
+      );
+      expect(rendered.map((index) => rows[index]!.id)).toEqual(rows.map((row) => row.id));
+    },
+  );
+  it("finds Persi's renamed model and auto-continue rows from settings search", async () => {
     for (const id of ["project-coordinator-model", "project-worker-model", "project-auto-resume"]) {
       const row = PROJECT_SETTINGS_SEARCH_ROWS.find((candidate) => candidate.id === id)!;
+      await render(row.tab, true, { kind: "personal" });
       expect(findProjectSettingsAnchor(container, row), id).not.toBeNull();
     }
   });
@@ -648,11 +704,15 @@ describe("project settings and memory", () => {
     await input('input[aria-label="Search project settings"]', "instructions");
     const options = [...container.querySelectorAll<HTMLElement>('[role="option"]')];
     expect(options.map((o) => [o.dataset.searchResultKind, o.textContent])).toEqual([
-      ["section", "Memory"],
+      ["section", "Instructions"],
       ["row", "Project instructions"],
+      ["row", "Project memory"],
+      ["row", "Project knowledge"],
     ]);
     await act(async () => options[1]!.click());
-    expect(container.querySelector("nav button[aria-current='page']")?.textContent).toBe("Memory");
+    expect(container.querySelector("nav button[aria-current='page']")?.textContent).toBe(
+      "Instructions",
+    );
     expect(container.querySelector('[role="option"]')).toBeNull();
   });
   it("selects a section on one click and with arrow keys, outside the generic control style", async () => {
@@ -665,8 +725,10 @@ describe("project settings and memory", () => {
     expect(current()).toEqual(["General"]);
     // The dialog's generic .project-control rule outranked the selected style.
     expect(nav.querySelector(".project-control")).toBeNull();
-    await click("Memory");
-    expect(current()).toEqual(["Memory"]);
+    await click("Models");
+    expect(current()).toEqual(["Models"]);
+    await click("Instructions");
+    expect(current()).toEqual(["Instructions"]);
     const memory = nav.querySelector<HTMLButtonElement>("button[data-tab='memory']")!;
     memory.focus();
     await act(async () => {
@@ -683,23 +745,29 @@ describe("project settings and memory", () => {
   });
   it("names the model the coordinator thread runs on, as the project view does", async () => {
     const threadModel = { instanceId: ProviderInstanceId.make("claude"), model: "thread-model" };
-    await render("general", true, { kind: "code", coordinatorModelSelection: null }, threadModel);
+    await render("models", true, { kind: "code", coordinatorModelSelection: null }, threadModel);
     expect(container.textContent).toContain("Coordinator model: thread-model");
     expect(container.textContent).toContain("No override saved");
   });
-  it("keeps the fallback chain in one card under the model pickers", async () => {
-    await render("general");
-    const scopes = [...container.querySelectorAll("[data-settings-project]")];
-    expect(scopes.map((scoped) => scoped.getAttribute("data-settings-project"))).toEqual(["atlas"]);
-    const chain = scopes[0]!.textContent ?? "";
-    expect(chain).toContain("When a model runs out");
-    expect(chain.indexOf("Also served by")).toBeLessThan(chain.indexOf("When a provider runs out"));
-    const text = container.textContent ?? "";
-    expect(text.indexOf("Recommended model for threads")).toBeLessThan(
-      text.indexOf("When a model runs out"),
+  it("keeps the model rows in the project's scope on Models", async () => {
+    await render("models", true, { kind: "code" });
+    const scope = container
+      .querySelector("[data-project-models-tab]")
+      ?.closest("[data-settings-project]");
+    expect(scope?.getAttribute("data-settings-project")).toBe("atlas");
+    const text = scope?.textContent ?? "";
+    expect(text.indexOf("Coordinator model")).toBeLessThan(
+      text.indexOf("Recommended model for threads"),
     );
-    const machine = text.indexOf("Machines for workers");
-    if (machine !== -1) expect(text.indexOf("When a model runs out")).toBeLessThan(machine);
+    expect(text.indexOf("Recommended model for threads")).toBeLessThan(
+      text.indexOf("Also served by"),
+    );
+  });
+  it("leaves no model row on General", async () => {
+    await render("general");
+    expect(container.querySelector("[data-project-models-tab]")).toBeNull();
+    for (const text of ["Coordinator model", "Recommended model for threads", "Also served by"])
+      expect(container.textContent, text).not.toContain(text);
   });
   it("lists this project's overrides on the General tab", async () => {
     await render("general");
@@ -708,7 +776,7 @@ describe("project settings and memory", () => {
     ).toBe("project");
   });
   it("falls back to the worker default, then the host default, with no coordinator thread", async () => {
-    await render("general", true, { kind: "code", coordinatorModelSelection: null });
+    await render("models", true, { kind: "code", coordinatorModelSelection: null });
     expect(container.textContent).toContain("Coordinator model: codex-worker");
   });
   it("shows the model a saved override really starts threads on", async () => {
@@ -718,30 +786,8 @@ describe("project settings and memory", () => {
         project: { defaultModelSelection: { instanceId: "codex", model: "codex-override" } },
       },
     };
-    await render();
+    await render("models");
     expect(container.textContent).toContain(": codex-override");
-  });
-  it("shows the three tracks as the one model list on a Tracks project", async () => {
-    state.hostSettings = {
-      ...DEFAULT_SERVER_SETTINGS,
-      projectSettingsOverrides: { project: { threadModelMode: "tracks" } },
-    };
-    await render();
-    expect(container.querySelector("[data-thread-model-mode]")).not.toBeNull();
-    expect(container.textContent).not.toContain(": codex-worker");
-    expect(container.textContent).toContain("start on the top model of their track");
-    // The tracks replace the thread model, its providers and the separate fallback list.
-    expect(container.querySelector("[data-model-tracks]")?.getAttribute("data-model-tracks")).toBe(
-      "false",
-    );
-    expect(container.textContent).not.toContain("Recommended model for threads");
-    expect(container.textContent).not.toContain("Also served by");
-    expect(container.textContent).toContain("When a limit hits");
-    expect(container.textContent).toContain("Advanced");
-    // The advisor rows follow the tracks, in the same project scope.
-    expect(container.querySelector("[data-advisor]")?.getAttribute("data-advisor")).toBe(
-      "project-advisor",
-    );
   });
   it("saves the displayed revision and preserves edits after a conflict", async () => {
     state.update.mockResolvedValueOnce({ _tag: "Failure", error: new Error("Revision changed") });
@@ -977,7 +1023,7 @@ describe("project settings and memory", () => {
     await click("Edit");
     await input('textarea[aria-label="Content of MEMORY.md"]', "Unsaved decision");
     await click("General");
-    await click("Memory");
+    await click("Instructions");
     expect(
       container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Content of MEMORY.md"]')!
         .value,
@@ -1498,14 +1544,17 @@ describe("project settings and memory", () => {
   });
 });
 
-it("keeps the header focused on identity and folder management in General", async () => {
+it("keeps the header focused on identity and folder management in Environment", async () => {
   await render("environment", true, { kind: "code" });
   const heading = container.querySelector(".project-settings-heading")!;
   expect(heading.querySelector("p")?.textContent).toBe(project.title);
   expect(heading.querySelector("details")).toBeNull();
   expect(heading.textContent).not.toContain(project.workspaceRoot);
-  await click("General");
-  expect(container.textContent).toContain("Project folder");
+  const environmentTab = [...container.querySelectorAll("[hidden]")].find((el) =>
+    el.textContent?.includes("Where it runs"),
+  );
+  expect(environmentTab).toBeUndefined();
+  expect(container.textContent).toContain("Where it runs");
 });
 
 it("keeps folder removal reversible and saves only the remaining environment draft", async () => {
@@ -1542,7 +1591,7 @@ it("preserves an edited instruction and recovery choice when closing is canceled
   await act(async () =>
     container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
   );
-  await click("Memory");
+  await click("Instructions");
   await input('textarea[aria-label="Project instructions"]', "Keep the exact project folder.");
   await click("Close dialog");
   await click("Keep editing");
@@ -1612,6 +1661,28 @@ describe("canonical project name in workspace settings", () => {
       input: { projectId: "project", force: true, confirmationTitle: "Atlas" },
     });
   });
+  it("shows Persi in both danger-zone prompts and confirms topic deletion with the stored title", async () => {
+    Object.assign(project, { title: "Percy", workspaceSettings: { kind: "personal" } });
+    await render();
+    expect(container.textContent?.match(/Type Persi to confirm/g)).toHaveLength(2);
+    const button = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Delete 3 topics",
+    )!;
+    await input('[aria-label="Confirm deleting all topics"]', "Percy");
+    expect(button.disabled).toBe(true);
+    await input('[aria-label="Confirm deleting all topics"]', "Persi");
+    expect(button.disabled).toBe(false);
+    await click("Delete 3 topics");
+    expect(state.threadsDelete).toHaveBeenCalledWith({
+      environmentId: "host",
+      input: {
+        projectId: "project",
+        commandId: expect.stringMatching(/^delete-threads:/),
+        confirmationTitle: "Percy",
+      },
+    });
+  });
+
   it("rejects a predecessor name edit and keeps its draft without reporting success", async () => {
     bindName("transferred");
     await render("general", true, { kind: "code" });

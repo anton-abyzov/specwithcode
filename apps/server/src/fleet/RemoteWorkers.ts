@@ -1,4 +1,5 @@
 import { teamRulesHoldRefusal, teamRulesStricterMode } from "@specweave-studio/shared/teamRules";
+import { wakeBeforeLaunch } from "../cloudEnvironments/launchWake.ts";
 import { currentTeamRules } from "../teamRules/TeamRules.ts";
 import * as DateTime from "effect/DateTime";
 import {
@@ -22,6 +23,7 @@ import {
   RunId,
   type RuntimeMode,
   ThreadId,
+  decodeProjectFolderWire,
 } from "@specweave-studio/contracts";
 import {
   formatStudioThreadHref,
@@ -79,7 +81,7 @@ import { remoteRepositoryBrief } from "./remoteRepositories.ts";
 import * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { afterHandoffRunEnded } from "./handoffDelivery.ts";
-import { describeRemoteWorker } from "./remoteWorkerDescription.ts";
+import { describeWorkersByProject } from "./remoteWorkerDescription.ts";
 import * as RemoteWorkerStore from "./RemoteWorkerStore.ts";
 import * as WorkerEpochStore from "./WorkerEpochStore.ts";
 import {
@@ -616,7 +618,18 @@ const make = Effect.gen(function* () {
           readable = false;
           break;
         }
-        listed.push(...(result.projects.filter(isRecord) as unknown as Project[]));
+        // A row may come in the wire form (a placeholder folder plus `folderless`).
+        listed.push(
+          ...(result.projects
+            .filter(isRecord)
+            .map((row) =>
+              typeof row.workspaceRoot === "string" || row.workspaceRoot === null
+                ? decodeProjectFolderWire(
+                    row as { id: string; workspaceRoot: string | null; folderless?: boolean },
+                  )
+                : row,
+            ) as unknown as Project[]),
+        );
         if (typeof result.scratchProjectId === "string")
           scratchProjectIds.add(result.scratchProjectId);
         cursor = typeof result.nextCursor === "number" ? result.nextCursor : null;
@@ -910,14 +923,35 @@ const make = Effect.gen(function* () {
       // Work leaves only under readable rules; a broken file could be hiding `none`.
       const held = teamRulesHoldRefusal(yield* currentTeamRules);
       if (held !== null) return yield* failure("capability_denied", held.message);
+      // A sleeping cloud environment wakes first (1648); it says so when it is not up in time.
+      const woken = yield* wakeBeforeLaunch(machine.id);
+      if (!woken.ready && woken.progress !== null)
+        return yield* failure("machine_unreachable", woken.progress);
       const credential = yield* grants
         .credential(machine.id)
-        .pipe(Effect.catch((error) => failWith((name) => grantFailure(machine, error, name))));
+        .pipe(
+          Effect.catch((error) =>
+            failWith((name) =>
+              input.delegation.singleHop && error.reason === "not_allowed"
+                ? failure(
+                    "machine_not_authorized",
+                    `I don’t have access to ${machine.label}. On ${name}, open Settings > Machines and choose Allow on ${machine.label}’s card to let agents start work there.`,
+                  )
+                : grantFailure(machine, error, name),
+            ),
+          ),
+        );
       // A worker too old to hold a carried ceiling would drop it the moment it arrives.
       const carried = input.delegation.carried;
-      if (carried !== undefined) {
+      if (carried !== undefined || input.delegation.singleHop) {
         const peer = yield* client.peerRules(machine.id).pipe(Effect.catch(failedOn(machine)));
-        if (peer?.carried !== true)
+        // Nor would one too old to keep the worker from starting work on a further machine.
+        if (input.delegation.singleHop && !peer?.singleHopWorkers)
+          return yield* failure(
+            "machine_unsupported",
+            `Update SpecWithCode on ${machine.label} so it can enforce single-hop workers.`,
+          );
+        if (carried !== undefined && peer?.carried !== true)
           return yield* failure(
             "machine_unsupported",
             `${carried.owner}'s rules travel with this work, and ${machine.label} runs a SpecWithCode too old to enforce them. Update SpecWithCode on ${machine.label}.`,
@@ -1397,39 +1431,9 @@ const make = Effect.gen(function* () {
   const workersForProjects: RemoteWorkersShape["workersForProjects"] = (projectIds) =>
     Effect.gen(function* () {
       const rows = yield* store.list.pipe(Effect.orElseSucceed(() => []));
-      const configured = yield* machines.pipe(Effect.orElseSucceed(() => []));
-      // A handed-off thread that came back runs on this machine.
+      const targets = yield* machines.pipe(Effect.orElseSucceed(() => []));
       const here = yield* environment.getDescriptor;
-      const byProject = new Map<string, Array<RemoteWorkerStore.RemoteWorkerRecord>>();
-      for (const projectId of projectIds) byProject.set(projectId, []);
-      for (const row of rows) {
-        const relevant = byProject.get(row.projectId);
-        // A project's list names the thread that started each worker; a client's have none.
-        if (
-          relevant &&
-          row.state !== "disposed" &&
-          RemoteWorkerStore.launcherOf(row).kind === "thread"
-        )
-          relevant.push(row);
-      }
-      const describeWorker = (row: RemoteWorkerStore.RemoteWorkerRecord) =>
-        Effect.map(follower.reachable(row.machineId), (reachable) => {
-          const machineLabel =
-            configured.find((machine) => machine.id === row.machineId)?.label ??
-            (row.machineId === here.environmentId ? here.label : row.machineId);
-          return describeRemoteWorker(row, machineLabel, reachable);
-        });
-      return yield* Effect.forEach(projectIds, (projectId) =>
-        Effect.map(
-          Effect.forEach(
-            (byProject.get(projectId) ?? [])
-              .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-              .slice(0, 50),
-            describeWorker,
-          ),
-          (workers) => ({ projectId, workers }),
-        ),
-      );
+      return yield* describeWorkersByProject(projectIds, rows, targets, here, follower.reachable);
     });
 
   const workersForProject: RemoteWorkersShape["workersForProject"] = (projectId) =>

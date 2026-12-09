@@ -130,7 +130,7 @@ export const en = {
   "wizard.access.keepSupervised": "Keep Supervised",
   "wizard.access.keepCurrent": "Keep current access",
   "wizard.access.saving": "Saving…",
-  "wizard.access.askedOnce": "Asked once. Change it in Settings > General.",
+  "wizard.access.askedOnce": "Asked once. Change it in Settings > Projects > Threads.",
   "wizard.access.saveFailed": "Full access was not saved. Check the connection and try again.",
   "wizard.access.calloutTitle": "Recommended: Full access",
   "wizard.access.calloutIntroSupervised":
@@ -143,9 +143,9 @@ export const en = {
   "wizard.access.close": "Close",
   "wizard.access.onTitle": "Full access is on",
   "wizard.access.onDescription":
-    "For this chat and new chats. Change it from the message box or in Settings > General.",
+    "For this chat and new chats. Change it from the message box or in Settings > Projects > Threads.",
   "wizard.access.undo": "Undo",
-  "wizard.access.undoFailed": "Could not undo. Change it in Settings > General.",
+  "wizard.access.undoFailed": "Could not undo. Change it in Settings > Projects > Threads.",
 
   // ── App update during setup ───────────────────────────────
   "update.downloadFailed": "Could not download update",
@@ -189,7 +189,8 @@ export const en = {
   "limit.next.waiting":
     "The reset is close, so this thread waits and resumes here instead of switching.",
   "limit.next.resumingNow": "Resuming here now that the limit has reset.",
-  "limit.next.continuesAtReset": "This thread continues by itself at the reset.",
+  "limit.next.continuesAtReset":
+    "This thread continues by itself at the reset, or sooner if the limit clears early.",
   "limit.next.continuingNow": "Continuing now that the limit has reset.",
   "limit.next.byRule": "Continuing with {label} by project rule.",
   "limit.title.credits": "API credits used up",
@@ -210,9 +211,9 @@ export const en = {
   "limit.project.hint": "Also continues this project's threads already waiting on a limit.",
   "limit.project.label": "Auto-continue this project's threads when limits reset",
   "limit.noReset.withHandoffs":
-    "The provider did not say when this limit resets, so the thread cannot continue by itself. Switch to another model or machine now, or send a message after the reset.",
+    "The provider did not say when this limit resets. With auto-continue on, the thread tries again by itself a few times, and as soon as its account is signed in again. Switch to another model or machine now, or send a message after the reset.",
   "limit.noReset":
-    "The provider did not say when this limit resets, so the thread cannot continue by itself. Send a message after the reset.",
+    "The provider did not say when this limit resets. With auto-continue on, the thread tries again by itself a few times, and as soon as its account is signed in again. Send a message after the reset.",
   "limit.orElsewhere": "Or switch to another model or machine now:",
   "limit.insteadOfWaiting": "Switch to another model or machine instead of waiting:",
   "limit.fallback.hint":
@@ -221,6 +222,7 @@ export const en = {
   "limit.otherModelsAria": "Other fallback models",
   "limit.otherModels": "Other models",
   "limit.chooseModel": "Choose a model",
+  "limit.chooseAnyModel": "Choose any model…",
   "limit.device.hint":
     "Start a thread on {label} ({model}) with a written summary of this conversation. Changes not pushed from this device do not go with it.",
   "limit.device.fresh": "Start fresh on {label} (summary only)",

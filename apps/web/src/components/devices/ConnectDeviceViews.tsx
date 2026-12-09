@@ -2,22 +2,41 @@
  * What the owner and a waiting device see (1327). Views take plain props so the
  * hosts and the fixture under tests/device-approval render the same thing.
  */
-import { CircleCheckIcon, MonitorSmartphoneIcon, ShieldAlertIcon, XIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  CircleCheckIcon,
+  LaptopIcon,
+  MonitorIcon,
+  MonitorSmartphoneIcon,
+  ShieldAlertIcon,
+  SmartphoneIcon,
+  TabletIcon,
+  XIcon,
+} from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import {
   type ConnectDevice,
   type ConnectDeviceRequest,
   type ConnectDevicesSnapshot,
+  type DeviceType,
+  allowedStartsOpen,
+  allowedSummary,
   approverName,
   codePlace,
+  compactDeviceDetails,
   codeSteps,
   connectDeviceDetails,
   connectDeviceIdLabel,
   connectDeviceName,
   connectDeviceTitle,
+  deviceTypeOf,
   isCompleteApprovalCode,
   longDate,
+  needsCheck,
+  needsCheckSummary,
+  shortDate,
+  sortAllowedDevices,
 } from "../../studio/connectDevices.logic";
 import { useLocale, useTx } from "../../i18n";
 import { Badge } from "../ui/badge";
@@ -33,6 +52,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { SettingsSection } from "../settings/settingsLayout";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { DeviceName } from "./DeviceName";
 import { CopyCodeButton, DeviceApprovalCode, OwnDeviceIdLine } from "./inlineApprovalCode";
 
@@ -510,13 +530,114 @@ export function DeviceWaitingList({
   );
 }
 
-function approvedLine(device: ConnectDevice, tx: ReturnType<typeof useTx>, locale: string) {
+function approvedLine(
+  device: ConnectDevice,
+  tx: ReturnType<typeof useTx>,
+  locale: string,
+  date: (iso: string, locale?: string) => string = longDate,
+) {
   return device.keptByUpdate
     ? tx("Kept by the update. Check this list.")
     : tx("Approved {date} by {approver}", {
-        date: longDate(device.approvedAt, locale),
+        date: date(device.approvedAt, locale),
         approver: approverName(device.approvedBy, tx),
       });
+}
+
+const TYPE_ICON: Record<DeviceType, typeof MonitorIcon> = {
+  mac: LaptopIcon,
+  phone: SmartphoneIcon,
+  tablet: TabletIcon,
+  linux: MonitorIcon,
+  windows: MonitorIcon,
+  other: MonitorSmartphoneIcon,
+};
+
+/**
+ * One allowed device on one line (1710): icon, name, ID, then what tells it
+ * apart and who approved it, muted and truncated with the full text on hover.
+ * Remove shows on hover or focus, and always on touch and narrow windows.
+ */
+function AllowedDeviceRow({
+  device,
+  checking,
+  reviewed,
+  canRemove,
+  disabled,
+  onRemove,
+}: {
+  device: ConnectDevice;
+  /** Kept by the update and not yet confirmed: the approval part reads as a warning. */
+  checking: boolean;
+  /** The owner has said the list is right. */
+  reviewed: boolean;
+  canRemove: boolean;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  const tx = useTx();
+  const locale = useLocale();
+  const Icon = TYPE_ICON[deviceTypeOf(device)];
+  // Short on the row; the tooltip says it in full.
+  const details = compactDeviceDetails(device, tx, locale);
+  const approval =
+    device.keptByUpdate && reviewed
+      ? tx("Kept by the update")
+      : approvedLine(device, tx, locale, shortDate);
+  const fullDetails = connectDeviceDetails(device, tx, locale);
+  const fullApproval =
+    device.keptByUpdate && reviewed ? approval : approvedLine(device, tx, locale);
+  const full = fullDetails ? `${fullDetails} · ${fullApproval}` : fullApproval;
+  return (
+    <li
+      className="group/device flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-0.5 px-3 py-1.5 sm:flex-nowrap sm:px-4"
+      data-connect-device={device.key}
+      {...(checking ? { "data-connect-device-check": "" } : {})}
+    >
+      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="flex min-w-0 items-center gap-2 text-sm max-sm:flex-1 sm:max-w-[45%] sm:shrink-0">
+        <DeviceName label={connectDeviceName(device, tx)} machine={device.machine} />
+        <ShortId device={device} />
+      </span>
+      {/* One muted line on wide windows, with the whole of it on hover; wraps below the name on narrow ones. */}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              // Focusable, so a keyboard can open the full text too.
+              tabIndex={0}
+              className="min-w-0 flex-1 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:order-last max-sm:basis-full max-sm:pl-6.5 sm:truncate"
+              data-connect-device-line
+            >
+              {details ? (
+                <span className="text-muted-foreground" data-connect-device-details>
+                  {details} ·{" "}
+                </span>
+              ) : null}
+              <span className={checking ? "text-warning-foreground" : "text-muted-foreground"}>
+                {approval}
+              </span>
+            </span>
+          }
+        />
+        <TooltipPopup>{full}</TooltipPopup>
+      </Tooltip>
+      {canRemove ? (
+        // Shown on hover or focus; always on touch screens and narrow windows (1710).
+        <span className="ml-auto shrink-0 transition-opacity sm:opacity-0 sm:group-hover/device:opacity-100 sm:group-focus-within/device:opacity-100 pointer-coarse:opacity-100">
+          <Button
+            size="xs"
+            variant="destructive-outline"
+            aria-label={tx("Remove {device}", { device: connectDeviceTitle(device, tx) })}
+            disabled={disabled}
+            onClick={onRemove}
+          >
+            {tx("Remove")}
+          </Button>
+        </span>
+      ) : null}
+    </li>
+  );
 }
 
 export interface ConnectDevicesListActions {
@@ -531,12 +652,14 @@ export interface ConnectDevicesListActions {
 export function ConnectDevicesList({
   snapshot,
   actions,
+  allowedOpenAtStart,
 }: {
   snapshot: ConnectDevicesSnapshot;
   actions: ConnectDevicesListActions;
+  /** Overrides whether the Allowed list starts open; collapsed unless a device needs a check. */
+  allowedOpenAtStart?: boolean;
 }) {
   const tx = useTx();
-  const locale = useLocale();
   const [busy, setBusy] = useState<string | null>(null);
   const act = async <A,>(key: string, action: () => Promise<A>): Promise<A> => {
     setBusy(key);
@@ -547,6 +670,14 @@ export function ConnectDevicesList({
     }
   };
   const machine = snapshot.machine;
+  // Null until the owner clicks: then their choice holds for this window.
+  const [open, setOpen] = useState<boolean | null>(allowedOpenAtStart ?? null);
+  const allowedOpen = open ?? allowedStartsOpen(snapshot);
+  const checkCount = snapshot.devices.filter((device) => needsCheck(device, snapshot)).length;
+  const reviewNotice = tx(
+    "These devices were in use when {machine} updated, so they were kept. Remove any you do not know.",
+    { machine },
+  );
   return (
     <div className="divide-y divide-border/60" data-connect-devices>
       {snapshot.health === "damaged" ? (
@@ -611,19 +742,13 @@ export function ConnectDevicesList({
         </div>
       ) : null}
       {snapshot.needsReview ? (
-        <div
-          className="flex flex-wrap items-center gap-3 px-3 py-3 sm:px-4"
-          data-connect-devices-review
-        >
-          <p className="min-w-0 flex-1 text-sm">
-            {tx(
-              "These devices were in use when {machine} updated, so they were kept. Remove any you do not know.",
-              { machine },
-            )}
-          </p>
+        <div className="flex items-center gap-3 px-3 py-2 sm:px-4" data-connect-devices-review>
+          <ShieldAlertIcon className="size-3.5 shrink-0 text-warning-foreground" aria-hidden />
+          <p className="min-w-0 flex-1 text-xs">{reviewNotice}</p>
           <Button
             size="xs"
             variant="outline"
+            className="shrink-0"
             disabled={busy !== null}
             onClick={() => void act("review", actions.onConfirmReview)}
           >
@@ -639,54 +764,44 @@ export function ConnectDevicesList({
         </p>
       ) : null}
       {snapshot.devices.length > 0 ? (
-        <p
-          className="px-3 pt-3 text-xs font-medium text-foreground sm:px-4"
+        <button
+          type="button"
+          className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4"
+          aria-expanded={allowedOpen}
+          {...(allowedOpen ? { "aria-controls": "connect-devices-allowed-list" } : {})}
+          onClick={() => setOpen(!allowedOpen)}
           data-connect-devices-allowed
         >
-          {tx("Allowed")}
-        </p>
-      ) : null}
-      {snapshot.devices.map((device) => (
-        <div
-          key={device.key}
-          className="flex items-center gap-3 px-3 py-2.5 sm:px-4"
-          data-connect-device={device.key}
-        >
-          <MonitorSmartphoneIcon className="size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-sm">
-              <DeviceName label={connectDeviceName(device, tx)} machine={device.machine} />
-              <ShortId device={device} />
-            </p>
-            {connectDeviceDetails(device, tx, locale) ? (
-              <p className="truncate text-xs text-muted-foreground" data-connect-device-details>
-                {connectDeviceDetails(device, tx, locale)}
-              </p>
-            ) : null}
-            <p
-              className={
-                device.keptByUpdate && snapshot.needsReview
-                  ? "text-xs text-warning-foreground"
-                  : "text-xs text-muted-foreground"
-              }
-            >
-              {device.keptByUpdate && !snapshot.needsReview
-                ? tx("Kept by the update")
-                : approvedLine(device, tx, locale)}
-            </p>
-          </div>
-          {snapshot.canApprove ? (
-            <Button
-              size="xs"
-              variant="destructive-outline"
-              disabled={busy !== null}
-              onClick={() => void act(device.key, () => actions.onRemove(device))}
-            >
-              {tx("Remove")}
-            </Button>
+          <ChevronRightIcon
+            aria-hidden
+            className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${allowedOpen ? "rotate-90" : ""}`}
+          />
+          <span className="shrink-0 font-medium text-foreground">{tx("Allowed")}</span>{" "}
+          <span className="min-w-0 truncate text-muted-foreground" data-connect-devices-summary>
+            {allowedSummary(snapshot.devices, tx)}
+          </span>
+          {checkCount > 0 ? (
+            <span className="shrink-0 text-warning-foreground" data-connect-devices-check-count>
+              · {needsCheckSummary(checkCount, tx)}
+            </span>
           ) : null}
-        </div>
-      ))}
+        </button>
+      ) : null}
+      {snapshot.devices.length > 0 && allowedOpen ? (
+        <ul id="connect-devices-allowed-list" className="divide-y divide-border/40">
+          {sortAllowedDevices(snapshot, tx).map((device) => (
+            <AllowedDeviceRow
+              key={device.key}
+              device={device}
+              checking={needsCheck(device, snapshot)}
+              reviewed={!snapshot.needsReview}
+              canRemove={snapshot.canApprove}
+              disabled={busy !== null}
+              onRemove={() => void act(device.key, () => actions.onRemove(device))}
+            />
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

@@ -11,12 +11,12 @@ class MachineDetailLineTest {
 
     @Test
     fun aDirectPairingReachedThroughConnectSaysConnect() {
-        assertEquals("macOS · arm64 · v1.0.200 · SpecWithCode Connect", m4.copy(connectedViaConnect = true).detailLine())
+        assertEquals("macOS · arm64 · v1.0.200 · Persi Connect", m4.copy(connectedViaConnect = true).detailLine())
     }
 
     @Test
     fun aConnectRouteKeepsTheDirectPairingsExpiry() {
-        assertEquals("macOS · arm64 · v1.0.200 · SpecWithCode Connect · Pairing ends within a day", m4.copy(connectedViaConnect = true, tokenDaysLeft = 1).detailLine())
+        assertEquals("macOS · arm64 · v1.0.200 · Persi Connect · Pairing ends within a day", m4.copy(connectedViaConnect = true, tokenDaysLeft = 1).detailLine())
     }
 
     @Test

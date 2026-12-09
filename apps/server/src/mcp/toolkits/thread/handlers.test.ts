@@ -22,14 +22,14 @@ import { ThreadToolkit } from "./tools.ts";
 
 const cases = [
   {
-    name: "code caller cannot merge a personal fork into Percy",
+    name: "code caller cannot merge a personal fork into Persi",
     caller: "code",
     parent: "aide",
     source: "aide",
     denied: true,
   },
   {
-    name: "Percy cannot merge a code fork into its project",
+    name: "Persi cannot merge a code fork into its project",
     caller: "aide",
     parent: "code",
     source: "code",
@@ -43,7 +43,7 @@ const cases = [
     denied: true,
   },
   {
-    name: "Percy cannot import a code source into Percy",
+    name: "Persi cannot import a code source into Persi",
     caller: "aide",
     parent: "aide",
     source: "code",
@@ -174,6 +174,14 @@ it.effect(
     const baseServices = Layer.mergeAll(
       NodeCrypto.layer,
       Layer.mock(ProjectService.ProjectService)({
+        snapshot: Effect.succeed({
+          projects: ["aide", "code"].map((id) => ({
+            id: ProjectId.make(id),
+            deletedAt: null,
+            workspaceSettings: { kind: id === "aide" ? "personal" : "code" },
+          })),
+          updatedAt: "2026-11-23T00:00:00.000Z",
+        } as never),
         getById: (id) =>
           Effect.succeed(
             Option.some({

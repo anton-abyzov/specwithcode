@@ -21,7 +21,6 @@ import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
 import { FLEET_ORIGIN_APP_LABEL } from "../mcp/threadOrigin.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
@@ -69,19 +68,17 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import {
-  applyBundle,
   applyCheckpointInPlace,
   applyCheckpointToWorktree,
   availableBranch,
   BundleError,
   copyRequiredFiles,
   incomingRef,
-  knownCommits,
   missingFiles,
-  pinCommit,
   refCommit,
   resolveRepositoryPath,
 } from "./bundleGit.ts";
+import { makeBundleReceiver } from "./handoffBundleReceiver.ts";
 import { refComponent } from "./checkpointGit.ts";
 import { HandoffMode } from "./HandoffMode.ts";
 import * as HandoffTransferStore from "./HandoffTransferStore.ts";
@@ -98,6 +95,7 @@ import {
   handoffSeed,
   HANDOFF_SEED_MAX_CHARS,
   NOT_LINKED_HERE,
+  NO_FOLDER_HERE,
   preflightFailures,
   shouldResume,
 } from "./handoffPreflight.ts";
@@ -128,6 +126,8 @@ import {
   upsertIncoming,
 } from "./handoffState.ts";
 import type {
+  BundlePartMeta,
+  BundlePartResponse,
   HeartbeatOperation,
   HeartbeatRequest,
   HeartbeatResponse,
@@ -288,6 +288,12 @@ export class HandoffReceiver extends Context.Service<
       caller: ReceiverCaller,
       request: NegotiateRequest,
     ) => Effect.Effect<NegotiateResponse, HandoffRefusal>;
+    /** One part of a bundle too large for one frame; the replicate that follows names the upload. */
+    readonly bundlePart: (
+      caller: ReceiverCaller,
+      meta: BundlePartMeta,
+      bytes: Uint8Array,
+    ) => Effect.Effect<BundlePartResponse, HandoffRefusal>;
     /** `bundle` null or empty: the checkpoint commit must already be here. */
     readonly replicate: (
       caller: ReceiverCaller,
@@ -341,6 +347,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const grants = yield* WorkGrants.WorkGrants;
   const sets = makeSetReceiver(config, handoff.document, (cause) => fromBundleError(label, cause));
+  const bundles = makeBundleReceiver(config, (cause) => fromBundleError(label, cause));
   const locks = yield* KeyedLock.make<string>();
   const transfers = yield* HandoffTransferStore.fromContext;
   // Read where the server provides it; without it a thread's existence is unknown.
@@ -410,12 +417,14 @@ export const make = Effect.gen(function* () {
       if (!inGrant(caller, project)) {
         return yield* refuse(403, "needs_grant", at(`no work grant for ${project.title}`), "grant");
       }
-      return project;
+      if (project.workspaceRoot === null)
+        return yield* refuse(409, "invalid", at(NO_FOLDER_HERE), "project-link");
+      return { ...project, workspaceRoot: project.workspaceRoot };
     });
 
-  const repositoryRoot = (project: Project, repositoryPath: string) =>
+  const repositoryRoot = (projectRoot: string, repositoryPath: string) =>
     Effect.tryPromise({
-      try: () => resolveRepositoryPath(project.workspaceRoot, repositoryPath),
+      try: () => resolveRepositoryPath(projectRoot, repositoryPath),
       catch: (cause) => fromBundleError(label, cause),
     });
 
@@ -423,43 +432,28 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* sameSource(caller, request.sourceEnvironmentId);
       const project = yield* requireProject(caller, request.sourceProjectId);
-      const root = yield* repositoryRoot(project, request.repositoryPath);
-      const known = yield* Effect.tryPromise({
-        try: () => knownCommits(root, request.candidates),
-        catch: (cause) => fromBundleError(label, cause),
-      });
-      return { known } satisfies NegotiateResponse;
+      return yield* bundles.negotiate(project.workspaceRoot, request);
     });
 
-  const replicate = (caller: ReceiverCaller, sent: ReplicateMeta, bundle: Uint8Array | null) =>
+  const bundlePart = (caller: ReceiverCaller, part: BundlePartMeta, bytes: Uint8Array) =>
+    Effect.gen(function* () {
+      yield* sameSource(caller, part.sourceEnvironmentId);
+      // Only a source this machine would take the thread from may leave bytes here.
+      yield* requireProject(caller, part.sourceProjectId);
+      return yield* bundles.part(part, bytes);
+    });
+
+  const replicate = (caller: ReceiverCaller, sent: ReplicateMeta, framed: Uint8Array | null) =>
     Effect.gen(function* () {
       yield* sameSource(caller, sent.sourceEnvironmentId);
+      const bundle = yield* bundles.incoming(sent, framed);
       const linked = requireProject(caller, sent.sourceProjectId);
       const { meta, landed, project } = yield* sets.take(caller, linked, sent, bundle);
       if (meta === null) return { sequence: sent.checkpoint.sequence };
-      const root = yield* repositoryRoot(project, meta.repositoryPath);
+      const root = yield* repositoryRoot(project.workspaceRoot, meta.repositoryPath);
       const targetRef = incomingRef(meta.sourceEnvironmentId, meta.sourceThreadId);
       const commit = meta.checkpoint.commit;
-      yield* Effect.tryPromise({
-        try: async () => {
-          if (landed) return;
-          if (bundle === null || bundle.byteLength === 0) {
-            await pinCommit({ root, commit, targetRef });
-            return;
-          }
-          const scratch = await NodeFSP.mkdtemp(
-            NodePath.join(NodeOS.tmpdir(), "swc-handoff-incoming-"),
-          );
-          try {
-            const bundlePath = NodePath.join(scratch, "checkpoint.bundle");
-            await NodeFSP.writeFile(bundlePath, bundle, { mode: 0o600 });
-            await applyBundle({ root, bundlePath, commit, targetRef });
-          } finally {
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
-          }
-        },
-        catch: (cause) => fromBundleError(label, cause),
-      });
+      if (!landed) yield* bundles.land({ root, bundle, commit, targetRef });
       const now = yield* nowIso;
       const verdict = yield* updateDocument((current) => {
         const result = upsertIncoming(current, {
@@ -533,15 +527,16 @@ export const make = Effect.gen(function* () {
           ? review.modelSelection
           : (input.modelSelection ?? detail?.modelSelection ?? null);
       let missing: ReadonlyArray<string> = [];
-      if (project !== null && replica !== undefined && detail !== undefined) {
+      const projectRoot = project?.workspaceRoot ?? null;
+      if (projectRoot !== null && replica !== undefined && detail !== undefined) {
         const required = replica.checkpoint.requiredSecretPaths ?? [];
         if (required.length > 0) {
-          missing = yield* repositoryRoot(project, detail.repositoryPath).pipe(
+          missing = yield* repositoryRoot(projectRoot, detail.repositoryPath).pipe(
             Effect.flatMap((root) => Effect.promise(() => missingFiles(root, required))),
             Effect.orElseSucceed(() => required),
           );
         }
-        missing = [...missing, ...(yield* sets.missingSecrets(project.workspaceRoot, detail.set))];
+        missing = [...missing, ...(yield* sets.missingSecrets(projectRoot, detail.set))];
       }
       const provider = modelSelection === null ? null : yield* providerFor(modelSelection);
       const holder = replica?.lease;
@@ -898,7 +893,7 @@ export const make = Effect.gen(function* () {
         );
       }
       const project = yield* requireProject(caller, detail.sourceProjectId);
-      const root = yield* repositoryRoot(project, detail.repositoryPath);
+      const root = yield* repositoryRoot(project.workspaceRoot, detail.repositoryPath);
       const checkpoint = replica.checkpoint;
       if (checkpoint.children?.some((child) => child.disposition === "unknown")) {
         return yield* refuse(
@@ -1481,6 +1476,7 @@ export const make = Effect.gen(function* () {
 
   return HandoffReceiver.of({
     negotiate,
+    bundlePart,
     replicate,
     preflight,
     check,

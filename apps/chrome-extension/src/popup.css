@@ -44,7 +44,8 @@ h1 {
 }
 
 .status[data-phase="paused"],
-.status[data-phase="connecting"] {
+.status[data-phase="connecting"],
+.status[data-phase="reconnecting"] {
   color: var(--warn);
 }
 
@@ -116,6 +117,34 @@ button.quiet {
   background: transparent;
   color: var(--bad);
   border: 1px solid currentColor;
+}
+
+button.link-btn {
+  background: transparent;
+  color: var(--accent);
+  padding: 0 0 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+button.link-btn:hover {
+  text-decoration: underline;
+}
+
+.rename-form {
+  margin-bottom: 10px;
+}
+
+details#repair-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+details#repair-details > summary:hover {
+  color: inherit;
 }
 
 .row {

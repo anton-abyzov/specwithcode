@@ -164,7 +164,7 @@ function ProjectOverviewContent(props: {
                 </Text>
               ) : null}
               <Text className="text-sm leading-normal text-foreground-muted" selectable>
-                {member.workspaceRoot}
+                {member.workspaceRoot ?? "No folder"}
               </Text>
             </View>
           );

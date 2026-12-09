@@ -1,9 +1,9 @@
-// Headless check and screenshots of one Percy per Connect account (1448).
+// Headless check and screenshots of one Persi per Connect account (1448).
 //
 //   node apps/web/tests/one-percy/verify.mjs <out dir>               builds, then checks
 //   node apps/web/tests/one-percy/verify.mjs <site dir> <out dir>    checks a built site
 //
-// Real StudioSidebar, Percy switch and confirmation, Threads pane and offline
+// Real StudioSidebar, Persi switch and confirmation, Threads pane and offline
 // line over fictional machines (Studio is this machine; Laptop, Desktop, Tower
 // and Mini). Light and dark, 390 px and 1280 px wide. Screenshots and
 // receipt.json go to the out dir, outside the repository.
@@ -104,16 +104,16 @@ const checks = {
         text: row.textContent,
       })),
     );
-    const linked = rows.find((row) => row.label === "Percy");
-    if (!linked) fail(`no linked Percy row: ${JSON.stringify(rows)}`);
+    const linked = rows.find((row) => row.label === "Persi");
+    if (!linked) fail(`no linked Persi row: ${JSON.stringify(rows)}`);
     else {
       if (/Studio|Laptop|Desktop|Tower/.test(linked.text))
         fail(`the linked row names a machine: ${linked.text}`);
       if (!linked.count?.startsWith("3")) fail(`the linked row counts ${linked.count}`);
     }
-    const tower = rows.find((row) => row.label === "Percy on Tower");
+    const tower = rows.find((row) => row.label === "Persi on Tower");
     if (!tower || tower.hint !== "not joined")
-      fail(`no "Percy on Tower · not joined": ${JSON.stringify(rows)}`);
+      fail(`no "Persi on Tower · not joined": ${JSON.stringify(rows)}`);
     if (rows.length !== 2) fail(`${rows.length} assistant rows`);
     if ((await page.getByText("Link assistants").count()) > 0) fail("the link wizard is offered");
     const clipped = await list
@@ -126,8 +126,8 @@ const checks = {
   async settings(page, fail) {
     const table = page.locator("[data-percy-shared-machines]");
     await table.waitFor();
-    const title = await page.getByText("Use my Percy on Studio").first().textContent();
-    const toggle = page.getByRole("switch", { name: "Use my Percy on Studio" });
+    const title = await page.getByText("Use my Persi on Studio").first().textContent();
+    const toggle = page.getByRole("switch", { name: "Use my Persi on Studio" });
     if ((await toggle.getAttribute("aria-checked")) !== "true") fail("the switch is not on");
     const states = Object.fromEntries(
       await page
@@ -162,7 +162,7 @@ const checks = {
   },
 
   async dialog(page, fail) {
-    const toggle = page.getByRole("switch", { name: "Use my Percy on Studio" });
+    const toggle = page.getByRole("switch", { name: "Use my Persi on Studio" });
     await toggle.waitFor();
     await toggle.click();
     const dialog = page.locator("[data-percy-shared-confirm]");

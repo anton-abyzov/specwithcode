@@ -13,11 +13,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   classifyLane,
   classifyLaneByRules,
-  describePreference,
   learnedPreferenceBillingBlock,
   preferenceMatch,
   resolveLaneRouting,
-  suggestPreferenceKeywords,
   withLearnedPreference,
 } from "./modelLanes.ts";
 import { classifyTask } from "./taskRouting.ts";
@@ -442,14 +440,6 @@ describe("resolveLaneRouting", () => {
 });
 
 describe("preference helpers", () => {
-  it("suggests topic words from a title", () => {
-    expect(suggestPreferenceKeywords("Translate the onboarding copy into German")).toEqual([
-      "translate",
-      "onboarding",
-      "copy",
-    ]);
-  });
-
   it("replaces a rule with the same match and keeps the newest within the limit", () => {
     const first = preference({ id: "a", keywords: ["video"] });
     const second = preference({
@@ -462,12 +452,6 @@ describe("preference helpers", () => {
       preference({ id: `r${index}`, keywords: [`k${index}`] }),
     );
     expect(withLearnedPreference(many, first, 3).map((rule) => rule.id)).toEqual(["r1", "r2", "a"]);
-  });
-
-  it("describes a rule in words", () => {
-    expect(describePreference(preference({ keywords: ["translate"] }), providers)).toBe(
-      '"translate": use claudeAgent · Claude Sonnet 5.5',
-    );
   });
 });
 

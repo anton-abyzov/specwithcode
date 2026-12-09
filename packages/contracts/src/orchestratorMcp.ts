@@ -151,6 +151,7 @@ export const OrchestratorMcpDelegation = Schema.Struct({
     Schema.isMaxLength(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH),
   ),
   hops: PositiveInt.check(Schema.isLessThanOrEqualTo(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH)),
+  singleHop: Schema.optionalKey(Schema.Literal(true)),
   /** The ceiling the work carries. An older machine ignores it, so the sender checks first. */
   carried: Schema.optional(TeamRulesCarried),
 }).annotate({
@@ -861,6 +862,12 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
     ).annotate({
       description:
         "Questions the target still shows to the user after this send; each counts as waiting on the user until answered. If your message already answered one, answer it with studio_pending_request_respond so the card closes, and next time pass answersRequestIds with the message. Leave a question open only when it is still the user's to answer. Omitted when none are open.",
+    }),
+  ),
+  waitingOnUser: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "The decision the target's last Blockers report asked the user for, still open after this send. Your message does not answer it: it stays open until the target's own report restates it or says none, or the user dismisses it in the thread. Tell the user it still waits on them unless your message carried their answer. Omitted when nothing is open.",
     }),
   ),
   notice: Schema.optional(Schema.String),

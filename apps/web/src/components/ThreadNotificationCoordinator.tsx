@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useNavigate } from "@tanstack/react-router";
 import { useOpenChat } from "../hooks/useOpenChat";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import {
@@ -56,6 +57,8 @@ import { useActiveNotificationThread } from "../hooks/useActiveNotificationThrea
 import { resolveThreadAlertStatus } from "./Sidebar.logic";
 import { notificationsConnected, useNotificationsConnected } from "../notificationConnection";
 import { deliverNotificationOnce } from "../notificationHistory";
+import { projectAlertsAllowedHere } from "../notificationProjectScope";
+import { usePublishLocalProjectMembership } from "../hooks/useNotificationProjectScope";
 import {
   decideNotificationDelivery,
   isNotificationTarget,
@@ -127,6 +130,8 @@ function questionGoesToLeadIn(
 
 export function ThreadNotificationCoordinator() {
   const environmentIds = useEnvironmentIds();
+  // "Projects on this machine" (1701): which projects may interrupt this device.
+  usePublishLocalProjectMembership();
   const connected = useNotificationsConnected();
   const mode = useClientSettings((settings) => settings.notificationMode);
   const inAppNotificationsEnabled = useClientSettings(
@@ -137,6 +142,7 @@ export function ThreadNotificationCoordinator() {
   );
   // A project workspace's thread opens in that project's right panel.
   const openChat = useOpenChat();
+  const navigate = useNavigate();
   const pending = useRef(new Map<string, ShownNotification>());
   const onNotification = useCallback<OnNotification>((tag, shown, posted = true) => {
     const previous = pending.current.get(tag);
@@ -184,13 +190,17 @@ export function ThreadNotificationCoordinator() {
     () =>
       window.desktopBridge?.onThreadNotificationOpen?.(({ environmentId, threadId, projectId }) => {
         if (environmentId === "notification-test" && threadId === "notification-test") return;
+        if (environmentId === "chrome-peer-settings" && threadId === "chrome-peer-settings") {
+          void navigate({ to: "/settings/chrome" });
+          return;
+        }
         void openChat({
           environmentId: environmentId as EnvironmentId,
           threadId: threadId as ThreadId,
           ...(projectId ? { projectId: projectId as ProjectId } : {}),
         });
       }),
-    [openChat],
+    [navigate, openChat],
   );
 
   const systemAlerts = connected && (hasDesktopNotifications(mode) || inputNeededAlertsEnabled);
@@ -295,7 +305,7 @@ function EnvironmentNotifications({
   // when it is delivered, so a change in the project menu applies at once.
   const projects = useProjects();
   const levels = useRef(new Map<ProjectId, ProjectNotificationLevel>());
-  // Percy's threads are topics, so its alerts say topic.
+  // Persi's threads are topics, so its alerts say topic.
   const assistantIds = useRef(new Set<ProjectId>());
   // A coordinator under a custom id still has workers that ask the person.
   const coordinatorIds = useRef(new Map<ProjectId, string>());
@@ -708,6 +718,10 @@ function EnvironmentNotifications({
                 return true;
               }
             }
+            // This device takes alerts only from projects on this machine (1701): read after
+            // every wait, so a change made meanwhile counts. The badge above keeps its rules.
+            // Handled, never retried: a quiet question asks the serving machine only once.
+            if (!projectAlertsAllowedHere(environmentId, thread.projectId)) return true;
             if (hasNotificationSound(mode) && soundChanged && !soundElsewhere) {
               void playNotificationSound(kind === "completion" ? "completion" : "input", () =>
                 hasNotificationSound(getClientSettings().notificationMode),

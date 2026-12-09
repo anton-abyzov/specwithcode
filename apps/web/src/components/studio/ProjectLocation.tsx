@@ -1,7 +1,17 @@
 import { ChevronRightIcon, FolderIcon } from "lucide-react";
 
+/** What a machine with no folder attached shows in place of a path (1700). */
+export const NO_FOLDER_LABEL = "No folder · app-managed workspace";
+
 /** Compact at rest; the exact path remains selectable and keyboard accessible. */
-export function ProjectLocation({ path }: { path: string }) {
+export function ProjectLocation({ path }: { path: string | null }) {
+  if (path === null)
+    return (
+      <span className="project-location">
+        <FolderIcon size={14} aria-hidden="true" />
+        <span>{NO_FOLDER_LABEL}</span>
+      </span>
+    );
   const folder =
     path
       .replace(/[\\/]+$/, "")

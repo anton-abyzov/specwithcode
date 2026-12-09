@@ -67,7 +67,7 @@ const makeMachine = Effect.gen(function* () {
   const home = yield* makeScratchHome;
   let project: Project = {
     id: PERCY,
-    title: "Percy on Laptop",
+    title: "Persi on Laptop",
     workspaceRoot: "/scratch/percy",
     defaultModelSelection: null,
     scripts: [],
@@ -307,7 +307,7 @@ const changeEverything = (machine: Machine) =>
     yield* machine.remove("notes.md");
     machine.change((project) => ({
       ...project,
-      title: "Percy",
+      title: "Persi",
       projectIcon: null,
       workspaceSettings: {
         ...project.workspaceSettings!,
@@ -366,7 +366,7 @@ describe("PersonalRestorePoint.capture", () => {
         const saved = JSON.parse(NodeFS.readFileSync(point.path, "utf8"));
         assert.strictEqual(saved.projectId, PERCY);
         assert.deepStrictEqual(saved.assistant, {
-          title: "Percy on Laptop",
+          title: "Persi on Laptop",
           icon: { kind: "lucide", name: "sparkles", color: "violet" },
           instructions: "Answer briefly.",
           repositories: originalSettings.environment.repositories,
@@ -407,7 +407,7 @@ describe("PersonalRestorePoint.capture", () => {
             ...project.workspaceSettings!,
             logicalProject: {
               id: "logical:percy:test",
-              title: "Percy",
+              title: "Persi",
               coordinatorId: members[0]!.coordinatorThreadId,
               members,
             },
@@ -575,7 +575,7 @@ describe("PersonalRestorePoint.restore", () => {
         const result = yield* machine.points.restore(PERCY);
         assert.isFalse(result.repositoriesRestored);
         assert.deepStrictEqual(machine.assistant().repositories, linked);
-        assert.strictEqual(machine.assistant().title, "Percy on Laptop");
+        assert.strictEqual(machine.assistant().title, "Persi on Laptop");
         assert.strictEqual(machine.assistant().instructions, "Answer briefly.");
         assert.strictEqual((yield* machine.memoryOf(PERCY))["work.md"], "the office");
       }),
@@ -680,7 +680,7 @@ describe("PersonalRestorePoint.restore", () => {
             ...project.workspaceSettings!,
             logicalProject: {
               id: "logical:percy:test",
-              title: "Percy",
+              title: "Persi",
               coordinatorId: members[0]!.coordinatorThreadId,
               members,
             },

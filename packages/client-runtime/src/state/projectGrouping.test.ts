@@ -95,7 +95,7 @@ const repositoryIdentity = {
 
 function makeProject(
   id: string,
-  workspaceRoot: string,
+  workspaceRoot: string | null,
   overrides: Partial<EnvironmentProject> = {},
 ): EnvironmentProject {
   return {
@@ -123,6 +123,40 @@ function settings(
 }
 
 describe("buildProjectGroups", () => {
+  it("aliases saved default names only on personal project rows", () => {
+    const personalSettings = { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind: "personal" as const };
+    const linked = makeProject("linked", null, {
+      title: "Persi",
+      workspaceSettings: {
+        ...personalSettings,
+        logicalProject: {
+          id: "linked-assistant",
+          title: "Persy",
+          coordinatorId: "coordinator",
+          members: [],
+        },
+      },
+    });
+    const unjoined = makeProject("unjoined", null, {
+      title: "Percy",
+      workspaceSettings: personalSettings,
+    });
+    const custom = makeProject("custom", null, {
+      title: "Percy Notes",
+      workspaceSettings: personalSettings,
+    });
+    const code = makeProject("code", null, { title: "Percy" });
+
+    const groups = buildProjectGroups({
+      projects: [linked, unjoined, custom, code],
+      settings: settings("separate"),
+    });
+
+    expect(groups.map(({ label }) => label)).toEqual(["Persi", "Persi", "Percy Notes", "Percy"]);
+    expect(linked.workspaceSettings?.logicalProject?.title).toBe("Persy");
+    expect(unjoined.title).toBe("Percy");
+  });
+
   it("preserves every physical clone as a selectable member in repository modes", () => {
     const projects = [
       makeProject("studio", "/work/studio"),
@@ -340,6 +374,25 @@ describe("buildProjectGroups", () => {
     ]);
   });
 
+  it("keeps two folderless projects apart in every grouping mode", () => {
+    const first = makeProject("notes", null, { repositoryIdentity: null });
+    const second = makeProject("ideas", null, { repositoryIdentity: null });
+    expect(derivePhysicalProjectKey(first)).not.toBe(derivePhysicalProjectKey(second));
+
+    for (const mode of ["repository", "repository_path", "separate"] as const) {
+      const groups = buildProjectGroups({ projects: [first, second], settings: settings(mode) });
+      expect(groups.map((group) => group.label).toSorted()).toEqual(["ideas", "notes"]);
+    }
+  });
+
+  it("never groups a folderless project under a repository identity", () => {
+    const groups = buildProjectGroups({
+      projects: [makeProject("studio", "/work/studio"), makeProject("loose", null)],
+      settings: settings("repository"),
+    });
+    expect(groups).toHaveLength(2);
+  });
+
   it("dedupes stale registrations at one physical path using the freshest project", () => {
     const stale = makeProject("stale", "/work/studio", {
       repositoryIdentity: null,
@@ -525,13 +578,13 @@ describe("linked personal assistant seat selection", () => {
   };
   const logical = {
     id: "personal:percy",
-    title: "Percy",
+    title: "Persi",
     coordinatorId: "coordinator:percy",
     members: [m4Ref, m5Ref],
   };
   const m4Seat = makeProject("percy-m4", "/m4/percy", {
     environmentId: EnvironmentId.make("env-m4"),
-    title: "Percy",
+    title: "Persi",
     createdAt: "2026-11-01T00:00:00.000Z",
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
@@ -542,7 +595,7 @@ describe("linked personal assistant seat selection", () => {
   });
   const m5Seat = makeProject("percy-m5", "/m5/percy", {
     environmentId: EnvironmentId.make("env-m5"),
-    title: "Percy",
+    title: "Persi",
     createdAt: "2026-11-02T00:00:00.000Z",
     workspaceSettings: {
       ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,

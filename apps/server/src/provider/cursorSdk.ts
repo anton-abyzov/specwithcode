@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- Installed before the SDK loads, outside an Effect runtime. stderr must match Node's default unhandled-rejection print.
 import * as NodeModule from "node:module";
 
+import { recordFatalSync } from "../telemetry/crashReportFiles.ts";
+
 /**
  * The Cursor Agent SDK runs in this process and spawns a shell for tool
  * calls. The command is Cursor's sandbox wrapper (`dump_zsh_state`,
@@ -57,6 +59,9 @@ function installCursorShellSpawnGuard(): void {
       return;
     }
     console.error(reason);
+    // While this listener exists Node never raises `uncaughtExceptionMonitor`
+    // for a rejection, so the fatal record is written here, before the exit.
+    recordFatalSync(reason, "unhandled_rejection");
     process.exit(1);
   });
 }

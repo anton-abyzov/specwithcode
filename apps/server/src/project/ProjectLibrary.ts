@@ -10,7 +10,9 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { OFFICE_ARTIFACTS_DIR } from "@specweave-studio/shared/officeSheet";
+import { isFormPath } from "@specweave-studio/shared/officeForm";
+import { OFFICE_ARTIFACTS_DIR, SHEET_ARTIFACT_SUFFIX } from "@specweave-studio/shared/officeSheet";
+import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 
 import {
   PROJECT_HUB_PATH,
@@ -239,10 +241,160 @@ async function collectFolders(
  * alone, so a folder's age says nothing about its newest file.
  */
 export async function readProjectOutputs(root: string): Promise<ProjectLibraryOutput[]> {
+  return (await readProjectOutputsWithLimits(root)).outputs;
+}
+
+/** {@link readProjectOutputs}, saying whether the scan of the project's own folders stopped early. */
+export async function readProjectOutputsWithLimits(
+  root: string,
+): Promise<{ readonly outputs: ProjectLibraryOutput[]; readonly truncated: boolean }> {
   const realRoot = await NodeFSP.realpath(root).catch(() => null);
-  if (realRoot === null) return [];
+  if (realRoot === null) return { outputs: [], truncated: false };
+  // Boards, sheets and forms kept anywhere in the project are its artifacts too (1728),
+  // with or without SpecWeave.
+  const loose = await sharedOfficeScan(realRoot);
+  const newestFirst = (files: ProjectLibraryOutput[]) =>
+    files.toSorted((left, right) => right.modifiedAt.localeCompare(left.modifiedAt));
   // A symlinked `.specweave` could point anywhere; the Library never reads through it.
-  if (!(await lstatWithin(realRoot, ".specweave"))?.isDirectory()) return [];
+  if (!(await lstatWithin(realRoot, ".specweave"))?.isDirectory())
+    return { outputs: newestFirst(loose.files), truncated: loose.truncated };
+  const specweave = await readSpecweaveOutputs(realRoot);
+  const listed = new Set(specweave.map((file) => file.path));
+  return {
+    outputs: newestFirst([...specweave, ...loose.files.filter((file) => !listed.has(file.path))]),
+    truncated: loose.truncated,
+  };
+}
+
+/** How far below the project folder the office scan reads: that folder and 7 levels under it. */
+export const OFFICE_SCAN_DEPTH = 8;
+/** Folders the office scan may list. */
+export const OFFICE_SCAN_FOLDER_BUDGET = 5000;
+/** Boards, sheets and forms the office scan may return. */
+export const OFFICE_SCAN_FILE_LIMIT = 500;
+/** Folders that hold dependencies or build output, never a person's files. */
+/** How long one scan may take; a slow or huge disk gives a partial list, never a stuck page. */
+export const OFFICE_SCAN_TIME_BUDGET_MS = 400;
+/** How long a scan's answer is reused: the page asks every few seconds. */
+export const OFFICE_SCAN_REUSE_MS = 2000;
+// Compared in lower case: `Build` and `build` are one folder on the disks the app runs on.
+const OFFICE_SCAN_SKIPPED = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "out",
+  "target",
+  "vendor",
+  "venv",
+  "pods",
+  "deriveddata",
+]);
+
+const isOfficeFile = (name: string) =>
+  isWhiteboardPath(name) || isFormPath(name) || name.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX);
+
+/**
+ * Boards, sheets and forms in the project's own folders, breadth first so the ones near
+ * the top are found before a budget runs out. Never read: hidden folders (so `.git` and
+ * `.specweave`, which has its own scan), symlinks, dependency and build folders, and a
+ * folder that is its own repository or worktree (it has a `.git`).
+ */
+export async function scanOfficeFiles(
+  realRoot: string,
+  limits: {
+    readonly depth: number;
+    readonly folders: number;
+    readonly files: number;
+    readonly timeMs?: number;
+    readonly now?: () => number;
+  } = {
+    depth: OFFICE_SCAN_DEPTH,
+    folders: OFFICE_SCAN_FOLDER_BUDGET,
+    files: OFFICE_SCAN_FILE_LIMIT,
+    timeMs: OFFICE_SCAN_TIME_BUDGET_MS,
+  },
+): Promise<{
+  readonly files: ProjectLibraryOutput[];
+  readonly truncated: boolean;
+  readonly foldersRead: number;
+}> {
+  const files: ProjectLibraryOutput[] = [];
+  let foldersRead = 0;
+  let truncated = false;
+  let level: string[] = [""];
+  const now = limits.now ?? (() => performance.now());
+  const deadline = limits.timeMs === undefined ? Number.POSITIVE_INFINITY : now() + limits.timeMs;
+  for (let depth = 1; depth <= limits.depth && level.length > 0; depth += 1) {
+    const next: string[] = [];
+    for (const folder of level) {
+      // The list is partial only when something was left unread: a folder past a budget,
+      // or (below) a file past the limit. Exactly `files` files and nothing more is whole.
+      if (foldersRead >= limits.folders || now() > deadline) {
+        truncated = true;
+        break;
+      }
+      foldersRead += 1;
+      const entries = await listEntries(realRoot, folder);
+      // Another repository or a worktree nested in the project is not this project's files.
+      if (folder !== "" && entries.some((entry) => entry.name.toLowerCase() === ".git")) continue;
+      for (const entry of entries) {
+        if (entry.name.startsWith(".")) continue;
+        const relative = folder === "" ? entry.name : `${folder}/${entry.name}`;
+        if (entry.isDirectory()) {
+          if (!OFFICE_SCAN_SKIPPED.has(entry.name.toLowerCase())) next.push(relative);
+        } else if (entry.isFile() && isOfficeFile(entry.name)) {
+          if (files.length >= limits.files) {
+            truncated = true;
+            break;
+          }
+          const stat = await lstatWithin(realRoot, relative);
+          if (!stat?.isFile()) continue;
+          files.push({
+            path: relative,
+            byteLength: stat.size,
+            modifiedAt: stat.mtime.toISOString(),
+            increment: null,
+          });
+        }
+      }
+      if (truncated) break;
+    }
+    if (truncated) break;
+    // Folders below the last level stay unread; that is the depth rule, not a cut list.
+    level = next;
+  }
+  return { files, truncated, foldersRead };
+}
+
+type OfficeScan = Awaited<ReturnType<typeof scanOfficeFiles>>;
+const officeScans = new Map<string, { readonly at: number; readonly scan: Promise<OfficeScan> }>();
+
+/**
+ * One scan per project folder at a time, reused for {@link OFFICE_SCAN_REUSE_MS}: the
+ * project page and every open window ask for the library again and again.
+ */
+function sharedOfficeScan(realRoot: string): Promise<OfficeScan> {
+  const at = performance.now();
+  const known = officeScans.get(realRoot);
+  if (known !== undefined && at - known.at < OFFICE_SCAN_REUSE_MS) return known.scan;
+  for (const [root, entry] of officeScans) {
+    if (at - entry.at >= OFFICE_SCAN_REUSE_MS) officeScans.delete(root);
+  }
+  const scan = scanOfficeFiles(realRoot);
+  officeScans.set(realRoot, { at, scan });
+  // A scan that failed is not an answer to hand out again.
+  scan.catch(() => {
+    if (officeScans.get(realRoot)?.scan === scan) officeScans.delete(realRoot);
+  });
+  return scan;
+}
+
+/** Forget reused scans, so a file written a moment ago is listed at once. */
+export function forgetOfficeScans(): void {
+  officeScans.clear();
+}
+
+async function readSpecweaveOutputs(realRoot: string): Promise<ProjectLibraryOutput[]> {
   const folders: OutputFolder[] = [];
   await collectFolders(realRoot, ".specweave/reports", null, OUTPUT_DEPTH, folders);
   if ((await lstatWithin(realRoot, ".specweave/increments"))?.isDirectory()) {
@@ -347,6 +499,7 @@ export async function readProjectLibrary(workspaceRoot: string): Promise<Project
       });
     }
   }
+  const scanned = await readProjectOutputsWithLimits(root);
   return {
     workspaceRoot: root,
     specweave,
@@ -354,7 +507,8 @@ export async function readProjectLibrary(workspaceRoot: string): Promise<Project
     hubProblem,
     artifacts,
     folders,
-    outputs: await readProjectOutputs(root),
+    outputs: scanned.outputs,
+    ...(scanned.truncated ? { outputsTruncated: true } : {}),
   };
 }
 

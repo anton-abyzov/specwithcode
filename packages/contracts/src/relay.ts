@@ -18,6 +18,8 @@ import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { RelayAdminActionsGroup, RelayAdminGroup } from "./relayAdmin.ts";
 import { RelayNoticePublishRequest, RelayNoticePublishResponse } from "./relayNotice.ts";
 import { RelayReportsGroup } from "./relayReports.ts";
+import { RelayDpopAccessTokenScope, RelayVoiceConverseScope } from "./relayScopes.ts";
+export * from "./relayScopes.ts";
 export * from "./relayNotice.ts";
 
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);
@@ -167,11 +169,21 @@ export type RelayRemovePhoneResponse = typeof RelayRemovePhoneResponse.Type;
 /** A Mac revoking a Connect phone it knows only by its DPoP key thumbprint. */
 export const RelayRemoveClientKeyRequest = Schema.Struct({
   proofKeyThumbprint: TrimmedNonEmptyString,
+  /**
+   * When the owner revoked the phone on the Mac (1690). The relay removes
+   * only a sign-in from before it, so a retried request never signs out the
+   * phone signed in again since. Absent from older Macs: removed as before.
+   */
+  requestedAt: Schema.optionalKey(Schema.String),
+  /** The same for every retry of one removal; a repeat changes nothing. */
+  operationId: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type RelayRemoveClientKeyRequest = typeof RelayRemoveClientKeyRequest.Type;
 
 export const RelayRemoveClientKeyResponse = Schema.Struct({
   removed: Schema.Boolean,
+  /** The phone signed in again after `requestedAt`; that sign-in was left alone. */
+  superseded: Schema.optionalKey(Schema.Boolean),
 });
 export type RelayRemoveClientKeyResponse = typeof RelayRemoveClientKeyResponse.Type;
 
@@ -382,6 +394,12 @@ export const RelayEnvironmentLinkProofPayload = Schema.Struct({
   scopes: Schema.Array(RelayEnvironmentLinkScope),
   /** Lets the relay replace this account's older link for the same machine. */
   hardwareIdentity: Schema.optionalKey(RelayEnvironmentHardwareIdentity),
+  /**
+   * The machine's own hash of its hardware id and home folder, not salted per
+   * account. The relay stores only a peppered hash of it, to allow one free
+   * account's managed links per install.
+   */
+  installIdentity: Schema.optionalKey(RelayEnvironmentHardwareIdentity),
 });
 export type RelayEnvironmentLinkProofPayload = typeof RelayEnvironmentLinkProofPayload.Type;
 
@@ -640,6 +658,20 @@ export const RelayEnvironmentLinkLimitReason = Schema.Literals([
 ]);
 export type RelayEnvironmentLinkLimitReason = typeof RelayEnvironmentLinkLimitReason.Type;
 
+/**
+ * A narrower reason, for clients that know it: the kill switch is on, the
+ * shared free pool is full, the account has no verified email, or another
+ * free account already has managed links from this install. Older clients
+ * ignore it and read `reason`.
+ */
+export const RelayEnvironmentLinkLimitDetail = Schema.Literals([
+  "links_disabled",
+  "free_pool_full",
+  "email_unverified",
+  "second_free_account",
+]);
+export type RelayEnvironmentLinkLimitDetail = typeof RelayEnvironmentLinkLimitDetail.Type;
+
 export class RelayEnvironmentLinkLimitExceededError extends Schema.TaggedError<RelayEnvironmentLinkLimitExceededError>()(
   "RelayEnvironmentLinkLimitExceededError",
   {
@@ -647,6 +679,7 @@ export class RelayEnvironmentLinkLimitExceededError extends Schema.TaggedError<R
     maxTunnels: Schema.Number,
     // Older relays send no reason; treat a missing one as the account limit.
     reason: Schema.optionalKey(RelayEnvironmentLinkLimitReason),
+    detail: Schema.optionalKey(RelayEnvironmentLinkLimitDetail),
     traceId: TrimmedNonEmptyString,
   },
   { httpApiStatus: 403 },
@@ -849,18 +882,9 @@ export const RelayEnvironmentConnectRequest = Schema.Struct({
       description: "JWK thumbprint that the minted environment credential must be bound to.",
     }),
   ),
+  scope: Schema.optional(Schema.Literal(RelayVoiceConverseScope)),
 }).annotate({ description: "Requests a short-lived credential for connecting to an environment." });
 export type RelayEnvironmentConnectRequest = typeof RelayEnvironmentConnectRequest.Type;
-
-export const RelayEnvironmentConnectScope = "environment:connect" as const;
-export const RelayEnvironmentStatusScope = "environment:status" as const;
-export const RelayMobileRegistrationScope = "mobile:registration" as const;
-export const RelayDpopAccessTokenScope = Schema.Literals([
-  RelayEnvironmentConnectScope,
-  RelayEnvironmentStatusScope,
-  RelayMobileRegistrationScope,
-]);
-export type RelayDpopAccessTokenScope = typeof RelayDpopAccessTokenScope.Type;
 
 export const RelayDpopTokenExchangeGrantType =
   "urn:ietf:params:oauth:grant-type:token-exchange" as const;
@@ -979,7 +1003,7 @@ export const RelayCloudMintCredentialProofPayload = Schema.Struct({
   }),
   deviceId: Schema.optional(TrimmedNonEmptyString),
   nonce: TrimmedNonEmptyString,
-  scope: Schema.Array(Schema.Literal("environment:connect")),
+  scope: Schema.Array(Schema.Literals(["environment:connect", "voice:converse"])),
 });
 export type RelayCloudMintCredentialProofPayload = typeof RelayCloudMintCredentialProofPayload.Type;
 

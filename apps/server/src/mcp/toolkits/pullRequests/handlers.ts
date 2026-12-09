@@ -29,6 +29,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  assertAssistantMayRead,
+  refuseNarrowWorkerThreadControl,
+} from "../../../project/assistantAccess.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -211,7 +215,17 @@ const make = Effect.gen(function* () {
       return yield* new PullRequestThreadNotFoundError({ threadId });
     }
     // Another machine's work reaches only threads in the projects its grant covers.
-    yield* assertThreadReadable(yield* loadCaller(), thread.value);
+    const context = yield* loadCaller();
+    yield* assertThreadReadable(context, thread.value);
+    // A personal assistant reads no pull requests of a project switched off for it (1687).
+    if (context.caller !== undefined && context.caller.projectId !== thread.value.projectId) {
+      const target = Option.getOrUndefined(
+        yield* projects
+          .getById(thread.value.projectId)
+          .pipe(Effect.orElseSucceed(() => Option.none())),
+      );
+      yield* assertAssistantMayRead(context.caller.projectId, target);
+    }
     return thread.value;
   });
 
@@ -307,7 +321,20 @@ const make = Effect.gen(function* () {
   /** A tool that changes `threadId`, or the caller's own thread when it is omitted. */
   const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
     handle: (params: P) => Effect.Effect<A, E, R>,
-  ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
+  ) =>
+    McpToolAccess.writesThreads(
+      (params: P) => [params.threadId],
+      (params) =>
+        Effect.gen(function* () {
+          // A narrow-mode worker changes no thread's pull requests but its
+          // own (1687 AC-05): a watch on another thread would wake it with
+          // external comment text on the next sweep.
+          const { caller } = yield* loadCaller();
+          if (caller !== undefined && params.threadId !== undefined && params.threadId !== caller.id)
+            yield* refuseNarrowWorkerThreadControl(caller);
+          return yield* handle(params);
+        }),
+    );
 
   return {
     link_pull_request: writesThread((input) =>

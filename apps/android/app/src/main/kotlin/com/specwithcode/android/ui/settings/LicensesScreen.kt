@@ -73,7 +73,7 @@ fun LicensesScreen(onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "SpecWithCode for Android is built with these libraries. Tap one to read its license.",
+                    "Persi for Android is built with these libraries. Tap one to read its license.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Weave.colors.muted,
                 )

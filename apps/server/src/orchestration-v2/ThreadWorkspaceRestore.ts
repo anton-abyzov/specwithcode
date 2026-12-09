@@ -390,6 +390,14 @@ const make = Effect.gen(function* () {
         message: "This thread's project was not found.",
       } as const;
     }
+    const workspaceRoot = project.workspaceRoot;
+    if (workspaceRoot === null) {
+      return {
+        status: "not-restorable",
+        worktreePath,
+        message: "This thread's project has no folder, so its worktree cannot be made again.",
+      } as const;
+    }
     // Under the folder's lease: a cleanup removal in progress finishes first.
     const outcome = yield* withWorktreeFolderLease(
       worktreePath,
@@ -397,7 +405,7 @@ const make = Effect.gen(function* () {
         threadId: thread.id,
         worktreePath,
         branch,
-        workspaceRoot: project.workspaceRoot,
+        workspaceRoot,
       }),
     ).pipe(Effect.provide(context));
     switch (outcome._tag) {

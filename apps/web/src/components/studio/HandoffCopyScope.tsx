@@ -1,12 +1,12 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import type { FolderCopyScopes } from "@specweave-studio/contracts";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { machineHandoff } from "../../studio/machineHandoff";
+import type { FolderProject } from "../../studio/sendToMachine";
 import { Checkbox } from "../ui/checkbox";
 
-export function useCopyScope(project: EnvironmentProject, enabled = true) {
+export function useCopyScope(project: FolderProject, enabled = true) {
   const command = useAtomCommand(machineHandoff.copyScopes, { reportFailure: false });
   const requestKey = JSON.stringify([project.environmentId, project.id, project.workspaceRoot]);
   const [response, setResponse] = useState<{

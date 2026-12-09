@@ -3,6 +3,7 @@
  * and its recent threads, one row per title. Pure, so the grouping, hiding and search
  * rules are tested without rendering.
  */
+import { filterByFinderQuery } from "../finderSearch";
 
 /** One checkout of a project on the machine, as the settings scope helpers list it. */
 export interface RemoteSheetCheckout<P, S> {
@@ -175,14 +176,12 @@ function groupByName<P, S>(
     );
 }
 
-function matches(query: string, ...values: ReadonlyArray<string | null | undefined>) {
-  return values.some((value) => value?.toLocaleLowerCase().includes(query));
-}
-
 export function buildRemoteSheetModel<P, S>(input: {
   checkouts: ReadonlyArray<RemoteSheetCheckout<P, S>>;
   threads: ReadonlyArray<RemoteSheetThread>;
   query?: string;
+  /** For date clues ("yesterday"); defaults to the current time. */
+  now?: Date;
 }): RemoteSheetModel<P, S> {
   const threadsByProject = new Map<string, { count: number; activityAt: string | null }>();
   for (const thread of input.threads) {
@@ -235,15 +234,26 @@ export function buildRemoteSheetModel<P, S>(input: {
   const totalRows = projects.length + threads.length;
   const query = input.query?.trim().toLocaleLowerCase() ?? "";
   if (!query) return { projects, temporary: temporaryProjects, threads, totalRows };
-  const projectMatches = (project: RemoteSheetProject<P, S>) =>
-    matches(query, project.name, ...project.folders.map((folder) => folder.path));
+  // Typed or spoken: exact matches first as before, then names the query reaches by meaning.
+  const projectFinder = {
+    kind: "project" as const,
+    activity: (project: RemoteSheetProject<P, S>) => [project.activityAt],
+    ...(input.now ? { now: input.now } : {}),
+    texts: (project: RemoteSheetProject<P, S>) => [
+      project.name,
+      ...project.folders.map((folder) => folder.path),
+    ],
+  };
   return {
-    projects: projects.filter(projectMatches),
-    temporary: temporaryProjects.filter(projectMatches),
+    projects: filterByFinderQuery(projects, query, projectFinder),
+    temporary: filterByFinderQuery(temporaryProjects, query, projectFinder),
     threads: dedupe(
-      input.threads.filter((thread) =>
-        matches(query, thread.title.trim() || UNTITLED, projectNames.get(thread.projectId)),
-      ),
+      filterByFinderQuery(input.threads, query, {
+        kind: "thread",
+        texts: (thread) => [thread.title.trim() || UNTITLED, projectNames.get(thread.projectId)],
+        activity: (thread) => [thread.activityAt],
+        ...(input.now ? { now: input.now } : {}),
+      }),
     ),
     totalRows,
   };

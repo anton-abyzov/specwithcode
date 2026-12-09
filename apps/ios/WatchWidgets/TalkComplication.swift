@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-/// The watch-face complication: opens SpecWithCode in a new session.
+/// The watch-face complication: opens Persi in a new session.
 struct TalkEntry: TimelineEntry {
   let date: Date
 }
@@ -14,7 +14,7 @@ struct TalkProvider: TimelineProvider {
   }
 }
 
-/// The SpecWithCode chevron and lines, in the face's own tint.
+/// The Persi prompt, a chevron and its underscore, in the face's own tint.
 struct TalkGlyph: View {
   var body: some View {
     Canvas { canvas, area in
@@ -27,12 +27,10 @@ struct TalkGlyph: View {
       chevron.addLine(to: point(0.42, 0.5))
       chevron.addLine(to: point(0.2, 0.7))
       canvas.stroke(chevron, with: .foreground, style: style)
-      for (y, end) in [(CGFloat(0.4), CGFloat(0.84)), (0.62, 0.72)] {
-        var line = Path()
-        line.move(to: point(0.56, y))
-        line.addLine(to: point(end, y))
-        canvas.stroke(line, with: .foreground, style: style)
-      }
+      var line = Path()
+      line.move(to: point(0.56, 0.7))
+      line.addLine(to: point(0.8, 0.7))
+      canvas.stroke(line, with: .foreground, style: style)
     }
   }
 }
@@ -43,12 +41,12 @@ struct TalkComplicationView: View {
   var body: some View {
     switch family {
     case .accessoryInline:
-      Label("Talk to SpecWithCode", systemImage: "waveform")
+      Label("Talk to Persi", systemImage: "waveform")
     case .accessoryRectangular:
       HStack(spacing: 8) {
         TalkGlyph().frame(width: 30, height: 30)
         VStack(alignment: .leading, spacing: 1) {
-          Text("SpecWithCode").font(.headline).widgetAccentable()
+          Text("Persi").font(.headline).widgetAccentable()
           Text("Talk to your coordinator").font(.caption).foregroundStyle(.secondary)
         }
         Spacer(minLength: 0)

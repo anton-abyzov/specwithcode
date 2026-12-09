@@ -152,7 +152,7 @@ export function buildModGitSummary(
 interface ModGitProjectRow {
   readonly projectId: string;
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
   readonly workspaceSettings?:
     | {
         readonly archived?: boolean | undefined;
@@ -211,7 +211,14 @@ export const MAX_SCANNED_PROJECTS = 60;
 /** Reads the summary. Never fails on one project: what cannot be read is left out. */
 export const readModGitSummary = <E1, E2, E3>(sources: ModGitSources<E1, E2, E3>) =>
   Effect.gen(function* () {
-    const candidates = (yield* sources.projects).filter(eligible);
+    // A project with no folder has no Git to read.
+    const candidates = (yield* sources.projects)
+      .filter(eligible)
+      .flatMap((project) =>
+        project.workspaceRoot === null
+          ? []
+          : [{ ...project, workspaceRoot: project.workspaceRoot }],
+      );
     const threads = yield* sources.threads;
     const inputs: ModGitProjectInput[] = [];
     let repositories = 0;

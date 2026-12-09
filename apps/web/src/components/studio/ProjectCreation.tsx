@@ -196,12 +196,15 @@ export function ProjectCreationPreview({
   root,
   machine,
   icon,
+  withoutFolder = false,
 }: {
   kind: NewProjectKind;
   name: string;
   path: string | null;
   root: string | null;
   machine: string | null;
+  /** The project starts with no folder (1646), so no location is asked for. */
+  withoutFolder?: boolean;
   /** The icon a new assistant will get, chosen below the preview. */
   icon?: AssistantLucideIcon | null;
 }) {
@@ -228,9 +231,11 @@ export function ProjectCreationPreview({
                 : "Press Enter to keep this name, or type your own"
               : !name
                 ? "Type a project name in the field above"
-                : root === null
-                  ? "Choose where it goes below"
-                  : "New code project"}
+                : withoutFolder
+                  ? "New project, no folder needed"
+                  : root === null
+                    ? "Choose where it goes below"
+                    : "New code project"}
             {machine === null ? "" : ` on ${machine}`}
           </span>
           {kind === "code" && newProjectNameNotice(name) ? (

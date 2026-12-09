@@ -193,6 +193,30 @@ describe("RelayTokens", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("lets only the phone app ask for a voice-only token (1690)", () =>
+    Effect.gen(function* () {
+      const relayTokens = yield* RelayTokens.RelayTokens;
+      expect(
+        relayTokens.resolveDpopAccessTokenScopes({
+          clientId: "studio-mobile",
+          scope: "voice:converse",
+        }),
+      ).toEqual(["voice:converse"]);
+      expect(
+        relayTokens.resolveDpopAccessTokenScopes({
+          clientId: "studio-web",
+          scope: "voice:converse",
+        }),
+      ).toBeNull();
+      expect(
+        relayTokens.resolveDpopAccessTokenScopes({
+          clientId: "studio-web",
+          scope: "environment:connect voice:converse",
+        }),
+      ).toBeNull();
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("rejects mobile registration scope on a web public client token", () =>
     Effect.gen(function* () {
       const relayTokens = yield* RelayTokens.RelayTokens;

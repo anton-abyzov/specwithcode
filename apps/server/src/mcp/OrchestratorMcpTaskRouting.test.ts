@@ -180,6 +180,8 @@ interface Harness {
   readonly tracks?: boolean;
   readonly learnedModelPreferences?: ReadonlyArray<LearnedModelPreference>;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The project is a personal assistant whose narrow mode is on. */
+  readonly narrow?: boolean;
   /** The project's own model; lanes and Auto apply only without one. */
   readonly projectModel?: typeof opus;
   /** The calling thread's earlier tasks, messages and cards, and the message that started its run. */
@@ -316,6 +318,9 @@ const run = <A, E>(
                 workspaceSettings: {
                   ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
                   ...(harness.coordinator === false ? {} : { coordinatorThreadId: parentThreadId }),
+                  ...(harness.narrow === true
+                    ? { kind: "personal" as const, narrowConversations: true }
+                    : {}),
                 },
               }),
             ),
@@ -1044,6 +1049,73 @@ describe("OrchestratorMcpService task routing", () => {
   );
 });
 
+// Threads create_threads makes are top-level conversations: in a narrow
+// personal project no agent request or saved project model may land one on a
+// provider that cannot enforce the no-shell mode (1687 AC-05, round 8).
+describe("create_threads in a narrow personal project", () => {
+  it.effect("refuses an explicit target on a provider that does not enforce narrow mode", () =>
+    run({ narrow: true }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const error = yield* service
+          .createThreads(scope, {
+            threads: [
+              {
+                prompt: "Summarize my inbox.",
+                title: "Inbox",
+                target: { providerInstanceId: copilot, model: "claude-sonnet-5.5" },
+              },
+            ],
+            clientRequestId: "narrow-create-explicit",
+          })
+          .pipe(Effect.flip);
+        assert.equal(error.code, "invalid_request");
+        assert.include(error.message, "providers that enforce it");
+        assert.equal(
+          (yield* Ref.get(dispatched)).filter((command) => command.type === "thread.create")
+            .length,
+          0,
+        );
+      }),
+    ),
+  );
+
+  it.effect("reroutes the project's own saved model onto the enforcing provider", () =>
+    run(
+      { narrow: true, projectModel: { instanceId: copilot, model: "claude-opus-5.5" } },
+      (service, dispatched) =>
+        Effect.gen(function* () {
+          launchedOrThrow(
+            yield* service.createThreads(scope, {
+              threads: [{ prompt: "Draft a reply.", title: "Reply" }],
+              clientRequestId: "narrow-create-project-model",
+            }),
+          );
+          const create = (yield* Ref.get(dispatched)).find(
+            (command) => command.type === "thread.create",
+          );
+          assert.equal(create?.modelSelection?.instanceId, claude);
+        }),
+    ),
+  );
+
+  it.effect("creates an unnamed thread on the enforcing provider", () =>
+    run({ narrow: true }, (service, dispatched) =>
+      Effect.gen(function* () {
+        launchedOrThrow(
+          yield* service.createThreads(scope, {
+            threads: [{ prompt: "Draft a reply to the latest email.", title: "Reply" }],
+            clientRequestId: "narrow-create-auto",
+          }),
+        );
+        const create = (yield* Ref.get(dispatched)).find(
+          (command) => command.type === "thread.create",
+        );
+        assert.equal(create?.modelSelection?.instanceId, claude);
+      }),
+    ),
+  );
+});
+
 describe("OrchestratorMcpService review delegation", () => {
   const codex = ProviderInstanceId.make("codex");
   const withCodex = (used: number): ReadonlyArray<ServerProvider> => [
@@ -1209,8 +1281,8 @@ describe("OrchestratorMcpService review rounds", () => {
   });
   const requestId = RuntimeRequestId.make("ask-user:round-4");
   const answerMessageId = questionAnswerMessageId(requestId);
-  const cardAnswer = (presence: "person" | "code") => ({
-    subagents: [earlierRound(1), earlierRound(2), earlierRound(3)],
+  const cardAnswer = (presence: "person" | "code", earlier = 3) => ({
+    subagents: Array.from({ length: earlier }, (_, index) => earlierRound(index + 1)),
     userMessageId: answerMessageId,
     messages: [
       {
@@ -1244,12 +1316,24 @@ describe("OrchestratorMcpService review rounds", () => {
       })
       .pipe(Effect.result);
 
-  it.effect("refuses round 4 when an agent answered the owner's card", () =>
+  it.effect("runs round 4 with no person involved (1672)", () =>
     run({ parent: cardAnswer("code") }, (service, dispatched) =>
       Effect.gen(function* () {
         const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("stops a worker by itself at the loop ceiling, without naming the owner", () =>
+    run({ parent: cardAnswer("code", 6), coordinator: false }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
         assert.isTrue(Result.isFailure(result));
-        assert.include(JSON.stringify(result), "round 4 is the owner's call");
+        const text = JSON.stringify(result);
+        assert.include(text, "already ran 6 rounds on a standard change");
+        assert.notMatch(text, /owner|ask_user|approv/iu);
         assert.isUndefined(
           (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
         );
@@ -1257,8 +1341,72 @@ describe("OrchestratorMcpService review rounds", () => {
     ),
   );
 
-  it.effect("runs round 4 when the owner answered the card", () =>
-    run({ parent: cardAnswer("person") }, (service, dispatched) =>
+  // m1, December 5, 2026: a worker's message woke the EasyChamp coordinator,
+  // which delegated the re-review of Console PR #605 itself, was refused and
+  // put "Approve the final re-review" to the owner.
+  const wokenByWorker = (earlier: number, thisRun = 0) => {
+    const wakeId = "message:worker-asks-for-re-review";
+    return {
+      subagents: [
+        ...Array.from({ length: earlier }, (_, index) => earlierRound(index + 1)),
+        ...Array.from({ length: thisRun }, (_, index) => ({
+          ...earlierRound(earlier + index + 1),
+          runId: parentRunId,
+        })),
+      ],
+      userMessageId: wakeId,
+      messages: [
+        {
+          id: wakeId,
+          threadId: parentThreadId,
+          role: "user",
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ThreadId.make("thread:worker-console-pr-605"),
+          text: "Please route required re-review on final head when admitted.",
+        },
+      ],
+    };
+  };
+
+  it.effect("starts a coordinator's own round past the ceiling, whoever woke it (1677)", () =>
+    run({ parent: wokenByWorker(6) }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal((yield* delegated(dispatched)).type, "delegated_task.request");
+      }),
+    ),
+  );
+
+  it.effect("gives a coordinator one such round in a run and words the stop for a lead", () =>
+    run({ parent: wokenByWorker(6, 1) }, (service, dispatched) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        const text = JSON.stringify(result);
+        assert.include(text, "You lead this work");
+        assert.notInclude(text, "the project coordinator reads it");
+        assert.notMatch(text, /owner|ask_user|approv|the user|a card/iu);
+        assert.isUndefined(
+          (yield* Ref.get(dispatched)).find((command) => command.type === "delegated_task.request"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("still stops a worker that a worker's message woke", () =>
+    run({ parent: wokenByWorker(6), coordinator: false }, (service) =>
+      Effect.gen(function* () {
+        const result = yield* delegateRound4(service);
+        assert.isTrue(Result.isFailure(result));
+        assert.include(JSON.stringify(result), "the project coordinator reads it");
+      }),
+    ),
+  );
+
+  it.effect("runs one round past the ceiling when a person's own message started the run", () =>
+    run({ parent: cardAnswer("person", 6), coordinator: false }, (service, dispatched) =>
       Effect.gen(function* () {
         const result = yield* delegateRound4(service);
         assert.isTrue(Result.isSuccess(result));

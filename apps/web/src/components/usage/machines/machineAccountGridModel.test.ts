@@ -68,13 +68,21 @@ describe("buildAccountGrid", () => {
     const grid = buildAccountGrid({ machines, ...range });
     expect(grid.columns.map((column) => column.label)).toEqual(["Claude", "Codex"]);
     expect(grid.rows[0]!.cells[0]).toEqual({
-      accounts: [{ email: "a••••n@example.com", plan: "Claude Max", signIn: "in", instance: null }],
+      accounts: [
+        {
+          email: "a••••n@ex••••le.com #1",
+          plan: "Claude Max",
+          signIn: "in",
+          instance: null,
+        },
+      ],
       // The signed-in account's own use, and what earlier or unnamed accounts used here.
       usage: { costUsd: 7, tokens: 100 },
       otherUsage: { costUsd: 6, tokens: 200 },
     });
+    expect(grid.rows[0]!.cells[1]!.accounts[0]!.email).toBe("a••••n@ex••••le.com #2");
     expect(grid.rows[0]!.cells[1]!.usage).toEqual({ costUsd: 2, tokens: 100 });
-    expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("d••••a@work.example.com");
+    expect(grid.rows[1]!.cells[0]!.accounts[0]!.email).toBe("d••••a@••••.ex••••le.com");
     // No report: the account still shows, the use is unknown rather than zero.
     expect(grid.rows[1]!.cells[0]!.usage).toBeNull();
     expect(grid.rows[1]!.cells[0]!.otherUsage).toBeNull();
@@ -120,7 +128,7 @@ describe("buildAccountGrid", () => {
     expect(grid.rows[0]).toMatchObject({
       online: false,
       readAt: "2026-11-27T15:00:00.000Z",
-      cells: [{ accounts: [{ email: "a••••n@example.com", signIn: "in" }] }],
+      cells: [{ accounts: [{ email: "a••••n@ex••••le.com", signIn: "in" }] }],
     });
   });
 
@@ -146,7 +154,7 @@ describe("buildAccountGrid", () => {
       ...range,
     });
     expect(grid.rows[0]!.cells[0]!.accounts).toEqual([
-      { email: "a••••@example.com", plan: null, signIn: "in", instance: "Claude" },
+      { email: "a••••@ex••••le.com", plan: null, signIn: "in", instance: "Claude" },
       { email: null, plan: null, signIn: "out", instance: "Claude work" },
     ]);
   });
@@ -202,7 +210,7 @@ describe("buildAccountGrid", () => {
       readAt: "2026-11-28T09:00:00.000Z",
       cells: [
         {
-          accounts: [{ email: "a••••@example.com", signIn: "in" }],
+          accounts: [{ email: "a••••@ex••••le.com", signIn: "in" }],
           usage: { costUsd: 4, tokens: 10 },
         },
       ],

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import { projectMutationOperation } from "./ProjectMutation.ts";
+import { projectMutationOperation, touchesPersonOnlySettings } from "./ProjectMutation.ts";
 import { ProjectFolderChangeError, type ProjectService } from "./ProjectService.ts";
 
 const projectId = ProjectId.make("project:mutation-mapping");
@@ -190,3 +190,78 @@ it.effect("lets the same folder through as a no-op and leaves unknown projects t
     ]);
   }),
 );
+
+it.effect("takes an older client's echo of the folder it was sent for a project with none", () =>
+  Effect.gen(function* () {
+    const folderless = { ...project, workspaceRoot: null } satisfies Project;
+    const updates = yield* Ref.make(0);
+    const projects: Pick<ProjectService["Service"], "create" | "delete" | "update" | "getById"> = {
+      getById: () => Effect.succeedSome(folderless),
+      create: () => Effect.succeed(folderless),
+      update: () => Ref.update(updates, (count) => count + 1).pipe(Effect.as(folderless)),
+      delete: () => Effect.succeed(folderless),
+    };
+    const rename = (workspaceRoot: string) =>
+      projectMutationOperation(projects, {
+        type: "project.update",
+        commandId: CommandId.make(`command:rename:${workspaceRoot}`),
+        projectId,
+        title: "Renamed",
+        workspaceRoot,
+      });
+    // The placeholder older clients get, and the app folder a thread shell names.
+    yield* rename(`/.specwithcode-no-folder/${projectId}`);
+    yield* rename(
+      "/data/app/project-workspaces/id-70726f6a6563743a6d75746174696f6e2d6d617070696e67",
+    );
+    assert.equal(yield* Ref.get(updates), 2);
+    // A real folder still goes through the folder change.
+    const moved = yield* rename("/work/elsewhere").pipe(Effect.flip);
+    assert.instanceOf(moved, ProjectFolderChangeError);
+    assert.equal(yield* Ref.get(updates), 2);
+  }),
+);
+
+it("resolves the temporary session for every person-only workspace setting (1687)", () => {
+  const update = (workspaceSettings: Record<string, unknown>) =>
+    ({
+      type: "project.update",
+      commandId: CommandId.make("command:person-only"),
+      projectId,
+      workspaceSettings,
+    }) as never;
+  // Each stripped field alone must trigger the lookup, or the strip is skipped.
+  for (const workspaceSettings of [
+    { origin: "local" },
+    { notifications: "all" },
+    { secretFiles: [] },
+    { assistantAccess: true },
+    { sharedOrWork: false },
+    { narrowConversations: false },
+    { reach: "folders" },
+  ])
+    assert.isTrue(
+      touchesPersonOnlySettings(update(workspaceSettings)),
+      JSON.stringify(workspaceSettings),
+    );
+  assert.isTrue(
+    touchesPersonOnlySettings({
+      type: "project.create",
+      commandId: CommandId.make("command:person-only"),
+      projectId,
+      title: "Created",
+      workspaceRoot: "/work/created",
+      defaultModelSelection: null,
+      scripts: [],
+    } as never),
+  );
+  assert.isFalse(touchesPersonOnlySettings(update({ expectedRevision: 1 })));
+  assert.isFalse(
+    touchesPersonOnlySettings({
+      type: "project.update",
+      commandId: CommandId.make("command:person-only"),
+      projectId,
+      title: "Renamed",
+    } as never),
+  );
+});

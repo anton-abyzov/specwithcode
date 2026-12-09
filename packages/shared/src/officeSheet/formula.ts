@@ -4,7 +4,11 @@
  * recursion, under a step budget, so evaluation always ends whatever the file
  * holds.
  */
-import { type FinancialArgument, FINANCIAL_FUNCTION_SET, evaluateFinancial } from "./formulaFinance.ts";
+import {
+  type FinancialArgument,
+  FINANCIAL_FUNCTION_SET,
+  evaluateFinancial,
+} from "./formulaFinance.ts";
 import { compareNumbers, numberText, roundDecimal } from "./formulaNumbers.ts";
 import {
   type FormulaNode as Node,
@@ -24,7 +28,6 @@ import {
   columnIndex,
   isFormulaInput,
 } from "./model.ts";
-
 
 export {
   type FormulaRefSpan,
@@ -820,7 +823,10 @@ export function evaluateSheet(document: SheetDocument): SheetEvaluation {
       case "COUNTIFS": {
         const isSum = name === "SUMIFS";
         const minArgs = isSum ? 3 : 2;
-        if (args.length < minArgs || (isSum ? (args.length - 1) % 2 !== 0 : args.length % 2 !== 0)) {
+        if (
+          args.length < minArgs ||
+          (isSum ? (args.length - 1) % 2 !== 0 : args.length % 2 !== 0)
+        ) {
           return err("#VALUE!");
         }
         const pairStart = isSum ? 1 : 0;
@@ -867,7 +873,10 @@ export function evaluateSheet(document: SheetDocument): SheetEvaluation {
               const dc = col - baseRect.c1;
               const dr = row - baseRect.r1;
               for (const pair of pairs) {
-                const tested = valueOf(pair.rect.tab, cellKey(pair.rect.c1 + dc, pair.rect.r1 + dr));
+                const tested = valueOf(
+                  pair.rect.tab,
+                  cellKey(pair.rect.c1 + dc, pair.rect.r1 + dr),
+                );
                 if (isSheetError(tested) || !pair.match(tested)) return;
               }
               const val = valueOf(baseRect.tab, key);
@@ -888,7 +897,10 @@ export function evaluateSheet(document: SheetDocument): SheetEvaluation {
               if (!spend(pairs.length)) return err("#LIMIT!");
               let ok = true;
               for (const pair of pairs) {
-                const tested = valueOf(pair.rect.tab, cellKey(pair.rect.c1 + dc, pair.rect.r1 + dr));
+                const tested = valueOf(
+                  pair.rect.tab,
+                  cellKey(pair.rect.c1 + dc, pair.rect.r1 + dr),
+                );
                 if (isSheetError(tested) || !pair.match(tested)) {
                   ok = false;
                   break;

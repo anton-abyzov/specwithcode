@@ -799,6 +799,15 @@ stage_build() {
   (
     load_google_pair
     load_connect_public_config
+    # Google Picker's browser key is public and optional: without it, shared-client users
+    # cannot pick Drive files, and nothing else changes.
+    if [ -n "${STUDIO_GOOGLE_PICKER_API_KEY:-}" ]; then
+      export STUDIO_GOOGLE_PICKER_API_KEY
+      say "build: Google Picker on"
+    else
+      unset STUDIO_GOOGLE_PICKER_API_KEY
+      say "build: Google Picker off (STUDIO_GOOGLE_PICKER_API_KEY not set)"
+    fi
     x build-desktop -C "$BUILD" -- env APP_VERSION="$VERSION" node node_modules/vite-plus/bin/vp run build:desktop
   )
 }

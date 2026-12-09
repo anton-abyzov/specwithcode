@@ -1173,6 +1173,11 @@ const ThreadWorkLogRow = memo(function ThreadWorkLogRow(
             <QuestionAnswerHistory
               environmentId={props.environmentId}
               answer={row.workEntry.questionAnswer}
+              questions={
+                row.workEntry.structuredPayload?.type === "user_input_request"
+                  ? row.workEntry.structuredPayload.questions
+                  : undefined
+              }
             />
           ) : null}
           {viewedImagePath ? (

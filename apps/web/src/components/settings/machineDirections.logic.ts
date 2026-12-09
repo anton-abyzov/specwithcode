@@ -173,7 +173,11 @@ export function outgoingLine(
           ? tx("{there} stopped it.", { there })
           : grant.status === "expired"
             ? tx("Its access ran out.")
-            : tx("{there} has not allowed it yet.", { there }),
+            : grant.status === "allowed" || grant.status === "expiring"
+              ? tx(
+                  "The grant state could not be confirmed. Refresh the machines or allow it again.",
+                )
+              : tx("{there} has not allowed it yet.", { there }),
       action: input.canSetUp ? "set-up" : null,
     };
   const access = grant.access === null ? tx("Allowed") : tx(accessLabel(grant.access));

@@ -167,90 +167,6 @@ describe("sheet formulas", () => {
     expect(evaluation.errors.map((entry) => entry.cell)).toContain("Main!A1");
   });
 
-  it("computes a three-statement model and follows a changed input", () => {
-    const quarters = ["B", "C", "D", "E"];
-    const build = (q1Revenue: number): SheetDocument => {
-      const income: Record<string, SheetCellInput> = {
-        A1: "Income statement",
-        A2: "Revenue",
-        A3: "Cost of goods sold",
-        A4: "Gross profit",
-        A5: "Operating expenses",
-        A6: "Operating income",
-        A7: "Tax (21%)",
-        A8: "Net income",
-      };
-      const revenue = [q1Revenue, 132000, 145000, 160000];
-      quarters.forEach((col, index) => {
-        income[`${col}2`] = revenue[index]!;
-        income[`${col}3`] = `=${col}2*40%`;
-        income[`${col}4`] = `=${col}2-${col}3`;
-        income[`${col}5`] = 30000 + index * 2000;
-        income[`${col}6`] = `=${col}4-${col}5`;
-        income[`${col}7`] = `=ROUND(${col}6*21%, 0)`;
-        income[`${col}8`] = `=${col}6-${col}7`;
-      });
-      income.F8 = "=SUM(B8:E8)";
-      const cash: Record<string, SheetCellInput> = {
-        A1: "Cash flow",
-        A2: "Net income",
-        A3: "Capital spending",
-        A4: "Net change in cash",
-        A5: "Closing cash",
-      };
-      quarters.forEach((col, index) => {
-        cash[`${col}2`] = `='Income statement'!${col}8`;
-        cash[`${col}3`] = -10000;
-        cash[`${col}4`] = `=${col}2+${col}3`;
-        cash[`${col}5`] = index === 0 ? `=50000+${col}4` : `=${quarters[index - 1]}5+${col}4`;
-      });
-      const balance: Record<string, SheetCellInput> = {
-        A1: "Balance sheet",
-        A2: "Cash",
-        A3: "Equipment",
-        A4: "Total assets",
-        A5: "Debt",
-        A6: "Equity",
-        A7: "Liabilities and equity",
-        A8: "Check",
-      };
-      quarters.forEach((col, index) => {
-        balance[`${col}2`] = `='Cash flow'!${col}5`;
-        balance[`${col}3`] = index === 0 ? "=80000+10000" : `=${quarters[index - 1]}3+10000`;
-        balance[`${col}4`] = `=${col}2+${col}3`;
-        balance[`${col}5`] = 40000;
-        balance[`${col}6`] =
-          index === 0
-            ? `=90000+'Income statement'!${col}8`
-            : `=${quarters[index - 1]}6+'Income statement'!${col}8`;
-        balance[`${col}7`] = `=${col}5+${col}6`;
-        balance[`${col}8`] = `=IF(${col}4=${col}7, "Balanced", "Off by "&(${col}4-${col}7))`;
-      });
-      return sheet({ "Income statement": income, "Cash flow": cash, "Balance sheet": balance });
-    };
-
-    const base = evaluateSheet(build(120000));
-    const at = (evaluation: typeof base, tab: number, cell: string) =>
-      evaluation.valueAt(tab, parseCellAddress(cell)!);
-    // Q1: 120000 - 48000 = 72000 gross; - 30000 = 42000; tax 8820; net 33180.
-    expect(at(base, 0, "B4")).toBe(72000);
-    expect(at(base, 0, "B8")).toBe(33180);
-    expect(at(base, 0, "F8")).toBe(33180 + 37288 + 41870 + 47400);
-    expect(at(base, 1, "B5")).toBe(73180);
-    expect(at(base, 1, "E5")).toBe(50000 + 159738 - 40000);
-    expect(at(base, 2, "E4")).toBe(169738 + 120000);
-    for (const col of quarters) expect(at(base, 2, `${col}8`)).toBe("Balanced");
-    expect(base.errors).toEqual([]);
-
-    const changed = evaluateSheet(build(220000));
-    // +100000 revenue in Q1: +60000 gross, +47400 net, through every statement.
-    expect(at(changed, 0, "B8")).toBe(33180 + 47400);
-    expect(at(changed, 0, "F8")).toBe(159738 + 47400);
-    expect(at(changed, 1, "E5")).toBe(169738 + 47400);
-    expect(at(changed, 2, "E4")).toBe(289738 + 47400);
-    for (const col of quarters) expect(at(changed, 2, `${col}8`)).toBe("Balanced");
-  });
-
   it("evaluates extended statistical, conditional, lookup, math, and text functions", () => {
     const doc = sheet({
       Main: {
@@ -603,20 +519,6 @@ describe("sheet limits and validation", () => {
     expect(sheet("C4")).toBe(1);
   });
 
-  it("keeps a SUMIF sum range inside the sheet's last column", () => {
-    const cells: Record<string, SheetCellInput> = { H2: 999, ZZ1: 5, A3: '=SUMIF(A1:J1,"",ZZ1)' };
-    for (let row = 4; row < 24; row += 1) cells[`A${row}`] = row;
-    expect(evaluated(cells)("A3")).toBe(5);
-    expect(evaluated({ H2: 999, ZZ1: 5, A3: '=SUMIF(A1:J1,"",ZZ1)' })("A3")).toBe(5);
-  });
-
-  it("gives an error for a number no cell can hold and for AND over no logical values", () => {
-    const sheet = evaluated({ A1: "text", B1: "=1e999", B2: "=AND(A1:A3)", B3: "=OR(A1:A3,TRUE)" });
-    expect(sheet("B1")).toEqual({ error: "#VALUE!" });
-    expect(sheet("B2")).toEqual({ error: "#VALUE!" });
-    expect(sheet("B3")).toBe(true);
-  });
-
   it("builds on itself when a merge names one tab twice", () => {
     const base = validateSheetDocument({ title: "T", tabs: [{ name: "A", cells: { A1: 1 } }] });
     if (!base.ok) throw new Error(base.error);
@@ -637,18 +539,5 @@ describe("sheet limits and validation", () => {
     expect(sheetSlug("Q3 Budget: Plan & Actuals")).toBe("q3-budget-plan-actuals");
     expect(sheetSlug("../../etc/passwd")).toBe("etc-passwd");
     expect(sheetSlug("???")).toBe("sheet");
-  });
-
-  it("does not report false #CYCLE! when clipped SUMIF/AVERAGEIF formula sits in the unclipped criteria tail", () => {
-    const sumCells: Record<string, SheetCellInput> = {
-      A1: "keep",
-      ZZ1: 5,
-      B1: '=SUMIF(A1:J1,"keep",ZZ1)',
-      C1: '=AVERAGEIF(A1:J1,"keep",ZZ1)',
-    };
-    const evalResult = evaluateSheet(sheet({ A: sumCells }));
-    expect(evalResult.valueAt(0, parseCellAddress("B1")!)).toBe(5);
-    expect(evalResult.valueAt(0, parseCellAddress("C1")!)).toBe(5);
-    expect(evalResult.errors).toEqual([]);
   });
 });

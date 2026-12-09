@@ -27,6 +27,7 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
@@ -86,6 +87,8 @@ const project: Project = {
 } as Project;
 
 interface HarnessOptions {
+  /** The declared-repository resolver refuses with this sentence. */
+  readonly declaredRefusal?: string;
   readonly thread?: ThreadFixture | null;
   readonly threadReadError?: "projection" | "dispatch";
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
@@ -102,7 +105,11 @@ interface HarnessOptions {
   readonly threadReadFailsOnRecheck?: boolean;
   readonly continuation?: "queued" | "fails" | "dies";
   readonly projectMissing?: boolean;
+  /** The project has no folder attached. */
+  readonly projectFolderless?: boolean;
   readonly projectReadFails?: boolean;
+  /** The project keeps its conversations narrow (1687 AC-05). */
+  readonly narrowProject?: boolean;
   readonly existingBranchWorktreePath?: string | null;
   readonly pathSemantics?: "win32" | "posix";
   readonly createWorktreeFails?: boolean;
@@ -117,6 +124,14 @@ interface HarnessOptions {
 }
 
 const makeHarness = (options: HarnessOptions = {}) => {
+  const resolveDeclared = vi.fn(
+    (
+      input: Parameters<DeclaredRepositories.DeclaredRepositories["Service"]["resolve"]>[0],
+    ): Effect.Effect<DeclaredRepositories.DeclaredRepositoriesResult, string> =>
+      options.declaredRefusal === undefined
+        ? Effect.succeed({ entries: input.entries, checkouts: input.checkouts })
+        : Effect.fail(options.declaredRefusal),
+  );
   const thread = options.thread === undefined ? {} : options.thread;
   const scope = makeScope(options.capabilities ?? new Set(["preview", "worktree"]));
   const dispatch = vi.fn((_: unknown) =>
@@ -197,7 +212,19 @@ const makeHarness = (options: HarnessOptions = {}) => {
       ? (Effect.fail("simulated project read failure") as never)
       : Effect.succeed(
           id === projectId && options.projectMissing !== true
-            ? Option.some(project)
+            ? Option.some(
+                options.projectFolderless === true
+                  ? { ...project, workspaceRoot: null }
+                  : options.narrowProject === true
+                    ? {
+                        ...project,
+                        workspaceSettings: {
+                          kind: "personal",
+                          narrowConversations: true,
+                        } as never,
+                      }
+                    : project,
+              )
             : Option.none(),
         ),
   );
@@ -337,6 +364,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
           removeWorktree,
           deleteLocalBranch,
         } satisfies Partial<GitWorkflowService.GitWorkflowService["Service"]>),
+        Layer.succeed(DeclaredRepositories.DeclaredRepositories, { resolve: resolveDeclared }),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread,
         } satisfies Partial<ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]>),
@@ -357,6 +385,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     remoteExists,
     resolveRemoteTrackingCommit,
     createWorktree,
+    resolveDeclared,
     removeWorktree,
     deleteLocalBranch,
     localStatus,
@@ -644,6 +673,20 @@ describe("studio_worktree_handoff", () => {
     });
   });
 
+  it.effect("refuses a project with no folder before touching Git", () => {
+    const harness = makeHarness({ projectFolderless: true });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/no-folder" }));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "invalid_request",
+        message: expect.stringContaining("has no folder"),
+      });
+      expect(harness.localStatus).not.toHaveBeenCalled();
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+    });
+  });
+
   it.effect("maps a project read error to operation_failed", () => {
     const harness = makeHarness({ projectReadFails: true });
     return Effect.gen(function* () {
@@ -664,6 +707,23 @@ describe("studio_worktree_handoff", () => {
       });
       expect(harness.localStatus).not.toHaveBeenCalled();
       expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  // A handoff would run setup scripts and rebind the thread's folder, both
+  // held closed while the project keeps conversations narrow (1687 AC-05).
+  it.effect("refuses a handoff while the project keeps conversations narrow", () => {
+    const harness = makeHarness({ narrowProject: true });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/narrow" }));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "capability_denied",
+        message: expect.stringContaining("without a shell"),
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.runForThread).not.toHaveBeenCalled();
       expect(harness.dispatch).not.toHaveBeenCalled();
     });
   });
@@ -946,6 +1006,31 @@ describe("studio_worktree_handoff", () => {
     });
   });
 
+  it.effect("finds a declared repository only for an add that can happen", () => {
+    const refused = makeHarness();
+    const harness = makeHarness({
+      declaredRefusal: "acme/app could not be cloned from https://github.com/acme/app.",
+      thread: { branch: "feature/set", worktreePath: "/worktrees/project/set" },
+    });
+    return Effect.gen(function* () {
+      yield* Effect.exit(runAddRepository(refused, "acme/app"));
+      expect(refused.resolveDeclared).not.toHaveBeenCalled();
+      const exit = yield* Effect.exit(runAddRepository(harness, "acme/app"));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "operation_failed",
+        message: expect.stringContaining("could not be cloned"),
+      });
+      expect(harness.resolveDeclared).toHaveBeenCalledWith({
+        project: { id: projectId, workspaceRoot },
+        checkouts: [],
+        entries: ["acme/app"],
+        refuseClone: null,
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+    });
+  });
+
   it.effect("fails when the worktree capability is missing", () => {
     const harness = makeHarness({ capabilities: new Set(["preview"]) });
     return Effect.gen(function* () {
@@ -1156,6 +1241,23 @@ describe("studio_worktree_add_repository", () => {
         message: expect.stringContaining("Use worktrees is off"),
       });
       expect(harness.createWorktree).not.toHaveBeenCalled();
+    });
+  });
+
+  it.effect("refuses a checkout while the project keeps conversations narrow", () => {
+    const harness = makeHarness({
+      narrowProject: true,
+      thread: { branch: "feature/set", worktreePath: "/worktrees/project/set" },
+    });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(runAddRepository(harness, "repositories/acme/api"));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "capability_denied",
+        message: expect.stringContaining("without a shell"),
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.runForThread).not.toHaveBeenCalled();
     });
   });
 

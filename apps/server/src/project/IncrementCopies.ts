@@ -132,6 +132,11 @@ export interface CopyMeta {
   readonly pauseKind: string | null;
   /** The increment's own id, which a renumbered folder keeps; null when it has none. */
   readonly uuid: string | null;
+  /** Optional explicit kind/category/type/tags for Board workstream classification. */
+  readonly kind: string | null;
+  readonly category: string | null;
+  readonly type: string | null;
+  readonly tags: ReadonlyArray<string>;
 }
 
 const isoOrNull = (value: unknown): string | null => {
@@ -165,6 +170,24 @@ export function copyMetaOf(metadata: Record<string, unknown>): CopyMeta {
       typeof metadata.uuid === "string" && UUID.test(metadata.uuid.trim())
         ? metadata.uuid.trim().toLowerCase()
         : null,
+    kind:
+      typeof metadata.kind === "string" && metadata.kind.trim()
+        ? metadata.kind.trim().slice(0, 40)
+        : null,
+    category:
+      typeof metadata.category === "string" && metadata.category.trim()
+        ? metadata.category.trim().slice(0, 40)
+        : null,
+    type:
+      typeof metadata.type === "string" && metadata.type.trim()
+        ? metadata.type.trim().slice(0, 40)
+        : null,
+    tags: Array.isArray(metadata.tags)
+      ? metadata.tags
+          .filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+          .slice(0, 20)
+          .map((entry) => entry.trim().slice(0, 40))
+      : [],
   };
 }
 

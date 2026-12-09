@@ -28,7 +28,7 @@ const schema = [
   `CREATE TABLE orchestration_v2_effect_outbox (thread_id TEXT, status TEXT, command_id TEXT, effect_type TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_sessions (thread_id TEXT, status TEXT)`,
   `CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, title TEXT, project_id TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT)`,
-  `CREATE TABLE projection_projects (project_id TEXT, title TEXT)`,
+  `CREATE TABLE projection_projects (project_id TEXT, title TEXT, workspace_settings_json TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, provider_session_id TEXT)`,
   `CREATE TABLE orchestration_v2_projection_provider_turns (provider_thread_id TEXT, provider_turn_id TEXT, ordinal INTEGER, run_attempt_id TEXT)`,
   `CREATE TABLE orchestration_v2_events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, thread_id TEXT, occurred_at TEXT)`,
@@ -74,7 +74,7 @@ const run = <E>(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     for (const statement of schema) yield* sql.unsafe(statement);
-    yield* sql`INSERT INTO projection_projects VALUES ('p1', 'EasyChamp')`;
+    yield* sql`INSERT INTO projection_projects (project_id, title) VALUES ('p1', 'EasyChamp')`;
     yield* sql`INSERT INTO orchestration_v2_projection_threads (thread_id, title, project_id, payload_json)
       VALUES ('t1', 'Worker', 'p1', '{}'), ('t2', 'Docs', 'p1', '{}')`;
     const inScope = (threadIds: ReadonlyArray<string> | undefined) =>

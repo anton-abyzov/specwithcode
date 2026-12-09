@@ -62,6 +62,12 @@ export interface PersonalDataAccessShape {
   /**
    * Whether this machine's work may read the source now. A refusal is kept as
    * a request for the owner; both answers are logged.
+  /** Read-only list of sources granted to another machine (never mutates or logs). */
+  readonly allowedSources: (
+    environmentId: EnvironmentId,
+  ) => Effect.Effect<ReadonlyArray<PersonalDataSource>>;
+  /**
+   * True when this machine may read `source`; records the use or request.
    */
   readonly check: (
     input: PersonalDataMachine & {
@@ -89,6 +95,7 @@ export interface PersonalDataAccessShape {
 
 /** Without the layer nothing is allowed: personal data stays closed rather than open. */
 const closed: PersonalDataAccessShape = {
+  allowedSources: () => Effect.succeed([]),
   check: () => Effect.succeed(false),
   noteUse: () => Effect.void,
   set: () => Effect.fail(new PersonalDataAccessError({ reason: "save_failed" })),
@@ -191,6 +198,13 @@ const make = Effect.gen(function* () {
     tool: input.tool,
   });
 
+  const allowedSources: PersonalDataAccessShape["allowedSources"] = (environmentId) =>
+    Effect.sync(() =>
+      PERSONAL_DATA_SOURCES.filter((source) =>
+        (state.grants[environmentId] ?? []).includes(source),
+      ),
+    );
+
   const check: PersonalDataAccessShape["check"] = (input) =>
     Effect.gen(function* () {
       const allowed = (state.grants[input.environmentId] ?? []).includes(input.source);
@@ -281,7 +295,7 @@ const make = Effect.gen(function* () {
       };
     });
 
-  return { check, noteUse, set, status } satisfies PersonalDataAccessShape;
+  return { allowedSources, check, noteUse, set, status } satisfies PersonalDataAccessShape;
 });
 
 export const layer = Layer.effect(PersonalDataAccess, make);

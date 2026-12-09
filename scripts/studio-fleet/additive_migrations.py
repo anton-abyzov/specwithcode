@@ -151,6 +151,28 @@ DECLARED = {
          "definition_hash TEXT NOT NULL )"),
         ('index', 'sqlite_autoindex_scheduled_task_copy_definitions_1', 'scheduled_task_copy_definitions', None),
     )),
+    # 079_ProjectMemoryStats.ts
+    79: ('ProjectMemoryStats', (
+        ('table', 'project_memory_stats', 'project_memory_stats',
+         "CREATE TABLE project_memory_stats ( project_id TEXT NOT NULL, name TEXT NOT NULL, "
+         "read_count INTEGER NOT NULL DEFAULT 0, last_read_at TEXT NOT NULL, "
+         "PRIMARY KEY (project_id, name) ) STRICT"),
+        ('index', 'sqlite_autoindex_project_memory_stats_1', 'project_memory_stats', None),
+        ('table', 'project_memory_dream', 'project_memory_dream',
+         "CREATE TABLE project_memory_dream ( project_id TEXT PRIMARY KEY, "
+         "set_up_at TEXT NOT NULL ) STRICT"),
+        ('index', 'sqlite_autoindex_project_memory_dream_1', 'project_memory_dream', None),
+    )),
+    # 080_ReportBlockerVerdict.ts
+    80: ('ReportBlockerVerdict', (
+        ('table', 'orchestration_v2_projection_blocker_verdicts', 'orchestration_v2_projection_blocker_verdicts',
+         "CREATE TABLE orchestration_v2_projection_blocker_verdicts ( message_id TEXT PRIMARY KEY, "
+         "thread_id TEXT NOT NULL, created_at TEXT NOT NULL, verdict TEXT NOT NULL )"),
+        ('index', 'sqlite_autoindex_orchestration_v2_projection_blocker_verdicts_1', 'orchestration_v2_projection_blocker_verdicts', None),
+        ('index', 'orchestration_v2_projection_blocker_verdicts_thread_idx', 'orchestration_v2_projection_blocker_verdicts',
+         "CREATE INDEX orchestration_v2_projection_blocker_verdicts_thread_idx ON "
+         "orchestration_v2_projection_blocker_verdicts (thread_id, created_at DESC, message_id DESC)"),
+    )),
 }
 
 # Server migrations the page proof refuses (a rebuild, alter, drop or rename): an update that runs
@@ -161,6 +183,9 @@ DECLARED = {
 FULL_READ = {
     # 069_AuthSessionProofKeyThumbprint.ts: alters auth_sessions (a widening the full read accepts).
     69: 'AuthSessionProofKeyThumbprint',
+    # 078_ProjectWorkspaceRootOptional.ts: makes projection_projects.workspace_root nullable
+    # (add a column, copy, drop the old one, rename) and replaces its index with a partial one.
+    78: 'ProjectWorkspaceRootOptional',
 }
 FIRST_TRACKED = 68
 
@@ -204,6 +229,15 @@ REBUILT = {
 _SESSION_ROW = {'subject': 'owner', 'scopes': 'operate', 'method': 'browser-session-cookie',
                 'issued_at': '2026-10-21T00:00:00Z', 'expires_at': '2026-12-30T00:00:00Z'}
 FIXTURES = {
+    78: {'projection_projects': tuple({'project_id': 'fixture-project-%02d' % index,
+                                       'title': 'Fixture %d' % index,
+                                       'workspace_root': '/fixtures/project-%02d' % index,
+                                       'scripts_json': '[]',
+                                       'created_at': '2026-11-%02dT10:00:00Z' % (1 + index),
+                                       'updated_at': '2026-11-%02dT11:00:00Z' % (1 + index),
+                                       'deleted_at': '2026-11-30T00:00:00Z' if index % 4 == 0 else None,
+                                       'auto_pull': index % 2}
+                                      for index in range(12))},
     69: {'auth_sessions': tuple(dict(_SESSION_ROW, session_id='fixture-session-%d' % index,
                                      last_connected_at=None if index % 3 == 0 else '2026-10-22T13:%02d:00Z' % index,
                                      revoked_at='2026-10-23T00:00:00Z' if index % 4 == 0 else None)

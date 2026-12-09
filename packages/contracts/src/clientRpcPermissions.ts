@@ -16,9 +16,11 @@ import {
 import { WS_METHODS } from "./rpc.ts";
 import { PROVISION_RPC_METHODS } from "./provision.ts";
 import { MACHINE_TOOLS_RPC_METHODS } from "./machineTools.ts";
+import { CLOUD_ENVIRONMENT_RPC_METHODS } from "./cloudEnvironment.ts";
 import { PROJECT_CREDENTIALS_RPC_METHODS } from "./projectCredentials.ts";
 import { PROJECT_SYNC_RPC_METHODS } from "./projectSync.ts";
 import { DOCUMENT_SESSION_RPC_METHODS } from "./documentSession.ts";
+import { VOICE_CONVERSE_RPC_METHODS, VOICE_RPC_SCOPES } from "./voiceMethods.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -47,6 +49,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.browserSignInInput]: AuthTerminalOperateScope,
   [WS_METHODS.browserSignInEnd]: AuthTerminalOperateScope,
   [WS_METHODS.nativeConnectionApply]: AuthFilesystemWriteScope,
+  // A board outside every project, by the desktop app's one-file grant (1728).
+  [WS_METHODS.projectsReadLooseFile]: AuthFilesystemWriteScope,
+  [WS_METHODS.projectsWriteLooseFile]: AuthFilesystemWriteScope,
   // Skills control center. Writes widen per action kind in `projectSkillsActionScopes`.
   [WS_METHODS.projectsSkillsVersions]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsSkillsAction]: AuthFilesystemWriteScope,
@@ -73,6 +78,21 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // First-run setup's machine basics: read like Check readiness, install like provisioning.
   [MACHINE_TOOLS_RPC_METHODS.machineToolsCheck]: AuthFilesystemReadScope,
   [MACHINE_TOOLS_RPC_METHODS.machineToolsInstall]: AuthEnvironmentMaintainScope,
+  // Cloud environments (1648) spend the owner's money in their own Hetzner account and
+  // hand a VM access to the fleet, like this machine's other access settings.
+  [CLOUD_ENVIRONMENT_RPC_METHODS.list]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.catalog]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.setToken]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.clearToken]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.create]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sleep]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.wake]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.destroy]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.update]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.linkStep]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sshPlan]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sshRun]: AuthSettingsWriteScope,
+  [CLOUD_ENVIRONMENT_RPC_METHODS.sshRemove]: AuthSettingsWriteScope,
   // Which sign-ins a project uses is read from its folder; saving the list writes one file there.
   [PROJECT_CREDENTIALS_RPC_METHODS.projectCredentialsScan]: AuthFilesystemReadScope,
   [PROJECT_CREDENTIALS_RPC_METHODS.projectCredentialsSave]: AuthFilesystemWriteScope,
@@ -185,6 +205,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsSpecweaveSetUp]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsSpecweaveAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsFirstFeatureGuide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectsAssistantReachPropose]: AuthOrchestrationOperateScope,
   // Designs are files in the project checkout or the app's Playground folder.
   [WS_METHODS.designList]: AuthFilesystemReadScope,
   [WS_METHODS.designGet]: AuthFilesystemReadScope,
@@ -323,12 +344,17 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.googleAccountDisconnect]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountRemove]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountSetLabel]: AuthSettingsWriteScope,
-  // "Use my Percy on this machine" (1448 D-12): the switch, what it shows and its undo.
+  [WS_METHODS.googleAccountDrivePicker]: AuthSettingsWriteScope,
+  // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkUndo]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
+
+/** The only calls a voice:converse session may make (1690 AC-02), by exact name. */
+export const rpcAllowedByVoiceScope = (method: string): boolean =>
+  VOICE_CONVERSE_RPC_METHODS.has(method);
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 
@@ -550,6 +576,8 @@ export function clientRpcRequiredScopes(
     if (payload.mode === "worktree" && payload.threadId !== undefined)
       return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   }
+  if (Object.hasOwn(VOICE_RPC_SCOPES, method))
+    return [VOICE_RPC_SCOPES[method as keyof typeof VOICE_RPC_SCOPES]];
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]
     : [];

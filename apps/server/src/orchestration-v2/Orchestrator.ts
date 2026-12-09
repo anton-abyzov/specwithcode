@@ -30,9 +30,12 @@ import { guardProjectCreation } from "../project/ProjectCommandAdmission.ts";
 import { limitLiftedResumeText } from "./limitLifted.ts";
 import {
   accountChangeOf,
+  earlyRoomOf,
+  signInOf,
   applyLimitObservation,
   derivedLimitResumeAt,
   hasFreshLimitPermission,
+  limitRecoveryChain,
   limitResumeDisarm,
   personStopHoldsRun,
   STOPPED_THREAD_REFUSAL,
@@ -124,7 +127,7 @@ import {
   type LifecycleReceipt,
   type TurnItemId,
 } from "@specweave-studio/contracts";
-import { isAdversarialReviewThreadTitle } from "@specweave-studio/shared/adversarialReview";
+import { isReviewThread } from "@specweave-studio/shared/adversarialReview";
 import { modelSelectionsEqual } from "@specweave-studio/shared/model";
 import {
   teamRulesCarriedRefusal,
@@ -704,17 +707,40 @@ function limitRecoveryResumeAllowed(
   // A resume the worker sent because the instance moved to another account
   // with room (see accountChangeShowsRoom) needs no wait for the old reset.
   const changedMs = commandId === undefined ? null : accountChangeOf(commandId);
+  // One the worker sent because a read of the same subscription showed the
+  // limit cleared before its reset (see earlyRoomShowsRoom) is keyed on the
+  // stop it was read for, and only before that reset.
+  const roomStopMs = commandId === undefined ? null : earlyRoomOf(commandId);
+  // One the worker sent because the stopped instance was signed in again
+  // (see signInWatch.ts) skips only a derived wait: a stop that names no
+  // usable reset, or one back in the window an earlier resume used.
+  const signedInMs = commandId === undefined ? null : signInOf(commandId);
+  // Pending requests are judged on the full records instead.
+  const derivedAt = derivedLimitResumeAt({ ...shell, pendingRuntimeRequest: null });
   const permitted =
     hasFreshLimitPermission(shell, nowMs) ||
     (changedMs !== null &&
       run?.completedAt != null &&
       changedMs > DateTime.toEpochMillis(run.completedAt) &&
-      changedMs <= nowMs);
+      changedMs <= nowMs) ||
+    (roomStopMs !== null &&
+      run?.completedAt != null &&
+      roomStopMs === DateTime.toEpochMillis(run.completedAt) &&
+      recovery?.availability === undefined &&
+      limitRecoveryChain(recovery?.requestId).attempt === 0 &&
+      Date.parse(recovery?.resetAt ?? "") > nowMs) ||
+    (signedInMs !== null &&
+      run?.completedAt != null &&
+      signedInMs > DateTime.toEpochMillis(run.completedAt) &&
+      signedInMs <= nowMs &&
+      derivedAt !== null &&
+      recovery?.availability === undefined &&
+      // A reset the stop reported and that is still ahead is the provider's
+      // own answer: no sign-in to the same account moves it.
+      !(Date.parse(recovery?.resetAt ?? "") > nowMs));
   // A stop with no usable reset, or one back after an automatic resume in the
   // same window, resumes once its derived wait is over, the way the recovery
-  // worker decides (it sends only after a fresh read shows room). Pending
-  // requests are judged on the full records instead.
-  const derivedAt = derivedLimitResumeAt({ ...shell, pendingRuntimeRequest: null });
+  // worker decides (it sends only after a fresh read shows room).
   return !(
     run == null ||
     run.id !== runId ||
@@ -3151,6 +3177,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { launchFallbackFrom: command.launchFallbackFrom }),
       ...(command.origin === undefined ? {} : { origin: command.origin }),
+      ...(command.reviewOf === undefined ? {} : { reviewOf: command.reviewOf }),
       activeProviderThreadId: null,
       lineage: {
         parentThreadId: null,
@@ -4032,6 +4059,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : { title: command.title, automaticTitleSeed: null }),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
+            ...(command.dismissReportBlocker === true ? { reportBlockerDismissedAt: now } : {}),
             ...(command.linkedPullRequest === undefined
               ? {}
               : {
@@ -4285,7 +4313,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A review thread never reviews its own work, and an advisor child is not
           // the author of the work it advises on.
           return thread.purpose === "advisor" ||
-            isAdversarialReviewThreadTitle(thread.title) ||
+            isReviewThread(thread) ||
             (thread.reviewMode ?? null) === command.reviewMode
             ? thread
             : { ...thread, reviewMode: command.reviewMode, updatedAt: now };
@@ -5160,6 +5188,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly creationSource: OrchestrationV2ConversationMessage["creationSource"];
     readonly scheduledTaskId?: OrchestrationV2ConversationMessage["scheduledTaskId"];
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
+    readonly senderRunId?: OrchestrationV2ConversationMessage["senderRunId"] | null;
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly forceRestart: boolean;
   }) =>
@@ -5314,6 +5343,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? {}
               : { scheduledTaskId: input.scheduledTaskId }),
             ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+            ...(input.senderRunId == null ? {} : { senderRunId: input.senderRunId }),
             id: input.messageId,
             threadId: input.command.threadId,
             runId: messageInput.runId,
@@ -5920,7 +5950,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
 
   const dispatchMessage = (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) =>
@@ -6239,6 +6269,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ]);
         projection = yield* getProjectionWithPendingEvents(command.threadId, events);
       }
+      // The message that says a reported usage limit is gone is the answer to
+      // that blocker. An open decision outlives ordinary messages, so this one
+      // closes it by name (1301 AC-05, 1737 AC-06).
+      if (command.limitBlockedReportRunId !== undefined) {
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: now,
+          payload: { ...projection.thread, reportBlockerDismissedAt: now, updatedAt: now },
+        });
+        projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+      }
       if (
         command.authorityEndsAt !== undefined &&
         DateTime.toEpochMillis(yield* DateTime.now) >= command.authorityEndsAt
@@ -6496,6 +6543,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
+          senderRunId: command.senderRunId,
           forceRestart: dispatchMode.type === "restart_active",
         });
         return;
@@ -6749,6 +6797,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
+          ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -7137,6 +7186,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
+          ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -7832,6 +7882,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
+        ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
         id: command.messageId,
         threadId: command.threadId,
         runId,
@@ -8500,12 +8551,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         threadId: childThreadId,
         senderThreadId: command.parentThreadId,
+        senderRunId: parentRun.id,
         messageId: childMessageId,
         text: command.task,
         attachments: [],
         modelSelection: command.modelSelection,
         dispatchMode: { type: "start_immediately" },
-      } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+      } satisfies Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
       yield* dispatchMessage(childMessageCommand, events, effects);
 
       const childProjection = yield* getProjectionWithPendingEvents(childThreadId, events);
@@ -9606,6 +9658,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(queuedMessage.senderThreadId === undefined
           ? {}
           : { senderThreadId: queuedMessage.senderThreadId }),
+        senderRunId: queuedMessage.senderRunId,
         forceRestart: false,
       });
 

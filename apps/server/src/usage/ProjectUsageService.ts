@@ -97,7 +97,7 @@ export const make = Effect.gen(function* () {
             SELECT json_extract(payload_json, '$.nativeThreadId') AS native_id
             FROM orchestration_v2_projection_run_attempts
           `;
-          const otherRoots = yield* sql<{ readonly workspace_root: string }>`
+          const otherRoots = yield* sql<{ readonly workspace_root: string | null }>`
             SELECT workspace_root FROM projection_projects
             WHERE project_id <> ${input.projectId} AND deleted_at IS NULL
           `;
@@ -108,7 +108,9 @@ export const make = Effect.gen(function* () {
             studioSessionIds: new Set(
               owned.flatMap((row) => (typeof row.native_id === "string" ? [row.native_id] : [])),
             ),
-            otherRoots: otherRoots.map((row) => row.workspace_root),
+            otherRoots: otherRoots.flatMap((row) =>
+              row.workspace_root === null ? [] : [row.workspace_root],
+            ),
           };
         }),
       );
@@ -135,7 +137,10 @@ export const make = Effect.gen(function* () {
         modelAliases,
       });
       // CLI sessions run in the project folder, read from local logs only.
-      const roots = [snapshot.workspaceRoot].filter((root) => path.isAbsolute(root));
+      // A project with no folder has no folder sessions.
+      const roots = [snapshot.workspaceRoot].filter(
+        (root): root is string => root !== null && path.isAbsolute(root),
+      );
       // A nested project (a repository inside an umbrella) keeps its own sessions.
       const excludeRoots = snapshot.otherRoots.filter(
         (other) =>

@@ -96,9 +96,58 @@ describe("deriveDecision", () => {
       {
         id: "q1",
         question: "Clear regenerable caches?",
-        choices: [{ letter: "B", label: "Leave as is" }],
+        choices: [{ letter: "B", label: "Leave as is", recommended: false }],
+        recommendation: { status: "none", recommended: [] },
       },
     ]);
+  });
+
+  it("names the recommendation and whether the answer followed it", () => {
+    const recommended = [
+      {
+        ...questions[0]!,
+        options: [
+          { label: "Clear caches (Recommended)", description: "Frees space" },
+          { label: "Leave as is", description: "Nothing changes" },
+        ],
+      },
+    ];
+    const answered = (answer: string) =>
+      deriveDecision(recommended, {
+        requestId: "r",
+        answers: { q1: answer },
+        attachmentsByQuestionId: {},
+      })[0];
+    expect(answered("Clear caches (Recommended)")?.choices).toEqual([
+      { letter: "A", label: "Clear caches", recommended: true },
+    ]);
+    expect(answered("Clear caches (Recommended)")?.recommendation.status).toBe("followed");
+    expect(answered("Leave as is")?.recommendation).toEqual({
+      status: "differed",
+      recommended: [{ index: 0, letter: "A", label: "Clear caches" }],
+    });
+    expect(answered("Something else")?.recommendation.status).toBe("typed");
+  });
+
+  it("letters each value of an { answers } list", () => {
+    const multi = [
+      {
+        id: "q1",
+        question: "Which parts?",
+        multiSelect: true,
+        options: [
+          { label: "Web", description: "", recommended: true },
+          { label: "Server", description: "", recommended: true },
+        ],
+      },
+    ];
+    const [decided] = deriveDecision(multi, {
+      requestId: "r",
+      answers: { q1: { answers: ["Server", "Web"] } },
+      attachmentsByQuestionId: {},
+    });
+    expect(decided?.choices.map((choice) => choice.letter)).toEqual(["B", "A"]);
+    expect(decided?.recommendation.status).toBe("followed");
   });
 
   it("keeps a typed reply without a letter", () => {
@@ -108,7 +157,7 @@ describe("deriveDecision", () => {
         answers: { q1: "Only the Xcode ones" },
         attachmentsByQuestionId: {},
       })[0]?.choices,
-    ).toEqual([{ letter: null, label: "Only the Xcode ones" }]);
+    ).toEqual([{ letter: null, label: "Only the Xcode ones", recommended: false }]);
   });
 });
 

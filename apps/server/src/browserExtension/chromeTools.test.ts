@@ -13,7 +13,13 @@ import {
   tokensEqual,
 } from "./BrowserExtension.ts";
 import { ChromeTools, checkUrl, noProfileHint } from "./chromeTools.ts";
-import { appendChunkScript, clearUploadScript, setFilesScript } from "./pageScripts.ts";
+import { parseHeldCloudClick } from "@specweave-studio/shared/destructiveCloudAction";
+import {
+  appendChunkScript,
+  clearUploadScript,
+  describeTargetScript,
+  setFilesScript,
+} from "./pageScripts.ts";
 import { connectFake, setup } from "./fakeChrome.testkit.ts";
 import {
   BrowserRelayError,
@@ -290,6 +296,88 @@ describe("ChromeTools", () => {
       expect(bytes).toBe(1_500_000);
       expect(sent.some((s) => s.includes("new DataTransfer"))).toBe(false);
     });
+  });
+
+  it("reads the control a click presses and the dialog that holds it (1679)", () => {
+    const dialog = { innerText: "Delete project?\n\n  Deleting this project removes its servers." };
+    const button = {
+      getAttribute: (name: string) => (name === "aria-label" ? " Delete " : null),
+      closest: (selector: string) => (selector.startsWith("dialog") ? dialog : null),
+    };
+    const span = { closest: (selector: string) => (selector.startsWith("button") ? button : null) };
+    const page = NodeVM.createContext({
+      CSS: { escape: (value: string) => value },
+      document: {
+        querySelector: (selector: string) =>
+          selector === '[data-swc-ref="e7"]' ? span : selector === "#lone" ? button : null,
+      },
+      location: { href: "https://console.hetzner.cloud/projects" },
+    });
+    expect(NodeVM.runInContext(describeTargetScript({ ref: "e7" }), page)).toEqual({
+      label: "Delete",
+      context: "Delete project? Deleting this project removes its servers.",
+      url: "https://console.hetzner.cloud/projects",
+    });
+    button.closest = () => null;
+    expect(NodeVM.runInContext(describeTargetScript({ selector: "#lone" }), page)).toMatchObject({
+      label: "Delete",
+      context: "",
+    });
+    expect(NodeVM.runInContext(describeTargetScript({ selector: "#gone" }), page)).toBeNull();
+  });
+
+  it("holds a click that shuts down a cloud project until that action is approved (1679)", async () => {
+    const { extension, token } = setup();
+    const fake = connectFake(extension, token);
+    const tools = new ChromeTools(extension.hub);
+    await tools.open("t1", { url: "https://console.cloud.google.com/iam-admin/settings" });
+    const mouse = () =>
+      fake.calls.filter(
+        (c) =>
+          c.method === "chrome.debugger.sendCommand" && c.params[1] === "Input.dispatchMouseEvent",
+      ).length;
+    fake.target = {
+      label: "Shut down",
+      context: "",
+      url: "https://console.cloud.google.com/iam-admin/settings?project=example",
+    };
+    const refused = await tools.click("t1", { ref: "e1" }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(BrowserRelayError);
+    expect((refused as BrowserRelayError).code).toBe("needs_approval");
+    expect(parseHeldCloudClick((refused as BrowserRelayError).message)).toEqual({
+      provider: "Google Cloud",
+      host: "console.cloud.google.com",
+      action: "Shut down project",
+      key: "console.cloud.google.com|project",
+      label: "Shut down",
+    });
+    expect(mouse()).toBe(0);
+
+    // Another action's approval does not open this one.
+    await expect(
+      tools.click(
+        "t1",
+        { ref: "e1" },
+        { approvedCloudAction: "console.cloud.google.com|billing account" },
+      ),
+    ).rejects.toMatchObject({ code: "needs_approval" });
+    expect(mouse()).toBe(0);
+
+    await tools.click(
+      "t1",
+      { ref: "e1" },
+      { approvedCloudAction: "console.cloud.google.com|project" },
+    );
+    expect(mouse()).toBe(3);
+
+    // An ordinary button on the same console is clicked with no approval.
+    fake.target = { ...fake.target, label: "Create project" };
+    await tools.click("t1", { ref: "e1" });
+    expect(mouse()).toBe(6);
+    // So is a click whose page could not be read.
+    fake.target = null;
+    await tools.click("t1", { ref: "e1" });
+    expect(mouse()).toBe(9);
   });
 
   it("opens, reads, clicks, types, screenshots and closes in one profile", async () => {

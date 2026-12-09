@@ -126,7 +126,12 @@ interface AntigravityProviderOptions {
   readonly supportsTextGeneration: Effect.Effect<boolean>;
   readonly maintenanceCapabilities?: ProviderMaintenanceCapabilities;
   /** Auth type and label published once a session authenticates. */
-  readonly auth?: { readonly type: string; readonly label: string };
+  readonly auth?: {
+    readonly type: string;
+    readonly label: string;
+    /** Change account starts without the saved Google sign-in (browser methods only). */
+    readonly freshSignIn?: boolean;
+  };
   /** The executable looked for on this machine, so one installed later shows without a click. */
   readonly installProbe?: CommandProbe;
 }
@@ -137,6 +142,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   options: AntigravityProviderOptions,
 ) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
+  // A Google sign-in lives in the instance's profile, which the app moves to a
+  // backup on sign-out and Change account. An API key or Agent Platform method
+  // is the settings' credential, so neither is promised for it.
+  const signInCapabilities = options.auth?.freshSignIn
+    ? { signOut: "app" as const, freshSignIn: true }
+    : {};
   const initialDraft = {
     ...buildServerProvider({
       presentation: { displayName: "Antigravity", showInteractionModeToggle: false },
@@ -149,7 +160,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         status: "warning",
         // The configured method rides along so the registry can tell a saved
         // account for this method from one left by a previous configuration.
-        auth: { status: "unknown", ...(options.auth ? { type: options.auth.type } : {}) },
+        auth: {
+          status: "unknown",
+          ...(options.auth ? { type: options.auth.type } : {}),
+          ...signInCapabilities,
+        },
         message: settings.enabled
           ? "Checking Antigravity availability."
           : "Antigravity is disabled in SpecWithCode settings.",
@@ -287,6 +302,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             status: "authenticated",
             type: options.auth?.type ?? "oauth-personal",
             label: options.auth?.label ?? "Google account",
+            ...signInCapabilities,
           },
           checkedAt: updatedAt,
           models: buildAntigravityModelsFromSession(started.sessionSetupResult),
@@ -362,7 +378,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           authRevision: state.authRevision + 1,
           draft: {
             ...state.draft,
-            auth: { status: "unauthenticated" },
+            auth: { status: "unauthenticated", ...signInCapabilities },
             status: settings.enabled ? "warning" : "disabled",
             message: SIGN_IN_MESSAGE,
             checkedAt: updatedAt,

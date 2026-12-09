@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
+import { isLinkedToAnotherAccount } from "../../cloud/cloudLinkAccount";
 
 /**
  * What the card knows about a machine it lists:
@@ -170,14 +171,22 @@ export function joinCardConnect(input: {
   readonly signedIn: boolean;
   /** The email the account shows, when the sign-in carries one. */
   readonly account: string | null;
+  /** The signed-in account's id; omitted where it is not known. */
+  readonly userId?: string | null | undefined;
   /** This machine's link to SpecWithCode Connect; null while unread or unreadable. */
   readonly link: {
     readonly linked: boolean;
     readonly managedTunnelActive?: boolean | undefined;
+    readonly cloudUserId?: string | null | undefined;
   } | null;
 }): JoinCardConnect {
   if (!input.loaded) return { kind: "loading" };
   if (!input.signedIn) return { kind: "signed-out" };
+  // Linked to another account: this window's email is not this machine's, and
+  // its Connect switch is not this window's to turn on (1652).
+  if (isLinkedToAnotherAccount(input.link, input.userId)) {
+    return { kind: "signed-in", account: null, connectOn: null };
+  }
   return {
     kind: "signed-in",
     account: input.account,

@@ -1,7 +1,7 @@
 import { useTx } from "../../i18n";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope, logicalProjectTitle } from "@specweave-studio/contracts";
+import { AuthOrchestrationOperateScope, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useEnvironmentsWithScope, readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
@@ -243,7 +243,7 @@ function ProjectDetail({
             : null))
     : null;
   const canEditName = ownership ? nameProblem === null : canEditGroup;
-  const displayName = nameOwner ? logicalProjectTitle(nameOwner) : group.displayName;
+  const displayName = nameOwner ? projectDisplayTitle(nameOwner) : group.displayName;
   const representative =
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
@@ -258,11 +258,14 @@ function ProjectDetail({
   const projectNameEditedRef = useRef(false);
 
   const projectIcon = representative.projectIcon ?? null;
+  // A project with no folder has no files to pick an icon from.
+  const representativeFolder = representative.workspaceRoot;
   const pickProjectFavicon =
     typeof window !== "undefined" &&
     group.memberProjects.every(
       (member) =>
         member.environmentId === primaryEnvironmentId &&
+        member.workspaceRoot !== null &&
         canPickExternalProjectFavicon(member.workspaceRoot, navigator.platform),
     )
       ? window.desktopBridge?.pickProjectFavicon
@@ -478,8 +481,8 @@ function ProjectDetail({
           // The server limits how many projects go per minute, so say how far it got.
           reportFailure(
             removed === 0
-              ? `Failed to remove "${member.title}"`
-              : `Removed ${removed} of ${members.length}. Failed to remove "${member.title}"`,
+              ? `Failed to remove "${projectDisplayTitle(member, member.title)}"`
+              : `Removed ${removed} of ${members.length}. Failed to remove "${projectDisplayTitle(member, member.title)}"`,
             result,
           );
           return;
@@ -522,14 +525,20 @@ function ProjectDetail({
           key={member.physicalProjectKey}
           title={member.environmentLabel ?? "Environment"}
           literal
-          description={<ProjectLocation path={member.workspaceRoot} />}
+          description={
+            member.workspaceRoot === null ? (
+              tx("No folder")
+            ) : (
+              <ProjectLocation path={member.workspaceRoot} />
+            )
+          }
           control={
             <Button
               size="sm"
               variant="outline"
               disabled={!editableIds.has(member.environmentId)}
               onClick={() => void removeMembers([member])}
-              aria-label={`Remove checkout ${member.workspaceRoot}`}
+              aria-label={`Remove checkout ${member.workspaceRoot ?? member.environmentLabel ?? projectDisplayTitle(member, member.title)}`}
             >
               {tx("Remove")}
             </Button>
@@ -580,7 +589,9 @@ function ProjectDetail({
                     disabled={!canEditGroup}
                     onSelect={(icon) => setProjectIcon({ faviconPath: null, projectIcon: icon })}
                     onReset={() => setProjectIcon({ faviconPath: null, projectIcon: null })}
-                    onChooseImage={() => setFaviconPickerOpen(true)}
+                    onChooseImage={
+                      representativeFolder !== null ? () => setFaviconPickerOpen(true) : undefined
+                    }
                   />
                 </InputGroupAddon>
                 <InputGroupInput
@@ -666,18 +677,20 @@ function ProjectDetail({
         </SettingsSection>
       </SettingsPageContainer>
 
-      <ProjectFaviconPickerDialog
-        key={`${representative.environmentId}:${representative.workspaceRoot}:${faviconPickerOpen}`}
-        cwd={representative.workspaceRoot}
-        environmentId={representative.environmentId}
-        onOpenChange={setFaviconPickerOpen}
-        {...(pickProjectFavicon
-          ? { onPickExternal: () => pickProjectFavicon(representative.workspaceRoot) }
-          : {})}
-        onSelect={(path) => void setProjectIcon({ faviconPath: path, projectIcon: null })}
-        open={faviconPickerOpen && canEditGroup}
-        projectName={group.displayName}
-      />
+      {representativeFolder !== null && (
+        <ProjectFaviconPickerDialog
+          key={`${representative.environmentId}:${representativeFolder}:${faviconPickerOpen}`}
+          cwd={representativeFolder}
+          environmentId={representative.environmentId}
+          onOpenChange={setFaviconPickerOpen}
+          {...(pickProjectFavicon
+            ? { onPickExternal: () => pickProjectFavicon(representativeFolder) }
+            : {})}
+          onSelect={(path) => void setProjectIcon({ faviconPath: path, projectIcon: null })}
+          open={faviconPickerOpen && canEditGroup}
+          projectName={group.displayName}
+        />
+      )}
     </>
   );
 }

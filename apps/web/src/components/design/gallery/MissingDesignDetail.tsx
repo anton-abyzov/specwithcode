@@ -25,11 +25,12 @@ export function MissingDesignDetail({
   const navigate = useNavigate();
   const grouping = useClientSettings(selectProjectGroupingSettings);
   const path = detail === null ? null : missingFolderOf(detail);
-  if (path === null || project === null) return <>{detail ?? "It may have been deleted or moved."}</>;
+  if (path === null || project === null)
+    return <>{detail ?? "It may have been deleted or moved."}</>;
   const projectKey = deriveLogicalProjectKeyFromSettings(project, grouping);
   return (
     <>
-      {project.title}: {missingFolderText(path || project.workspaceRoot)}{" "}
+      {project.title}: {missingFolderText(path || (project.workspaceRoot ?? ""))}{" "}
       <button
         type="button"
         data-testid="design-missing-folder-open"

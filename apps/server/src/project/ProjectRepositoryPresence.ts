@@ -98,6 +98,8 @@ export const sameRepository = (identity: RepositoryIdentity, entry: ProjectNeste
  */
 const cloning = new Set<string>();
 
+const NO_FOLDER = "This project has no folder. Attach a folder first.";
+
 const readProject = (projectId: ProjectId) =>
   Effect.gen(function* () {
     const projects = yield* ProjectService.ProjectService;
@@ -120,10 +122,12 @@ export const listNestedRepositories = Effect.fn("ProjectRepositoryPresence.list"
   project: Pick<Project, "id" | "workspaceRoot">,
 ) {
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
-  const layout = yield* Effect.promise(() => readFolderLayout(project.workspaceRoot));
+  const workspaceRoot = project.workspaceRoot;
+  if (workspaceRoot === null) return yield* failure(NO_FOLDER);
+  const layout = yield* Effect.promise(() => readFolderLayout(workspaceRoot));
   if (layout === null) return yield* failure("The project folder is not on this machine.");
   const root = yield* Effect.promise(() =>
-    NodeFSP.realpath(project.workspaceRoot).catch(() => project.workspaceRoot),
+    NodeFSP.realpath(workspaceRoot).catch(() => workspaceRoot),
   );
   const repositories: ProjectNestedRepository[] = [];
   const withoutRemote: string[] = [];
@@ -229,9 +233,9 @@ export const checkProjectRepositories = Effect.fn("ProjectRepositoryPresence.che
   const identities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const repositories = yield* SourceControlRepositoryService.SourceControlRepositoryService;
   const platform = yield* HostProcessPlatform;
-  const root = yield* Effect.promise(() =>
-    NodeFSP.realpath(project.workspaceRoot).catch(() => null),
-  );
+  const workspaceRoot = project.workspaceRoot;
+  if (workspaceRoot === null) return yield* failure(NO_FOLDER);
+  const root = yield* Effect.promise(() => NodeFSP.realpath(workspaceRoot).catch(() => null));
   if (root === null) return yield* failure("The project folder is not on this machine.");
 
   const inspect = (entry: ProjectNestedRepository, folder: string) =>

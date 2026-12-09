@@ -58,7 +58,8 @@ export function ledgerWindowLengthMs(
   kind: ServerProviderUsageWindow["kind"],
   windowDurationMins: number | undefined,
 ): number | null {
-  if (windowDurationMins !== undefined && windowDurationMins > 0) return windowDurationMins * MINUTE;
+  if (windowDurationMins !== undefined && windowDurationMins > 0)
+    return windowDurationMins * MINUTE;
   if (kind === "weekly") return 7 * DAY;
   if (kind === "monthly") return 28 * DAY;
   return null;
@@ -222,11 +223,7 @@ export function mergeResetPeriods<Period extends ResetPeriod>(
       index -= 1;
     }
     const kept = index >= 0 ? merged[index]! : undefined;
-    if (
-      !kept ||
-      kept.accountKey !== period.accountKey ||
-      kept.windowId !== period.windowId
-    ) {
+    if (!kept || kept.accountKey !== period.accountKey || kept.windowId !== period.windowId) {
       merged.push(period);
       continue;
     }

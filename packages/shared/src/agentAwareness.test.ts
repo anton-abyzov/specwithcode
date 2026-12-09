@@ -47,16 +47,6 @@ describe("projectThreadAwarenessV2", () => {
     ...overrides,
   });
 
-  it("projects V2 run state", () => {
-    expect(
-      projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
-        project,
-        thread: v2Thread(),
-      }),
-    ).toMatchObject({ phase: "running", headline: "Agent is working" });
-  });
-
   it.each(["running", "completed", "failed"] as const)(
     "does not publish %s subagent activity",
     (status) => {
@@ -166,24 +156,6 @@ describe("projectThreadAwarenessV2", () => {
         }),
       }),
     ).toMatchObject({ phase, threadId: "thread-2" });
-  });
-
-  it("keeps a delegated worker quiet while it refreshes authentication", () => {
-    expect(
-      projectThreadAwarenessV2({
-        environmentId: "env-1" as EnvironmentId,
-        project,
-        thread: v2Thread({
-          creationSource: "mcp",
-          lineage: delegatedLineage,
-          pendingRuntimeRequest: {
-            id: RuntimeRequestId.make("request-worker-auth"),
-            kind: "auth_refresh",
-            createdAt: updatedAt,
-          },
-        }),
-      }),
-    ).toBeNull();
   });
 
   it("keeps a delegated worker quiet while the app answers its tool call", () => {

@@ -570,6 +570,57 @@ export function environmentUnavailableSendToast(input: {
   };
 }
 
+/**
+ * The toast for a send pressed while this machine's own server is out. The
+ * thread view holds it and sends it once the connection is back.
+ */
+export const HELD_SEND_TOAST = {
+  title: `${THIS_MACHINE_BUSY_TITLE}: will send when it catches up`,
+  description:
+    "Your message stays in the composer and is sent once this machine catches up. Edit it or press Cancel to stop.",
+} as const;
+
+/**
+ * What a held send that did not go out says, so nobody waits for it. `place`
+ * is where the composer is: a thread, or a project's coordinator.
+ */
+export function heldSendStoppedToast(
+  reason: "edited" | "left" | "timed-out" | "stopped" | "not-ready",
+  place: "thread" | "project" = "thread",
+): {
+  readonly title: string;
+  readonly description: string;
+} {
+  switch (reason) {
+    case "edited":
+      return {
+        title: "Not sent automatically: the draft changed",
+        description: "Press Send when it is ready.",
+      };
+    case "left":
+      return {
+        title: `Not sent: you left the ${place} first`,
+        description: `Your message is still in that ${place}'s composer.`,
+      };
+    case "timed-out":
+      return {
+        title: "Not sent: this machine did not catch up in 10 minutes",
+        description: "Your message is still in the composer.",
+      };
+    case "stopped":
+      return {
+        title: "Not sent: the connection to SpecWithCode on this machine failed",
+        description: "Your message is still in the composer.",
+      };
+    // Also shown after a send that failed with its own message, so it names no cause.
+    case "not-ready":
+      return {
+        title: "Not sent automatically",
+        description: `Your message is still in the composer. Check the ${place}, then press Send.`,
+      };
+  }
+}
+
 // Only a request that got no answer at all; a certificate, CORS or encoding
 // failure keeps its own wording, since "no answer" would point the wrong way.
 const NO_ANSWER_REASON =

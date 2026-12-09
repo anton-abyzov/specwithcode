@@ -1,17 +1,25 @@
-name: Release daily
-run-name: Release daily${{ inputs.dry_run && ' (dry run)' || '' }}
+name: Release scheduled
+run-name: Release scheduled${{ inputs.dry_run && ' (dry run)' || '' }}
 
-# The daily cadence (docs/studio/release-train.md): once a day this asks for a release of main,
-# the same way a person or an agent session does (scripts/release/request-release.sh), when main
-# holds commits that are not released yet and no Release macOS run is queued or running. Anything
-# that cannot wait a day is a plain request-release.sh at any time; there is no rate limit.
+# The release cadence (docs/studio/release-train.md): four times a day this asks for a release of
+# main (scripts/release/request-release.sh --scheduled), when main holds commits that are not
+# released yet. Work merged between two windows goes out together in one release. The request
+# joins a Release macOS run that waits for its turn; behind a run that is going it queues one
+# more, which releases what was merged after that run read main, or ends green in seconds when
+# nothing was. So a window is never lost to a release that happens to be running. What cannot wait for the next window is
+# request-release.sh --urgent "<reason>"; a plain request-release.sh dispatches nothing and
+# names the next window.
 #
-#   schedule   15:00 UTC every day
+#   schedule   05:07, 11:07, 17:07 and 23:07 UTC (midnight, 6 AM, noon and 6 PM Eastern standard
+#              time), off minute zero, where GitHub delays schedules most. The hours are also in
+#              request-release.sh (RELEASE_WINDOW_HOURS_UTC); test-release-plan.py compares them.
 #   dry_run    print the decision only
+#
+# The file keeps its first name, release-daily.yml, for its run history and the links to it.
 
 on:
   schedule:
-    - cron: "0 15 * * *"
+    - cron: "7 5,11,17,23 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -29,7 +37,7 @@ concurrency:
 
 jobs:
   request:
-    name: Request today's release
+    name: Request this window's release
     if: github.repository == 'anton-abyzov/specwithcode'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -56,23 +64,22 @@ jobs:
           # What a release run started now would decide (release_plan.py): "release" only when
           # main holds something the newest release does not. Its own step outputs and summary
           # line are kept out of this step's.
-          plan="$(GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null bash scripts/release/request-release.sh --dry-run | tail -n 1)" ||
-            { say "Release daily: the release plan refused; see the log. Nothing requested."; exit 1; }
+          # A refusal says why and how to recover (a release whose merge back conflicts names
+          # its pull request): keep the planner's own words in the log and the summary.
+          if ! planned="$(GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null bash scripts/release/request-release.sh --dry-run)"; then
+            printf '%s\n' "$planned"
+            why="$(printf '%s\n' "$planned" | tail -n 1 | jq -r '.reason // empty' 2> /dev/null || true)"
+            say "Release scheduled: the release plan refused. ${why:-See the log above.} Nothing requested."
+            exit 1
+          fi
+          plan="$(printf '%s\n' "$planned" | tail -n 1)"
           action="$(jq -r .action <<< "$plan")"
           if [ "$action" != release ]; then
-            say "Release daily: nothing to release. $(jq -r .reason <<< "$plan")."
-            exit 0
-          fi
-          # A run that is queued or going releases what main holds, or is followed by a request
-          # of its own session; a second one here would only wait behind it.
-          busy="$(gh run list -R "$RELEASE_REPO" --workflow release-macos.yml --limit 30 --json status \
-            --jq '[.[] | select(.status != "completed")] | length')"
-          if [ "$busy" != 0 ]; then
-            say "Release daily: a Release macOS run is queued or running; not asking for another."
+            say "Release scheduled: nothing to release. $(jq -r .reason <<< "$plan")."
             exit 0
           fi
           if [ "${INPUT_DRY_RUN:-false}" = true ]; then
-            say "Release daily (dry run): would request $(jq -r .version <<< "$plan"). $(jq -r .reason <<< "$plan")."
+            say "Release scheduled (dry run): would request $(jq -r .version <<< "$plan"). $(jq -r .reason <<< "$plan")."
             exit 0
           fi
-          bash scripts/release/request-release.sh --by "daily" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/release/request-release.sh --scheduled | tee -a "$GITHUB_STEP_SUMMARY"

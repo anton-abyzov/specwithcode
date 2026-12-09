@@ -423,6 +423,8 @@ export const make = Effect.gen(function* () {
             worktreeExists && thread.worktreePath !== null
               ? thread.worktreePath
               : project.workspaceRoot;
+          // No folder, no repository: nothing to look up.
+          if (cwd === null) return thread;
           const current = yield* git.branchPullRequest(
             { cwd, branch: thread.branch },
             { refresh: true },
@@ -526,12 +528,11 @@ export const make = Effect.gen(function* () {
           const worktreeExists =
             thread.worktreePath !== null &&
             (yield* fileSystem.exists(thread.worktreePath).pipe(Effect.orElseSucceed(() => false)));
-          lookupCwdByThreadId.set(
-            thread.id,
+          const lookupCwd =
             worktreeExists && thread.worktreePath !== null
               ? thread.worktreePath
-              : project.workspaceRoot,
-          );
+              : project.workspaceRoot;
+          if (lookupCwd !== null) lookupCwdByThreadId.set(thread.id, lookupCwd);
         }),
       { concurrency: 8, discard: true },
     );

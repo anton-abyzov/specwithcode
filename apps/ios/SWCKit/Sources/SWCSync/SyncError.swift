@@ -9,9 +9,9 @@ public enum SyncError: Error, Sendable, Hashable {
   case noMachineConnected
   /// A paired machine is offline or has not listed its projects yet.
   case machinesNotLoaded
-  /// Percy is turned off in the desktop's settings.
+  /// Persi is turned off in the desktop's settings.
   case aideDisabled
-  /// Percy is on elsewhere but turned off on the machine that would create it.
+  /// Persi is on elsewhere but turned off on the machine that would create it.
   case aideDisabledOn(label: String)
   case projectNotFound
   case nothingRunning
@@ -54,13 +54,13 @@ extension SyncError: LocalizedError {
     case let .machineOffline(label):
       "\(label.isEmpty ? "That computer" : label) is offline. Try again when it reconnects."
     case .noMachineConnected:
-      "No computer is connected. Open SpecWithCode on one of your computers and try again."
+      "No computer is connected. Open Persi on one of your computers and try again."
     case .machinesNotLoaded:
-      "Percy may already be on a computer that hasn't connected yet. Reconnect your computers, then try again."
+      "Persi may already be on a computer that hasn't connected yet. Reconnect your computers, then try again."
     case .aideDisabled:
-      "Percy is turned off. Turn it on in SpecWithCode's settings on your computer."
+      "Persi is turned off. Turn it on in Settings on your computer."
     case let .aideDisabledOn(label):
-      "Percy is turned off on \(label.isEmpty ? "that computer" : label). Turn it on in SpecWithCode's settings there."
+      "Persi is turned off on \(label.isEmpty ? "that computer" : label). Turn it on in Settings there."
     case .projectNotFound:
       "This project no longer exists on that computer."
     case .nothingRunning:

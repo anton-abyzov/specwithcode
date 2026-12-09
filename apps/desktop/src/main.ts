@@ -49,12 +49,15 @@ import * as DesktopNetworkInterfaces from "./backend/DesktopNetworkInterfaces.ts
 import * as DesktopEnvironment from "./app/DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./app/DesktopLifecycle.ts";
 import * as DesktopLinuxUrlHandler from "./app/DesktopLinuxUrlHandler.ts";
+import * as DesktopLooseFileGrant from "./app/DesktopLooseFileGrant.ts";
+import * as DesktopOpenFile from "./app/DesktopOpenFile.ts";
 import * as DesktopShutdown from "./app/DesktopShutdown.ts";
 import * as DesktopObservability from "./app/DesktopObservability.ts";
 import * as DesktopServerExposure from "./backend/DesktopServerExposure.ts";
 import * as DesktopClientSettings from "./settings/DesktopClientSettings.ts";
 import * as DesktopSavedEnvironments from "./settings/DesktopSavedEnvironments.ts";
 import * as DesktopSnapShot from "./snapShot/DesktopSnapShot.ts";
+import * as QuickEntry from "./quickEntry/QuickEntryWindow.ts";
 import * as DesktopAppSettings from "./settings/DesktopAppSettings.ts";
 import * as DesktopPreReadyFileSystem from "./app/DesktopPreReadyFileSystem.ts";
 import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
@@ -95,6 +98,8 @@ configureDesktopOffscreenTest();
 installDesktopProcessErrorGuards();
 // Before anything yields: the open-url that launched the app is dropped unless someone listens.
 const earlyArtifactAppLaunches = ArtifactAppRouting.bufferEarlyArtifactAppLaunches(Electron.app);
+// The same for a board opened from Finder: macOS sends `open-file` before the app is ready.
+const earlyOpenFiles = DesktopOpenFile.bufferEarlyOpenFiles(Electron.app);
 
 if (process.argv.includes("--version")) {
   try {
@@ -211,6 +216,8 @@ const layerDesktopSnapShot = DesktopSnapShot.layer.pipe(
   Layer.provideMerge(layerDesktopWindow),
   Layer.provideMerge(layerDesktopFoundation),
 );
+// The quick pop-up: its own window and shortcut, beside capture.
+const layerDesktopQuickEntry = QuickEntry.layer.pipe(Layer.provideMerge(layerDesktopSnapShot));
 const layerDesktopAppActivation = DesktopAppActivation.layer.pipe(
   Layer.provide(layerDesktopWindow),
 );
@@ -307,11 +314,14 @@ const layerDesktopApplication = Layer.mergeAll(
   layerDesktopAppActivation,
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
+  DesktopOpenFile.layer(earlyOpenFiles),
+  // Asks this machine's server for a one-file grant on a board Finder opened (1728).
+  DesktopLooseFileGrant.layer,
   DesktopShellEnvironment.layer,
   layerDesktopSsh,
   layerArtifactApps,
 ).pipe(
-  Layer.provideMerge(layerDesktopSnapShot),
+  Layer.provideMerge(layerDesktopQuickEntry),
   Layer.provideMerge(DesktopUpdates.layer),
   Layer.provideMerge(layerDesktopWslBackend),
   Layer.provideMerge(layerDesktopLocalEnvironmentAuth),

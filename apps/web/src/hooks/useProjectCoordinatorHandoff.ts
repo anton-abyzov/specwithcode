@@ -35,7 +35,8 @@ export interface ProjectCoordinatorHandoff {
 /** A workers-only copy whose request goes to its coordinator on another machine. */
 export interface WorkersOnlyCopyTarget {
   readonly machine: string;
-  readonly folder: string;
+  /** Null when the copy has no folder attached. */
+  readonly folder: string | null;
 }
 
 /**
@@ -49,7 +50,7 @@ export function projectCoordinatorHandoffText(
 ): string {
   return [
     copy
-      ? `This request is for the copy on ${copy.machine}, in ${copy.folder}. The coordinator is not on that machine: its work starts here. Delegate the work to a worker there.`
+      ? `This request is for the copy on ${copy.machine}${copy.folder === null ? "" : `, in ${copy.folder}`}. The coordinator is not on that machine: its work starts here. Delegate the work to a worker there.`
       : null,
     task.prompt?.trim(),
     task.url ? `Pull request: ${task.url}` : null,

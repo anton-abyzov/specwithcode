@@ -31,6 +31,7 @@ import {
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type ScheduledTask,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -694,7 +695,10 @@ export const makeLiveSleepSession = Effect.gen(function* () {
         });
         return {
           projectTitles: new Map(
-            projectList.map((project) => [project.id as string, project.title]),
+            projectList.map((project) => [
+              project.id as string,
+              projectDisplayTitle(project, project.title),
+            ]),
           ),
           threadTitles: new Map(shells.map((shell) => [shell.id as string, shell.title])),
           handoffOff,

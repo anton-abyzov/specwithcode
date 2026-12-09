@@ -958,7 +958,7 @@ describe("the project folder's health", () => {
     expect(notice?.textContent).toContain(text);
     await click("Relink…");
     const settings = container.querySelector("[data-settings-tab]");
-    expect(settings?.getAttribute("data-settings-tab")).toBe("general");
+    expect(settings?.getAttribute("data-settings-tab")).toBe("environment");
     expect(settings?.getAttribute("data-settings-row")).toBe("project-folder");
     expect(state.send).not.toHaveBeenCalled();
   });

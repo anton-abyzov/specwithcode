@@ -194,7 +194,10 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
   const readThreads = Effect.fn("WorktreeCleanupSweep.readThreads")(function* () {
     const active = yield* projections.getShellSnapshot();
     const archived = yield* projections.getShellSnapshot({ location: "archive" });
-    const projects = yield* projectStore.listShells();
+    // A project with no folder holds no worktree and guards no folder, so it is left out.
+    const projects = (yield* projectStore.listShells()).flatMap((project) =>
+      project.workspaceRoot === null ? [] : [{ ...project, workspaceRoot: project.workspaceRoot }],
+    );
     // A snapshot lists archived chats under `archivedThreads`, whichever
     // location was asked for; every list is read so none is missed.
     const byId = new Map<string, OrchestrationV2ThreadShell>();

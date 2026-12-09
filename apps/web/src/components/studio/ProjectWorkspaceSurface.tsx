@@ -5,6 +5,8 @@ import * as DateTime from "effect/DateTime";
 import { environmentShell } from "../../state/shell";
 import { useProjectAttention } from "../../studio/useProjectAttention";
 import { paneWords } from "../../studio/assistantTerms";
+import { hasProjectFolder } from "../../studio/sendToMachine";
+import { FolderlessPane } from "./AttachFolderEmptyState";
 import { ThreadArtifactsMenu } from "../chat/ThreadArtifacts";
 import { CoordinatorComposerControls } from "./CoordinatorAccessPicker";
 import { useProjectThreadInventory } from "../../studio/useProjectThreadInventory";
@@ -21,6 +23,7 @@ import { useProjectCoordinatorDraft } from "../../studio/projectCoordinatorDraft
 import { getProjectCoordinatorComposer } from "../../studio/projectCoordinatorComposer";
 import { noteReaderScrollAround } from "../../lib/readerScroll";
 import { settleAfter, settleCaught } from "../../lib/settle";
+import { outgoingText } from "../../lib/sendIdentity";
 import { CoordinatorComposer } from "./CoordinatorComposer";
 import { CoordinatorQuestionCard, focusCoordinatorPrompt } from "./CoordinatorQuestionCard";
 import { useCoordinatorQuestion } from "./useCoordinatorQuestion";
@@ -29,7 +32,7 @@ import {
   useDurableCoordinatorDraft,
   whenHostReady,
 } from "../../lib/durableComposerDraftBindings";
-import { retryTransientSend } from "../../lib/transientSendRetry";
+import { hostSendFailureText, retryTransientSend } from "../../lib/transientSendRetry";
 import { ProjectCoordinatorDetails } from "./ProjectCoordinatorDetails";
 import { ProjectMachineHandoff } from "./ProjectMachineHandoff";
 import { useMachineHandoffRequest } from "./useMachineHandoffRequest";
@@ -48,7 +51,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   CommandId,
-  logicalProjectTitle,
+  projectDisplayTitle,
   type ChatAttachment,
   type EnvironmentId,
   type ModelSelection,
@@ -79,11 +82,15 @@ import {
   useThreadShellsForProjectRefs,
 } from "../../state/entities";
 import { useEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
-import { useEnvironmentScope, useEnvironmentScopeAccess } from "../../state/session";
+import {
+  useEnvironmentScope,
+  useEnvironmentScopeAccess,
+  useEnvironmentSessionReadFailed,
+} from "../../state/session";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, useReloadEnvironmentThread } from "../../state/threads";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -98,14 +105,18 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { projectEnvironment } from "../../state/projects";
 import { projectWorkspace } from "../../studio/projectWorkspace";
+import { visibleProjectArtifactCount } from "../../studio/projectArtifacts";
 import {
   type SelectProjectThread,
   useProjectPaneSelection,
 } from "../../studio/useProjectPaneSelection";
 import {
   composerHostStatus,
+  coordinatorHoldsWhileOut,
+  coordinatorSendKnownRefused,
   createScopedProjectSendReceipt,
   hostDisconnectedLabel,
+  projectAdmissionLoading,
   projectAdmissionReason,
 } from "../../studio/projectWorkspaceModel";
 import {
@@ -180,10 +191,7 @@ import { missingFolderProjects } from "../design/gallery/boardOwner";
 import { useProjectDesigns } from "../design/useProjectDesigns";
 import { useBoardIncrementRoute } from "../../studio/useBoardIncrementRoute";
 import { useProjectPaneDeepLink } from "../../studio/useProjectPaneDeepLink";
-import {
-  useWhiteboardDeepLink,
-  type WhiteboardRequest,
-} from "../office/whiteboard/quickWhiteboard";
+import { WhiteboardDeepLink, type WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { PullRequestsPane } from "./shell/PullRequestsPane";
 import { ScheduledPane } from "./shell/ScheduledPane";
 import type { ProjectPaneBarProps } from "./shell/ProjectPaneBar";
@@ -280,7 +288,7 @@ function missingModelMessage(modelsLoading: boolean, personal = false): string {
   return modelsLoading
     ? "Models are still loading from this host. Try again in a moment."
     : personal
-      ? "Choose and save a model in Percy's settings first."
+      ? "Choose and save a model in Persi's settings first."
       : "Choose and save a coordinator or worker model in project settings first.";
 }
 
@@ -305,7 +313,7 @@ export function ProjectWorkspaceSurface({
   projectKey: string;
   /** Every checkout of this project; an icon change applies to all of them. */
   iconCheckouts: readonly EnvironmentProject[];
-  /** Every project the window has loaded: a linked Percy lists a seat only while that seat holds the link. */
+  /** Every project the window has loaded: a linked Persi lists a seat only while that seat holds the link. */
   loadedProjects?: readonly EnvironmentProject[];
   /** The same project checked out on more than one machine or folder. */
   checkouts: readonly OrchestratorCopy[];
@@ -324,7 +332,7 @@ export function ProjectWorkspaceSurface({
   whiteboardCheckoutGone?: boolean;
   setSelected: SelectProjectThread;
 }) {
-  const projectTitle = logicalProjectTitle(project);
+  const projectTitle = projectDisplayTitle(project);
   const environment = useEnvironment(project.environmentId);
   const machineName = useMachineNickname(project.environmentId, environment?.label);
   const machineIdentity = useMachineIdentity(project.environmentId, environment?.label);
@@ -335,6 +343,7 @@ export function ProjectWorkspaceSurface({
     project.environmentId,
     AuthOrchestrationOperateScope,
   );
+  const sessionReadFailed = useEnvironmentSessionReadFailed(project.environmentId);
   const headerProject = useMemo(
     () => ({ environmentId: project.environmentId, projectId: project.id }),
     [project.environmentId, project.id],
@@ -354,10 +363,10 @@ export function ProjectWorkspaceSurface({
   const refreshWorkspace = query.refresh;
   const machinePrivate =
     (project.workspaceSettings?.kind ?? snapshot?.settings.kind) === "personal";
-  // A linked Percy is one assistant over its machines: one chat list, no other-machine notice.
+  // A linked Persi is one assistant over its machines: one chat list, no other-machine notice.
   const linkedAssistant =
     machinePrivate && (project.workspaceSettings?.logicalProject?.members.length ?? 0) > 1;
-  // Percy calls its threads topics, and itself Percy where a project says the coordinator.
+  // Persi calls its threads topics, and itself Persi where a project says the coordinator.
   const say = paneWords(machinePrivate);
   const tx = useTx();
   const coordinatorId = snapshot?.settings.coordinatorThreadId ?? null;
@@ -370,13 +379,8 @@ export function ProjectWorkspaceSurface({
   // Every host's threads are read only while one is open in the panel, which may
   // be a subagent or fork of another project's thread; otherwise an update to
   // another project's thread renders nothing here.
-  const { executionScopes, archived, shells, workers, linkTargets } = useProjectThreadInventory(
-    project,
-    iconCheckouts,
-    mainCoordinatorId,
-    true,
-    loadedProjects,
-  );
+  const { executionScopes, archived, shells, projectShells, workers, linkTargets } =
+    useProjectThreadInventory(project, iconCheckouts, mainCoordinatorId, true, loadedProjects);
   // "Open coordinator on X" only where X kept a conversation of its own.
   const checkouts = useMemo(
     () =>
@@ -646,8 +650,15 @@ export function ProjectWorkspaceSurface({
     graceElapsed:
       waitingEnvironmentId === null || graceElapsedEnvironmentId === waitingEnvironmentId,
   };
+  // Known before the machine went quiet, and still true once it is back.
+  const sendKnownRefused = coordinatorSendKnownRefused({
+    liveSettings: project.workspaceSettings,
+    snapshotSettings: snapshot?.settings,
+    operateAccess,
+  });
   const admissionContext = {
     ...hostAdmission,
+    ...(sendKnownRefused ? { sendKnownRefused: true } : {}),
     ...(hostReach === undefined ? {} : { reach: hostReach }),
     ...(hostIdentityMismatch ? { identityMismatch: true } : {}),
     accessPending: operateAccess === "unknown",
@@ -685,6 +696,11 @@ export function ProjectWorkspaceSurface({
   const coordinatorThread = useThreadProjection(coordinatorRef);
   const coordinatorDetailStatus = useThreadStatus(coordinatorRef);
   const refreshAttentionShell = useAtomRefresh(environmentShell.stateAtom(project.environmentId));
+  // Subscribing again reloads a pending question whose card this window lacks.
+  const reloadCoordinatorDetail = useReloadEnvironmentThread(
+    coordinatorRef?.environmentId ?? null,
+    coordinatorRef?.threadId ?? null,
+  );
   // What the coordinator is doing this second; it answers a send before any reply is written.
   const coordinatorWork = coordinatorThread
     ? coordinatorProgress(coordinatorThread.projection)
@@ -915,7 +931,7 @@ export function ProjectWorkspaceSurface({
     onError: setError,
     onSaved: () =>
       setNotice(
-        machinePrivate ? "Percy's model saved." : "Coordinator model saved for this project.",
+        machinePrivate ? "Persi's model saved." : "Coordinator model saved for this project.",
       ),
     onSettled: refreshSnapshot,
   });
@@ -1055,7 +1071,7 @@ export function ProjectWorkspaceSurface({
     setError(null);
     setNotice(
       project.workspaceSettings?.kind === "personal"
-        ? "Ask Percy for a new topic. It starts the topic and links it here."
+        ? "Ask Persi for a new topic. It starts the topic and links it here."
         : "Ask the coordinator for a new thread. It starts the thread and links it here.",
     );
     requestAnimationFrame(() => {
@@ -1224,7 +1240,12 @@ export function ProjectWorkspaceSurface({
       setSending(true);
       setError(null);
       setNotice(null);
-      const keyParts = [project.id, text, sourceThreadId ?? null, attachments ?? []];
+      // Whitespace after the message is not part of its identity: an unconfirmed send
+      // pressed again with one more space is the same command, never a second message.
+      // The key and the words sent are the same text: a host given an old command id
+      // with other words refuses it as a conflict.
+      const body = outgoingText(text);
+      const keyParts = [project.id, body, sourceThreadId ?? null, attachments ?? []];
       const lastOrdinalAtSend = latestOrdinal(latestCoordinatorRuns.current);
       const failedRunIdAtSend = latestFailedRunId.current;
       await settleAfter(
@@ -1243,7 +1264,7 @@ export function ProjectWorkspaceSurface({
                   input: {
                     projectId: project.id,
                     commandId: CommandId.make(commandId),
-                    prompt: text,
+                    prompt: body,
                     ...(attachments?.length ? { attachments } : {}),
                     ...(sourceThreadId ? { sourceThreadId } : {}),
                     // A retry reads sign-in and usage afresh before the host picks a model.
@@ -1255,9 +1276,14 @@ export function ProjectWorkspaceSurface({
           );
           if (result._tag === "Failure") {
             const e = squashAtomCommandFailure(result);
-            throw e instanceof Error
-              ? e
-              : new Error("Delivery was not confirmed. Retry preserves the same request identity.");
+            // Plain words for a lost connection; the failure itself stays as the cause.
+            throw new Error(
+              hostSendFailureText(e, {
+                isThisMachine: hostIsThisDevice,
+                fallback: "Delivery was not confirmed. Retry preserves the same request identity.",
+              }),
+              { cause: e },
+            );
           }
           onConfirmed?.();
           receipt.acknowledge(commandId);
@@ -1307,6 +1333,7 @@ export function ProjectWorkspaceSurface({
       runAfterSave,
       refreshWorkspace,
       providerEntries,
+      hostIsThisDevice,
     ],
   );
   const coordinatorMessages = coordinatorThread?.projection.messages;
@@ -1332,11 +1359,11 @@ export function ProjectWorkspaceSurface({
       modelCompatibility ??
       (voiceModelProblem === "coordinator_tools_required"
         ? machinePrivate
-          ? "Choose a model with tool support for Percy."
+          ? "Choose a model with tool support for Persi."
           : "Choose a coordinator model with tool support."
         : voiceModelProblem
           ? machinePrivate
-            ? "Connect a provider in Settings > Providers and choose a model for Percy first."
+            ? "Connect a provider in Settings > Providers and choose a model for Persi first."
             : "Connect a provider in Settings > Providers and choose a coordinator model first."
           : null),
   );
@@ -1517,7 +1544,7 @@ export function ProjectWorkspaceSurface({
       ? modelsLoading
         ? "Models are still loading from this host."
         : machinePrivate
-          ? "Choose a model for Percy to start one of these."
+          ? "Choose a model for Persi to start one of these."
           : "Choose a coordinator model to start one of these."
       : null);
   const starterList = (
@@ -1566,6 +1593,17 @@ export function ProjectWorkspaceSurface({
       ? {
           ...coordinator,
           hasPendingUserInput: obsoleteQuestionAttention ? false : coordinator.hasPendingUserInput,
+          // The summary runs ahead of the detail: say so instead of offering a
+          // button that opens a list with nothing in it (1676).
+          ...(coordinatorQuestion === null
+            ? {
+                questionCard: !connected
+                  ? ("unreachable" as const)
+                  : detailIsCurrent
+                    ? ("missing" as const)
+                    : ("loading" as const),
+              }
+            : {}),
         }
       : null,
   );
@@ -1578,7 +1616,10 @@ export function ProjectWorkspaceSurface({
   const chipOpens =
     attention?.reason === "input" && answersInChat
       ? "answer"
-      : attention && attention.reason !== "failed"
+      : attention &&
+          attention.reason !== "failed" &&
+          attention.action !== null &&
+          attention.opens !== "reload"
         ? "coordinator-review"
         : "conversation";
   const openCoordinatorPage = useCallback(() => {
@@ -1638,7 +1679,7 @@ export function ProjectWorkspaceSurface({
   const machineLabels = useMemo(
     () =>
       new Map<string, string>([
-        // Every seat of the linked Percy counts, so each chat carries its machine's tag.
+        // Every seat of the linked Persi counts, so each chat carries its machine's tag.
         ...(linkedAssistant
           ? executionScopes.map((scope) => [scope.environmentId, scope.environmentId] as const)
           : []),
@@ -1679,20 +1720,33 @@ export function ProjectWorkspaceSurface({
     projectId: project.id,
     workspaceRoot: project.workspaceRoot,
     enabled: connected,
-    threads: shells,
+    // Only this project's threads: `shells` holds every host's, for placing an open thread.
+    threads: projectShells,
     designs: designs.designs,
   });
+  // Files, boards and the library live in a folder: the machine's library folder, else the project's.
+  const artifactRoot = projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot;
+  // The badges count what the Artifacts tab and the shelf list: nothing until there is a folder.
+  const artifactCount = visibleProjectArtifactCount(
+    artifactRoot,
+    projectArtifacts.artifacts.length,
+  );
   // `?new=whiteboard` and `?open=<path>` from the whiteboard picker make or open a board here.
-  const newWhiteboard = useWhiteboardDeepLink({
-    request: whiteboardRequest,
-    ready: selectionSettled,
-    checkoutGone: whiteboardCheckoutGone,
-    environmentId: project.environmentId,
-    workspaceRoot: projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot,
-    artifacts: projectArtifacts.artifacts,
-    loaded: projectArtifacts.loaded,
-    onCreated: projectArtifacts.refresh,
-  });
+  // A project with no folder has nowhere to keep a board, so its link waits for one.
+  const newWhiteboard =
+    artifactRoot === null ? null : (
+      <WhiteboardDeepLink
+        request={whiteboardRequest}
+        ready={selectionSettled}
+        checkoutGone={whiteboardCheckoutGone}
+        environmentId={project.environmentId}
+        projectId={project.id}
+        workspaceRoot={artifactRoot}
+        artifacts={projectArtifacts.artifacts}
+        loaded={projectArtifacts.loaded}
+        onCreated={projectArtifacts.refresh}
+      />
+    );
   const coordinatorIds = useMemo(() => {
     const ids = new Set<string>();
     if (paneScope.coordinatorThreadId) ids.add(paneScope.coordinatorThreadId);
@@ -1752,8 +1806,8 @@ export function ProjectWorkspaceSurface({
         tone: "waiting",
       },
       artifacts: {
-        value: projectArtifacts.artifacts.length,
-        label: projectArtifacts.artifacts.length === 1 ? "artifact" : "artifacts",
+        value: artifactCount,
+        label: artifactCount === 1 ? "artifact" : "artifacts",
       },
       prs: { value: openPullRequests, label: "open" },
     },
@@ -1843,7 +1897,7 @@ export function ProjectWorkspaceSurface({
             ref={coordinatorPaneRef}
             className="project-coordinator sws-coordinator machine-pane"
             {...machineColorProps(machineIdentity)}
-            aria-label={machinePrivate ? "Percy" : "Project coordinator"}
+            aria-label={machinePrivate ? "Persi" : "Project coordinator"}
             data-project-pane="coordinator"
           >
             {/* The top bar spans this column only: the panel beside it runs the full
@@ -1886,7 +1940,7 @@ export function ProjectWorkspaceSurface({
               </div>
               <div className="project-header-actions sws-top-actions">
                 <ProjectArtifactsButton
-                  count={projectArtifacts.artifacts.length}
+                  count={artifactCount}
                   pressed={paneOpen && !selectedThread && paneTab === "artifacts"}
                   onClick={() => showPaneTab("artifacts")}
                 />
@@ -1910,7 +1964,10 @@ export function ProjectWorkspaceSurface({
                     ) : null}
                   </button>
                 </Tip>
-                <ThreadArtifactsMenu threadRef={coordinatorRef} cwd={project.workspaceRoot} />
+                <ThreadArtifactsMenu
+                  threadRef={coordinatorRef}
+                  cwd={project.workspaceRoot ?? undefined}
+                />
                 <TimelineDetailMenu
                   appearance="project"
                   active={!(paneOpen && (paneExpanded || phone))}
@@ -1992,7 +2049,7 @@ export function ProjectWorkspaceSurface({
                     question: coordinatorQuestion,
                     composer,
                     environmentId: project.environmentId,
-                    cwd: project.workspaceRoot,
+                    cwd: project.workspaceRoot ?? undefined,
                     uploadsSupported,
                     canAttach: canOperate && connected,
                     hostReachable: connected,
@@ -2004,7 +2061,7 @@ export function ProjectWorkspaceSurface({
               />
             ) : null}
             <div className="contents">
-              <h2 className="sr-only">{machinePrivate ? "Percy" : "Coordinator"}</h2>
+              <h2 className="sr-only">{machinePrivate ? "Persi" : "Coordinator"}</h2>
               {workspaceError && (
                 <p className="project-notice sws-pane-notice" role="alert">
                   {workspaceError}{" "}
@@ -2019,7 +2076,7 @@ export function ProjectWorkspaceSurface({
                 <ProjectFolderHealthNotice
                   project={project}
                   machine={machineName}
-                  onRelink={() => openSettingsAt("general", "project-folder")}
+                  onRelink={() => openSettingsAt("environment", "project-folder")}
                 />
               ) : null}
               <ProjectExecutionHistory
@@ -2046,6 +2103,9 @@ export function ProjectWorkspaceSurface({
                   onOpenPullRequest={(url) => void openLink(url).catch(() => undefined)}
                   attention={attention?.reason === "input" && answersInChat ? null : attention}
                   onOpenCoordinatorPage={openCoordinatorPage}
+                  onAttentionAction={
+                    attention?.opens === "reload" ? reloadCoordinatorDetail : openCoordinatorPage
+                  }
                   onOpenCoordinatorActivity={openCoordinatorActivity}
                   failure={coordinatorFailure}
                   onRetry={retryCoordinator}
@@ -2090,6 +2150,26 @@ export function ProjectWorkspaceSurface({
                   savingModel ||
                   sending
                 }
+                // Busy, not signed out or stopped, and nothing else in the way.
+                holdWhileOut={coordinatorHoldsWhileOut({
+                  hostIsThisDevice,
+                  hostTone: hostStatus?.tone,
+                  ownershipProblem: Boolean(ownershipProblem),
+                  modelIncompatible: Boolean(modelCompatibility),
+                  canStart: Boolean(model || coordinatorId),
+                  projectBlocked: sendKnownRefused,
+                  savingModel,
+                  sending,
+                })}
+                hostLoading={projectAdmissionLoading({
+                  connected,
+                  canOperate,
+                  accessUnknown: operateAccess === "unknown",
+                  accessReadFailed: sessionReadFailed,
+                  settingsLoaded: Boolean(snapshot?.settings),
+                  settingsReadFailed: query.error !== null,
+                  settingsReading: query.isPending,
+                })}
                 missingModel={
                   !blocked && !model && !coordinatorId
                     ? missingModelMessage(modelsLoading, machinePrivate)
@@ -2113,10 +2193,10 @@ export function ProjectWorkspaceSurface({
                 promptLabel={
                   coordinatorQuestion
                     ? machinePrivate
-                      ? "Your answer to Percy's question"
+                      ? "Your answer to Persi's question"
                       : "Your answer to the coordinator's question"
                     : machinePrivate
-                      ? "Message Percy"
+                      ? "Message Persi"
                       : "Message the project coordinator"
                 }
                 question={
@@ -2124,7 +2204,7 @@ export function ProjectWorkspaceSurface({
                     <CoordinatorQuestionCard
                       question={coordinatorQuestion}
                       environmentId={project.environmentId}
-                      cwd={project.workspaceRoot}
+                      cwd={project.workspaceRoot ?? undefined}
                       onAnswerElsewhere={openCoordinatorPage}
                     />
                   ) : null
@@ -2223,12 +2303,12 @@ export function ProjectWorkspaceSurface({
                           label={
                             chipOpens === "answer"
                               ? machinePrivate
-                                ? "Percy asked you a question. Answer it in the message box"
+                                ? "Persi asked you a question. Answer it in the message box"
                                 : "The coordinator asked you a question. Answer it in the message box"
                               : attention && chipOpens === "coordinator-review"
                                 ? `${say(attention.message)} Review here`
                                 : machinePrivate
-                                  ? `${THREAD_TONE_LABELS[coordinatorTone]}. Percy's status: show its latest message`
+                                  ? `${THREAD_TONE_LABELS[coordinatorTone]}. Persi's status: show its latest message`
                                   : `${THREAD_TONE_LABELS[coordinatorTone]}. Coordinator status: show its latest message`
                           }
                         >
@@ -2257,19 +2337,20 @@ export function ProjectWorkspaceSurface({
                             <span className="sr-only">
                               {chipOpens === "answer"
                                 ? machinePrivate
-                                  ? ", answer Percy's question in the message box"
+                                  ? ", answer Persi's question in the message box"
                                   : ", answer the coordinator's question in the message box"
                                 : attention && chipOpens === "coordinator-review"
-                                  ? `, ${attention.action.toLowerCase()} here`
+                                  ? `, ${(attention.action ?? "").toLowerCase()} here`
                                   : machinePrivate
-                                    ? ", show Percy's latest message"
+                                    ? ", show Persi's latest message"
                                     : ", show the coordinator's latest message"}
                             </span>
                           </button>
                         </Tip>
                       ) : null}
                     </span>
-                    {machinePrivate ? null : (
+                    {/* Move and copy send the folder; a project with no folder has none. */}
+                    {machinePrivate || !hasProjectFolder(project) ? null : (
                       <ProjectMachineHandoff
                         key={`${project.environmentId}:${project.id}`}
                         project={project}
@@ -2385,58 +2466,96 @@ export function ProjectWorkspaceSurface({
                   }}
                 />
               ) : paneTab === "board" ? (
-                <BoardPane
-                  environmentId={project.environmentId}
-                  projectId={project.id}
-                  workspaceRoot={project.workspaceRoot}
-                  bar={paneBar}
-                  specweave={snapshot?.specweave === true}
-                  setup={
-                    snapshot ? (
-                      <BoardSpecweaveSetup
-                        project={project}
-                        snapshot={snapshot}
-                        disabled={!canOperate || !connected}
-                        onChanged={query.refresh}
-                      />
-                    ) : null
-                  }
-                  threads={workers}
-                  machineLabels={machineLabels}
-                  onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
-                  openIncrement={boardIncrement.incrementId}
-                  onOpenIncrement={boardIncrement.open}
-                  onAsk={draftRequest}
-                />
+                // The board reads the plan from the project's folder; with no folder it offers one.
+                project.workspaceRoot === null ? (
+                  <FolderlessPane
+                    tab="board"
+                    bar={paneBar}
+                    title="No folder on this machine"
+                    body="The board shows the plan kept in the project's folder or repository. Attach one to plan work and track it here."
+                    onAttach={() => openSettingsAt("environment", "project-folder")}
+                    disabled={!canOperate}
+                  />
+                ) : (
+                  <BoardPane
+                    environmentId={project.environmentId}
+                    projectId={project.id}
+                    workspaceRoot={project.workspaceRoot}
+                    bar={paneBar}
+                    specweave={snapshot?.specweave === true}
+                    setup={
+                      snapshot ? (
+                        <BoardSpecweaveSetup
+                          project={project}
+                          snapshot={snapshot}
+                          disabled={!canOperate || !connected}
+                          onChanged={query.refresh}
+                        />
+                      ) : null
+                    }
+                    threads={workers}
+                    machineLabels={machineLabels}
+                    onOpenThread={(thread) => openThread(thread.id, thread.environmentId)}
+                    filterRoute={boardIncrement}
+                    openIncrement={boardIncrement.incrementId}
+                    onOpenIncrement={boardIncrement.open}
+                    onAsk={draftRequest}
+                  />
+                )
               ) : paneTab === "artifacts" ? (
-                <ArtifactsPane
-                  environmentId={project.environmentId}
-                  projectId={project.id}
-                  workspaceRoot={project.workspaceRoot}
-                  artifacts={projectArtifacts}
-                  bar={paneBar}
-                  designProject={designProject}
-                  onOpenThread={openThread}
-                  designs={designs}
-                />
+                // A project with no folder lists what its app folder holds, as the shelf does.
+                artifactRoot === null ? (
+                  <FolderlessPane
+                    tab="artifacts"
+                    bar={paneBar}
+                    title="No folder on this machine"
+                    body="Artifacts live in a folder. Attach a folder or repository on this machine to keep and browse them here."
+                    onAttach={() => openSettingsAt("environment", "project-folder")}
+                    disabled={!canOperate}
+                  />
+                ) : (
+                  <ArtifactsPane
+                    environmentId={project.environmentId}
+                    projectId={project.id}
+                    workspaceRoot={artifactRoot}
+                    artifacts={projectArtifacts}
+                    bar={paneBar}
+                    designProject={designProject}
+                    onOpenThread={openThread}
+                    designs={designs}
+                  />
+                )
               ) : paneTab === "library" ? (
-                <LibraryPane
-                  environmentId={project.environmentId}
-                  projectId={project.id}
-                  workspaceRoot={project.workspaceRoot}
-                  canChange={canOperate && connected}
-                  bar={paneBar}
-                  artifactCount={projectArtifacts.artifacts.length}
-                  onShowArtifacts={() => {
-                    setPaneTab("artifacts");
-                    // The row that was focused goes with the Library; focus the tab's search.
-                    requestAnimationFrame(() =>
-                      document
-                        .querySelector<HTMLInputElement>("#sws-pane-artifacts input[type='search']")
-                        ?.focus(),
-                    );
-                  }}
-                />
+                project.workspaceRoot === null ? (
+                  <FolderlessPane
+                    tab="library"
+                    bar={paneBar}
+                    title="No folder on this machine"
+                    body="The library lists the files in the project's folder. Attach a folder or repository to browse them here."
+                    onAttach={() => openSettingsAt("environment", "project-folder")}
+                    disabled={!canOperate}
+                  />
+                ) : (
+                  <LibraryPane
+                    environmentId={project.environmentId}
+                    projectId={project.id}
+                    workspaceRoot={project.workspaceRoot}
+                    canChange={canOperate && connected}
+                    bar={paneBar}
+                    artifactCount={artifactCount}
+                    onShowArtifacts={() => {
+                      setPaneTab("artifacts");
+                      // The row that was focused goes with the Library; focus the tab's search.
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLInputElement>(
+                            "#sws-pane-artifacts input[type='search']",
+                          )
+                          ?.focus(),
+                      );
+                    }}
+                  />
+                )
               ) : paneTab === "prs" ? (
                 <PullRequestsPane
                   pullRequests={pullRequests}
@@ -2511,19 +2630,20 @@ export function ProjectWorkspaceSurface({
                   waitingRemoteWorkers={remoteWorkers}
                   designsByThread={designs.byThreadId}
                   shelf={
-                    <ProjectArtifactShelf
-                      environmentId={project.environmentId}
-                      workspaceRoot={
-                        projectArtifacts.library?.workspaceRoot ?? project.workspaceRoot
-                      }
-                      artifacts={projectArtifacts.artifacts}
-                      now={Date.now()}
-                      onPin={projectArtifacts.setPinned}
-                      onCreated={projectArtifacts.refresh}
-                      onOpenThread={openThread}
-                      designProject={designProject}
-                      onViewAll={() => setPaneTab("artifacts")}
-                    />
+                    artifactRoot === null ? null : (
+                      <ProjectArtifactShelf
+                        environmentId={project.environmentId}
+                        workspaceRoot={artifactRoot}
+                        artifacts={projectArtifacts.artifacts}
+                        now={Date.now()}
+                        onPin={projectArtifacts.setPinned}
+                        onCreated={projectArtifacts.refresh}
+                        onOpenThread={openThread}
+                        designProject={designProject}
+                        onViewAll={() => setPaneTab("artifacts")}
+                        projectId={project.id}
+                      />
+                    )
                   }
                   renderNotice={({ machineFilter, hasMenuFilter }) => (
                     <>

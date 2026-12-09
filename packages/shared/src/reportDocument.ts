@@ -214,7 +214,8 @@ const ISO_TIMESTAMP =
  * thread's name stays text.
  */
 const THREAD_ID_TOKEN = /^[^\s[\]()<>`*/]{6,}$/;
-const THREAD_ID_SHAPE = /^(?:thread|handoff):.|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const THREAD_ID_SHAPE =
+  /^(?:thread|handoff):.|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /**
  * An ISO date or timestamp as a person reads it, `November 24, 2026` or
@@ -403,11 +404,18 @@ const CLAUSE_END = /[.;:,!?()\u2014\u2013]|\s-\s/;
 /** Long enough to read in a tooltip and a row, short enough to never be a wall. */
 export const MAX_REPORT_BLOCKER_LENGTH = 400;
 
+/** What a report's Blockers part says: something stops the work, or nothing does. */
+export type ReportBlockerVerdict =
+  | { readonly kind: "open"; readonly text: string }
+  | { readonly kind: "none" };
+
 /**
- * What a report says stops the work, as plain text, or null when it reports
- * no blocker. A thread whose last report names one is blocked on the reader.
+ * A report's own verdict on what stops the work: `open` with the blocker as
+ * plain text, `none` when its Blockers part says nothing does, or null when
+ * the report has no Blockers part at all. A report without the part says
+ * nothing about a decision an earlier report asked for.
  */
-export function reportBlocker(text: string): string | null {
+export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null {
   const frontmatter = reportFrontmatter(text);
   const field = frontmatter.fields.find((entry) => BLOCKER_LABELS.test(entry.label));
   let value: string | null =
@@ -436,10 +444,23 @@ export function reportBlocker(text: string): string | null {
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (plain.length === 0 || NO_BLOCKER.test(openingClause(plain))) return null;
-  return plain.length > MAX_REPORT_BLOCKER_LENGTH
-    ? `${plain.slice(0, MAX_REPORT_BLOCKER_LENGTH - 1).trimEnd()}…`
-    : plain;
+  if (plain.length === 0 || NO_BLOCKER.test(openingClause(plain))) return { kind: "none" };
+  return {
+    kind: "open",
+    text:
+      plain.length > MAX_REPORT_BLOCKER_LENGTH
+        ? `${plain.slice(0, MAX_REPORT_BLOCKER_LENGTH - 1).trimEnd()}…`
+        : plain,
+  };
+}
+
+/**
+ * What a report says stops the work, as plain text, or null when it reports
+ * no blocker. A thread whose last report names one is blocked on the reader.
+ */
+export function reportBlocker(text: string): string | null {
+  const verdict = reportBlockerVerdict(text);
+  return verdict?.kind === "open" ? verdict.text : null;
 }
 
 /** The words before a blocker part's first clause break; a lone dash stays itself. */

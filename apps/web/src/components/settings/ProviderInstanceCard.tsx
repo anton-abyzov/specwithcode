@@ -49,7 +49,11 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import type { DriverOption, ProviderEnvironmentFieldDefinition } from "./providerDriverMeta";
+import {
+  providerEnvironmentFields,
+  type DriverOption,
+  type ProviderEnvironmentFieldDefinition,
+} from "./providerDriverMeta";
 import { deriveProviderSettingsFields, ProviderSettingsForm } from "./ProviderSettingsForm";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -245,9 +249,29 @@ export function nextProviderEnvironmentWithFieldValue(
   return next;
 }
 
+/** The machine's value a field shows when the instance sets none (Gemini CLI's Vertex AI target). */
+export function inheritedEnvironmentFieldValue(
+  field: ProviderEnvironmentFieldDefinition,
+  provider: ServerProvider | undefined,
+): string | undefined {
+  const target = provider?.auth.vertexTarget;
+  if (!field.vertexTarget || !target) return undefined;
+  return field.vertexTarget === "project"
+    ? target.projectSource === "machine"
+      ? target.project
+      : undefined
+    : target.locationSource === "machine"
+      ? target.location
+      : undefined;
+}
+
 function ProviderEnvironmentFieldRow(props: {
   readonly field: ProviderEnvironmentFieldDefinition;
   readonly variable: ProviderInstanceEnvironmentVariable | undefined;
+  /** Shown, and kept on Save, when the instance has no value of its own. */
+  readonly inheritedValue?: string | undefined;
+  /** The ADC quota project, said beside the Vertex project so the two are not confused. */
+  readonly quotaProject?: string | undefined;
   readonly idPrefix: string;
   readonly onCommit: (field: ProviderEnvironmentFieldDefinition, value: string) => void;
   readonly onRemove: (field: ProviderEnvironmentFieldDefinition) => void;
@@ -255,7 +279,8 @@ function ProviderEnvironmentFieldRow(props: {
   const tx = useTx();
   const label = tx(props.field.label);
   const inputId = `${props.idPrefix}-environment-${props.field.name}`;
-  const value = props.variable?.valueRedacted ? "" : (props.variable?.value ?? "");
+  const inherited = props.variable ? undefined : props.inheritedValue;
+  const value = props.variable?.valueRedacted ? "" : (props.variable?.value ?? inherited ?? "");
   const placeholder = props.variable?.valueRedacted
     ? tx("Stored secret - enter a new value to replace")
     : props.field.placeholder === undefined
@@ -265,7 +290,28 @@ function ProviderEnvironmentFieldRow(props: {
   return (
     <SettingsRow
       title={<label htmlFor={inputId}>{label}</label>}
-      description={props.field.description}
+      description={
+        inherited || (props.field.vertexTarget === "project" && props.quotaProject) ? (
+          <span className="grid gap-0.5">
+            {props.field.description ? <span>{tx(props.field.description)}</span> : null}
+            {inherited ? (
+              <span data-inherited-value>
+                {tx("From this machine's environment. Save to keep it on this instance.")}
+              </span>
+            ) : null}
+            {props.field.vertexTarget === "project" && props.quotaProject ? (
+              <span data-quota-project>
+                {tx(
+                  "Quota project of the shared Google sign-in (application-default credentials): {quotaProject}. Other Google tools on this machine use it too; it is not where Vertex AI requests go.",
+                  { quotaProject: props.quotaProject },
+                )}
+              </span>
+            ) : null}
+          </span>
+        ) : (
+          props.field.description
+        )
+      }
       control={
         <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-56">
           <DraftInput
@@ -279,6 +325,16 @@ function ProviderEnvironmentFieldRow(props: {
             placeholder={placeholder}
             spellCheck={false}
           />
+          {inherited ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => props.onCommit(props.field, inherited)}
+            >
+              {tx("Save")}
+            </Button>
+          ) : null}
           {props.variable ? (
             <Button
               type="button"
@@ -520,7 +576,7 @@ interface ProviderInstanceCardProps {
     | ReadonlyArray<{
         readonly id: ProjectId;
         readonly title: string;
-        readonly workspaceRoot: string;
+        readonly workspaceRoot: string | null;
       }>
     | undefined;
 }
@@ -707,7 +763,7 @@ export function ProviderInstanceCard({
   };
   // Drivers that need a named secret (Cursor's API key) get a dedicated field;
   // the generic editor only shows the remaining variables.
-  const environmentFields = driverOption?.environmentFields ?? [];
+  const environmentFields = providerEnvironmentFields(driverOption, instance.config);
   const environmentFieldNames = new Set(environmentFields.map((field) => field.name));
   const genericEnvironment = providerEnvironmentWithoutNames(
     instance.environment,
@@ -1139,6 +1195,8 @@ export function ProviderInstanceCard({
                     key={field.name}
                     field={field}
                     variable={readProviderEnvironmentVariable(instance.environment, field.name)}
+                    inheritedValue={inheritedEnvironmentFieldValue(field, liveProvider)}
+                    quotaProject={liveProvider?.auth.quotaProject}
                     idPrefix={`provider-instance-${instanceId}`}
                     onCommit={updateEnvironmentField}
                     onRemove={removeEnvironmentField}

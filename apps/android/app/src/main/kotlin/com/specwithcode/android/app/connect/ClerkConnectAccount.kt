@@ -135,7 +135,7 @@ class ClerkConnectAccount(
         val response = try {
             http.newCall(builder.build()).execute()
         } catch (e: IOException) {
-            throw ConnectSignInException("SpecWithCode Connect could not be reached. Check your connection.")
+            throw ConnectSignInException("Persi Connect could not be reached. Check your connection.")
         }
         response.use {
             // The service hands the native client its token in this header and rotates it.

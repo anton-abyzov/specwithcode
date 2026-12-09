@@ -73,6 +73,14 @@ const REOPEN_PREFIX = "update-reopen:";
 const GMAIL_SEND_PREFIX = "gmail-send:";
 /** Project-action card ids (`project/projectActionRequestId.ts`). */
 const PROJECT_ACTION_PREFIX = "project-action:";
+/** Cloud-delete confirm card ids (`chrome/cloudDeleteApproval.ts`, 1679). */
+const CLOUD_DELETE_PREFIX = "cloud-delete:";
+/** Route confirm card ids (`project/routeApproval.ts` in the server, 1687). */
+const PROJECT_ROUTE_PREFIX = "project-route:";
+/** The route confirm card's decline (`DECLINE_LABEL` in `project/routeApproval.ts`). */
+export const PROJECT_ROUTE_DECLINE = "Don't send";
+/** The cloud-delete card's decline (`DECLINE_LABEL` in `chrome/cloudDeleteApproval.ts`). */
+export const CLOUD_DELETE_DECLINE = "Don't";
 /** The Gmail-send card's decline (`SKIP_LABEL` in `google/sendApproval.ts`). */
 export const GMAIL_SEND_DECLINE = "Don't send";
 /**
@@ -95,16 +103,50 @@ export const isGmailSendCard = (requestId: string): boolean =>
 export const isProjectActionCard = (requestId: string): boolean =>
   baseCardRequestId(requestId).startsWith(PROJECT_ACTION_PREFIX);
 
+/** A cloud-delete confirm card (1679), also as an update reopened it. */
+export const isCloudDeleteCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith(CLOUD_DELETE_PREFIX);
+
+/** A personal assistant's route confirm card (1687), also as an update reopened it. */
+export const isProjectRouteCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith(PROJECT_ROUTE_PREFIX);
+
 /**
  * A question card only a person may accept (1550 AC-03): any answer other
  * than its decline needs the person. The server's gate and the web card use
  * this same rule.
  */
 export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
-  isProjectActionCard(requestId) || isGmailSendCard(requestId);
+  isProjectActionCard(requestId) ||
+  isGmailSendCard(requestId) ||
+  isCloudDeleteCard(requestId) ||
+  isProjectRouteCard(requestId);
 
 /** Whether one answer value is a person-only question card's decline. */
 export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>
   isGmailSendCard(requestId)
     ? value === GMAIL_SEND_DECLINE
-    : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+    : isCloudDeleteCard(requestId)
+      ? value === CLOUD_DELETE_DECLINE
+      : isProjectRouteCard(requestId)
+        ? value === PROJECT_ROUTE_DECLINE
+        : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+
+/** The project-action card's deciding question (`QUESTION_ID` in `ProjectActionRequests.ts`). */
+export const PROJECT_ACTION_QUESTION_ID = "approval";
+
+/**
+ * Whether a person-only card's answers accept it: any decision value other
+ * than the card's decline. On a project-action card only the approval
+ * question decides; its other questions (the reach card's project
+ * multi-select, 1687) carry choices that travel with a decline, never the
+ * decision itself.
+ */
+export const personOnlyAnswersAccept = (
+  requestId: string,
+  answers: Readonly<Record<string, unknown>> | undefined,
+): boolean =>
+  Object.entries(answers ?? {})
+    .filter(([key]) => !isProjectActionCard(requestId) || key === PROJECT_ACTION_QUESTION_ID)
+    .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+    .some((value) => !isPersonOnlyQuestionDecline(requestId, value));

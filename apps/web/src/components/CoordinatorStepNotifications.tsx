@@ -7,6 +7,7 @@
  * shown, raise nothing. A step counts as raised only once it was delivered or
  * deliberately skipped, so a failed attempt is retried on the next read.
  */
+import { projectDisplayTitle } from "@specweave-studio/contracts";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import {
@@ -22,6 +23,7 @@ import { useTx } from "../i18n";
 import { backgroundActivityClientId } from "../lib/backgroundActivityReporter";
 import { notificationsConnected } from "../notificationConnection";
 import { deliverNotificationOnce } from "../notificationHistory";
+import { projectAlertsAllowedHere } from "../notificationProjectScope";
 import {
   decideNotificationDelivery,
   ownerMachineReachable,
@@ -150,7 +152,7 @@ function ProjectStepNotifications({ project }: { readonly project: EnvironmentPr
           step: stepText,
           stepMachine: name(stepEnvironmentId).name,
           sender: name(message.peerEnvironmentId).name,
-          project: current.title,
+          project: projectDisplayTitle(current, current.title),
           tx: say,
         });
         const coordinatorThreadId = current.workspaceSettings?.coordinatorThreadId as
@@ -163,6 +165,9 @@ function ProjectStepNotifications({ project }: { readonly project: EnvironmentPr
         // a focused window on the receiving machine shows it as a toast.
         const read = await readNotificationTarget(environmentId);
         if (!mounted.current) return false;
+        // Only projects on this machine interrupt this device (1701): deliberately skipped,
+        // like a project set to nothing. Read after the wait, so a change meanwhile counts.
+        if (!projectAlertsAllowedHere(environmentId, current.id)) return true;
         const { presence } = latest.current;
         const delivery = decideNotificationDelivery({
           read,

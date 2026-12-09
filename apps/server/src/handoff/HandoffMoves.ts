@@ -18,7 +18,6 @@
  */
 import { teamRulesOutgoingCarried } from "@specweave-studio/shared/teamRules";
 import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
-import * as NodeFSP from "node:fs/promises";
 
 /** What a set thread's check said before a worktree set could travel; the Away plan still reads it. */
 export const WORKTREE_SET_HANDOFF_MESSAGE =
@@ -48,6 +47,8 @@ import {
   type ProjectId,
   type RunId,
   type ThreadId,
+  HANDOFF_MAX_BUNDLE_BYTES,
+  HANDOFF_MAX_PARTS_BUNDLE_BYTES,
 } from "@specweave-studio/contracts";
 import * as KeyedLock from "@specweave-studio/shared/KeyedLock";
 import {
@@ -68,14 +69,21 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { queuedRunsInDeliveryOrder } from "../orchestration-v2/QueuedRunOrder.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as Drain from "./HandoffAutoContinue.ts";
-import { createBundle, negotiationCandidates, repositoryPathFor } from "./bundleGit.ts";
+import { bundlePartsHint, replicateBundle } from "./bundleParts.ts";
+import {
+  adoptNegotiation,
+  createBundle,
+  negotiationCandidates,
+  originOf,
+  repositoryPathFor,
+} from "./bundleGit.ts";
 import { keepFencedChanges } from "./checkpointGit.ts";
 import { HandoffConnectivity, layer as HandoffConnectivityLayer } from "./handoffConnectivity.ts";
 import { makeFenceSource, makeFollowRepair } from "./handoffFence.ts";
 import * as HandoffFollow from "./handoffFollow.ts";
 import { type HandoffContinueHereOptions, HandoffMode } from "./HandoffMode.ts";
 import { HandoffPeerError, HandoffPeers, layer as HandoffPeersLayer } from "./handoffPeers.ts";
-import { shouldResume } from "./handoffPreflight.ts";
+import { NO_FOLDER_HERE, shouldResume } from "./handoffPreflight.ts";
 import { outgoingReviewLock } from "./handoffReviewLock.ts";
 import * as Resume from "./handoffResume.ts";
 import { HandoffReceiver, type HandoffRefusal, type ReceiverCaller } from "./HandoffReceiver.ts";
@@ -110,6 +118,7 @@ import {
   type TakeoverResponse,
   type TransferStatusRequest,
   transcriptTail,
+  hasBundleParts,
 } from "./handoffWire.ts";
 import {
   capabilityFailure,
@@ -324,6 +333,8 @@ export const make = Effect.gen(function* () {
       if (isPersonalAssistantProject(project.workspaceSettings)) {
         return yield* failed("invalid", PERSONAL_ASSISTANT_PRIVATE_MESSAGE);
       }
+      const projectRoot = project.workspaceRoot;
+      if (projectRoot === null) return yield* failed("invalid", NO_FOLDER_HERE);
       // A worktree set travels whole (HandoffSetMoves); its first member holds the checkpoint.
       const set =
         shell.worktreePath === null
@@ -333,9 +344,9 @@ export const make = Effect.gen(function* () {
               catch: (cause) => failed("failed", cause instanceof Error ? cause.message : ""),
             });
       if (set !== null && !moving) return yield* failed("invalid", SET_COPY_ON_HANDOFF);
-      const cwd = set?.[0]?.path ?? shell.worktreePath ?? project.workspaceRoot;
+      const cwd = set?.[0]?.path ?? shell.worktreePath ?? projectRoot;
       const repositoryPath = yield* Effect.tryPromise({
-        try: () => repositoryPathFor(project.workspaceRoot, cwd),
+        try: () => repositoryPathFor(projectRoot, cwd),
         catch: (cause) =>
           failed("not_a_repository", cause instanceof Error ? cause.message : String(cause)),
       });
@@ -370,6 +381,7 @@ export const make = Effect.gen(function* () {
       };
       const now = yield* nowIso;
       const label = yield* peerLabel(destination);
+      const sourceMeta = meta;
       const shipped: Effect.Effect<ReplicateResponse, HandoffPeerError | HandoffRefusal> =
         destination === self
           ? receiver.replicate(selfCaller, meta, null)
@@ -378,17 +390,34 @@ export const make = Effect.gen(function* () {
               const candidates = yield* Effect.promise(() =>
                 negotiationCandidates(root, checkpoint.baseCommit),
               );
-              const { known } = yield* peers.negotiate(destination, {
+              const origin = yield* Effect.promise(() => originOf(root));
+              const answer = yield* peers.negotiate(destination, {
                 sourceEnvironmentId: self,
                 sourceProjectId: shell.projectId,
                 sourceThreadId: shell.id,
                 repositoryPath,
                 candidates,
+                origin,
               });
+              // The destination may hold this repository at another path of its project.
+              const target = yield* Effect.try({
+                try: () =>
+                  adoptNegotiation({ destinationLabel: label, repositoryPath, origin, answer }),
+                catch: (cause) =>
+                  new HandoffPeerError({
+                    code: "invalid",
+                    message: cause instanceof Error ? cause.message : String(cause),
+                    uncertain: false,
+                  }),
+              });
+              const known = target.known;
+              const meta = { ...sourceMeta, repositoryPath: target.repositoryPath };
               if (known.includes(checkpoint.commit)) {
                 return yield* peers.replicate(destination, meta, null);
               }
-              const bundle = yield* Effect.acquireUseRelease(
+              // Over one frame it travels in parts, to a machine that takes them.
+              const parts = hasBundleParts(answer.capabilities);
+              return yield* Effect.acquireUseRelease(
                 Effect.tryPromise({
                   try: () =>
                     createBundle({
@@ -396,6 +425,8 @@ export const make = Effect.gen(function* () {
                       ref: checkpoint.ref,
                       commit: checkpoint.commit,
                       exclude: known,
+                      maxBytes: parts ? HANDOFF_MAX_PARTS_BUNDLE_BYTES : HANDOFF_MAX_BUNDLE_BYTES,
+                      ...(parts ? {} : { overLimitHint: bundlePartsHint(label) }),
                     }),
                   catch: (cause) =>
                     new HandoffPeerError({
@@ -407,17 +438,24 @@ export const make = Effect.gen(function* () {
                       uncertain: false,
                     }),
                 }),
-                (file) => Effect.promise(() => NodeFSP.readFile(file.path)),
+                (file) =>
+                  replicateBundle<ReplicateResponse, HandoffPeerError | HandoffRefusal>({
+                    file,
+                    meta,
+                    replicate: (frame, bytes) => peers.replicate(destination, frame, bytes),
+                    part: (part, bytes) => peers.bundlePart(destination, part, bytes),
+                    failed: (message) =>
+                      new HandoffPeerError({ code: "failed", message, uncertain: false }),
+                  }),
                 (file) => Effect.promise(() => file.dispose()),
               );
-              return yield* peers.replicate(destination, meta, new Uint8Array(bundle));
             });
       const whole =
         set === null
           ? shipped
           : shipSetTo({ peers, receiver, selfCaller }, destination, {
               destinationLabel: label,
-              projectRoot: project.workspaceRoot,
+              projectRoot,
               members: set,
               meta,
             });
@@ -609,7 +647,8 @@ export const make = Effect.gen(function* () {
         Effect.map(Option.getOrNull),
         Effect.orElseSucceed(() => null),
       );
-      if (project === null) return;
+      const projectRoot = project?.workspaceRoot ?? null;
+      if (projectRoot === null) return;
       const replica = record.replicas.find((entry) => entry.environmentId === peer);
       const handedOverCommit =
         record.checkpoint !== null &&
@@ -619,7 +658,7 @@ export const make = Effect.gen(function* () {
           : null;
       const branch = yield* Effect.tryPromise(() =>
         keepFencedChanges({
-          cwd: shell.worktreePath ?? project.workspaceRoot,
+          cwd: shell.worktreePath ?? projectRoot,
           threadId: shell.id,
           machineLabel: selfLabel,
           handedOverCommit,
@@ -846,8 +885,36 @@ export const make = Effect.gen(function* () {
           sourceThreadId: input.shell.id,
           repositoryPath: input.repositoryPath,
           candidates: [...input.candidates],
+          ...(input.origin === undefined ? {} : { origin: input.origin }),
         })
-        .pipe(Effect.map((answer) => answer.known)),
+        .pipe(
+          // A refusal the handoff itself would meet is a refusal of the check.
+          Effect.mapError((error) => ({
+            message: error.message,
+            refused: error.code === "invalid" && !error.uncertain && error.local !== true,
+          })),
+          Effect.flatMap((answer) =>
+            peerLabel(destination).pipe(
+              Effect.flatMap((label) =>
+                Effect.try({
+                  try: () => ({
+                    known: adoptNegotiation({
+                      destinationLabel: label,
+                      repositoryPath: input.repositoryPath,
+                      origin: input.origin ?? null,
+                      answer,
+                    }).known,
+                    parts: hasBundleParts(answer.capabilities),
+                  }),
+                  catch: (cause) => ({
+                    message: cause instanceof Error ? cause.message : String(cause),
+                    refused: true,
+                  }),
+                }),
+              ),
+            ),
+          ),
+        ),
     providers: Option.isNone(providerRegistry)
       ? Effect.succeed([])
       : providerRegistry.value.getProviders.pipe(Effect.orElseSucceed(() => [])),

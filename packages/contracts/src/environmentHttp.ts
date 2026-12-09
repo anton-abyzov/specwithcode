@@ -222,6 +222,9 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "pairing_link_revoke_failed",
   "client_sessions_load_failed",
   "client_session_revoke_failed",
+  // Revoked on this machine, but the phone's account-wide removal could be
+  // neither sent nor kept to retry (1690).
+  "phone_removal_not_recorded",
   "project_snapshot_failed",
   "project_mutation_failed",
   "orchestration_snapshot_failed",
@@ -274,7 +277,7 @@ export class EnvironmentRequestInvalidError extends Schema.TaggedError<Environme
       case "project_assistant_exists":
         return "This machine already has its personal assistant. Open it instead of creating another.";
       case "project_assistant_disabled":
-        return "The personal assistant is turned off. Turn it on in Settings > General.";
+        return "The personal assistant is turned off. Turn it on in Settings > Persi.";
       case "project_kind_fixed":
         return "A project's kind is set when it is created and cannot be changed.";
       default:
@@ -711,7 +714,15 @@ export const AuthPairingLinkRevokeResult = Schema.Struct({
 export type AuthPairingLinkRevokeResult = typeof AuthPairingLinkRevokeResult.Type;
 
 export const AuthClientSessionRevokeResult = Schema.Struct({
+  /** Revoked on this machine. Kept under this name for older clients. */
   revoked: Schema.Boolean,
+  /**
+   * For a SpecWithCode Connect phone (1690): `removed` from the account, so
+   * every other machine ends its access too; `pending`, kept on this machine
+   * and retried until the account records it; `none`, nothing to remove
+   * account-wide (not a phone, or this machine is not linked).
+   */
+  accountWide: Schema.optionalKey(Schema.Literals(["removed", "pending", "none"])),
 });
 export type AuthClientSessionRevokeResult = typeof AuthClientSessionRevokeResult.Type;
 
@@ -731,7 +742,7 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
     HttpApiEndpoint.get("session", "/api/auth/session", {
       headers: OptionalBearerHeaders,
       success: AuthSessionState,
-      error: [EnvironmentInternalError],
+      error: [EnvironmentScopeRequiredError, EnvironmentInternalError],
     }),
   )
   .add(
@@ -753,7 +764,8 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("webSocketTicket", "/api/auth/websocket-ticket", {
       headers: OptionalBearerHeaders,
       success: AuthWebSocketTicketResult,
-      error: [EnvironmentInternalError],
+      // A voice-only phone login (1690) gets no ticket: it opens its socket with DPoP.
+      error: [EnvironmentScopeRequiredError, EnvironmentInternalError],
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

@@ -1,0 +1,9 @@
+{
+  "liveKeySaved": true,
+  "liveAvailable": true,
+  "monthlySpentUsd": 1.25,
+  "monthlyCapUsd": 10,
+  "sessionLimitMinutes": 20,
+  "lockedPhoneVoice": true,
+  "percy": "ready"
+}

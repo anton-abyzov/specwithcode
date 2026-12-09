@@ -235,7 +235,7 @@ public enum LinkedProjectResolver {
   public static func roleText(_ role: Role) -> String {
     switch role {
     case .coordinator: "Runs its own coordinator for this project."
-    case .workers, .pending: "Needs an update before its coordinator can take messages. Update SpecWithCode there."
+    case .workers, .pending: "Needs an update before its coordinator can take messages. Update Persi there."
     }
   }
 

@@ -2,7 +2,7 @@ import SwiftUI
 import SWCSync
 import Weave
 
-/// Name, goal, instructions and pause for a project or Percy.
+/// Name, goal, instructions and pause for a project or Persi.
 struct ProjectSettingsSheet: View {
   let project: ProjectRef
 
@@ -69,7 +69,7 @@ struct ProjectSettingsSheet: View {
         Button("Archive project", role: .destructive) { archive() }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("It leaves the drawer and its coordinator stops. You can restore it in SpecWithCode on \(summary?.machineLabel ?? "your computer").")
+        Text("It leaves the drawer and its coordinator stops. You can restore it in Persi on \(summary?.machineLabel ?? "your computer").")
       }
       .alert("Discard changes?", isPresented: $confirmDiscard) {
         Button("Discard changes", role: .destructive) { dismiss() }
@@ -95,7 +95,7 @@ struct ProjectSettingsSheet: View {
           .padding(.top, WeaveSpacing.s8)
           // A linked copy whose machine is away still lists the other
           // machines, so "Continue the coordinator here" stays in reach.
-          // Percy's seats answer for themselves: nothing to continue.
+          // Persi's seats answer for themselves: nothing to continue.
           if summary?.kind != .personal {
             LinkedProjectMachinesCard(project: project)
               .padding(.horizontal, WeaveSpacing.gutter)

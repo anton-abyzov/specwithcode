@@ -605,11 +605,18 @@ export function ProjectArtifactShelf(props: {
   readonly onCreated?: (() => void) | undefined;
   /** The project, when its Design studio works on this machine: New then offers Design, Slides and Design system. */
   readonly designProject?: DesignEntryProject | undefined;
+  /** The project, so a file opened from the shelf can be linked to (1728). */
+  readonly projectId?: string | undefined;
 }) {
   // The shelf holds what a person would open; logs, code and data stay in View all.
   const artifacts = shelfArtifacts(props.artifacts);
   const shown = artifacts.slice(0, ARTIFACT_SHELF_LIMIT);
-  const opener = useArtifactOpener(props.environmentId, props.workspaceRoot);
+  const opener = useArtifactOpener(
+    props.environmentId,
+    props.workspaceRoot,
+    undefined,
+    props.projectId,
+  );
   const rowRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useLocalStorage<boolean, boolean>(
     SHELF_OPEN_STORAGE_KEY,

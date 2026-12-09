@@ -23,7 +23,7 @@ function makeProject(
   environmentId = "environment",
   options: {
     readonly title?: string;
-    readonly workspaceRoot?: string;
+    readonly workspaceRoot?: string | null;
     readonly repositoryKey?: string;
   } = {},
 ): EnvironmentProject {
@@ -31,7 +31,7 @@ function makeProject(
     environmentId: EnvironmentId.make(environmentId),
     id: ProjectId.make(id),
     title: options.title ?? id,
-    workspaceRoot: options.workspaceRoot ?? `/work/${id}`,
+    workspaceRoot: options.workspaceRoot === undefined ? `/work/${id}` : options.workspaceRoot,
     repositoryIdentity: options.repositoryKey
       ? {
           canonicalKey: options.repositoryKey,
@@ -129,6 +129,30 @@ describe("resolveEnvironmentProjectMatch", () => {
     expect(resolveEnvironmentProjectMatch(target, selected)).toBeNull();
     expect(resolveEnvironmentProjectMatch(target, null)).toBe(target[0]);
     expect(resolveEnvironmentProjectMatch([], selected)).toBeNull();
+  });
+});
+
+describe("projects without a folder", () => {
+  it("never matches two folderless projects as the same folder, only by title", () => {
+    const selected = makeProject("notes", "mac", { workspaceRoot: null, title: "Notes" });
+    const target = [
+      makeProject("other", "server", { workspaceRoot: null, title: "Other" }),
+      makeProject("same-title", "server", { workspaceRoot: null, title: "Notes" }),
+    ];
+    expect(resolveEnvironmentProjectMatch(target, selected)).toBe(target[1]);
+    expect(resolveEnvironmentProjectMatch([target[0]!], selected)).toBeNull();
+    // A folder project with a basename never adopts a folderless target by basename.
+    const withFolder = makeProject("studio", "mac", { workspaceRoot: "/Users/me/studio" });
+    expect(resolveEnvironmentProjectMatch([target[0]!], withFolder)).toBeNull();
+  });
+
+  it("searches a folderless project by name without a path", () => {
+    const notes = {
+      ...makeScope([makeProject("notes", "mac", { workspaceRoot: null })]),
+      title: "Notes",
+    };
+    expect(filterProjectScopes([notes], "notes")).toEqual([notes]);
+    expect(filterProjectScopes([notes], "/work")).toEqual([]);
   });
 });
 
@@ -255,7 +279,7 @@ describe("new task destination eligibility", () => {
       newTaskProjectUnavailableReason({ ...selected, workspaceRoot: "/scratch" }, () => "/scratch"),
     ).toBeNull();
   });
-  it("keeps the personal assistant a destination, since mobile has no Percy entry of its own", () => {
+  it("keeps the personal assistant a destination, since mobile has no Persi entry of its own", () => {
     const assistant = {
       ...makeProject("aide", "a"),
       workspaceSettings: { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind: "personal" as const },

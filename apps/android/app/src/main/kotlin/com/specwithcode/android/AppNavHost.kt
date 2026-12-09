@@ -201,7 +201,7 @@ fun AppNavHost(app: AppViewModel, versionName: String, versionCode: Int, onPushP
                 )
             }
             composable<HomeRoute> {
-                // Lives as long as home does, so a Percy setup outlasts the row that started it.
+                // Lives as long as home does, so a Persi setup outlasts the row that started it.
                 val homeScope = androidx.compose.runtime.rememberCoroutineScope()
                 HomeScreen(
                     state = state,

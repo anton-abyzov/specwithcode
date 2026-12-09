@@ -14,7 +14,7 @@ Independent, MIT-licensed workbench for native coding agents. SpecWeave owns por
 - Browser checks run headless and save evidence to files outside the repository; a failure never authorizes a headed retry.
 - Run the smallest focused test plus the web and server builds your change touches. No repo-wide tests, lint or typecheck unless asked (`docs/operations/heavy-checks.md`).
 - Phone availability, restored native sessions and subscription capacity need real outcome evidence; a fixture does not prove them. Record what is unverified as a proof limit.
-- Releases: `bash scripts/release/request-release.sh --by "<thread>"`; never choose a version or mark a release stable by hand (`docs/studio/releasing.md`).
+- Releases: `main` is released by itself every 6 hours (05:07, 11:07, 17:07, 23:07 UTC), so do not request one after a merge. Only for an urgent fix: `bash scripts/release/request-release.sh --by "<thread>" --urgent "<reason>"`. Never choose a version or mark a release stable by hand (`docs/studio/release-train.md`).
 
 ## Architecture
 
@@ -22,7 +22,7 @@ WebSocket request -> command -> pure orchestrator -> events -> atomic sink (even
 
 - Mutations use `createEnvironmentRpcCommand`; protected methods go in `CLIENT_GUARDED_RPC_SCOPES`; the destination machine checks grants at execution. Test both the UI gate and the server refusal.
 - Read `docs/internals/effect-services.md` before adding an Effect service.
-- In tests, drain `OrchestrationEffectWorkerV2` or await a persisted event; never sleep.
+- In tests, drain `OrchestrationEffectWorkerV2` or await a persisted event; never sleep. Commit a test only when it clears the keep bar in `docs/internals/testing.md`; proof of a fix goes in the PR.
 - Keep same-origin routing; never bake localhost `VITE_HTTP_URL`/`VITE_WS_URL` into a remote bundle.
 - UI text, sizes, corners and colours come from the tokens in `docs/studio/design-guidelines.md`.
 - Require manual acceptance only when the user or the increment's acceptance criteria ask for it.

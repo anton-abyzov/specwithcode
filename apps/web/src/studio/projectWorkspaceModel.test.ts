@@ -4,7 +4,11 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import {
   createProjectSendReceipt,
   prepareProjectMarkdown,
+  composerHostStatus,
+  coordinatorHoldsWhileOut,
+  coordinatorSendKnownRefused,
   hostDisconnectedLabel,
+  projectAdmissionLoading,
   projectAdmissionReason,
   projectThreadGroup,
   projectThreadReference,
@@ -496,6 +500,140 @@ describe("Project admission and retry", () => {
       "durable-retry-command",
     );
     expect(rpc).toHaveBeenCalledExactlyOnceWith("durable-retry-command");
+  });
+
+  it("holds a coordinator send only when this machine's busy server is all that is in the way", () => {
+    const busy = {
+      hostIsThisDevice: true,
+      hostTone: "busy",
+      ownershipProblem: false,
+      modelIncompatible: false,
+      canStart: true,
+      projectBlocked: false,
+      savingModel: false,
+      sending: false,
+    } as const;
+    expect(coordinatorHoldsWhileOut(busy)).toBe(true);
+    const changes = [
+      { hostIsThisDevice: false },
+      { hostTone: "offline" },
+      { hostTone: "connecting" },
+      { hostTone: "signed-out" },
+      { hostTone: undefined },
+      { ownershipProblem: true },
+      { modelIncompatible: true },
+      { canStart: false },
+      // Paused, archived or read-only, known from before the outage.
+      { projectBlocked: true },
+      { savingModel: true },
+      { sending: true },
+    ] as const;
+    for (const change of changes) {
+      expect(coordinatorHoldsWhileOut({ ...busy, ...change })).toBe(false);
+    }
+  });
+
+  it("knows a send will be refused from either copy of the settings or the cached grant", () => {
+    const open = { paused: false, archived: false };
+    const known = {
+      liveSettings: open,
+      snapshotSettings: open,
+      operateAccess: "granted",
+    } as const;
+    expect(coordinatorSendKnownRefused(known)).toBe(false);
+    // Not known yet is not a refusal: the hold's own 30 s limit covers what comes back.
+    expect(
+      coordinatorSendKnownRefused({
+        liveSettings: undefined,
+        snapshotSettings: null,
+        operateAccess: "unknown",
+      }),
+    ).toBe(false);
+    const refused = [
+      // Paused or archived in another window: only the shell's copy has it.
+      { liveSettings: { paused: true, archived: false } },
+      { liveSettings: { paused: false, archived: true } },
+      // The snapshot is what the admission check reads once the machine is back.
+      { snapshotSettings: { paused: true, archived: false } },
+      { snapshotSettings: { paused: false, archived: true } },
+      // A project opened while its machine is out has no snapshot yet.
+      { liveSettings: { paused: true, archived: false }, snapshotSettings: undefined },
+      { operateAccess: "denied" },
+      { operateAccess: "signed-out" },
+    ] as const;
+    for (const change of refused) {
+      expect(coordinatorSendKnownRefused({ ...known, ...change })).toBe(true);
+    }
+  });
+
+  it("does not promise a send on a busy machine when the project refuses it anyway", () => {
+    const busy = { isThisDevice: true, graceElapsed: true };
+    expect(composerHostStatus({ phase: "reconnecting" }, busy).detail).toEqual([
+      "You can send once it catches up. Your draft stays here.",
+    ]);
+    const refused = composerHostStatus(
+      { phase: "reconnecting" },
+      { ...busy, sendKnownRefused: true },
+    );
+    expect(refused).toMatchObject({
+      tone: "busy",
+      headline: "SpecWithCode on this machine is busy",
+      detail: [],
+    });
+  });
+
+  it("calls a connected project loading exactly while its admission reason will clear by itself", () => {
+    const settings = { paused: false, archived: false };
+    const pending = { isThisDevice: true, graceElapsed: true, accessPending: true };
+    const inFlight = { accessReadFailed: false, settingsReadFailed: false, settingsReading: true };
+    const cases = [
+      // connected, canOperate, access unknown, settings loaded
+      [true, false, true, true, "Checking this connection's access…"],
+      [true, true, false, false, "Project settings are still loading."],
+      [true, false, false, true, "This connection has read-only access."],
+      [true, false, false, false, "This connection has read-only access."],
+      [true, true, false, true, null],
+    ] as const;
+    for (const [connected, canOperate, accessUnknown, settingsLoaded, reason] of cases) {
+      expect(
+        projectAdmissionReason(settingsLoaded ? settings : null, connected, canOperate, null, {
+          ...pending,
+          accessPending: accessUnknown,
+        }),
+      ).toBe(reason);
+      // Every read in flight: loading is exactly the two answers that clear by themselves.
+      expect(
+        projectAdmissionLoading({
+          ...inFlight,
+          connected,
+          canOperate,
+          accessUnknown,
+          settingsLoaded,
+        }),
+      ).toBe(reason !== null && !reason.includes("read-only"));
+    }
+
+    const noSettings = {
+      ...inFlight,
+      connected: true,
+      canOperate: true,
+      accessUnknown: false,
+      settingsLoaded: false,
+    };
+    // Not asked yet (the read starts a moment later) is still on its way.
+    expect(projectAdmissionLoading({ ...noSettings, settingsReading: false })).toBe(true);
+    // A read that failed is not on its way: the composer says the same words, and nothing will change them.
+    expect(
+      projectAdmissionLoading({ ...noSettings, settingsReadFailed: true, settingsReading: false }),
+    ).toBe(false);
+    // Unless it is being read again.
+    expect(projectAdmissionLoading({ ...noSettings, settingsReadFailed: true })).toBe(true);
+
+    const noAccess = { ...noSettings, canOperate: false, accessUnknown: true };
+    expect(projectAdmissionLoading(noAccess)).toBe(true);
+    expect(projectAdmissionLoading({ ...noAccess, accessReadFailed: true })).toBe(false);
+    // Not connected is the hold's own wait, never "loading".
+    expect(projectAdmissionLoading({ ...noAccess, connected: false })).toBe(false);
   });
 
   it("requires a connected authorized active project", () => {

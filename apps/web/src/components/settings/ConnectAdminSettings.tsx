@@ -1,4 +1,5 @@
 import type {
+  RelayAdminAccountsFilterParams,
   RelayAdminAccount,
   RelayAdminAccountResponse,
   RelayAdminAction,
@@ -19,6 +20,13 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import { ConnectAdminFilters } from "./ConnectAdminFilters";
+import {
+  adminFilterParams,
+  type AdminAccountsView,
+  parseAdminAccountsView,
+  viewFilters,
+} from "./ConnectAdminFilters.logic";
 import {
   type ConnectAdminChange,
   ConnectAdminChangeDialog,
@@ -352,6 +360,9 @@ interface ConnectAdminViewProps {
   /** The usage section, which reads on its own; it sits under the totals. */
   readonly usage: ReactNode;
   readonly locale: string | undefined;
+  /** The filters and sort, kept in the page URL. */
+  readonly view: AdminAccountsView;
+  readonly onViewChange: (view: AdminAccountsView) => void;
   readonly onDraftChange: (value: string) => void;
   readonly onSearch: () => void;
   readonly onShowAll: () => void;
@@ -426,6 +437,13 @@ function ConnectAdminView(props: ConnectAdminViewProps) {
           ) : null}
         </form>
 
+        <ConnectAdminFilters
+          view={props.view}
+          total={list.status === "ready" ? list.value.total : null}
+          locale={props.locale}
+          onViewChange={props.onViewChange}
+        />
+
         {list.status === "loading" ? (
           <Pending>{tx("Loading accounts…")}</Pending>
         ) : list.status === "failed" ? (
@@ -446,7 +464,9 @@ function ConnectAdminView(props: ConnectAdminViewProps) {
               <Notice>
                 {props.search !== null
                   ? tx("No account matches that search.")
-                  : tx("No one has signed in to SpecWithCode Connect yet.")}
+                  : viewFilters(props.view)
+                    ? tx("No account matches these filters.")
+                    : tx("No one has signed in to SpecWithCode Connect yet.")}
               </Notice>
             ) : (
               list.value.accounts.map((account) => (
@@ -505,7 +525,13 @@ function failed<A>(failure: ConnectAdminFailure): Loadable<A> {
 }
 
 /** The reads behind the page. A late answer to a superseded request is dropped. */
-function ConnectAdminPage() {
+function ConnectAdminPage({
+  view,
+  onViewChange,
+}: {
+  readonly view: AdminAccountsView;
+  readonly onViewChange: (view: AdminAccountsView) => void;
+}) {
   const locale = useLocale();
   const [overview, setOverview] = useState<Loadable<RelayAdminOverviewResponse>>(LOADING);
   const [list, setList] = useState<Loadable<ConnectAdminAccountList>>(LOADING);
@@ -535,12 +561,17 @@ function ConnectAdminPage() {
     );
   }, []);
 
-  const fetchList = useCallback((query: string | null) => {
+  // The filters the first page was read with; "Load more" sends the same ones,
+  // so "last 7 days" does not move between pages.
+  const listFilter = useRef<RelayAdminAccountsFilterParams>({});
+
+  const fetchList = useCallback((query: string | null, filter: RelayAdminAccountsFilterParams) => {
     const request = ++listRequest.current;
+    listFilter.current = filter;
     return readConnectAdmin((client, clerkToken) =>
       query === null
-        ? client.listAccounts({ clerkToken })
-        : client.searchAccounts({ clerkToken, query }),
+        ? client.listAccounts({ clerkToken, filter })
+        : client.searchAccounts({ clerkToken, query, filter }),
     ).then((result) => {
       if (listRequest.current !== request) return;
       setList(result.ok ? ready(accountListOf(result.value)) : failed(result.failure));
@@ -579,10 +610,13 @@ function ConnectAdminPage() {
     void fetchOverview();
   };
 
+  // Relative day ranges are read against the time of each fresh read.
+  const filterNow = () => adminFilterParams(view, Date.now());
+
   const loadList = (query: string | null) => {
     setList(LOADING);
     setMore("idle");
-    void fetchList(query);
+    void fetchList(query, filterNow());
   };
 
   const loadDetail = (userId: string) => {
@@ -596,7 +630,6 @@ function ConnectAdminPage() {
     const detailRequests = detailRequest;
     const actionsRequests = actionsRequest;
     void fetchOverview();
-    void fetchList(null);
     void fetchActions();
     return () => {
       overviewRequests.current += 1;
@@ -604,7 +637,30 @@ function ConnectAdminPage() {
       detailRequests.current += 1;
       actionsRequests.current += 1;
     };
-  }, [fetchActions, fetchList, fetchOverview]);
+  }, [fetchActions, fetchOverview]);
+
+  // The list reads again whenever the filters or sort in the URL change; a
+  // change made on this page clears the list first (see `changeView`).
+  // Only the filter keys: the route's search also holds the Settings scope keys.
+  const viewKey = JSON.stringify(parseAdminAccountsView({ ...view }));
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+  useEffect(() => {
+    const filter = adminFilterParams(JSON.parse(viewKey) as AdminAccountsView, Date.now());
+    void fetchList(searchRef.current, filter);
+  }, [viewKey, fetchList]);
+
+  const changeView = (next: AdminAccountsView) => {
+    if (JSON.stringify(next) === viewKey) return;
+    // A "Load more" still on its way belongs to the old view: drop its answer.
+    listRequest.current += 1;
+    closeAccount();
+    setList(LOADING);
+    setMore("idle");
+    onViewChange(next);
+  };
 
   const loadMore = () => {
     // Not during a refresh: its first page would be joined to a page of the old list.
@@ -612,22 +668,23 @@ function ConnectAdminPage() {
     if (list.status !== "ready" || list.value.nextCursor === null || more === "loading") return;
     const request = listRequest.current;
     const cursor = list.value.nextCursor;
+    const filter = listFilter.current;
     setMore("loading");
-    void readConnectAdmin((client, clerkToken) => client.listAccounts({ clerkToken, cursor })).then(
-      (result) => {
-        if (listRequest.current !== request) return;
-        if (!result.ok) {
-          setMore(result.failure);
-          return;
-        }
-        setMore("idle");
-        setList((current) =>
-          current.status === "ready"
-            ? ready(appendAccountPage(current.value, result.value))
-            : current,
-        );
-      },
-    );
+    void readConnectAdmin((client, clerkToken) =>
+      client.listAccounts({ clerkToken, cursor, filter }),
+    ).then((result) => {
+      if (listRequest.current !== request) return;
+      if (!result.ok) {
+        setMore(result.failure);
+        return;
+      }
+      setMore("idle");
+      setList((current) =>
+        current.status === "ready"
+          ? ready(appendAccountPage(current.value, result.value))
+          : current,
+      );
+    });
   };
 
   const closeAccount = () => {
@@ -649,6 +706,8 @@ function ConnectAdminPage() {
         refreshing={refreshing}
         usage={<ConnectAdminUsage refreshKey={usageRefresh} locale={locale} />}
         locale={locale}
+        view={view}
+        onViewChange={changeView}
         onDraftChange={setDraft}
         onSearch={() => {
           const query = draft.trim();
@@ -673,7 +732,7 @@ function ConnectAdminPage() {
           setUsageRefresh((value) => value + 1);
           void Promise.all([
             fetchOverview(),
-            fetchList(search),
+            fetchList(search, filterNow()),
             selectedUserId === null ? undefined : fetchDetail(selectedUserId),
             fetchActions(),
           ]).then(() => {
@@ -720,13 +779,20 @@ function ConnectAdminPage() {
  * limit, a machine's link, a phone. The relay answers only for an owner, so
  * for anyone else this page has nothing to show.
  */
-export function ConnectAdminSettings() {
+export function ConnectAdminSettings(props: {
+  /** The filters and sort from the page URL; without them the page keeps its own. */
+  readonly view?: AdminAccountsView;
+  readonly onViewChange?: (view: AdminAccountsView) => void;
+}) {
   const tx = useTx();
   const owner = useConnectAdminOwner();
+  const [ownView, setOwnView] = useState<AdminAccountsView>({});
+  const view = props.view ?? ownView;
+  const onViewChange = props.onViewChange ?? setOwnView;
   return (
     <SettingsPageContainer>
       {owner.state === "owner" ? (
-        <ConnectAdminPage />
+        <ConnectAdminPage view={view} onViewChange={onViewChange} />
       ) : (
         <SettingsSection title="Connect admin">
           {owner.state === "checking" ? (

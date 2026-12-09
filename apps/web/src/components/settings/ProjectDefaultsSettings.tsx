@@ -1,4 +1,5 @@
-import { useTx } from "../../i18n";
+import { mixedSwitchWords } from "./mixedSwitch.logic";
+import { useLocale, useTx } from "../../i18n";
 import { renderRich } from "../../i18n/rich";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -73,6 +74,7 @@ import {
 import { useFolderTeamRulesSummary } from "../../teamRules/useFolderTeamRules";
 import { TeamRulesInert } from "./TeamRulesLock";
 import { useMemo, useRef } from "react";
+import { useMixedSwitch } from "./useMixedSwitch";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -93,10 +95,16 @@ function isWorktreeSubmodules(value: string | null): value is WorktreeSubmodules
 export function ProjectDefaultsSettings({
   category,
   onProjectPage = false,
+  modelRow: modelRowPlacement = "with-defaults",
 }: {
   category: ProjectSettingsCategory;
   /** Rendered on the Project page, where a picked project edits every category. */
   onProjectPage?: boolean;
+  /**
+   * The machine-wide default model lives on Settings > Agents, so the Threads
+   * page leaves it out (`elsewhere`) and Agents shows it alone (`alone`).
+   */
+  modelRow?: "with-defaults" | "elsewhere" | "alone";
 }) {
   const tx = useTx();
   const { scope, target, targets, connectedEnvironments } = useSettingsScope();
@@ -153,6 +161,11 @@ export function ProjectDefaultsSettings({
   const mixedMergeMethod = useScopedSettingsMixed(["pullRequestMergeMethod"]);
   const mixedFinishAction = useScopedSettingsMixed(["threadFinishAction"]);
   const mixedStartFromOrigin = useScopedSettingsMixed(["newWorktreesStartFromOrigin"]);
+  const startFromOriginWords = useMixedSwitch((c) => c.newWorktreesStartFromOrigin);
+  const autoPullWords = useMixedSwitch((c) => c.defaultAutoPull);
+  const agentCreditsWords = useMixedSwitch((c) => c.removeAgentCreditsOnMerge);
+  const browserWords = useMixedSwitch((c) => c.enableAgentBrowserAccess);
+  const computerWords = useMixedSwitch((c) => c.enableAgentComputerAccess);
   const modelSource = useScopedSettingSource(["defaultModelSelection"]);
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const unavailable = connectedEnvironments.length === 0;
@@ -302,7 +315,7 @@ export function ProjectDefaultsSettings({
               instanceEntries={entries}
               modelOptionsByInstance={modelOptions}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-              {...(mixedModel ? { triggerLabel: "Mixed" } : {})}
+              {...(mixedModel ? { triggerLabel: tx("Differs") } : {})}
               getModelDisabledReason={modelDisabledReason}
               onOpenProviderSetup={(instanceId) => {
                 if (representative)
@@ -410,6 +423,7 @@ export function ProjectDefaultsSettings({
         <Switch
           aria-label={tx("Start new worktrees from origin by default")}
           mixed={mixedStartFromOrigin}
+          mixedWords={startFromOriginWords}
           checked={mixedStartFromOrigin ? false : settings.newWorktreesStartFromOrigin}
           onCheckedChange={(checked) =>
             updateSettings({ newWorktreesStartFromOrigin: Boolean(checked) })
@@ -418,6 +432,14 @@ export function ProjectDefaultsSettings({
       }
     />
   );
+
+  if (modelRowPlacement === "alone") {
+    return (
+      <SettingsSection id="default-model-section" title="Default model">
+        {modelRow}
+      </SettingsSection>
+    );
+  }
 
   return (
     <SettingsSection id={sectionId} title={sectionTitle}>
@@ -437,7 +459,7 @@ export function ProjectDefaultsSettings({
                 />
               ))
             : null}
-          {modelRow}
+          {modelRowPlacement === "elsewhere" ? null : modelRow}
           <SettingsRow
             serverScoped
             settingKeys={["defaultRuntimeMode"]}
@@ -602,6 +624,7 @@ export function ProjectDefaultsSettings({
               <Switch
                 aria-label={tx("Refresh upstreams at startup")}
                 mixed={mixedAutoPull}
+                mixedWords={autoPullWords}
                 checked={mixedAutoPull ? false : settings.defaultAutoPull}
                 onCheckedChange={(enabled) => updateSettings({ defaultAutoPull: enabled })}
               />
@@ -626,6 +649,7 @@ export function ProjectDefaultsSettings({
               <Switch
                 aria-label={tx("Remove agent credits when merging")}
                 mixed={mixedAgentCredits}
+                mixedWords={agentCreditsWords}
                 checked={mixedAgentCredits ? false : settings.removeAgentCreditsOnMerge}
                 onCheckedChange={(enabled) =>
                   updateSettings({ removeAgentCreditsOnMerge: enabled })
@@ -759,6 +783,7 @@ export function ProjectDefaultsSettings({
               <Switch
                 aria-label={tx("Agent browser access")}
                 mixed={mixedBrowser}
+                mixedWords={browserWords}
                 checked={mixedBrowser ? false : settings.enableAgentBrowserAccess}
                 onCheckedChange={(enabled) => updateSettings({ enableAgentBrowserAccess: enabled })}
               />
@@ -803,6 +828,7 @@ export function ProjectDefaultsSettings({
                   <Switch
                     aria-label={tx("Agent computer access")}
                     mixed={mixedComputer}
+                    mixedWords={computerWords}
                     checked={
                       mixedComputer || computerUseLock ? false : settings.enableAgentComputerAccess
                     }
@@ -902,6 +928,7 @@ export function NewProjectWorktreesSetting() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["newProjectThreadEnvMode"]);
+  const mixedWords = useMixedSwitch((c) => c.newProjectThreadEnvMode === "worktree");
   const groups = useSettingsProjectGroups();
   const { environments } = useNamedEnvironments();
   const summary = useMemo(
@@ -930,7 +957,7 @@ export function NewProjectWorktreesSetting() {
       description={
         <>
           {tx(
-            "Each project has its own Use worktrees switch, on its General tab. This sets the switch for projects added from now on; existing projects keep theirs.",
+            "Each project has its own Use worktrees switch, on its Environment tab. This sets the switch for projects added from now on; existing projects keep theirs.",
           )}
           {summaryText ? (
             <span className="mt-1 block text-foreground" data-project-worktrees-summary="">
@@ -951,6 +978,7 @@ export function NewProjectWorktreesSetting() {
           <Switch
             aria-label={tx("Use worktrees for new projects")}
             mixed={mixed}
+            mixedWords={mixedWords}
             checked={mixed ? false : settings.newProjectThreadEnvMode === "worktree"}
             onCheckedChange={(checked) =>
               updateSettings({ newProjectThreadEnvMode: checked ? "worktree" : "local" })
@@ -973,10 +1001,20 @@ export function UseWorktreesSetting({
   onOpenRepositories?: (() => void) | undefined;
 } = {}) {
   const tx = useTx();
-  const { scope, target } = useSettingsScope();
+  const { scope, target, targets } = useSettingsScope();
+  const locale = useLocale();
   const updateSettings = useUpdateScopedSettings();
-  const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
+  // The switch shows the project's own choice, so it is mixed only when the
+  // copies' own choices differ, never because two machines' defaults do (1685).
+  const copies = targets.map((candidate) => ({
+    label: candidate.label,
+    on:
+      candidate.sources.defaultThreadEnvMode === "project" &&
+      candidate.settings.defaultThreadEnvMode === "worktree",
+  }));
+  const worktreesWords = mixedSwitchWords(copies, isProjectScope ? "project" : "machines", locale);
+  const mixedWorkspace = worktreesWords !== null;
   // What the project's folder holds, for the Use worktrees recommendation.
   const folderProject = isProjectScope
     ? (scope.members.find(
@@ -1049,6 +1087,7 @@ export function UseWorktreesSetting({
         <Switch
           aria-label={tx("Use worktrees")}
           mixed={mixedWorkspace}
+          mixedWords={worktreesWords}
           checked={mixedWorkspace ? false : projectUsesWorktrees}
           onCheckedChange={(checked) =>
             updateSettings({ defaultThreadEnvMode: checked ? "worktree" : "local" })

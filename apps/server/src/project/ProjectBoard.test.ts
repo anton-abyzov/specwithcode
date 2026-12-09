@@ -1222,3 +1222,10 @@ describe("moveProjectBoardCard", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+it("projects the explicit work kind even when the title names a different workstream", async () => {
+  const root = await project();
+  const id = "0001-instagram";
+  await increment(root, id, { title: "Fix Instagram OAuth callback", metadata: { kind: "fix" } });
+  expect(await cardAt(root, id, NOW)).toMatchObject({ kind: "engineering", workKind: "fix" });
+});

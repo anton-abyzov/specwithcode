@@ -146,7 +146,7 @@ object UnavailableSpeechEngine : SpeechEngine {
 /** Why dictation could not start, in words the composer shows. */
 sealed class DictationError(message: String) : Exception(message) {
     data object MicrophoneDenied :
-        DictationError("The microphone is off for SpecWithCode. Turn it on in Settings > Apps > SpecWithCode > Permissions.")
+        DictationError("The microphone is off for Persi. Turn it on in Settings > Apps > Persi > Permissions.")
     data object Unavailable : DictationError("Dictation is not available on this phone.")
     data class Language(val name: String) : DictationError("Dictation in $name is not available on this phone.")
 }

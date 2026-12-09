@@ -990,6 +990,13 @@ describe("RemoteWorkers", () => {
         'Workers are not allowed on Machine B yet. On Machine A (not on Machine B), the user opens Settings > Machines and chooses Allow on Machine B\'s card, on the line "Agents on … can start work on Machine B".',
       );
       expect(missing.message).not.toContain("this machine");
+      const personal = launchInput({ machine: { ...M1, label: "Machine B" } });
+      const denied = yield* workers
+        .launch({ ...personal, delegation: { ...personal.delegation, singleHop: true } })
+        .pipe(Effect.flip);
+      expect(denied.message).toBe(
+        "I don’t have access to Machine B. On Machine A, open Settings > Machines and choose Allow on Machine B’s card to let agents start work there.",
+      );
     }).pipe(Effect.provide(layer.pipe(Layer.provide(named))));
   });
 

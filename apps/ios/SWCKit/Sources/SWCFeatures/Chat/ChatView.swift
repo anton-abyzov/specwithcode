@@ -15,7 +15,7 @@ extension EnvironmentValues {
   }
 }
 
-/// A conversation with Percy, a project coordinator or a thread.
+/// A conversation with Persi, a project coordinator or a thread.
 struct ChatView: View {
   let target: ChatTarget
   var isPushed = false
@@ -186,7 +186,7 @@ private struct ChatScreen: View {
         Button("Archive thread") { if let thread = target.threadRef { perform(.archive, on: thread) } }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("It leaves your lists. You can find it again in SpecWithCode on \(session.machineLabel).")
+        Text("It leaves your lists. You can find it again in Persi on \(session.machineLabel).")
       }
       .alert("Delete this thread?", isPresented: $confirmDelete) {
         Button("Delete thread", role: .destructive) { if let thread = target.threadRef { perform(.delete, on: thread) } }
@@ -391,7 +391,7 @@ private struct ChatScreen: View {
         transcriptPlaceholder(
           title: machine.recoveryTitle,
           message: target.projectRef != nil && machine.canRetryConnection && !machine.needsSignIn && machine.teamRulesRefusal == nil && !machine.isRefusingSignIns ? asleepMessage : machine.recoveryMessage,
-          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "SpecWithCode Connect" : machine.canRetryConnection ? "Reconnect" : nil,
+          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "Persi Connect" : machine.canRetryConnection ? "Reconnect" : nil,
           action: model.connect != nil && (!machine.viaConnect || machine.needsSignIn)
             ? { router.sheet = .globalSettings }
             : machine.canRetryConnection ? { model.engine.reconnect(machineId: machineId) } : nil
@@ -572,7 +572,7 @@ private struct ChatScreen: View {
 
   private var emptyMessage: String {
     switch target {
-    case .aide: "Ask a question or tell Percy what to start on your machines."
+    case .aide: "Ask a question or tell Persi what to start on your machines."
     case .project: "Tell the coordinator what to work on. It plans the work and starts threads."
     case .thread: "Messages you send here go to this thread on \(session.machineLabel)."
     }
@@ -742,7 +742,7 @@ private struct ChatScreen: View {
     return false
   }
 
-  /// The list beside this coordinator already holds its threads. Percy's
+  /// The list beside this coordinator already holds its threads. Persi's
   /// threads are in every level of the list, so it counts once the list shows.
   private func threadsOnScreen(_ project: ProjectRef) -> Bool {
     guard sidebarVisible, !router.showsColumnOnly(in: model) else { return false }
@@ -761,7 +761,7 @@ private struct ChatScreen: View {
       if router.showsColumnOnly(in: model) { router.choosePanes(.both, in: model) }
       router.sidebarShowsAllProjects = false
       if isAide {
-        // Kept beside the column, Percy's threads come up next to it;
+        // Kept beside the column, Persi's threads come up next to it;
         // otherwise they open in its place.
         if !router.showsThreadsBeside(in: model) { nav.push(.overview(project)) }
       } else if let row = model.project(project)?.ref {
@@ -977,7 +977,7 @@ private struct ChatScreen: View {
         .accessibilityIdentifier("chat.agents")
       }
       // Only a worker thread with a bound SpecWeave increment shows it; a
-      // coordinator or Percy chat never does.
+      // coordinator or Persi chat never does.
       if !(isShort && composerFocused), increment != nil || session.plan != nil || showsModelOptions {
         HStack {
           if let increment {
@@ -1052,7 +1052,7 @@ private struct ChatScreen: View {
         onMic: { dictation.toggle(language: dictationLanguage, draft: draft, cursor: DictationText.cursor(composerSelection, in: draft.wrappedValue)) },
         isDictating: dictation.isActive,
         onAcceptSuggestion: { draft.wrappedValue = $0 }
-      )
+      ).talkControl(isTalking: VoiceTalk.shared.isRunning, action: model.aideEnabled ? { dictation.stop(); Task { await VoiceTalk.shared.talk(model: model) } } : nil)
       .attachmentControl {
         WeaveIconButton("plus", label: "Attach", style: .sunken, size: WeaveSize.innerControl) {
           choosingAttachment = true
@@ -1093,7 +1093,7 @@ private struct ChatScreen: View {
 
   private var placeholder: String {
     switch target {
-    case .aide: "Ask Percy anything…"
+    case .aide: "Ask Persi anything…"
     case let .project(project):
       // With a thread from another machine beside it, say whose coordinator this is.
       if isBesideCoordinator, OrchestratorSwitcher.choices(model.project(project)?.members ?? [], current: project).count > 1, !session.machineLabel.isEmpty {
@@ -1347,6 +1347,7 @@ private struct ChatScreen: View {
     guard choice.id != chosenModelId else { return }
     // Options belong to a model; a different model starts from its own.
     router.optionDrafts[target] = nil
+    router.pickedModels[target] = ModelPicker.remembering(choice, in: router.pickedModels[target] ?? [])
     if let base = baseSelection, choice.matches(base) {
       router.modelDrafts[target] = nil
     } else if let own = threadSummary?.modelSelection, choice.matches(own) {
@@ -1354,7 +1355,6 @@ private struct ChatScreen: View {
       router.modelDrafts[target] = own
     } else {
       router.modelDrafts[target] = choice.selection
-      router.pickedModels[target] = Array(([choice] + (router.pickedModels[target] ?? []).filter { $0.id != choice.id }).prefix(4))
     }
   }
 
@@ -1440,6 +1440,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.respond(to: requestId, in: target, decision: decision)
+        model.clearDeliveredNotifications(for: target)
       } catch {
         router.showError(error)
       }
@@ -1454,6 +1455,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.answerAccess(request, in: target, answer: answer)
+        model.clearDeliveredNotifications(for: target)
       } catch {
         router.showError(error)
       }
@@ -1465,6 +1467,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.perform(action, on: thread)
+        if action == .resolve { model.clearDeliveredNotifications(for: .thread(thread)) }
         switch action {
         case .archive, .delete: leave()
         case .markUnread: router.toast = WeaveToastMessage("Marked unread", kind: .info, systemImage: "envelope.badge")

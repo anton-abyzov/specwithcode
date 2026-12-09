@@ -187,7 +187,7 @@ const starter = {
   link: null,
   settings: {
     updatedAt: "2026-11-24T08:00:00.000Z",
-    title: "Percy",
+    title: "Persi",
     instructions: "Answer from the desktop.",
     icon: null,
     repositoryUrls: [],
@@ -210,7 +210,7 @@ it.effect(
       yield* projects.create({
         commandId: CommandId.make("assistant:laptop"),
         projectId: PERCY,
-        title: "Percy",
+        title: "Persi",
         kind: "personal",
         workspaceRoot: "/fixtures/example-household/laptop",
       });
@@ -252,7 +252,7 @@ it.effect(
             selfEnvironmentId: laptop,
             machineLabel: "Laptop",
             linkId: LINK,
-            title: "Percy",
+            title: "Persi",
             peer: starter,
             nowIso: "2026-11-24T10:00:00.000Z",
             switchOn,
@@ -303,7 +303,7 @@ it.effect(
   60_000,
 );
 
-/** The laptop's Percy with its own index and notes, and the join services on the real stores. */
+/** The laptop's Persi with its own index and notes, and the join services on the real stores. */
 /** After the switch went on (09:00, as the settings store it): copies saved now are this series'. */
 const SEEDED_AT = Date.parse("2026-11-24T09:30:00.000Z");
 
@@ -313,7 +313,7 @@ const seedLaptop = Effect.gen(function* () {
   yield* projects.create({
     commandId: CommandId.make("assistant:laptop"),
     projectId: PERCY,
-    title: "Percy",
+    title: "Persi",
     kind: "personal",
     workspaceRoot: "/fixtures/example-household/laptop",
   });
@@ -339,7 +339,7 @@ const seedLaptop = Effect.gen(function* () {
           selfEnvironmentId: laptop,
           machineLabel: "Laptop",
           linkId: LINK,
-          title: "Percy",
+          title: "Persi",
           peer: starter,
           nowIso: "2026-11-24T10:00:00.000Z",
           ...(switchedOnAt === undefined ? {} : { switchedOnAt }),
@@ -437,7 +437,7 @@ it.effect(
       const { projects, join } = yield* seedLaptop;
       yield* turnSwitch(true);
       const original = yield* memoryOf;
-      // The owner turns Percy off after the join read the switch, while the database copy is saved.
+      // The owner turns Persi off after the join read the switch, while the database copy is saved.
       onSnapshot = turnSwitch(false).pipe(Effect.orDie);
       const failed = yield* join(yield* switchedOnAt).pipe(
         Effect.ensuring(Effect.sync(() => (onSnapshot = Effect.void))),
@@ -519,7 +519,7 @@ it.effect(
       assert.strictEqual(older?.reason, "before-link");
       yield* turnSwitch(false);
       yield* TestClock.adjust("7 days");
-      yield* write("trip.md", "A week of notes, written while Percy was off.\n");
+      yield* write("trip.md", "A week of notes, written while Persi was off.\n");
       yield* TestClock.adjust("1 minute");
       // Back on, with the peer still offline: this series saved no copy yet.
       yield* turnSwitch(true);
@@ -564,7 +564,7 @@ it.effect(
       assert.strictEqual(older?.reason, "before-link");
       yield* turnSwitch(false);
       yield* TestClock.adjust("7 days");
-      yield* write("trip.md", "A week of notes, written while Percy was off.\n");
+      yield* write("trip.md", "A week of notes, written while Persi was off.\n");
       // On while the peer is offline, so no join runs, then off again.
       yield* turnSwitch(true);
       yield* turnSwitch(false);

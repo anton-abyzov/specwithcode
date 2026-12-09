@@ -501,7 +501,7 @@ export function makeProviderFailure(input: {
   const message = boundedText(
     refusal === undefined
       ? unwrapProviderErrorMessage(rawMessage)
-      : providerAccountRefusalMessage(refusal),
+      : providerAccountRefusalMessage(refusal, rawMessage),
     MAX_PROVIDER_FAILURE_MESSAGE_LENGTH,
   );
   const rawCode =

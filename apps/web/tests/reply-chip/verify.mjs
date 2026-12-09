@@ -1,11 +1,12 @@
 // Build first: vp build --config apps/web/tests/reply-chip/vite.config.ts
 //
-// The project header's replies chip, as Anton's November 19 screenshot shows it, between
-// the workers button and project settings. At each width, light and dark:
-// - the chip's label is one word, the reply style ("Concise", "Detailed" or "Mixed"),
-//   beside its icon, and never names what the timeline shows;
-// - a narrow bar keeps only the icon, and the bar never overflows;
-// - the tooltip and the menu still name the view level ("Folded steps").
+// The project header's reply and view control, between the workers button and project
+// settings. At each width, light and dark:
+// - it is an icon with no text, the same size as the icon buttons beside it, and the
+//   bar never overflows;
+// - its accessible name states the reply style and the view level;
+// - its tooltip names both settings with their current values and what they do, and
+//   the menu still lists the view levels.
 //
 // Headless Chromium only. Usage:
 // STUDIO_PLAYWRIGHT_MODULE=/abs/playwright-core/index.mjs node apps/web/tests/reply-chip/verify.mjs <report-dir> [--site <dir>] [--baseline]
@@ -46,7 +47,11 @@ const server = NodeHttp.createServer(async (request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
-const STYLES = { concise: "Concise", detailed: "Detailed", mixed: "Mixed" };
+const STYLES = {
+  concise: ["Concise", "Lead with the result in a few plain sentences"],
+  detailed: ["Detailed", "Explain the steps behind the result"],
+  mixed: ["Mixed", "This project's checkouts use different styles"],
+};
 const failures = [];
 const receipt = { baseline, cases: [] };
 function check(name, fn) {
@@ -65,7 +70,7 @@ const browser = await chromium.launch({
 });
 try {
   for (const theme of ["light", "dark"]) {
-    for (const [style, word] of Object.entries(STYLES)) {
+    for (const [style, [word, meaning]] of Object.entries(STYLES)) {
       for (const width of [900, 560]) {
         const page = await browser.newPage({
           viewport: { width, height: 260 },
@@ -76,14 +81,18 @@ try {
         const chip = page.locator("[data-timeline-detail]");
         const measured = await page.evaluate(() => {
           const chipEl = document.querySelector("[data-timeline-detail]");
-          const label = chipEl.querySelector("[data-timeline-detail-label]");
           const bar = document.querySelector("[data-bar]");
+          const box = chipEl.getBoundingClientRect();
+          const neighbour = document
+            .querySelector('[aria-label="Project settings"]')
+            .getBoundingClientRect();
           return {
-            label: label.textContent,
-            labelShown: getComputedStyle(label).display !== "none",
+            text: chipEl.textContent,
             icon: chipEl.querySelector("svg") !== null,
             ariaLabel: chipEl.getAttribute("aria-label"),
-            chipWidth: Math.round(chipEl.getBoundingClientRect().width),
+            chipWidth: Math.round(box.width),
+            chipHeight: Math.round(box.height),
+            neighbourWidth: Math.round(neighbour.width),
             overflow: bar.scrollWidth > bar.clientWidth,
           };
         });
@@ -93,17 +102,18 @@ try {
           path: NodePath.join(output, `bar-${theme}-${style}-${width}.png`),
         });
         if (!baseline) {
-          check(`${name} label is the reply style`, () => NodeAssert.equal(measured.label, word));
+          check(`${name} no text`, () => NodeAssert.equal(measured.text, ""));
           check(`${name} icon`, () => NodeAssert.ok(measured.icon));
-          check(`${name} name keeps the view level`, () =>
-            NodeAssert.match(measured.ariaLabel, /Show: Folded steps/),
+          check(`${name} name states both values`, () =>
+            NodeAssert.equal(measured.ariaLabel, `Agent replies: ${word}. Show: Folded steps`),
           );
+          check(`${name} square, sized like the settings button`, () => {
+            NodeAssert.equal(measured.chipWidth, measured.chipHeight);
+            NodeAssert.equal(measured.chipWidth, measured.neighbourWidth);
+          });
           check(`${name} no overflow`, () => NodeAssert.equal(measured.overflow, false));
-          check(`${name} label folds only when narrow`, () =>
-            NodeAssert.equal(measured.labelShown, width > 620),
-          );
         }
-        if (theme === "light" && style === "concise" && width === 900) {
+        if (width === 900) {
           await chip.hover();
           await page
             .waitForSelector('[data-slot="tooltip-popup"], [role="tooltip"]', {
@@ -111,8 +121,30 @@ try {
             })
             .catch(() => {});
           await page.waitForTimeout(400);
-          await page.screenshot({ path: NodePath.join(output, "tooltip-light-concise.png") });
+          if (!baseline) {
+            const tip = await page
+              .locator("[data-timeline-detail-tooltip]")
+              .innerText()
+              .catch(() => "");
+            check(`${name} tooltip explains both settings`, () =>
+              NodeAssert.deepEqual(
+                tip.split("\n").map((line) => line.trim()),
+                [
+                  `Agent replies in this project: ${word}`,
+                  meaning,
+                  "Conversation shows: Folded steps",
+                  "Fold finished turns and tool groups",
+                ],
+              ),
+            );
+          }
+          await page.setViewportSize({ width, height: 320 });
+          await page.screenshot({
+            path: NodePath.join(output, `tooltip-${theme}-${style}.png`),
+          });
           await page.mouse.move(0, 200);
+        }
+        if (theme === "light" && style === "concise" && width === 900) {
           await chip.click();
           await page.waitForSelector('[role="menu"]');
           const menu = await page.locator('[role="menu"]').innerText();

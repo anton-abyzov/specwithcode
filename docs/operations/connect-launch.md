@@ -110,34 +110,50 @@ team that signs the iPhone app:
 
 ## 4. Write down the values
 
-| Name                               | Value                          | Kind                        |
-| ---------------------------------- | ------------------------------ | --------------------------- |
-| `CLOUDFLARE_ACCOUNT_ID`            | step 1.2                       | repo variable               |
-| `CLOUDFLARE_API_TOKEN`             | step 1.3                       | repo secret                 |
-| `RELAY_API_ZONE_NAME`              | `spec-weave.com`               | `production` variable       |
-| `RELAY_TUNNEL_ZONE_NAME`           | `spec-weave.com`               | `production` variable       |
-| `RELAY_TUNNEL_CLEANUP_MODE`        | `dry-run`                      | `production` variable       |
-| `RELAY_GLOBAL_MANAGED_TUNNEL_CAP`  | `180`                          | `production` variable       |
-| `RELAY_CONNECT_FREE_TUNNEL_LIMIT`  | unset (default `3`)            | `production` variable       |
-| `RELAY_ADMIN_USER_IDS`             | unset (admin routes off)       | `production` variable       |
-| `CLERK_PUBLISHABLE_KEY`            | `pk_live_...`                  | `production` variable       |
-| `CLERK_JWT_AUDIENCE`               | `studio-code-relay`            | `production` variable       |
-| `CLERK_JWT_TEMPLATE`               | `studio-relay`                 | `production` variable       |
-| `APNS_ENVIRONMENT`                 | `production`                   | `production` variable       |
-| `APNS_TEAM_ID`                     | step 2.3                       | `production` variable       |
-| `APNS_KEY_ID`                      | step 2.3                       | `production` variable       |
-| `APNS_BUNDLE_ID`                   | `com.specwithcode.ios`         | `production` variable       |
-| `CLERK_SECRET_KEY`                 | `sk_live_...`                  | `production` secret         |
-| `APNS_PRIVATE_KEY`                 | `.p8` text                     | `production` secret         |
-| `STUDIO_CLERK_PUBLISHABLE_KEY`     | `pk_live_...`                  | repo variable (Mac release) |
-| `STUDIO_CLERK_JWT_TEMPLATE`        | `studio-relay`                 | repo variable (Mac release) |
-| `STUDIO_CLERK_CLI_OAUTH_CLIENT_ID` | step 3.8                       | repo variable (Mac release) |
-| `STUDIO_RELAY_URL`                 | `https://relay.spec-weave.com` | repo variable (Mac release) |
+| Name                                | Value                          | Kind                        |
+| ----------------------------------- | ------------------------------ | --------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID`             | step 1.2                       | repo variable               |
+| `CLOUDFLARE_API_TOKEN`              | step 1.3                       | repo secret                 |
+| `RELAY_API_ZONE_NAME`               | `spec-weave.com`               | `production` variable       |
+| `RELAY_TUNNEL_ZONE_NAME`            | `spec-weave.com`               | `production` variable       |
+| `RELAY_TUNNEL_CLEANUP_MODE`         | `enabled` (required on prod)   | `production` variable       |
+| `RELAY_GLOBAL_MANAGED_TUNNEL_CAP`   | `950` (required on prod)       | `production` variable       |
+| `RELAY_FREE_MANAGED_TUNNEL_CAP`     | `800` (required on prod)       | `production` variable       |
+| `RELAY_MANAGED_LINKS_DISABLED`      | unset (kill switch)            | `production` variable       |
+| `RELAY_INSTALL_GUARD_ENFORCE_AFTER` | unset (default `2027-01-04`)   | `production` variable       |
+| `RELAY_CONNECT_FREE_TUNNEL_LIMIT`   | unset (default `3`)            | `production` variable       |
+| `RELAY_ADMIN_USER_IDS`              | unset (admin routes off)       | `production` variable       |
+| `CLERK_PUBLISHABLE_KEY`             | `pk_live_...`                  | `production` variable       |
+| `CLERK_JWT_AUDIENCE`                | `studio-code-relay`            | `production` variable       |
+| `CLERK_JWT_TEMPLATE`                | `studio-relay`                 | `production` variable       |
+| `APNS_ENVIRONMENT`                  | `production`                   | `production` variable       |
+| `APNS_TEAM_ID`                      | step 2.3                       | `production` variable       |
+| `APNS_KEY_ID`                       | step 2.3                       | `production` variable       |
+| `APNS_BUNDLE_ID`                    | `com.specwithcode.ios`         | `production` variable       |
+| `CLERK_SECRET_KEY`                  | `sk_live_...`                  | `production` secret         |
+| `APNS_PRIVATE_KEY`                  | `.p8` text                     | `production` secret         |
+| `STUDIO_CLERK_PUBLISHABLE_KEY`      | `pk_live_...`                  | repo variable (Mac release) |
+| `STUDIO_CLERK_JWT_TEMPLATE`         | `studio-relay`                 | repo variable (Mac release) |
+| `STUDIO_CLERK_CLI_OAUTH_CLIENT_ID`  | step 3.8                       | repo variable (Mac release) |
+| `STUDIO_RELAY_URL`                  | `https://relay.spec-weave.com` | repo variable (Mac release) |
 
 `RELAY_GLOBAL_MANAGED_TUNNEL_CAP` stops new machine links at that total across all accounts;
-machines already linked keep working, and new links get a `service_capacity` limit error. Each
-linked machine is one DNS record, and the Free zone allows 200 records, so keep it at `180` until
-the tunnel zone is on Pro, then raise it to `1500`. Unset means no global cap.
+machines already linked keep working, and new links get a `service_capacity` limit error. It also
+counts every Cloudflare tunnel the account holds (the hourly census, plus tunnels made since), so
+a tunnel whose delete has not been confirmed still takes a slot. Cloudflare includes 1,000 tunnels
+per account, counts inactive ones, and refuses to create more until capacity is bought in advance
+(Dashboard > Tunnels > Buy more tunnels, $4.50 per tunnel a month), so keep the cap at `950`. The
+`spec-weave.com` zone is on Pro (3,500 DNS records), so DNS is not the limit.
+`RELAY_FREE_MANAGED_TUNNEL_CAP` is the pool that free and founder links share: `800`. Paid and
+manually granted links sit outside it, under the global cap. The prod deploy fails when either cap
+is missing, the free cap is above the global one, or cleanup is not `enabled`.
+`RELAY_MANAGED_LINKS_DISABLED=true` refuses every new managed link (`links_disabled`) and keeps the
+linked machines working; set it and redeploy if the tunnel count runs away.
+`RELAY_INSTALL_GUARD_ENFORCE_AFTER` is when one install may hold only one free account's managed
+links. Before it, a second free account on the same install is logged as
+`connect_second_free_account` and allowed.
+The hourly census pushes to the `RELAY_ADMIN_USER_IDS` owners' phones and logs
+`connect_tunnel_count_alert` when the account's tunnels reach 800 and again at 900.
 `RELAY_CONNECT_FREE_TUNNEL_LIMIT` is the machine limit for accounts without a founder seat or a
 manual override; leave it unset for 3.
 `RELAY_ADMIN_USER_IDS` lists the owners who may use the relay's admin routes (`/v1/admin/...`:
@@ -199,8 +215,9 @@ gh secret set CLOUDFLARE_API_TOKEN -R $R
 E="-R $R --env production"
 gh variable set RELAY_API_ZONE_NAME       $E -b 'spec-weave.com'
 gh variable set RELAY_TUNNEL_ZONE_NAME    $E -b 'spec-weave.com'
-gh variable set RELAY_TUNNEL_CLEANUP_MODE $E -b 'dry-run'
-gh variable set RELAY_GLOBAL_MANAGED_TUNNEL_CAP $E -b '180'
+gh variable set RELAY_TUNNEL_CLEANUP_MODE $E -b 'enabled'
+gh variable set RELAY_GLOBAL_MANAGED_TUNNEL_CAP $E -b '950'
+gh variable set RELAY_FREE_MANAGED_TUNNEL_CAP $E -b '800'
 gh variable set CLERK_PUBLISHABLE_KEY     $E -b 'pk_live_...'
 gh variable set CLERK_JWT_AUDIENCE        $E -b 'studio-code-relay'
 gh variable set CLERK_JWT_TEMPLATE        $E -b 'studio-relay'
@@ -249,7 +266,7 @@ attached yet. Wait two minutes and try again before reading the deploy log.
 
 ## 8. Ship a Mac build and try it end to end (60 to 90 minutes, mostly waiting)
 
-1. Run the release: `bash scripts/release/request-release.sh` (the workflow picks the version). The run log prints
+1. Run the release: `bash scripts/release/request-release.sh --urgent "Connect launch"` (the workflow picks the version), or leave it to the next scheduled window. The run log prints
    `build: SpecWithCode Connect on (relay https://relay.spec-weave.com)` when it picked up the values.
 2. After the update installs, open SpecWithCode > Settings > Machines > **Use SpecWithCode on
    your phone** and sign in with Apple. The Mac publishes itself and starts its tunnel.
@@ -330,3 +347,21 @@ App Store submission does.
 - Stop the relay: `gh workflow disable deploy-relay.yml -R $R`, then remove the Worker's custom
   domain in Cloudflare. The D1 database and the zone are retained on purpose. Delete them
   by hand only once you are sure.
+
+## Extra machine links
+
+Each account links 3 machines free; founders keep 10 while the free pool has room. An extra link
+costs $8 a month or $80 a year. Checkout is off until a payment provider is approved, so the app
+offers only the free choices (your own route, unlinking a machine). To grant extra links by hand,
+either set the account's limit in Settings > Connect admin (an override replaces the computed
+limit), or add an entitlement row, which adds to it:
+
+```sh
+npx wrangler d1 execute <prod D1 name> --remote --command "insert into relay_connect_entitlements
+  (id, user_id, extra_links, source, external_ref, period_end, created_at, updated_at)
+  values ('<uuid>', 'user_...', 2, 'manual', null, '2027-12-31T00:00:00.000Z', '<now>', '<now>')"
+```
+
+A null `period_end` never ends. Once it passes, the extra links stop counting for new links, the
+account's phones get a notice, and seven days later the newest links over the limit are unlinked
+and the row is deleted. Every step is recorded in `relay_connect_entitlement_events`.

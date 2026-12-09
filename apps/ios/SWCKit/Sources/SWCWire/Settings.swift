@@ -3,6 +3,7 @@ import Foundation
 /// `server.getSettings` (and `ServerConfig.settings`): the subset the app reads.
 /// The server sends about 70 keys; the rest are ignored.
 public struct ServerSettings: Codable, Hashable, Sendable {
+  public var voice: ReplyVoiceSettings?
   public var defaultRuntimeMode: RuntimeMode?
   public var defaultModelSelection: ModelSelection?
   public var textGenerationModelSelection: ModelSelection?
@@ -14,8 +15,8 @@ public struct ServerSettings: Codable, Hashable, Sendable {
   /// The user's short names for every machine in the fleet, by environment id.
   /// Older servers omit it.
   public var machineNicknames: [String: MachineNicknameEntry]
-  /// Whether Percy, the personal assistant, is shown. Off by default; older
-  /// servers omit it, so Percy stays hidden there.
+  /// Whether Persi, the personal assistant, is shown. Off by default; older
+  /// servers omit it, so Persi stays hidden there.
   public var aideEnabled: Bool
   /// Suggested prompts: "all", "native" (the provider's own only) or "off".
   /// Older servers omit it and show every suggestion they record.
@@ -45,11 +46,12 @@ public struct ServerSettings: Codable, Hashable, Sendable {
   enum CodingKeys: String, CodingKey {
     case defaultRuntimeMode, defaultModelSelection, textGenerationModelSelection, sidebarProjectOrder
     case providerInstances, defaultThreadEnvMode, environmentIcon, machineNicknames, aideEnabled
-    case promptSuggestions, responseStyle, projectSettingsOverrides
+    case promptSuggestions, responseStyle, projectSettingsOverrides, voice
   }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
+    voice = try? c.decodeIfPresent(ReplyVoiceSettings.self, forKey: .voice)
     defaultRuntimeMode = try c.decodeIfPresent(RuntimeMode.self, forKey: .defaultRuntimeMode)
     defaultModelSelection = try? c.decodeIfPresent(ModelSelection.self, forKey: .defaultModelSelection)
     textGenerationModelSelection = try? c.decodeIfPresent(ModelSelection.self, forKey: .textGenerationModelSelection)
@@ -83,6 +85,29 @@ public struct ServerSettings: Codable, Hashable, Sendable {
       if let info = try? value.decode(ProviderInstanceInfo.self) { result[id] = info }
     }
     return result
+  }
+}
+
+/// The read-only projection retains only the presence of the server's redacted key.
+public struct ReplyVoiceSettings: Codable, Hashable, Sendable {
+  public let provider: String
+  public let elevenLabsVoiceId: String
+  public let hasKey: Bool
+
+  private enum CodingKeys: String, CodingKey { case provider, elevenLabsVoiceId, elevenLabsApiKey }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    provider = try values.decode(String.self, forKey: .provider)
+    elevenLabsVoiceId = try values.decodeIfPresent(String.self, forKey: .elevenLabsVoiceId) ?? ""
+    hasKey = !(try values.decodeIfPresent(String.self, forKey: .elevenLabsApiKey) ?? "").isEmpty
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(provider, forKey: .provider)
+    try values.encode(elevenLabsVoiceId, forKey: .elevenLabsVoiceId)
+    try values.encode(hasKey ? "••••••" : "", forKey: .elevenLabsApiKey)
   }
 }
 

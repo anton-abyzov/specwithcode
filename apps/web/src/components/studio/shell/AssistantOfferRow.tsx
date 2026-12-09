@@ -1,5 +1,5 @@
 /**
- * The sidebar's assistant offer (1448 AC-11). "Use my Percy on <machine>"
+ * The sidebar's assistant offer (1448 AC-11). "Use my Persi on <machine>"
  * opens the machine's switch in Settings > General while it is off and an
  * assistant exists elsewhere; "Set up" makes the first assistant.
  *
@@ -47,7 +47,7 @@ export function AssistantOfferRow(props: {
     return (
       <Tip side="right" label={tip}>
         <Link
-          to="/settings/general"
+          to="/settings/percy"
           hash={PERCY_SHARED_SETTING_ID}
           className="sws-side-row sws-side-row-quiet"
           data-assistant-offer="share"

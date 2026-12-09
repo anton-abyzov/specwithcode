@@ -7,6 +7,7 @@ import type {
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewRecordingFrame,
   DesktopPreviewTabState,
+  DesktopQuickAskState,
   DesktopSnapShotEvent,
   DesktopThreadNotificationTarget,
 } from "@specweave-studio/contracts";
@@ -62,13 +63,15 @@ try {
 // oxlint-disable-next-line studio/no-global-process-runtime -- Electron exposes the client platform in its sandboxed preload process.
 const clientPlatform = process.platform;
 // Set by the shell when it creates the window (DESKTOP_WINDOW_ROLE_ARGUMENT).
-const windowRole = process.argv.includes("--studio-window-role=artifact-app")
-  ? "artifact-app"
-  : process.argv.includes("--studio-window-role=screen-viewer")
-    ? "screen-viewer"
-    : process.argv.includes("--studio-window-role=project")
-      ? "project"
-      : "main";
+const windowRole = process.argv.includes("--studio-window-role=quick-ask")
+  ? "quick-ask"
+  : process.argv.includes("--studio-window-role=artifact-app")
+    ? "artifact-app"
+    : process.argv.includes("--studio-window-role=screen-viewer")
+      ? "screen-viewer"
+      : process.argv.includes("--studio-window-role=project")
+        ? "project"
+        : "main";
 // The project a project window was opened for (DESKTOP_WINDOW_PROJECT_ARGUMENT).
 const WINDOW_PROJECT_ARGUMENT = "--studio-window-project=";
 const windowProjectKey = (() => {
@@ -344,6 +347,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.ARTIFACT_APP_UNINSTALL_REQUEST_CHANNEL, handler);
   },
   startFileDrag: (path) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, { path }),
+  takeOpenRequests: () => ipcRenderer.invoke(IpcChannels.TAKE_OPEN_REQUESTS_CHANNEL, undefined),
+  onOpenRequest: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.OPEN_REQUEST_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.OPEN_REQUEST_CHANNEL, handler);
+  },
   printDocumentPdf: (input) => ipcRenderer.invoke(IpcChannels.PRINT_DOCUMENT_PDF_CHANNEL, input),
   onNotificationBadgeClear: (listener) => {
     const handler = () => listener();
@@ -395,6 +404,29 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.CHECK_SNAP_SHOT_SHORTCUT_CHANNEL, shortcut),
   setSnapShotShortcutSuppressed: (suppressed) =>
     ipcRenderer.invoke(IpcChannels.SET_SNAP_SHOT_SHORTCUT_SUPPRESSED_CHANNEL, suppressed),
+  getQuickAskState: () => ipcRenderer.invoke(IpcChannels.GET_QUICK_ASK_STATE_CHANNEL),
+  checkQuickAskShortcut: (shortcut) =>
+    ipcRenderer.invoke(IpcChannels.CHECK_QUICK_ASK_SHORTCUT_CHANNEL, shortcut),
+  showQuickAsk: () => ipcRenderer.invoke(IpcChannels.SHOW_QUICK_ASK_CHANNEL),
+  hideQuickAsk: () => ipcRenderer.invoke(IpcChannels.HIDE_QUICK_ASK_CHANNEL),
+  setQuickAskExpanded: (expanded) =>
+    ipcRenderer.invoke(IpcChannels.SET_QUICK_ASK_EXPANDED_CHANNEL, expanded),
+  setQuickAskHeld: (held) => ipcRenderer.invoke(IpcChannels.SET_QUICK_ASK_HELD_CHANNEL, held),
+  openQuickAskInApp: (target) =>
+    ipcRenderer.invoke(IpcChannels.OPEN_QUICK_ASK_IN_APP_CHANNEL, target),
+  onQuickAskShown: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.QUICK_ASK_SHOWN_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.QUICK_ASK_SHOWN_CHANNEL, handler);
+  },
+  onQuickAskStateChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state !== "object" || state === null) return;
+      listener(state as DesktopQuickAskState);
+    };
+    ipcRenderer.on(IpcChannels.QUICK_ASK_STATE_CHANGED_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.QUICK_ASK_STATE_CHANGED_CHANNEL, handler);
+  },
   listPendingSnapShots: () => ipcRenderer.invoke(IpcChannels.LIST_PENDING_SNAP_SHOTS_CHANNEL),
   readSnapShot: (id) => ipcRenderer.invoke(IpcChannels.READ_SNAP_SHOT_CHANNEL, id),
   setSnapShotAnimationDestination: (destination) =>

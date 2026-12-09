@@ -268,7 +268,7 @@ export function observeProjectThread(
  * Resolving a conversation settles the asks of the subagents folded into it:
  * only a request made after the root was resolved can reopen it.
  */
-function inheritRootSettlement(
+export function inheritRootSettlement(
   observation: AttentionObservation,
   root: EnvironmentThreadShell,
 ): AttentionObservation {

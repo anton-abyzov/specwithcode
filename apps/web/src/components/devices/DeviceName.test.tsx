@@ -93,6 +93,7 @@ describe("the devices that can use this machine", () => {
           device({ key: "jkt:phone", shortId: "K2P9" }),
         ])}
         actions={actions}
+        allowedOpenAtStart
       />,
     );
     expect(html).toContain('data-device-machine="env-office"');

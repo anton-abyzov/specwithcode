@@ -960,7 +960,7 @@ describe("BoardIncrementView", () => {
       );
     });
 
-    it("explains Ready to close reached by tasks", async () => {
+    it("explains Ready to close reached by tasks, and that an agent closes it", async () => {
       const card = makeCard({
         column: "review",
         columnReason: "tasks",
@@ -969,7 +969,7 @@ describe("BoardIncrementView", () => {
       runtime.reply = detail(card, { doneTasks: 6 });
       await render({ card });
       expect(container.querySelector(".sws-board-view-why")?.textContent).toBe(
-        "In Ready to close because every task is done or skipped. Its status file still says active.",
+        "In Ready to close because every task is done or skipped. Its status file still says active. Nothing here waits on you: an agent verifies the criteria and closes it with specweave complete.",
       );
     });
 

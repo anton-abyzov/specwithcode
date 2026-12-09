@@ -110,6 +110,13 @@ import { useUnplannedNotice } from "../../../studio/unplannedNotice";
 import { HandoffRowAction, HandoffRowBadge } from "../../handoff/HandoffBadge";
 import { designRoute } from "../../design/gallery/designLinks";
 import { SignedOutBanner } from "./SignedOutBanner";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "../../FinderDictation";
+import { finderThreadKey } from "../../finderSearch";
+import { useFinderThreadKeys } from "../../useFinderThreadKeys";
 import { useTx } from "../../../i18n";
 import type { ProviderInstanceEntry } from "../../../providerInstances";
 import {
@@ -246,6 +253,15 @@ export function ThreadsPane({
         : current.filter((name) => name !== group),
     );
   const findShown = findOpen || query !== "";
+  // Voice and meaning: hiding the field turns the microphone off; the pane
+  // keeps its groups and sort, and keeps threads the query reaches by meaning.
+  const findDictation = useFinderDictation({
+    inputRef: findRef,
+    onChange: setQuery,
+    open: findShown,
+    scope: `threads-pane-find:${props.environmentId}`,
+  });
+  const findKeys = useFinderThreadKeys(allThreads, query);
   const findButtonRef = useRef<HTMLButtonElement>(null);
   const [limits, setLimits] = useState<Partial<Record<ThreadPaneGroup["group"], number>>>({});
   // With the project on one machine the composer already names it, so rows stay quiet.
@@ -503,14 +519,22 @@ export function ThreadsPane({
   if (unplannedOnly && unplannedAnswered && unplannedCount === 0) setUnplannedOnly(false);
   const showUnplannedOnly = unplannedOnly && unplannedCount > 0;
   const groups = useMemo(() => {
-    const built = buildThreadPaneGroups(
+    const grouped = buildThreadPaneGroups(
       allThreads,
       sortBy,
-      query,
+      "",
       props.runningSubagents,
       unreachable,
       props.attention,
     );
+    const built = findKeys
+      ? grouped.map((entry) => ({
+          ...entry,
+          threads: entry.threads.filter((thread) =>
+            findKeys.has(finderThreadKey(thread.environmentId, thread.id)),
+          ),
+        }))
+      : grouped;
     const unplannedShown = showUnplannedOnly
       ? built.map((entry) => ({
           ...entry,
@@ -524,7 +548,7 @@ export function ThreadsPane({
   }, [
     props.personal,
     allThreads,
-    query,
+    findKeys,
     sortBy,
     props.runningSubagents,
     props.attention,
@@ -799,7 +823,7 @@ export function ThreadsPane({
           <p role="status">
             {offerStarters && !props.attention
               ? props.personal
-                ? "No topics yet. Ask Percy for a new topic, or pick one below."
+                ? "No topics yet. Ask Persi for a new topic, or pick one below."
                 : "No threads yet. Pick a first task, or ask the coordinator for one."
               : say(
                   threadsSummary(
@@ -840,7 +864,7 @@ export function ThreadsPane({
               }
             >
               <span className="sws-dot" data-tone="waiting" aria-hidden />
-              {props.personal ? "Percy" : machine ? `${machine} coordinator` : "Coordinator"} ·{" "}
+              {props.personal ? "Persi" : machine ? `${machine} coordinator` : "Coordinator"} ·{" "}
               {attentionActionWord(action.reason)}
             </button>
           ))}
@@ -1041,8 +1065,10 @@ export function ThreadsPane({
                   }
                 }}
               />
+              <FinderDictationButton dictation={findDictation} label="project threads" />
             </label>
           ) : null}
+          <FinderDictationStatus dictation={findDictation} />
         </div>
         {matches === 0 &&
         (searching || (anyFilter && matchingRemoteWorkers === 0)) &&

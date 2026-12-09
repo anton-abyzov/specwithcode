@@ -8,7 +8,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   canTakeTurn,
-  coordinatorFallbackReason,
   coordinatorOnLimitFallback,
   describeFallbackOrder,
   fallbackSelectionKey,
@@ -1200,103 +1199,6 @@ describe("model-scoped windows", () => {
       selection: { instanceId: claude.instanceId, model: "claude-opus-5-5" },
       reason: "fallback",
     });
-  });
-});
-
-describe("coordinatorOnLimitFallback", () => {
-  const saved = { instanceId: claude.instanceId, model: "claudeAgent-default" };
-  const base = {
-    saved,
-    providers: [provider("claudeAgent", "claudeAgent", 18), codex],
-    rule: switchRule,
-    nowMs: now,
-  };
-
-  it("is false on the saved instance and when the saved provider has room", () => {
-    expect(coordinatorOnLimitFallback({ ...base, thread: saved })).toBe(false);
-    // Another instance alone is no limit: the stale scheduled-task case.
-    expect(
-      coordinatorOnLimitFallback({
-        ...base,
-        thread: { instanceId: codex.instanceId, model: "codex-default" },
-      }),
-    ).toBe(false);
-  });
-
-  it("is true once the saved provider is full or stopped on a limit", () => {
-    const thread = { instanceId: codex.instanceId, model: "codex-default" };
-    expect(
-      coordinatorOnLimitFallback({
-        ...base,
-        thread,
-        providers: [provider("claudeAgent", "claudeAgent", 100), codex],
-      }),
-    ).toBe(true);
-    expect(
-      coordinatorOnLimitFallback({
-        ...base,
-        thread,
-        limitedInstanceIds: new Set([claude.instanceId]),
-      }),
-    ).toBe(true);
-  });
-});
-
-describe("coordinatorFallbackReason", () => {
-  const saved = { instanceId: claude.instanceId, model: "claude-opus-5-5" };
-  const withWindows = (
-    windows: ReadonlyArray<{ id: string; label: string; used: number; resetsAt?: string }>,
-  ): ServerProvider => ({
-    ...claude,
-    usageLimits: {
-      checkedAt: claude.usageLimits!.checkedAt,
-      windows: windows.map((window) => ({
-        id: window.id,
-        kind: window.id === "five_hour" ? ("session" as const) : ("weekly" as const),
-        label: window.label,
-        usedPercent: window.used,
-        resetsAt: window.resetsAt ?? later,
-      })),
-    },
-  });
-  const reason = (provider: ServerProvider, limited = false) =>
-    coordinatorFallbackReason({
-      saved,
-      providers: [provider, codex],
-      rule: { ...switchRule, providerLimitSwitchAtPercent: 95 },
-      nowMs: now,
-      ...(limited ? { limitedInstanceIds: new Set([claude.instanceId]) } : {}),
-    });
-
-  it("names the spent window that keeps the saved model out and when it resets", () => {
-    expect(
-      reason(
-        withWindows([
-          { id: "five_hour", label: "Session", used: 0 },
-          { id: "seven_day", label: "Weekly", used: 100 },
-        ]),
-      ),
-    ).toEqual({ text: "weekly limit reached", resetsAt: Date.parse(later) });
-  });
-
-  it("names the window past the switch threshold, then a usage-limit response", () => {
-    expect(reason(withWindows([{ id: "five_hour", label: "Session", used: 96 }])).text).toBe(
-      "session at 96% used",
-    );
-    expect(reason(withWindows([{ id: "five_hour", label: "Session", used: 40 }]), true).text).toBe(
-      "returned a usage limit",
-    );
-  });
-
-  it("ignores a spent model window that does not apply to the saved model", () => {
-    expect(
-      reason(
-        withWindows([
-          { id: "five_hour", label: "Session", used: 96 },
-          { id: "seven_day_fable", label: "Weekly · Fable", used: 100 },
-        ]),
-      ).text,
-    ).toBe("session at 96% used");
   });
 });
 

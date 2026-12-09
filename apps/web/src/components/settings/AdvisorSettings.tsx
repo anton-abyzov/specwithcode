@@ -31,6 +31,7 @@ import {
 } from "../ui/number-field";
 import { Switch } from "../ui/switch";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { useProjectPartMode } from "./projectPartMode";
 import { planScopedSettingFieldClear, scopedSettingFieldMixed } from "./scopedSettings";
 import {
   PolicyTooltip,
@@ -41,6 +42,7 @@ import {
   type SettingsReach,
 } from "./settingsLayout";
 import { ADVISOR_TIME_NOTE, SLOWER_WORK_NOTE_LABEL } from "./slowerWorkNotes";
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useRunScopedPlan, useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 /** What an unset advisor model resolves to: the built-in order. */
@@ -144,6 +146,7 @@ export function AdvisorSettings(props: {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const runPlan = useRunScopedPlan();
+  const inProjectPart = useProjectPartMode() !== null;
   if (!advisorSettingsAvailable(connectedEnvironments)) return null;
 
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -168,7 +171,9 @@ export function AdvisorSettings(props: {
   // Each row shows and resets its own field: "Mixed" only when that field
   // differs between the selected machines, and at project scope "Overridden"
   // only when the project's override holds that field.
-  const mixedField = (field: AdvisorField) => scopedSettingFieldMixed(targets, "advisor", field);
+  // Inside a project's model part the fields stay editable: the part names the machines that differ.
+  const mixedField = (field: AdvisorField) =>
+    !inProjectPart && scopedSettingFieldMixed(targets, "advisor", field);
   const mixed = {
     enabled: mixedField("enabled"),
     model: mixedField("model"),
@@ -177,6 +182,8 @@ export function AdvisorSettings(props: {
     maxConsultsPerRun: mixedField("maxConsultsPerRun"),
     briefTokenBudget: mixedField("briefTokenBudget"),
   } satisfies Record<AdvisorField, boolean>;
+  const enabledWords = useMixedSwitch((c) => (c.advisor ?? DEFAULT_ADVISOR_SETTINGS).enabled);
+  const builtInWords = useMixedSwitch((c) => (c.advisor ?? DEFAULT_ADVISOR_SETTINGS).claudeBuiltIn);
   // Rows other than the switch wait for it; a mixed selection keeps them usable.
   const off = !mixed.enabled && !advisor.enabled;
   const builtInOff = off || (!mixed.claudeBuiltIn && !advisor.claudeBuiltIn);
@@ -219,6 +226,7 @@ export function AdvisorSettings(props: {
           <Switch
             aria-label={tx("Let threads ask a stronger model")}
             mixed={mixed.enabled}
+            mixedWords={enabledWords}
             checked={mixed.enabled ? false : advisor.enabled}
             onCheckedChange={(checked) => save({ enabled: Boolean(checked) })}
           />
@@ -292,6 +300,7 @@ export function AdvisorSettings(props: {
           <Switch
             aria-label={tx("Claude's own advisor")}
             mixed={mixed.claudeBuiltIn}
+            mixedWords={builtInWords}
             disabled={off}
             checked={mixed.claudeBuiltIn ? false : advisor.claudeBuiltIn}
             onCheckedChange={(checked) => save({ claudeBuiltIn: Boolean(checked) })}

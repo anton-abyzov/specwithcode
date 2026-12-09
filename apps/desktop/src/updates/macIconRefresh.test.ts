@@ -23,7 +23,6 @@ const base = {
   execPath: EXEC,
   appVersion: "1.0.345",
   iconStamp: "icon.icns:new",
-  hadPriorLaunch: true,
 };
 
 describe("planIconRefresh", () => {
@@ -84,13 +83,10 @@ describe("planIconRefresh", () => {
     ).toMatchObject({ kind: "refresh", offerDockRestart: false });
   });
 
-  it("offers the reload on the first launch after updating from a version without the record", () => {
+  it("never offers the reload without a saved record", () => {
+    // No record means no old icon to compare, even when the service has run
+    // before (from the disk image, say).
     expect(planIconRefresh({ ...base, previous: null })).toMatchObject({
-      kind: "refresh",
-      offerDockRestart: true,
-    });
-    // A new install has nothing cached to replace.
-    expect(planIconRefresh({ ...base, previous: null, hadPriorLaunch: false })).toMatchObject({
       kind: "refresh",
       offerDockRestart: false,
     });
@@ -110,6 +106,12 @@ describe("parseIconRefreshRecord", () => {
 });
 
 // The run builds a macOS app bundle on disk and resolves it with POSIX paths.
+function savedVersion(stateDir: string): string | undefined {
+  return parseIconRefreshRecord(
+    NodeFS.readFileSync(NodePath.join(stateDir, ICON_REFRESH_FILE), "utf8"),
+  )?.version;
+}
+
 describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () => {
   const scratch: string[] = [];
   afterEach(() => {
@@ -126,7 +128,15 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     NodeFS.writeFileSync(NodePath.join(bundle, "Contents", "Resources", "icon.icns"), "icon");
     const stateDir = NodePath.join(root, "userdata");
     NodeFS.mkdirSync(stateDir);
-    if (options.prior) NodeFS.writeFileSync(NodePath.join(stateDir, "environment-id"), "env");
+    // The service's marker is always there once any version has run.
+    NodeFS.writeFileSync(NodePath.join(stateDir, "environment-id"), "env");
+    // An earlier version that recorded a different icon.
+    if (options.prior) {
+      NodeFS.writeFileSync(
+        NodePath.join(stateDir, ICON_REFRESH_FILE),
+        JSON.stringify({ version: "1.0.344", iconStamp: "icon.icns:old" }),
+      );
+    }
     const calls: string[] = [];
     const tools: IconRefreshTools = {
       touch: async (path) => {
@@ -257,7 +267,7 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     expect(asked).toBe(1);
   });
 
-  it("never asks on a new install", async () => {
+  it("never asks without a saved record, even when the data folder was kept", async () => {
     const f = fixture({ prior: false });
     let asked = false;
     await refreshMacIconAfterUpdate({
@@ -277,6 +287,8 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
     });
     expect(asked).toBe(false);
     expect(f.calls).toEqual([`touch ${f.bundle}`, `lsregister -f ${f.bundle}`]);
+    // The baseline record is saved, so a later icon change is offered.
+    expect(savedVersion(f.stateDir)).toBe("1.0.345");
   });
 
   it("never asks in automated runs, and retries a failed registration next launch", async () => {
@@ -306,10 +318,10 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
       },
     });
     expect(asked).toBe(false);
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(false);
+    expect(savedVersion(f.stateDir)).toBe("1.0.344");
     await refreshMacIconAfterUpdate({ ...host, tools: f.tools });
     expect(asked).toBe(false);
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(true);
+    expect(savedVersion(f.stateDir)).toBe("1.0.345");
   });
 
   it("asks again next launch when the app quits before the prompt", async () => {
@@ -331,6 +343,6 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
       whenWindowShown: () => new Promise(() => undefined),
     });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(NodeFS.existsSync(NodePath.join(f.stateDir, ICON_REFRESH_FILE))).toBe(false);
+    expect(savedVersion(f.stateDir)).toBe("1.0.344");
   });
 });

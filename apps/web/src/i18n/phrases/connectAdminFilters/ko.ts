@@ -1,0 +1,32 @@
+import type { PhraseCatalog } from "../../phrases";
+
+/** Korean: the Connect admin Accounts filters (1708). */
+export const connectAdminFiltersKo: PhraseCatalog = {
+  Filters: "필터",
+  "Add filter": "필터 추가",
+  Founder: "파운더",
+  "First seen": "처음 확인",
+  "Last seen": "마지막 확인",
+  "Founder number": "파운더 번호",
+  "Set by an owner": "소유자가 설정",
+  "Free plan": "무료 요금제",
+  "{min} to {max}": "{min}~{max}",
+  "{min} or more": "{min} 이상",
+  "at most {max}": "최대 {max}",
+  "last 24 hours": "지난 24시간",
+  "last {count} days": "지난 {count}일",
+  "since {date}": "{date}부터",
+  "{field}: {value}": "{field}: {value}",
+  "Founders only": "파운더만",
+  "Not founders": "파운더 제외",
+  "At least": "최소",
+  "At most": "최대",
+  To: "종료일",
+  "Remove filter {name}": "필터 {name} 제거",
+  "Matching accounts: {count}": "일치하는 계정: {count}",
+  "Sort accounts by": "계정 정렬 기준",
+  "Sort: {field}": "정렬: {field}",
+  Descending: "내림차순",
+  Ascending: "오름차순",
+  "No account matches these filters.": "이 필터와 일치하는 계정이 없습니다.",
+};

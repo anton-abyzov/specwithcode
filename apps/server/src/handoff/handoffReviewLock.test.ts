@@ -497,11 +497,12 @@ describe("the next fallback on the machine that took a review", () => {
             options,
           ),
         ).toBeNull();
-        // The same stop without the marker would have gone to Claude.
+        // The same stop without the marker would have gone to Claude there
+        // (with the second sign-in present it keeps its model first, 1684).
         expect(
           providerLimitStep(
             { ...stopped, routing: undefined } as never,
-            [claudeFree, codexSpent, workFree],
+            [claudeFree, codexSpent],
             rule as never,
             nowMs,
             options,

@@ -6,10 +6,22 @@ import Testing
   let target = WatchTarget(kind: .aide, environmentId: "env-1", itemId: "percy")
 
   func chat(running: Bool = false, replyId: String? = nil, reply: String? = nil, approval: WatchApproval? = nil, problem: String? = nil, loaded: Bool = true) -> WatchConversation {
-    WatchConversation(target: target, title: "Percy", isLoaded: loaded, isRunning: running, replyId: replyId, reply: reply, approval: approval, problem: problem)
+    WatchConversation(target: target, title: "Persi", isLoaded: loaded, isRunning: running, replyId: replyId, reply: reply, approval: approval, problem: problem)
   }
 
   let approval = WatchApproval(requestId: "r1", title: "Command approval", summary: "git push", details: "git push origin HEAD", choices: [WatchChoice(decision: "approve", label: "Approve"), WatchChoice(decision: "deny", label: "Deny")])
+
+  @Test func recoveredPhoneClearsItsWarningAndPreservesANewerWatchError() {
+    var state = SessionState()
+    let warning = chat(problem: "M1 is offline.")
+    _ = state.apply(warning, speaks: false)
+    _ = state.apply(chat(), speaks: false)
+    #expect(state.problem == nil)
+    _ = state.apply(warning, speaks: false)
+    state.failed("No words were heard.")
+    _ = state.apply(chat(), speaks: false)
+    #expect(state.problem == "No words were heard.")
+  }
 
   @Test func anOldReplyIsNeverSpoken() {
     var state = SessionState()

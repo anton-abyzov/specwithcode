@@ -193,7 +193,17 @@ try {
       await page.waitForTimeout(300);
       const at = (fixture, selector) => page.locator(`[data-fixture="${fixture}"] ${selector}`);
       // The window's own machine, in the sidebar header and beside the coordinator's tag.
-      await assertShown(page, at("sidebar-header", "[data-window-machine]"), "Window on M5", width);
+      // The sidebar pill shows only the name; its sentence is screen-reader text and a tooltip.
+      await assertShown(
+        page,
+        at("sidebar-header", "[data-window-machine] [data-window-machine-name]"),
+        "M5",
+        width,
+      );
+      NodeAssert.equal(
+        (await at("sidebar-header", "[data-window-machine] .sr-only").textContent())?.trim(),
+        "This window runs on M5",
+      );
       await assertShown(
         page,
         at("project-header", "[data-project-machine]"),

@@ -1,7 +1,7 @@
 /**
- * "Use my Percy on <machine>" (1448 D-12, AC-22): the owner's switch for the
+ * "Use my Persi on <machine>" (1448 D-12, AC-22): the owner's switch for the
  * window's own machine, the account's machines with each one's state, and
- * "Undo the merge". Percy belongs to the SpecWithCode Connect account; each
+ * "Undo the merge". Persi belongs to the SpecWithCode Connect account; each
  * machine joins once its own switch is on, and the servers link themselves.
  *
  * The switch is saved by `personalLink.setShared` on the machine it changes,
@@ -16,6 +16,7 @@ import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   type PersonalShareStatus,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -259,7 +260,7 @@ export function PercySharedSetting() {
           ? [
               {
                 environmentId,
-                title: seat.title,
+                title: projectDisplayTitle(seat),
                 linked: (seat.workspaceSettings?.logicalProject?.members.length ?? 0) > 1,
                 memoryFileCount: counts?.[environmentId] ?? null,
               },
@@ -514,11 +515,11 @@ export function PercySharedSetting() {
       text:
         result.direction === "there"
           ? tx(
-              "Allowed: {here} holds access on {machine}. The row turns On after their next Percy check.",
+              "Allowed: {here} holds access on {machine}. The row turns On after their next Persi check.",
               { here: ownLabel, machine: label },
             )
           : tx(
-              "Allowed: {machine} holds access on {here}. The row turns On after their next Percy check.",
+              "Allowed: {machine} holds access on {here}. The row turns On after their next Persi check.",
               { here: ownLabel, machine: label },
             ),
     });
@@ -572,7 +573,7 @@ export function PercySharedSetting() {
         runnerEnvironmentId: personalRoutineRunnerOf(linkedSeats)?.environmentId ?? null,
         canTurnOn: (environmentId) => writable.has(environmentId),
         canAllow,
-        // Only the Connect account's machines: adding one shares Percy's memory with it.
+        // Only the Connect account's machines: adding one shares Persi's memory with it.
         accountMachines: [...accountIds]
           .filter((environmentId) => environmentId !== ownId)
           .map((environmentId) => ({ environmentId, label: labelOf(environmentId) })),
@@ -621,7 +622,7 @@ export function PercySharedSetting() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{tx("Machine")}</TableHead>
-                  <TableHead>{tx("Percy")}</TableHead>
+                  <TableHead>{tx("Persi")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -736,7 +737,7 @@ export function PercySharedSetting() {
                               {tx("Add")}
                             </Button>
                             <span className="text-muted-foreground">
-                              {tx("Then turn Percy on in Settings on {machine}", {
+                              {tx("Then turn Persi on in Settings on {machine}", {
                                 machine: row.label,
                               })}
                             </span>
@@ -810,11 +811,11 @@ export function PercySharedSetting() {
               <DialogDescription>
                 {restore.kind === "undo-merge"
                   ? tx(
-                      "This puts Percy's memory and settings on {machine} back as they were on {date}, before the merge, and turns the switch off. A copy of the current state is kept: Settings then offers to put it back. No chat is touched, and your other machines keep their own Percy.",
+                      "This puts Persi's memory and settings on {machine} back as they were on {date}, before the merge, and turns the switch off. A copy of the current state is kept: Settings then offers to put it back. No chat is touched, and your other machines keep their own Persi.",
                       { machine: ownLabel, date: longDate(restore.point.savedAt) },
                     )
                   : tx(
-                      "This puts Percy's memory and settings on {machine} back as they were just before the undo on {date}. The switch stays off: turn it on to join your other machines again. A copy of the current state is kept: Settings then offers to put it back. No chat is touched, and your other machines keep their own Percy.",
+                      "This puts Persi's memory and settings on {machine} back as they were just before the undo on {date}. The switch stays off: turn it on to join your other machines again. A copy of the current state is kept: Settings then offers to put it back. No chat is touched, and your other machines keep their own Persi.",
                       { machine: ownLabel, date: longDate(restore.point.savedAt) },
                     )}
               </DialogDescription>

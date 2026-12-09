@@ -110,7 +110,7 @@ export function AccountJoinCard(props: AccountJoinCardProps) {
 
 function AccountJoinCardWithConnect(props: BodyProps) {
   // A pending sign-in must not read as signed out, or the card would ask to sign in again.
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const link = usePrimaryCloudLinkState();
   const { openAuthPrompt } = useStudioConnectAuthPrompt();
@@ -121,6 +121,7 @@ function AccountJoinCardWithConnect(props: BodyProps) {
         loaded: isLoaded,
         signedIn: isSignedIn === true,
         account: user?.primaryEmailAddress?.emailAddress ?? null,
+        userId: userId ?? null,
         link: link.data,
       })}
       onSignIn={openAuthPrompt}
@@ -289,7 +290,7 @@ export function AccountJoinCardBody({
             />
             <p className="rounded-lg bg-success/10 px-3 py-2 text-xs">
               {tx(
-                "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.",
+                "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.",
                 { coordinatorLabel: saved.coordinatorLabel },
               )}
             </p>

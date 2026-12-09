@@ -82,6 +82,8 @@ const setup = (
     readonly personal?: boolean;
     /** The calling coordinator runs M1's work, under a grant kept from before scopes or not. */
     readonly grant?: "legacy" | "scoped";
+    /** The caller's work is a single-hop worker's. */
+    readonly singleHop?: boolean;
   } = {},
 ) => {
   const calls: Array<{ readonly method: string; readonly input: unknown }> = [];
@@ -187,7 +189,12 @@ const setup = (
       originOf: (thread) =>
         Effect.succeed(
           [self.id as string, "w1", "w2"].includes(thread.id)
-            ? { coordinatorEnvironmentId: M1, path: [M1], hops: 1 }
+            ? {
+                coordinatorEnvironmentId: M1,
+                path: [M1],
+                hops: 1,
+                ...(options.singleHop === true ? { singleHop: true as const } : {}),
+              }
             : undefined,
         ),
       forCoordinator: (id) =>
@@ -401,6 +408,13 @@ it.effect(
         results: [{ threadId: "off", outcome: "moved" }],
       });
       expect(legacy.handoffCalls()).toHaveLength(1);
+      // A single-hop worker moves nothing to a further machine, even under such a grant.
+      const singleHop = setup({ grant: "legacy", singleHop: true });
+      // Refused at the tool layer, before the move's own grant checks run.
+      expect(yield* singleHop.call({ machine: "mini", threadIds: ["w1"] })).toMatchObject({
+        code: "capability_denied",
+      });
+      expect(singleHop.calls).toEqual([]);
     });
   },
 );

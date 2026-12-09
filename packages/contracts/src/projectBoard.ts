@@ -115,9 +115,19 @@ export const PROJECT_BOARD_SHELVES = ["needsFix", "parked"] as const;
 export const ProjectBoardShelf = Schema.Literals(PROJECT_BOARD_SHELVES);
 export type ProjectBoardShelf = typeof ProjectBoardShelf.Type;
 
+/** High-level workstream kind for filtering the Board. */
+export const PROJECT_BOARD_CARD_KINDS = ["engineering", "marketing"] as const;
+export const ProjectBoardCardKind = Schema.Literals(PROJECT_BOARD_CARD_KINDS);
+export type ProjectBoardCardKind = typeof ProjectBoardCardKind.Type;
+
 export const ProjectBoardCard = Schema.Struct({
   incrementId: TrimmedNonEmptyString,
   title: Schema.NullOr(Schema.String),
+  /** Workstream kind (`engineering` or `marketing`); absent from older servers. */
+  kind: Schema.optional(ProjectBoardCardKind),
+  workKind: Schema.optional(
+    Schema.Literals(["feature", "fix", "release", "marketing", "social-post", "owner-task"]),
+  ),
   /** `metadata.json` status, lower case; `unknown` when it has none. */
   status: Schema.String,
   column: ProjectBoardColumn,

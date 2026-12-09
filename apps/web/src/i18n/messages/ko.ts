@@ -113,7 +113,7 @@ export const ko: Messages = {
   "wizard.access.keepSupervised": "감독 유지",
   "wizard.access.keepCurrent": "현재 권한 유지",
   "wizard.access.saving": "저장 중…",
-  "wizard.access.askedOnce": "한 번만 묻습니다. 설정 > 일반에서 바꿀 수 있습니다.",
+  "wizard.access.askedOnce": "한 번만 묻습니다. 설정 > 프로젝트 > 스레드에서 바꿀 수 있습니다.",
   "wizard.access.saveFailed": "전체 권한이 저장되지 않았습니다. 연결을 확인하고 다시 시도하세요.",
   "wizard.access.calloutTitle": "추천: 전체 권한",
   "wizard.access.calloutIntroSupervised":
@@ -126,9 +126,9 @@ export const ko: Messages = {
   "wizard.access.close": "닫기",
   "wizard.access.onTitle": "전체 권한이 켜졌습니다",
   "wizard.access.onDescription":
-    "이 채팅과 새 채팅에 적용됩니다. 메시지 입력란이나 설정 > 일반에서 바꿀 수 있습니다.",
+    "이 채팅과 새 채팅에 적용됩니다. 메시지 입력란이나 설정 > 프로젝트 > 스레드에서 바꿀 수 있습니다.",
   "wizard.access.undo": "실행 취소",
-  "wizard.access.undoFailed": "실행 취소하지 못했습니다. 설정 > 일반에서 바꾸세요.",
+  "wizard.access.undoFailed": "실행 취소하지 못했습니다. 설정 > 프로젝트 > 스레드에서 바꾸세요.",
 
   "update.downloadFailed": "업데이트를 다운로드하지 못했습니다",
   "update.startFailed": "업데이트 다운로드를 시작하지 못했습니다",
@@ -170,7 +170,8 @@ export const ko: Messages = {
   "limit.next.waiting":
     "초기화가 가까워서 이 스레드는 전환하지 않고 기다렸다가 여기서 다시 시작합니다.",
   "limit.next.resumingNow": "한도가 초기화되어 여기서 다시 시작합니다.",
-  "limit.next.continuesAtReset": "이 스레드는 초기화되면 자동으로 계속됩니다.",
+  "limit.next.continuesAtReset":
+    "이 스레드는 초기화되면 자동으로 계속되며, 한도가 먼저 풀리면 더 일찍 계속됩니다.",
   "limit.next.continuingNow": "한도가 초기화되어 계속 진행합니다.",
   "limit.next.byRule": "프로젝트 규칙에 따라 {label}에서 계속합니다.",
   "limit.title.credits": "API 크레딧을 모두 사용했습니다",
@@ -191,9 +192,9 @@ export const ko: Messages = {
   "limit.project.hint": "이미 한도로 대기 중인 이 프로젝트의 스레드도 계속합니다.",
   "limit.project.label": "한도가 초기화되면 이 프로젝트의 스레드를 자동으로 계속",
   "limit.noReset.withHandoffs":
-    "제공업체가 이 한도의 초기화 시간을 알려 주지 않아 스레드가 자동으로 계속될 수 없습니다. 지금 다른 모델이나 컴퓨터로 전환하거나 초기화 후에 메시지를 보내세요.",
+    "제공업체가 이 한도의 초기화 시간을 알려 주지 않았습니다. 자동 계속이 켜져 있으면 스레드가 스스로 몇 번 다시 시도하고, 계정에 다시 로그인하면 바로 다시 시도합니다. 지금 다른 모델이나 컴퓨터로 전환하거나 초기화 후에 메시지를 보내세요.",
   "limit.noReset":
-    "제공업체가 이 한도의 초기화 시간을 알려 주지 않아 스레드가 자동으로 계속될 수 없습니다. 초기화 후에 메시지를 보내세요.",
+    "제공업체가 이 한도의 초기화 시간을 알려 주지 않았습니다. 자동 계속이 켜져 있으면 스레드가 스스로 몇 번 다시 시도하고, 계정에 다시 로그인하면 바로 다시 시도합니다. 초기화 후에 메시지를 보내세요.",
   "limit.orElsewhere": "또는 지금 다른 모델이나 컴퓨터로 전환:",
   "limit.insteadOfWaiting": "기다리지 않고 다른 모델이나 컴퓨터로 전환:",
   "limit.fallback.hint":
@@ -202,6 +203,7 @@ export const ko: Messages = {
   "limit.otherModelsAria": "다른 대체 모델",
   "limit.otherModels": "다른 모델",
   "limit.chooseModel": "모델 선택",
+  "limit.chooseAnyModel": "다른 모델 선택…",
   "limit.device.hint":
     "이 대화의 요약과 함께 {label}({model})에서 스레드를 시작합니다. 이 기기에서 푸시하지 않은 변경 사항은 함께 가지 않습니다.",
   "limit.device.fresh": "{label}에서 새로 시작(요약만)",

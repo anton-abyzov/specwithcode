@@ -131,7 +131,7 @@ export class NamedProjectCreateError extends Schema.TaggedError<NamedProjectCrea
   }
 }
 
-/** A new personal assistant while Settings keeps Percy off. */
+/** A new personal assistant while Settings keeps Persi off. */
 export class PersonalAssistantDisabledError extends Schema.TaggedError<PersonalAssistantDisabledError>()(
   "PersonalAssistantDisabledError",
   {},
@@ -145,6 +145,27 @@ export type NamedProjectError =
   | NamedProjectFolderError
   | NamedProjectCreateError
   | PersonalAssistantDisabledError;
+
+/**
+ * Why `projects.createNew` refuses `noFolder` with options that need a folder,
+ * instead of dropping them or making a folder after all (1646). Undefined: allowed.
+ */
+export function folderlessCreateRefusal(input: {
+  readonly parentPath?: string | undefined;
+  readonly kind?: "code" | "personal" | undefined;
+  readonly specweave?: boolean | undefined;
+  readonly sample?: string | undefined;
+}): string | undefined {
+  const needsFolder = [
+    input.parentPath === undefined ? null : "a parent folder",
+    input.kind === "personal" ? "a personal assistant" : null,
+    input.specweave === true ? "SpecWeave" : null,
+    input.sample === undefined ? null : "the sample project",
+  ].filter((part): part is string => part !== null);
+  return needsFolder.length === 0
+    ? undefined
+    : `A project with no folder cannot have ${needsFolder.join(", ")}. Create it with no folder and attach one later, or create it with a folder.`;
+}
 
 /** The typed reason a create failure carries to the client, when there is one. */
 export function projectCreateFailureOf(error: NamedProjectError): {
@@ -220,7 +241,7 @@ export class ManagedProjectFolders extends Context.Service<
      * (adding `-2`, `-3`, ... when taken), makes it a Git repository with a
      * README, an icon, and a first commit, then creates the project. Personal
      * projects return this machine's assistant when it has one; a new one is
-     * refused while Settings keeps Percy off, and otherwise claims a private
+     * refused while Settings keeps Persi off, and otherwise claims a private
      * managed folder without invoking Git. With `specweave`, a new code
      * project also runs `specweave init` before the first commit, so its
      * files land in that commit; a failed init keeps the project and returns
@@ -260,6 +281,16 @@ export class ManagedProjectFolders extends Context.Service<
         /** With `sample`: why its own automatic review could not be turned off. */
         readonly sampleAutoReviewError?: string;
       },
+      NamedProjectError
+    >;
+    /**
+     * A code project with no folder (1646): nothing is made on disk, no Git and no
+     * SpecWeave. Its threads run in its app folder until a folder is attached.
+     */
+    readonly createFolderlessProject: (input: {
+      readonly name: string;
+    }) => Effect.Effect<
+      { readonly projectId: ProjectId; readonly workspaceRoot: null },
       NamedProjectError
     >;
     /**
@@ -514,7 +545,11 @@ const make = Effect.gen(function* () {
   const isScratchProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
       Effect.map(
-        Option.exists((project) => isScratchWorkspaceRoot(config.baseDir, project.workspaceRoot)),
+        Option.exists(
+          (project) =>
+            project.workspaceRoot !== null &&
+            isScratchWorkspaceRoot(config.baseDir, project.workspaceRoot),
+        ),
       ),
       // An unreadable project is not Scratch; the launch reports its own
       // project lookup failure.
@@ -920,6 +955,29 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const createFolderlessProject: ManagedProjectFolders["Service"]["createFolderlessProject"] =
+    Effect.fn("ManagedProjectFolders.createFolderlessProject")(function* (input) {
+      const id = yield* crypto.randomUUIDv4.pipe(
+        Effect.mapError(
+          (cause) => new NamedProjectCreateError({ workspaceRoot: namedProjectsRoot, cause }),
+        ),
+      );
+      const project = yield* projects
+        .create({
+          commandId: CommandId.make(`named-project:${id}`),
+          projectId: ProjectId.make(id),
+          title: input.name,
+          kind: "code",
+          workspaceRoot: null,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new NamedProjectCreateError({ workspaceRoot: namedProjectsRoot, cause }),
+          ),
+        );
+      return { projectId: project.id, workspaceRoot: null };
+    });
+
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
@@ -932,7 +990,9 @@ const make = Effect.gen(function* () {
     }
     if (input.kind === "personal") {
       const existing = yield* existingAssistant;
-      if (existing) return { projectId: existing.id, workspaceRoot: existing.workspaceRoot };
+      // An assistant is always made in a folder of its own.
+      if (existing && existing.workspaceRoot !== null)
+        return { projectId: existing.id, workspaceRoot: existing.workspaceRoot };
       // Checked before a folder is claimed, so a refusal leaves nothing behind.
       if (!(yield* ProjectService.personalAssistantEnabled))
         return yield* new PersonalAssistantDisabledError();
@@ -947,7 +1007,8 @@ const make = Effect.gen(function* () {
         ),
       );
       const current = FirstFeatureSample.activeFirstFeatureSample(listed.projects);
-      if (current !== undefined) {
+      // The sample is always made in a folder of its own.
+      if (current !== undefined && current.workspaceRoot !== null) {
         return { projectId: current.id, workspaceRoot: current.workspaceRoot, existing: true };
       }
       name = FirstFeatureSample.firstFeatureSampleName(
@@ -1077,7 +1138,7 @@ const make = Effect.gen(function* () {
         ),
       );
     if (project.workspaceRoot !== workspaceRoot)
-      return { projectId: project.id, workspaceRoot: project.workspaceRoot };
+      return { projectId: project.id, workspaceRoot: project.workspaceRoot ?? workspaceRoot };
     // An assistant has no repository to draw an icon from, so it gets one that
     // tells it apart in the sidebar. The owner can change it like any icon.
     if (input.kind === "personal") {
@@ -1172,6 +1233,7 @@ const make = Effect.gen(function* () {
       input.kind === "personal"
         ? assistantLock.withPermits(1)(createNamedProject(input))
         : namedLock.withPermits(1)(createNamedProject(input)),
+    createFolderlessProject,
   });
 });
 

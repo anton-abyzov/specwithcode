@@ -1,4 +1,4 @@
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { noModelsReason } from "./unlistedCustomModel";
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
@@ -52,7 +52,7 @@ export function describeProviderRow(
     const auth = entry.snapshot.auth;
     // An unverified sign-in still names its credential (Vertex AI, a saved API key).
     if (auth.status !== "unauthenticated") {
-      const account = [auth.label, maskEmail(auth.email) ?? auth.email].filter(Boolean).join(" · ");
+      const account = [auth.label, maskedAccountText(auth.email)].filter(Boolean).join(" · ");
       if (account) lines.push(account);
     }
     const harness = describeHarness(entry);

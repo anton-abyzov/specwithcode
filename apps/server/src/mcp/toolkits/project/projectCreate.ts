@@ -131,7 +131,20 @@ export function refuseUnusableOptions(input: {
   readonly workspaceRoot?: string | undefined;
   readonly parentPath?: string | undefined;
   readonly github?: ProjectCreateToolOptions["github"];
+  readonly noFolder?: boolean | undefined;
+  readonly specweave?: boolean | undefined;
 }): OrchestratorMcpFailure | undefined {
+  if (
+    input.noFolder === true &&
+    (input.workspaceRoot !== undefined ||
+      input.parentPath !== undefined ||
+      input.github !== undefined ||
+      input.specweave === true ||
+      input.kind === "personal")
+  )
+    return invalid(
+      "noFolder makes a project with just its title: omit workspaceRoot, parentPath, github and specweave, and use kind code.",
+    );
   if (input.workspaceRoot !== undefined && input.parentPath !== undefined)
     return invalid(
       "Pass parentPath to make a new project folder in it, or workspaceRoot to register an existing folder, not both.",

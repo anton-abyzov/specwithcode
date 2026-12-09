@@ -76,6 +76,7 @@ const dependencies = Layer.mergeAll(
         throw new Error("full transcript read");
       }),
     hasUnpairedRunInterruptRequest: () => Effect.succeed(false),
+    getThreadShell: () => Effect.succeed(null),
     getTurnStartContext: () =>
       Effect.sync(() => {
         fullReads++;

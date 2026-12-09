@@ -1,3 +1,4 @@
+import { accountMaskNumbers } from "@specweave-studio/shared/maskEmail";
 /**
  * Which account each machine is signed in to, per provider: the grid at the
  * top of Usage > Machines. Rows are machines, columns are providers; a cell
@@ -9,7 +10,7 @@
  * @module usage/machines/machineAccountGridModel
  */
 import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@specweave-studio/contracts";
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import {
   usageAccountKey,
   usageAccountKeyDriver,
@@ -100,7 +101,10 @@ function columnOf(source: ProviderGroupSource): GridColumn {
   const group = providerGroupOf(source);
   return {
     key: group.key,
-    label: group.driver === REGISTRY_DRIVER ? group.label : labelOfDriver(String(source.driver)),
+    label:
+      group.driver === REGISTRY_DRIVER
+        ? (maskedAccountText(group.label) ?? "Account")
+        : labelOfDriver(String(source.driver)),
   };
 }
 
@@ -118,10 +122,10 @@ function entryOfProvider(provider: ServerProvider): GridEntry {
     column: columnOf(provider),
     driver,
     account: {
-      email: name === null ? null : (maskEmail(name) ?? name),
+      email: name,
       plan: auth.label ?? null,
       signIn,
-      instance: instanceName,
+      instance: maskedAccountText(instanceName),
     },
     // Keyed by the sign-in shown, so a machine's last known account still finds its use.
     accountKey: usageAccountKey({ ...provider, auth }),
@@ -142,10 +146,10 @@ function entriesOfReport(report: ShareReport): GridEntry[] {
         }),
         driver,
         account: {
-          email: name === null ? null : (maskEmail(name) ?? name),
+          email: name,
           plan: null,
           signIn: "in",
-          instance: account.label ?? null,
+          instance: maskedAccountText(account.label),
         },
         accountKey: account.accountKey,
       },
@@ -184,6 +188,11 @@ export function buildAccountGrid(input: {
     return { machine, byColumn, readAt };
   });
 
+  const numbers = accountMaskNumbers(
+    perMachine.flatMap(({ byColumn }) =>
+      [...byColumn.values()].flatMap((entries) => entries.map((entry) => entry.account.email)),
+    ),
+  );
   const cellOf = (
     machine: GridMachineSource,
     entries: readonly GridEntry[] | undefined,
@@ -191,7 +200,14 @@ export function buildAccountGrid(input: {
     if (entries === undefined) return null;
     const several = entries.length > 1;
     const accounts = entries
-      .map((entry) => ({ ...entry.account, instance: several ? entry.account.instance : null }))
+      .map((entry) => ({
+        ...entry.account,
+        email: maskedAccountText(
+          entry.account.email,
+          numbers.get(entry.account.email?.trim().toLowerCase() ?? ""),
+        ),
+        instance: several ? entry.account.instance : null,
+      }))
       .toSorted((a, b) => SIGN_IN_ORDER[a.signIn] - SIGN_IN_ORDER[b.signIn]);
     const use = usageOf(machine.report, entries, input);
     return { accounts, usage: use?.own ?? null, otherUsage: use?.other ?? null };

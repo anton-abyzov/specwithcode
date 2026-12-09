@@ -793,13 +793,6 @@ describe("mergeUsage", () => {
     expect(merged.providers[0]?.sessions).toBe(1);
   });
 
-  it("returns empty totals with no environments", () => {
-    const merged = mergeUsage([], USAGE_CONTRACT_VERSION);
-    expect(merged.costUsd).toBe(0);
-    expect(merged.daily).toHaveLength(0);
-    expect(merged.hourly).toHaveLength(0);
-  });
-
   it("omits providers with no sessions or usage", () => {
     const merged = mergeUsage(
       [

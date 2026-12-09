@@ -1,4 +1,7 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupDe } from "./sharedModelSetup/de";
+import { projectModelsDe } from "./projectModels/de";
+import { settingsAreasDe } from "./settingsAreas/de";
 import { syncDe } from "./sync/de";
 import { handoffDe } from "./handoff/de";
 import { iphoneDe } from "./iphone/de";
@@ -17,10 +20,15 @@ import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
 import { starNoticeDe } from "./starNotice/de";
+import { allowedDevicesDe } from "./allowedDevices/de";
 import { featureLoadDe } from "./featureLoad/de";
+import { connectAdminFiltersDe } from "./connectAdminFilters/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
+  ...sharedModelSetupDe,
+  ...projectModelsDe,
+  ...settingsAreasDe,
   ...syncDe,
   ...skillInstallScopeDe,
   ...accountConnectorsDe,
@@ -29,7 +37,9 @@ export const de: PhraseCatalog = {
   ...previewUnreachableDe,
   ...guidedAddDe,
   ...starNoticeDe,
+  ...allowedDevicesDe,
   ...featureLoadDe,
+  ...connectAdminFiltersDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,
@@ -44,7 +54,6 @@ export const de: PhraseCatalog = {
   "Accent color": "Akzentfarbe",
   Account: "Konto",
   "Account name": "Kontoname",
-  "Accounts & integrations": "Konten & Integrationen",
   Actions: "Aktionen",
   "Add a device with a code": "Gerät mit einem Code hinzufügen",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -125,7 +134,6 @@ export const de: PhraseCatalog = {
   "Claude in Chrome (optional)": "Claude in Chrome (optional)",
   "Claude workflow mode": "Claude-Workflow-Modus",
   "Claude workflows": "Claude-Workflows",
-  "Code & machines": "Code & Rechner",
   "Code font": "Code-Schrift",
   "Codex runtime": "Codex-Laufzeit",
   "Collapse composer on scroll": "Eingabefeld beim Scrollen einklappen",
@@ -580,8 +588,8 @@ export const de: PhraseCatalog = {
     "Lege fest, ob das Diff-Panel reine Leerzeichenänderungen standardmäßig ignoriert.",
   "Shared Codex config, sessions, and state.":
     "Gemeinsame Codex-Konfiguration, Sitzungen und Zustand.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "Percy, Ihren persönlichen Assistenten, in der Seitenleiste und Befehlspalette anzeigen. Aus blendet ihn aus, ohne seine Chats zu löschen.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "Persi, Ihren persönlichen Assistenten, in der Seitenleiste und Befehlspalette anzeigen. Aus blendet ihn aus, ohne seine Chats zu löschen.",
   "Show a gentle cue on the captured window.":
     "Einen dezenten Hinweis auf dem aufgenommenen Fenster zeigen.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
@@ -1123,8 +1131,8 @@ export const de: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "Du bist auf {b}. Hier wird Chrome auf {b2} eingerichtet, einem anderen Computer; sein Kopplungscode funktioniert hier in Chrome nicht.",
   "Set up Chrome on {thisComputer}": "Chrome auf {thisComputer} einrichten",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "Jeder Chat, Projekt-Thread und Percy auf {machine} nutzt mit jedem Anbieter gleichzeitig das gekoppelte Chrome-Profil. Jeder arbeitet in eigenen Tabs, in der blauen SpecWithCode-Tabgruppe. Threads auf deinen anderen verbundenen Rechnern können es ebenfalls nutzen, sobald du den Rechner hier erlaubst.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "Jeder Chat, Projekt-Thread und Persi auf {machine} nutzt mit jedem Anbieter gleichzeitig das gekoppelte Chrome-Profil. Jeder arbeitet in eigenen Tabs, in der blauen SpecWithCode-Tabgruppe. Threads auf deinen anderen verbundenen Rechnern können es ebenfalls nutzen, sobald du den Rechner hier erlaubst.",
   "Test connection": "Verbindung testen",
   Reconnect: "Neu verbinden",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1678,9 +1686,6 @@ export const de: PhraseCatalog = {
   "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
     "Der SpecWithCode-Dienst, mit dem diese App verbunden ist (Version {serverVersion}), ist älter als die Unterstützung für Google-Konten. Aktualisiere diesen Dienst, um sie zu nutzen.",
   "Your own OAuth client": "Eigener OAuth-Client",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}Aktiviere in der Google Cloud Console die APIs für Gmail, Google Calendar und Google Drive, richte den Zustimmungsbildschirm ein und erstelle dann Anmeldedaten vom Typ {span} mit dem Anwendungstyp {span2}. Füge hier ID und Secret ein.",
-  "OAuth client ID": "OAuth-Client-ID",
   "Desktop app": "Desktop-App",
   "Google OAuth client ID": "Google-OAuth-Client-ID",
   "Google OAuth client secret": "Google-OAuth-Client-Secret",
@@ -1692,12 +1697,8 @@ export const de: PhraseCatalog = {
   "not connected": "nicht verbunden",
   "Label, such as Work or Personal": "Bezeichnung, etwa Arbeit oder Privat",
   "Save label": "Bezeichnung speichern",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "Angemeldet als {span}. SpecWithCode kann {value} lesen.",
   "your account": "dein Konto",
   "Connect your Google account": "Google-Konto verbinden",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "Wähle, was SpecWithCode lesen darf. Mit Gmail-Entwürfen kann dein Assistent Antworten speichern und eine exakte Kopie erst senden, nachdem du auf seiner Prüfkarte Senden gewählt hast. Der ursprüngliche Entwurf bleibt in Gmail. Google bittet dich, den Zugriff im Browser zu bestätigen.",
   "Connect Google": "Google verbinden",
   "Add another Google account": "Weiteres Google-Konto hinzufügen",
   "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
@@ -1709,21 +1710,13 @@ export const de: PhraseCatalog = {
     "Google kehrt zu {redirectUri} zurück. Läuft SpecWithCode auf einem anderen Rechner, lädt diese Seite nicht: Kopiere die Adresse aus dem Browser und füge sie hier ein.",
   "Address Google sent you to": "Adresse, an die Google dich geschickt hat",
   "Finish sign-in": "Anmeldung abschließen",
-  "Projects that may read each account": "Projekte, die jedes Konto lesen dürfen",
-  "Projects that may read it": "Projekte, die es lesen dürfen",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Lass Percy und die Projekte deiner Wahl dein Gmail, Calendar und Drive lesen, damit Percy dich über deinen Tag informieren, ein Dokument finden oder prüfen kann, wer zu einem Meeting kommt.",
-  "Agents in a project see only the services you turn on for it.":
-    "Agents in einem Projekt sehen nur die Dienste, die du dafür einschaltest.",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "Agents nutzen das Standardkonto, sofern nicht nach einem anderen gefragt wird, und dürfen jedes hier eingeschaltete Konto lesen.",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "Dein persönlicher Assistent. Er hat Zugriff, sobald du ein Konto verbindest.",
   "Hidden on this machine. You can still turn its access off here.":
     "Auf diesem Rechner ausgeblendet. Hier kannst du seinen Zugriff trotzdem ausschalten.",
   "Proactive briefing": "Proaktives Briefing",
-  "No projects yet. Percy above can already use this account.":
-    "Noch keine Projekte. Percy oben kann dieses Konto schon nutzen.",
+  "No projects yet. Persi above can already use this account.":
+    "Noch keine Projekte. Persi oben kann dieses Konto schon nutzen.",
   "No projects yet. Add one to let its agents read this account.":
     "Noch keine Projekte. Füge eines hinzu, damit seine Agents dieses Konto lesen können.",
   "Enable {service} for all active projects": "{service} für alle aktiven Projekte aktivieren",
@@ -1731,10 +1724,8 @@ export const de: PhraseCatalog = {
   "{service} for {title}": "{service} für {title}",
   "Make {account} the default for {title}": "{account} als Standard für {title} festlegen",
   "this account": "dieses Konto",
-  "Percy is opened from its own entry, not as a project":
-    "Percy wird über einen eigenen Eintrag geöffnet, nicht als Projekt",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "Agents lesen. Mit aktivierten Gmail-Entwürfen speichern sie Antwortentwürfe und senden einen nur, wenn du auf einer Antwortkarte Senden wählst; sie ändern oder löschen nie etwas. SpecWithCode spricht von diesem Rechner aus mit Google, speichert die Anmeldung in einer privaten Datei auf diesem Rechner und gibt einem Projekt nichts, bis du es unten einschaltest. Nur Percy hat von Anfang an Zugriff.",
+  "Persi is opened from its own entry, not as a project":
+    "Persi wird über einen eigenen Eintrag geöffnet, nicht als Projekt",
   "Enable for all active projects": "Für alle aktiven Projekte aktivieren",
   "Not now": "Nicht jetzt",
   "{span} · {onCount} of {length} active": "{span} · {onCount} von {length} aktiv",
@@ -2238,7 +2229,6 @@ export const de: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "Angemeldet als {redactedSensitiveText}",
   "Signed in as {value}": "Angemeldet als {value}",
   "Sign-in method": "Anmeldemethode",
-  "Provider default": "Anbieterstandard",
   "Open browser": "Browser öffnen",
   "Copy sign-in link": "Anmeldelink kopieren",
   "Open docs": "Doku öffnen",
@@ -3093,6 +3083,7 @@ export const de: PhraseCatalog = {
   Access: "Zugriff",
   "Show fewer notices": "Weniger Hinweise anzeigen",
   Notices: "Hinweise",
+  "Nothing else needs you right now": "Gerade braucht dich sonst nichts",
   "Show notice details": "Hinweisdetails anzeigen",
   "Notice details": "Hinweisdetails",
   "Dismiss notice": "Hinweis ausblenden",
@@ -3175,6 +3166,8 @@ export const de: PhraseCatalog = {
   "Sent to the agent": "An den Agent gesendet",
   replied: "hat geantwortet",
   chose: "hat gewählt",
+  "Recommended: {value}": "Empfohlen: {value}",
+  "Not the recommended choice": "Abweichend von der Empfehlung",
   "Choose a project": "Projekt wählen",
   "or start without a project": "oder ohne Projekt starten",
   "What should we work on?": "Woran arbeiten wir?",
@@ -3532,6 +3525,11 @@ export const de: PhraseCatalog = {
     "Diese Unterhaltung zurück in ihre Ausgangsunterhaltung mergen",
   "Stop {childNoun}": "{childNoun} stoppen",
   "Agent replies in this project": "Agent-Antworten in diesem Projekt",
+  "Lead with the result in a few plain sentences":
+    "Mit dem Ergebnis beginnen, in wenigen einfachen Sätzen",
+  "Explain the steps behind the result": "Die Schritte hinter dem Ergebnis erklären",
+  "This project's checkouts use different styles":
+    "Die Checkouts dieses Projekts verwenden unterschiedliche Stile",
   "This connection cannot change project settings.":
     "Diese Verbindung kann die Projekteinstellungen nicht ändern.",
   "Conversation shows": "Unterhaltung zeigt",
@@ -3981,10 +3979,8 @@ export const de: PhraseCatalog = {
     "Sieh ihn von hier aus und lass dann Agenten darauf arbeiten.",
   "Open Machines": "Rechner öffnen",
   "Agent device": "Agentengerät",
-  Gmail: "Gmail",
   Calendar: "Kalender",
   Drive: "Drive",
-  "Gmail drafts": "Gmail-Entwürfe",
   "Keybinding for {command}": "Tastenkürzel für {command}",
   "Actions for {command}": "Aktionen für {command}",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -4021,8 +4017,8 @@ export const de: PhraseCatalog = {
   "Signed in": "Angemeldet",
   "Not reported": "Nicht gemeldet",
   "Set up here": "Hier einrichten",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy ist auf jedem Rechner derselbe, auf dem Sie ihn eingeschaltet haben. Ein Chat bleibt auf dem Rechner, auf dem er begonnen wurde.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi ist auf jedem Rechner derselbe, auf dem Sie ihn eingeschaltet haben. Ein Chat bleibt auf dem Rechner, auf dem er begonnen wurde.",
   "This assistant lives on {name}.": "Dieser Assistent lebt auf {name}.",
   "Open this machine's assistant": "Assistenten dieses Rechners öffnen",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4138,8 +4134,6 @@ export const de: PhraseCatalog = {
     "Ein Update wartet bis zu 30 Minuten, bis auf {machine} keine Arbeit mehr läuft. Ist {machine} dann noch beschäftigt, bleibt es bis zum nächsten Update auf seiner Version. „Jetzt aktualisieren“ installiert weiterhin sofort.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "Ein Update wartet, bis auf {machine} keine Arbeit mehr läuft. Ein Mac wartet so lange wie nötig; ein Linux-Rechner wartet bis zu 30 Minuten und bleibt, wenn er dann noch beschäftigt ist, bis zum nächsten Update auf seiner Version. „Jetzt aktualisieren“ installiert weiterhin sofort.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "Wirkt auf {machine} nicht, solange „Threads nach Neustarts fortsetzen“ dort aus ist: pausierte Turns würden nicht weiterlaufen, also warten Updates auf Ruhe. Schalte das unter Einstellungen > Allgemein ein.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} ist nicht erreichbar, daher lässt sich diese Einstellung gerade nicht ändern.",
   "This connection cannot change settings on {machine}.":
@@ -4426,6 +4420,7 @@ export const de: PhraseCatalog = {
   "Connect: checking…": "Connect: wird geprüft…",
   "Connect: could not check": "Connect: konnte nicht geprüft werden",
   "Connect: linked as {account}": "Connect: verknüpft als {account}",
+  "Connect: linked to another account": "Connect: mit einem anderen Konto verknüpft",
   "Connect: not in this build": "Connect: nicht in diesem Build",
   "Connect: not signed in": "Connect: nicht angemeldet",
   "Connect: off by your team's rules": "Connect: durch die Regeln deines Teams aus",
@@ -4622,11 +4617,11 @@ export const de: PhraseCatalog = {
   "{machine} offline": "{machine} offline",
   coordinator: "Koordinator",
   "Link them below to make one project.": "Verknüpfe sie unten zu einem Projekt.",
-  "{value}Messages go to Percy. {value2}": "{value}Nachrichten gehen an Percy. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}Nachrichten gehen an Persi. {value2}",
   "Show only topics that need you in {project}":
     "Nur Themen zeigen, die dich in {project} brauchen",
   "New topic in {title}": "Neues Thema in {title}",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "Erneut fragen",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS wird gebeten, seine Entwicklertools zu installieren, die Git enthalten. Das ist das Log.",
@@ -4776,8 +4771,8 @@ export const de: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "Auf diesem Rechner gibt es noch nichts zur Auswahl.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Aus: Agents auf {machine} dürfen hier Arbeit starten, aber keine geplanten Routinen auf diesem Rechner erstellen, ändern, ausführen oder löschen. Schalte es ein, wenn {machine} hier wiederkehrende Arbeit einrichten soll.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "Auf {coordinatorLabel} können Agents diesen Rechner jetzt wählen. Lass SpecWithCode hier geöffnet; solange dieser Rechner schläft oder die App geschlossen ist, wird er dort als nicht antwortend angezeigt. Zum Beenden wähle „Widerrufen“ unter „Wer hier Arbeit ausführen darf“ in Einstellungen > Rechner.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "Auf {coordinatorLabel} können Agents diesen Rechner jetzt wählen. Lass SpecWithCode hier geöffnet; solange dieser Rechner schläft oder die App geschlossen ist, wird er dort als nicht antwortend angezeigt. Zum Beenden wähle „Stop“ unter „Wer hier Arbeit ausführen darf“ in Einstellungen > Rechner.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "An: Agents auf {machine} dürfen geplante Routinen auf diesem Rechner erstellen, ändern, ausführen und löschen, in den Projekten, die er nutzen darf. Schalte es aus, damit sie hier Arbeit starten, die Zeitpläne aber in Ruhe lassen.",
   "Opening {label} through SpecWithCode Connect…":
@@ -4813,8 +4808,8 @@ export const de: PhraseCatalog = {
   "The same choice as in a chat.": "Dieselbe Auswahl wie in einem Chat.",
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "Diese Rechner sind wie dieser bei {account} angemeldet. Wähle, wessen Agents hier Arbeit starten dürfen.",
-  "This machine has no projects yet. Add a project folder here, or hand a project off to it, then tick it.":
-    "Dieser Rechner hat noch keine Projekte. Füge hier einen Projektordner hinzu oder übergib ihm ein Projekt und hake es dann an.",
+  "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
+    "Dieser Rechner hat noch keine Projekte. Füge hier ein Projekt hinzu oder übergib ihm ein Projekt und hake es dann an.",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "Bis du es hier oder auf {coordinatorLabel} beendest. Nach „Erlauben“ zeigt diese Karte, ob es sich selbst verlängert oder an einem Datum endet.",
   "Until you stop it here or on {coordinatorLabel}. It renews by itself.":
@@ -5681,7 +5676,6 @@ export const de: PhraseCatalog = {
   "New chats start with Full access.": "Neue Chats starten mit vollem Zugriff.",
   "New chats stay Supervised.": "Neue Chats bleiben beaufsichtigt.",
   "New chats keep their current access.": "Neue Chats behalten ihren aktuellen Zugriff.",
-  "Change it in Settings > General.": "Ändern unter Einstellungen > Allgemein.",
   "Files and commands": "Dateien und Befehle",
   "Not changed": "Nicht geändert",
   Change: "Ändern",
@@ -5782,8 +5776,6 @@ export const de: PhraseCatalog = {
   "Already allowed on this Mac.": "Auf diesem Mac schon erlaubt.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "Du kannst das überspringen. Es ist auch unter Einstellungen › Rechner, und Agenten fragen, wenn eine Aufgabe es braucht.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "Nutze claude, codex und specweave auch im Terminal. Fügt deiner Shell-Startdatei einen markierten Block hinzu; du kannst das jederzeit unter Einstellungen > Allgemein ausschalten.",
   "Your Connect sign-in ends at {time}": "Deine Connect-Anmeldung endet um {time}",
   "Sign in again to keep reaching {machines} from this window.":
     "Melde dich erneut an, um {machines} weiter von diesem Fenster aus zu erreichen.",
@@ -6154,4 +6146,9 @@ export const de: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "Öffne auf dem Ausgangscomputer die Übergabe mit /away. Wähle das Ziel, prüfe die Threads und bestätige. Verfolge den Fortschritt im Übergabefenster.",
   "Quick guides": "Kurzanleitungen",
+  "Change it in Settings > Projects > Threads.": "Ändern unter Einstellungen > Projekte > Threads.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "Wirkt auf {machine} nicht, solange „Threads nach Neustarts fortsetzen“ dort aus ist: pausierte Turns würden nicht weiterlaufen, also warten Updates auf Ruhe. Schalte das unter Einstellungen > Rechner > Updates ein.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "Nutze claude, codex und specweave auch im Terminal. Fügt deiner Shell-Startdatei einen markierten Block hinzu; du kannst das jederzeit unter Einstellungen > Rechner > Updates ausschalten.",
 };

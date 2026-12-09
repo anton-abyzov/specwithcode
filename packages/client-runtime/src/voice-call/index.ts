@@ -15,4 +15,3 @@ export {
   type VoiceCallPhase,
   type VoiceCallState,
 } from "./controller.ts";
-export { speakableText, VOICE_CALL_SPOKEN_CHARACTER_LIMIT } from "./speakableText.ts";

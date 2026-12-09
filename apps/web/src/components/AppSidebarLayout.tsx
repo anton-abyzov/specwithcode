@@ -44,6 +44,7 @@ import ThreadSidebar from "./Sidebar";
 import { DeferredViewerOverlayHost } from "./DeferredViewerOverlayHost";
 import { ViewerOverlayRouteGuard } from "./ViewerOverlayRouteGuard";
 import { LowDiskSpaceBanner } from "./LowDiskSpaceBanner";
+import { NextNeedsYouShortcut } from "./NextNeedsYouShortcut";
 import StudioSidebar from "./studio/shell/StudioSidebar";
 import { UnreachableHostsProvider } from "../studio/unreachableHosts";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -71,6 +72,7 @@ import {
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
+import { parseQuickAskOpenAction } from "./quickAsk/quickAsk.logic";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -310,6 +312,11 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
       if (action === "open-screen-share-settings") {
         void navigate({ to: "/settings/machines", hash: "screen-sharing" });
       }
+      // "Open in SpecWithCode" from the quick pop-up (1678): its conversation, here.
+      const quickAsk = parseQuickAskOpenAction(action);
+      if (quickAsk) {
+        void navigate({ to: "/$environmentId/$threadId", params: quickAsk });
+      }
       const feedbackKind = (Object.keys(DESKTOP_FEEDBACK_ACTIONS) as FeedbackKind[]).find(
         (kind) => DESKTOP_FEEDBACK_ACTIONS[kind] === action,
       );
@@ -365,6 +372,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           <DeferredViewerOverlayHost />
           <ViewerOverlayRouteGuard />
           <NavigationHistoryShortcuts />
+          <NextNeedsYouShortcut />
           <MainAppLocationTracker />
         </SidebarProvider>
       </PanelAnimationSuppressionProvider>

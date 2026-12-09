@@ -102,7 +102,7 @@ export class UsageDeliveredReport extends Context.Service<
 interface ProjectRow {
   readonly project_id: string;
   readonly title: string;
-  readonly workspace_root: string;
+  readonly workspace_root: string | null;
   readonly coordinator_thread_id: string | null;
 }
 
@@ -530,20 +530,24 @@ const make = Effect.gen(function* () {
     for (const { projectId, incrementId, folder } of folders.values()) {
       seenRoots.add(`${path.dirname(path.dirname(path.dirname(folder)))}\u0000${incrementId}`);
       const project = projectsById.get(projectId);
-      if (project !== undefined) {
-        const root = yield* Effect.promise(() => incrementRootFor(project.workspace_root, null));
+      // A project with no folder has no planning root.
+      if (project !== undefined && project.workspace_root !== null) {
+        const workspaceRoot = project.workspace_root;
+        const root = yield* Effect.promise(() => incrementRootFor(workspaceRoot, null));
         seenRoots.add(`${root}\u0000${incrementId}`);
       }
     }
     for (const project of snapshot.projects.toSorted((a, b) =>
       a.project_id.localeCompare(b.project_id),
     )) {
+      const workspaceRoot = project.workspace_root;
+      if (workspaceRoot === null) continue;
       const specweave =
         specweaveProjects.get(project.project_id) ??
-        (yield* Effect.promise(() => isSpecweaveProject(project.workspace_root)));
+        (yield* Effect.promise(() => isSpecweaveProject(workspaceRoot)));
       specweaveProjects.set(project.project_id, specweave);
       if (!specweave) continue;
-      const root = yield* Effect.promise(() => incrementRootFor(project.workspace_root, null));
+      const root = yield* Effect.promise(() => incrementRootFor(workspaceRoot, null));
       const names = yield* fs
         .readDirectory(path.join(root, INCREMENTS_DIR))
         .pipe(Effect.orElseSucceed(() => [] as string[]));

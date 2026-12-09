@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { missingCommonOptions } from "@specweave-studio/shared/modelOptionCarry";
 
 import { ACP_SESSION_MODE_OPTION_ID, acpProviderOptionDescriptors } from "./AcpSessionConfig.ts";
 
@@ -259,5 +260,103 @@ describe("acpProviderOptionDescriptors", () => {
     });
 
     expect(descriptors.map((descriptor) => descriptor.id)).toEqual(["mode"]);
+  });
+
+  // Pinned from live probes on December 5, 2026 (increment 1666 reports/):
+  // GitHub Copilot CLI 1.0.121 and Gemini CLI 0.70.0 advertise no fast, speed
+  // or service-tier option. Fast must never be faked with lower effort; when
+  // Copilot ships one, this descriptor-driven mapping surfaces it unchanged.
+  it("yields no fast descriptor for Copilot 1.0.121, which has none to offer", () => {
+    const efforts = (choices: ReadonlyArray<string>) =>
+      choices.map((value) => ({ value, name: value }));
+    const copilot = (model: string, effortChoices: ReadonlyArray<string>) =>
+      acpProviderOptionDescriptors({
+        configOptions: [
+          {
+            id: "mode",
+            name: "Mode",
+            category: "mode",
+            type: "select",
+            currentValue: "agent",
+            options: [
+              { value: "agent", name: "Agent" },
+              { value: "plan", name: "Plan" },
+              { value: "autopilot", name: "Autopilot" },
+            ],
+          },
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            type: "select",
+            currentValue: model,
+            options: [{ value: model, name: model }],
+          },
+          {
+            id: "reasoning_effort",
+            name: "Reasoning Effort",
+            category: "thought_level",
+            type: "select",
+            currentValue: "medium",
+            options: efforts(effortChoices),
+          },
+          {
+            id: "contextTier",
+            name: "Context Size",
+            type: "select",
+            currentValue: "default",
+            options: [
+              { value: "default", name: "Default" },
+              { value: "long_context", name: "Long context" },
+            ],
+          },
+          {
+            id: "allow_all",
+            name: "Permissions",
+            category: "permissions",
+            type: "select",
+            currentValue: "off",
+            options: [
+              { value: "off", name: "Off" },
+              { value: "auto", name: "Auto" },
+              { value: "on", name: "On" },
+            ],
+          },
+        ],
+        modeState: undefined,
+      });
+
+    for (const [descriptors, expected] of [
+      [
+        copilot("claude-opus-5.5", ["low", "medium", "high", "xhigh", "max"]),
+        ["low", "medium", "high", "xhigh", "max"],
+      ],
+      [
+        copilot("gemini-4-neon", ["low", "medium", "high", "xhigh"]),
+        ["low", "medium", "high", "xhigh"],
+      ],
+    ] as const) {
+      expect(descriptors.map((descriptor) => descriptor.id)).toEqual([
+        "mode",
+        "reasoning_effort",
+        "contextTier",
+      ]);
+      const effort = descriptors.find((descriptor) => descriptor.id === "reasoning_effort");
+      expect(effort?.type === "select" && effort.options.map((option) => option.id)).toEqual(
+        expected,
+      );
+      expect(descriptors.some((descriptor) => descriptor.type === "boolean")).toBe(false);
+      expect(missingCommonOptions(descriptors)).toContain("Fast mode");
+      expect(missingCommonOptions(descriptors)).not.toContain("Effort");
+    }
+  });
+
+  it("yields no fast descriptor for Gemini CLI, whose session has no config options", () => {
+    const descriptors = acpProviderOptionDescriptors({
+      configOptions: null,
+      modeState: undefined,
+    });
+    expect(descriptors).toEqual([]);
+    expect(missingCommonOptions(descriptors)).toEqual(["Effort", "Fast mode", "Ultracode"]);
   });
 });

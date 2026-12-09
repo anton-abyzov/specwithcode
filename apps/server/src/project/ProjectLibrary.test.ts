@@ -4,7 +4,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { addProjectLibraryArtifact, readProjectLibrary } from "./ProjectLibrary.ts";
+import {
+  addProjectLibraryArtifact,
+  readProjectLibrary,
+  forgetOfficeScans,
+  scanOfficeFiles,
+} from "./ProjectLibrary.ts";
 
 const roots: string[] = [];
 async function project(options: { specweave?: boolean; hub?: unknown } = {}) {
@@ -424,5 +429,129 @@ describe("addProjectLibraryArtifact", () => {
     await expect(
       NodeFSP.access(NodePath.join(root, ".specweave/project/hub.json.lock")),
     ).rejects.toThrow();
+  });
+});
+
+describe("office files anywhere in the project (1728)", () => {
+  const write = async (root: string, relative: string, text = "{}") => {
+    await NodeFSP.mkdir(NodePath.dirname(NodePath.join(root, relative)), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(root, relative), text);
+  };
+
+  it("lists boards, sheets and forms in a project without SpecWeave", async () => {
+    const root = await project({ specweave: false });
+    await write(root, "course/extras/transistor-binary/diagrams/logic-gates.excalidraw");
+    await write(root, "course/extras/transistor-binary/diagrams/logic-gates.png");
+    await write(root, "budget.sheet.json");
+    await write(root, "forms/signup.form.json");
+    await write(root, "notes.json");
+    const library = await readProjectLibrary(root);
+    expect(library.specweave).toBe(false);
+    expect(library.outputs?.map((file) => file.path).toSorted()).toEqual([
+      "budget.sheet.json",
+      "course/extras/transistor-binary/diagrams/logic-gates.excalidraw",
+      "forms/signup.form.json",
+    ]);
+    expect(library.outputsTruncated).toBeUndefined();
+  });
+
+  it("lists them next to the artifacts folder, each file once", async () => {
+    const root = await project();
+    await write(root, ".specweave/artifacts/plan.excalidraw");
+    await write(root, "docs/flow.excalidraw");
+    const paths = (await readProjectLibrary(root)).outputs?.map((file) => file.path) ?? [];
+    expect(paths.toSorted()).toEqual([
+      ".specweave/artifacts/plan.excalidraw",
+      "docs/flow.excalidraw",
+    ]);
+  });
+
+  it("skips hidden, dependency and build folders, symlinks and nested checkouts", async () => {
+    const root = await project({ specweave: false });
+    const outside = await project({ specweave: false });
+    await write(outside, "secret.excalidraw");
+    await write(root, "kept/a.excalidraw");
+    for (const skipped of [".cache", "node_modules/pkg", "dist", "build", "target", "vendor"])
+      await write(root, `${skipped}/x.excalidraw`);
+    await write(root, "repositories/other/.git/HEAD", "ref");
+    await write(root, "repositories/other/board.excalidraw");
+    await NodeFSP.symlink(outside, NodePath.join(root, "linked"), "dir");
+    await NodeFSP.symlink(
+      NodePath.join(outside, "secret.excalidraw"),
+      NodePath.join(root, "kept", "link.excalidraw"),
+    );
+    const paths = (await readProjectLibrary(root)).outputs?.map((file) => file.path);
+    expect(paths).toEqual(["kept/a.excalidraw"]);
+  });
+
+  it("reads 8 levels and no deeper", async () => {
+    const root = await project({ specweave: false });
+    await write(root, "1/2/3/4/5/6/7/in.excalidraw");
+    await write(root, "1/2/3/4/5/6/7/8/out.excalidraw");
+    const paths = (await readProjectLibrary(root)).outputs?.map((file) => file.path);
+    expect(paths).toEqual(["1/2/3/4/5/6/7/in.excalidraw"]);
+  });
+
+  it("stops at its folder and file limits and says so", async () => {
+    const root = await project({ specweave: false });
+    for (let index = 0; index < 12; index += 1) await write(root, `f${index}/b.excalidraw`);
+    const byFolders = await scanOfficeFiles(await NodeFSP.realpath(root), {
+      depth: 8,
+      folders: 5,
+      files: 500,
+    });
+    expect(byFolders.truncated).toBe(true);
+    expect(byFolders.foldersRead).toBe(5);
+    const byFiles = await scanOfficeFiles(await NodeFSP.realpath(root), {
+      depth: 8,
+      folders: 5000,
+      files: 3,
+    });
+    expect(byFiles.truncated).toBe(true);
+    expect(byFiles.files).toHaveLength(3);
+    // Exactly as many files as the limit, and nothing left unread, is a whole list.
+    const exact = await scanOfficeFiles(await NodeFSP.realpath(root), {
+      depth: 8,
+      folders: 5000,
+      files: 12,
+    });
+    expect(exact.truncated).toBe(false);
+    expect(exact.files).toHaveLength(12);
+    // A slow disk: the scan stops when its time is up and says the list is partial.
+    let clock = 0;
+    const slow = await scanOfficeFiles(await NodeFSP.realpath(root), {
+      depth: 8,
+      folders: 5000,
+      files: 500,
+      timeMs: 100,
+      now: () => (clock += 30),
+    });
+    expect(slow.truncated).toBe(true);
+    expect(slow.foldersRead).toBe(3);
+    const whole = await scanOfficeFiles(await NodeFSP.realpath(root));
+    expect(whole.truncated).toBe(false);
+    expect(whole.files).toHaveLength(12);
+    // One listing per folder: the root and its 12 folders.
+    expect(whole.foldersRead).toBe(13);
+  });
+
+  it("skips build folders in any letter case, and hidden files", async () => {
+    const root = await project({ specweave: false });
+    await write(root, "Build/a.excalidraw");
+    await write(root, "Node_Modules/pkg/b.excalidraw");
+    await write(root, "boards/._c.excalidraw");
+    await write(root, "boards/c.excalidraw");
+    const scan = await scanOfficeFiles(await NodeFSP.realpath(root));
+    expect(scan.files.map((file) => file.path)).toEqual(["boards/c.excalidraw"]);
+  });
+
+  it("reuses a scan for a moment instead of walking the folder on every read", async () => {
+    const root = await project({ specweave: false });
+    await write(root, "a.excalidraw");
+    expect((await readProjectLibrary(root)).outputs).toHaveLength(1);
+    await write(root, "b.excalidraw");
+    expect((await readProjectLibrary(root)).outputs).toHaveLength(1);
+    forgetOfficeScans();
+    expect((await readProjectLibrary(root)).outputs).toHaveLength(2);
   });
 });

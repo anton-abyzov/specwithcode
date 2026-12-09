@@ -26,6 +26,7 @@ import {
   type TelegramChannelPollingState,
   type TelegramChannelStatus,
   type ThreadId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { currentTeamRules, watchTeamRules } from "../teamRules/TeamRules.ts";
@@ -321,7 +322,7 @@ const make = Effect.gen(function* () {
     const active = yield* activeProject;
     if (active === null) return "The channel is off or the project no longer exists.";
     const coordinatorThreadId = active.project.workspaceSettings?.coordinatorThreadId ?? null;
-    const lines = [`Project: ${active.project.title}`];
+    const lines = [`Project: ${projectDisplayTitle(active.project, active.project.title)}`];
     if (active.project.workspaceSettings?.paused === true) lines.push("The project is paused.");
     if (coordinatorThreadId === null) {
       lines.push("The coordinator has not started yet. Open the project in SpecWithCode once.");
@@ -349,7 +350,7 @@ const make = Effect.gen(function* () {
       if (coordinatorThreadId === null) {
         return yield* send(
           chatId,
-          `“${active.project.title}” has no coordinator yet. Open the project in SpecWithCode once so it starts.`,
+          `“${projectDisplayTitle(active.project, active.project.title)}” has no coordinator yet. Open the project in SpecWithCode once so it starts.`,
         );
       }
       const token = yield* Ref.get(tokenRef);
@@ -417,7 +418,9 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
-          const title = Option.isSome(project) ? project.value.title : "your project";
+          const title = Option.isSome(project)
+            ? projectDisplayTitle(project.value, project.value.title)
+            : "your project";
           return yield* send(
             action.chatId,
             `Paired. Messages here go to the coordinator of “${title}”.\n\n${HELP_TEXT}`,
@@ -541,7 +544,7 @@ const make = Effect.gen(function* () {
       const title = shell.title.trim() === "" ? "A thread" : `“${shell.title.trim()}”`;
       yield* send(
         active.chatId,
-        `${title} in ${active.project.title} is waiting for your approval or answer in SpecWithCode.`,
+        `${title} in ${projectDisplayTitle(active.project, active.project.title)} is waiting for your approval or answer in SpecWithCode.`,
       );
     });
 

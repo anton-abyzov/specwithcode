@@ -26,6 +26,8 @@ export interface ConnectAdminAccountList {
   /** False when Clerk could not be read for any page shown: ids only there. */
   readonly identitiesRead: boolean;
   readonly searchTruncated: boolean;
+  /** Accounts that match the filters over every page; null when the relay did not say. */
+  readonly total: number | null;
 }
 
 export function accountListOf(page: RelayAdminAccountsResponse): ConnectAdminAccountList {
@@ -34,6 +36,7 @@ export function accountListOf(page: RelayAdminAccountsResponse): ConnectAdminAcc
     nextCursor: page.nextCursor,
     identitiesRead: page.identities === "read",
     searchTruncated: page.searchTruncated,
+    total: page.total ?? null,
   };
 }
 
@@ -51,6 +54,7 @@ export function appendAccountPage(
     nextCursor: page.nextCursor,
     identitiesRead: list.identitiesRead && page.identities === "read",
     searchTruncated: false,
+    total: page.total ?? list.total,
   };
 }
 

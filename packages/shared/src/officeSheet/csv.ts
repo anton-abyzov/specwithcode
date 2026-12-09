@@ -22,7 +22,9 @@ import {
 export type SheetDelimiter = "," | ";" | "\t";
 
 function csvField(text: string, delimiter: string): string {
-  return text.includes(delimiter) || /["\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  return text.includes(delimiter) || /["\r\n]/.test(text)
+    ? `"${text.replaceAll('"', '""')}"`
+    : text;
 }
 
 /**
@@ -144,7 +146,11 @@ function sameFormat(a: SheetNumberFormat, b: SheetNumberFormat): boolean {
 /** Delimited text as a one-tab Sheet. Amounts like "$4.50" or "12%" keep their format per column. */
 export function csvToSheetDocument(
   text: string,
-  options: { readonly title: string; readonly tabName?: string; readonly delimiter?: SheetDelimiter },
+  options: {
+    readonly title: string;
+    readonly tabName?: string;
+    readonly delimiter?: SheetDelimiter;
+  },
 ): CsvImportResult {
   const rows = parseDelimited(text, options.delimiter ?? detectDelimiter(text));
   const cells: Record<string, SheetCellInput> = {};
@@ -185,9 +191,15 @@ export function csvToSheetDocument(
       cells[cellName({ col, row })] = parsed.input;
       if (parsed.format) {
         const known = columnFormats.get(col);
-        columnFormats.set(col, known === undefined || (known && sameFormat(known, parsed.format)) ? parsed.format : null);
+        columnFormats.set(
+          col,
+          known === undefined || (known && sameFormat(known, parsed.format)) ? parsed.format : null,
+        );
         const extent = columnExtent.get(col);
-        columnExtent.set(col, { first: Math.min(extent?.first ?? row, row), last: Math.max(extent?.last ?? row, row) });
+        columnExtent.set(col, {
+          first: Math.min(extent?.first ?? row, row),
+          last: Math.max(extent?.last ?? row, row),
+        });
       }
     }
   }
@@ -199,8 +211,10 @@ export function csvToSheetDocument(
     formats[`${letters}${extent.first + 1}:${letters}${extent.last + 1}`] = format;
   }
   const title = options.title.trim().slice(0, 200) || "Imported sheet";
-  const tabName = (options.tabName ?? "Sheet1").trim().slice(0, SHEET_LIMITS.tabNameChars) || "Sheet1";
-  const tab: SheetTab = Object.keys(formats).length > 0 ? { name: tabName, cells, formats } : { name: tabName, cells };
+  const tabName =
+    (options.tabName ?? "Sheet1").trim().slice(0, SHEET_LIMITS.tabNameChars) || "Sheet1";
+  const tab: SheetTab =
+    Object.keys(formats).length > 0 ? { name: tabName, cells, formats } : { name: tabName, cells };
   return {
     document: { v: SHEET_ARTIFACT_VERSION, kind: SHEET_ARTIFACT_KIND, title, tabs: [tab] },
     truncated,

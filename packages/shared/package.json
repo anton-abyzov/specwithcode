@@ -4,9 +4,21 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./destructiveCloudAction": {
+      "types": "./src/destructiveCloudAction.ts",
+      "import": "./src/destructiveCloudAction.ts"
+    },
+    "./systemSettingsLinks": {
+      "types": "./src/systemSettingsLinks.ts",
+      "import": "./src/systemSettingsLinks.ts"
+    },
     "./signInSeal": {
       "types": "./src/signInSeal.ts",
       "import": "./src/signInSeal.ts"
+    },
+    "./accountIdentity": {
+      "types": "./src/accountIdentity.ts",
+      "import": "./src/accountIdentity.ts"
     },
     "./maskEmail": {
       "types": "./src/maskEmail.ts",
@@ -67,6 +79,10 @@
     "./taskRepositories": {
       "types": "./src/taskRepositories.ts",
       "import": "./src/taskRepositories.ts"
+    },
+    "./questionRecommendation": {
+      "types": "./src/questionRecommendation.ts",
+      "import": "./src/questionRecommendation.ts"
     },
     "./themePalettes": {
       "types": "./src/themePalettes.ts",
@@ -276,6 +292,10 @@
       "types": "./src/routineBrief.ts",
       "import": "./src/routineBrief.ts"
     },
+    "./projectMemoryMeta": {
+      "types": "./src/projectMemoryMeta.ts",
+      "import": "./src/projectMemoryMeta.ts"
+    },
     "./routineTemplates": {
       "types": "./src/routineTemplates.ts",
       "import": "./src/routineTemplates.ts"
@@ -359,6 +379,10 @@
     "./providerUsageLinks": {
       "types": "./src/providerUsageLinks.ts",
       "import": "./src/providerUsageLinks.ts"
+    },
+    "./sharedModelSetup": {
+      "types": "./src/sharedModelSetup.ts",
+      "import": "./src/sharedModelSetup.ts"
     },
     "./modelReplace": {
       "types": "./src/modelReplace.ts",
@@ -511,6 +535,10 @@
     "./composerContextReferences": {
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"
+    },
+    "./artifactLink": {
+      "types": "./src/artifactLink.ts",
+      "import": "./src/artifactLink.ts"
     },
     "./studioThreadLinks": {
       "types": "./src/studioThreadLinks.ts",
@@ -692,10 +720,6 @@
       "types": "./src/hostClassification.ts",
       "import": "./src/hostClassification.ts"
     },
-    "./dateTime": {
-      "types": "./src/dateTime.ts",
-      "import": "./src/dateTime.ts"
-    },
     "./cliRelease": {
       "types": "./src/cliRelease.ts",
       "import": "./src/cliRelease.ts"
@@ -768,6 +792,10 @@
       "types": "./src/personalAssistant.ts",
       "import": "./src/personalAssistant.ts"
     },
+    "./speakableText": {
+      "types": "./src/speakableText.ts",
+      "import": "./src/speakableText.ts"
+    },
     "./personalAssistantMigration": {
       "types": "./src/personalAssistantMigration.ts",
       "import": "./src/personalAssistantMigration.ts"
@@ -805,7 +833,11 @@
       "import": "./src/coordinatorReplySources.ts"
     },
     "./threadList.cases.json": "./src/threadList.cases.json",
-    "./transcriptDetail.cases.json": "./src/transcriptDetail.cases.json"
+    "./transcriptDetail.cases.json": "./src/transcriptDetail.cases.json",
+    "./meaningfulSearch": {
+      "types": "./src/meaningfulSearch.ts",
+      "import": "./src/meaningfulSearch.ts"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

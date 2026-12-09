@@ -7,7 +7,6 @@ import {
   designAccessAllows,
   designBoundThread,
   designCommentThreads,
-  designId,
   designOperationWrites,
   designSubtreeIds,
   designWritesOverlap,
@@ -44,21 +43,6 @@ function apply(document: DesignDocument, operations: DesignOperation[]): DesignD
 }
 
 describe("designOps", () => {
-  it("creates a one-page document with a frame sized for its kind", () => {
-    const design = fixture();
-    expect(design.pages).toHaveLength(1);
-    expect(frameOf(design)).toMatchObject({ type: "frame", width: 1440, height: 1024 });
-    const slides = newDesignDocument({
-      id: "d_slides",
-      kind: "slides",
-      title: "Deck",
-      now: "2026-10-20T00:00:00.000Z",
-      createdBy: { kind: "user" },
-    });
-    expect(slides.pages[0]!.nodes[0]).toMatchObject({ width: 1920, height: 1080 });
-    expect(designId("n", seeded())).toMatch(/^n_[a-z0-9]{12}$/);
-  });
-
   it("adds, updates, moves and deletes nodes without mutating the input", () => {
     const design = fixture();
     const frozen = JSON.stringify(design);

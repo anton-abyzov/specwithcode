@@ -59,6 +59,15 @@ describe("compileClaudeModelSelection", () => {
     ).not.toHaveProperty("ultracode");
   });
 
+  it("says whether the model offers Ultracode", () => {
+    expect(compileClaudeModelSelection(selection("claude-opus-5-5", [])).offersUltracode).toBe(
+      true,
+    );
+    expect(compileClaudeModelSelection(selection("claude-sonnet-4-6", [])).offersUltracode).toBe(
+      false,
+    );
+  });
+
   it("leaves Ultracode out of the selection identity; the adapter keys it with the mode", () => {
     const identity = (options: NonNullable<ModelSelection["options"]>) =>
       compileClaudeModelSelection(selection("claude-opus-5-5", options)).queryIdentity;
@@ -133,6 +142,71 @@ describe("compileClaudeModelSelection", () => {
         previousRoute: null,
       }),
     ).toEqual({ outcome: undefined, route: null });
+  });
+
+  it("keeps the active route while preserveWarmRoute is true, while honoring disable and model updates", () => {
+    expect(
+      resolveClaudeSessionAdvisor({
+        claudeAdvisor: { kind: "model", model: "claude-fable-5-2", contextLimit: 1_000 },
+        contextTokens: 1_500,
+        previousRoute: "built-in",
+        preserveWarmRoute: true,
+      }),
+    ).toEqual({
+      outcome: { kind: "model", model: "claude-fable-5-2" },
+      route: "built-in",
+    });
+    expect(
+      resolveClaudeSessionAdvisor({
+        claudeAdvisor: { kind: "model", model: "claude-fable-5-2", contextLimit: 1_000 },
+        contextTokens: 200,
+        previousRoute: "studio",
+        preserveWarmRoute: true,
+      }),
+    ).toEqual({
+      outcome: { kind: "disable" },
+      route: "studio",
+    });
+    // Still picks by context size on the first turn when no previous route exists.
+    expect(
+      resolveClaudeSessionAdvisor({
+        claudeAdvisor: { kind: "model", model: "claude-fable-5-2", contextLimit: 1_000 },
+        contextTokens: 1_500,
+        previousRoute: null,
+        preserveWarmRoute: true,
+      }),
+    ).toEqual({
+      outcome: { kind: "disable" },
+      route: "studio",
+    });
+    // Still applies an explicit disable, undefined, or model change immediately.
+    expect(
+      resolveClaudeSessionAdvisor({
+        claudeAdvisor: { kind: "disable" },
+        contextTokens: 10,
+        previousRoute: "built-in",
+        preserveWarmRoute: true,
+      }),
+    ).toEqual({ outcome: { kind: "disable" }, route: null });
+    expect(
+      resolveClaudeSessionAdvisor({
+        claudeAdvisor: undefined,
+        contextTokens: 10,
+        previousRoute: "built-in",
+        preserveWarmRoute: true,
+      }),
+    ).toEqual({ outcome: undefined, route: null });
+    expect(
+      resolveClaudeSessionAdvisor({
+        claudeAdvisor: { kind: "model", model: "claude-opus-5-5", contextLimit: 1_000 },
+        contextTokens: 1_500,
+        previousRoute: "built-in",
+        preserveWarmRoute: true,
+      }),
+    ).toEqual({
+      outcome: { kind: "model", model: "claude-opus-5-5" },
+      route: "built-in",
+    });
   });
 
   it("names what waits for background work", () => {

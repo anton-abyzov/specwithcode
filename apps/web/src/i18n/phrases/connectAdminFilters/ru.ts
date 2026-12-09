@@ -1,0 +1,32 @@
+import type { PhraseCatalog } from "../../phrases";
+
+/** Russian: the Connect admin Accounts filters (1708). */
+export const connectAdminFiltersRu: PhraseCatalog = {
+  Filters: "Фильтры",
+  "Add filter": "Добавить фильтр",
+  Founder: "Основатель",
+  "First seen": "Впервые замечен",
+  "Last seen": "Последний раз замечен",
+  "Founder number": "Номер основателя",
+  "Set by an owner": "Задано владельцем",
+  "Free plan": "Бесплатный план",
+  "{min} to {max}": "от {min} до {max}",
+  "{min} or more": "{min} и больше",
+  "at most {max}": "не больше {max}",
+  "last 24 hours": "последние 24 часа",
+  "last {count} days": "последние {count} дн.",
+  "since {date}": "с {date}",
+  "{field}: {value}": "{field}: {value}",
+  "Founders only": "Только основатели",
+  "Not founders": "Не основатели",
+  "At least": "Не меньше",
+  "At most": "Не больше",
+  To: "По",
+  "Remove filter {name}": "Убрать фильтр {name}",
+  "Matching accounts: {count}": "Подходящих аккаунтов: {count}",
+  "Sort accounts by": "Сортировать аккаунты по",
+  "Sort: {field}": "Сортировка: {field}",
+  Descending: "По убыванию",
+  Ascending: "По возрастанию",
+  "No account matches these filters.": "Ни один аккаунт не подходит под эти фильтры.",
+};

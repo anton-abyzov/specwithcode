@@ -17,7 +17,17 @@ thread runs with the work thread's runtime mode, so read the review before trust
   skipped, one review starts for that increment. It is off by default, because each review
   spends the reviewer's quota.
 
-Review threads are never reviewed themselves, and they are not linked to the increment. A thread
+The automatic review covers a thread a person started and the work handed on from it: a worker
+the coordinator launched or wrote to, and a task handed out with `delegate_task`. The server
+follows the launch back, at most four threads, to a run a person started; every thread on the way
+must be in the same project and started on this machine. Work a routine started, work from
+another machine or an MCP client, and a provider's own subagents are not covered. A thread whose
+own review is **On** is reviewed whoever started its run, and one set to **Off** never is.
+
+It is one review per increment. Nothing starts while a review the thread handed out is still
+running, or when the commit under review already has a recorded review by another model family.
+
+Review threads are never reviewed themselves, whatever they are renamed to, and they are not linked to the increment. A thread
 that only names an increment in its title or branch does not start a review of it; it must claim,
 be linked to, or work on the increment's branch. A review of work in the project root does not
 switch the root's branch; the reviewer diffs the branch from where it is.

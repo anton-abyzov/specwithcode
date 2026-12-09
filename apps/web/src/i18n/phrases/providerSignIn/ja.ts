@@ -30,4 +30,9 @@ export const providerSignInJa: PhraseCatalog = {
   "Checked: sign-in failed.": "確認済み: サインインに失敗しました。",
   "Checked: sign-in could not be verified.": "確認済み: サインインを検証できませんでした。",
   "Checked: not signed in yet.": "確認済み: まだサインインしていません。",
+  "Check {account} sign-in": "{account} のサインインを確認",
+  "Check sign-in": "サインインを確認",
+  "Checking your {account} sign-in on {environmentLabel}…":
+    "{environmentLabel} で {account} のサインインを確認しています…",
+  "Checking the sign-in on {environmentLabel}…": "{environmentLabel} でサインインを確認しています…",
 };

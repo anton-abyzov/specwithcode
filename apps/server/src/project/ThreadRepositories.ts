@@ -31,6 +31,7 @@ import { projectRepositoryCheckouts } from "../orchestration-v2/ThreadLaunchServ
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
+import * as DeclaredRepositories from "./DeclaredRepositories.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -85,6 +86,9 @@ export const addRepositoryToThread = Effect.fn("ThreadRepositories.add")(functio
   readonly submodules: WorktreeSubmodules | null;
   readonly storage: StorageStatus | null;
   readonly addedBy: "agent" | "user";
+  /** Finds a repository the project declares on this machine (DeclaredRepositories); absent: off. */
+  readonly declared?: DeclaredRepositories.DeclaredRepositories["Service"] | undefined;
+  readonly projectId?: ProjectId | undefined;
 }) {
   const path = yield* Path.Path;
   const { worktreePath, branch } = input;
@@ -101,12 +105,31 @@ export const addRepositoryToThread = Effect.fn("ThreadRepositories.add")(functio
   const existing = yield* readWorktreeSet(worktreePath);
   const held = existing?.members ?? [];
   const low = lowDiskRefusal(input.storage);
+  // After the refusals above, so an add that cannot happen never clones.
+  const named =
+    input.declared === undefined || input.projectId === undefined
+      ? { entries: [input.repository], checkouts: input.checkouts }
+      : yield* input.declared
+          .resolve({
+            project: { id: input.projectId, workspaceRoot: input.projectRoot },
+            checkouts: input.checkouts,
+            entries: [input.repository],
+            refuseClone: low,
+          })
+          .pipe(
+            Effect.catch((message) =>
+              refuse(
+                message.includes("could not be cloned") ? "operation_failed" : "invalid_request",
+                message,
+              ),
+            ),
+          );
   const added = yield* addThreadRepository({
     folder: worktreePath,
     existing: held,
     plain: existing === null,
-    entry: input.repository,
-    checkouts: input.checkouts,
+    entry: named.entries[0] ?? input.repository,
+    checkouts: named.checkouts,
     projectRoot: input.projectRoot,
     branch,
     startFromOrigin: input.startFromOrigin,
@@ -203,6 +226,7 @@ export const readThreadRepositories = Effect.fn("ThreadRepositories.read")(funct
  * services answers "no list" and refuses the add.
  */
 export const makeRpc = Effect.gen(function* () {
+  const declared = yield* DeclaredRepositories.DeclaredRepositories;
   const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
   const pathService = yield* Effect.serviceOption(Path.Path);
   const gitWorkflow = yield* Effect.serviceOption(GitWorkflowService.GitWorkflowService);
@@ -273,6 +297,13 @@ export const makeRpc = Effect.gen(function* () {
         yield* projects.value.getById(projectId).pipe(Effect.orElseSucceed(() => Option.none())),
       );
       if (thread === null || project === null) return yield* refused(projectId, "not_found", "");
+      const projectRoot = project.workspaceRoot;
+      if (projectRoot === null)
+        return yield* refused(
+          projectId,
+          "invalid",
+          "This project has no folder. Attach a folder first.",
+        );
       const settings = yield* settingsService.value.getSettings.pipe(
         Effect.mapError(() => refused(projectId, "preparation_failed", "")),
       );
@@ -290,8 +321,8 @@ export const makeRpc = Effect.gen(function* () {
           worktreePath: thread.worktreePath,
           branch: thread.branch,
           usesWorktrees: projectUsesWorktrees(resolved),
-          projectRoot: project.workspaceRoot,
-          checkouts: projectRepositoryCheckouts(project),
+          projectRoot,
+          checkouts: projectRepositoryCheckouts({ ...project, workspaceRoot: projectRoot }),
           repository,
           startFromOrigin: settings.newWorktreesStartFromOrigin,
           submodules: resolved.settings.worktreeSubmodules,
@@ -299,6 +330,8 @@ export const makeRpc = Effect.gen(function* () {
             ? null
             : Option.getOrNull(yield* diskSpace.value.current),
           addedBy: "user",
+          declared,
+          projectId,
         }),
       ).pipe(
         Effect.mapError((refusal) =>

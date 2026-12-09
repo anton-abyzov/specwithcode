@@ -696,7 +696,10 @@ const make = Effect.gen(function* () {
       return yield* failed("This machine does not have that project.", "not_found");
     if (isPersonalAssistantProject(project))
       return yield* failed("A personal project is not synced between machines.", "personal");
-    const root = yield* attempt(() => NodeFSP.realpath(project.workspaceRoot));
+    const workspaceRoot = project.workspaceRoot;
+    if (workspaceRoot === null)
+      return yield* failed("This project has no folder. Attach a folder first.", "invalid");
+    const root = yield* attempt(() => NodeFSP.realpath(workspaceRoot));
     const scanned = yield* sharedScan(root);
     return {
       root,
@@ -709,7 +712,7 @@ const make = Effect.gen(function* () {
   /** Threads with a run or a provider session going, and the folder each works in. */
   const runningThreads = sql<{
     title: string | null;
-    workspaceRoot: string;
+    workspaceRoot: string | null;
     worktreePath: string | null;
   }>`
     SELECT t.title AS "title", p.workspace_root AS "workspaceRoot",
@@ -730,7 +733,9 @@ const make = Effect.gen(function* () {
     const rows = await Effect.runPromise(runningThreads).catch(() => null);
     if (rows === null) return undefined;
     for (const row of rows) {
+      // A thread of a project with no folder, outside a worktree, works in no checkout here.
       const folder = row.worktreePath ?? row.workspaceRoot;
+      if (folder === null) continue;
       const real = await NodeFSP.realpath(folder).catch(() => NodePath.resolve(folder));
       // A thread in a folder outside the checkout and not above it cannot work in it.
       if (

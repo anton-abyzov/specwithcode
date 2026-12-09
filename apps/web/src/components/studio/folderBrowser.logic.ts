@@ -105,7 +105,8 @@ export function typeAheadIndex(names: readonly string[], typed: string, from: nu
 }
 
 export interface KnownProject {
-  readonly workspaceRoot: string;
+  /** Null for a project with no folder; it never matches a folder. */
+  readonly workspaceRoot: string | null;
   readonly title: string;
 }
 
@@ -114,7 +115,9 @@ export function projectAt(
   folder: string,
   projects: readonly KnownProject[],
 ): KnownProject | undefined {
-  return projects.find((project) => sameFolder(project.workspaceRoot, folder));
+  return projects.find(
+    (project) => project.workspaceRoot !== null && sameFolder(project.workspaceRoot, folder),
+  );
 }
 
 export interface FolderOutcome {
@@ -217,13 +220,14 @@ export function outcomeFromServer(outcome: ServerFolderOutcome, slug: string): F
  * Recent places. `skip` drops places listed elsewhere and app-managed storage.
  */
 export function recentParents(
-  projectRoots: readonly string[],
+  projectRoots: readonly (string | null)[],
   skip: readonly string[],
   limit = 3,
 ): string[] {
   const seen = new Set(skip.map(trimmedPath));
   const parents: string[] = [];
   for (const root of projectRoots.toReversed()) {
+    if (root === null) continue;
     const parent = parentFolderOf(root);
     if (parent === null || seen.has(trimmedPath(parent))) continue;
     if (/[\\/]\.[^\\/]+([\\/]|$)/.test(parent)) continue;
@@ -248,7 +252,7 @@ export interface FolderPlace {
  */
 export function projectPlaces(input: {
   readonly projectsFolder: string | null;
-  readonly projectRoots: readonly string[];
+  readonly projectRoots: readonly (string | null)[];
   readonly recent?: readonly string[];
 }): FolderPlace[] {
   const places: FolderPlace[] = [];

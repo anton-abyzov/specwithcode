@@ -57,6 +57,8 @@ import {
   ProjectWorkspaceReadInput,
   ProjectWorkspaceReadResult,
   ProjectWorkspaceError,
+  ProjectAssistantReachProposeInput,
+  ProjectAssistantReachProposeResult,
   ProjectSpecweaveSetUpInput,
   ProjectSpecweaveSetUpResult,
   ProjectSpecweaveSetUpError,
@@ -203,6 +205,7 @@ export const PROJECT_WORKSPACE_RPC_METHODS = {
   projectsBoardMove: "projects.boardMove",
   projectsThreadIncrementLink: "projects.threadIncrementLink",
   projectsCoordinatorMessages: "projects.coordinatorMessages",
+  projectsAssistantReachPropose: "projects.assistantReachPropose",
 } as const;
 const error = Schema.Union([ProjectWorkspaceError, EnvironmentAuthorizationError]);
 const planError = Schema.Union([ProjectPlanError, EnvironmentAuthorizationError]);
@@ -219,6 +222,15 @@ export const ProjectCoordinatorMessagesRpc = Rpc.make(
   {
     payload: ProjectCoordinatorMessagesInput,
     success: ProjectCoordinatorMessagesSnapshot,
+    error,
+  },
+);
+/** Kept out of `projectWorkspaceRpcs` for the same instantiation-limit reason. */
+export const ProjectAssistantReachProposeRpc = Rpc.make(
+  PROJECT_WORKSPACE_RPC_METHODS.projectsAssistantReachPropose,
+  {
+    payload: ProjectAssistantReachProposeInput,
+    success: ProjectAssistantReachProposeResult,
     error,
   },
 );

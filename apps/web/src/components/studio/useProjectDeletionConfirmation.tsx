@@ -1,3 +1,4 @@
+import { projectDisplayTitle } from "@specweave-studio/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 import { Button } from "../ui/button";
@@ -17,7 +18,8 @@ import {
 
 type Target = {
   title: string;
-  workspaceRoot: string;
+  workspaceSettings?: { readonly kind?: string | undefined } | null | undefined;
+  workspaceRoot: string | null;
   environmentLabel?: string | null;
   /** With both, the dialog offers to delete the project's worktrees too. */
   id?: ProjectId;
@@ -25,7 +27,7 @@ type Target = {
 };
 const targetKey = (target: Target) => `${target.environmentId ?? ""}:${target.id ?? ""}`;
 /**
- * The returned receipt is the user's exact text, never a programmatic title.
+ * The dialog requires the exact visible title and returns the stored title for the server check.
  * After the project is deleted, `removeConfirmedWorktrees` removes the
  * worktrees the user ticked for it.
  */
@@ -94,6 +96,7 @@ export function useProjectDeletionConfirmation() {
     },
     [removeWorktrees],
   );
+  const confirmationTitle = target === null ? null : projectDisplayTitle(target, target.title);
   const deletionDialog = (
     <Dialog
       open={target !== null}
@@ -111,11 +114,11 @@ export function useProjectDeletionConfirmation() {
           {target && (
             <div className="grid gap-3">
               <p className="break-all text-sm text-muted-foreground">
-                {target.workspaceRoot}
+                {target.workspaceRoot ?? "No folder"}
                 {target.environmentLabel ? ` · ${target.environmentLabel}` : ""}
               </p>
               <label className="grid gap-2 text-sm">
-                Type {target.title} to confirm
+                Type {confirmationTitle} to confirm
                 <Input
                   aria-label="Confirm project deletion"
                   value={typed}
@@ -133,12 +136,12 @@ export function useProjectDeletionConfirmation() {
           </Button>
           <Button
             variant="destructive"
-            disabled={!target || typed !== target.title}
+            disabled={!target || typed !== confirmationTitle}
             onClick={() => {
-              if (!target || typed !== target.title) return;
+              if (!target || typed !== confirmationTitle) return;
               const confirmed = confirmedWorktreeChoice();
               if (confirmed !== null) confirmedWorktrees.current.set(targetKey(target), confirmed);
-              finish(typed);
+              finish(target.title);
             }}
           >
             Delete project and threads

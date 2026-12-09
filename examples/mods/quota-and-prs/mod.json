@@ -1,7 +1,0 @@
-{
-  "name": "quota-and-prs",
-  "version": "0.1.0",
-  "description": "Provider quota with a trend line, and pull requests per project, in one pane",
-  "main": "./register.js",
-  "permissions": ["usage:read", "git:read"]
-}

@@ -518,7 +518,7 @@ export interface RegisteredRepositories {
  */
 export async function registeredRepositories(
   projects: ReadonlyArray<{
-    readonly workspace_root: string;
+    readonly workspace_root: string | null;
     readonly workspace_settings_json: string | null;
   }>,
 ): Promise<RegisteredRepositories> {
@@ -526,7 +526,10 @@ export async function registeredRepositories(
   const checkouts = new Set<string>();
   const names = new Set<string>();
   const projectRoots = new Set<string>();
-  for (const project of projects) {
+  for (const rawProject of projects) {
+    // A project with no folder registers no repository and no clone root.
+    if (rawProject.workspace_root === null) continue;
+    const project = { ...rawProject, workspace_root: rawProject.workspace_root };
     projectRoots.add(project.workspace_root);
     const folders = [project.workspace_root];
     try {
@@ -656,10 +659,7 @@ export function lsofSpellings(path: string): ReadonlyArray<string> {
   ];
 }
 
-/**
- * Whether lsof's `-Fn` listing names an open file inside `folder` (or one of
- * its spellings), at any depth. Names are compared as lsof writes them.
- */
+/** Match lsof's `-Fn` paths against the folder's literal and escaped Unix spellings. */
 export function lsofListsFileInside(
   stdout: string,
   folders: ReadonlyArray<string>,

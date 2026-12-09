@@ -2,8 +2,9 @@
  * Use-it-or-lose-it alerts: quota that is about to be lost, as plain data.
  * Four things raise one: a window that resets soon with much of it unused, a
  * banked reset about to expire, a subscription renewing with quota unused,
- * and a window the provider reset early. Each alert names one period, so it
- * shows, notifies and is dismissed once per period.
+ * and a window the provider reset early. A fifth says a limit is used up and
+ * when it comes back. Each alert names one period, so it shows, notifies and
+ * is dismissed once per period.
  *
  * @module quotaAlerts
  */
@@ -14,6 +15,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
 } from "@specweave-studio/contracts";
+import { type AccountIdentity, machineList } from "./accountIdentity.ts";
 import { reviewerChain } from "./adversarialReview.ts";
 import { EXPIRING_QUOTA_MIN_LEFT_PERCENT } from "./expiringQuota.ts";
 import { isHeldSource, launchTrackLanes } from "./modelTracks.ts";
@@ -39,7 +41,13 @@ export const EXPECTED_RESET_WINDOW_MS = 24 * HOUR;
 /** An early reset is news for this long. */
 export const EARLY_RESET_NOTICE_MS = 6 * HOUR;
 
-export type QuotaAlertKind = "window" | "bankedReset" | "renewal" | "earlyReset" | "expectedReset";
+export type QuotaAlertKind =
+  | "window"
+  | "bankedReset"
+  | "renewal"
+  | "earlyReset"
+  | "expectedReset"
+  | "spent";
 
 export interface QuotaAlertWindow {
   readonly id: string;
@@ -53,6 +61,13 @@ export interface QuotaAlertWindow {
   readonly durationMs?: number | null;
   /** A weekly or monthly window. A short one refills many times before a renewal, so it never ends with one. */
   readonly long: boolean;
+  /** Fully used (`usedPercent` at 100), not rounded down to nothing left. */
+  readonly spent?: boolean;
+  /**
+   * Caps the whole account. False for a combined figure that is neither the account's
+   * nor one model's (Cursor's "Overall"); such a window never says it is spent.
+   */
+  readonly accountWide?: boolean;
 }
 
 /**
@@ -110,6 +125,8 @@ export interface QuotaAlertAccount {
     /** When the reading that holds this balance was taken; a balance is one per account. */
     readonly checkedAt?: number | null;
   } | null;
+  /** The provider keeps running ordinary turns with an account-wide window spent (Copilot's included models). */
+  readonly stillRuns?: boolean;
 }
 
 /** A period the provider ended before its announced time, from the reset ledger. */
@@ -157,6 +174,37 @@ export interface QuotaAlert {
   readonly count?: number;
   /** When the banked-reset balance was read. */
   readonly checkedAt?: number;
+  /** A spent limit on one model family, so other models still run. */
+  readonly scoped?: boolean;
+  /** A spent account-wide limit the provider still runs ordinary turns past. */
+  readonly stillRuns?: boolean;
+  /**
+   * Lines of the same account folded into this one (one login read through two drivers):
+   * a dismissal covers them too, each for its own period.
+   */
+  readonly mergedKeys?: ReadonlyArray<{
+    readonly key: string;
+    readonly periodEnd: number;
+    readonly accountKey: string;
+  }>;
+}
+
+/**
+ * The key an alert, a dismissal and a track priority go by: the account key
+ * where there is one, else the subscription the provider names
+ * (`<driver>:subscription:<subscriptionKey>`, the renewal key's form). Copilot
+ * reports a GitHub login and a subscription key but no email, and without this
+ * it could never warn. `limitAccountKey` itself stays as it is: history, the
+ * reset ledger and renewal days are saved under it.
+ */
+export function quotaAlertAccountKey(
+  driver: ServerProvider["driver"],
+  email: string | undefined,
+  limits: ServerProvider["usageLimits"] | undefined,
+): string | null {
+  const key = limitAccountKey(driver, email, limits);
+  if (key !== null) return key;
+  return limits?.subscriptionKey ? `${driver}:subscription:${limits.subscriptionKey}` : null;
 }
 
 /** `key` at `periodEnd`, for a list key. Not a period identity: see `coversQuotaAlertPeriod`. */
@@ -228,7 +276,7 @@ export function trackAccountPriorities(input: TrackAccountPriorityInput): Map<st
     const record = (selection: ModelSelection, rank: number) => {
       const provider = byInstance.get(selection.instanceId);
       if (provider === undefined || !canServeSubscriptionModel(provider, selection.model)) return;
-      const key = limitAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
+      const key = quotaAlertAccountKey(provider.driver, provider.auth.email, provider.usageLimits);
       if (key === null) return;
       const previous = priorities.get(key);
       if (previous === undefined || rank < previous) {
@@ -380,6 +428,37 @@ export function quotaAlerts(
         ...(endsWithRenewal && renewsAt !== null ? { renewsAt } : {}),
       });
     }
+    // A weekly or monthly limit used up: what is gone and when it comes back. A short
+    // window refills within hours, and under an hour to the reset there is no news. While
+    // an account-wide window is spent it speaks (the one back last), since a model
+    // family's spent limit changes nothing then; otherwise a model family's does.
+    const spentWindows = account.windows.filter(
+      (window) =>
+        window.spent === true &&
+        window.long &&
+        (window.scoped === true || window.accountWide !== false) &&
+        window.resetsAt !== null &&
+        window.resetsAt - now >= QUOTA_ALERT_MIN_TIME_TO_ACT_MS,
+    );
+    const spent = spentWindows.toSorted(
+      (left, right) =>
+        Number(left.scoped === true) - Number(right.scoped === true) ||
+        (right.resetsAt ?? 0) - (left.resetsAt ?? 0),
+    )[0];
+    if (spent !== undefined && spent.resetsAt !== null) {
+      alerts.push({
+        ...base,
+        key: `${accountKey}|spent:${spent.id}`,
+        periodEnd: spent.resetsAt,
+        kind: "spent",
+        windowId: spent.id,
+        windowResetsAt: spent.resetsAt,
+        windowTitle: spent.title,
+        leftPercent: 0,
+        ...(spent.scoped === true ? { scoped: true } : {}),
+        ...(spent.scoped !== true && account.stillRuns === true ? { stillRuns: true } : {}),
+      });
+    }
   }
   for (const reset of earlyResets) {
     if (reset.endedAt > now || now - reset.endedAt > EARLY_RESET_NOTICE_MS) continue;
@@ -396,9 +475,10 @@ export function quotaAlerts(
       windowTitle: reset.windowTitle,
     });
   }
-  // Imminent losses come before early-reset news; within each, higher-priority tracks
-  // come first, then what is about to be lost soonest.
-  const isNews = (alert: QuotaAlert) => (alert.kind === "earlyReset" ? 1 : 0);
+  // Imminent losses come first, then spent limits, then early-reset news; within each,
+  // higher-priority tracks come first, then what is about to be lost soonest.
+  const isNews = (alert: QuotaAlert) =>
+    alert.kind === "earlyReset" ? 2 : alert.kind === "spent" ? 1 : 0;
   const trackRank = (alert: QuotaAlert) =>
     trackPriorities?.get(alert.accountKey) ?? Number.MAX_SAFE_INTEGER;
   const timeRank = (alert: QuotaAlert) =>
@@ -407,7 +487,15 @@ export function quotaAlerts(
         ? alert.periodEnd
         : Number.MAX_SAFE_INTEGER
       : (alert.expectedUntil ?? alert.periodEnd);
-  return [...alerts].sort(
+  // Two instances signed in to one subscription (Copilot and Copilot Enterprise on one
+  // login) are one account: its line shows once, the first reading speaking.
+  const seen = new Set<string>();
+  const unique = alerts.filter((alert) => {
+    if (seen.has(alert.key)) return false;
+    seen.add(alert.key);
+    return true;
+  });
+  return unique.sort(
     (left, right) =>
       isNews(left) - isNews(right) ||
       trackRank(left) - trackRank(right) ||
@@ -427,13 +515,11 @@ export function driftedQuotaAlertPeriods(
 ): Record<string, number> {
   const moved: Record<string, number> = {};
   for (const alert of alerts) {
-    const end = recorded[alert.key];
-    if (
-      end !== undefined &&
-      alert.periodEnd > end &&
-      coversQuotaAlertPeriod(end, alert.periodEnd)
-    ) {
-      moved[alert.key] = alert.periodEnd;
+    for (const { key, periodEnd } of [alert, ...(alert.mergedKeys ?? [])]) {
+      const end = recorded[key];
+      if (end !== undefined && periodEnd > end && coversQuotaAlertPeriod(end, periodEnd)) {
+        moved[key] = periodEnd;
+      }
     }
   }
   return moved;
@@ -448,7 +534,14 @@ export function visibleQuotaAlerts(
   alerts: readonly QuotaAlert[],
   dismissed: Readonly<Record<string, number>>,
 ): QuotaAlert[] {
-  return alerts.filter((alert) => !coversQuotaAlertPeriod(dismissed[alert.key], alert.periodEnd));
+  // A folded line stays hidden while any of its readings is dismissed for its period.
+  return alerts.filter(
+    (alert) =>
+      !coversQuotaAlertPeriod(dismissed[alert.key], alert.periodEnd) &&
+      !(alert.mergedKeys ?? []).some((folded) =>
+        coversQuotaAlertPeriod(dismissed[folded.key], folded.periodEnd),
+      ),
+  );
 }
 
 /** A balance read over an hour ago may have changed since: say when it was read. */
@@ -466,18 +559,102 @@ const duration = (ms: number): string => {
 };
 
 /**
- * The alert in one sentence, with the subscription already named:
- * "Codex Pro on m4: 62% of its weekly quota resets in 9 h".
+ * Lines that are one account said twice, folded into one: the same login (`identityOf`
+ * returns the same key, such as the provider, plan and lowercased email) with the same
+ * kind and window. One Claude login read through the Claude driver on three machines and
+ * an ACP agent on a fourth is one quota; two lines would read as two accounts. The later
+ * period speaks (the safer "back in"), the machines of both are named, and the folded
+ * keys ride along so one dismissal clears both. A line with no identity key never folds.
  */
-export function describeQuotaAlert(alert: QuotaAlert, label: string, now: number): string {
-  // One account signed in on several machines is still one subscription with one
-  // quota and one balance: say so, rather than list machines as if each had its own.
-  const where =
-    alert.machines.length === 0
-      ? label
-      : alert.machines.length === 1
-        ? `${label} on ${alert.machines[0]}`
-        : `${label} (one account, signed in on ${alert.machines.length} machines)`;
+export function mergeSameAccountAlerts(
+  alerts: readonly QuotaAlert[],
+  identityOf: (alert: QuotaAlert) => string | null,
+): QuotaAlert[] {
+  const groups = new Map<string, QuotaAlert[]>();
+  const order: Array<QuotaAlert | string> = [];
+  for (const alert of alerts) {
+    const identity = identityOf(alert);
+    if (identity === null) {
+      order.push(alert);
+      continue;
+    }
+    const group = [identity, alert.kind, alert.windowTitle ?? "", alert.scoped === true].join("|");
+    const members = groups.get(group);
+    if (members === undefined) {
+      groups.set(group, [alert]);
+      order.push(group);
+    } else members.push(alert);
+  }
+  return order.map((entry) => {
+    if (typeof entry !== "string") return entry;
+    const members = groups.get(entry)!;
+    if (members.length === 1) return members[0]!;
+    // The later period speaks, its reading whole (key, account, driver and period stay
+    // together). Every other reading keeps its own key and period, so a dismissal, a
+    // drift or a sent notification of any of them is checked against its own period.
+    const latest = members.reduce((best, alert) =>
+      alert.periodEnd > best.periodEnd ||
+      (alert.periodEnd === best.periodEnd && alert.key < best.key)
+        ? alert
+        : best,
+    );
+    return {
+      ...latest,
+      machines: [...new Set(members.flatMap((alert) => alert.machines))],
+      mergedKeys: members
+        .filter((alert) => alert !== latest)
+        .map((alert) => ({
+          key: alert.key,
+          periodEnd: alert.periodEnd,
+          accountKey: alert.accountKey,
+        })),
+    };
+  });
+}
+
+/** Every account key a line speaks for, folded ones included. */
+export const quotaAlertAccountKeys = (alert: QuotaAlert): readonly string[] => [
+  alert.accountKey,
+  ...(alert.mergedKeys ?? []).map((folded) => folded.accountKey),
+];
+
+/** Every key and period a dismissal of these lines records, folded ones included. */
+export function quotaAlertDismissals(alerts: readonly QuotaAlert[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const alert of alerts) {
+    out[alert.key] = alert.periodEnd;
+    for (const folded of alert.mergedKeys ?? []) out[folded.key] = folded.periodEnd;
+  }
+  return out;
+}
+
+/**
+ * Who the line is about: "Claude Ultra · an••••ov@gmail.com on m4, m5 and mini". The
+ * identity names the account (masked; see `accountIdentity`), so two lines on one plan
+ * always read apart; without one the plan alone stands, as before. An identity that is
+ * already the machine ("account on win") is not followed by the machines again.
+ */
+export function quotaAlertSubject(
+  alert: Pick<QuotaAlert, "machines">,
+  label: string,
+  identity?: Pick<AccountIdentity, "text" | "kind"> | null,
+): string {
+  const head = identity?.text ? `${label} · ${identity.text}` : label;
+  if (identity?.kind === "machine" || alert.machines.length === 0) return head;
+  return `${head} on ${machineList(alert.machines)}`;
+}
+
+/**
+ * The alert in one sentence, with the subscription and its account already named:
+ * "Codex Pro · an••••ov@gmail.com on m4: 62% of its weekly quota resets in 9 h".
+ */
+export function describeQuotaAlert(
+  alert: QuotaAlert,
+  label: string,
+  now: number,
+  identity?: Pick<AccountIdentity, "text" | "kind"> | null,
+): string {
+  const where = quotaAlertSubject(alert, label, identity);
   const window = (alert.windowTitle ?? "").toLowerCase();
   const left = Math.round(alert.leftPercent ?? 0);
   const inTime = duration(alert.periodEnd - now);
@@ -494,9 +671,21 @@ export function describeQuotaAlert(alert: QuotaAlert, label: string, now: number
       return `${where}: renews in ${duration((alert.renewsAt ?? alert.periodEnd) - now)} with ${left}% of its ${window} quota unused`;
     case "earlyReset":
       return `${where} reset early: ${window} back to 100%`;
+    case "spent": {
+      // "Fable weekly" keeps its model name; "Weekly" reads mid-sentence; requests are
+      // their own noun ("premium requests used up").
+      const title = alert.windowTitle ?? "";
+      const named = alert.scoped === true ? title : title.charAt(0).toLowerCase() + title.slice(1);
+      const what = /requests$/i.test(named) ? named : `${named} limit`;
+      return `${where}: ${what} used up, back in ${inTime}${
+        alert.stillRuns === true ? "; included models still run" : ""
+      }`;
+    }
     case "expectedReset":
-      return `${label} reset expected today: ${left}% left${
-        alert.machines.length === 0 ? "" : ` on ${alert.machines.join(", ")}`
+      return `${quotaAlertSubject({ machines: [] }, label, identity)} reset expected today: ${left}% left${
+        alert.machines.length === 0 || identity?.kind === "machine"
+          ? ""
+          : ` on ${machineList(alert.machines)}`
       } will be replaced`;
   }
 }

@@ -9,6 +9,7 @@ import {
   isGeminiInvalidKeyMessage,
   readGeminiAuthSource,
 } from "../../provider/acp/GeminiAuthSource.ts";
+import { ensureGeminiMultimodalToolUseForSpawn } from "../../provider/acp/GeminiMultimodalToolUse.ts";
 import {
   AcpRegistrySettings,
   defaultInstanceIdForDriver,
@@ -50,6 +51,16 @@ import { makeAcpNativeLoggerFactory } from "../../provider/acp/AcpNativeLogging.
 import * as ProviderEventLoggers from "../../provider/ProviderEventLoggers.ts";
 import { isCommandMissingCause } from "../../provider/providerSnapshot.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
+import { isSignedOut, signedOutMessage } from "../../provider/acp/AcpSignedOutRecord.ts";
+import {
+  COPILOT_USAGE_AGENT_ID,
+  readCopilotConfigUser,
+  resolveCopilotHome,
+} from "../../provider/copilotUsageLimits.ts";
+import {
+  COPILOT_TOKEN_VARIABLE,
+  copilotAccountSpawnEnvironment,
+} from "../../provider/acp/CopilotAccountPin.ts";
 import * as IdAllocator from "../IdAllocator.ts";
 import { makeProviderFailure } from "../ProviderFailure.ts";
 import {
@@ -243,6 +254,51 @@ function acpRegistryMissingCommand(
   });
 }
 
+/**
+ * The spawn with the pinned GitHub account's token for a Copilot CLI that has
+ * no sign-in of its own (see CopilotAccountPin). The session environment
+ * inherits the server's when the spawn asks for that, so both are read.
+ */
+const pinCopilotAccount = (
+  options: AcpRegistryAdapterV2Options,
+  spawn: AcpSessionRuntime.AcpSpawnInput,
+): Effect.Effect<AcpSessionRuntime.AcpSpawnInput, EffectAcpErrors.AcpSpawnError> =>
+  Effect.gen(function* () {
+    const environment: NodeJS.ProcessEnv = {
+      ...(spawn.extendEnv === false ? {} : options.environment),
+      ...spawn.env,
+    };
+    const usageInput = { instanceEnvironment: {}, processEnvironment: environment };
+    const copilotHome = resolveCopilotHome(usageInput, yield* Path.Path);
+    const configLogin = (yield* readCopilotConfigUser(usageInput))?.login;
+    const pinned = yield* copilotAccountSpawnEnvironment({
+      key: { stateDir: options.serverConfig.stateDir, instanceId: options.instanceId, copilotHome },
+      environment,
+      configLogin,
+    });
+    const token = pinned[COPILOT_TOKEN_VARIABLE];
+    return token === undefined || token === environment[COPILOT_TOKEN_VARIABLE]
+      ? spawn
+      : { ...spawn, env: { ...spawn.env, [COPILOT_TOKEN_VARIABLE]: token } };
+  }).pipe(
+    Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+    Effect.provide(Path.layer),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.childProcessSpawner),
+    // Only the person can fix a missing account, so the run settles at once.
+    Effect.mapError(
+      (cause) =>
+        new EffectAcpErrors.AcpSpawnError({
+          command: spawn.command,
+          cause: new ProviderSetupError({
+            instanceId: options.instanceId,
+            operation: "session",
+            detail: cause.message,
+            unavailable: { reason: "signed_out" },
+          }),
+        }),
+    ),
+  );
+
 function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
   return (
     input: AcpAdapterV2RuntimeInput,
@@ -253,6 +309,24 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
   > =>
     Effect.gen(function* () {
       const { processEnvironment, agentEnvironment, modelSelection, ...runtimeInput } = input;
+      // A sign-out in the app holds even while shared credentials still work.
+      const signedOut = yield* isSignedOut({
+        cacheDir: options.serverConfig.providerStatusCacheDir,
+        instanceId: options.instanceId,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+        Effect.provide(Path.layer),
+      );
+      if (signedOut)
+        return yield* new EffectAcpErrors.AcpSpawnError({
+          command: options.settings.agentId || ACP_REGISTRY_PROVIDER,
+          cause: new ProviderSetupError({
+            instanceId: options.instanceId,
+            operation: "session",
+            detail: signedOutMessage("this machine"),
+            unavailable: { reason: "signed_out" },
+          }),
+        });
       const resolved = yield* options.resolver
         .resolve(options.settings, input.cwd, options.environment)
         .pipe(
@@ -271,24 +345,50 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         ...(input.resumeSessionId === undefined ? {} : { resumeSessionId: input.resumeSessionId }),
         spawner: options.childProcessSpawner,
       });
-      const spawn = startupModel?.spawn ?? resolved.spawn;
+      const resolvedSpawn = startupModel?.spawn ?? resolved.spawn;
+      const sessionSpawn =
+        processEnvironment === undefined && agentEnvironment === undefined
+          ? resolvedSpawn
+          : {
+              ...resolvedSpawn,
+              env: { ...resolvedSpawn.env, ...processEnvironment, ...agentEnvironment },
+            };
+      // Per-agent exception, next to the startup model above: a Copilot CLI
+      // without its own sign-in keeps the account it was pinned to. The pin is
+      // read before the app's GitHub token is added, which is for git and gh.
+      const pinnedSpawn =
+        options.settings.agentId === COPILOT_USAGE_AGENT_ID
+          ? yield* pinCopilotAccount(options, sessionSpawn)
+          : sessionSpawn;
+      // Per-agent exception: Gemini CLI reads its settings once at startup,
+      // and without a model definition it sends an image a tool read in a
+      // form Vertex AI rejects for the Gemini 4 models (see
+      // GeminiMultimodalToolUse). Never fails the spawn.
+      yield* ensureGeminiMultimodalToolUseForSpawn({
+        // A local install is Gemini CLI when its command is named gemini.
+        agentId:
+          options.settings.source === "local"
+            ? /^gemini(?:\.(?:exe|cmd|bat))?$/iu.test(
+                options.settings.commandPath.split(/[\\/]/u).pop() ?? "",
+              )
+              ? "gemini"
+              : undefined
+            : options.settings.agentId,
+        spawn: pinnedSpawn,
+        environment: options.environment,
+        model: modelSelection?.model,
+        authMethodId: options.settings.authMethodId,
+        fileSystem: options.fileSystem,
+      });
+      // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
+      const spawn =
+        pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()
+          ? resolvedSpawn
+          : { ...pinnedSpawn, env: withGitHubSpawnEnvironment({ ...pinnedSpawn.env }) };
       const context = yield* Layer.build(
         AcpSessionRuntime.layer({
           ...runtimeInput,
-          // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
-          spawn:
-            processEnvironment === undefined &&
-            agentEnvironment === undefined &&
-            !hasGitHubSpawnToken()
-              ? spawn
-              : {
-                  ...spawn,
-                  env: withGitHubSpawnEnvironment({
-                    ...spawn.env,
-                    ...processEnvironment,
-                    ...agentEnvironment,
-                  }),
-                },
+          spawn,
           ...(options.settings.authMethodId ? { authMethodId: options.settings.authMethodId } : {}),
         }).pipe(
           Layer.provide(

@@ -41,6 +41,10 @@ struct SpecWithCodeWatchApp: App {
       break
     case .settings:
       store.showsSettings = true
+    case .voices:
+      store.showsSettings = true
+      try? await Task.sleep(for: .milliseconds(400))
+      store.showsVoices = true
     case .ready:
       store.talk()
     case .listening:
@@ -56,7 +60,7 @@ struct SpecWithCodeWatchApp: App {
     case .thinking, .talking, .reply:
       store.talk()
       await store.say("What is running?")
-    case .approval, .details:
+    case .approval, .details, .question:
       if let waiting = store.snapshot.needsYou.first { store.open(waiting) }
     case .phoneOnly:
       if let waiting = store.snapshot.needsYou.dropFirst().first { store.open(waiting) }

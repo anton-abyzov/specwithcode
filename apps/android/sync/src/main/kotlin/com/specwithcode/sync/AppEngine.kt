@@ -88,7 +88,7 @@ interface AppEngine {
      * change. Fails with a readable reason when the machine cannot take it; never a silent no-op.
      */
     suspend fun setReplyStyle(style: ReplyStyle, project: ProjectRef): Unit =
-        throw SyncError.SendBlocked("Change how agents reply in SpecWithCode on your computer.")
+        throw SyncError.SendBlocked("Change how agents reply in Persi on your computer.")
 
     /**
      * Sends a message that also switches the thread to [modelSelection] (another model, or the
@@ -156,7 +156,7 @@ interface AppEngine {
     suspend fun connectRemovePhone(phoneId: String) {}
 
     /** Deletes the Connect account, then signs out and forgets the machines reached through it. */
-    suspend fun connectDeleteAccount(): Unit = throw SyncError.SendBlocked("SpecWithCode Connect is not set up in this build.")
+    suspend fun connectDeleteAccount(): Unit = throw SyncError.SendBlocked("Persi Connect is not set up in this build.")
 
     /** Devices waiting for [machineId] to approve them, when this phone may approve there. */
     suspend fun allowDeviceListing(machineId: String): AllowDeviceListing = AllowDeviceListing.Unavailable

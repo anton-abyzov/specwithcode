@@ -37,6 +37,8 @@ import {
   type ProjectBoardResult,
 } from "@specweave-studio/contracts";
 import {
+  boardWorkKind,
+  classifyBoardCardKind,
   incrementShelf,
   isParkedIncrementStatus,
 } from "@specweave-studio/shared/specweaveIncrement";
@@ -380,9 +382,19 @@ async function buildCard(
     !closed && detail.ledgerAt !== null && detail.ledgerAt > (meta.updatedAt ?? "")
       ? detail.ledgerAt
       : meta.updatedAt;
+  const classification = {
+    kind: meta.kind,
+    category: meta.category,
+    type: meta.type,
+    tags: meta.tags,
+    incrementId: id,
+    title: meta.title,
+  };
   const card: ProjectBoardCard = {
     incrementId: id,
     title: meta.title,
+    kind: classifyBoardCardKind(classification),
+    workKind: boardWorkKind(classification),
     status: meta.status,
     column,
     tasks: {

@@ -1,5 +1,5 @@
 import {
-  logicalProjectTitle,
+  projectDisplayTitle,
   repositoryGroupingKeyOf,
   repositoryRelativePathOf,
   type EnvironmentId,
@@ -69,7 +69,7 @@ export interface MachineProjectInput {
   readonly environmentId: EnvironmentId;
   readonly id: string;
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
   readonly workspaceSettings?:
     | {
@@ -280,7 +280,7 @@ export function isSharedProject(project: MachineProjectInput): boolean {
 }
 
 function repositoryKeyOf(project: MachineProjectInput): string | null {
-  if (!project.repositoryIdentity) return null;
+  if (!project.repositoryIdentity || project.workspaceRoot === null) return null;
   const inside = repositoryRelativePathOf(
     project.workspaceRoot,
     project.repositoryIdentity.rootPath,
@@ -517,7 +517,7 @@ function projectsOn(
           }));
       lists[projectListOf(project)].push({
         key: project.workspaceSettings?.logicalProject?.id ?? project.id,
-        title: logicalProjectTitle(project),
+        title: projectDisplayTitle(project),
         ...words,
         alsoOn: elsewhere.map((copy) => copy.name),
         elsewhere,
@@ -545,7 +545,7 @@ function projectsOn(
           : "own";
       lists[list].push({
         key: logical.id,
-        title: logicalProjectTitle(project),
+        title: projectDisplayTitle(project),
         role: null,
         roleLabel: "Connect to see its state",
         roleHelp:

@@ -715,3 +715,11 @@ export function filterProjectArtifacts(input: {
     chips,
   };
 }
+
+/**
+ * How many artifacts the project's Artifacts tab can show: none while the project has
+ * no folder, since the tab then offers to attach one instead of listing anything.
+ */
+export function visibleProjectArtifactCount(workspaceRoot: string | null, listed: number): number {
+  return workspaceRoot === null ? 0 : listed;
+}

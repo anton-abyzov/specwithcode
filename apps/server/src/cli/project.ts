@@ -43,7 +43,7 @@ import { listProjects, printJson, reportToolErrors, table, toolFlags } from "./t
 type ProjectMutationTarget = {
   readonly id: ProjectId;
   readonly title: string;
-  readonly workspaceRoot: string;
+  readonly workspaceRoot: string | null;
 };
 
 type ProjectCommandExecutionMode = "live" | "offline";
@@ -615,7 +615,10 @@ const projectRenameCommand = Command.make("rename", {
           snapshot,
           identifier: flags.project,
         });
-        const nextTitle = yield* resolveProjectTitle(project.workspaceRoot, flags.title);
+        const nextTitle = yield* resolveProjectTitle(
+          project.workspaceRoot ?? project.title,
+          flags.title,
+        );
         if (nextTitle === project.title) {
           return `Project ${project.id} is already named ${nextTitle}.`;
         }

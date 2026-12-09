@@ -177,6 +177,7 @@ export function useModelPickerUsage(
       return availabilityText(state, {
         provider: entry?.displayName ?? "This provider",
         account: entry ? planLabel(entry.snapshot.auth) : null,
+        identity: entry?.snapshot.auth.email ?? null,
         machine: machineLabel,
         nowMs,
         formatAt,

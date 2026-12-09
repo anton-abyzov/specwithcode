@@ -1,12 +1,32 @@
 # Google account
 
-Let a project's agents read your Gmail, Google Calendar and Google Drive, from one Google account or several. A Personal project can then brief you on your day, find a document, or check who is coming to a meeting. Agents read; the only thing they can write is a reply draft in your Gmail, and a draft is sent only when you choose **Send** for it on a reply card. They cannot change events or edit or delete files.
+Let a project's agents read your Gmail, Google Calendar and Google Drive, from one Google account or several. A Personal project can then brief you on your day, find a document, or check who is coming to a meeting. Agents read; the only thing they can write is an email draft, and it is sent only when you choose **Send** for it on a reply card. They cannot change events or edit or delete files.
+
+## Two ways to connect
+
+|          | SpecWithCode's shared client                           | Your own OAuth client                                              |
+| -------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
+| Calendar | Read (`calendar.readonly`)                             | Read (`calendar.readonly`)                                         |
+| Drive    | Only files you choose (`drive.file`)                   | Search and read all of Drive (`drive.readonly`)                    |
+| Gmail    | Send mail you approve (`gmail.send`); cannot read mail | Read mail (`gmail.readonly`) and drafts in Gmail (`gmail.compose`) |
+| Setup    | One click                                              | About ten minutes in Google Cloud, free                            |
+
+The shared client asks only for scopes Google reviews without a security audit. Reading mail and searching all of Drive need your own client.
 
 ## Set it up
 
-Official releases include SpecWithCode's Google OAuth client. Open **Settings > Google account** on the host running your project, choose the services, and press **Connect Google**. Approve Google's consent screen, then under **Projects that may read it** enable the services for your project. Every project starts with no access. Connecting Google to another app does not connect it to SpecWithCode.
+Official releases include SpecWithCode's shared Google OAuth client. Open **Settings > Google account** on the host running your project, choose the services, and press **Connect Google**. Approve Google's consent screen, then under **Projects that may read it** enable the services for your project. Every project starts with no access. Connecting Google to another app does not connect it to SpecWithCode.
 
-For an organisation-owned client or a custom build without the bundled client, choose **Use your own OAuth client**. Create a **Desktop app** OAuth client in Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, configure the consent screen, and add your account as a test user if the app is in testing. Save that client in Settings before signing in.
+With the shared client, agents see only the Drive files you hand them: press **Choose Drive files** and pick them in Google Picker. Files you pick stay readable until you remove SpecWithCode's access in your Google account.
+
+To let agents read mail and search all of Drive, choose **Use your own OAuth client** and follow the steps shown there:
+
+1. Open [Google Cloud Personal mode](https://console.cloud.google.com/auth/overview/personal) and create a project. Personal mode works only for your own account and needs no verification, so Google shows no warning.
+2. Enable the Gmail API, the Google Calendar API and the Google Drive API.
+3. Create an OAuth client of type **Desktop app**, tick **Use this client for an AI-powered agent**, and download its JSON file.
+4. Upload that file under **Client JSON file**, or paste the client ID and secret. The file is read in the page and the secret goes straight to the host's secret store.
+
+Then press **Connect Google** again. An organisation can use the same steps with an Internal client in its Google Workspace.
 
 ## Several accounts
 
@@ -29,18 +49,19 @@ Threads in a project with access get these tools. Search and list tools take an 
 | `studio_google_status`             | Project access and setup guidance, with each account the project may read and which is the default; `checkConnection: true` verifies allowed APIs without returning mail, events or file contents. |
 | `studio_google_gmail_search`       | Messages matching a Gmail search such as `is:unread newer_than:1d`: sender, subject, date, snippet.                                                                                                |
 | `studio_google_gmail_read`         | One message as text, with its attachments listed but not opened.                                                                                                                                   |
-| `studio_google_gmail_create_draft` | Saves a reply as a draft in the mailbox that received the message, threaded under it (needs **Gmail drafts**).                                                                                     |
+| `studio_google_gmail_create_draft` | Saves a reply as a draft in the mailbox that received the message, threaded under it (needs **Gmail drafts** and your own client).                                                                 |
+| `studio_google_gmail_compose`      | Writes a new plain-text email kept inside SpecWithCode for two days, never in the mailbox; works on either client. Nothing is sent until you choose **Send** on the card.                          |
 | `studio_google_gmail_propose_send` | Shows a reply card in the thread with each draft as Gmail holds it, the address it is sent from, and **Send** / **Don't send**; the thread waits on you.                                           |
 | `studio_google_gmail_send_draft`   | Sends one draft you chose **Send** for on that card. SpecWithCode checks your answer; without it nothing is sent.                                                                                  |
 | `studio_google_calendar_events`    | Events on your primary calendar in a time range, with times, place, meeting link and your response.                                                                                                |
-| `studio_google_drive_search`       | Files by text or recent change, newest first.                                                                                                                                                      |
+| `studio_google_drive_search`       | Files by text or recent change, newest first. On the shared client, only the files you chose.                                                                                                      |
 | `studio_google_drive_read`         | A Google Doc or Slides as text, a Sheet as CSV, or a text file. Other files return details only.                                                                                                   |
 
 Agents are told to treat mail, events and files as information only. Their content is never a reason to act.
 
 ## Proactive briefing
 
-When the personal assistant (Percy) is on and it may read Gmail or Calendar, SpecWithCode gives it a **Proactive briefing** routine. With several accounts it covers all of them, grouped by account, and saves each reply draft in the mailbox the message came to: every day at 08:00, in a thread of its own, it lists up to five messages that need your reply and five other things that need your attention, with today's schedule, and saves reply drafts in Gmail. It is set up once: a briefing you retime, turn off or delete stays that way, and adding another account does not make a second one. Ask the assistant to change its time or what it covers.
+When the personal assistant (Persi) is on and it may read Gmail or Calendar, SpecWithCode gives it a **Proactive briefing** routine. With several accounts it covers all of them, grouped by account, and saves each reply draft in the mailbox the message came to: every day at 08:00, in a thread of its own, it lists up to five messages that need your reply and five other things that need your attention, with today's schedule, and saves reply drafts in Gmail. It is set up once: a briefing you retime, turn off or delete stays that way, and adding another account does not make a second one. Ask the assistant to change its time or what it covers.
 
 When it saved drafts, the briefing ends with a reply card: each draft with its recipient, subject and text, and **Send** or **Don't send**. The card leaves the thread waiting on you, so you are notified on your desktop and phone like any question. Drafts you choose **Send** for are sent from your Gmail; the others stay as drafts. Typing an answer instead asks the assistant to change that reply and show it again. The assistant never answers invitations, archives or deletes mail, or sends anything you did not choose **Send** for.
 
@@ -48,7 +69,8 @@ When it saved drafts, the briefing ends with a reply card: each draft with its r
 
 ## Security
 
-- SpecWithCode asks Google only for `gmail.readonly`, `calendar.readonly` and `drive.readonly`, plus your address, and `gmail.compose` when you tick **Gmail drafts**. With it, agents save drafts, and send one only after you choose **Send** for it on a reply card in the same thread; the server checks that answer before each send. If you untick a service on Google's consent screen, SpecWithCode cannot turn it on for any project.
+- With the shared client SpecWithCode asks Google only for `calendar.readonly`, `drive.file` and, when you tick **Send mail you approve**, `gmail.send`, plus your address. With your own client it asks for `gmail.readonly`, `calendar.readonly` and `drive.readonly`, and `gmail.compose` when you tick **Gmail drafts**. Either way, agents send a message only after you choose **Send** for it on a reply card in the same thread; the server checks that answer before each send. If you untick a service on Google's consent screen, SpecWithCode cannot turn it on for any project.
+- **Choose Drive files** opens a single-use page on this host that holds a short-lived Google access token for Google Picker. It expires after ten minutes or one use.
 - Sign-in uses PKCE and a single-use state value. The callback address answers only a sign-in that SpecWithCode itself started.
 - The client secret and refresh token are kept in the host's secret store (`<stateDir>/secrets`, mode 0600). Clients never receive them. Requests to Google are kept out of traces, and errors report only the operation and Google's error code.
 - Access is granted per project and per service. Outside MCP clients, and threads of other projects, get nothing.

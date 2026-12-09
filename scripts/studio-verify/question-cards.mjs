@@ -111,9 +111,28 @@ try {
     await page.locator("[data-question-reply-in-chat]").click();
     assert.equal(await page.evaluate(() => document.activeElement?.id), "composer");
     // The answered record names the choice, who chose and when.
-    const decision = page.locator("[data-decision-card]");
-    assert.match(await decision.innerText(), /Decision[\s\S]*Clear caches[\s\S]*You chose ·/);
+    const decision = page.locator('[data-fixture="decision"] [data-decision-card]');
+    assert.match(
+      await decision.innerText(),
+      /Decision[\s\S]*Clear caches[\s\S]*Sent to the agent ·/,
+    );
     await decision.screenshot({ path: path.join(output, `decision-card-${theme}.png`) });
+    // An answer against the recommendation shows closed and names it open (1746).
+    const differs = page.locator('[data-fixture="decision-differs"]');
+    assert.equal(await differs.locator("[data-decision-differs]").first().isVisible(), true);
+    assert.equal(await differs.locator("[data-decision-recommendation]").count(), 1);
+    assert.match(
+      await differs.locator("[data-decision-recommendation]").innerText(),
+      /Recommended: A, Curator outreach/,
+    );
+    assert.equal(await differs.locator("[data-decision-recommended]").count(), 1);
+    await differs.screenshot({
+      path: path.join(output, `decision-card-recommendation-${theme}.png`),
+    });
+    await page.setViewportSize({ width: 380, height: 900 });
+    await differs.screenshot({
+      path: path.join(output, `decision-card-recommendation-narrow-${theme}.png`),
+    });
     assert.deepEqual(errors, []);
     receipt.cases.push({ theme, passed: true });
     await page.close();

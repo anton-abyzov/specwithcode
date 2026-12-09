@@ -1,4 +1,7 @@
-import type { OrchestrationV2AppThread, OrchestrationV2CheckpointScope } from "@specweave-studio/contracts";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2CheckpointScope,
+} from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -62,7 +65,8 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
             // A thread without a worktree works in its project's checkout.
             const project = yield* projects.get(otherThread.projectId, { includeDeleted: true });
             if (Option.isNone(project)) return false;
-            paths.push(project.value.workspaceRoot);
+            // A project with no folder has no checkout to share.
+            if (project.value.workspaceRoot !== null) paths.push(project.value.workspaceRoot);
           }
           for (const candidate of paths) {
             if (checkedPaths.has(candidate)) continue;

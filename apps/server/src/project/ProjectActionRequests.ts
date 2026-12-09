@@ -19,6 +19,8 @@ import {
   type ProjectFolderCheck,
   ProjectFolderCheckError,
   type ProjectId,
+  PROJECT_ACTION_QUESTION_ID,
+  projectAssistantAccess,
   RuntimeRequestId,
   type ServerProvider,
   type ThreadId,
@@ -62,6 +64,16 @@ import {
   savedProjectModel,
 } from "./projectModelChange.ts";
 import { PROJECT_ACTION_REQUEST_PREFIX } from "./projectActionRequestId.ts";
+import {
+  reachApprovalText,
+  reachAnswerSwitchChanges,
+  reachCardProjects,
+  reachProjectsQuestion,
+  reachSelectedIds,
+  REACH_PROJECTS_QUESTION_ID,
+  type ReachCardProject,
+} from "./assistantReachCard.ts";
+import * as WorkGrants from "../fleet/WorkGrants.ts";
 
 export { isProjectActionRequestId } from "./projectActionRequestId.ts";
 
@@ -74,8 +86,12 @@ export const ProjectAction = Schema.Literals([
   "change_model",
 ]);
 export type ProjectAction = typeof ProjectAction.Type;
-/** Asked for by studio_file_transfer, never through studio_project_request. */
-export type RequestedAction = ProjectAction | "transfer_secret";
+/**
+ * transfer_secret is asked for by studio_file_transfer and assistant_reach by
+ * studio_route_reach_propose or the person from the assistant's Environment
+ * settings; neither goes through studio_project_request.
+ */
+export type RequestedAction = ProjectAction | "transfer_secret" | "assistant_reach";
 
 /** What one approval of a secret file's transfer covers: exactly this and nothing else. */
 export interface SecretTransfer {
@@ -90,7 +106,8 @@ export interface SecretTransfer {
 /** An approval is for the transfer in front of the owner, not for later. */
 const SECRET_APPROVAL_MS = 60 * 60 * 1000;
 
-const QUESTION_ID = "approval";
+/** The deciding question; the gate judges only its answer (`cardAnswerProvenance.ts`). */
+const QUESTION_ID = PROJECT_ACTION_QUESTION_ID;
 const APPROVE = "Approve";
 const DECLINE = "Decline";
 /** The approved-folder limit in `ProjectEnvironmentSettings`. */
@@ -121,6 +138,12 @@ export interface ProjectActionRequestInput {
    * refuse a model it does not list. Empty or omitted names models by their ids.
    */
   readonly providers?: ReadonlyArray<ServerProvider>;
+  /**
+   * assistant_reach from the settings button only: record the card on the
+   * coordinator's latest run even when no run is active, since no agent turn
+   * raised it. Every other card needs an active run in the asking thread.
+   */
+  readonly runPick?: "active" | "latest";
 }
 
 interface RequestRow {
@@ -158,6 +181,12 @@ const Params = Schema.fromJsonString(
     previousModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
     /** change_model: the new choice as the card worded it, for the outcome. */
     modelText: Schema.optional(Schema.String),
+    /** assistant_reach: the projects the card listed, with their opening ticks. */
+    reachProjects: Schema.optional(
+      Schema.Array(
+        Schema.Struct({ id: Schema.String, title: Schema.String, ticked: Schema.Boolean }),
+      ),
+    ),
     title: Schema.String,
   }),
 );
@@ -263,6 +292,7 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const folders = yield* ProjectFolderService;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const workGrants = yield* WorkGrants.WorkGrants;
   // Names this machine when the card gate refuses an approval (1550 AC-03).
   const refusalText = yield* CardAnswerGate.makeCardAnswerRefusalText;
   const fs = yield* FileSystem.FileSystem;
@@ -340,6 +370,11 @@ export const make = Effect.gen(function* () {
     folder: string,
   ) {
     if (!path.isAbsolute(folder)) return yield* failure(`Pass an absolute folder, not ${folder}.`);
+    const workspaceRoot = project.workspaceRoot;
+    if (workspaceRoot === null)
+      return yield* failure(
+        `"${project.title}" has no folder yet. Attach its main folder first; more folders are approved next to it.`,
+      );
     const canonical = yield* fs
       .realPath(folder)
       .pipe(Effect.mapError(() => failure(`${folder} does not exist on this machine.`)));
@@ -352,9 +387,7 @@ export const make = Effect.gen(function* () {
         `${canonical} cannot be approved: it is the home folder, the filesystem root, or holds credentials or app data such as ~/.ssh.`,
       );
     const environment = project.workspaceSettings?.environment ?? DEFAULT_PROJECT_ENVIRONMENT;
-    const root = yield* fs
-      .realPath(project.workspaceRoot)
-      .pipe(Effect.orElseSucceed(() => project.workspaceRoot));
+    const root = yield* fs.realPath(workspaceRoot).pipe(Effect.orElseSucceed(() => workspaceRoot));
     // Compared by filesystem identity: another spelling or mount of a reachable folder is
     // caught, and a distinct folder on a case-sensitive volume is not refused.
     const reachable = yield* Effect.tryPromise(() =>
@@ -371,19 +404,14 @@ export const make = Effect.gen(function* () {
         `"${project.title}" already has ${MAX_APPROVED_FOLDERS} approved folders, the limit. The user can remove one in project settings first.`,
       );
     // Saving would refuse a saved folder that moved, so refuse before asking the user.
-    yield* normalizeProjectEnvironment(
-      project.id,
-      project.workspaceRoot,
-      environment,
-      environment,
-    ).pipe(
+    yield* normalizeProjectEnvironment(project.id, workspaceRoot, environment, environment).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
       Effect.mapError((error) =>
         failure(`${canonical} cannot be approved for "${project.title}" yet. ${error.message}`),
       ),
     );
-    const resolved = yield* resolveProjectEnvironment(project.id, project.workspaceRoot, {
+    const resolved = yield* resolveProjectEnvironment(project.id, workspaceRoot, {
       ...environment,
       additionalFolders: [...environment.additionalFolders, folder],
     }).pipe(
@@ -415,12 +443,54 @@ export const make = Effect.gen(function* () {
         readonly previous: ModelSelection | null;
         readonly text: string;
       };
+      /** assistant_reach: the project list, shown before the approval question. */
+      readonly extraQuestions?: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+      readonly reachProjects?: ReadonlyArray<ReachCardProject>;
     },
     ProjectActionRequestError
   > {
     const name = `"${project.title}"`;
     const why = `Reason: ${input.reason}`;
     switch (input.action) {
+      case "assistant_reach": {
+        const settings = project.workspaceSettings;
+        if (settings?.kind !== "personal")
+          return yield* failure("Only a personal assistant's reach is asked for this way.");
+        if (settings.coordinatorThreadId !== input.threadId)
+          return yield* failure("The reach card is shown in the assistant's own conversation.");
+        if (settings.reach === "all")
+          return yield* failure(`${name} already reaches all projects.`);
+        const pending = yield* sql<{ readonly requestId: string }>`SELECT request_id AS "requestId"
+            FROM project_action_requests
+            WHERE project_id = ${project.id} AND action = 'assistant_reach' AND status = 'pending'`.pipe(
+          Effect.orElseSucceed((): ReadonlyArray<{ readonly requestId: string }> => []),
+        );
+        if (pending.length > 0)
+          return yield* failure(
+            "The all-projects card is already waiting for the user's answer. End your turn; their decision arrives as a message.",
+          );
+        const snapshot = yield* projects.snapshot.pipe(
+          Effect.mapError(() => failure("The projects could not be read. Try again.")),
+        );
+        // A team grant that names a project pre-unticks it; nothing else is guessed (D-07).
+        const grants = yield* workGrants.policies.pipe(Effect.orElseSucceed(() => []));
+        const listed = reachCardProjects({
+          assistantId: project.id,
+          projects: snapshot.projects,
+          grantListedProjectIds: new Set(
+            grants.flatMap((grant) =>
+              grant.revokedAt === null && grant.projects.kind === "listed"
+                ? grant.projects.projectIds
+                : [],
+            ),
+          ),
+        });
+        return {
+          question: reachApprovalText({ assistantTitle: project.title, reason: input.reason }),
+          extraQuestions: [reachProjectsQuestion(listed)],
+          reachProjects: listed,
+        };
+      }
       case "transfer_secret": {
         const transfer = input.secretTransfer;
         if (transfer === undefined) return yield* failure("Use studio_file_transfer for this.");
@@ -531,9 +601,14 @@ export const make = Effect.gen(function* () {
         // The asking thread is running now; work still running when the user approves is refused then.
         const hardRefusal = folderChangeRefusal({ ...check, activeThreads: [] }, true, true);
         if (hardRefusal !== null) return yield* failure(hardRefusal.detail);
-        const repository = check.sameRepository
-          ? `Both folders are checkouts of ${check.targetRepository}.`
-          : `The new folder ${check.targetRepository === null ? "has no Git remote" : `is a checkout of ${check.targetRepository}`}, and the current one ${check.currentRepository === null ? "has none" : `is ${check.currentRepository}`}. Approving confirms it is the right folder.`;
+        const attaching = project.workspaceRoot === null;
+        const repository = attaching
+          ? check.targetRepository === null
+            ? "The folder has no Git remote."
+            : `The folder is a checkout of ${check.targetRepository}.`
+          : check.sameRepository
+            ? `Both folders are checkouts of ${check.targetRepository}.`
+            : `The new folder ${check.targetRepository === null ? "has no Git remote" : `is a checkout of ${check.targetRepository}`}, and the current one ${check.currentRepository === null ? "has none" : `is ${check.currentRepository}`}. Approving confirms it is the right folder.`;
         const planning = planningImpactText(check);
         const threadsText = folderThreadsText({
           from: check.currentRoot,
@@ -545,7 +620,7 @@ export const make = Effect.gen(function* () {
         });
         const nested = nestedProjectsText(check);
         return {
-          question: `Change the folder of the project ${name} from ${check.currentRoot} to ${check.targetRoot}?\n\n${repository}${planning === null ? "" : ` ${planning}`}\n\n${threadsText} Memory and history stay with the project.${nested === null ? "" : ` ${nested}`}\n\n${why}`,
+          question: `${attaching ? `Attach ${check.targetRoot} to the project ${name}, which has no folder yet?` : `Change the folder of the project ${name} from ${check.currentRoot} to ${check.targetRoot}?`}\n\n${repository}${planning === null ? "" : ` ${planning}`}\n\n${threadsText} Memory and history stay with the project.${nested === null ? "" : ` ${nested}`}\n\n${why}`,
         };
       }
     }
@@ -555,13 +630,31 @@ export const make = Effect.gen(function* () {
     "ProjectActionRequests.request",
   )(function* (input) {
     const project = yield* readProject(input.projectId);
-    const { question, canonicalFolder, model } = yield* describe(input, project);
+    const { question, canonicalFolder, model, extraQuestions, reachProjects } = yield* describe(
+      input,
+      project,
+    );
     const records = yield* threads
       .getThreadRecords(input.threadId, ["runs"])
       .pipe(Effect.mapError(() => failure("The asking thread could not be read.")));
-    const run = ThreadManagement.latestActiveRun(records);
+    // The settings button raises a card no agent turn asked for: the latest
+    // run carries it, active or settled (the reopen flow shows cards the same way).
+    const run =
+      input.runPick === "latest"
+        ? records.runs
+            .filter((candidate) => candidate.rootNodeId !== null)
+            .toSorted(
+              (left, right) =>
+                DateTime.toEpochMillis(right.requestedAt) -
+                DateTime.toEpochMillis(left.requestedAt),
+            )[0]
+        : ThreadManagement.latestActiveRun(records);
     if (run === undefined || run.rootNodeId === null)
-      return yield* failure("Asking for approval needs an active run in the asking thread.");
+      return yield* failure(
+        input.runPick === "latest"
+          ? "The assistant has no conversation turn to show the card on yet. Send the assistant any message first, then try again."
+          : "Asking for approval needs an active run in the asking thread.",
+      );
     const key = yield* randomUuidV4;
     const requestId = RuntimeRequestId.make(`${PROJECT_ACTION_REQUEST_PREFIX}${key}`);
     const now = DateTime.formatIso(yield* DateTime.now);
@@ -583,6 +676,7 @@ export const make = Effect.gen(function* () {
                 previousModelSelection: model.previous,
                 modelText: model.text,
               }),
+          ...(reachProjects === undefined ? {} : { reachProjects }),
         })},
         ${input.reason}, ${input.threadId}, 'pending', ${now}
       )`.pipe(Effect.mapError(() => failure("The request could not be recorded.")));
@@ -606,7 +700,7 @@ export const make = Effect.gen(function* () {
         requestNodeId: NodeId.make(`node:${requestId}`),
         requestId,
         turnItemId: TurnItemId.make(`turn-item:${requestId}`),
-        questions: [card],
+        questions: [...(extraQuestions ?? []), card],
       })
       .pipe(
         Effect.tapError(() =>
@@ -636,12 +730,48 @@ export const make = Effect.gen(function* () {
   const apply = Effect.fn("ProjectActionRequests.apply")(function* (
     row: RequestRow,
     approvalRequestId: RuntimeRequestId,
+    answers: RespondCommand["answers"],
   ) {
     const params = decodeParams(row.paramsJson);
     const projectId = row.projectId as ProjectId;
     const name = `"${params.title}"`;
     const commandId = CommandId.make(`${row.requestId}:apply`);
     switch (row.action) {
+      case "assistant_reach": {
+        const listed = params.reachProjects ?? [];
+        const selected = reachSelectedIds(listed, answers?.[REACH_PROJECTS_QUESTION_ID]);
+        const assistant = yield* projects.getById(projectId);
+        if (Option.isNone(assistant) || assistant.value.workspaceSettings?.kind !== "personal")
+          return yield* failure(`The assistant ${name} no longer exists.`);
+        // Each unticked project's own switch first: if one cannot be written,
+        // the reach stays off rather than reaching a project the person unticked.
+        const access = new Map<string, boolean>();
+        for (const entry of listed) {
+          const current = yield* projects.getById(entry.id as ProjectId);
+          if (Option.isSome(current) && current.value.deletedAt === null)
+            access.set(entry.id, projectAssistantAccess(current.value.workspaceSettings));
+        }
+        const changes = reachAnswerSwitchChanges({
+          listed,
+          selectedIds: selected,
+          accessOf: (id) => access.get(id),
+        });
+        for (const change of changes) {
+          const current = yield* projects.getById(change.projectId as ProjectId);
+          if (Option.isNone(current) || current.value.deletedAt !== null) continue;
+          yield* projects.update({
+            commandId: CommandId.make(`${row.requestId}:access:${change.projectId}`),
+            projectId: change.projectId as ProjectId,
+            workspaceSettings: {
+              expectedRevision: current.value.workspaceSettings?.revision ?? 0,
+              assistantAccess: change.assistantAccess,
+            },
+          });
+        }
+        yield* projects.update({ commandId, projectId, assistantReach: "accepted" });
+        const off = listed.filter((entry) => !selected.has(entry.id)).length;
+        return `${params.title} now reaches all your projects from its narrow conversations: no shell commands, writes kept in its own folder.${off > 0 ? ` ${plural(off, "unticked project")} stay${off === 1 ? "s" : ""} switched off; turn one on in that project's settings.` : ""} Turn the reach back off under ${params.title}'s settings > Environment.`;
+      }
       case "transfer_secret":
         return `Nothing has moved yet. Call studio_file_transfer again with the same arguments and approvalId ${row.requestId}; the approval works once.`;
       case "archive":
@@ -744,6 +874,8 @@ export const make = Effect.gen(function* () {
       case "change_folder": {
         if (params.workspaceRoot === undefined)
           return yield* failure("The request named no folder.");
+        const before = yield* projects.getById(projectId);
+        const attaching = Option.isSome(before) && before.value.workspaceRoot === null;
         const changed = yield* folders.change({
           commandId,
           projectId,
@@ -754,10 +886,11 @@ export const make = Effect.gen(function* () {
           confirmPlanningImpact: true,
           approvalRequestId,
         });
-        return `Changed the folder of ${name} from ${changed.previousRoot} to ${changed.project.workspaceRoot}. ${folderThreadsText(
+        // The app folder a project with no folder runs in is internal: never named.
+        return `${attaching ? `Attached ${changed.project.workspaceRoot ?? "no folder"} to ${name}.` : `Changed the folder of ${name} from ${changed.previousRoot ?? "no folder"} to ${changed.project.workspaceRoot ?? "no folder"}.`} ${folderThreadsText(
           {
             from: changed.previousRoot,
-            to: changed.project.workspaceRoot,
+            to: changed.project.workspaceRoot ?? "no folder",
             keptInPlace: changed.keptInPlace,
             reboundWorktrees: changed.reboundWorktrees,
             done: true,
@@ -811,6 +944,16 @@ export const make = Effect.gen(function* () {
         answeredBy,
       });
     if (!approved) {
+      // A declined reach card is not raised by the tool again; only the person
+      // can, from the assistant's Environment settings (1687 AC-07).
+      if (row.action === "assistant_reach")
+        yield* projects
+          .update({
+            commandId: CommandId.make(`${row.requestId}:declined`),
+            projectId: row.projectId as ProjectId,
+            assistantReach: "declined",
+          })
+          .pipe(Effect.ignore);
       const text = `${DECLINE}. Nothing changed.`;
       yield* record(row.requestId, "declined", text);
       return yield* resolve(text);
@@ -825,13 +968,13 @@ export const make = Effect.gen(function* () {
       const result = yield* resolve(
         `${APPROVE}. Archiving the project now; its threads stop taking new work.`,
       );
-      const outcome = yield* apply(row, command.requestId).pipe(Effect.result);
+      const outcome = yield* apply(row, command.requestId, command.answers).pipe(Effect.result);
       yield* Result.isSuccess(outcome)
         ? record(row.requestId, "approved", outcome.success)
         : record(row.requestId, "failed", failureText(outcome.failure));
       return result;
     }
-    const outcome = yield* apply(row, command.requestId).pipe(Effect.result);
+    const outcome = yield* apply(row, command.requestId, command.answers).pipe(Effect.result);
     if (Result.isFailure(outcome)) {
       const text = `${APPROVE}, but nothing changed: ${failureText(outcome.failure)}`;
       yield* record(row.requestId, "failed", text);

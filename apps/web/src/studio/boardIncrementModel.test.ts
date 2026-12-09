@@ -18,6 +18,8 @@ import {
   taskIsClosed,
   threadTaskLabel,
   threadsAtWork,
+  threadsBusy,
+  viewPrimaryAction as primaryFor,
   viewPrimaryAction,
   viewTaskOrder,
   viewThreadSections,
@@ -250,7 +252,7 @@ describe("columnWhy", () => {
     ).toBeNull();
   });
 
-  it("explains Ready to close by the tasks", () => {
+  it("explains Ready to close by the tasks, and says an agent closes it", () => {
     expect(
       columnWhy({
         card: card({ column: "review", status: "active", columnReason: "tasks" }),
@@ -261,6 +263,7 @@ describe("columnWhy", () => {
       column: "Ready to close",
       because: "every task is done or skipped",
       status: "active",
+      next: "Nothing here waits on you: an agent verifies the criteria and closes it with specweave complete.",
     });
   });
 
@@ -483,5 +486,31 @@ describe("tasks and criteria", () => {
       "Cards sit in Planned.\nThey flap.",
     );
     expect(problemSummary("One paragraph only.")).toBe("One paragraph only.");
+  });
+});
+
+describe("Ready to close with no thread holding it", () => {
+  it("offers Review and close when its threads are idle or failed, and Open thread while one works", () => {
+    const ready = {
+      incrementId: "1680-watch-app",
+      column: "review" as const,
+      columnReason: "tasks" as const,
+      tasks: { total: 5, done: 5 },
+      status: "active",
+      paused: false,
+      pausedReason: null,
+      blockedTasks: 0,
+      specPath: "/spec.md",
+    };
+    expect(threadsBusy([{ tone: "idle" }, { tone: "failed" }, { tone: "resolved" }])).toBe(0);
+    expect(threadsBusy([{ tone: "working" }, { tone: "waiting" }])).toBe(2);
+    // A failed run whose report still asks the owner something holds the work.
+    expect(threadsBusy([{ tone: "failed", needsYou: true }])).toBe(1);
+    expect(
+      primaryFor({ card: ready, abandoned: false, liveThreads: 2, busyThreads: 0 }),
+    ).toMatchObject({ kind: "ask", label: "Review and close" });
+    expect(primaryFor({ card: ready, abandoned: false, liveThreads: 1, busyThreads: 1 })).toEqual({
+      kind: "thread",
+    });
   });
 });

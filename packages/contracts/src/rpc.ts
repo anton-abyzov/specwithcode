@@ -26,6 +26,8 @@ import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageRes
 import { RESET_ANNOUNCEMENT_RPC_METHODS, resetAnnouncementRpcs } from "./resetAnnouncements.ts";
 import { provisionRpcs } from "./provision.ts";
 import { machineToolsRpcs } from "./machineTools.ts";
+import { cloudEnvironmentRpcs } from "./cloudEnvironment.ts";
+import { voiceRpcs } from "./voice.ts";
 import { projectCredentialsRpcs } from "./projectCredentials.ts";
 import { GITHUB_SIGN_IN_RPC_METHODS, gitHubSignInRpcs } from "./gitHubSignIn.ts";
 import { MCP_SIGN_IN_RPC_METHODS, mcpSignInRpcs } from "./mcpSignIn.ts";
@@ -50,6 +52,7 @@ import {
   projectPlanningRpcs,
   projectKnowledgeRpcs,
   projectSkillsActionRpcs,
+  ProjectAssistantReachProposeRpc,
   ProjectCoordinatorMessagesRpc,
   projectWorkspaceRpcs,
 } from "./projectWorkspaceRpc.ts";
@@ -81,6 +84,7 @@ import {
   ProviderInstallState,
   ProviderSetupError,
   ProviderSetupInput,
+  ProviderAuthLogoutInput,
 } from "./providerSetup.ts";
 
 import {
@@ -218,6 +222,8 @@ import {
   GoogleAccountCompleteSignInInput,
   GoogleAccountConfigureClientInput,
   GoogleAccountDisconnectInput,
+  GoogleAccountDrivePickerInput,
+  GoogleAccountDrivePickerResult,
   GoogleAccountError,
   GoogleAccountSetLabelInput,
   GoogleAccountSetProjectAccessInput,
@@ -304,6 +310,17 @@ import {
   ProjectListEntriesInput,
   ProjectListEntriesResult,
   ProjectReadFileError,
+  ProjectFileChange,
+  ProjectResolvePathError,
+  ProjectWatchFileError,
+  ProjectWatchFileInput,
+  ProjectLooseFileError,
+  ProjectReadLooseFileInput,
+  ProjectReadLooseFileResult,
+  ProjectWriteLooseFileInput,
+  ProjectWriteLooseFileResult,
+  ProjectResolvePathInput,
+  ProjectResolvePathResult,
   ProjectReadFileInput,
   ProjectReadFileResult,
   ProjectSearchContentsError,
@@ -495,6 +512,10 @@ export const WS_METHODS = {
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsResolvePath: "projects.resolvePath",
+  projectsWatchFile: "projects.watchFile",
+  projectsReadLooseFile: "projects.readLooseFile",
+  projectsWriteLooseFile: "projects.writeLooseFile",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -655,6 +676,7 @@ export const WS_METHODS = {
   googleAccountDisconnect: "googleAccount.disconnect",
   googleAccountRemove: "googleAccount.remove",
   googleAccountSetLabel: "googleAccount.setLabel",
+  googleAccountDrivePicker: "googleAccount.drivePicker",
 
   // Scheduled tasks
   scheduledTasksList: "scheduledTasks.list",
@@ -854,7 +876,7 @@ const WsProviderAuthCancelRpc = Rpc.make(WS_METHODS.providerAuthCancel, {
 });
 
 const WsProviderAuthLogoutRpc = Rpc.make(WS_METHODS.providerAuthLogout, {
-  payload: ProviderSetupInput,
+  payload: ProviderAuthLogoutInput,
   success: ProviderAuthState,
   error: ProviderSetupRpcError,
 });
@@ -1135,6 +1157,12 @@ const WsGoogleAccountRemoveRpc = Rpc.make(WS_METHODS.googleAccountRemove, {
 const WsGoogleAccountSetLabelRpc = Rpc.make(WS_METHODS.googleAccountSetLabel, {
   payload: GoogleAccountSetLabelInput,
   success: GoogleAccountStatus,
+  error: Schema.Union([GoogleAccountError, EnvironmentAuthorizationError]),
+});
+
+const WsGoogleAccountDrivePickerRpc = Rpc.make(WS_METHODS.googleAccountDrivePicker, {
+  payload: GoogleAccountDrivePickerInput,
+  success: GoogleAccountDrivePickerResult,
   error: Schema.Union([GoogleAccountError, EnvironmentAuthorizationError]),
 });
 
@@ -1515,6 +1543,31 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   payload: ProjectWriteFileInput,
   success: ProjectWriteFileResult,
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsResolvePathRpc = Rpc.make(WS_METHODS.projectsResolvePath, {
+  payload: ProjectResolvePathInput,
+  success: ProjectResolvePathResult,
+  error: Schema.Union([ProjectResolvePathError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsWatchFileRpc = Rpc.make(WS_METHODS.projectsWatchFile, {
+  payload: ProjectWatchFileInput,
+  success: ProjectFileChange,
+  error: Schema.Union([ProjectWatchFileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsProjectsReadLooseFileRpc = Rpc.make(WS_METHODS.projectsReadLooseFile, {
+  payload: ProjectReadLooseFileInput,
+  success: ProjectReadLooseFileResult,
+  error: Schema.Union([ProjectLooseFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsWriteLooseFileRpc = Rpc.make(WS_METHODS.projectsWriteLooseFile, {
+  payload: ProjectWriteLooseFileInput,
+  success: ProjectWriteLooseFileResult,
+  error: Schema.Union([ProjectLooseFileError, EnvironmentAuthorizationError]),
 });
 
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
@@ -2248,6 +2301,7 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsGoogleAccountDisconnectRpc,
   WsGoogleAccountRemoveRpc,
   WsGoogleAccountSetLabelRpc,
+  WsGoogleAccountDrivePickerRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetProcessResourceHistoryRpc,
@@ -2454,7 +2508,7 @@ export const WsPersonalLinkRpcGroup = RpcGroup.make(...personalLinkRpcs).middlew
   RpcScopeAuthorization,
 );
 
-/** The owner's "Use my Percy on this machine" switch; its own group for the same depth reason. */
+/** The owner's "Use my Persi on this machine" switch; its own group for the same depth reason. */
 export const WsPersonalShareRpcGroup = RpcGroup.make(...personalShareRpcs).middleware(
   RpcScopeAuthorization,
 );
@@ -2526,6 +2580,18 @@ export const WsProjectKnowledgeRpcGroup = RpcGroup.make(...projectKnowledgeRpcs)
 );
 
 /** The Skills control center (versions, switches, fleet push), its own group for depth. */
+/**
+ * Files the operating system hands to the app (1728): which project a path
+ * belongs to. Its own group, so the core group's handler type stays within
+ * what the compiler can expand.
+ */
+export const WsProjectFilesRpcGroup = RpcGroup.make(
+  WsProjectsResolvePathRpc,
+  WsProjectsWatchFileRpc,
+  WsProjectsReadLooseFileRpc,
+  WsProjectsWriteLooseFileRpc,
+).middleware(RpcScopeAuthorization);
+
 export const WsProjectSkillsActionsRpcGroup = RpcGroup.make(...projectSkillsActionRpcs).middleware(
   RpcScopeAuthorization,
 );
@@ -2571,6 +2637,12 @@ export const WsMachineToolsRpcGroup = RpcGroup.make(...machineToolsRpcs).middlew
   RpcScopeAuthorization,
 );
 
+/** Cloud environments (1648): VMs in the user's own Hetzner account; its own group for the same depth reason. */
+export const WsCloudEnvironmentsRpcGroup = RpcGroup.make(...cloudEnvironmentRpcs).middleware(
+  RpcScopeAuthorization,
+);
+
+export const WsVoiceTalkRpcGroup = RpcGroup.make(...voiceRpcs).middleware(RpcScopeAuthorization);
 /** The sign-ins a project uses and whether a machine has them; its own group for the same depth reason. */
 export const WsProjectCredentialsRpcGroup = RpcGroup.make(...projectCredentialsRpcs).middleware(
   RpcScopeAuthorization,
@@ -2609,6 +2681,11 @@ export const WsCoordinatorMessagesRpcGroup = RpcGroup.make(
   ProjectCoordinatorMessagesRpc,
 ).middleware(RpcScopeAuthorization);
 
+/** The assistant's "Use all my projects" card (1687); its own group for the same depth reason. */
+export const WsAssistantReachRpcGroup = RpcGroup.make(ProjectAssistantReachProposeRpc).middleware(
+  RpcScopeAuthorization,
+);
+
 export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsNativeConnectionsRpcGroup)
   .merge(WsStatusPageRpcGroup)
@@ -2632,12 +2709,15 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsProjectKnowledgeRpcGroup)
   .merge(WsProjectPlanningRpcGroup)
   .merge(WsProjectSkillsActionsRpcGroup)
+  .merge(WsProjectFilesRpcGroup)
   .merge(WsHandoffModeRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsProjectSyncRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
   .merge(WsProvisionRpcGroup)
   .merge(WsMachineToolsRpcGroup)
+  .merge(WsCloudEnvironmentsRpcGroup)
+  .merge(WsVoiceTalkRpcGroup)
   .merge(WsProjectCredentialsRpcGroup)
   .merge(WsGitHubSignInRpcGroup)
   .merge(WsMcpSignInRpcGroup)
@@ -2647,4 +2727,5 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsAppVersionsRpcGroup)
   .merge(WsStorageCleanupRpcGroup)
   .merge(WsCoordinatorMessagesRpcGroup)
+  .merge(WsAssistantReachRpcGroup)
   .merge(WsDocumentSessionRpcGroup);

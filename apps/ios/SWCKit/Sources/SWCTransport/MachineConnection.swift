@@ -521,6 +521,10 @@ public actor MachineConnection {
     progress.descriptor = descriptor
     setStatus(progress)
 
+    if authorizer.upgradesWithDpop {
+      return try await establishWithDpop(gen, route: route, descriptor: descriptor, authorizer: authorizer)
+    }
+
     // A cached token the machine no longer accepts gets one fresh credential.
     var refresh = false
     while true {
@@ -549,6 +553,43 @@ public actor MachineConnection {
       await socket.start()
       return (socket, route, descriptor, credential)
     }
+  }
+
+  /// Opens `/ws` with `Authorization: DPoP <token>` and a proof for `GET`
+  /// and the socket URL's HTTP form, without a ticket. A refused upgrade
+  /// drops the credential (the authorizer's refresh) and needs repair.
+  private func establishWithDpop(_ gen: Int, route: MachineRoute, descriptor: EnvironmentDescriptorLite, authorizer: any ConnectAuthorizing) async throws -> (RpcSocket, MachineRoute, EnvironmentDescriptorLite, MachineCredential) {
+    let (credential, key) = try await authorizer.credential(for: environmentId, at: route, refresh: false)
+    try check(gen)
+    guard let url = Self.socketURL(wsBase: route.wsBase, ticket: nil, parameters: Self.relayParameters(configuration.clientParameters)),
+          let target = Self.proofTarget(of: url) else {
+      throw TransportError.invalidAddress(route.wsBase.absoluteString)
+    }
+    let proof = try DpopProof.make(key: key, method: "GET", url: target, accessToken: credential.token, now: configuration.now())
+    let connection: any WebSocketConnection
+    do {
+      connection = try await connector.connect(to: url, headers: ["Authorization": "DPoP \(credential.token)", "DPoP": proof])
+    } catch TransportError.upgradeFailed(status: let status?) where status == 401 || status == 403 {
+      try check(gen)
+      _ = try? await authorizer.credential(for: environmentId, at: route, refresh: true)
+      throw TransportError.needsRepair
+    }
+    guard gen == generation else {
+      connection.close()
+      throw CancellationError()
+    }
+    let socket = RpcSocket(connection: connection, configuration: configuration.socket)
+    await socket.start()
+    return (socket, route, descriptor, credential)
+  }
+
+  /// `https://<host>/ws` for `wss://<host>/ws?...`: what a DPoP proof for the upgrade names.
+  static func proofTarget(of socketURL: URL) -> URL? {
+    guard var components = URLComponents(url: socketURL, resolvingAgainstBaseURL: false) else { return nil }
+    components.scheme = components.scheme == "ws" ? "http" : "https"
+    components.query = nil
+    components.fragment = nil
+    return components.url
   }
 
   /// The client parameters with `connectionMethod=relay`.
@@ -687,12 +728,12 @@ public actor MachineConnection {
   }
 
   /// `ws(s)://host/ws?wsTicket=…&orchestrationProtocol=2&…`
-  public static func socketURL(wsBase: URL, ticket: String, parameters: [(String, String)] = defaultClientParameters) -> URL? {
+  public static func socketURL(wsBase: URL, ticket: String?, parameters: [(String, String)] = defaultClientParameters) -> URL? {
     guard var components = URLComponents(url: wsBase, resolvingAgainstBaseURL: false) else { return nil }
     components.path = "/ws"
     components.fragment = nil
     components.percentEncodedQuery = FormQuery.encode(
-      [("wsTicket", ticket), ("orchestrationProtocol", String(EnvironmentDescriptorLite.supportedProtocolVersion))] + parameters
+      (ticket.map { [("wsTicket", $0)] } ?? []) + [("orchestrationProtocol", String(EnvironmentDescriptorLite.supportedProtocolVersion))] + parameters
     )
     return components.url
   }

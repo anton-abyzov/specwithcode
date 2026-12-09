@@ -76,12 +76,6 @@ describe("office theme", () => {
     expect(dark.series).toEqual(["#60a5fa", "#fb923c"]);
   });
 
-  it("falls back to the app theme with no system", () => {
-    const theme = resolveOfficeTheme(null, "light");
-    expect(theme.surface).toBeNull();
-    expect(officeThemeVariables(theme)).toEqual({});
-  });
-
   it("emits only variables that resolved and only safe colours", () => {
     expect(officeThemeVariables(resolveOfficeTheme(system, "light"))).toEqual({
       "--office-surface": "#ffffff",

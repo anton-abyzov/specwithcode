@@ -1145,10 +1145,16 @@ function resolveProviderFallbackPass(input: {
   // Sources the person ranked say where the same model runs next. That
   // keeps the model and the transcript, so it comes before a different model
   // from the order, as the setting says. "Only these models" still holds.
+  // With no sources ranked, the same model on a source whose usage read shows
+  // room still goes first (1684): a list of other models is no reason to
+  // leave the model while another account or harness can run it.
   const rankedSources = input.rule.defaultModelProviders ?? [];
-  if (explicitOrder && !listOnly && rankedSources.length > 0 && input.currentModel !== undefined) {
+  const ranked = rankedSources.length > 0;
+  if (explicitOrder && !listOnly && input.currentModel !== undefined) {
     const elsewhere = resolveSameModelElsewhere({
-      providers: input.providers.filter((entry) => rankedSources.includes(entry.instanceId)),
+      providers: ranked
+        ? input.providers.filter((entry) => rankedSources.includes(entry.instanceId))
+        : input.providers,
       current: {
         instanceId: input.currentInstanceId,
         model: input.currentModel,
@@ -1161,9 +1167,14 @@ function resolveProviderFallbackPass(input: {
       excludedSelections: input.excludedSelections,
       excludedModels: input.rule.providerLimitExcludedModels,
       contextFit: input.contextFit,
-      verifiedOnly,
+      verifiedOnly: verifiedOnly || !ranked,
     });
-    if (elsewhere !== null) return elsewhere;
+    const target =
+      elsewhere === null
+        ? undefined
+        : input.providers.find((entry) => entry.instanceId === elsewhere.instanceId);
+    if (elsewhere !== null && (ranked || (target !== undefined && !reportsNoUsage(target))))
+      return elsewhere;
   }
   // A Review-track model the person saved on their list (Muse Wonder Full on
   // Daily) is the last resort for regular work: it runs only once every other

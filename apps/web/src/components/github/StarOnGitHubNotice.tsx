@@ -19,6 +19,7 @@ import type { Project, ThreadShell } from "../../types";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { Button } from "../ui/button";
 import { openRepository } from "./StarOnGitHub";
+import { isQuickAskWindow } from "../../lib/projectWindow";
 
 interface StarNoticeProjection {
   readonly runs: ReadonlyArray<
@@ -169,7 +170,8 @@ export function useStarOnGitHubNotice(
   }, [runId, threadKey, updateClientSettings]);
 
   return useMemo(() => {
-    if (!show) return items;
+    // Never in the quick pop-up: it has room for the answer and little else.
+    if (!show || isQuickAskWindow()) return items;
     const hide = () => {
       setHeld(null);
       void updateClientSettings({ starOnGitHubDismissed: true });

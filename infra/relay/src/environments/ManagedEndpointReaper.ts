@@ -18,6 +18,13 @@ export const MANAGED_ENDPOINT_GRACE_PERIOD_MINUTES = 5;
 // cloudflared download or a user who walked away mid-pairing. Give it an hour.
 export const MANAGED_ENDPOINT_INACTIVE_GRACE_PERIOD_MINUTES = 60;
 export const MANAGED_ENDPOINT_SWEEP_PAGE_SIZE = 100;
+// A tunnel in this stage's namespace with no allocation row at all was left by
+// a link that failed before its row was written, or by a row removed without
+// its tunnel. Nothing can recover it, so delete it once it has been idle this long.
+export const MANAGED_ENDPOINT_ORPHAN_GRACE_PERIOD_MINUTES = 60;
+// Unlinked allocations torn down per sweep: each is a DNS delete, a tunnel
+// disconnect and delete, and a few writes.
+export const MANAGED_ENDPOINT_UNLINKED_PER_SWEEP = 25;
 // About two Cloudflare calls per deletion plus up to ten list calls keeps one
 // run near 410 calls, under the default 1,200 calls per five minutes with room
 // for provisioning traffic.
@@ -58,6 +65,14 @@ export interface ManagedEndpointSweepResult {
   readonly legacyOver30Days: number;
   readonly legacyOver90Days: number;
   readonly skippedOrphan: number;
+  /** Tunnels with no allocation row, past the orphan grace period. */
+  readonly wouldDeleteOrphan: number;
+  readonly deletedOrphan: number;
+  /** Allocations no live link uses (an unfinished unlink or a failed link). */
+  readonly wouldDeleteUnlinked: number;
+  readonly deletedUnlinked: number;
+  /** Listed tunnels whose allocation has no live link; the unlinked pass handles them. */
+  readonly skippedUnlinked: number;
   /** The allocation row records a different tunnel under this name. */
   readonly skippedReplaced: number;
   /** The allocation row has not recorded a tunnel yet. */
@@ -172,6 +187,11 @@ const emptyResult = (
   legacyOver30Days: 0,
   legacyOver90Days: 0,
   skippedOrphan: 0,
+  wouldDeleteOrphan: 0,
+  deletedOrphan: 0,
+  wouldDeleteUnlinked: 0,
+  deletedUnlinked: 0,
+  skippedUnlinked: 0,
   skippedReplaced: 0,
   skippedUnrecorded: 0,
   totalDown: null,
@@ -226,6 +246,62 @@ export const make = Effect.gen(function* () {
       readonly status: "down" | "inactive";
       readonly cutoff: DateTime.Utc;
     }> = [];
+
+    // Allocations no live link uses any more still hold their slots while
+    // their tunnel may exist. Finish their teardown: drop any connector,
+    // delete the tunnel and the DNS record, and remove the row.
+    let wouldDeleteUnlinked = 0;
+    let deletedUnlinked = 0;
+    let unlinkedFailed = 0;
+    if (mode !== "off") {
+      const unlinkedCutoff = DateTime.formatIso(
+        DateTime.subtract(now, {
+          minutes: ManagedEndpointAllocations.MANAGED_ENDPOINT_IN_FLIGHT_WINDOW_MINUTES,
+        }),
+      );
+      const unlinked = yield* allocations.listUnlinked({
+        updatedBefore: unlinkedCutoff,
+        limit: MANAGED_ENDPOINT_UNLINKED_PER_SWEEP,
+      });
+      wouldDeleteUnlinked = unlinked.length;
+      if (mode === "enabled") {
+        yield* Effect.forEach(
+          unlinked,
+          (row) =>
+            Effect.gen(function* () {
+              const key = { userId: row.userId, environmentId: row.environmentId };
+              const target = yield* provider.prepareDeprovision(key);
+              // A re-link touches updated_at before it writes its link row:
+              // leave an allocation that became active again since the list.
+              if (target === null || target.updatedAt > unlinkedCutoff) return;
+              if (yield* provider.deprovision({ ...key, target })) {
+                deletedUnlinked += 1;
+                yield* Effect.logInfo("Removed an unlinked machine's managed tunnel", {
+                  environmentId: row.environmentId,
+                  tunnelName: row.tunnelName,
+                });
+              }
+            }).pipe(
+              Effect.catch((error) =>
+                Effect.sync(() => {
+                  unlinkedFailed += 1;
+                }).pipe(
+                  Effect.andThen(
+                    Effect.logWarning("Failed to remove an unlinked machine's managed tunnel", {
+                      environmentId: row.environmentId,
+                      cause: error,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          { concurrency: MANAGED_ENDPOINT_SWEEP_DELETE_CONCURRENCY, discard: true },
+        );
+      }
+    }
+    const orphanCutoff = DateTime.subtract(now, {
+      minutes: MANAGED_ENDPOINT_ORPHAN_GRACE_PERIOD_MINUTES,
+    });
 
     for (const status of ["down", "inactive"] as const) {
       const cutoff = cutoffFor(status);
@@ -306,6 +382,10 @@ export const make = Effect.gen(function* () {
       MANAGED_ENDPOINT_LEGACY_AGE_BUCKET_DAYS.map((days) => [days, 0]),
     );
     let skippedOrphan = 0;
+    let skippedUnlinked = 0;
+    const orphans: Array<
+      ManagedEndpointProvider.ManagedEndpointTunnel & { readonly id: string; readonly name: string }
+    > = [];
     let skippedReplaced = 0;
     let skippedUnrecorded = 0;
     let failed = 0;
@@ -325,11 +405,18 @@ export const make = Effect.gen(function* () {
         skippedUnrecorded += 1;
         continue;
       }
-      // A tunnel with no allocation row cannot be claimed, so a relink that
-      // adopts it by name races any delete here. Count it and leave it for a
-      // manual sweep instead.
+      // A tunnel with no allocation row cannot be claimed. Only one idle for
+      // the orphan grace period is deleted, and the row is looked up again
+      // right before, so a relink that adopts it by name is not raced.
       if (owner === undefined) {
         skippedOrphan += 1;
+        if (isExpiredManagedTunnel({ tunnel, status, prefix, cutoff: orphanCutoff })) {
+          orphans.push(tunnel);
+        }
+        continue;
+      }
+      if (!owner.linked) {
+        skippedUnlinked += 1;
         continue;
       }
       const legacy = !owner.recoveryEnabled;
@@ -367,6 +454,43 @@ export const make = Effect.gen(function* () {
         // this status and inactive since before this cutoff.
         inactiveBefore: DateTime.formatIso(legacy ? legacyCutoff : cutoff),
       });
+    }
+
+    let deletedOrphan = 0;
+    const wouldDeleteOrphan = mode === "off" ? 0 : orphans.length;
+    if (mode === "enabled") {
+      yield* Effect.forEach(
+        orphans.slice(0, MANAGED_ENDPOINT_UNLINKED_PER_SWEEP),
+        (tunnel) =>
+          Effect.gen(function* () {
+            if ((yield* allocations.getByTunnelName(tunnel.name)) !== null) return;
+            yield* tunnels.delete(tunnel.id).pipe(
+              Effect.catchIf(
+                (error) => ManagedEndpointProvider.isManagedEndpointNotFound(error.cause),
+                () => Effect.void,
+              ),
+            );
+            deletedOrphan += 1;
+            yield* Effect.logInfo("Deleted an orphan managed tunnel", {
+              tunnelId: tunnel.id,
+              tunnelName: tunnel.name,
+            });
+          }).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() => {
+                failed += 1;
+              }).pipe(
+                Effect.andThen(
+                  Effect.logWarning("Failed to delete an orphan managed tunnel", {
+                    tunnelId: tunnel.id,
+                    cause: error,
+                  }),
+                ),
+              ),
+            ),
+          ),
+        { concurrency: MANAGED_ENDPOINT_SWEEP_DELETE_CONCURRENCY, discard: true },
+      );
     }
 
     const deleteDeadline = sweepStartedAtMillis + MANAGED_ENDPOINT_SWEEP_DELETE_BUDGET_MS;
@@ -433,11 +557,16 @@ export const make = Effect.gen(function* () {
       legacyOver30Days: legacyOverDays.get(30) ?? 0,
       legacyOver90Days: legacyOverDays.get(90) ?? 0,
       skippedOrphan,
+      wouldDeleteOrphan,
+      deletedOrphan,
+      wouldDeleteUnlinked,
+      deletedUnlinked,
+      skippedUnlinked,
       skippedReplaced,
       skippedUnrecorded,
       totalDown: totals.down,
       totalInactive: totals.inactive,
-      failed,
+      failed: failed + unlinkedFailed,
       truncated,
     };
   }).pipe(

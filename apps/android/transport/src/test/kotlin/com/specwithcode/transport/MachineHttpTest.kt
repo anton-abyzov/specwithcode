@@ -55,7 +55,7 @@ class MachineHttpTest {
         assertFailsWith<TransportException.ServerTooOld> { http.descriptor(base) }
         server.enqueue(json(descriptorJson(protocol = 3)))
         val tooOld = assertFailsWith<TransportException.AppTooOld> { http.descriptor(base) }
-        assertEquals("M4 runs a newer SpecWithCode. Update the app to connect.", tooOld.message)
+        assertEquals("M4 runs a newer Persi. Update the app to connect.", tooOld.message)
         assertTrue(tooOld.isPermanent)
     }
 

@@ -105,6 +105,26 @@ function shouldDropMissingPartialTurnItem(
   return oldest !== null && item.ordinal < oldest;
 }
 
+const OPEN_CARD_STATUSES: ReadonlySet<string> = new Set(["idle", "pending", "running", "waiting"]);
+
+/**
+ * A question or approval card that still waits on the person. Its request is
+ * what says so; a card that arrives before its request is judged by its own
+ * status. Such a card can be recorded on an earlier turn than the newest one
+ * (a card a service update closed is asked again on the turn that asked), so
+ * a partial timeline must not take it for history outside its window: the
+ * request would stay pending with nothing to show. A bounded snapshot keeps
+ * these cards the same way.
+ */
+function isOpenRequestCard(
+  projection: OrchestrationV2ThreadProjection,
+  item: OrchestrationV2TurnItem,
+): boolean {
+  if (item.type !== "user_input_request" && item.type !== "approval_request") return false;
+  const request = projection.runtimeRequests.find((candidate) => candidate.id === item.requestId);
+  return request === undefined ? OPEN_CARD_STATUSES.has(item.status) : request.status === "pending";
+}
+
 function upsertVisibleTurnItem(
   projection: OrchestrationV2ThreadProjection,
   item: OrchestrationV2TurnItem,
@@ -267,6 +287,7 @@ export function applyOrchestrationV2ProjectionEvent(
       if (
         partialTimeline &&
         !projection.turnItems.some((candidate) => candidate.id === event.payload.id) &&
+        !isOpenRequestCard(projection, event.payload) &&
         shouldDropMissingPartialTurnItem(projection, event.payload, latestLocalTurnOrdinal)
       ) {
         return projection;

@@ -4,6 +4,7 @@ import {
   HEADLESS_BROWSER_ENVIRONMENT,
   headlessChildProcessEnvironment,
   responseStyleInstructions,
+  STUDIO_CLOUD_RESOURCES_INSTRUCTIONS,
   STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS,
   STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS,
   STUDIO_HEADLESS_INSTRUCTIONS,
@@ -15,7 +16,11 @@ import {
   STUDIO_WRITING_INSTRUCTIONS,
   withHeadlessBrowserEnvironment,
 } from "./RuntimeInstructions.ts";
+import { ChromeToolkit } from "../mcp/toolkits/chrome/tools.ts";
+import { ComputerToolkit } from "../mcp/toolkits/computer/tools.ts";
+import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { ThreadToolkit } from "../mcp/toolkits/thread/tools.ts";
+import { STUDIO_CODE_BROWSER_TOOL_INSTRUCTIONS } from "./StudioOrchestrationInstructions.ts";
 import { ADVISOR_GUIDANCE } from "@specweave-studio/shared/advisor";
 
 describe("headless browser environment", () => {
@@ -75,6 +80,34 @@ describe("buildRuntimeInstructions", () => {
     expect(STUDIO_HEADLESS_INSTRUCTIONS).toContain("headless: true");
     expect(STUDIO_HEADLESS_INSTRUCTIONS).toContain("without the user's approval");
     expect(HEADLESS_BROWSER_ENVIRONMENT).toEqual({ PWDEBUG: "0", PLAYWRIGHT_HTML_OPEN: "never" });
+  });
+
+  it("tells every harness never to delete a cloud project or account unasked (1679)", () => {
+    for (const harness of ["Claude Code", "Codex", "Cursor", "OpenCode", "Grok", "Gemini"]) {
+      for (const responseStyle of ["concise", "detailed"] as const) {
+        const instructions = buildRuntimeInstructions({ harness, responseStyle });
+        expect(instructions.match(/<cloud_resources>/g)).toHaveLength(1);
+        expect(instructions).toContain(STUDIO_CLOUD_RESOURCES_INSTRUCTIONS);
+      }
+    }
+    const rule = STUDIO_CLOUD_RESOURCES_INSTRUCTIONS;
+    expect(rule).toContain("Never delete, shut down or close");
+    for (const resource of [
+      "cloud project",
+      "account",
+      "billing account",
+      "organization",
+      "domain",
+      "OAuth app",
+    ])
+      expect(rule).toContain(resource);
+    expect(rule).toContain("without the user's approval");
+    expect(rule).toContain("ask_user");
+    expect(rule).toContain("created minutes ago");
+    expect(rule).toContain("can be restored");
+    expect(rule).toContain("Pass this rule to agents you delegate to.");
+    // Every turn of every agent carries it.
+    expect(rule.length).toBeLessThanOrEqual(570);
   });
 
   it("sends full suites through the heavy-check gate in the one verification copy", () => {
@@ -173,11 +206,16 @@ describe("buildRuntimeInstructions", () => {
       "Concise means fewer sentences, not dropped articles, verbs or spaces.",
     );
     expect(writing).toContain("ask what makes this look machine-generated, and fix it");
+    // Karpathy's first rung: controlled English, close to ASD-STE100.
+    expect(writing).toContain(
+      "Write short sentences, one idea each, in common words and the active voice.",
+    );
   });
 
   it("keeps the writing rules within their per-turn budget", () => {
     // About 110 tokens. Every agent turn carries this block, so growth should be a deliberate choice.
-    expect(STUDIO_WRITING_INSTRUCTIONS.length).toBeLessThanOrEqual(480);
+    // Karpathy's first rung, controlled English, added about 20 tokens (1753, December 9, 2026).
+    expect(STUDIO_WRITING_INSTRUCTIONS.length).toBeLessThanOrEqual(510);
   });
 
   it.each(["concise", "detailed"] as const)(
@@ -203,6 +241,10 @@ describe("buildRuntimeInstructions", () => {
     expect(concise).toContain("Skip narration, restating the request and closing recaps");
     expect(concise).toContain("1-3 sentences");
     expect(concise).toContain("Give full detail when asked");
+    expect(concise).toContain("lead anything with more than one part with a diagram or table");
+    expect(responseStyleInstructions("detailed")).toContain(
+      "Open long answers with a diagram or table, then short headers or lists.",
+    );
     // Worker report shape, not a replay.
     expect(concise).toContain("a few plain sentences and the path or link that proves it");
     // A line cap pushed long reports into run-together words (October 25, 2026).
@@ -245,28 +287,45 @@ describe("buildRuntimeInstructions", () => {
     },
   );
 
-  it("keeps simple answers plain and saves visuals for structure and decisions", () => {
+  it("keeps one-line answers plain and leads everything else with a visual", () => {
     const presentation = STUDIO_PRESENTATION_INSTRUCTIONS;
     expect(presentation).toContain("attention is scarce and tokens are cheap");
-    expect(presentation).toContain("Simple answers stay plain text");
-    expect(presentation).toContain("never add a visual for its own sake");
+    // Anton's visual-first rule (December 9, 2026), after Karpathy's diagram, HTML, video ladder.
+    expect(presentation).toContain(
+      "lead with the visual that explains the result fastest, then 1-3 sentences",
+    );
+    expect(presentation).toContain("One-line answers stay plain text");
+    expect(presentation).toContain(
+      "Prefer a diagram to a paragraph whenever the result has more than one part",
+    );
+    expect(presentation).not.toContain("never add a visual for its own sake");
     // ChatMarkdown renders Mermaid fences inline.
     expect(presentation).toContain("Mermaid diagram");
     // show_visual diagrams sit whole in the reply.
-    expect(presentation).toContain("show_visual or Mermaid diagram");
+    expect(presentation).toContain("plans and before/after get a show_visual or Mermaid diagram");
+    // whiteboard_write saves an .excalidraw file that opens in the app's Excalidraw editor.
+    expect(presentation).toContain(
+      "whiteboard_write when available, for an editable Excalidraw board",
+    );
     expect(presentation).toContain("UI changes a screenshot");
     // A comparison written as a table of paragraphs was unreadable at any width (October 27).
-    expect(presentation).toContain("comparisons a table of short cells, then each item's detail");
+    expect(presentation).toContain(
+      "comparisons, findings and status a table of short cells, then each item's detail",
+    );
     expect(presentation).toContain("A decision the user must make");
     expect(presentation).toContain("html_render when available, preview first");
-    expect(presentation).toContain("animated explainer video when asked");
+    expect(presentation).toContain("animate the diagram in an HTML page");
+    expect(presentation).toContain("narrated explainer video when asked");
+    expect(presentation).toContain(
+      "Check every arrow, number and label in a visual against its source.",
+    );
     expect(presentation).toContain("walk them through it one step at a time");
     // The October 21 release evidence read "merged7f5f…" and "health200" as one paragraph.
     expect(presentation).toContain("separate paragraphs with a blank line");
     expect(presentation).toContain("keep a space between a label and its value (HTTP 200)");
     expect(presentation).toContain("put hashes, paths and commands in backticks");
-    // About 200 tokens on every turn.
-    expect(presentation.length).toBeLessThanOrEqual(920);
+    // About 290 tokens on every turn: visual-first added about 60 (1753, December 9, 2026).
+    expect(presentation.length).toBeLessThanOrEqual(1_160);
   });
 
   it.each(["concise", "detailed"] as const)(
@@ -303,13 +362,15 @@ describe("buildRuntimeInstructions", () => {
     // The reports rule added about 100 (November 13, 2026): 5,509 then.
     // The closure protocol moved to studio_thread_record_delivery (November 14, 2026): 4,695.
     // The step-names-its-machine clause added about 20 tokens (1427, November 19, 2026): 4,770.
+    // The cloud-resources rule added about 125 tokens (1679, December 6, 2026): 5,335.
+    // Visual-first presentation and controlled-English writing added about 75 (1753, December 9, 2026): 5,625.
     for (const responseStyle of ["concise", "detailed"] as const) {
       const instructions = buildRuntimeInstructions({
         harness: "Claude Code",
         model: "claude-opus-5-5",
         responseStyle,
       });
-      expect(instructions.length).toBeLessThanOrEqual(4_775);
+      expect(instructions.length).toBeLessThanOrEqual(5_630);
     }
   });
 
@@ -390,9 +451,10 @@ it("keeps the response style block near 320 tokens", () => {
   const block = (style: "concise" | "detailed") =>
     responseStyleInstructions(style).split("</response_style>")[0]!;
   // 2,093 characters before the closure protocol moved out; 1,262 then. The step-names-its-
-  // machine clause (1427, November 19, 2026) brought it to 1,337.
-  expect(block("concise").length).toBeLessThanOrEqual(1_340);
-  expect(block("detailed").length).toBeLessThanOrEqual(1_350);
+  // machine clause (1427, November 19, 2026) brought it to 1,337; naming a diagram as
+  // structure (1753, December 9, 2026) to 1,350.
+  expect(block("concise").length).toBeLessThanOrEqual(1_350);
+  expect(block("detailed").length).toBeLessThanOrEqual(1_370);
 });
 
 describe("advisor guidance", () => {
@@ -413,4 +475,21 @@ describe("advisor guidance", () => {
     expect(buildRuntimeInstructions({ ...base, advisorGuidance: undefined })).toBe(off);
     expect(buildRuntimeInstructions({ ...base, advisorGuidance: "  \n " })).toBe(off);
   });
+});
+
+// The rule every agent gets is repeated where the act happens (1679): the card
+// tool, the browser instructions and the two click tools.
+it("names deleting a cloud project or account where an agent asks and where it clicks", () => {
+  const ask = OrchestratorToolkit.tools.ask_user.description ?? "";
+  expect(ask).toContain(
+    "deleting or shutting down a cloud project, account, billing account, domain or OAuth app (even one you just created)",
+  );
+  expect(STUDIO_CODE_BROWSER_TOOL_INSTRUCTIONS).toContain(
+    "deleting or shutting down a cloud project, account, billing account, domain or OAuth app",
+  );
+  const chromeClick = ChromeToolkit.tools.chrome_click.description ?? "";
+  expect(chromeClick).toContain("without the user's approval");
+  expect(chromeClick).toContain("shows the user a confirm card");
+  const computerClick = ComputerToolkit.tools.computer_click.description ?? "";
+  expect(computerClick).toContain("Ask the user with ask_user before a click that deletes");
 });

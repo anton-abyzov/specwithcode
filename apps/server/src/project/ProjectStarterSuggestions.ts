@@ -3,6 +3,7 @@
  * be run, what was handed off. Only reads, with short timeouts, so opening an
  * empty project never waits on a large repository or changes anything in it.
  */
+import { runtimeRootOf } from "./ProjectRuntimeRoot.ts";
 import {
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
   ProjectWorkspaceError,
@@ -457,7 +458,12 @@ const make = Effect.gen(function* () {
       if (Option.isNone(project))
         return yield* new ProjectWorkspaceError({ projectId, code: "not_found" });
       const settings = project.value.workspaceSettings ?? DEFAULT_PROJECT_WORKSPACE_SETTINGS;
-      const root = project.value.workspaceRoot;
+      // A project with no folder reads its (usually empty) app-managed folder.
+      const root =
+        (yield* runtimeRootOf({
+          id: project.value.projectId,
+          workspaceRoot: project.value.workspaceRoot,
+        })) ?? "";
       const memory = yield* sql<{
         readonly files: number;
       }>`SELECT COUNT(*) AS files FROM project_memory WHERE project_id = ${projectId}`;

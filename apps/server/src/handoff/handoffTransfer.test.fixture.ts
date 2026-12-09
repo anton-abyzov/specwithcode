@@ -99,6 +99,7 @@ export const modelSelection = { instanceId: "claudeAgent", model: "claude-opus-5
 export type PeerCallPath =
   | "negotiate"
   | "replicate"
+  | "bundle-part"
   | "preflight"
   | "takeover"
   | "heartbeat"
@@ -277,6 +278,11 @@ export const makeRig = (
       } else {
         git(base, "clone", "-q", NodePath.join(base, `${shape[0]!.name}-repo`), root);
       }
+      // A bundle fetch would otherwise start Git's own maintenance as a detached
+      // process that repacks objects after the case has ended, so the temporary
+      // folder could not be removed (ENOTEMPTY). The servers' own Git runs here.
+      git(root, "config", "maintenance.auto", "false");
+      git(root, "config", "gc.auto", "0");
       return {
         environmentId: EnvironmentId.make(`env-${entry.name}`),
         label: entry.name.toUpperCase(),
@@ -651,6 +657,8 @@ export const makeRig = (
           return to.receiver.negotiate(caller, request as never);
         case "replicate":
           return to.receiver.replicate(caller, request as never, bundle as never);
+        case "bundle-part":
+          return to.receiver.bundlePart(caller, request as never, bundle as never);
         case "preflight":
           return to.receiver
             .preflight(caller, request as never)
@@ -737,6 +745,7 @@ export const makeRig = (
         targets: Effect.succeed(others),
         negotiate: (to, request) => send(self, to, "negotiate", request),
         replicate: (to, meta, bundle) => send(self, to, "replicate", meta, bundle),
+        bundlePart: (to, meta, bytes) => send(self, to, "bundle-part", meta, bytes),
         preflight: (to, request) => send(self, to, "preflight", request),
         takeover: (to, request) => send(self, to, "takeover", request),
         heartbeat: (to, request) => send(self, to, "heartbeat", request),

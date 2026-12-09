@@ -1,3 +1,4 @@
+import { accountMaskNumbers } from "./maskEmail.ts";
 /**
  * What the Machines views draw, from the merged reports: one view per
  * subscription with its period, bar parts, daily trend and outside estimate.
@@ -12,7 +13,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { maskEmail } from "./maskEmail.ts";
+import { maskedAccountText } from "./accountIdentity.ts";
 import {
   type MachineShare,
   type ShareMachineInput,
@@ -228,7 +229,7 @@ function providerName(subscription: SubscriptionShare): string {
     subscription.label !== null &&
     (known === undefined || HOST_DRIVERS.has(subscription.driver))
   ) {
-    return subscription.label;
+    return maskedAccountText(subscription.label) ?? "Account";
   }
   return known ?? subscription.driver;
 }
@@ -251,6 +252,7 @@ export function buildSubscriptionViews(input: MachineShareViewInput): readonly S
   const range = reportRange(input.period, now, timeZone);
   const everything = mergeMachineShare(inputs, { ...range, periodEndMs: now });
   const shared = new Map<string, MachineShare>();
+  const numbers = accountMaskNumbers(everything.subscriptions.map((sub) => sub.name ?? sub.label));
   const views: SubscriptionView[] = [];
   for (const listed of everything.subscriptions) {
     const window = pickOutsideWindow(input.histories, listed.accountKey, input.scopedWindowIds);
@@ -302,16 +304,19 @@ export function buildSubscriptionViews(input: MachineShareViewInput): readonly S
         : input.measure;
     const segments = shareSegments(subscription, measure, estimate);
     const last = window?.samples[window.samples.length - 1];
+    const identity = subscription.name ?? subscription.label;
+    const accountLabel = maskedAccountText(
+      identity,
+      numbers.get(identity?.trim().toLowerCase() ?? ""),
+    );
     views.push({
       accountKey: listed.accountKey,
       provider: providerName(subscription),
-      account: subscription.unknown
-        ? null
-        : subscription.name === null
-          ? subscription.label === providerName(subscription)
-            ? null
-            : subscription.label
-          : (maskEmail(subscription.name) ?? subscription.name),
+      account:
+        subscription.unknown ||
+        (subscription.name === null && accountLabel === providerName(subscription))
+          ? null
+          : accountLabel,
       share,
       subscription,
       period,

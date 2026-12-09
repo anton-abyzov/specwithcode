@@ -122,7 +122,7 @@ function ConfiguredMachineSetupState({
   readonly children: (setup: MachineSetup) => ReactNode;
 }) {
   // A pending sign-in must not read as signed out, or the step would ask to sign in again.
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { linkState, linked, publishAgentActivity, operationError, reconcileCloudState } =
     useCloudLinkController();
@@ -140,6 +140,7 @@ function ConfiguredMachineSetupState({
     authLoaded: isLoaded,
     signedIn: isSignedIn === true,
     account: user?.primaryEmailAddress?.emailAddress ?? null,
+    userId: userId ?? null,
     link: linkState.data,
     linkPending: linkState.isPending,
   });

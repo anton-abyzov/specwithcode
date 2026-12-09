@@ -1,9 +1,11 @@
 import { renderRich } from "../../i18n/rich";
+import { useCloudPickerHints } from "../../cloud/useCloudPickerHints";
 import { useTx } from "../../i18n";
 import { scopeProjectRef } from "@specweave-studio/client-runtime/environment";
 import { isScratchProject } from "@specweave-studio/client-runtime/state/projects";
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
   resolveEnvironmentMachineKind,
   type EnvironmentId,
 } from "@specweave-studio/contracts";
@@ -111,6 +113,15 @@ export function DraftMachinePicker(props: Props) {
   const composer = useComposerDraftStore((store) => store.getComposerDraft(draftId));
   const { environments } = useEnvironments();
   const permitted = useEnvironmentsWithScope(environments, AuthOrchestrationOperateScope);
+  const settingsWritable = useEnvironmentsWithScope(environments, AuthSettingsWriteScope);
+  const cloudHints = useCloudPickerHints(
+    environments.find(
+      (item) =>
+        isThisMachineTarget(item.entry) &&
+        settingsWritable.has(item.environmentId) &&
+        item.serverConfig?.environment.capabilities.cloudEnvironments === true,
+    )?.environmentId ?? null,
+  );
   // A hidden personal assistant (Settings → General) is not offered as a destination.
   const aideEnabled = useAideEnabled();
   const catalogProjects = useProjects();
@@ -427,6 +438,7 @@ export function DraftMachinePicker(props: Props) {
         : null,
       status.reason,
     );
+    const cloudHint = cloudHints.get(environment.environmentId) ?? null;
     const retryRow = Boolean(reason) && status.retryable;
     const fixRow =
       Boolean(reason) &&
@@ -463,6 +475,11 @@ export function DraftMachinePicker(props: Props) {
           {detail && !isRetrying && (
             <span className="block truncate text-xs text-muted-foreground" title={detail}>
               {detail}
+            </span>
+          )}
+          {cloudHint && (
+            <span className="block truncate text-xs text-muted-foreground" data-machine-cloud>
+              {cloudHint}
             </span>
           )}
         </span>

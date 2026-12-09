@@ -9,8 +9,6 @@ import {
   openModelPresetById,
   openModelPresetModelIds,
   openModelPresetOfEnvironment,
-  openModelPriceNote,
-  openModelRouteLabel,
 } from "./openModelPresets.ts";
 
 const preset = (id: string) => {
@@ -131,14 +129,5 @@ describe("open-model presets", () => {
     expect(isOpenModelRoute({ openModelPreset: "someone-else" })).toBe(false);
     expect(isOpenModelRoute({})).toBe(false);
     expect(isOpenModelRoute(undefined)).toBe(false);
-  });
-
-  it("labels keyed routes and local routes without price numbers", () => {
-    expect(openModelRouteLabel(preset("kimi"))).toBe("Your key");
-    expect(openModelRouteLabel(preset("ollama"))).toBe("Local");
-    expect(openModelPriceNote(preset("openrouter"))).toBe(
-      "OpenRouter bills your key at its own list price.",
-    );
-    expect(openModelPriceNote(preset("lmstudio"))).toBe("Runs on your own LM Studio.");
   });
 });

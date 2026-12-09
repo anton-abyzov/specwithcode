@@ -222,6 +222,7 @@ describe("the way back after a steer or replay", () => {
       continuedByRunId: steered.id,
       modelSelection: home,
       resetAt: null,
+      stoppedAtMs: DateTime.toEpochMillis(stopped.completedAt!),
     });
   });
 

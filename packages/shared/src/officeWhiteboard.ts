@@ -31,7 +31,8 @@ export function whiteboardRevision(raw: string): string {
   return sheetContentRevision(raw);
 }
 
-const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|avif);base64,[A-Za-z0-9+/=\s]*$/;
+const SAFE_IMAGE_DATA_URL =
+  /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|avif);base64,[A-Za-z0-9+/=\s]*$/;
 const SVG_DATA_URL = /^data:image\/svg\+xml(?:;[^,]*)?,/;
 
 /**
@@ -41,8 +42,7 @@ const SVG_DATA_URL = /^data:image\/svg\+xml(?:;[^,]*)?,/;
  */
 export function isSafeWhiteboardImage(dataURL: unknown): boolean {
   return (
-    typeof dataURL === "string" &&
-    (SAFE_IMAGE_DATA_URL.test(dataURL) || SVG_DATA_URL.test(dataURL))
+    typeof dataURL === "string" && (SAFE_IMAGE_DATA_URL.test(dataURL) || SVG_DATA_URL.test(dataURL))
   );
 }
 
@@ -72,7 +72,12 @@ export function emptyWhiteboardText(options: { readonly source?: string } = {}):
       version: 2,
       source: options.source ?? "https://excalidraw.com",
       elements: [],
-      appState: { gridSize: 20, gridStep: 5, gridModeEnabled: false, viewBackgroundColor: "#ffffff" },
+      appState: {
+        gridSize: 20,
+        gridStep: 5,
+        gridModeEnabled: false,
+        viewBackgroundColor: "#ffffff",
+      },
       files: {},
     },
     null,
@@ -103,7 +108,8 @@ export function parseWhiteboard(text: string): WhiteboardParse {
     };
   }
   const elements = data.elements === undefined ? [] : data.elements;
-  if (!Array.isArray(elements)) return { ok: false, error: "The drawing's elements are not a list." };
+  if (!Array.isArray(elements))
+    return { ok: false, error: "The drawing's elements are not a list." };
   if (elements.length > WHITEBOARD_LIMITS.elements) {
     return {
       ok: false,

@@ -2,7 +2,7 @@
  * The words of Environment > Repositories: one read-only list of what threads
  * can use, built on the server from the clones found in the project folder,
  * the saved entries and the ones SpecWeave lists. Pure, so the page, the
- * General tab's Use worktrees row and their tests share one wording.
+ * Environment tab's Use worktrees row and their tests share one wording.
  *
  * @module projectRepositoryRows
  */
@@ -44,7 +44,7 @@ export function repositoriesLead(read: Read): string {
   return `This folder holds ${count}${more} Git ${count === 1 ? "repository" : "repositories"}. Threads can use any of them. The agent picks the ones a task changes, and the thread gets its own worktree of only those.`;
 }
 
-/** What the Use worktrees switch acts on, for the General tab's row. */
+/** What the Use worktrees switch acts on, for the Environment tab's row. */
 export function worktreesCutFrom(read: Read): string {
   const count = folderRepositoryCount(read);
   if (count > 0)

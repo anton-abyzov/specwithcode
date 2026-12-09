@@ -302,6 +302,26 @@ describe("a real Claude 5-hour rejection", () => {
       expect(stopped.usageLimit).toEqual({});
     }),
   );
+
+  it.effect("names the account masked, never in full (1713)", () =>
+    Effect.gen(function* () {
+      const { resetsAt: _top, unifiedWindows: _unified, ...bare } = incident;
+      const native = claude(afterReset, deny(bare));
+      const signedIn = {
+        ...native,
+        auth: {
+          ...native.auth,
+          status: "authenticated" as const,
+          email: "adalovelace@example.com",
+        },
+      };
+      const refused = yield* Effect.flip(start({ native: signedIn, now: afterReset }));
+      expect(refused.detail).toBe(
+        "Claude's 5-hour limit is used up on ad••••ce@ex••••le.com; it resets at 2026-10-21T14:00:00.000Z.",
+      );
+      expect(JSON.stringify(refused)).not.toContain("adalovelace");
+    }),
+  );
 });
 
 describe("a model-scoped Claude rejection", () => {

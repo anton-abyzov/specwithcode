@@ -1,4 +1,5 @@
 import { assertPersonalChatBoundary } from "../../personalChatBoundary.ts";
+import { refuseNarrowWorkerThreadControl } from "../../../project/assistantAccess.ts";
 import {
   type ChatAttachment,
   MessageId,
@@ -45,6 +46,9 @@ export const layer = McpToolAccess.toLayer(AttachmentToolkit, {
       Effect.gen(function* () {
         const { caller, projection } = yield* readThread(input.threadId, ["messages"]);
         yield* assertPersonalChatBoundary(caller?.projectId, projection.thread.projectId);
+        // A narrow-mode worker drives no thread but its own (1687 AC-05).
+        if (caller !== undefined && projection.thread.id !== caller.id)
+          yield* refuseNarrowWorkerThreadControl(caller);
         if (projection.thread.archivedAt !== null)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",

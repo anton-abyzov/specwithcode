@@ -134,6 +134,15 @@ export class PhoneRemovals extends Context.Service<
     readonly clear: (
       input: PhoneRequestSelector,
     ) => Effect.Effect<void, PhoneRemovalPersistenceError>;
+    /**
+     * The Clerk session a phone's DPoP key was last exchanged for, or null
+     * (also for a key no phone holds):
+     * a removal replayed from a Mac checks it was not a later sign-in (1690).
+     */
+    readonly findClientKeySession: (input: {
+      readonly userId: string;
+      readonly proofKeyThumbprint: string;
+    }) => Effect.Effect<string | null, PhoneRemovalPersistenceError>;
     readonly listRemovedThumbprints: (input: {
       readonly userId: string;
     }) => Effect.Effect<ReadonlyArray<string>, PhoneRemovalPersistenceError>;
@@ -490,6 +499,17 @@ export const make = Effect.gen(function* () {
         .where(match)
         .pipe(Effect.mapError(fail(input.userId, "clear")));
     }),
+    findClientKeySession: Effect.fn("relay.phone_removals.find_client_key_session")(
+      function* (input) {
+        // A phone's only, as `remove` with `onlyPhones`: a browser's key is no phone.
+        const key = (yield* findKeys({
+          userId: input.userId,
+          deviceIds: [],
+          proofKeyThumbprints: [input.proofKeyThumbprint],
+        })).find((row) => row.clientId === RelayMobileClientId);
+        return key?.clerkSessionId ?? null;
+      },
+    ),
     listRemovedThumbprints: Effect.fn("relay.phone_removals.list_removed_thumbprints")(
       function* (input) {
         const rows = yield* db

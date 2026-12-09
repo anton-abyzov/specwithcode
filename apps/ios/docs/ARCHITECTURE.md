@@ -1,6 +1,6 @@
 # SpecWithCode for iPhone: architecture
 
-A native SwiftUI client that controls SpecWithCode on your machines: Percy, project
+A native SwiftUI client that controls SpecWithCode on your machines: Persi, project
 coordinators, threads and the essential settings. It talks to the servers machines
 already run (orchestration protocol 2), reached through SpecWithCode Connect (sign in,
 managed tunnel) or a direct pairing.
@@ -80,7 +80,7 @@ Methods the app uses: `server.getConfig`, `orchestration.subscribeShell`,
 `run.interrupt{holdQueue:true}`, `runtime-request.respond`, `thread.pin|unpin|settle|unsettle|archive|delete|visit|mark-unread|metadata.update`),
 `orchestration.launchThread`, `projects.coordinatorSend`, `projects.coordinatorStart`,
 `projects.workspaceRead`, `projects.mutate` (`project.update` with `workspaceSettings.expectedRevision`),
-`projects.createNew` (Percy: `kind: "personal"`), `server.getSettings`, `server.updateSettings`.
+`projects.createNew` (Persi: `kind: "personal"`), `server.getSettings`, `server.updateSettings`.
 
 ## Connect route
 
@@ -112,8 +112,8 @@ hosted settings. `AppModel.connect` is nil only under `-SWCDirectOnly` and in fi
 
 ## Routing
 
-- Percy: the project whose `workspaceSettings.kind == "personal"`. Machines link their
-  assistants into one Percy: seats that share a `logicalProject.id` listing more than one
+- Persi: the project whose `workspaceSettings.kind == "personal"`. Machines link their
+  assistants into one Persi: seats that share a `logicalProject.id` listing more than one
   member are one row, whose chats are every reachable seat's, each on the machine that owns
   it (`AideLink` in `SWCSync`). Chat = the coordinator of the seat whose
   `coordinatorBinding.routineOwner` is true while its machine is online, else of the first
@@ -124,7 +124,7 @@ hosted settings. `AppModel.connect` is nil only under `-SWCDirectOnly` and in fi
 - Thread: `message.dispatch` on the thread's machine: `start_immediately` when idle,
   `queue_after_active` while a run is active.
 - Other machines: the app keeps one socket per paired machine and scopes everything by
-  `environmentId`. Percy and coordinators also reach machines through their own tools.
+  `environmentId`. Persi and coordinators also reach machines through their own tools.
 
 ## State
 
@@ -168,9 +168,16 @@ hosted settings. `AppModel.connect` is nil only under `-SWCDirectOnly` and in fi
 Weave tokens (light / dark): canvas `#f8f7f9`/`#16131d`, panel `#ffffff`/`#201c29`, sunken
 `#efedf2`/`#110e17`, ink `#241523`/`#f3eff9`, muted `#675d69`/`#a69fb2`, line `#dedae5`/`#322c3e`,
 control `#8c8399`/`#776d8a`, iris `#6d4fb5`/`#a88cf6`, iris-strong `#4a3678`/`#cbbcff`, iris-tint
-`#ece6f8`/`#2b2340`, on-iris `#ffffff`/`#1b1328`, pass/warn/fail from the Weave tokens.
+`#ece6f8`/`#2b2340`, on-iris `#ffffff`/`#1b1328`, gold (Weave `wv-accent`) `#7a5800`/`#ffd15c` (`#574000`/`#ffe08f`
+with Increase Contrast), gold-tint `#fbf2cc`/`#332e12`, gold-fill `#ffd15c`, on-gold `#241a00`,
+pass/warn/fail from the Weave tokens.
 
-Layout follows a simple chat-first phone pattern: a drawer (Percy, pinned projects, recents, machines,
+Iris marks primary actions: buttons, links, focus rings, toggles, progress and the working status.
+Gold marks selection, check marks, badges and highlights, never status dots or primary actions. It
+is the UI gold from Weave, not the icon's gold body. Gold is text-safe (4.5:1 or better) on canvas,
+panel, sunken, iris-tint and gold-tint; a badge is gold-fill with on-gold text.
+
+Layout follows a simple chat-first phone pattern: a drawer (Persi, pinned projects, recents, machines,
 settings), a project that opens as its coordinator chat, an overview with threads grouped as
 Working and Idle, a thread view with a menu, a capsule composer with send, queue and stop, a
 project settings sheet and a short global settings sheet. Every tap target is at least 44 pt;

@@ -4,7 +4,7 @@
  * own usage page. Where it was read and its fallback place are small marks with
  * the sentence in their tooltip. Nothing is printed for what is not known.
  */
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type { ProviderDriverKind } from "@specweave-studio/contracts";
 import {
   providerUsageLink,
@@ -24,6 +24,7 @@ interface AccountHeaderProps {
   readonly iconUrl?: string | undefined;
   readonly agentId?: string | undefined;
   readonly plan?: string | null | undefined;
+  readonly maskNumber?: number | undefined;
   readonly email?: string | null | undefined;
   /** Where the reading comes from: `M4`, with the sentence for its tooltip. */
   readonly machine?: { readonly name: string; readonly tip: string } | null | undefined;
@@ -61,6 +62,7 @@ export function AccountHeader(props: AccountHeaderProps) {
     ...(props.subscription === undefined ? {} : { subscription: props.subscription }),
   });
   const icon = props.size === "md" ? "size-4" : "size-3.5";
+  const shown = maskedAccountText(props.email, props.maskNumber);
   return (
     <div className="sws-account-header" data-account-header="">
       <ProviderInstanceIcon
@@ -73,13 +75,13 @@ export function AccountHeader(props: AccountHeaderProps) {
         iconClassName={`${icon} text-foreground/80`}
       />
       <span className="sws-account-main">
-        <span className="sws-account-name">{props.label}</span>
+        <span className="sws-account-name">{maskedAccountText(props.label)}</span>
         {props.tag ? <span className="sws-account-plan sws-hl-tag">{props.tag}</span> : null}
         {props.plan ? <span className="sws-account-plan">{props.plan}</span> : null}
-        {props.email ? (
-          <Tip label={props.email} side="top">
+        {shown ? (
+          <Tip label={shown} side="top">
             <span className="sws-account-email" tabIndex={0}>
-              {maskEmail(props.email) ?? props.email}
+              {shown}
             </span>
           </Tip>
         ) : null}

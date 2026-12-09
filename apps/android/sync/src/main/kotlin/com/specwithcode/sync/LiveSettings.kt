@@ -21,10 +21,10 @@ import com.specwithcode.wire.get
 import com.specwithcode.wire.stringValue
 import kotlinx.coroutines.withContext
 
-// Project settings, machine settings and Percy setup on the live engine. Port of the iOS
+// Project settings, machine settings and Persi setup on the live engine. Port of the iOS
 // `LiveEngine+Settings`: every call reuses an RPC the desktop app already makes.
 
-internal const val READ_ONLY_REASON = "This phone's pairing can only read. Pair again from SpecWithCode on your computer to make changes."
+internal const val READ_ONLY_REASON = "This phone's pairing can only read. Pair again from Persi on your computer to make changes."
 
 /**
  * The token in use may operate the machine (`orchestration:operate`). A token that lists no
@@ -115,9 +115,9 @@ internal suspend fun LiveEngine.readMachineSettings(machineId: String): MachineS
 }
 
 /**
- * Creates Percy only once every paired machine is online with its projects listed: a machine
- * that has not answered may already hold Percy. It goes to the lowest environment id whose own
- * setting has Percy on and whose pairing may operate it.
+ * Creates Persi only once every paired machine is online with its projects listed: a machine
+ * that has not answered may already hold Persi. It goes to the lowest environment id whose own
+ * setting has Persi on and whose pairing may operate it.
  */
 internal suspend fun LiveEngine.createAide(): ProjectRef {
     val targetId = withContext(engineDispatcher) {
@@ -139,7 +139,7 @@ internal suspend fun LiveEngine.createAide(): ProjectRef {
     targetId.second?.let { return it }
     val environmentId = targetId.first!!
     val result = sessions.withRetry(environmentId) { socket ->
-        socket.call(RpcMethod.CreateNewProject, CreateNewProjectInput("Percy", WorkspaceKind.Personal), CreateNewProjectInput.serializer(), CreateNewProjectResult.serializer())
+        socket.call(RpcMethod.CreateNewProject, CreateNewProjectInput("Persi", WorkspaceKind.Personal), CreateNewProjectInput.serializer(), CreateNewProjectResult.serializer())
     }
     return ProjectRef(environmentId, result.projectId)
 }

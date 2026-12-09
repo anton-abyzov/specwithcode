@@ -1,3 +1,4 @@
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useTx } from "../../i18n";
 import { DownloadIcon, FileSearchIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -101,6 +102,7 @@ export function CrashReportsSettingRow({
 }) {
   const tx = useTx();
   const enabled = useScopedSettings(selectCrashReportsEnabled);
+  const crashWords = useMixedSwitch(selectCrashReportsEnabled);
   const updateSettings = useUpdateScopedSettings();
   const forcedOff = observability?.crashReportsForcedOff === true;
   const unsupported =
@@ -126,7 +128,9 @@ export function CrashReportsSettingRow({
       }
       control={
         <Switch
-          checked={forcedOff ? false : enabled}
+          mixed={!forcedOff && crashWords !== null}
+          mixedWords={crashWords}
+          checked={forcedOff || crashWords !== null ? false : enabled}
           disabled={forcedOff || unsupported}
           onCheckedChange={(checked) => {
             if (forcedOff || unsupported) return;
