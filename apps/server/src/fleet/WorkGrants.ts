@@ -610,7 +610,7 @@ export const make = Effect.gen(function* () {
           coordinatorEnvironmentId: origin.coordinatorEnvironmentId,
           path: [...origin.path],
           hops: origin.hops,
-          ...(origin.singleHop ? { singleHop: true } : {}),
+          ...(origin.singleHop ? { singleHop: true as const } : {}),
           recordedAt: isoOf(now),
         },
       ].slice(-MAX_ORIGINS);
