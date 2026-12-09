@@ -3258,8 +3258,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         `${path.join(repoRoot, "apps/desktop/resources/linux/update-helper")}=/usr/lib/specwithcode/update-helper`,
         `${path.join(repoRoot, "apps/desktop/resources/linux/update-key.gpg")}=/usr/lib/specwithcode/update-key.gpg`,
         `${path.join(repoRoot, "apps/desktop/resources/linux/com.specwithcode.studio.update.policy")}=/usr/share/polkit-1/actions/com.specwithcode.studio.update.policy`,
-        // Teaches the desktop that `*.excalidraw` is a board, not plain JSON.
-        `${path.join(repoRoot, "apps/desktop/resources/linux/specwithcode-excalidraw.xml")}=/usr/share/mime/packages/specwithcode-excalidraw.xml`,
+        // Teaches the desktop that `*.excalidraw` is a board, not plain JSON. Only the
+        // release build: a nightly or preview package registers nothing, and two packages
+        // must not both own the file.
+        ...(isDefaultOpenerBuild(version)
+          ? [
+              `${path.join(repoRoot, "apps/desktop/resources/linux/specwithcode-excalidraw.xml")}=/usr/share/mime/packages/specwithcode-excalidraw.xml`,
+            ]
+          : []),
       ],
       // Electron's runtime libraries. Debian 13 and Ubuntu 24.04 renamed some
       // for 64-bit time; the old name is the fallback for older releases.

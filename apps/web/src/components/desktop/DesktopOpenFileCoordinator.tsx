@@ -11,7 +11,10 @@
 import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
 import type { DesktopOpenRequest, EnvironmentId } from "@specweave-studio/contracts";
 import { parseArtifactLink } from "@specweave-studio/shared/artifactLink";
+import { NEW_FILE_REVISION } from "@specweave-studio/shared/officeSheet";
+import { WHITEBOARD_LIMITS, parseWhiteboard } from "@specweave-studio/shared/officeWhiteboard";
 import { useNavigate } from "@tanstack/react-router";
+import * as Cause from "effect/Cause";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -29,7 +32,9 @@ import { readProjects, useProjects } from "../../state/entities";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
+import { environmentShell } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { coordinatorMachineKey } from "../../studio/projectCoordinatorMachine";
 import { projectWorkspace } from "../../studio/projectWorkspace";
 import { safeWhiteboardPath } from "../../studio/projectPaneThreads";
 import { fileSaveErrorMessage } from "../files/filePreviewMode";
@@ -42,6 +47,9 @@ import { toastManager } from "../ui/toast";
 const LibraryFileViewer = lazyFeature(() =>
   import("../studio/shell/LibraryFileViewer").then((module) => module.LibraryFileViewer),
 );
+
+/** How many names "Add to project…" tries before it gives up. */
+const MAX_COPY_NAMES = 20;
 
 const refused = (title: string, description: string) =>
   toastManager.add({ type: "error", title, description });
@@ -59,8 +67,19 @@ export function DesktopOpenFileCoordinator() {
   const bridge = typeof window === "undefined" ? undefined : window.desktopBridge;
   const take = bridge?.takeOpenRequests;
   const subscribe = bridge?.onOpenRequest;
+  const shell = useEnvironmentQuery(
+    primaryEnvironment === null
+      ? null
+      : environmentShell.stateAtom(primaryEnvironment.environmentId),
+  );
+  // Taking a request empties the desktop's queue, so nothing is taken before this window
+  // knows its projects: a board would open as a loose file, a link as "no such project".
   const environmentId =
-    primaryEnvironment?.connection.phase === "connected" ? primaryEnvironment.environmentId : null;
+    primaryEnvironment?.connection.phase === "connected" &&
+    primaryEnvironment.serverConfig !== null &&
+    shell.data?.snapshot._tag === "Some"
+      ? primaryEnvironment.environmentId
+      : null;
 
   const openInProject = (
     target: { readonly environmentId: EnvironmentId; readonly projectId: string },
@@ -77,7 +96,9 @@ export function DesktopOpenFileCoordinator() {
       to: "/projects/$projectKey",
       params: { projectKey: deriveLogicalProjectKeyFromSettings(project, grouping) },
       // Nothing of the page being left comes along: its thread belongs to another project.
-      search: { open },
+      // The checkout is named, so a project linked across machines opens the copy that
+      // has the file, not the one last viewed.
+      search: { open, checkout: coordinatorMachineKey(project) },
     } as never);
     return true;
   };
@@ -135,8 +156,9 @@ export function DesktopOpenFileCoordinator() {
     const drain = () => {
       queueRef.current = queueRef.current
         .then(async () => {
-          const requests = live ? await take() : [];
-          for (const request of requests) await handle(request);
+          // Asked only while this window can act on them: what is taken is gone from the queue.
+          if (!live) return;
+          for (const request of await take()) await handle(request);
         })
         .catch(() => undefined);
     };
@@ -258,19 +280,31 @@ function AddLooseFile(props: {
   const contents = file.data === null || file.data.truncated ? null : file.data.contents;
   const failed = library.error !== null || file.error !== null || file.data?.truncated === true;
   const copy = useEffectEvent(async (cwd: string, text: string) => {
-    const relativePath = copyDestination(
-      props.name,
-      (outputs ?? []).map((output) => output.path),
-    );
-    const result = await writeFile({
-      environmentId: props.environmentId,
-      input: { cwd, relativePath, contents: text },
-    });
-    if (result._tag === "Success") return props.onDone(relativePath);
-    refused(
-      `Could not add ${props.name}`,
-      fileSaveErrorMessage(squashAtomCommandFailure(result)) ?? "The copy could not be written.",
-    );
+    const parsed = parseWhiteboard(text);
+    if (!parsed.ok) {
+      refused(
+        `Could not add ${props.name}`,
+        `It is not a whiteboard the app can open: ${parsed.error}`,
+      );
+      return props.onDone(null);
+    }
+    // The copy is written as a new file only, so it never replaces a board that is already
+    // there: one the list did not show (a partial or older list) takes the next name.
+    const taken = (outputs ?? []).map((output) => output.path);
+    let message: string | null = null;
+    for (let attempt = 0; attempt < MAX_COPY_NAMES; attempt += 1) {
+      const relativePath = copyDestination(props.name, taken);
+      const result = await writeFile({
+        environmentId: props.environmentId,
+        input: { cwd, relativePath, contents: text, expectedRevision: NEW_FILE_REVISION },
+      });
+      if (result._tag === "Success") return props.onDone(relativePath);
+      message = fileSaveErrorMessage(squashAtomCommandFailure(result));
+      // A file of that name is already there: the next name is tried.
+      if (!Cause.pretty(result.cause).includes("Conflict:")) break;
+      taken.push(relativePath);
+    }
+    refused(`Could not add ${props.name}`, message ?? "The copy could not be written.");
     props.onDone(null);
   });
   useEffect(() => {
@@ -281,7 +315,9 @@ function AddLooseFile(props: {
         `Could not add ${props.name}`,
         root === null && !failed
           ? "That project has no folder on this machine yet."
-          : "The file or the project could not be read.",
+          : file.data?.truncated === true
+            ? `The file is larger than ${Math.round(WHITEBOARD_LIMITS.bytes / (1024 * 1024))} MB, the most a whiteboard may be.`
+            : "The file or the project could not be read.",
       );
       props.onDone(null);
       return;

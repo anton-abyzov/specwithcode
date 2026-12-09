@@ -512,6 +512,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             entry.endsWith("=/usr/share/mime/packages/specwithcode-excalidraw.xml"),
           ),
         );
+        const nightly = yield* build("linux", "deb", "1.2.3-nightly.4");
+        assert.isFalse(
+          (nightly.deb as { fpm: ReadonlyArray<string> }).fpm.some((entry) =>
+            entry.includes("specwithcode-excalidraw.xml"),
+          ),
+        );
         // Nothing is registered for every platform at once, so no build claims `.json`, `.xlsx` or `.docx`.
         assert.notProperty(win, "fileAssociations");
       }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),

@@ -2641,6 +2641,7 @@ export function ProjectWorkspaceSurface({
                         onOpenThread={openThread}
                         designProject={designProject}
                         onViewAll={() => setPaneTab("artifacts")}
+                        projectId={project.id}
                       />
                     )
                   }

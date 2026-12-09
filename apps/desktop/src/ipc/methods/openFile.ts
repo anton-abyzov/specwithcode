@@ -18,7 +18,7 @@ export const takeOpenRequests = DesktopIpc.makeIpcMethod({
   result: Schema.Array(DesktopOpenRequestSchema),
   handler: Effect.fn("desktop.ipc.openFile.take")(function* (_input, event) {
     const openFile = yield* DesktopOpenFile.DesktopOpenFile;
-    const main = yield* (yield* ElectronWindow.ElectronWindow).currentMainOrFirst;
+    const main = yield* (yield* ElectronWindow.ElectronWindow).main;
     if (
       event === undefined ||
       Option.isNone(main) ||

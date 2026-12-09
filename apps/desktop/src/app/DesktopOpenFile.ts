@@ -11,8 +11,8 @@
  */
 import * as NodeFs from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeUrl from "node:url";
 
-import { parseArtifactLink } from "@specweave-studio/shared/artifactLink";
 import { HostProcessArguments } from "@specweave-studio/shared/hostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -23,6 +23,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import { getDesktopScheme } from "../electron/ElectronProtocol.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { OPEN_REQUEST_CHANNEL } from "../ipc/channels.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 
@@ -47,15 +48,24 @@ const statFile: Stat = (target) => NodeFs.statSync(target, { throwIfNoEntry: fal
  * Whether the operating system may have handed this over as a file to open:
  * an absolute path of an existing regular file of the registered type. A URL,
  * a flag and a relative path are never files, whatever they end with.
+ *
+ * `anyType` is for a file the system named itself (macOS `open-file`, which
+ * fires only for Finder and "Open With"): another type is passed on, so the
+ * window can say by name that it does not open here. A launch argument is
+ * never trusted that far: the dev entry script is an argument too.
  */
-export function isOpenableFilePath(value: unknown, stat: Stat = statFile): value is string {
+export function isOpenableFilePath(
+  value: unknown,
+  stat: Stat = statFile,
+  anyType = false,
+): value is string {
   if (typeof value !== "string" || value.length === 0 || value.length > MAX_PATH_LENGTH)
     return false;
   if (value.startsWith("-") || value.includes("\0")) return false;
   // `studio://...`, `file:...`, `https:...`: two or more letters before the colon, so a drive letter passes.
   if (/^[a-z][a-z0-9+.-]+:/i.test(value)) return false;
   if (!NodePath.isAbsolute(value)) return false;
-  if (!value.toLowerCase().endsWith(OPEN_FILE_EXTENSION)) return false;
+  if (!anyType && !value.toLowerCase().endsWith(OPEN_FILE_EXTENSION)) return false;
   try {
     return stat(value)?.isFile() === true;
   } catch {
@@ -63,11 +73,38 @@ export function isOpenableFilePath(value: unknown, stat: Stat = statFile): value
   }
 }
 
-/** A link to a project file for this build's scheme, or null for anything else. */
+/**
+ * A link to a project file for this build's scheme, or null for anything else.
+ * A link that is malformed past its address (a full path, `..`, no project) is
+ * still passed on: the window parses it and says why it was not opened.
+ */
 export function artifactLinkInValue(value: unknown, scheme: string): string | null {
-  if (typeof value !== "string" || value.length > MAX_LINK_LENGTH) return null;
-  if (!value.startsWith(`${scheme}://app/artifact`)) return null;
-  return parseArtifactLink(value).ok ? value : null;
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_LINK_LENGTH)
+    return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  // `/artifact` exactly: `/artifact-app/...` belongs to another handler.
+  if (url.protocol !== `${scheme.toLowerCase()}:` || url.host.toLowerCase() !== "app") return null;
+  return url.pathname === "/artifact" ? value : null;
+}
+
+/** A local `file://` address as the path it names; anything else as it is. */
+function localFilePath(value: unknown): unknown {
+  if (typeof value !== "string" || !/^file:/i.test(value) || value.length > MAX_LINK_LENGTH)
+    return value;
+  try {
+    const url = new URL(value);
+    // Another host's file is not on this disk.
+    if (url.host !== "" && url.host.toLowerCase() !== "localhost") return value;
+    url.host = "";
+    return NodeUrl.fileURLToPath(url);
+  } catch {
+    return value;
+  }
 }
 
 /** What a launch's arguments ask to open. The executable itself is never a request. */
@@ -79,8 +116,13 @@ export function openRequestsInArgv(
   const requests: DesktopOpenRequest[] = [];
   for (const value of argv.slice(1)) {
     const link = artifactLinkInValue(value, scheme);
-    if (link !== null) requests.push({ kind: "link", url: link });
-    else if (isOpenableFilePath(value, stat)) requests.push({ kind: "file", path: value });
+    if (link !== null) {
+      requests.push({ kind: "link", url: link });
+      continue;
+    }
+    // A Linux file manager hands a `%U` handler `file:///...`, not a path.
+    const path = localFilePath(value);
+    if (isOpenableFilePath(path, stat)) requests.push({ kind: "file", path });
   }
   return requests;
 }
@@ -96,13 +138,16 @@ interface OpenEventEmitter {
 export interface DesktopEarlyOpenFiles {
   /** The paths seen so far; each is returned once. */
   readonly take: () => ReadonlyArray<string>;
+  /** The addresses seen so far, of any kind; each is returned once. */
+  readonly takeUrls: () => ReadonlyArray<string>;
   readonly dispose: () => void;
 }
 
 /**
- * macOS emits the `open-file` that launched the app before any layer is built
- * and drops it when nobody listens. Call this at the top of the main module;
- * the layer drains it and checks each path then.
+ * macOS emits the `open-file` or `open-url` that launched the app before any
+ * layer is built and drops it when nobody listens. Call this at the top of the
+ * main module; the layer drains it and checks each path and address then.
+ * Addresses are only noted here, never claimed: other handlers see them too.
  */
 export function bufferEarlyOpenFiles(app: OpenEventEmitter): DesktopEarlyOpenFiles {
   let pending: string[] = [];
@@ -110,15 +155,27 @@ export function bufferEarlyOpenFiles(app: OpenEventEmitter): DesktopEarlyOpenFil
     event.preventDefault();
     if (typeof path === "string" && pending.length < MAX_PENDING) pending.push(path);
   };
+  let urls: string[] = [];
+  const urlListener = (_event: { preventDefault(): void }, url: string) => {
+    if (typeof url === "string" && url.length <= MAX_LINK_LENGTH && urls.length < MAX_PENDING)
+      urls.push(url);
+  };
   app.on("open-file", listener);
+  app.on("open-url", urlListener);
   return {
     take: () => {
       const taken = pending;
       pending = [];
       return taken;
     },
+    takeUrls: () => {
+      const taken = urls;
+      urls = [];
+      return taken;
+    },
     dispose: () => {
       app.removeListener("open-file", listener);
+      app.removeListener("open-url", urlListener);
     },
   };
 }
@@ -135,6 +192,7 @@ const make = Effect.fnUntraced(function* (early: DesktopEarlyOpenFiles) {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const startArgv = yield* HostProcessArguments;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const scheme = getDesktopScheme(environment.isDevelopment);
@@ -142,9 +200,15 @@ const make = Effect.fnUntraced(function* (early: DesktopEarlyOpenFiles) {
 
   // The window asks for the queue when it is ready, so a request that arrives
   // before any window exists is not lost: the message only says "look now".
+  // Only the real main window: a quick entry or a viewer window never stands in.
   const announce = Effect.gen(function* () {
-    const main = yield* electronWindow.currentMainOrFirst;
-    if (Option.isNone(main) || main.value.isDestroyed()) return;
+    const main = yield* electronWindow.main;
+    if (Option.isNone(main) || main.value.isDestroyed()) {
+      // The app is running with its main window closed: bring it back, and it
+      // asks for the queue once it is ready.
+      yield* desktopWindow.activate.pipe(Effect.ignoreCause);
+      return;
+    }
     main.value.webContents.send(OPEN_REQUEST_CHANNEL);
     yield* electronWindow.reveal(main.value).pipe(Effect.ignore);
   });
@@ -161,7 +225,7 @@ const make = Effect.fnUntraced(function* (early: DesktopEarlyOpenFiles) {
   };
 
   const addFile = (path: string) => {
-    if (isOpenableFilePath(path)) add([{ kind: "file", path }]);
+    if (isOpenableFilePath(path, statFile, true)) add([{ kind: "file", path }]);
   };
 
   yield* electronApp.on("open-file", (event: { preventDefault: () => void }, path: string) => {
@@ -179,6 +243,13 @@ const make = Effect.fnUntraced(function* (early: DesktopEarlyOpenFiles) {
   });
 
   for (const path of early.take()) addFile(path);
+  add(
+    early
+      .takeUrls()
+      .map((url) => artifactLinkInValue(url, scheme))
+      .filter((link) => link !== null)
+      .map((url) => ({ kind: "link" as const, url })),
+  );
   early.dispose();
   add(openRequestsInArgv(startArgv, scheme));
 

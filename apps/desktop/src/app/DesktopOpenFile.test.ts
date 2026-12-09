@@ -49,6 +49,16 @@ describe("isOpenableFilePath", () => {
   });
 });
 
+describe("a file the system named itself", () => {
+  it("is passed on whatever its type, so the window can name what it does not open", () => {
+    const sheet = board.replace(".excalidraw", ".xlsx");
+    expect(isOpenableFilePath(sheet, file)).toBe(false);
+    expect(isOpenableFilePath(sheet, file, true)).toBe(true);
+    expect(isOpenableFilePath(sheet, folder, true)).toBe(false);
+    expect(isOpenableFilePath("--flag.xlsx", file, true)).toBe(false);
+  });
+});
+
 describe("artifactLinkInValue", () => {
   it("keeps a well-formed project-file link of this build's scheme", () => {
     const link = "studio://app/artifact?project=p1&path=diagrams%2Fplan.excalidraw";
@@ -56,15 +66,23 @@ describe("artifactLinkInValue", () => {
     expect(artifactLinkInValue(link, "studio-dev")).toBeNull();
   });
 
-  it("drops a link with a full path, a parent segment or another route", () => {
-    expect(
-      artifactLinkInValue("studio://app/artifact?project=p1&path=%2Fetc%2Fhosts", "studio"),
-    ).toBeNull();
-    expect(
-      artifactLinkInValue("studio://app/artifact?project=p1&path=..%2Fa", "studio"),
-    ).toBeNull();
+  it("passes on a link with a full path or a parent segment, so the window can say why", () => {
+    for (const link of [
+      "studio://app/artifact?project=p1&path=%2Fetc%2Fhosts",
+      "studio://app/artifact?project=p1&path=..%2Fa",
+      "STUDIO://APP/artifact?path=a.excalidraw",
+    ]) {
+      expect(artifactLinkInValue(link, "studio"), link).toBe(link);
+    }
+  });
+
+  it("drops another route, another host and anything that is not an address", () => {
     expect(artifactLinkInValue("studio://app/artifact-app/0123", "studio")).toBeNull();
+    expect(artifactLinkInValue("studio://app/artifacts?project=p1", "studio")).toBeNull();
+    expect(artifactLinkInValue("studio://other/artifact?project=p1", "studio")).toBeNull();
     expect(artifactLinkInValue("studio://app/", "studio")).toBeNull();
+    expect(artifactLinkInValue(board, "studio")).toBeNull();
+    expect(artifactLinkInValue(42, "studio")).toBeNull();
   });
 });
 
@@ -83,6 +101,25 @@ describe("openRequestsInArgv", () => {
     ]);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "reads a local file address as its path, and never another host's",
+    () => {
+      expect(
+        openRequestsInArgv(
+          ["/app", "file:///boards/my%20plan.excalidraw", "file://localhost/boards/b.excalidraw"],
+          "studio",
+          file,
+        ),
+      ).toEqual([
+        { kind: "file", path: "/boards/my plan.excalidraw" },
+        { kind: "file", path: "/boards/b.excalidraw" },
+      ]);
+      expect(
+        openRequestsInArgv(["/app", "file://elsewhere/boards/a.excalidraw"], "studio", file),
+      ).toEqual([]);
+    },
+  );
+
   it("never treats the executable as a file to open", () => {
     expect(openRequestsInArgv([board], "studio", file)).toEqual([]);
   });
@@ -100,7 +137,13 @@ describe("bufferEarlyOpenFiles", () => {
     expect(prevented).toBe(1);
     expect(early.take()).toEqual([board]);
     expect(early.take()).toEqual([]);
+    // An address that started the app is noted and left for its other handlers.
+    listeners.get("open-url")?.({ preventDefault: () => (prevented += 1) }, "studio://app/x");
+    expect(prevented).toBe(1);
+    expect(early.takeUrls()).toEqual(["studio://app/x"]);
+    expect(early.takeUrls()).toEqual([]);
     early.dispose();
     expect(listeners.has("open-file")).toBe(false);
+    expect(listeners.has("open-url")).toBe(false);
   });
 });
