@@ -38,7 +38,7 @@ import { handoffActivity } from "../away/AwayPlanner.ts";
 import { gitText } from "../fleet/folderTransfer/git.ts";
 import { limitHandoffTrackState, MAX_FINGERPRINTS } from "../orchestration-v2/limitHandoffTrack.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
-import { repositoryPathFor } from "./bundleGit.ts";
+import { originOf, repositoryPathFor } from "./bundleGit.ts";
 import {
   buildHandoffPlan,
   checkAnswer,
@@ -86,6 +86,8 @@ export interface HandoffPlanReadDeps {
       readonly shell: OrchestrationV2ThreadShell;
       readonly repositoryPath: string;
       readonly candidates: ReadonlyArray<string>;
+      /** The repository's canonical origin here; the machine answers for its checkout of it. */
+      readonly origin?: string | null | undefined;
     },
   ) => Effect.Effect<ReadonlyArray<string>, { readonly message: string }>;
   readonly providers: Effect.Effect<ReadonlyArray<ServerProvider>>;
@@ -369,6 +371,7 @@ export const makeHandoffPlanRead =
                 ? null
                 : yield* Effect.tryPromise(async () => {
                     const repositoryPath = await repositoryPathFor(projectRoot, cwd);
+                    const origin = await originOf(cwd);
                     return measureTravel({
                       cwd,
                       threadId: shell.id,
@@ -379,6 +382,7 @@ export const makeHandoffPlanRead =
                             shell,
                             repositoryPath,
                             candidates: candidatesOf,
+                            origin,
                           }),
                         ),
                     });

@@ -34,6 +34,7 @@ import * as Effect from "effect/Effect";
 import { FolderGitError, runGit } from "../fleet/folderTransfer/git.ts";
 import { worktreeSetManifestPath } from "../worktreeSet.ts";
 import {
+  adoptNegotiation,
   applyBundle,
   applyCheckpointToWorktree,
   availableBranch,
@@ -45,6 +46,7 @@ import {
   measureCommitRange,
   missingFiles,
   negotiationCandidates,
+  originOf,
   pinCommit,
   refCommit,
   repositoryPathFor,
@@ -360,7 +362,11 @@ const shipSet = (input: {
   readonly negotiate: (
     repositoryPath: string,
     candidates: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyArray<string>, PeerFailure>;
+    origin: string | null,
+  ) => Effect.Effect<
+    { readonly known: ReadonlyArray<string>; readonly repositoryPath?: string | undefined },
+    PeerFailure
+  >;
   readonly replicate: (
     meta: ReplicateMeta,
     bundle: Uint8Array | null,
@@ -370,14 +376,15 @@ const shipSet = (input: {
   Effect.gen(function* () {
     const checkpoint = input.meta.checkpoint;
     const members = yield* Effect.tryPromise({
-      try: () =>
-        checkpointSetMembers({
+      try: async () => [
+        ...(await checkpointSetMembers({
           projectRoot: input.projectRoot,
           members: input.members,
           threadId: input.meta.sourceThreadId,
           checkpoint,
           ...(input.limits === undefined ? {} : { limits: input.limits }),
-        }),
+        })),
+      ],
       catch: local,
     });
     // Asked every time, for this set alone: what the machine answered a minute
@@ -394,6 +401,8 @@ const shipSet = (input: {
         });
       }
     }
+    // The checkpoint lists what it left out by this machine's paths.
+    const nested = new Set(members.map((member) => member.repositoryPath));
     // Every bundle is built and measured before the first one leaves.
     const bundles: Array<BundleFile | null> = [];
     yield* Effect.addFinalizer(() =>
@@ -401,7 +410,7 @@ const shipSet = (input: {
         Promise.all(bundles.map((bundle) => bundle?.dispose().catch(() => undefined))),
       ),
     );
-    for (const member of members) {
+    for (const [index, member] of members.entries()) {
       if (input.self) {
         bundles.push(null);
         continue;
@@ -409,12 +418,43 @@ const shipSet = (input: {
       const candidates = yield* Effect.promise(() =>
         negotiationCandidates(member.root, member.baseCommit),
       );
-      const known = yield* input
-        .negotiate(member.repositoryPath, candidates)
+      const origin = yield* Effect.promise(() => originOf(member.root));
+      const answer = yield* input
+        .negotiate(member.repositoryPath, candidates, origin)
         .pipe(Effect.mapError(named(member)));
+      const target = yield* Effect.try({
+        try: () =>
+          adoptNegotiation({
+            destinationLabel: input.destinationLabel,
+            repositoryPath: member.repositoryPath,
+            origin,
+            answer,
+          }),
+        catch: (cause) => named(member)(local(cause)),
+      });
+      const known = target.known;
+      // From here on the member is named by where the destination holds it.
+      if (target.repositoryPath !== member.repositoryPath) {
+        if (
+          target.repositoryPath.split("/").includes("..") ||
+          members.some(
+            (other, at) => at !== index && other.repositoryPath === target.repositoryPath,
+          )
+        ) {
+          return yield* named(member)(
+            local(
+              new SetMoveError(
+                "invalid",
+                `${input.destinationLabel} holds it at a place of its project this thread's other repositories cannot sit beside.`,
+              ),
+            ),
+          );
+        }
+        members[index] = { ...member, repositoryPath: target.repositoryPath };
+      }
       bundles.push(
         yield* Effect.tryPromise({
-          try: () => bundleSetMember(member, known, input.limits),
+          try: () => bundleSetMember(members[index]!, known, input.limits),
           catch: local,
         }),
       );
@@ -438,7 +478,6 @@ const shipSet = (input: {
         )
         .pipe(Effect.mapError(named(member)));
     }
-    const nested = new Set(members.map((member) => member.repositoryPath));
     return yield* input.replicate(
       {
         ...input.meta,
@@ -488,16 +527,15 @@ export const shipSetTo = (
           threads: [],
         })
         .pipe(Effect.map((answer) => answer.capabilities)),
-    negotiate: (repositoryPath, candidates) =>
-      via.peers
-        .negotiate(destination, {
-          sourceEnvironmentId: self,
-          sourceProjectId: input.meta.sourceProjectId,
-          sourceThreadId: input.meta.sourceThreadId,
-          repositoryPath,
-          candidates,
-        })
-        .pipe(Effect.map((answer) => answer.known)),
+    negotiate: (repositoryPath, candidates, origin) =>
+      via.peers.negotiate(destination, {
+        sourceEnvironmentId: self,
+        sourceProjectId: input.meta.sourceProjectId,
+        sourceThreadId: input.meta.sourceThreadId,
+        repositoryPath,
+        candidates,
+        origin,
+      }),
     replicate: (frame, bundle) =>
       destination === self
         ? via.receiver.replicate(via.selfCaller, frame, bundle)

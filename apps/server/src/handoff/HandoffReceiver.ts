@@ -76,7 +76,9 @@ import {
   BundleError,
   copyRequiredFiles,
   incomingRef,
+  fetchOrigin,
   knownCommits,
+  locateRepository,
   missingFiles,
   pinCommit,
   refCommit,
@@ -426,12 +428,24 @@ export const make = Effect.gen(function* () {
     Effect.gen(function* () {
       yield* sameSource(caller, request.sourceEnvironmentId);
       const project = yield* requireProject(caller, request.sourceProjectId);
-      const root = yield* repositoryRoot(project.workspaceRoot, request.repositoryPath);
-      const known = yield* Effect.tryPromise({
-        try: () => knownCommits(root, request.candidates),
+      return yield* Effect.tryPromise({
+        try: async () => {
+          const located = await locateRepository({
+            projectRoot: project.workspaceRoot,
+            repositoryPath: request.repositoryPath,
+            origin: request.origin,
+          });
+          let known = await knownCommits(located.root, request.candidates);
+          // The base commit is the first candidate. Without it, commits that are
+          // already pushed would travel in the bundle: ask this machine's origin first.
+          const base = request.candidates[0];
+          if (base !== undefined && !known.includes(base) && (await fetchOrigin(located.root))) {
+            known = await knownCommits(located.root, request.candidates);
+          }
+          return { known, repositoryPath: located.repositoryPath } satisfies NegotiateResponse;
+        },
         catch: (cause) => fromBundleError(label, cause),
       });
-      return { known } satisfies NegotiateResponse;
     });
 
   const replicate = (caller: ReceiverCaller, sent: ReplicateMeta, bundle: Uint8Array | null) =>

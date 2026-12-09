@@ -68,7 +68,13 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { queuedRunsInDeliveryOrder } from "../orchestration-v2/QueuedRunOrder.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as Drain from "./HandoffAutoContinue.ts";
-import { createBundle, negotiationCandidates, repositoryPathFor } from "./bundleGit.ts";
+import {
+  adoptNegotiation,
+  createBundle,
+  negotiationCandidates,
+  originOf,
+  repositoryPathFor,
+} from "./bundleGit.ts";
 import { keepFencedChanges } from "./checkpointGit.ts";
 import { HandoffConnectivity, layer as HandoffConnectivityLayer } from "./handoffConnectivity.ts";
 import { makeFenceSource, makeFollowRepair } from "./handoffFence.ts";
@@ -372,6 +378,7 @@ export const make = Effect.gen(function* () {
       };
       const now = yield* nowIso;
       const label = yield* peerLabel(destination);
+      const sourceMeta = meta;
       const shipped: Effect.Effect<ReplicateResponse, HandoffPeerError | HandoffRefusal> =
         destination === self
           ? receiver.replicate(selfCaller, meta, null)
@@ -380,13 +387,28 @@ export const make = Effect.gen(function* () {
               const candidates = yield* Effect.promise(() =>
                 negotiationCandidates(root, checkpoint.baseCommit),
               );
-              const { known } = yield* peers.negotiate(destination, {
+              const origin = yield* Effect.promise(() => originOf(root));
+              const answer = yield* peers.negotiate(destination, {
                 sourceEnvironmentId: self,
                 sourceProjectId: shell.projectId,
                 sourceThreadId: shell.id,
                 repositoryPath,
                 candidates,
+                origin,
               });
+              // The destination may hold this repository at another path of its project.
+              const target = yield* Effect.try({
+                try: () =>
+                  adoptNegotiation({ destinationLabel: label, repositoryPath, origin, answer }),
+                catch: (cause) =>
+                  new HandoffPeerError({
+                    code: "invalid",
+                    message: cause instanceof Error ? cause.message : String(cause),
+                    uncertain: false,
+                  }),
+              });
+              const known = target.known;
+              const meta = { ...sourceMeta, repositoryPath: target.repositoryPath };
               if (known.includes(checkpoint.commit)) {
                 return yield* peers.replicate(destination, meta, null);
               }
@@ -849,6 +871,7 @@ export const make = Effect.gen(function* () {
           sourceThreadId: input.shell.id,
           repositoryPath: input.repositoryPath,
           candidates: [...input.candidates],
+          ...(input.origin === undefined ? {} : { origin: input.origin }),
         })
         .pipe(Effect.map((answer) => answer.known)),
     providers: Option.isNone(providerRegistry)

@@ -140,9 +140,24 @@ export const NegotiateRequest = Schema.Struct({
   sourceThreadId: ThreadId,
   repositoryPath,
   candidates: Schema.Array(sha).check(Schema.isMaxLength(48)),
+  /**
+   * The repository's canonical origin on the source (`host/owner/name`), null
+   * without one. A destination that reads it answers for its own checkout of
+   * that origin, which may sit at another path. Absent from older sources.
+   */
+  origin: Schema.optional(Schema.NullOr(text(2048))),
 });
 export type NegotiateRequest = typeof NegotiateRequest.Type;
-export const NegotiateResponse = Schema.Struct({ known: Schema.Array(sha) });
+export const NegotiateResponse = Schema.Struct({
+  known: Schema.Array(sha),
+  /**
+   * Where the destination holds this repository, relative to its own project
+   * folder: the path the source names in every later frame of this member.
+   * Present from every destination that compares origins, so its absence
+   * says the answer came from the same relative path, unchecked.
+   */
+  repositoryPath: Schema.optional(repositoryPath),
+});
 export type NegotiateResponse = typeof NegotiateResponse.Type;
 
 /**
