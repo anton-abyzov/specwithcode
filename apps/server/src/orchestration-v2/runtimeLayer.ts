@@ -29,6 +29,7 @@ import * as ProjectPlanService from "../project/ProjectPlanService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectUsageService from "../usage/ProjectUsageService.ts";
 import * as ProjectSkillsService from "../project/ProjectSkillsService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectWorkspaceService from "../project/ProjectWorkspaceService.ts";
 import * as ProjectKnowledge from "../project/knowledge/ProjectKnowledge.ts";
 import * as ProjectStarterSuggestions from "../project/ProjectStarterSuggestions.ts";
@@ -365,9 +366,14 @@ export const layerProjectSetupScriptRunner = ProjectSetupScriptRunner.layer.pipe
 const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pipe(
   Layer.provide(Layer.merge(layerProjectService, layerSpecweaveSetupProvided)),
 );
+/** Needs the server's identity resolver, source control and config, which the server provides. */
+export const layerDeclaredRepositories = DeclaredRepositories.layer.pipe(
+  Layer.provide(layerProjectWorkspaceProvided),
+);
 const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerDeclaredRepositories,
       layerProjectService,
       layerProjectSetupScriptRunner,
       layerManagedProjectFoldersProvided,

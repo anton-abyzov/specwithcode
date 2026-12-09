@@ -33,6 +33,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -100,6 +101,7 @@ const stubServices = (shell: StubCaller, options: StubOptions = {}) =>
     Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
     ServerSettings.layerTest({}),
     Layer.mock(GitWorkflowService.GitWorkflowService)({}),
+    DeclaredRepositories.layerNone,
     Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
     Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
     Layer.mock(ProjectStore.ProjectStoreV2)({}),

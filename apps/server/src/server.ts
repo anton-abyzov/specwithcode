@@ -53,6 +53,7 @@ import { HostProcessEnvironment, HostProcessPlatform } from "@specweave-studio/s
 import { fixPath } from "./os-jank.ts";
 import { noteServerPathRead } from "./serverPath.ts";
 import * as ReadinessSweep from "./machineTools/readinessSweep.ts";
+import * as ManagedWorkspaceStartup from "./project/ManagedWorkspaceStartup.ts";
 import { seedManagedToolPath } from "./machineTools/runtime.ts";
 import {
   installManualWorktreeGuard,
@@ -536,6 +537,10 @@ const layerSourceControlRepositoryService = SourceControlRepositoryService.layer
   Layer.provideMerge(layerSourceControlProviderRegistry),
 );
 
+const layerDeclaredRepositories = RuntimeLayer.layerDeclaredRepositories.pipe(
+  Layer.provide(layerSourceControlRepositoryService),
+);
+
 const layerProjectCloneTracker = ProjectCloneTracker.layer.pipe(
   Layer.provide(layerSourceControlRepositoryService),
 );
@@ -952,6 +957,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(CloudEnvironments.layer),
     Layer.provide(RemoteWorkers.layerFleetWorkers),
   ),
+  // Workspaces of projects with no folder move to the visible ~/Persi/Projects (1729).
+  Layer.effectDiscard(ManagedWorkspaceStartup.start),
   // After an app update, installs missing machine tools once the machine is quiet.
   ReadinessSweep.layerStart,
   // Deletes superseded event history every six hours, never during an update.
@@ -1130,6 +1137,8 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerWorkspace),
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
+  // Finds a repository a project declares on this machine, for launches and thread adds.
+  Layer.provideMerge(layerDeclaredRepositories),
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(layerServerEnvironment),
   // Who may run work here, from other machines: read by /mcp sign-in, the

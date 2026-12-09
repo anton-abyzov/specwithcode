@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as MachineHandoff from "../../../fleet/MachineHandoff.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { REPOSITORY_NOTE } from "../../../project/ProjectRepositoryNote.ts";
 import * as Workspace from "../../../project/ProjectWorkspaceService.ts";
 import * as Access from "../../McpToolAccess.ts";
 import { readCaller, resolveProjectId } from "../../threadAccess.ts";
@@ -84,6 +85,16 @@ export function runRecordRefusal(name: string, content: string): string | undefi
   return undefined;
 }
 /**
+ * Why no tool call may save under this name, whoever makes it (a thread, an outside
+ * client, another machine's work): the app keeps the repository list itself, and
+ * clones what it lists with this machine's Git credentials.
+ */
+export function repositoryNoteRefusal(name: string): string | undefined {
+  return name === REPOSITORY_NOTE
+    ? `${REPOSITORY_NOTE} is kept by the app from the repositories in the project folder, so it cannot be written through this tool. Clone or add the repository in the project folder and the app lists it.`
+    : undefined;
+}
+/**
  * Why an agent may not save this text under this name, on a new file or an
  * existing one. Sync from another machine and the person's own edits are not
  * checked: the context bounds whatever CORE.md holds.
@@ -148,10 +159,13 @@ export const layer = Access.toLayer(ProjectMemoryToolkit, {
       // Revisions start at 1, so a missing value or 0 can only mean "create this file".
       const expectedRevision = input.expectedRevision || null;
       // Only new files from threads: updating an existing file, imports and sync stay open.
-      const refusal = context.caller
-        ? ((expectedRevision === null ? runRecordRefusal(input.name, input.content) : undefined) ??
-          memoryWriteRefusal(input.name, input.content))
-        : undefined;
+      const refusal =
+        repositoryNoteRefusal(input.name) ??
+        (context.caller
+          ? ((expectedRevision === null
+              ? runRecordRefusal(input.name, input.content)
+              : undefined) ?? memoryWriteRefusal(input.name, input.content))
+          : undefined);
       if (refusal) {
         return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
       }

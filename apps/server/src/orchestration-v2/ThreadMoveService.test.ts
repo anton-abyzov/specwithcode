@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -115,6 +116,7 @@ const layerLaunch = ThreadLaunch.layer.pipe(
       layerProjects,
       CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
       IdAllocator.layer,
+      DeclaredRepositories.layerNone,
       WorktreeSetupTracker.layer,
       Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ get: () => Effect.succeed(null) }),
       Layer.mock(TerminalManager.TerminalManager)({ close: () => Effect.void }),
