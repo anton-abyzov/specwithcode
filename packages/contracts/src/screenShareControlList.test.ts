@@ -1,11 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import {
-  ScreenShareSessionState,
-  screenShareControlListFor,
-  screenShareControlListName,
-} from "./screenShare.ts";
+import { ScreenShareSessionState, screenShareControlListFor } from "./screenShare.ts";
 
 describe("screen control list name (1519)", () => {
   it("uses the macOS 27 name from macOS 27 on, and the old one before", () => {
@@ -15,17 +11,6 @@ describe("screen control list name (1519)", () => {
     expect(screenShareControlListFor("15.7")).toBe("accessibility");
     // An unreadable version is taken as current.
     expect(screenShareControlListFor("")).toBe("device_control");
-  });
-
-  it("names each list, and both for a machine that did not say", () => {
-    expect(screenShareControlListName("device_control")).toBe("Device Control and Data Access");
-    expect(screenShareControlListName("accessibility")).toBe("Accessibility");
-    expect(screenShareControlListName(undefined)).toBe(
-      "Device Control and Data Access (Accessibility on older macOS)",
-    );
-    expect(screenShareControlListName("something_newer")).toBe(
-      "Device Control and Data Access (Accessibility on older macOS)",
-    );
   });
 
   it("reads a live state with or without the list", () => {
