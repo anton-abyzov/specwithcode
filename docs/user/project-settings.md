@@ -243,7 +243,8 @@ settings. Turning **Customize for this project** off resets every part after one
 with Undo.
 
 **Automatic review** has three choices: **Follow global**, **On** and **Off**. It covers threads
-a person starts, and any thread whose own review is On.
+a person starts, work they hand to workers, and any thread whose own review is On. Work a routine
+started is not covered.
 
 Global settings are kept per machine. When machines differ, the row names them and links to
 **Settings > Models**, where one setup can be shared with all of them. A machine that is offline

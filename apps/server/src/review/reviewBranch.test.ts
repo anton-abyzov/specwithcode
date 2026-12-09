@@ -110,6 +110,9 @@ describe("readBranchReviewRounds", () => {
       repo: ".",
       verdict: "fix first",
       reportPath: again,
+      family: "google",
+      model: "gemini-4-neon",
+      author: "claude",
     });
 
     commit("apps/web/src/List.tsx", "fixed");

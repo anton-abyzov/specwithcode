@@ -62,6 +62,10 @@ export interface ReviewedHead {
   readonly repo: string | null;
   readonly verdict: "ship" | "fix first" | null;
   readonly reportPath: string;
+  /** Who reviewed, and whose work the record says it read: what tells a review by another family. */
+  readonly family: string;
+  readonly model: string | null;
+  readonly author: string | null;
 }
 
 export interface BranchReviewRounds extends IncrementReviewRounds {
@@ -230,6 +234,9 @@ export async function readBranchReviewRounds(input: {
             repo: newest.repo,
             verdict: newest.verdict,
             reportPath: newest.path,
+            family: newest.family,
+            model: newest.model,
+            author: newest.author,
           },
   };
 }

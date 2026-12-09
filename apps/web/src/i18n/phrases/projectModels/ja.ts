@@ -19,8 +19,8 @@ export const projectModelsJa: PhraseCatalog = {
     "グローバルは {value} です。このプロジェクトはそこでの変更に従いません。",
   "Global setup, with 1 part of its own": "グローバル設定（独自の部分が 1 つ）",
   "Global setup, with {count} parts of its own": "グローバル設定（独自の部分が {count} 個）",
-  "It covers threads a person starts, and any thread whose own review is On.":
-    "人が開始したスレッドと、自身のレビューがオンのスレッドが対象です。",
+  "It covers threads a person starts, work they hand to workers, and any thread whose own review is On.":
+    "人が開始したスレッド、そのスレッドがワーカーに渡した作業、自身のレビューがオンのスレッドが対象です。",
   "Make global the same on all machines": "すべてのマシンでグローバルを揃える",
   "Not connected, so not shown or changed here: {machines}.":
     "未接続のため、ここでは表示も変更もされません: {machines}。",

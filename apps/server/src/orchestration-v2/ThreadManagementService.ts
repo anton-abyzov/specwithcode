@@ -491,6 +491,25 @@ const make = Effect.gen(function* () {
       Effect.andThen(orchestrator.getThreadSnapshotWindow(threadId, options)),
     );
 
+  /**
+   * Names the sending thread's live run on a message another thread sent, so
+   * the automatic review can walk a launch back to who started the work. Best
+   * effort: a sender that cannot be read, or has no run going, leaves it out.
+   */
+  const withSenderRun = (command: OrchestrationV2ServerCommand) =>
+    command.type !== "message.dispatch" ||
+    command.senderThreadId === undefined ||
+    command.senderRunId !== undefined
+      ? Effect.succeed(command)
+      : orchestrator.getThreadShell(command.senderThreadId).pipe(
+          Effect.map((shell): OrchestrationV2ServerCommand =>
+            shell === null || shell.activeRunId === null
+              ? command
+              : { ...command, senderRunId: shell.activeRunId },
+          ),
+          Effect.orElseSucceed(() => command),
+        );
+
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
     Effect.gen(function* () {
       yield* ensureCommandTranscripts(command);
@@ -505,7 +524,7 @@ const make = Effect.gen(function* () {
         if (affinity)
           return yield* orchestrator.dispatch({ ...command, limitRecoveryAffinity: affinity });
       }
-      return yield* orchestrator.dispatch(command);
+      return yield* orchestrator.dispatch(yield* withSenderRun(command));
     });
 
   const getProjectThread: ThreadManagementServiceShape["getProjectThread"] = (input) =>
@@ -615,9 +634,17 @@ const make = Effect.gen(function* () {
         };
       }
 
+      const senderRunId =
+        input.senderThreadId === undefined
+          ? null
+          : yield* orchestrator.getThreadShell(input.senderThreadId).pipe(
+              Effect.map((shell) => shell?.activeRunId ?? null),
+              Effect.orElseSucceed(() => null),
+            );
       const dispatch = yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: input.commandId,
+        ...(senderRunId === null ? {} : { senderRunId }),
         threadId: input.threadId,
         messageId: input.messageId,
         ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),

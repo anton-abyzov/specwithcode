@@ -202,6 +202,8 @@ export interface ThreadLaunchInput {
   readonly modelSelection: ModelSelection;
   /** The Auto routing decision behind `modelSelection`, kept on the thread. */
   readonly routing?: TaskRoutingDecision | undefined;
+  /** Marks the new thread as a review of this work. */
+  readonly reviewOf?: import("@specweave-studio/contracts").OrchestrationV2ReviewOf | undefined;
   /** The model the thread stands in for: its launch moved off it because it had no room. */
   readonly launchFallbackFrom?: ModelSelection | null | undefined;
   /** The outside client or machine that started the thread, shown in its header. */
@@ -1371,6 +1373,7 @@ const make = Effect.gen(function* () {
                 branch: initialBranch,
                 worktreePath: initialWorktreePath,
                 ...(input.routing === undefined ? {} : { routing: input.routing }),
+                ...(input.reviewOf === undefined ? {} : { reviewOf: input.reviewOf }),
                 ...(input.launchFallbackFrom == null
                   ? {}
                   : { launchFallbackFrom: input.launchFallbackFrom }),

@@ -19,8 +19,8 @@ export const projectModelsEs: PhraseCatalog = {
     "La global es {value}. Este proyecto no sigue los cambios que se hagan allí.",
   "Global setup, with 1 part of its own": "Configuración global, con 1 parte propia",
   "Global setup, with {count} parts of its own": "Configuración global, con {count} partes propias",
-  "It covers threads a person starts, and any thread whose own review is On.":
-    "Abarca los hilos que inicia una persona y cualquier hilo cuya propia revisión esté Activada.",
+  "It covers threads a person starts, work they hand to workers, and any thread whose own review is On.":
+    "Abarca los hilos que inicia una persona, el trabajo que estos pasan a los trabajadores y cualquier hilo cuya propia revisión esté Activada.",
   "Make global the same on all machines": "Igualar la global en todos los equipos",
   "Not connected, so not shown or changed here: {machines}.":
     "Sin conexión, así que no se muestra ni se cambia aquí: {machines}.",

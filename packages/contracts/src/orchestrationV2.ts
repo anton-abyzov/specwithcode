@@ -456,6 +456,17 @@ export const OrchestrationV2ThreadOrigin = Schema.Struct({
 });
 export type OrchestrationV2ThreadOrigin = typeof OrchestrationV2ThreadOrigin.Type;
 
+/**
+ * What a review thread reviews: the thread whose work it reads and that
+ * thread's increment, null when it had none. Written once, when the review
+ * starts.
+ */
+export const OrchestrationV2ReviewOf = Schema.Struct({
+  threadId: ThreadId,
+  incrementId: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type OrchestrationV2ReviewOf = typeof OrchestrationV2ReviewOf.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -534,6 +545,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   reviewMode: Schema.optional(Schema.NullOr(ThreadReviewMode)),
   /** Set on a child that exists only to advise its parent; never changed. */
   purpose: Schema.optional(AdvisorTaskPurpose),
+  /** Set on a review thread: the work it reviews. A review thread is known by this, not its title. */
+  reviewOf: Schema.optional(OrchestrationV2ReviewOf),
   // Fractional-index slot in the user-arranged pinned order. Optional so
   // payloads from pre-reorder servers still decode.
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -1436,6 +1449,11 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   // The sending agent's thread in this environment, separate from the receiving thread.
   senderThreadId: Schema.optional(ThreadId),
+  /**
+   * The sending thread's run that was going when it sent this, written by the
+   * server. The automatic review walks it back to who started the work.
+   */
+  senderRunId: Schema.optional(RunId),
   peerMessage: Schema.optional(CoordinatorPeerMessage), // Another machine's coordinator message.
   id: MessageId,
   threadId: ThreadId,
@@ -4018,7 +4036,8 @@ export type OrchestrationV2ServerCommand =
           | "thread.auto-settle"
           | "thread.runtime-mode.set"
           | "runtime-request.respond"
-          | "thread.user-input.dismiss";
+          | "thread.user-input.dismiss"
+          | "message.dispatch";
       }
     >
   | (Extract<OrchestrationV2Command, { readonly type: "thread.runtime-mode.set" }> & {
@@ -4054,6 +4073,16 @@ export type OrchestrationV2ServerCommand =
        * no client can set a thread's origin badge.
        */
       readonly origin?: OrchestrationV2ThreadOrigin;
+      /** Server only, like `origin`: marks a review thread, so no client can pose as one. */
+      readonly reviewOf?: OrchestrationV2ReviewOf;
+    })
+  | (Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> & {
+      /**
+       * Server only: the sending thread's live run, filled in from
+       * `senderThreadId` when the command is taken. Absent from the public
+       * command schema and stripped at transport decoding.
+       */
+      readonly senderRunId?: RunId;
     })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }> & {
       /** Server only: absent from the public command schema and stripped at transport decoding. */

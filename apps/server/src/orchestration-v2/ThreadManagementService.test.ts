@@ -564,3 +564,90 @@ it.effect("getTurnItem forwards a page request and returns the page or the cut f
     ]);
   }),
 );
+
+it.effect("names the sending thread's live run on a message it sends", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:thread-management:sender-run");
+    const threadId = ThreadId.make("thread:thread-management:worker");
+    const senderThreadId = ThreadId.make("thread:thread-management:coordinator");
+    const idle = ThreadId.make("thread:thread-management:idle");
+    const senderRunId = RunId.make("run:thread-management:coordinator");
+    const taken: Array<Record<string, unknown>> = [];
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadShell: (id) =>
+            Effect.succeed(
+              id === senderThreadId
+                ? ({ id, activeRunId: senderRunId } as never)
+                : id === idle
+                  ? ({ id, activeRunId: null } as never)
+                  : null,
+            ),
+          getThreadProjection: (id) =>
+            Effect.succeed({
+              thread: { id, projectId, deletedAt: null, archivedAt: null },
+              runs: [],
+              providerTurns: [],
+            } as unknown as OrchestrationV2ThreadProjection),
+          getThreadRecords: (id: ThreadId) =>
+            Effect.succeed({
+              thread: { id, projectId, deletedAt: null, archivedAt: null },
+              runs: [],
+              providerTurns: [],
+              messages: [],
+              turnItems: [],
+            } as never),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              taken.push(command as never);
+              return { storedEvents: [] } as never;
+            }),
+        }),
+      ),
+    );
+    const service = yield* ThreadManagementService.ThreadManagementService.pipe(
+      Effect.provide(layerTest),
+    );
+    const message = (key: string, sender: ThreadId | undefined) =>
+      ({
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:sender-run:${key}`),
+        threadId,
+        messageId: MessageId.make(`message:sender-run:${key}`),
+        ...(sender === undefined ? {} : { senderThreadId: sender }),
+        text: "Build the list",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: sender === undefined ? "user" : "agent",
+        creationSource: sender === undefined ? "web" : "mcp",
+      }) as const;
+    yield* service.dispatch(message("launch", senderThreadId));
+    yield* service.dispatch(message("person", undefined));
+    // A sender with no run going, and one that cannot be read, leave it out.
+    yield* service.dispatch(message("idle", idle));
+    yield* service.dispatch(message("gone", ThreadId.make("thread:thread-management:gone")));
+    yield* service
+      .sendToThread({
+        projectId,
+        commandId: CommandId.make("command:sender-run:send"),
+        threadId,
+        messageId: MessageId.make("message:sender-run:send"),
+        senderThreadId,
+        text: "One more thing",
+        attachments: [],
+        mode: "queue",
+        createdBy: "agent",
+        creationSource: "mcp",
+      })
+      // The mock keeps no projection to read the accepted message back from.
+      .pipe(Effect.exit);
+    expect(taken.map((command) => command.senderRunId)).toEqual([
+      senderRunId,
+      undefined,
+      undefined,
+      undefined,
+      senderRunId,
+    ]);
+  }),
+);

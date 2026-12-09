@@ -225,6 +225,14 @@ describe("AdversarialReviewService", () => {
       expect(text).toContain("Claude · Opus 5.5");
       expect(text).toContain("0042-passkeys");
       expect(text).toContain("https://github.com/acme/app/pull/42");
+      // The mark, not the title, is what tells the review thread apart.
+      expect(launch.reviewOf).toEqual({ threadId: "thread:source", incrementId: "0042-passkeys" });
+      expect(
+        AdversarialReviewService.isAdversarialReviewThread({
+          title: "Renamed by its reader",
+          reviewOf: launch.reviewOf,
+        }),
+      ).toBe(true);
       expect(AdversarialReviewService.isAdversarialReviewThread({ title: launch.title })).toBe(
         true,
       );
@@ -344,4 +352,71 @@ describe("AdversarialReviewService", () => {
       expect(result.skipped).toEqual([]);
     }),
   );
+});
+
+describe("isAdversarialReviewThread", () => {
+  it("knows a review by its stored mark, whatever it is renamed to", () => {
+    const renamed = { title: "Passkeys, second look" };
+    expect(AdversarialReviewService.isAdversarialReviewThread(renamed)).toBe(false);
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        ...renamed,
+        reviewOf: { threadId: "thread:source" as never, incrementId: "0042-passkeys" },
+      }),
+    ).toBe(true);
+    // A review handed out with delegate_task carries the reviewer lock.
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        ...renamed,
+        routing: { reviewFamily: "google" } as never,
+      }),
+    ).toBe(true);
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        ...renamed,
+        routing: { taskClass: "review" } as never,
+      }),
+    ).toBe(false);
+  });
+
+  it("still reads the title of a review thread made before the mark", () => {
+    expect(
+      AdversarialReviewService.isAdversarialReviewThread({
+        title: AdversarialReviewService.adversarialReviewTitle("Sign in with passkeys"),
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("crossFamilyReviewOfHead", () => {
+  const reviewed = {
+    head: "a".repeat(40),
+    repo: null,
+    verdict: "ship" as const,
+    reportPath: "/reports/reviews/review-1.md",
+    family: "google",
+    model: "gemini-4-neon",
+    author: null,
+  };
+
+  it("counts a recorded review of the head by another family", () => {
+    expect(AdversarialReviewService.crossFamilyReviewOfHead(reviewed, "claude")).toBe(reviewed);
+    expect(
+      AdversarialReviewService.crossFamilyReviewOfHead({ ...reviewed, author: "claude" }, "google"),
+    ).toEqual({ ...reviewed, author: "claude" });
+  });
+
+  it("does not count the author's own family, an unknown reviewer or no record", () => {
+    expect(AdversarialReviewService.crossFamilyReviewOfHead(reviewed, "google")).toBeNull();
+    expect(
+      AdversarialReviewService.crossFamilyReviewOfHead({ ...reviewed, author: "google" }, "claude"),
+    ).toBeNull();
+    expect(
+      AdversarialReviewService.crossFamilyReviewOfHead(
+        { ...reviewed, family: "unknown", model: null },
+        "claude",
+      ),
+    ).toBeNull();
+    expect(AdversarialReviewService.crossFamilyReviewOfHead(null, "claude")).toBeNull();
+  });
 });

@@ -20,8 +20,8 @@ export const projectModelsFr: PhraseCatalog = {
   "Global setup, with 1 part of its own": "Configuration globale, avec 1 partie propre",
   "Global setup, with {count} parts of its own":
     "Configuration globale, avec {count} parties propres",
-  "It covers threads a person starts, and any thread whose own review is On.":
-    "Cela couvre les fils lancés par une personne et tout fil dont la relecture propre est Activée.",
+  "It covers threads a person starts, work they hand to workers, and any thread whose own review is On.":
+    "Cela couvre les fils lancés par une personne, le travail qu'ils confient aux workers et tout fil dont la relecture propre est Activée.",
   "Make global the same on all machines": "Aligner le global sur toutes les machines",
   "Not connected, so not shown or changed here: {machines}.":
     "Non connectées, donc ni affichées ni modifiées ici : {machines}.",

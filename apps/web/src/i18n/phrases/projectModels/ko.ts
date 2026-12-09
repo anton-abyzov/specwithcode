@@ -19,8 +19,8 @@ export const projectModelsKo: PhraseCatalog = {
     "전역 값은 {value}입니다. 이 프로젝트는 그곳의 변경을 따르지 않습니다.",
   "Global setup, with 1 part of its own": "전역 설정, 자체 부분 1개",
   "Global setup, with {count} parts of its own": "전역 설정, 자체 부분 {count}개",
-  "It covers threads a person starts, and any thread whose own review is On.":
-    "사람이 시작한 스레드와 자체 리뷰가 켬인 모든 스레드에 적용됩니다.",
+  "It covers threads a person starts, work they hand to workers, and any thread whose own review is On.":
+    "사람이 시작한 스레드, 그 스레드가 워커에게 넘긴 작업, 자체 리뷰가 켬인 모든 스레드에 적용됩니다.",
   "Make global the same on all machines": "모든 기기에서 전역을 똑같이 맞추기",
   "Not connected, so not shown or changed here: {machines}.":
     "연결되지 않아 여기서 표시하거나 변경하지 않음: {machines}.",

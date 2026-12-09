@@ -19,8 +19,8 @@ export const projectModelsZh: PhraseCatalog = {
     "全局为 {value}。此项目不跟随那里的更改。",
   "Global setup, with 1 part of its own": "全局设置，其中 1 部分为项目自有",
   "Global setup, with {count} parts of its own": "全局设置，其中 {count} 部分为项目自有",
-  "It covers threads a person starts, and any thread whose own review is On.":
-    "适用于由人启动的线程，以及自身审查为开的任何线程。",
+  "It covers threads a person starts, work they hand to workers, and any thread whose own review is On.":
+    "适用于由人启动的线程、这些线程交给工作线程的工作，以及自身审查为开的任何线程。",
   "Make global the same on all machines": "让所有机器的全局设置保持一致",
   "Not connected, so not shown or changed here: {machines}.":
     "未连接，因此不在此显示或更改：{machines}。",

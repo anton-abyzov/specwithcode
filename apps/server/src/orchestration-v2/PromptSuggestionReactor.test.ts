@@ -104,6 +104,15 @@ describe("suggested prompt reactor", () => {
     expect(runStartedByPerson(message({ senderThreadId: ThreadId.make("thread:other") }))).toBe(
       false,
     );
+    // The automatic review follows a handed run back to a person; suggestions do not.
+    expect(
+      runStartedByPerson(
+        message({
+          senderThreadId: ThreadId.make("thread:coordinator"),
+          senderRunId: RunId.make("run:coordinator"),
+        }),
+      ),
+    ).toBe(false);
   });
   it("generates only for the latest completed run without a suggestion", () => {
     expect(runNeedsGeneratedSuggestion([run()], runId)).toBe(true);
