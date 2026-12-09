@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { readProjectBoard } from "./ProjectBoard.ts";
-import { readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
+import { problemText, readProjectBoardIncrement } from "./ProjectBoardIncrement.ts";
 
 const roots: string[] = [];
 const NOW = Date.parse("2026-11-14T12:00:00Z");
@@ -151,6 +151,18 @@ describe("readProjectBoardIncrement", () => {
     if (all === null || all === "invalid") throw new Error("expected an increment");
     expect(all.tasks.map((task) => task.id)).toEqual(["T-01", "T-02", "T-03", "T-04"]);
     expect(all.doneTasks).toBe(1);
+  });
+
+  it("cuts a long problem at a word boundary and strips markdown", () => {
+    const words = Array.from({ length: 400 }, (_, index) => `**word${index}**`).join(" ");
+    const text = problemText(`# T\n\n## Problem\n\n${words}\n\n## Tasks\n`);
+    expect(text).not.toBeNull();
+    expect(text!.length).toBeLessThanOrEqual(1_200);
+    expect(text!.endsWith("…")).toBe(true);
+    expect(text).not.toContain("*");
+    expect(text!.slice(0, -1)).toMatch(/word\d+$/u);
+    expect(problemText("# T\n\n## Problem\n\n## Tasks\n")).toBeNull();
+    expect(problemText("# T\n\n## Tasks\n")).toBeNull();
   });
 
   it("answers without a spec, and for a spec with no tasks", async () => {

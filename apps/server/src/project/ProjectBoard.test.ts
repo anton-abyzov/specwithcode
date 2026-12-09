@@ -704,6 +704,19 @@ describe("readProjectBoard", () => {
     expect(later?.blockedTasks).toBe(2);
   });
 
+  it("carries at most three blockers but counts every blocked task", async () => {
+    const root = await project();
+    await increment(root, "0001-many", {
+      tasks: 5,
+      ledger: ["T-01", "T-02", "T-03", "T-04", "T-05"].map((task) =>
+        event(task, "block", { note: `blocked ${task}` }),
+      ),
+    });
+    const card = await cardOf(root, "0001-many");
+    expect(card?.blockedTasks).toBe(5);
+    expect(card?.blockers?.map((blocker) => blocker.taskId)).toEqual(["T-01", "T-02", "T-03"]);
+  });
+
   it("reports no blockers on a completed increment", async () => {
     const root = await project();
     await increment(root, "0001-closed", {

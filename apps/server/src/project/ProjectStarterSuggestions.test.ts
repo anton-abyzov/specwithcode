@@ -148,6 +148,41 @@ it("reads lint and typecheck commands from known script names only", () => {
   });
 });
 
+it("tells source someone wrote from tests, generated files and odd paths", () => {
+  for (const path of [
+    "src/latest.ts",
+    "apps/web/src/components/studio/ProjectWorkspace.tsx",
+    "cmd/server/main.go",
+    "lib/parser.py",
+    "Sources/App/Parser.swift",
+  ])
+    assert.isTrue(Starters.isHotFileCandidate(path), path);
+  for (const path of [
+    "src/a.test.ts",
+    "src/a.spec.tsx",
+    "src/__tests__/a.ts",
+    "tests/helpers.py",
+    "pkg/server_test.go",
+    "test_parser.py",
+    "Tests/AppTests/ParserTests.swift",
+    "src/ParserTest.java",
+    "package-lock.json",
+    "Cargo.lock",
+    "README.md",
+    "logo.png",
+    "dist/index.js",
+    "vendor/lib/a.go",
+    "node_modules/x/index.js",
+    "src/api.d.ts",
+    "public/app.min.js",
+    "proto/api.pb.go",
+    ".specweave/increments/0001-a/run.ts",
+    "src/two words.ts",
+    "Makefile",
+  ])
+    assert.isFalse(Starters.isHotFileCandidate(path), path);
+});
+
 it("reads a pending handoff from the ledger as specweave does", () => {
   const ledger = (...events: Array<[string, string]>) =>
     events.map(([e, at]) => JSON.stringify({ t: "*", e, by: "agent", at })).join("\n");
@@ -172,6 +207,14 @@ it("reads a pending handoff from the ledger as specweave does", () => {
   assert.isUndefined(Starters.pendingHandoffAt(ledger(["done", "2026-10-10T19:00:00.000Z"])));
   assert.isUndefined(Starters.pendingHandoffAt('{"e":"handoff"}\nnot json\n'));
   assert.isUndefined(Starters.pendingHandoffAt(""));
+});
+
+it("treats only active increments as open", () => {
+  assert.equal(Starters.openIncrementTitle('{"status":"active","title":"Projects"}'), "Projects");
+  assert.equal(Starters.openIncrementTitle('{"status":"in-progress"}'), "");
+  assert.isNull(Starters.openIncrementTitle('{"status":"completed","title":"Done"}'));
+  assert.isNull(Starters.openIncrementTitle('{"status":"planned","title":"Later"}'));
+  assert.isNull(Starters.openIncrementTitle("not json"));
 });
 
 it.layer(layer)("ProjectStarterSuggestionsService", (it) => {

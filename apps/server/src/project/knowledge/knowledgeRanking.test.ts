@@ -29,6 +29,34 @@ const order = (candidates: KnowledgeCandidate[], reads = new Map<string, number>
   );
 
 describe("knowledge ranking", () => {
+  it("puts the more recently changed of two equal matches first", () => {
+    expect(
+      order([
+        candidate("old", { chunkId: 1, modifiedAt: "2026-06-01T00:00:00.000Z" }),
+        candidate("new", { chunkId: 2, modifiedAt: "2026-12-05T00:00:00.000Z" }),
+      ]),
+    ).toEqual(["new", "old"]);
+  });
+
+  it("puts the memory file read more often here first", () => {
+    const pair = [
+      candidate("memory:a.md", { chunkId: 1, memoryKind: "reference", memoryName: "a.md" }),
+      candidate("memory:b.md", { chunkId: 2, memoryKind: "reference", memoryName: "b.md" }),
+    ];
+    expect(order(pair)).toEqual(["memory:a.md", "memory:b.md"]);
+    expect(order(pair, new Map([["b.md", 12]]))).toEqual(["memory:b.md", "memory:a.md"]);
+  });
+
+  it("puts a standing preference above a decision above a reference", () => {
+    expect(
+      order([
+        candidate("reference", { chunkId: 1, memoryKind: "reference", memoryName: "r.md" }),
+        candidate("decision", { chunkId: 2, memoryKind: "decision", memoryName: "d.md" }),
+        candidate("feedback", { chunkId: 3, memoryKind: "feedback", memoryName: "f.md" }),
+      ]),
+    ).toEqual(["feedback", "decision", "reference"]);
+  });
+
   it("never lets age or reads outweigh a much better match", () => {
     // Recency moves a score by at most about a third, so a match twice as good stays first.
     expect(

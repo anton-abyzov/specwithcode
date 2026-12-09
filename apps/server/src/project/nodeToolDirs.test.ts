@@ -32,14 +32,17 @@ describe("dropNvmFallbacks", () => {
     expect(drop([v("v20.11.1"), v("v20.12.0"), "/usr/bin"])).toEqual([v("v20.12.0"), "/usr/bin"]);
   });
 
-  it.each(["/usr/bin", "/bin"])("leaves the versions after %s to the end", (system) => {
-    const tail = ["/opt/homebrew/bin", "/run/user/501/fnm_multishells/1_2/bin"];
-    expect(drop(["/usr/local/bin", system, v("v24.0.0"), v("v22.1.0"), ...tail])).toEqual([
-      "/usr/local/bin",
-      system,
-      ...tail,
-    ]);
-  });
+  it.each(["/usr/bin", "/bin", "/usr/bin/"])(
+    "leaves the versions after %s to the end",
+    (system) => {
+      const tail = ["/opt/homebrew/bin", "/run/user/501/fnm_multishells/1_2/bin"];
+      expect(drop(["/usr/local/bin", system, v("v24.0.0"), v("v22.1.0"), ...tail])).toEqual([
+        "/usr/local/bin",
+        system,
+        ...tail,
+      ]);
+    },
+  );
 
   it("leaves every version to the end of a PATH without the system's folders", () => {
     expect(drop(["/x", v("v24.0.0")])).toEqual(["/x"]);
