@@ -24,11 +24,6 @@ Existing conversation history is preserved.
 
 Focused regression tests exercise the routing toolkit, current-turn provenance,
 text and attachment rejection, same-project delivery and cross-project reads.
-The isolated `aide-chat-separation.mjs` fixture prepares a production server with
-two projects, distinct deferred messages and disabled providers for the
-collaborative headless browser. Read both thread projections through their HTTP
-endpoints and confirm each contains only its own message. Switch between project
-views and reload Persi to check that no project transcript appears there.
 
 This fixture does not bind a coordinator through provider admission, so its main
 project conversations show their empty state. Browser evidence covers scoped

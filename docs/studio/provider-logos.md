@@ -44,8 +44,7 @@ used only to identify that provider.
 
 To add a provider, add its SVG as a component in `ProviderLogoMarks.tsx`
 (prefix gradient ids with `useId()`), add the brand to `ProviderLogo.tsx` and
-map its driver kind or registry id. The headless fixture in
-`apps/web/tests/skills-and-logos` renders every mark in light and dark.
+map its driver kind or registry id.
 
 The Android app draws the iPhone's marks (`apps/ios/.../ProviderMarks.xcassets`)
 as 96 px PNG copies in `apps/android/app/src/main/res/drawable-nodpi/provider_<brand>.png`,
