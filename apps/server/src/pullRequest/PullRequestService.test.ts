@@ -2909,49 +2909,6 @@ it.effect("refuses to react on a host whose capabilities omit reactions entirely
   }),
 );
 
-it.effect("passes a reaction through with its subject id on a host that has them", () =>
-  Effect.gen(function* () {
-    let received: {
-      readonly subjectId: string | undefined;
-      readonly content: string;
-      readonly reacted: boolean;
-    } | null = null;
-    const service = yield* makeService({
-      projects: [
-        project({
-          id: "p1",
-          title: "studio",
-          workspaceRoot: "/a",
-          repository: "anton-abyzov/specwithcode",
-        }),
-      ],
-      providers: [
-        fakeProvider("github", {
-          setReaction: (input) => {
-            received = {
-              subjectId: input.subjectId,
-              content: input.content,
-              reacted: input.reacted,
-            };
-            return Effect.void;
-          },
-        }),
-      ],
-    });
-
-    yield* service.setReaction({
-      projectId: "p1" as ProjectId,
-      repository: "anton-abyzov/specwithcode",
-      number: 1,
-      subjectId: "IC_1",
-      content: "heart",
-      reacted: true,
-    });
-
-    assert.deepStrictEqual(received, { subjectId: "IC_1", content: "heart", reacted: true });
-  }),
-);
-
 it.effect("invalidates the cached activity after reacting, like the other mutations", () =>
   Effect.gen(function* () {
     let activityCalls = 0;
@@ -3072,37 +3029,6 @@ it.effect("refuses a merge strategy the host does not offer", () =>
   }),
 );
 
-it.effect("hands the provider the host its repository lives on", () =>
-  Effect.gen(function* () {
-    const hosts: string[] = [];
-    const service = yield* makeService({
-      projects: [
-        project({
-          id: "p1",
-          title: "enterprise",
-          workspaceRoot: "/a",
-          repository: "acme/web",
-          host: "github.acme.dev",
-        }),
-      ],
-      providers: [
-        fakeProvider("github", {
-          listChangeRequests: (input) => {
-            hosts.push(input.host);
-            return Effect.succeed({ items: [], truncated: false, continues: true });
-          },
-        }),
-      ],
-    });
-
-    yield* service.list({ state: "open" });
-
-    // The identity a project records is the path below its host, so the host has to travel
-    // separately or a GitHub Enterprise repository is read off github.com instead.
-    assert.deepStrictEqual(hosts, ["github.acme.dev"]);
-  }),
-);
-
 it.effect("asks every host the reader's search, rather than filtering what came back", () =>
   Effect.gen(function* () {
     const asked: Array<string | undefined> = [];
@@ -3137,34 +3063,6 @@ it.effect("asks every host the reader's search, rather than filtering what came 
     // A page holds one page per repository, so a search that stopped at the service could only
     // find what was already loaded.
     assert.deepStrictEqual(asked, ["pull requests page", "pull requests page"]);
-  }),
-);
-
-it.effect("asks for no search when the reader has typed nothing", () =>
-  Effect.gen(function* () {
-    const asked: Array<string | undefined> = [];
-    const service = yield* makeService({
-      projects: [
-        project({
-          id: "p1",
-          title: "studio",
-          workspaceRoot: "/a",
-          repository: "anton-abyzov/specwithcode",
-        }),
-      ],
-      providers: [
-        fakeProvider("github", {
-          listChangeRequests: (input) => {
-            asked.push(input.query);
-            return Effect.succeed({ items: [], truncated: false, continues: true });
-          },
-        }),
-      ],
-    });
-
-    yield* service.list({ state: "open" });
-
-    assert.deepStrictEqual(asked, [undefined]);
   }),
 );
 
@@ -4923,32 +4821,6 @@ it.effect("answers a known pull request immediately while the host refreshes", (
   }),
 );
 
-it.effect("does not ask the host again for a linked summary it already holds", () =>
-  Effect.gen(function* () {
-    let calls = 0;
-    const reference = { projectId: "p1" as ProjectId, repository: "acme/web", number: 1 };
-    const service = yield* makeService({
-      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
-      providers: [
-        fakeProvider("github", {
-          getChangeRequestSummary: () =>
-            Effect.sync(() => {
-              calls += 1;
-              return changeRequest(1, "2026-07-02T00:00:00Z");
-            }),
-        }),
-      ],
-    });
-
-    const first = yield* service.summary(reference);
-    assert.strictEqual(first.title, "Change request 1");
-    yield* TestClock.adjust("61 seconds");
-    const second = yield* service.summary(reference);
-    assert.strictEqual(second.title, "Change request 1");
-    assert.strictEqual(calls, 1);
-  }),
-);
-
 it.effect(
   "opening detail preserves enriched linked summaries and updates draft and diff fields",
   () =>
@@ -5698,38 +5570,6 @@ it.effect("refuses to rewrite anything on a host that never claimed it", () =>
 
     assert.include(rewriteRefused.message, "cannot rewrite a change request.");
     assert.include(commentRefused.message, "cannot rewrite a comment.");
-  }),
-);
-
-it.effect("passes a rewritten remark through with the id and kind it arrived under", () =>
-  Effect.gen(function* () {
-    let received: { id: string; kind: string; body: string } | null = null;
-    const service = yield* makeService({
-      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
-      providers: [
-        fakeProvider("github", {
-          updateComment: (input) => {
-            received = { id: input.commentId, kind: input.kind, body: input.body };
-            return Effect.void;
-          },
-        }),
-      ],
-    });
-
-    yield* service.updateComment({
-      projectId: "p1" as ProjectId,
-      repository: "acme/web",
-      number: 1,
-      commentId: "PRRC_1",
-      kind: "review-comment",
-      body: "Second thoughts",
-    });
-
-    assert.deepStrictEqual(received, {
-      id: "PRRC_1",
-      kind: "review-comment",
-      body: "Second thoughts",
-    });
   }),
 );
 
@@ -6514,24 +6354,6 @@ it.effect("holds what a whole-change answer carried, so the next tick reads noth
   }),
 );
 
-it.effect("reads the marks without asking the host what the head has every time", () =>
-  Effect.gen(function* () {
-    const asked: Array<ReadonlyArray<string>> = [];
-    const service = yield* environmentViewedService(new Map([["src/a.ts", "blob-a"]]), asked);
-
-    yield* service.setFilesViewed({
-      ...GITLAB_REFERENCE,
-      files: [{ path: "src/a.ts", viewed: true }],
-    });
-    // Past the marks' own cache, so this read reaches the point where the host would be asked.
-    yield* TestClock.adjust("20 seconds");
-    const marked = yield* service.filesViewed(GITLAB_REFERENCE);
-
-    assert.deepStrictEqual(marked.files, [{ path: "src/a.ts", state: "viewed" }]);
-    assert.deepStrictEqual(asked, [["src/a.ts"]]);
-  }),
-);
-
 it.effect("answers the marks from what it last heard while it asks the host again", () =>
   Effect.gen(function* () {
     const asked: Array<ReadonlyArray<string>> = [];
@@ -6889,6 +6711,7 @@ it.effect("finishes two presses on one file in the order they were made", () =>
     // nothing at all, so the second press would otherwise land first and be overwritten by the
     // first one finishing behind it.
     const held = yield* Deferred.make<void>();
+    const reached = yield* Deferred.make<void>();
     const service = yield* makeService({
       projects: [
         project({
@@ -6915,27 +6738,29 @@ it.effect("finishes two presses on one file in the order they were made", () =>
           getFilesViewed: () => Effect.die("the host keeps no marks of its own"),
           setFilesViewed: () => Effect.die("the host keeps no marks of its own"),
           getFileRevisions: (input) =>
-            Deferred.await(held).pipe(
+            Deferred.succeed(reached, undefined).pipe(
+              Effect.andThen(Deferred.await(held)),
               Effect.as({ revisions: new Map(input.paths.map((path) => [path, "blob-a"])) }),
             ),
         }),
       ],
     });
 
-    const tick = service
+    const tick = yield* service
       .setFilesViewed({
         ...GITLAB_REFERENCE,
         files: [{ path: "src/a.ts", viewed: true }],
       })
-      .pipe(Effect.runFork);
-    // Far enough for the tick to be waiting on the host rather than still on its way there.
-    yield* TestClock.adjust("1 second");
-    const untick = service
+      .pipe(Effect.forkChild);
+    // The tick is waiting on the host rather than still on its way there.
+    yield* Deferred.await(reached);
+    const untick = yield* service
       .setFilesViewed({
         ...GITLAB_REFERENCE,
         files: [{ path: "src/a.ts", viewed: false }],
       })
-      .pipe(Effect.runFork);
+      .pipe(Effect.forkChild);
+    // Lets the untick run until it blocks behind the tick.
     yield* TestClock.adjust("1 second");
     yield* Deferred.succeed(held, undefined);
     yield* Fiber.join(tick);

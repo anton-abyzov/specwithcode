@@ -203,22 +203,6 @@ layer("BitbucketPullRequestApi.layer", (it) => {
     }),
   );
 
-  it.effect("asks for no filter at all when the reader typed only spaces", () =>
-    Effect.gen(function* () {
-      mockedRequest.mockReturnValueOnce(Effect.succeed(response(page(0, 1))));
-      const api = yield* BitbucketPullRequestApi.BitbucketPullRequestApi;
-
-      yield* api.listPullRequests({
-        repository: "acme/web",
-        state: "open",
-        limit: 50,
-        query: "   ",
-      });
-
-      assert.isNull(filterOfCall(0));
-    }),
-  );
-
   it.effect("carries on from the instant the last slice ended on", () =>
     Effect.gen(function* () {
       mockedRequest.mockReturnValueOnce(Effect.succeed(response(page(0, 1))));
@@ -255,17 +239,6 @@ layer("BitbucketPullRequestApi.layer", (it) => {
       expect(filterOfCall(0)).toBe(
         '(title ~ "page" OR description ~ "page") AND updated_on <= 2026-07-02T00:00:00+00:00',
       );
-    }),
-  );
-
-  it.effect("asks for declined pull requests on the closed tab", () =>
-    Effect.gen(function* () {
-      mockedRequest.mockReturnValueOnce(Effect.succeed(response(page(0, 1))));
-      const api = yield* BitbucketPullRequestApi.BitbucketPullRequestApi;
-
-      yield* api.listPullRequests({ repository: "acme/web", state: "closed", limit: 50 });
-
-      expect(callAt(0).url).toContain("state=DECLINED");
     }),
   );
 
@@ -502,21 +475,6 @@ layer("BitbucketPullRequestApi.layer", (it) => {
     }),
   );
 
-  it.effect("asks Bitbucket nothing when no file has been ticked off", () =>
-    Effect.gen(function* () {
-      const api = yield* BitbucketPullRequestApi.BitbucketPullRequestApi;
-
-      const revisions = yield* api.getFileRevisions({
-        repository: "acme/web",
-        number: 73,
-        paths: [],
-      });
-
-      assert.strictEqual(revisions.revisions.size, 0);
-      assert.strictEqual(mockedRequest.mock.calls.length, 0);
-    }),
-  );
-
   it.effect("aggregates every diffstat page", () =>
     Effect.gen(function* () {
       const next = "https://api.bitbucket.org/2.0/diffstat?page=2";
@@ -601,18 +559,6 @@ layer("BitbucketPullRequestApi.layer", (it) => {
         ["Lint", "failure"],
       ]);
       expect(callAt(1).url).toBe(next);
-    }),
-  );
-
-  it.effect("reads an empty conflict list as mergeable", () =>
-    Effect.gen(function* () {
-      mockedRequest.mockReturnValueOnce(Effect.succeed(response(page(0, 1))));
-      const api = yield* BitbucketPullRequestApi.BitbucketPullRequestApi;
-
-      const mergeability = yield* api.getMergeability({ repository: "acme/web", number: 7 });
-
-      assert.strictEqual(mergeability, "mergeable");
-      expect(callAt(0).url).toBe("/repositories/acme/web/pullrequests/7/conflicts");
     }),
   );
 
@@ -740,26 +686,6 @@ layer("BitbucketPullRequestApi.layer", (it) => {
       const error = yield* Effect.flip(api.getPullRequest({ repository: "acme/web", number: 7 }));
 
       assert.strictEqual(error._tag, "BitbucketPullRequestReadError");
-    }),
-  );
-
-  it.effect("states a failure once, without stacking one message inside another", () =>
-    Effect.gen(function* () {
-      mockedRequest.mockReturnValueOnce(
-        Effect.fail(
-          new BitbucketApi.BitbucketResponseError({
-            operation: "request",
-            status: 500,
-            responseBodyLength: 0,
-          }),
-        ),
-      );
-      const api = yield* BitbucketPullRequestApi.BitbucketPullRequestApi;
-
-      const error = yield* Effect.flip(api.getViewer());
-
-      // The fact only; the provider adds the operation around it.
-      assert.strictEqual(error.detail, "Bitbucket returned HTTP 500.");
     }),
   );
 

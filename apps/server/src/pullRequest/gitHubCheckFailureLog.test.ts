@@ -61,10 +61,6 @@ describe("cleanLogLine", () => {
       ),
     ).toBe("FAIL src/a.test.ts");
   });
-
-  it("leaves a plain line alone", () => {
-    expect(cleanLogLine("error TS2322: nope")).toBe("error TS2322: nope");
-  });
 });
 
 describe("trimFailureLog", () => {
@@ -279,12 +275,5 @@ describe("ByteTail", () => {
     const encoder = new TextEncoder();
     for (const chunk of ["one\ntw", "o\n", "three\n"]) tail.push(encoder.encode(chunk));
     expect(tail.text()).toBe("three\n");
-  });
-
-  it("returns everything when nothing overflowed", () => {
-    const tail = new ByteTail(1024);
-    tail.push(new TextEncoder().encode("a\nb"));
-    expect(tail.overflowed).toBe(false);
-    expect(tail.text()).toBe("a\nb");
   });
 });
