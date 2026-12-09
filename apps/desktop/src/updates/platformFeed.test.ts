@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { createReleaseFeedCache, type GitHubRelease } from "./githubReleaseFeed.ts";
+import { createReleaseRepositoryCache } from "./releaseRepository.ts";
 import { platformManifestName, resolveUpdateFeed, selectFeedRelease } from "./platformFeed.ts";
 
 const release = (
@@ -80,8 +81,8 @@ describe("selectFeedRelease", () => {
 
 describe("resolveUpdateFeed", () => {
   const base = {
-    owner: "anton-abyzov",
-    repo: "specwithcode",
+    owner: "example-owner",
+    repo: "example-app",
     platform: "linux",
     arch: "x64",
     isDebPackage: false,
@@ -101,7 +102,7 @@ describe("resolveUpdateFeed", () => {
     expect(result).toEqual({
       feed: {
         provider: "generic",
-        url: "https://github.com/anton-abyzov/specwithcode/releases/download/v1.0.107",
+        url: "https://github.com/example-owner/example-app/releases/download/v1.0.107",
         useMultipleRangeRequest: false,
       },
       fallbackTag: "v1.0.107",
@@ -122,8 +123,8 @@ describe("resolveUpdateFeed", () => {
     expect(result).toEqual({
       feed: {
         provider: "github",
-        owner: "anton-abyzov",
-        repo: "specwithcode",
+        owner: "example-owner",
+        repo: "example-app",
         private: true,
         token: "gho_secret",
       },
@@ -141,7 +142,7 @@ describe("resolveUpdateFeed", () => {
       cache: createReleaseFeedCache(),
     });
     expect(stable).toEqual({
-      feed: { provider: "github", owner: "anton-abyzov", repo: "specwithcode" },
+      feed: { provider: "github", owner: "example-owner", repo: "example-app" },
       fallbackTag: null,
     });
   });
@@ -159,8 +160,8 @@ describe("resolveUpdateFeed", () => {
     });
     expect(result.feed).toEqual({
       provider: "github",
-      owner: "anton-abyzov",
-      repo: "specwithcode",
+      owner: "example-owner",
+      repo: "example-app",
     });
     expect(result.fallbackTag).toBeNull();
   });
@@ -175,8 +176,8 @@ describe("resolveUpdateFeed", () => {
     });
     expect(result.feed).toEqual({
       provider: "github",
-      owner: "anton-abyzov",
-      repo: "specwithcode",
+      owner: "example-owner",
+      repo: "example-app",
     });
     expect(result.fallbackTag).toBeNull();
   });
@@ -185,5 +186,144 @@ describe("resolveUpdateFeed", () => {
     const { calls, fetchImpl } = answering(200, []);
     await resolveUpdateFeed({ ...base, platform: "darwin", token: null, fetchImpl });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("resolveUpdateFeed across the repository rename", () => {
+  const built = {
+    owner: "anton-abyzov",
+    repo: "specwithcode",
+    arch: "x64",
+    isDebPackage: false,
+    token: null,
+  };
+  const byRepository = (answers: Record<string, { status: number; body: unknown } | "offline">) => {
+    const calls: string[] = [];
+    const fetchImpl = async (url: string) => {
+      calls.push(url);
+      const repo = /\/repos\/([^/]+\/[^/]+)\//.exec(url)?.[1] ?? "";
+      const answer = answers[repo];
+      if (answer === undefined || answer === "offline") throw new TypeError("fetch failed");
+      return new Response(JSON.stringify(answer.body), { status: answer.status });
+    };
+    return { calls, fetchImpl };
+  };
+  const caches = () => ({
+    cache: createReleaseFeedCache(),
+    repositoryCache: createReleaseRepositoryCache(),
+  });
+
+  it("reads the new name once it lists this platform's feed", async () => {
+    const { fetchImpl } = byRepository({
+      "anton-abyzov/persi": { status: 200, body: [apiRelease("v1.2.0", ["latest-linux.yml"])] },
+      "anton-abyzov/specwithcode": { status: 404, body: {} },
+    });
+    const result = await resolveUpdateFeed({ ...built, platform: "linux", fetchImpl, ...caches() });
+    expect(result.feed).toEqual({ provider: "github", owner: "anton-abyzov", repo: "persi" });
+  });
+
+  it("downloads from the new name when it picks an older release there", async () => {
+    const { fetchImpl } = byRepository({
+      "anton-abyzov/persi": {
+        status: 200,
+        body: [
+          apiRelease("v1.2.1", ["latest-mac.yml"]),
+          apiRelease("v1.2.0", ["latest-linux.yml"]),
+        ],
+      },
+    });
+    const result = await resolveUpdateFeed({ ...built, platform: "linux", fetchImpl, ...caches() });
+    expect(result.feed).toMatchObject({
+      url: "https://github.com/anton-abyzov/persi/releases/download/v1.2.0",
+    });
+  });
+
+  it("hands the macOS updater the new name too", async () => {
+    const { fetchImpl } = byRepository({
+      "anton-abyzov/persi": { status: 200, body: [apiRelease("v1.2.0", ["latest-mac.yml"])] },
+    });
+    const result = await resolveUpdateFeed({
+      ...built,
+      platform: "darwin",
+      arch: "arm64",
+      fetchImpl,
+      ...caches(),
+    });
+    expect(result.feed).toEqual({ provider: "github", owner: "anton-abyzov", repo: "persi" });
+  });
+
+  it.each([
+    ["is not there yet", { status: 404, body: { message: "Not Found" } }],
+    ["is an empty placeholder", { status: 200, body: [] }],
+    ["has releases of something else", { status: 200, body: [apiRelease("v0.1.0", ["site.zip"])] }],
+    [
+      "has only a draft",
+      { status: 200, body: [{ ...apiRelease("v1.2.0", ["latest-linux.yml"]), draft: true }] },
+    ],
+    ["is rate limited", { status: 429, body: {} }],
+    ["fails", { status: 502, body: {} }],
+    ["cannot be reached", "offline" as const],
+  ])("keeps the build's repository when the new name %s", async (_label, persi) => {
+    const { fetchImpl } = byRepository({
+      "anton-abyzov/persi": persi,
+      "anton-abyzov/specwithcode": {
+        status: 200,
+        body: [apiRelease("v1.1.66", ["latest-linux.yml"])],
+      },
+    });
+    const result = await resolveUpdateFeed({ ...built, platform: "linux", fetchImpl, ...caches() });
+    expect(result).toEqual({
+      feed: { provider: "github", owner: "anton-abyzov", repo: "specwithcode" },
+      fallbackTag: null,
+    });
+  });
+
+  it("asks the new name once, not at every check, and again after the recheck time", async () => {
+    const { calls, fetchImpl } = byRepository({
+      "anton-abyzov/persi": { status: 404, body: {} },
+      "anton-abyzov/specwithcode": { status: 200, body: [] },
+    });
+    const shared = caches();
+    let time = 1_000_000;
+    const now = () => time;
+    const check = () =>
+      resolveUpdateFeed({ ...built, platform: "linux", fetchImpl, now, ...shared });
+    await check();
+    await check();
+    const persiCalls = () => calls.filter((url) => url.includes("/anton-abyzov/persi/")).length;
+    expect(persiCalls()).toBe(1);
+    time += 6 * 60 * 60_000;
+    await check();
+    expect(persiCalls()).toBe(2);
+  });
+
+  it("asks nothing extra once the build itself names the new repository", async () => {
+    const { calls, fetchImpl } = byRepository({});
+    const result = await resolveUpdateFeed({
+      ...built,
+      repo: "persi",
+      platform: "darwin",
+      fetchImpl,
+      ...caches(),
+    });
+    expect(calls).toHaveLength(0);
+    expect(result.feed).toMatchObject({ repo: "persi" });
+  });
+
+  it("never points a build of another repository at the new name", async () => {
+    const { calls, fetchImpl } = byRepository({
+      "anton-abyzov/persi": { status: 200, body: [apiRelease("v9.0.0", ["latest-linux.yml"])] },
+      "someone/fork": { status: 200, body: [apiRelease("v1.0.0", ["latest-linux.yml"])] },
+    });
+    const result = await resolveUpdateFeed({
+      ...built,
+      owner: "someone",
+      repo: "fork",
+      platform: "linux",
+      fetchImpl,
+      ...caches(),
+    });
+    expect(result.feed).toMatchObject({ owner: "someone", repo: "fork" });
+    expect(calls.some((url) => url.includes("persi"))).toBe(false);
   });
 });

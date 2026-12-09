@@ -4,9 +4,11 @@ import {
   fetchReleases,
   type GitHubFeed,
   type GitHubRelease,
+  macUpdateManifestName,
   type ReleaseFeedCache,
   versionFromTag,
 } from "./githubReleaseFeed.ts";
+import { resolveReleaseRepository, type ReleaseRepositoryCache } from "./releaseRepository.ts";
 import type { ElectronUpdaterFeedUrl } from "../electron/ElectronUpdater.ts";
 
 /**
@@ -85,8 +87,21 @@ export async function resolveUpdateFeed(input: {
   readonly isDebPackage: boolean;
   readonly fetchImpl?: FetchLike;
   readonly cache?: ReleaseFeedCache;
+  readonly repositoryCache?: ReleaseRepositoryCache;
+  readonly now?: () => number;
 }): Promise<{ readonly feed: ElectronUpdaterFeedUrl; readonly fallbackTag: string | null }> {
-  const { owner, repo } = input;
+  // Before any feed is built: the repository's new name when it already serves this platform,
+  // otherwise the one this build names (releaseRepository.ts). The list, the manifest and the
+  // download then all come from that one repository.
+  const { owner, repo } = await resolveReleaseRepository({
+    built: { owner: input.owner, repo: input.repo },
+    manifestName:
+      platformManifestName(input.platform, input.arch, "latest") ?? macUpdateManifestName("latest"),
+    ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+    ...(input.cache ? { feedCache: input.cache } : {}),
+    ...(input.repositoryCache ? { cache: input.repositoryCache } : {}),
+    ...(input.now ? { now: input.now } : {}),
+  });
   const token = input.isDebPackage ? null : input.token;
   const github = {
     feed: {
