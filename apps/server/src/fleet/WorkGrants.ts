@@ -93,6 +93,7 @@ export const WorkGrantPolicyRecord = Schema.Struct({
 export type WorkGrantPolicyRecord = typeof WorkGrantPolicyRecord.Type;
 
 export const WorkOriginRecord = Schema.Struct({
+  singleHop: Schema.optionalKey(Schema.Literal(true)),
   threadId: Schema.String,
   coordinatorEnvironmentId: Schema.String,
   path: Schema.Array(Schema.String),
@@ -316,7 +317,7 @@ export const withOwnIdentity = (
     record.projects.kind !== "all" ||
     record.accounts.kind !== "all" ||
     record.revokedAt !== null ||
-    record.endsAt !== undefined && record.endsAt !== null ||
+    (record.endsAt !== undefined && record.endsAt !== null) ||
     record.interruptAt !== null ||
     record.interruptedAt !== null)
     ? {
@@ -590,6 +591,7 @@ export const make = Effect.gen(function* () {
               coordinatorEnvironmentId: EnvironmentId.make(found.coordinatorEnvironmentId),
               path: found.path.map((entry) => EnvironmentId.make(entry)),
               hops: found.hops,
+              ...(found.singleHop ? { singleHop: true } : {}),
             } satisfies WorkOrigin;
         }
         return undefined;
@@ -608,6 +610,7 @@ export const make = Effect.gen(function* () {
           coordinatorEnvironmentId: origin.coordinatorEnvironmentId,
           path: [...origin.path],
           hops: origin.hops,
+          ...(origin.singleHop ? { singleHop: true as const } : {}),
           recordedAt: isoOf(now),
         },
       ].slice(-MAX_ORIGINS);

@@ -313,8 +313,12 @@ export const assertThreadWritable = Effect.fn("mcp.assertThreadWritable")(functi
   const linked = (settings?.logicalProject?.members.length ?? 0) >= 2;
   // A legacy grant (the owner's own machines, from before grants) keeps
   // steering this machine's threads outside linked projects, as it always did.
-  if (work.grant.legacy === true && !linked) return;
+  // Work that must stay on this machine steers only threads held to the same limit: any
+  // other thread it wrote to would carry its task on without it.
+  const singleHop = work.origin?.singleHop === true;
+  if (!singleHop && work.grant.legacy === true && !linked) return;
   if (
+    !singleHop &&
     linked &&
     settings?.coordinatorBinding !== undefined &&
     settings.coordinatorBinding.state !== "active"
@@ -326,7 +330,16 @@ export const assertThreadWritable = Effect.fn("mcp.assertThreadWritable")(functi
         Effect.flatMap((grants) => grants.originOf(thread)),
         Effect.mapError(storageFailure),
       );
-  if (owner?.coordinatorEnvironmentId === work.grant.coordinatorEnvironmentId) return;
+  if (
+    owner?.coordinatorEnvironmentId === work.grant.coordinatorEnvironmentId &&
+    (!singleHop || owner.singleHop === true)
+  )
+    return;
+  if (singleHop)
+    return yield* new OrchestratorMcpFailure({
+      code: "outside_grant_scope",
+      message: `This worker stays on ${hereOf(work)} and steers only the threads it started here, so it may read this thread but not send to, interrupt or change it.`,
+    });
   return yield* new OrchestratorMcpFailure({
     code: "outside_grant_scope",
     message: linked
@@ -478,6 +491,12 @@ export const refuseGrantRoutineChange = Effect.fn("mcp.refuseGrantRoutineChange"
   projectId: ProjectId | undefined,
 ) {
   const work = yield* workGrantOf(context);
+  // A routine records no single-hop limit, so its runs would not be held to this machine.
+  if (work?.origin?.singleHop === true)
+    return yield* new OrchestratorMcpFailure({
+      code: "outside_grant_scope",
+      message: `This worker stays on ${hereOf(work)}, so it cannot create, change, delete or run scheduled routines here.`,
+    });
   if (work === undefined || work.grant.legacy === true) return undefined;
   yield* refuseRevoked(work);
   if (!work.grant.routines)

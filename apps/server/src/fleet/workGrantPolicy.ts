@@ -35,6 +35,7 @@ export const coordinatorOfPrincipal = (principal: AuthPrincipal | undefined) =>
 
 /** Where a thread's work came from: the machines its launch came through. */
 export interface WorkOrigin {
+  readonly singleHop?: true;
   readonly coordinatorEnvironmentId: EnvironmentId;
   readonly path: ReadonlyArray<EnvironmentId>;
   readonly hops: number;
@@ -144,11 +145,18 @@ export function checkIncomingDelegation(input: {
   const hops = Math.max(input.delegation?.hops ?? 1, path.length);
   if (path.includes(input.ownEnvironmentId))
     return { ok: false, code: "delegation_cycle", path, hops, limit: input.hopLimit };
+  if (input.delegation?.singleHop && hops > 1)
+    return { ok: false, code: "delegation_limit", path, hops, limit: 1 };
   if (hops > input.hopLimit)
     return { ok: false, code: "delegation_limit", path, hops, limit: input.hopLimit };
   return {
     ok: true,
-    origin: { coordinatorEnvironmentId: input.coordinatorEnvironmentId, path, hops },
+    origin: {
+      coordinatorEnvironmentId: input.coordinatorEnvironmentId,
+      path,
+      hops,
+      ...(input.delegation?.singleHop ? { singleHop: true } : {}),
+    },
   };
 }
 
@@ -178,6 +186,7 @@ export function outgoingDelegation(input: {
     input.returnToOrigin === true && input.origin?.path.at(-1) === input.targetEnvironmentId;
   const path = [...(returning ? [] : (input.origin?.path ?? [])), input.localEnvironmentId];
   const hops = (input.origin?.hops ?? 0) + 1;
+  if (input.origin?.singleHop) return { ok: false, code: "delegation_limit", path };
   if (path.includes(input.targetEnvironmentId))
     return { ok: false, code: "delegation_cycle", path: [...path, input.targetEnvironmentId] };
   if (
@@ -197,7 +206,9 @@ export function outgoingDelegation(input: {
  * owner's own machine, only work that machine started itself (one hop, so
  * neither another person's work relayed through it nor work that already came
  * back qualifies), and only through the grant the user gave this machine
- * there, which the call itself must present.
+ * there, which the call itself must present. Work that must stay on this machine
+ * (`singleHop`) reaches no other machine, the one that sent it included: its
+ * result goes back as its reply.
  */
 export const mayReturnToOrigin = (input: {
   readonly grant: Pick<EffectiveWorkGrant, "owner" | "revoked">;
@@ -206,6 +217,7 @@ export const mayReturnToOrigin = (input: {
 }) =>
   input.grant.owner === "self" &&
   !input.grant.revoked &&
+  input.origin?.singleHop !== true &&
   input.origin?.hops === 1 &&
   input.origin.path?.length === 1 &&
   input.origin.path[0] === input.targetEnvironmentId;

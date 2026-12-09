@@ -919,12 +919,29 @@ const make = Effect.gen(function* () {
         return yield* failure("machine_unreachable", woken.progress);
       const credential = yield* grants
         .credential(machine.id)
-        .pipe(Effect.catch((error) => failWith((name) => grantFailure(machine, error, name))));
+        .pipe(
+          Effect.catch((error) =>
+            failWith((name) =>
+              input.delegation.singleHop && error.reason === "not_allowed"
+                ? failure(
+                    "machine_not_authorized",
+                    `I don’t have access to ${machine.label}. On ${name}, open Settings > Machines and choose Allow on ${machine.label}’s card to let agents start work there.`,
+                  )
+                : grantFailure(machine, error, name),
+            ),
+          ),
+        );
       // A worker too old to hold a carried ceiling would drop it the moment it arrives.
       const carried = input.delegation.carried;
-      if (carried !== undefined) {
+      if (carried !== undefined || input.delegation.singleHop) {
         const peer = yield* client.peerRules(machine.id).pipe(Effect.catch(failedOn(machine)));
-        if (peer?.carried !== true)
+        // Nor would one too old to keep the worker from starting work on a further machine.
+        if (input.delegation.singleHop && !peer?.singleHopWorkers)
+          return yield* failure(
+            "machine_unsupported",
+            `Update SpecWithCode on ${machine.label} so it can enforce single-hop workers.`,
+          );
+        if (carried !== undefined && peer?.carried !== true)
           return yield* failure(
             "machine_unsupported",
             `${carried.owner}'s rules travel with this work, and ${machine.label} runs a SpecWithCode too old to enforce them. Update SpecWithCode on ${machine.label}.`,

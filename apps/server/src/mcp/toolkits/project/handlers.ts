@@ -732,19 +732,22 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             landed = candidate;
             break;
           }
-          // A personal assistant's work stays on its machine: neither it nor
-          // its threads start work on another machine.
+          // The assistant stays local. A named peer can run a separate worker.
           const callerProject =
             caller === undefined || caller.projectId === targetProject?.id
               ? targetProject
               : yield* Project.ProjectService.pipe(
                   Effect.flatMap((projects) => projects.getById(caller.projectId as never)),
                   Effect.map(Option.getOrUndefined),
-                  Effect.orElseSucceed(() => undefined),
+                  Effect.mapError(unavailable),
                 );
+          const assistantWorker =
+            isPersonalAssistantProject(callerProject) &&
+            input.machine !== undefined &&
+            input.projectId === undefined;
           if (
-            isPersonalAssistantProject(targetProject) ||
-            isPersonalAssistantProject(callerProject)
+            !assistantWorker &&
+            (isPersonalAssistantProject(targetProject) || isPersonalAssistantProject(callerProject))
           )
             return yield* new OrchestratorMcpFailure({
               code: "invalid_request",
@@ -755,6 +758,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           // except on a machine with no copy of the project: there a scratch folder
           // is the project's helper, listed under it here and named for it there.
           if (
+            !assistantWorker &&
             input.scratch === true &&
             caller !== undefined &&
             input.projectless !== true &&
@@ -783,7 +787,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             context,
             machine,
             params: input,
-            project: targetProject,
+            project: assistantWorker ? undefined : targetProject,
+            assistantWorker,
             commandId,
             runtimeMode,
             interactionMode,

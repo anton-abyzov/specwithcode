@@ -196,7 +196,9 @@ const assertGrantMayReach = (
     const work = yield* workGrantOf(context);
     if (work === undefined) return;
     yield* refuseRevoked(work);
-    if (work.grant.legacy === true && access === "observe") return;
+    // A single-hop worker reaches no further machine, to read as little as to act.
+    if (work.grant.legacy === true && access === "observe" && work.origin?.singleHop !== true)
+      return;
     const workers = yield* RemoteWorkers.RemoteWorkers;
     // Back on the machine that sent the work, it reaches only the threads it launched there.
     const returning = mayReturnToOrigin({
