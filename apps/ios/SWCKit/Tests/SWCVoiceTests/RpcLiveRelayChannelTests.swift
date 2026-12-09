@@ -94,6 +94,22 @@ func settle(_ condition: @MainActor () -> Bool) async {
     #expect(rpc.sends.isEmpty, "Nothing goes up after the session ended")
   }
 
+  /// 1742: a start its caller gave up is not sent again, so it cannot reach
+  /// the machine after a newer start and end that one's session.
+  @Test func aCancelledStartStopsRetrying() async throws {
+    let rpc = FakeVoiceRpc()
+    rpc.answer = { _, _ in throw TransportError.closed }
+    let channel = makeChannel(rpc)
+    let start = Task { try await channel.open(LiveSessionRequest(turnId: "turn-7f3a2c10", locale: "en_US", surface: .watch)) { _ in } }
+    await settle { rpc.calls.count >= 3 }
+    start.cancel()
+    _ = await start.result
+    let sent = rpc.calls.count
+    for _ in 0..<200 { await Task.yield() }
+    #expect(rpc.calls.count == sent)
+    #expect(sent >= 3, "It was retrying before the cancel")
+  }
+
   @Test func audioGoesUpInBatchesOfFiveWithOneCallInFlight() async throws {
     let rpc = scripted()
     rpc.holdSends = true

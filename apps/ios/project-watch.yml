@@ -25,6 +25,17 @@ targets:
       - package: SWCKit
         product: SWCLiveAudio
       - target: SpecWithCodeWatchWidgets
+    # A live conversation keeps running with the wrist down (1742 AC-05).
+    # Apple's key for background audio on watchOS is UIBackgroundModes with
+    # `audio` (WKBackgroundModes has no audio value). It has to be a real
+    # Info.plist entry: Xcode ignores INFOPLIST_KEY_UIBackgroundModes on a
+    # watch app, and the built app then has no background mode at all.
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [audio]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.watchkitapp

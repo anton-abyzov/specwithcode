@@ -37,6 +37,7 @@ let package = Package(
     .target(name: "SWCFeatures", dependencies: ["SWCSync", "SWCVoice", "Weave"], swiftSettings: mainActorUI),
     .testTarget(name: "SWCWireTests", dependencies: ["SWCWire"], resources: [.copy("Fixtures")]),
     .testTarget(name: "SWCTransportTests", dependencies: ["SWCTransport"]),
+    .testTarget(name: "SWCLiveAudioTests", dependencies: ["SWCLiveAudio"]),
     .testTarget(name: "SWCWatchCoreTests", dependencies: ["SWCWatchCore"]),
     .testTarget(name: "SWCSyncTests", dependencies: ["SWCSync", "Weave"]),
     .testTarget(name: "SWCVoiceTests", dependencies: ["SWCVoice", "SWCSync", "SWCWatchCore"]),
