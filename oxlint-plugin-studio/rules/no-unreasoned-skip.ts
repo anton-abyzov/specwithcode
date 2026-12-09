@@ -67,9 +67,9 @@ export default defineRule({
 
         if (name !== "only") {
           if (node.parent?.type === "ConditionalExpression" && node.parent.test !== node) return;
-          const call = node.parent?.type === "CallExpression" && node.parent.callee === node;
-          if (call) {
-            const first = node.parent.arguments[0];
+          const parent = node.parent;
+          if (parent?.type === "CallExpression" && parent.callee === node) {
+            const first = parent.arguments[0];
             // Playwright's test.skip() / test.skip(condition, reason) inside a test body.
             if (first === undefined || !TITLE_TYPES.has(first.type)) return;
             if (first.type === "Literal" && typeof first.value !== "string") return;

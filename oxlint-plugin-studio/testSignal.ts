@@ -140,7 +140,7 @@ const mentions = (node: unknown, name: string): boolean => {
 const nearestFunction = (node: Node): Node | undefined => {
   let current = node.parent;
   while (current && !FUNCTION_TYPES.has(current.type)) current = current.parent;
-  return current;
+  return current ?? undefined;
 };
 
 export interface WaitScan {
@@ -241,10 +241,10 @@ const exitsEarly = (node: unknown): boolean => {
  * of times repeats a scenario; a tick inside it is not polling.
  */
 export const waitsOnCondition = (loop: Node): boolean => {
-  if (loop.type !== "ForStatement")
-    return (
-      loop.type === "WhileStatement" || loop.type === "DoWhileStatement" || exitsEarly(loop.body)
-    );
+  if (loop.type === "WhileStatement" || loop.type === "DoWhileStatement") return true;
+  if (loop.type === "ForInStatement" || loop.type === "ForOfStatement")
+    return exitsEarly(loop.body);
+  if (loop.type !== "ForStatement") return false;
   const test = loop.test;
   const counter =
     test?.type === "BinaryExpression" &&
