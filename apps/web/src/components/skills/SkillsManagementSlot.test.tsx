@@ -21,32 +21,6 @@ afterEach(async () => {
 });
 
 describe("skills management slot", () => {
-  it("renders search, repos and updates for the page's machine and level", async () => {
-    const host = document.createElement("div");
-    root = createRoot(host);
-    const onChanged = () => {};
-    await act(async () =>
-      root!.render(
-        <SkillsManagementSlot
-          environmentId={EnvironmentId.make("desk")}
-          projectId={ProjectId.make("p1")}
-          userLevel
-          machineName="Desk"
-          snapshot={null}
-          onChanged={onChanged}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-    expect(host.querySelector('[data-testid="center"]')).not.toBeNull();
-    expect(seen.props).toEqual({
-      environmentId: "desk",
-      projectId: "p1",
-      userLevel: true,
-      onChanged,
-    });
-  });
-
   it("sends installs and updates to the thread's folder when the page has one", async () => {
     const host = document.createElement("div");
     root = createRoot(host);

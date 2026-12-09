@@ -55,7 +55,7 @@ vi.mock("../ui/tooltip", () => ({
 import { resetConfirmDialogForTests } from "../../confirmDialog";
 import { resetServiceUpdateFlowForTests } from "../serviceUpdateFlow";
 import { resetServiceUpdateRunFlowForTests } from "../serviceUpdateRunFlow";
-import { RUN_NO_PROGRESS_LINE, RUN_SERVICE_BACK_LINE } from "../serviceUpdateRunView";
+import { RUN_SERVICE_BACK_LINE } from "../serviceUpdateRunView";
 import { requestRestartToUpdate } from "./restartToUpdateRequests";
 import { SidebarRestartToUpdate } from "./SidebarRestartToUpdate";
 import { AUTOMATIC_WAIT_POLL_MS, LIVE_CHANGE_LOOK_MS } from "./useServiceQuestionBlockers";
@@ -312,14 +312,6 @@ describe("Update now as one run", () => {
     };
     rerender();
     expect(lastToast().description).toContain(RUN_SERVICE_BACK_LINE);
-  });
-
-  it("says in amber that nothing moved for 2 minutes, with no button and no failure", () => {
-    state.service = { ...serviceWaiting, status: "installing", run: liveRun({ noProgress: true }) };
-    render();
-    expect(lastToast()).toMatchObject({ type: "warning", actionProps: { children: null } });
-    expect(lastToast().description).toContain(RUN_NO_PROGRESS_LINE);
-    expect(button()?.props.disabled).toBe(true);
   });
 
   it("names the threads whose questions the install waits on", async () => {

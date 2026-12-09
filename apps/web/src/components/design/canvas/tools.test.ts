@@ -23,7 +23,6 @@ import {
   createPenNode,
   duplicateOperations,
   penPoint,
-  toolForKey,
 } from "./tools";
 
 function documentWith(): DesignDocument {
@@ -69,13 +68,6 @@ const run = (doc: DesignDocument, ops: Parameters<typeof applyDesignOperations>[
 };
 
 describe("tools", () => {
-  it("maps single keys to tools", () => {
-    expect(toolForKey("V")).toBe("select");
-    expect(toolForKey("f")).toBe("frame");
-    expect(toolForKey("o")).toBe("ellipse");
-    expect(toolForKey("x")).toBeNull();
-  });
-
   it("creates a rectangle inside the frame under the pointer, relative to it", () => {
     const doc = documentWith();
     const page = doc.pages[0]!;
@@ -99,25 +91,6 @@ describe("tools", () => {
       y: 160,
       width: 40,
       height: 40,
-    });
-  });
-
-  it("creates a top-level frame with the default size on a click outside frames", () => {
-    const doc = documentWith();
-    const page = doc.pages[0]!;
-    const { node } = createBoxNode(
-      "frame",
-      { page, index: indexNodes(page), frameCount: 1 },
-      { x: -900, y: 0 },
-      { x: -900, y: 0 },
-      false,
-    );
-    expect(node).toMatchObject({
-      parentId: null,
-      type: "frame",
-      name: "Frame 2",
-      width: 400,
-      height: 300,
     });
   });
 

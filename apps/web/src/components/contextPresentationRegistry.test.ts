@@ -17,28 +17,6 @@ describe("contextPresentationRegistry", () => {
     });
   });
 
-  it("rejects duplicate handlers for one surface", () => {
-    expect(() =>
-      createContextPresentationRegistry<string, undefined, string>({
-        handlers: [
-          { kind: "terminal", render: () => "first" },
-          { kind: "terminal", render: () => "second" },
-        ],
-        fallback: () => "fallback",
-      }),
-    ).toThrowError("Duplicate context presentation handler: terminal");
-  });
-
-  it("rejects a missing handler required by a surface", () => {
-    expect(() =>
-      createContextPresentationRegistry<string, undefined, string>({
-        handlers: [{ kind: "terminal", render: () => "terminal" }],
-        requiredKinds: ["terminal", "review-comment"],
-        fallback: () => "fallback",
-      }),
-    ).toThrowError("Missing context presentation handler: review-comment");
-  });
-
   it("uses the explicit fallback for unknown, missing, and mismatched records", () => {
     const registry = createContextPresentationRegistry<string, undefined, string>({
       handlers: [

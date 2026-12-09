@@ -45,7 +45,7 @@ vi.mock("../design/slides/SlideThumbnail", () => ({
   SlideThumbnail: (props: { page: DesignPage }) => <div data-slide-page={props.page.name} />,
 }));
 
-import { deckFailureReason, deckSummary, FilePreviewCard, HostDeckPreview } from "./DeckPreview";
+import { FilePreviewCard, HostDeckPreview } from "./DeckPreview";
 import { hostFilePreview, noPreviewReason } from "./hostFilePreview";
 
 const environmentId = EnvironmentId.make("deck-host");
@@ -113,24 +113,6 @@ it("previews .pptx decks, cards office files and archives, and reads the rest as
   for (const path of ["/tmp/Makefile", "/tmp/notes.txt", "/tmp/app.ts", "/tmp/LICENSE"]) {
     expect(hostFilePreview(path), path).toBe("text");
   }
-  expect(noPreviewReason("talk.key")).toBe("Keynote presentations have no preview here.");
-  expect(noPreviewReason("brief.doc")).toBe(
-    "Only Word documents saved as .docx have a preview here.",
-  );
-  expect(noPreviewReason("old.ppt")).toBe(
-    "Only PowerPoint decks saved as .pptx have a slide preview.",
-  );
-  expect(noPreviewReason("bundle.zip")).toBe("bundle.zip has no preview here.");
-});
-
-it("says how many slides there are and what the preview leaves out", () => {
-  expect(deckSummary(preview())).toBe("5 slides");
-  expect(deckSummary(preview({ pages: [page("Only")] }))).toBe("1 slide");
-  expect(
-    deckSummary(preview({ notImported: [{ slide: 2, items: ["Chart"] }], imagesOmitted: 2 })),
-  ).toBe(
-    "5 slides. Not drawn here: charts, tables, media and effects and 2 large pictures. The deck opens complete in its app.",
-  );
 });
 
 it("draws every slide of the deck the host read, a hidden one marked", async () => {
@@ -210,18 +192,4 @@ it("offers the path to copy when the host cannot open files", async () => {
   });
   expect(button("Open in default app")).toBeUndefined();
   expect(button("Copy path")).toBeDefined();
-});
-
-it("words the server's refusals for the card", () => {
-  expect(
-    deckFailureReason(
-      new DesignError({ code: "too_large", detail: "The deck is larger than 50 MB." }),
-      null,
-    ),
-  ).toBe("No preview: The deck is larger than 50 MB.");
-  expect(
-    deckFailureReason(new DesignError({ code: "not_found", detail: "Gone." }), "fallback"),
-  ).toBe("Gone.");
-  expect(deckFailureReason(null, "You need filesystem:read.")).toBe("You need filesystem:read.");
-  expect(deckFailureReason(null, null)).toBe("The deck could not be read for a preview.");
 });

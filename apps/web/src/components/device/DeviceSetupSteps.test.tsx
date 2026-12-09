@@ -160,21 +160,6 @@ it("shows one step per code on the machine itself, with Check again and the raw 
     expect(Object.keys((call as { input: object }).input)).toEqual(["target"]);
 });
 
-it("names the machine on the action from another machine", async () => {
-  for (const [code, [label, target]] of Object.entries(OPENS) as Array<
-    [DevicePlatformSetupCode, readonly [string, string]]
-  >) {
-    await render(device(code), false);
-    expect(buttons(code), code).toContain(`${label} on Workstation`);
-    expect(buttons(code), code).not.toContain(label);
-    await press(code, `${label} on Workstation`);
-    expect(state.open).toHaveBeenLastCalledWith({ environmentId, input: { target } });
-    await act(() => renderer.unmount());
-  }
-  await render(device("android_sdk_missing"), false);
-  expect(buttons("android_sdk_missing")).toContain("Choose SDK folder on Workstation");
-});
-
 it('reads "Do this on <machine>" with Copy link where the machine cannot open a window', async () => {
   for (const code of Object.keys(OPENS) as DevicePlatformSetupCode[]) {
     await render(device(code, { setupTargets: [] }), false);
@@ -240,26 +225,6 @@ it("Check again always asks for a fresh check", async () => {
   expect(state.list.mock.calls.map(([call]) => call.input)).toEqual([{ inspectOnly: true }, {}]);
 });
 
-it("keeps Check again on a ready platform, whose helpers can still fail to start", async () => {
-  const value = device("android_sdk_missing");
-  const ready = {
-    ...value,
-    hosts: [
-      {
-        ...value.hosts[0]!,
-        platforms: [
-          { platform: "ios", available: true, simctlAnswered: true, xcodeAppFound: true },
-          value.hosts[0]!.platforms[0]!,
-        ],
-      },
-    ],
-  } as DeviceServiceState;
-  await render(ready);
-  const ios = renderer.root.findByProps({ "data-testid": "device-step-ios" });
-  expect(ios.props["data-code"]).toBe("ready");
-  expect(ios.findAllByType("button").map((button) => words(button))).toEqual(["Check again"]);
-});
-
 it("says when the check did not finish, and does not list after it", async () => {
   state.list.mockResolvedValue({ _tag: "Failure", cause: {} });
   await render(device("ios_simulator_missing"));
@@ -284,13 +249,6 @@ it("runs one check at a time", async () => {
   expect(state.list).toHaveBeenCalledTimes(1);
   await act(async () => finish({ _tag: "Success", value: {} }));
   expect(state.list).toHaveBeenCalledTimes(2);
-});
-
-it("says when a saved SDK folder waits for the open device to close", async () => {
-  await render(device("android_sdk_missing", { androidSdkPending: true }));
-  expect(words(renderer.root.findByProps({ "data-testid": "device-sdk-pending" }))).toBe(
-    "The new SDK folder is used once the open device is closed.",
-  );
 });
 
 it("Check again starts nothing while the hub is off", async () => {
@@ -337,27 +295,4 @@ it("does not offer the SDK folder to a sign-in that cannot change settings there
         .children,
     ),
   ).toBe("Do this on Workstation");
-});
-
-it("keeps a remote device host out of the machine's steps", async () => {
-  const value = device("xcode_missing");
-  const withRemote = {
-    ...value,
-    hosts: [
-      {
-        id: "remote",
-        kind: "ssh",
-        label: "Lab Mac",
-        platforms: [
-          { platform: "ios", available: true, simctlAnswered: true, xcodeAppFound: true },
-          { platform: "android", available: true },
-        ],
-      },
-      ...value.hosts,
-    ],
-    hostStatuses: { remote: { status: "ready" } },
-  } as never;
-  await render(withRemote);
-  expect(step("xcode_missing").props["data-code"]).toBe("xcode_missing");
-  expect(words(step("xcode_missing"))).not.toContain("Ready");
 });

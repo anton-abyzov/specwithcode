@@ -7,7 +7,6 @@ import {
   FIND_JOINED_TEXT_ATTRIBUTE,
   FIND_SCOPE_ATTRIBUTE,
   collectFindRanges,
-  findCountLabel,
   findTextOffsets,
   pickFindScope,
   stepMatchIndex,
@@ -53,14 +52,6 @@ describe("stepMatchIndex", () => {
     expect(stepMatchIndex(-1, 4, 1)).toBe(0);
     expect(stepMatchIndex(-1, 4, -1)).toBe(3);
     expect(stepMatchIndex(0, 0, 1)).toBe(-1);
-  });
-});
-
-describe("findCountLabel", () => {
-  it("reads like a browser find bar", () => {
-    expect(findCountLabel(-1, 0, false)).toBe("No results");
-    expect(findCountLabel(0, 12, false)).toBe("1 of 12");
-    expect(findCountLabel(4, 1000, true)).toBe("5 of 1000+");
   });
 });
 

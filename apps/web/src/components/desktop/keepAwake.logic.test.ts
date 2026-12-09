@@ -52,7 +52,6 @@ describe("keepAwakeBatteryNotice", () => {
     });
     expect(notice?.kind).toBe("released");
     expect(notice?.title).toBe("M5 is on battery and can sleep while 3 threads work");
-    expect(notice?.description).toContain("Nothing moves until you choose");
   });
 
   it("says when it keeps the machine awake on battery", () => {

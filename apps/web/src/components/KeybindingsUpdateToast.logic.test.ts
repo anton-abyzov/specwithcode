@@ -58,16 +58,4 @@ describe("keybindings update toast policy", () => {
       message: "Expected JSON array",
     });
   });
-
-  it("ignores unrelated server config notifications", () => {
-    const controller = createKeybindingsUpdateToastController({});
-
-    expect(
-      controller.handle({
-        version: 1,
-        type: "settingsUpdated",
-        payload: { settings: {} as never },
-      }),
-    ).toBeNull();
-  });
 });

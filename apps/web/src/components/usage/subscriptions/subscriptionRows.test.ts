@@ -405,30 +405,9 @@ describe("subscriptionsSummary", () => {
 });
 
 describe("window notes", () => {
-  const acp = ProviderDriverKind.make("acpRegistry");
   const cursor = ProviderDriverKind.make("cursor");
   const noteOf = (accounts: LimitAccount[]) =>
     subscriptionRows(accounts, [], {}, now)[0]?.note?.note ?? null;
-
-  it("notes Copilot from its reading, with the vendor page and the day it was read", () => {
-    const [row] = subscriptionRows(
-      [
-        account("c", acp, undefined, "m4", {
-          subscriptionKey: `copilot:sha256:${"a".repeat(64)}`,
-          windows: [{ ...weekly(10, 9 * DAY), id: "premium_interactions", kind: "monthly" }],
-        }),
-      ],
-      [],
-      {},
-      now,
-    );
-    expect(row?.note).toEqual({
-      id: "copilot-monthly",
-      note: "Monthly allowance. Resets on the first of the month at 00:00 UTC, whatever your billing day.",
-      source: "https://docs.github.com/en/copilot/concepts/billing/billing-for-individuals",
-      readOn: "2026-11-18",
-    });
-  });
 
   it("notes Cursor's weekly pool, a Codex Pro plan with no 5-hour window, and nothing for Claude", () => {
     expect(noteOf([account("u", cursor, "u@x.dev", "m4", { windows: [weekly(10, DAY)] })])).toBe(

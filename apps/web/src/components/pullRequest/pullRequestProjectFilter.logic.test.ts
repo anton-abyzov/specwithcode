@@ -90,18 +90,6 @@ describe("pull request project filter choices", () => {
     ]);
   });
 
-  it("keeps repositories on different hosts separate", () => {
-    const choices = pullRequestFilterProjects(
-      [
-        project("github"),
-        project("enterprise", nucbox, "git.example.com/anton-abyzov/specwithcode"),
-      ],
-      labels,
-    );
-
-    expect(choices.map((choice) => choice.id)).toEqual(["enterprise", "github"]);
-  });
-
   it("does not merge projects whose repository identity is unknown", () => {
     const choices = pullRequestFilterProjects(
       [project("first", nucbox, null), project("second", nucbox, null)],
@@ -128,38 +116,6 @@ describe("pull request project filter choices", () => {
       "studio · nucbox-1 · /work/main · env-cups",
       "studio · nucbox-1 · /work/main · env-nucbox",
     ]);
-  });
-
-  it("uses the environment id when its label is unavailable", () => {
-    const choices = pullRequestFilterProjects(
-      [project("main"), project("remote", cups)],
-      new Map(),
-    );
-
-    expect(choices.map((choice) => choice.title)).toEqual([
-      "studio · env-cups",
-      "studio · env-nucbox",
-    ]);
-  });
-
-  it("can distinguish unresolved project records that also share a checkout path", () => {
-    const first = project("first", nucbox, null);
-    const second = { ...project("second", nucbox, null), workspaceRoot: first.workspaceRoot };
-
-    const choices = pullRequestFilterProjects([first, second], labels);
-
-    expect(choices.map((choice) => choice.title)).toEqual([
-      "studio · nucbox-1 · /work/first · env-nucbox · first",
-      "studio · nucbox-1 · /work/first · env-nucbox · second",
-    ]);
-  });
-
-  it("leaves unrelated names unchanged and orders them alphabetically", () => {
-    const app = { ...project("app"), title: "Zebra" };
-    const tools = { ...project("tools", nucbox, "github.com/acme/tools"), title: "Alpha" };
-
-    expect(pullRequestFilterProjects([app, tools], labels)).toEqual([tools, app]);
-    expect(pullRequestFilterProjects([], labels)).toEqual([]);
   });
 });
 

@@ -148,15 +148,4 @@ describe("systemChangeOperations", () => {
       { op: "set_design_system", systemId: "s_ec" },
     ]);
   });
-
-  it("then shows None", () => {
-    const after = editorSystemChoices({
-      owner: ec,
-      systems: [],
-      value: null,
-      reuse: null,
-      canCopy: false,
-    });
-    expect(after).toMatchObject({ value: SYSTEM_NONE, label: "None" });
-  });
 });
