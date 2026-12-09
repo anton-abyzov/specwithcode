@@ -74,7 +74,6 @@ afterEach(async () => {
 });
 
 describe("useArtifactFileChecks", () => {
-
   it("says present with the size, missing only for a definite absence, and unknown past a cut-short listing", async () => {
     const list = host({
       "/tmp/a": listing(["one.md"]),

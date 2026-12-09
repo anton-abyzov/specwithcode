@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { COMPOSER_MENTION_DRAG_TYPE, type ComposerMentionDropHost, composerMentionFromTreePath, makeComposerMentionDragHandlers } from "./composerMentionDrag.ts";
+import {
+  COMPOSER_MENTION_DRAG_TYPE,
+  type ComposerMentionDropHost,
+  composerMentionFromTreePath,
+  makeComposerMentionDragHandlers,
+} from "./composerMentionDrag.ts";
 
 const makeDragEvent = (options?: { mention?: string; types?: ReadonlyArray<string> }) => {
   const mention = options?.mention ?? "[index.md](docs/index.md)";

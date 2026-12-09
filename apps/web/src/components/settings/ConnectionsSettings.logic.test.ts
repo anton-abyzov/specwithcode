@@ -62,7 +62,6 @@ const baseWslState: DesktopWslState = {
 };
 
 describe("isWslSettingsRowVisible", () => {
-
   it("hides an unavailable and unused WSL snapshot", () => {
     expect(
       isWslSettingsRowVisible({
@@ -71,7 +70,6 @@ describe("isWslSettingsRowVisible", () => {
       }),
     ).toBe(false);
   });
-
 });
 
 describe("applyWslEnableSelection", () => {
@@ -209,7 +207,6 @@ describe("selectQrEndpointOption", () => {
       "tailscale-ip:http://100.84.12.7:4780",
     );
   });
-
 });
 
 describe("canRevokeOtherClients", () => {

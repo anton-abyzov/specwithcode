@@ -36,7 +36,6 @@ describe("adjacentEffort", () => {
     expect(adjacentEffort(effort(null), -1)).toBe("max");
     expect(adjacentEffort(effort("high", "ultrathink in the prompt"), 1)).toBeNull();
   });
-
 });
 
 describe("useTraitsEffortControl", () => {
@@ -118,5 +117,4 @@ describe("useTraitsEffortControl", () => {
     await act(async () => root.render(<Probe onModelOptionsChange={vi.fn()} model="other" />));
     expect(latest).toBeNull();
   });
-
 });

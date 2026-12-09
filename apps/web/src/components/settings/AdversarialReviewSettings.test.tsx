@@ -239,7 +239,6 @@ describe("AdversarialReviewSettings", () => {
 });
 
 describe("ProviderModelTiersSettings", () => {
-
   it("writes the whole tiers object for one provider and resets it", () => {
     state.settings = { ...state.settings, modelTiers: { codex: { regular: "gpt-6-astra" } } };
     render(<ProviderModelTiersSettings />);

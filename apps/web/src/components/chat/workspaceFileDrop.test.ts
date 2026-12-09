@@ -37,7 +37,6 @@ function makeHost() {
 }
 
 describe("makeWorkspaceFileDropHandlers", () => {
-
   it("ignores non-file drags", () => {
     const { host, setDragActive } = makeHost();
     const { event, preventDefault } = makeDragEvent({ types: ["text/plain"] });
@@ -100,5 +99,4 @@ describe("makeWorkspaceFileDropHandlers", () => {
     expect(addFiles).not.toHaveBeenCalled();
     expect(addFolders).toHaveBeenCalledWith([folder]);
   });
-
 });

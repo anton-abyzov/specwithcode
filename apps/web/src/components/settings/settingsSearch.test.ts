@@ -2,7 +2,21 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { DESIGN_FEATURES } from "~/components/design/designFeatures";
 import { EnvironmentId } from "@specweave-studio/contracts";
 
-import { filterAvailableSettingsSearchItems, getSettingsSearchTargetScope, getThreadAutoSettlementSearchAvailability, isSettingsOverviewVisible, isSettingsSearchScopeAvailable, searchSettings, searchSettingsBySection, SETTINGS_NAV_GROUPS, SETTINGS_OWNER_ONLY_PATHS, SETTINGS_SEARCH_ITEMS, SETTINGS_SECTION_LABELS, settingsSearchDestination, type SettingsSearchItem } from "./settingsSearch";
+import {
+  filterAvailableSettingsSearchItems,
+  getSettingsSearchTargetScope,
+  getThreadAutoSettlementSearchAvailability,
+  isSettingsOverviewVisible,
+  isSettingsSearchScopeAvailable,
+  searchSettings,
+  searchSettingsBySection,
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_OWNER_ONLY_PATHS,
+  SETTINGS_SEARCH_ITEMS,
+  SETTINGS_SECTION_LABELS,
+  settingsSearchDestination,
+  type SettingsSearchItem,
+} from "./settingsSearch";
 
 const ITEMS: ReadonlyArray<SettingsSearchItem> = [
   {
@@ -36,7 +50,6 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
-
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

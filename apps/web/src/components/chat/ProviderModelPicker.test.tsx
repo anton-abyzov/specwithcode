@@ -141,20 +141,17 @@ describe("ProviderModelPicker", () => {
     },
   );
 
-  it.each(["codex"])(
-    "uses the first option label for a missing %s model",
-    (driver) => {
-      const markup = renderPicker({
-        instanceId: `${driver}_work`,
-        driver,
-        model: "missing-model",
-        options: [{ slug: "fallback-model", name: "Fallback model" }],
-      });
+  it.each(["codex"])("uses the first option label for a missing %s model", (driver) => {
+    const markup = renderPicker({
+      instanceId: `${driver}_work`,
+      driver,
+      model: "missing-model",
+      options: [{ slug: "fallback-model", name: "Fallback model" }],
+    });
 
-      expect(markup).toContain("Fallback model");
-      expect(markup).not.toContain(">missing-model<");
-    },
-  );
+    expect(markup).toContain("Fallback model");
+    expect(markup).not.toContain(">missing-model<");
+  });
 
   it("prefers a matching model for OpenCode", () => {
     const markup = renderPicker({
@@ -183,7 +180,6 @@ describe("ProviderModelPicker", () => {
     expect(markup).toContain("Fallback model");
     expect(markup).not.toContain(">missing-model<");
   });
-
 });
 
 describe("ProviderModelPicker setup callbacks", () => {
@@ -327,7 +323,6 @@ describe("model chip with usage", () => {
     const markup = chip(40, { disabled: true });
     for (const control of buttons(markup)) expect(control).toContain("disabled");
   });
-
 });
 
 describe("Weave picker button", () => {
@@ -361,4 +356,3 @@ describe("Weave picker button", () => {
     expect(contentState.props?.effort).toBeUndefined();
   });
 });
-

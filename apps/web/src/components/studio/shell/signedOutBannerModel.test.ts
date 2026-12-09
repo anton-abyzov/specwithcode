@@ -60,6 +60,4 @@ describe("signedOutBanner", () => {
       }),
     ).toBeNull();
   });
-
 });
-

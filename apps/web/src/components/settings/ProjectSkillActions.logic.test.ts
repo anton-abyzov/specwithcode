@@ -9,7 +9,18 @@ import {
 import type { StudioFleetMachine } from "@specweave-studio/contracts/studioFleet";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fleetPushMachines, fleetPushTargets, inverseSkillAction, isNewerVersion, pluginSwitchFor, skillActionOverridden, skillPluginOf, skillSwitchFor, skillSwitchLiveness, skillUpdateTarget } from "./ProjectSkillActions.logic";
+import {
+  fleetPushMachines,
+  fleetPushTargets,
+  inverseSkillAction,
+  isNewerVersion,
+  pluginSwitchFor,
+  skillActionOverridden,
+  skillPluginOf,
+  skillSwitchFor,
+  skillSwitchLiveness,
+  skillUpdateTarget,
+} from "./ProjectSkillActions.logic";
 
 function presence(
   driver: string,
@@ -262,7 +273,6 @@ describe("inverseSkillAction", () => {
 });
 
 describe("preview and result text", () => {
-
   it("calls a switch overridden when the agent reports the other state", () => {
     const off = {
       kind: "toggle-skill",
@@ -282,7 +292,6 @@ describe("preview and result text", () => {
     expect(skillActionOverridden(off, result())).toBe(false);
     expect(skillActionOverridden({ kind: "unpin" }, result(true))).toBe(false);
   });
-
 });
 
 describe("fleet push targets", () => {

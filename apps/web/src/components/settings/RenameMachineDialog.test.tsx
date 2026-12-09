@@ -132,7 +132,6 @@ const type = (input: HTMLInputElement, value: string) =>
   });
 
 describe("RenameMachineDialog", () => {
-
   it("saves the cut computer name when it is typed on purpose", () => {
     open();
     type(nameInput(), "Anton M5MA");
@@ -320,5 +319,4 @@ describe("RenameMachineDialog", () => {
     type(document.querySelector<HTMLInputElement>("[data-machine-short-input]")!, "");
     expect(document.querySelector("[data-preview-short]")?.textContent).toBe("ST");
   });
-
 });

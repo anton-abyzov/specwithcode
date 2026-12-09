@@ -7,7 +7,11 @@ import {
 } from "@specweave-studio/contracts";
 import { getProviderOptionDescriptors } from "@specweave-studio/shared/model";
 import { getProviderModelCapabilities } from "../../providerModels";
-import { getComposerPromptInjectionState, getComposerProviderState, withImplicitFastModeDefault } from "./composerProviderState";
+import {
+  getComposerPromptInjectionState,
+  getComposerProviderState,
+  withImplicitFastModeDefault,
+} from "./composerProviderState";
 
 // Everything in composerProviderState is now data-driven by the model's
 // optionDescriptors, so these tests use a single synthetic provider/model and
@@ -256,20 +260,17 @@ describe("getComposerProviderState", () => {
     );
   });
 
-  it.each(["codex"])(
-    "does not preserve unknown options for a missing %s model",
-    (provider) => {
-      const state = getComposerProviderState({
-        provider: ProviderDriverKind.make(provider),
-        model: "missing-model",
-        models: modelWith([]),
-        modelOptions: selections(["unknown", "value"]),
-        planModeEnabled: true,
-      });
+  it.each(["codex"])("does not preserve unknown options for a missing %s model", (provider) => {
+    const state = getComposerProviderState({
+      provider: ProviderDriverKind.make(provider),
+      model: "missing-model",
+      models: modelWith([]),
+      modelOptions: selections(["unknown", "value"]),
+      planModeEnabled: true,
+    });
 
-      expect(state.modelOptionsForDispatch).toBeUndefined();
-    },
-  );
+    expect(state.modelOptionsForDispatch).toBeUndefined();
+  });
 
   it("validates options for a known model selected through a legacy alias", () => {
     const state = getComposerProviderState({
@@ -395,4 +396,3 @@ describe("trait controls fastMode display", () => {
     }
   });
 });
-

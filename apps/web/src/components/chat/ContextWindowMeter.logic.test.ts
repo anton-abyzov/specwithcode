@@ -5,7 +5,13 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import { hasAvailableCompactionProvider, hasDismissedResumeCompaction, formatContextWindowCost, resolveContextWindowModelDisplayName, shouldOfferResumeCompaction } from "./ContextWindowMeter.logic";
+import {
+  hasAvailableCompactionProvider,
+  hasDismissedResumeCompaction,
+  formatContextWindowCost,
+  resolveContextWindowModelDisplayName,
+  shouldOfferResumeCompaction,
+} from "./ContextWindowMeter.logic";
 
 function claudeProvider(input: {
   instanceId: string;
@@ -100,7 +106,6 @@ describe("resolveContextWindowModelDisplayName", () => {
       ),
     ).toBe("5.6 Sol");
   });
-
 });
 
 describe("shouldOfferResumeCompaction", () => {

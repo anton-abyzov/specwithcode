@@ -100,7 +100,6 @@ afterEach(async () => {
 });
 
 describe("folder link suggestion", () => {
-
   it("clones a missing repository into its path only when asked, and shows the result", async () => {
     state.clone.mockResolvedValueOnce({ _tag: "Failure", error: new Error("Permission denied") });
     await render();

@@ -187,7 +187,6 @@ function render(node: ReactElement) {
 }
 
 describe("ReplaceModelDialog", () => {
-
   it("writes the connected machine and queues the offline one (AC-04, AC-05)", async () => {
     const root = render(
       <ReplaceModelDialog

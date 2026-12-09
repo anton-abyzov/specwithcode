@@ -217,7 +217,6 @@ describe("assistantEntries", () => {
     const sorted = sortAssistantGroups([unlinkedOther, linkedWithHere], members, "env-m5");
     expect(sorted[0]).toBe(linkedWithHere);
   });
-
 });
 
 describe("assistantEntries reads the identity from workspaceSettings", () => {
@@ -242,5 +241,4 @@ describe("assistantEntries reads the identity from workspaceSettings", () => {
     expect(groups).toHaveLength(2);
     expect(unlinkedAssistantMembers([soloA, soloB]).map((m) => m.id)).toEqual(["a", "b"]);
   });
-
 });

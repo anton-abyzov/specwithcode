@@ -16,5 +16,4 @@ describe("the local network copy setting (1334 S-11)", () => {
       expect(folderCopyLanGateOpen(platform)).toBe(false);
     expect(render(false)).toBe("");
   });
-
 });

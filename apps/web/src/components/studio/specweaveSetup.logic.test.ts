@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "@specweave-studio/contracts";
 
-import { SPECWEAVE_NOT_ALLOWED_WRITE, boardOffersNotNow, boardStoredFailure, lastUserMessageAt, specweaveAnswersSupported, specweaveCardShown, specweaveCardState, specweaveSetupFailureOutcome, specweaveSetupLabel, specweaveCoordinatorKeys, specweaveSnapshotToolKey, specweaveStateOf, specweaveStateReason } from "./specweaveSetup.logic";
+import {
+  SPECWEAVE_NOT_ALLOWED_WRITE,
+  boardOffersNotNow,
+  boardStoredFailure,
+  lastUserMessageAt,
+  specweaveAnswersSupported,
+  specweaveCardShown,
+  specweaveCardState,
+  specweaveSetupFailureOutcome,
+  specweaveSetupLabel,
+  specweaveCoordinatorKeys,
+  specweaveSnapshotToolKey,
+  specweaveStateOf,
+  specweaveStateReason,
+} from "./specweaveSetup.logic";
 
 describe("specweaveStateOf", () => {
   it("reads the state, then an older server's boolean, then nothing", () => {
@@ -76,7 +90,6 @@ describe("specweaveCardState", () => {
       specweaveCardState({ request: request("setting_up"), local: null, canWrite: false }),
     ).toEqual({ state: "setting_up", detail: undefined });
   });
-
 });
 
 describe("specweaveSetupFailureOutcome", () => {
@@ -158,7 +171,6 @@ describe("specweaveCardShown", () => {
       }),
     ).toBe(false);
   });
-
 });
 
 describe("specweaveSnapshotToolKey", () => {
@@ -222,7 +234,6 @@ describe("specweaveSnapshotToolKey", () => {
 });
 
 describe("boardSetupCopy", () => {
-
   it("starts from a failure stored on the server", () => {
     expect(boardStoredFailure(undefined)).toBeNull();
     expect(

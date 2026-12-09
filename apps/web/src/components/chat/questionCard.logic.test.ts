@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveDecision, deriveQuestionStep, linkifyQuestionPaths, questionOptionIndexForKey, questionOptionLetter, splitQuestionText } from "./questionCard.logic";
+import {
+  deriveDecision,
+  deriveQuestionStep,
+  linkifyQuestionPaths,
+  questionOptionIndexForKey,
+  questionOptionLetter,
+  splitQuestionText,
+} from "./questionCard.logic";
 
 describe("splitQuestionText", () => {
   it("keeps the first paragraph as the headline and the rest as details", () => {
@@ -13,7 +20,6 @@ describe("splitQuestionText", () => {
       details: "This cannot be undone.\n\nReason: Leftover test project.",
     });
   });
-
 });
 
 describe("question card options", () => {
@@ -25,7 +31,6 @@ describe("question card options", () => {
     expect(questionOptionIndexForKey("d", 3)).toBe(-1);
     expect(questionOptionIndexForKey("Enter", 3)).toBe(-1);
   });
-
 });
 
 describe("linkifyQuestionPaths", () => {

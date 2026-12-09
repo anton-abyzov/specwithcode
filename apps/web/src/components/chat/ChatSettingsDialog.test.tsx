@@ -112,4 +112,3 @@ it("offers no actions to a read-only connection or a host that cannot move threa
   expect(button("Switch model…")).toBeDefined();
   expect(button("Move to project…")).toBeUndefined();
 });
-

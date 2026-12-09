@@ -74,4 +74,3 @@ it("retains the current archived machine when displaying existing conversation h
     }).map((target) => target.projectId),
   ).toEqual(["source"]);
 });
-

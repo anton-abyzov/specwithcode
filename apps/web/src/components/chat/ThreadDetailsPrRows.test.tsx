@@ -92,7 +92,6 @@ function render(links: ReadonlyArray<ThreadPullRequestLink>, current: ThreadPull
   });
 }
 
-
 function toggle() {
   act(() => {
     (renderer.root.findAllByType("button").at(-1)!.props as { onClick: () => void }).onClick();

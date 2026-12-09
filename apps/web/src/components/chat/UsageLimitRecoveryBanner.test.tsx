@@ -12,7 +12,14 @@ import {
   describeFallbackOrder,
   type FallbackOrderUnavailable,
 } from "@specweave-studio/shared/providerFallback";
-import { canSelectManualFallback, fallbackUnavailableReason, limitPairingRoom, preswitchFallbackDetail, preswitchPairingRoom, usageLimitRecoveryBannerItem } from "./UsageLimitRecoveryBanner";
+import {
+  canSelectManualFallback,
+  fallbackUnavailableReason,
+  limitPairingRoom,
+  preswitchFallbackDetail,
+  preswitchPairingRoom,
+  usageLimitRecoveryBannerItem,
+} from "./UsageLimitRecoveryBanner";
 vi.mock("../ui/button", () => ({ Button: "button" }));
 vi.mock("../ui/checkbox", () => ({ Checkbox: "checkbox" }));
 vi.mock("../ui/menu", () => ({

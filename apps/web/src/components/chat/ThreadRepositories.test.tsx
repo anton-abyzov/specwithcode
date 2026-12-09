@@ -74,7 +74,6 @@ const button = (label: string) =>
   );
 
 describe("ThreadRepositoriesList", () => {
-
   it("hides Add repository on a server that does not find repositories, and shows a refusal", () => {
     act(() =>
       root.render(
@@ -92,4 +91,3 @@ describe("ThreadRepositoriesList", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Only 1.2 GB is free");
   });
 });
-

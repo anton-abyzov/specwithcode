@@ -54,4 +54,3 @@ it("names each provider once and toggles the group (1460 AC-06)", () => {
   act(() => button.props.onClick());
   expect(onToggle).toHaveBeenCalledOnce();
 });
-

@@ -177,7 +177,6 @@ describe("formatDiagnosticsDescription", () => {
       "Local trace file. Exporting OTEL traces to http://localhost:4318/v1/traces and metrics to http://localhost:9000/v1/metrics.",
     );
   });
-
 });
 
 describe("buildProviderInstanceUpdatePatch", () => {
@@ -236,7 +235,6 @@ describe("buildProviderInstanceUpdatePatch", () => {
 });
 
 describe("getChangedBrowserSettingLabels", () => {
-
   it("treats a structurally equal viewport as unchanged", () => {
     // The viewport is a tagged union, so identity comparison would report a
     // freshly decoded copy of the default as dirty and offer to "restore" it.

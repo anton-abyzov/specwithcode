@@ -12,7 +12,13 @@ import type { ConnectAdminFailure, ConnectAdminRead } from "~/cloud/connectAdmin
 import { englishPhrase } from "../../i18n";
 import { RadioGroup } from "../ui/radio-group";
 import { ConnectAdminSettings } from "./ConnectAdminSettings";
-import { actionOutcome, actionText, changeFailureCopy, machineLimitDraftOf, machineLimitSettingOf } from "./ConnectAdminSettings.logic";
+import {
+  actionOutcome,
+  actionText,
+  changeFailureCopy,
+  machineLimitDraftOf,
+  machineLimitSettingOf,
+} from "./ConnectAdminSettings.logic";
 
 type Call =
   | { readonly kind: "overview" }
@@ -437,7 +443,6 @@ describe("Connect admin recent changes", () => {
     expect(rows[2]).toContain("Unlinked machine Studio Mac");
     expect(rows[2]).toContain("Not finished");
   });
-
 });
 
 describe("Connect admin change helpers", () => {
@@ -502,5 +507,4 @@ describe("Connect admin change helpers", () => {
       changeFailureCopy({ kind: "network", status: null, traceId: null }).description,
     ).toContain("may or may not");
   });
-
 });

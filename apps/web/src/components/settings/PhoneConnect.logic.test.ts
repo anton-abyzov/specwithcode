@@ -9,7 +9,6 @@ const steps = (connect: MachineConnect, phones: number | "loading" | null = 0) =
   phoneCardSteps({ connect, phones, machine });
 
 describe("phoneCardSteps", () => {
-
   it("marks every step done with a phone linked, and still offers the code for another", () => {
     const all = steps(on, 2);
     expect(all.map((step) => step.state)).toEqual(["done", "done", "done"]);
@@ -21,7 +20,6 @@ describe("phoneCardSteps", () => {
     expect(steps(on, "loading").map((step) => step.state)).toEqual(["done", "current", "todo"]);
     expect(steps(on, null).map((step) => step.state)).toEqual(["done", "current", "todo"]);
   });
-
 });
 
 describe("the store code", () => {

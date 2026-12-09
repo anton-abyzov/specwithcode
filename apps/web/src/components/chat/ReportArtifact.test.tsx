@@ -77,7 +77,6 @@ const save = (overrides: Partial<ReportSaveState> = {}): ReportSaveState => ({
 });
 
 describe("ReportArtifactCard", () => {
-
   it("offers Save to reports with no increment, and no save once saved or without write access", () => {
     const loose = renderToStaticMarkup(
       <ReportArtifactCard
@@ -144,5 +143,4 @@ describe("ReportArtifactCard", () => {
       renderer.root.findAll((node) => node.props["data-report-outline"] === "true"),
     ).toHaveLength(0);
   });
-
 });

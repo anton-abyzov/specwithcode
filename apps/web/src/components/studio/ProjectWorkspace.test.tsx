@@ -4,7 +4,17 @@ import { act } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_SERVER_SETTINGS } from "@specweave-studio/contracts";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import { recreateRoot, state, root, container, shell, render, openFirstThread, click, prompt } from "./ProjectWorkspace.test-fixtures";
+import {
+  recreateRoot,
+  state,
+  root,
+  container,
+  shell,
+  render,
+  openFirstThread,
+  click,
+  prompt,
+} from "./ProjectWorkspace.test-fixtures";
 
 describe("project coordinator surface", () => {
   it("keeps failed empty turns explicit without model-only chrome", async () => {

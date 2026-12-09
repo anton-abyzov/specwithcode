@@ -70,7 +70,6 @@ const choice = (color: string) =>
 const openPicker = () => act(() => trigger().click());
 
 describe("MachineColorButton", () => {
-
   it("saves a pick at once, leaving the name's icon and chip letters as they are", () => {
     state.custom = "M5";
     render();

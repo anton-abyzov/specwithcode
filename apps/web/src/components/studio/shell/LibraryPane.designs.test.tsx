@@ -132,7 +132,6 @@ async function choose(label: string) {
 }
 
 describe("Library Designs group", () => {
-
   it("opens a design in the editor", async () => {
     await render();
     const row = [...container.querySelectorAll(".sws-library-name button")].find(
@@ -163,6 +162,4 @@ describe("Library Designs group", () => {
     await choose("Show file");
     expect(state.opened.at(-1)).toBe(".specweave/design/d_new/design.json");
   });
-
 });
-

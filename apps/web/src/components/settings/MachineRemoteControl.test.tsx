@@ -231,4 +231,3 @@ it("shows repeated thread titles once, at most five, and filters with search", a
   });
   expect(document.body.textContent).toContain("Nothing matches “zzz”.");
 });
-

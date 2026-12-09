@@ -22,7 +22,6 @@ function measure(input: { width: number; height: number; resting?: boolean; hidd
 afterEach(() => vi.unstubAllGlobals());
 
 describe("composer prompt line measurement", () => {
-
   it("keeps soft-wrapped lines expanded", () => {
     expect(measure({ width: 500, height: 45.5 })).toBe(true);
   });
@@ -35,5 +34,4 @@ describe("composer prompt line measurement", () => {
     expect(measure({ width: 450, height: 32, resting: true })).toBe(false);
     expect(measure({ width: 500, height: 22.75 })).toBe(false);
   });
-
 });

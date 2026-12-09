@@ -278,7 +278,6 @@ describe("Use worktrees recommendation", () => {
     expect(text()).toContain("Worktrees are cut from this folder's repository.");
     expect(text()).toContain("never share a checkout");
   });
-
 });
 
 const provider = (instanceId: string, driver: string, displayName: string, models: unknown[]) => ({

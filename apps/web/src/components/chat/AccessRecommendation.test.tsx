@@ -166,7 +166,6 @@ describe("AccessRecommendationAnchor", () => {
     expect(document.querySelector("[data-access-recommended]")).not.toBeNull();
     expect(document.body.textContent).not.toContain(en["wizard.access.calloutTitle"]);
   });
-
 });
 
 describe("useComposerAccessRecommendation", () => {

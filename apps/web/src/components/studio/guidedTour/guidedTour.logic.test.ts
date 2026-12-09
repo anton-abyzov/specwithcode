@@ -23,7 +23,6 @@ const LOCALES = ["de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"] as const;
 beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 describe("guided tour steps (1486 AC-01)", () => {
-
   it("points every step but the welcome at a target", () => {
     for (const step of GUIDED_TOUR_STEPS.slice(1))
       expect(step.targets.length, step.id).toBeGreaterThan(0);

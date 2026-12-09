@@ -15,7 +15,6 @@ const base = {
 };
 
 describe("threadMachinePresentation", () => {
-
   it("says a personal assistant's chat stays on its machine", () => {
     const machine = threadMachinePresentation({ ...base, handoff: "private" });
     expect(machine.tip).not.toContain("Move thread");

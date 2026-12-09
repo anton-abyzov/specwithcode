@@ -44,5 +44,4 @@ describe("machines.open shortcut", () => {
       null,
     );
   });
-
 });

@@ -74,7 +74,6 @@ const typeInto = (input: HTMLInputElement, value: string) => {
 };
 
 describe("ProjectIconPickerPanel", () => {
-
   it("saves an icon the moment it is clicked, in the chosen color", () => {
     const { onSelect } = render({});
     act(() => button("Violet").click());

@@ -157,4 +157,3 @@ it("preserves ancestry around active children and resets history visibility when
   expect(document.body.textContent).not.toContain("parentDone");
   expect(document.querySelector("[data-subagent-history]")).toBeNull();
 });
-

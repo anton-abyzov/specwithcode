@@ -44,7 +44,6 @@ beforeEach(() => {
 });
 
 describe("Another account, or no Connect", () => {
-
   it("opens when something inside starts being used", async () => {
     const view = await mount();
     await view.update(true);
@@ -96,5 +95,4 @@ describe("Another account, or no Connect", () => {
     expect(search.scroll).toHaveBeenCalledExactlyOnceWith("private-machines-add");
     await view.unmount();
   });
-
 });

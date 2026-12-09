@@ -6,7 +6,11 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { getProviderStatusMessage, ProviderStatusBanner, shouldShowProviderStatusBanner } from "./ProviderStatusBanner";
+import {
+  getProviderStatusMessage,
+  ProviderStatusBanner,
+  shouldShowProviderStatusBanner,
+} from "./ProviderStatusBanner";
 
 function warningProvider(): ServerProvider {
   return {
@@ -62,7 +66,6 @@ describe("ProviderStatusBanner", () => {
       shouldShowProviderStatusBanner({ ...status, driver: ProviderDriverKind.make("codex") }, null),
     ).toBe(true);
   });
-
 });
 
 describe("getProviderStatusMessage", () => {

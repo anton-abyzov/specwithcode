@@ -16,7 +16,18 @@ import type {
   StudioWorkGrantsSnapshot,
 } from "@specweave-studio/contracts/studioFleet";
 
-import { buildMachineRows, canAllowBack, copyRole, pairingLinkBaseUrl, rejoinedMachineOf, replacedMachineRecords, sharedProjectRole, unseenFleetMachines, withAccountConnectState, type MachineProjectInput } from "./machinesSettings.logic";
+import {
+  buildMachineRows,
+  canAllowBack,
+  copyRole,
+  pairingLinkBaseUrl,
+  rejoinedMachineOf,
+  replacedMachineRecords,
+  sharedProjectRole,
+  unseenFleetMachines,
+  withAccountConnectState,
+  type MachineProjectInput,
+} from "./machinesSettings.logic";
 
 const m4 = EnvironmentId.make("env-m4");
 const m3 = EnvironmentId.make("env-m3");

@@ -3,7 +3,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { EnvironmentId, MessageId, ProviderInstanceId, RunId, ThreadId } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@specweave-studio/contracts";
 import type { HandoffTimelineRun } from "@specweave-studio/client-runtime/handoff";
 import type { ChatMessage } from "../../types";
 import {

@@ -186,7 +186,6 @@ const searched = (patch: Partial<ProjectKnowledgeSearchResult>) => ({
 });
 
 describe("Project knowledge card", () => {
-
   it("asks for an update on an older host instead of querying it", async () => {
     state.supported = undefined;
     await render();

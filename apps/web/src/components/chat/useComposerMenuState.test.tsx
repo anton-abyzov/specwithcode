@@ -78,5 +78,4 @@ describe("useComposerMenuState", () => {
     expect(committedOpen.at(-1)).toBe(false);
     expect(closePopup).toHaveBeenCalledTimes(2);
   });
-
 });

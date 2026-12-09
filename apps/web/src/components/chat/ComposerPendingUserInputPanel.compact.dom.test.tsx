@@ -78,17 +78,14 @@ const toggle = () =>
   container.querySelector<HTMLButtonElement>("[data-pending-user-input-toggle]")!;
 
 describe("compact question options", () => {
-
   it("still picks an option when its row is clicked", async () => {
     await render();
     await act(async () => option("C").click());
     expect(picked).toEqual(["Skip both"]);
   });
-
 });
 
 describe("folding the question card", () => {
-
   it("remembers the fold for the thread and not for others", async () => {
     await render("env:thread-1");
     await act(async () => toggle().click());
@@ -109,7 +106,6 @@ describe("folding the question card", () => {
     expect(toggle().dataset.pendingUserInputToggle).toBe("expanded");
     expect(JSON.parse(localStorage.getItem(QUESTION_CARD_COLLAPSED_STORAGE_KEY)!)).toEqual([]);
   });
-
 });
 
 describe("nextCollapsedThreads", () => {

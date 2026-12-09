@@ -255,6 +255,4 @@ describe("AcpRegistrySearchStep", () => {
       distribution: "binary",
     });
   });
-
-
 });

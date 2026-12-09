@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatSeconds, isoDateTime, parseJsonData, parseKeyValueBlock, parseStatusBlock, pathBreakSegments, tableColumns } from "./structuredBlocks.logic";
+import {
+  formatSeconds,
+  isoDateTime,
+  parseJsonData,
+  parseKeyValueBlock,
+  parseStatusBlock,
+  pathBreakSegments,
+  tableColumns,
+} from "./structuredBlocks.logic";
 
 describe("parseJsonData", () => {
   it("reads objects and arrays, not scalars or broken JSON", () => {

@@ -7,7 +7,14 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_ROUTINE_FILTERS, filterRoutines, groupRoutines, routineBucket, routineProjectKey, type RoutineListEntry } from "./routineList.logic";
+import {
+  DEFAULT_ROUTINE_FILTERS,
+  filterRoutines,
+  groupRoutines,
+  routineBucket,
+  routineProjectKey,
+  type RoutineListEntry,
+} from "./routineList.logic";
 
 const m4 = EnvironmentId.make("m4");
 const ministorm = EnvironmentId.make("ministorm");
@@ -158,6 +165,4 @@ describe("groupRoutines", () => {
     expect(only!.live.map((value) => value.task.title)).toEqual(["off"]);
     expect(only!.inactive).toEqual([]);
   });
-
 });
-

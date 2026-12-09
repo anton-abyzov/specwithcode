@@ -63,5 +63,4 @@ describe("timeline minimap previews", () => {
     ]);
     expect(resolveTimelineMinimapPreview(null)).toBeNull();
   });
-
 });

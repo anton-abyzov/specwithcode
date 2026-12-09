@@ -92,4 +92,3 @@ it("says what is left and, once the speed steadies, about how long", () => {
     description: "Sending files to m5. 5.6 GB and 2,800 files left, about 1 min 00 s left.",
   });
 });
-

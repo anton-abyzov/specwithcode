@@ -2,7 +2,21 @@ import type { ProjectSkillRow, ServerProviderSkill } from "@specweave-studio/con
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry } from "../../session-logic";
-import { buildComposerSkillGroups, COMPOSER_SKILLS_PAGE_SIZE, composerSkillCatalog, composerSkillFilesNamed, composerSkillsListScope, pageComposerSkillGroups, collectSessionSkillUses, composerSkillsDiscoveryError, composerSkillsRescanPlan, composerSkillVersion, countSessionSkillsUsed, sessionSkillUsesKey, skillTokensInText } from "./ComposerSkillsPopover.logic";
+import {
+  buildComposerSkillGroups,
+  COMPOSER_SKILLS_PAGE_SIZE,
+  composerSkillCatalog,
+  composerSkillFilesNamed,
+  composerSkillsListScope,
+  pageComposerSkillGroups,
+  collectSessionSkillUses,
+  composerSkillsDiscoveryError,
+  composerSkillsRescanPlan,
+  composerSkillVersion,
+  countSessionSkillsUsed,
+  sessionSkillUsesKey,
+  skillTokensInText,
+} from "./ComposerSkillsPopover.logic";
 
 const skill = (fields: Partial<ServerProviderSkill> & { name: string }): ServerProviderSkill =>
   ({
@@ -219,11 +233,9 @@ describe("buildComposerSkillGroups", () => {
     // The agent reported these paths itself, so the level is its own word.
     expect(groups[1]!.items[0]!.location).toEqual({ kind: "reported" });
   });
-
 });
 
 describe("heading and errors", () => {
-
   it("reports a provider error or a failed folder scan, not an empty list", () => {
     expect(
       composerSkillsDiscoveryError({
@@ -272,7 +284,6 @@ describe("countSessionSkillsUsed", () => {
     ).toBe(2);
     expect(countSessionSkillsUsed(skills, [{ name: "PATH", via: "token" }])).toBe(0);
   });
-
 });
 
 describe("composerSkillsRescanPlan", () => {
@@ -525,7 +536,6 @@ describe("skills an agent only advertises by name", () => {
     // A second instance of the same agent, with its own home, has its own files.
     expect(composerSkillFilesNamed({ rows }, "claudeAgent", "notes")).toHaveLength(1);
   });
-
 });
 
 describe("pageComposerSkillGroups", () => {
@@ -570,7 +580,6 @@ describe("pageComposerSkillGroups", () => {
     ]);
     expect(page.page).toMatchObject({ total: 1, pageCount: 1 });
   });
-
 });
 
 describe("where the list comes from", () => {
@@ -588,5 +597,4 @@ describe("where the list comes from", () => {
       composerSkillsListScope({ skills: [{ path: "/x/SKILL.md" }], workspaceDiscovery: undefined }),
     ).toBe("folder");
   });
-
 });

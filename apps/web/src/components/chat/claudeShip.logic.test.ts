@@ -2,7 +2,16 @@
 import * as NodeChildProcess from "node:child_process";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildClaudeShipTerminalCommand, CLAUDE_SHIP_LAUNCH_LINE, claudeShipPermissionMode, claudeShipPlan, ClaudeShipCommandError, isClaudeVersionAtLeast, parseClaudeShipCommand, queuesBehindActiveRun } from "./claudeShip.logic";
+import {
+  buildClaudeShipTerminalCommand,
+  CLAUDE_SHIP_LAUNCH_LINE,
+  claudeShipPermissionMode,
+  claudeShipPlan,
+  ClaudeShipCommandError,
+  isClaudeVersionAtLeast,
+  parseClaudeShipCommand,
+  queuesBehindActiveRun,
+} from "./claudeShip.logic";
 
 describe("parseClaudeShipCommand", () => {
   it("takes /ship and /steward with their documented arguments", () => {

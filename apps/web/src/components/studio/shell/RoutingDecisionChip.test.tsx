@@ -41,7 +41,6 @@ const decision: TaskRoutingDecision = {
 };
 
 describe("RoutingDecisionChip", () => {
-
   it("keeps project feedback disabled until the machine's settings load", () => {
     const feedbackButtons = (html: string) =>
       [...html.matchAll(/<button[^>]*>(Prefer|Avoid) this model<\/button>/g)].map((match) =>

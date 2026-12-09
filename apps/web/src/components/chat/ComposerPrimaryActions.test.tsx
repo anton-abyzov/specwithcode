@@ -271,5 +271,4 @@ describe("ComposerPrimaryActions", () => {
   it("does not offer Stop generation for a pending request without a running turn", () => {
     expect(renderPendingActions(false)).not.toContain('aria-label="Stop generation"');
   });
-
 });

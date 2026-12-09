@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { BrowserImportSource } from "@specweave-studio/contracts";
 
-import { canCloseWizard, initialWizardStep, initialTargetSelection, isRetryableReason, fullDiskAccessRecheckStep, outcomeToStep, refreshedSourceProfileDirectory, refreshedSourceStep, resolveWizardTarget } from "./browserImportWizard.logic";
+import {
+  canCloseWizard,
+  initialWizardStep,
+  initialTargetSelection,
+  isRetryableReason,
+  fullDiskAccessRecheckStep,
+  outcomeToStep,
+  refreshedSourceProfileDirectory,
+  refreshedSourceStep,
+  resolveWizardTarget,
+} from "./browserImportWizard.logic";
 
 describe("wizard target selection", () => {
   it("treats an existing profile whose id is new as an existing target", () => {
@@ -69,7 +79,6 @@ describe("canCloseWizard", () => {
 });
 
 describe("outcomeToStep", () => {
-
   it("routes a reopened browser back to the quit screen", () => {
     expect(outcomeToStep({ kind: "blocked", reason: "browserRunning" })).toEqual({ step: "quit" });
   });
@@ -114,7 +123,6 @@ describe("refreshedSourceStep", () => {
 });
 
 describe("fullDiskAccessRecheckStep", () => {
-
   it("moves on once access reveals the source profiles", () => {
     expect(fullDiskAccessRecheckStep(source())).toEqual({ step: "configure" });
   });
@@ -162,4 +170,3 @@ describe("isRetryableReason", () => {
     expect(isRetryableReason("profileNotSaved")).toBe(true);
   });
 });
-

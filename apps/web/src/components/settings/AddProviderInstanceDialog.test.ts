@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveAvailableInstanceId, getProviderIdentityDraft, isConfiguredAcpRegistryAgent, configuredAcpRegistryAgentIds, nextCopilotAccountLabel, partitionAcpRegistryResults, resolveAcpRegistryWizardNavigation, resolveWizardNavigation, updateProviderIdentityDraft } from "./AddProviderInstanceDialog.logic";
+import {
+  deriveAvailableInstanceId,
+  getProviderIdentityDraft,
+  isConfiguredAcpRegistryAgent,
+  configuredAcpRegistryAgentIds,
+  nextCopilotAccountLabel,
+  partitionAcpRegistryResults,
+  resolveAcpRegistryWizardNavigation,
+  resolveWizardNavigation,
+  updateProviderIdentityDraft,
+} from "./AddProviderInstanceDialog.logic";
 
 describe("resolveWizardNavigation", () => {
   const invalidId = { instanceIdError: "Instance ID is required." };
@@ -36,7 +46,6 @@ describe("resolveWizardNavigation", () => {
     expect(resolveWizardNavigation(2, 0, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
     expect(resolveWizardNavigation(1, 0, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
   });
-
 });
 
 describe("ACP Registry wizard", () => {
@@ -141,7 +150,6 @@ describe("additional Copilot accounts", () => {
       }),
     ).toBe("GitHub Copilot (3)");
   });
-
 });
 
 describe("partitionAcpRegistryResults", () => {

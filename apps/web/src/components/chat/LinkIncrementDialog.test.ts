@@ -12,5 +12,4 @@ describe("LinkIncrementDialog list input", () => {
     });
     expect(incrementListInput("", null, 40)).toEqual({ limit: 300 });
   });
-
 });

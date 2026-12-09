@@ -45,7 +45,6 @@ function select(range: Range): Selection {
 }
 
 describe("property card values", () => {
-
   it("copy exactly when selected whole or in part", () => {
     renderFence("kv", `Spec: ${SPEC_PATH}`);
     const spec = valueCell("Spec");
@@ -68,6 +67,4 @@ describe("property card values", () => {
     expect(partial.toString()).toBe(expected);
     expect(chatMarkdownClipboardPayload(partial)?.text).toBe(expected);
   });
-
 });
-

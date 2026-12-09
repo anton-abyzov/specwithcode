@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { renderToStaticMarkup } from "react-dom/server";
-import { composerModelState, fallbackModelState, modelStateText, sameModelName, ModelStateTag } from "./ModelStateTag";
+import {
+  composerModelState,
+  fallbackModelState,
+  modelStateText,
+  sameModelName,
+  ModelStateTag,
+} from "./ModelStateTag";
 
 const opus = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
 const opus1m = { instanceId: "claudeAgent", model: "claude-opus-5-5[1m]" };
@@ -125,7 +131,6 @@ describe("ModelStateTag in a model chip", () => {
     expect(markup).toContain('data-model-chip-part="state-short"');
     expect(markup).toContain(", next message uses Claude Code · Opus 5.5");
   });
-
 });
 
 describe("fallback on a model of the same name", () => {
@@ -214,5 +219,4 @@ describe("fallback on a model of the same name", () => {
     expect(sameModelName("Auto", "auto")).toBe(false);
     expect(sameModelName("", "")).toBe(false);
   });
-
 });

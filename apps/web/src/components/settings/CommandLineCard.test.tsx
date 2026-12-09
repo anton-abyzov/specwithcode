@@ -39,7 +39,6 @@ const render = (
   );
 
 describe("CommandLineToolView", () => {
-
   it("offers the startup-file edit and the exact line when the folder is not on PATH", () => {
     const html = render({ install: "installed", version: "1.0.310", onPath: "no" });
     expect(html).toContain("/Users/ada/.local/bin is not on your terminal&#x27;s PATH yet");
@@ -82,5 +81,4 @@ describe("CommandLineToolView", () => {
     expect(render({ ...state, onPath: "no" })).toContain(">Add to PATH<");
     expect(render({ ...state, onPath: "yes" })).not.toContain("Add to PATH");
   });
-
 });

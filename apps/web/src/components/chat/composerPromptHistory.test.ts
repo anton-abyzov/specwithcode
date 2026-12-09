@@ -25,15 +25,16 @@ function forward(position: ComposerPromptHistoryPosition | null, currentPrompt: 
 }
 
 describe("recallableComposerPrompt", () => {
-  it.each([
-    "Render <preview_annotation>",
-  ])("strips an annotation whose comment contains a literal opening tag: %s", (comment) => {
-    expect(
-      recallableComposerPrompt(
-        `Prompt\n<preview_annotation>\nComment: ${comment}\n</preview_annotation>`,
-      ),
-    ).toBe("Prompt");
-  });
+  it.each(["Render <preview_annotation>"])(
+    "strips an annotation whose comment contains a literal opening tag: %s",
+    (comment) => {
+      expect(
+        recallableComposerPrompt(
+          `Prompt\n<preview_annotation>\nComment: ${comment}\n</preview_annotation>`,
+        ),
+      ).toBe("Prompt");
+    },
+  );
 
   it("strips legacy send-time context blocks and the ultrathink prefix", () => {
     const sent =

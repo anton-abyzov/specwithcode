@@ -6,7 +6,12 @@ import {
 } from "@specweave-studio/contracts";
 import { supportsCodexUltrafast } from "@specweave-studio/shared/codexSpeed";
 import { getComposerProviderState } from "./composerProviderState";
-import { buildTraitsTriggerDisplay, buildTraitsTriggerParts, traitsTriggerDescription, buildUnavailableModelOptionDescriptors } from "./TraitsPicker";
+import {
+  buildTraitsTriggerDisplay,
+  buildTraitsTriggerParts,
+  traitsTriggerDescription,
+  buildUnavailableModelOptionDescriptors,
+} from "./TraitsPicker";
 
 function selectDescriptor(
   id: string,
@@ -208,7 +213,6 @@ describe("buildTraitsTriggerDisplay", () => {
   it("keeps other Codex service tiers in the label", () => {
     expect(display([EFFORT, serviceTierDescriptor("flex")])).toEqual({ label: "High · Flex" });
   });
-
 });
 
 describe("buildUnavailableModelOptionDescriptors", () => {
@@ -341,5 +345,4 @@ describe("buildTraitsTriggerParts", () => {
     expect(traitsTriggerDescription(codex("priority"))).toBe("High effort · Fast service tier");
     expect(traitsTriggerDescription(codex("default"))).toBe("High effort");
   });
-
 });

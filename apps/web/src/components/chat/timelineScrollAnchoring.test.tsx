@@ -1,6 +1,10 @@
 import { MessageId, RunId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { observeTimelineRun, getAnchoredTurnMetrics, timelineContentOverflowsViewport } from "./timelineScrollAnchoring";
+import {
+  observeTimelineRun,
+  getAnchoredTurnMetrics,
+  timelineContentOverflowsViewport,
+} from "./timelineScrollAnchoring";
 
 function buildState({
   positions,
@@ -32,11 +36,9 @@ describe("timelineContentOverflowsViewport", () => {
     const overflows = buildState({ positions: [0, 200], sizes: [200, 400], scrollLength: 700 });
     expect(timelineContentOverflowsViewport(overflows, inset)).toBe(true);
   });
-
 });
 
 describe("timeline scroll anchoring", () => {
-
   it("reports overflow only for the current anchored turn", () => {
     const state = buildState({
       positions: [0, 900, 1180],
@@ -76,7 +78,6 @@ describe("timeline scroll anchoring", () => {
     expect(metrics?.visibleUsableBottom).toBe(1464);
     expect(metrics?.scrollDeltaToRevealEnd).toBe(76);
   });
-
 });
 
 describe("observeTimelineRun", () => {
@@ -131,4 +132,3 @@ describe("observeTimelineRun", () => {
     );
   });
 });
-

@@ -2,7 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as Option from "effect/Option";
 import { EnvironmentId } from "@specweave-studio/contracts";
-import { BearerConnectionProfile, BearerConnectionTarget } from "@specweave-studio/client-runtime/connection";
+import {
+  BearerConnectionProfile,
+  BearerConnectionTarget,
+} from "@specweave-studio/client-runtime/connection";
 vi.mock("~/connection/catalog", () => ({ environmentCatalog: {} }));
 vi.mock("~/state/session", () => ({ usePreparedConnection: () => Option.none() }));
 vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));

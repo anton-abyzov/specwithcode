@@ -375,11 +375,9 @@ describe("assistant citation source lifecycle", () => {
     expect(source.target.onComplete).toHaveBeenCalledOnce();
     source.cleanup();
   });
-
 });
 
 describe("assistant citation comment source lifecycle", () => {
-
   it("repairs changed source text in the same Range used by the popup anchor", () => {
     const source = createSource();
     const comment = source.mountComment();
@@ -469,5 +467,4 @@ describe("assistant citation comment source lifecycle", () => {
     expect(comment.onUnavailable).toHaveBeenCalledOnce();
     expect(mocks.resolveRange).not.toHaveBeenCalled();
   });
-
 });

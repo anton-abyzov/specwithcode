@@ -37,7 +37,6 @@ async function render(text: string, collapsible = true) {
 }
 
 describe("coordinator message disclosure", () => {
-
   it("copies the full original request while collapsed, including source dates and JSON", async () => {
     const text = '2026-10-13T06:00:00Z\n{"maxResults":1}\n' + "detail ".repeat(120);
     await render(text);
@@ -46,5 +45,4 @@ describe("coordinator message disclosure", () => {
     );
     expect(copy).toHaveBeenCalledExactlyOnceWith(text, undefined);
   });
-
 });

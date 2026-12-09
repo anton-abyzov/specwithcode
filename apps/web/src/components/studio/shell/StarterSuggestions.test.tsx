@@ -85,4 +85,3 @@ describe("useStarterSuggestions", () => {
     expect(queryState.refresh).toHaveBeenCalledTimes(1);
   });
 });
-

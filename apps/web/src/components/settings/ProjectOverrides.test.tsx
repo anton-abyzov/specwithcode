@@ -129,7 +129,6 @@ const button = (label: string) =>
   [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === label)!;
 
 describe("ProjectOverrides", () => {
-
   it("uses the app setting, confirms it, keeps the row and undoes it", async () => {
     state.environments = [environment({ [project]: { defaultRuntimeMode: "approval-required" } })];
     await act(async () =>

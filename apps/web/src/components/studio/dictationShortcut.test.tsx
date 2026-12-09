@@ -157,7 +157,6 @@ afterEach(async () => {
 });
 
 describe("dictation shortcut", () => {
-
   it("starts and stops dictation in the coordinator composer it is pressed in", async () => {
     await mount();
     box("coordinator").focus();

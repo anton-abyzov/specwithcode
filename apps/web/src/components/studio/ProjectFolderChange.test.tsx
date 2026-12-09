@@ -118,7 +118,6 @@ async function click(name: string) {
 }
 
 describe("ProjectFolderChange", () => {
-
   it("opens the path box at once when a deep link asks for it", () => {
     act(() =>
       root.render(
@@ -736,4 +735,3 @@ describe("ProjectFolderChange", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 });
-

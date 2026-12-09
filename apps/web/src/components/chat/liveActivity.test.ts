@@ -2,7 +2,13 @@ import * as DateTime from "effect/DateTime";
 import { RunId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import type { WorkLogEntry } from "../../session-logic";
-import { LIVE_ACTIVITY_QUIET_MS, isQuiet, liveActivityRunId, runLiveSignal, liveStepStartedAtMs } from "./liveActivity";
+import {
+  LIVE_ACTIVITY_QUIET_MS,
+  isQuiet,
+  liveActivityRunId,
+  runLiveSignal,
+  liveStepStartedAtMs,
+} from "./liveActivity";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const run = RunId.make("run-1");

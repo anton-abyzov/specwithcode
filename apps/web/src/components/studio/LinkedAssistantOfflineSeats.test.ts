@@ -47,5 +47,4 @@ describe("offlineSeatMachines (1448 AC-20)", () => {
       ),
     ).toEqual([]);
   });
-
 });

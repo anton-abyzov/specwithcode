@@ -102,7 +102,6 @@ function show(props: Partial<Parameters<typeof AddDeviceDialog>[0]> = {}) {
 }
 
 describe("Add a device or machine", () => {
-
   it("switches to a computer: the download code and Allow on the new machine", () => {
     const view = show({ setup: done });
     view.press("A computer");
@@ -136,5 +135,4 @@ describe("Add a device or machine", () => {
     expect(view.qr()).toEqual([]);
     expect(view.text()).toContain("once M4 is on SpecWithCode Connect");
   });
-
 });

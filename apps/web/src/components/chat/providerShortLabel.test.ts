@@ -26,7 +26,6 @@ describe("providerShortLabels", () => {
     ]);
     expect([...labels.values()]).toEqual(["Enterprise", "Personal"]);
   });
-
 });
 
 describe("chipAccountTag", () => {

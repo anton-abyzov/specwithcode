@@ -6,7 +6,12 @@ import type { WorkLogPresentationEntry } from "@specweave-studio/client-runtime/
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@specweave-studio/contracts";
 import { withVisibleControlCharacters } from "@specweave-studio/client-runtime/work-log/command-label";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { ToolCodePanel, toolActivitySummary, toolExecutionInput, toolPresentationBlocks } from "./toolOutputPresentation";
+import {
+  ToolCodePanel,
+  toolActivitySummary,
+  toolExecutionInput,
+  toolPresentationBlocks,
+} from "./toolOutputPresentation";
 import { V2ItemInspector } from "./V2ItemInspector";
 
 vi.mock("../../hooks/useTheme", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
@@ -83,20 +88,21 @@ describe("execution summaries and structured output", () => {
     expect(toolActivitySummary(code, "Exec")).toBe("Ran script · Read quota · 2 lines");
     expect(toolExecutionInput(code)?.language).toBe("javascript");
   });
-  it.each([
-    "Get-Content package.json | Select-String version",
-  ])("preserves PowerShell highlighting for native and dynamic commands: %s", (command) => {
-    for (const work of [
-      entry({ command }),
-      entry({ toolTitle: "functions.exec_command", toolData: { input: { cmd: command } } }),
-    ]) {
-      expect(toolExecutionInput(work)).toEqual({
-        label: "Command",
-        text: command,
-        language: "powershell",
-      });
-    }
-  });
+  it.each(["Get-Content package.json | Select-String version"])(
+    "preserves PowerShell highlighting for native and dynamic commands: %s",
+    (command) => {
+      for (const work of [
+        entry({ command }),
+        entry({ toolTitle: "functions.exec_command", toolData: { input: { cmd: command } } }),
+      ]) {
+        expect(toolExecutionInput(work)).toEqual({
+          label: "Command",
+          text: command,
+          language: "powershell",
+        });
+      }
+    },
+  );
   it("does not treat arbitrary tools' code fields as executable scripts", () => {
     const work = entry({
       toolTitle: "http.get",
@@ -199,7 +205,6 @@ describe("terminal output and paging", () => {
     expect(element.querySelector('[aria-label="Show raw output"]')).toBeNull();
     expect(code()).toBe("a\r\nb\r\n");
   });
-
 });
 
 describe("projected tool inspector", () => {

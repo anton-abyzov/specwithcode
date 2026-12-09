@@ -2,7 +2,12 @@ import type { ThreadIncrementCriterion } from "@specweave-studio/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { criteriaSummary, criterionState, ThreadPlanCriteria, verifiedCriteriaCount } from "./ThreadPlanCriteria";
+import {
+  criteriaSummary,
+  criterionState,
+  ThreadPlanCriteria,
+  verifiedCriteriaCount,
+} from "./ThreadPlanCriteria";
 
 const CRITERIA: ThreadIncrementCriterion[] = [
   { id: "AC-01", text: "Search", met: true, state: "verified", tasks: ["T-01"], story: "US-001" },
@@ -14,7 +19,6 @@ const CRITERIA: ThreadIncrementCriterion[] = [
 const visibleText = (html: string) => html.replace(/<[^>]*>/g, "");
 
 describe("ThreadPlanCriteria", () => {
-
   it("counts only verified criteria for the card's AC count", () => {
     expect(verifiedCriteriaCount(CRITERIA)).toEqual({ verified: 1, total: 4 });
     expect(verifiedCriteriaCount([])).toEqual({ verified: 0, total: 0 });
@@ -101,4 +105,3 @@ it("shows accepted-skip provenance and mixed acceptance without verified icons o
   expect(criterionState({ ...criteria[4]!, acceptance: "mixed" })).toBe("open");
   expect(criteriaSummary(criteria)).toContain("1 verified");
 });
-

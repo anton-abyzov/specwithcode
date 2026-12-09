@@ -6,7 +6,18 @@ import {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterProjectSkillRows, projectSkillAttentionCount, projectSkillFacets, projectSkillLevels, projectSkillReadLines, projectSkillScopeChips, projectSkillSourceLinks, projectSkillStatusBadge, projectSkillVersions, pickSkillsMember } from "./ProjectSkillsSettings.logic";
+import {
+  filterProjectSkillRows,
+  projectSkillAttentionCount,
+  projectSkillFacets,
+  projectSkillLevels,
+  projectSkillReadLines,
+  projectSkillScopeChips,
+  projectSkillSourceLinks,
+  projectSkillStatusBadge,
+  projectSkillVersions,
+  pickSkillsMember,
+} from "./ProjectSkillsSettings.logic";
 
 function presence(
   label: string,
@@ -168,7 +179,6 @@ describe("agent, level and tier filters", () => {
       ["Not from vskill", 2],
     ]);
   });
-
 });
 
 describe("projectSkillSourceLinks", () => {
@@ -304,7 +314,6 @@ describe("versions, levels and labels", () => {
       variant: "error",
     });
   });
-
 });
 
 describe("pickSkillsMember", () => {

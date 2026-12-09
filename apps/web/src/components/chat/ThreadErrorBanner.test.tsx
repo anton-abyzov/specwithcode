@@ -144,7 +144,6 @@ describe("ThreadErrorBanner", () => {
     ).toBe(false);
   });
 
-
   it("offers Continue for a failed turn the server can continue, beside dismiss", () => {
     const markup = renderToStaticMarkup(
       <ThreadErrorBanner

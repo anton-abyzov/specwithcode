@@ -15,7 +15,12 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-import { RemoteAcpRegistryAgentIcon as AcpRegistryAgentIcon, loadCachedAcpRegistryIcon, officialAcpRegistryIconUrlForAgentId, resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
+import {
+  RemoteAcpRegistryAgentIcon as AcpRegistryAgentIcon,
+  loadCachedAcpRegistryIcon,
+  officialAcpRegistryIconUrlForAgentId,
+  resolveOfficialAcpRegistryIconUrl,
+} from "./AcpRegistryIcon";
 
 describe("ACP Registry icon cache", () => {
   const stored = new Map<string, Response>();
@@ -177,4 +182,3 @@ describe("ACP Registry icon cache", () => {
     ).not.toBeNull();
   });
 });
-

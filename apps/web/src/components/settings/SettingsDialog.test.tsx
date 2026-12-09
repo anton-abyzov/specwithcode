@@ -40,7 +40,6 @@ function press(target: Element) {
 }
 
 describe("SettingsDialog", () => {
-
   it("closes on Escape", async () => {
     await act(async () => {
       dialog().dispatchEvent(
@@ -73,5 +72,4 @@ describe("SettingsDialog", () => {
     await act(async () => press(viewport()));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
-
 });

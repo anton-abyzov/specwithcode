@@ -41,7 +41,6 @@ describe("settings scope environment labels", () => {
       environments.map((environment) => settingsScopeEnvironmentLabel(environment, environments)),
     ).toEqual(["Development · first", "Development · second"]);
   });
-
 });
 
 describe("settings scope axes", () => {

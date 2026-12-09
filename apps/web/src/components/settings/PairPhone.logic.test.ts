@@ -1,7 +1,11 @@
 import type { AdvertisedEndpoint } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPhonePairingUrl, phonePairingCodeState, resolvePhonePairingAddress } from "./PairPhone.logic";
+import {
+  buildPhonePairingUrl,
+  phonePairingCodeState,
+  resolvePhonePairingAddress,
+} from "./PairPhone.logic";
 
 function endpoint(
   overrides: Partial<AdvertisedEndpoint> & Pick<AdvertisedEndpoint, "id" | "httpBaseUrl">,

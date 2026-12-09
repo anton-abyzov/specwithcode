@@ -207,4 +207,3 @@ it("shows only actionable room news or an exhausted coordinator warning", async 
   expect(container.textContent).not.toContain("Now on");
   expect(container.textContent).not.toContain("goes back");
 });
-

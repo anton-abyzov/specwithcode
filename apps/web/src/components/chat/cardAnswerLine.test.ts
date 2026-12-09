@@ -34,7 +34,6 @@ const line = (
 ) => cardAnswerLine(englishPhrase, answeredBy, { accepted: true, ...context });
 
 describe("cardAnswerLine (1550 AC-09)", () => {
-
   it("names the person's own machine", () => {
     expect(line({ presence: "person", route: "own-app", machineLabel: "Desk" })).toBe(
       "Answered by you on Desk",

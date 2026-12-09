@@ -669,4 +669,3 @@ it("offers Link, never Clone, when the machine has an unlinked checkout of the s
   });
   expect(document.querySelector("[data-add-dialog]")).toBeNull();
 });
-

@@ -21,7 +21,6 @@ describe("assistant icon at setup", () => {
     expect(icon.name).not.toBe("concierge-bell");
     expect(icon.color).not.toBe("violet");
   });
-
 });
 
 describe("distinct icons for assistants from before icon choice", () => {

@@ -14,6 +14,4 @@ describe("settings/design-systems route", () => {
     expect(isRedirect(thrown)).toBe(true);
     expect((thrown as { options: { to: string } }).options.to).toBe("/settings/general");
   });
-
 });
-

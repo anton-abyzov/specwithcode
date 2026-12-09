@@ -2,8 +2,19 @@ import type { ConnectDevicesSnapshot } from "@specweave-studio/contracts/connect
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { allowedStartsOpen, approveOutcomeMessage, connectDeviceName, isCompleteApprovalCode, makeSeenNotices, takeUnseenNotices } from "../../studio/connectDevices.logic";
-import { ConnectDevicesList, type ConnectDevicesListActions, WaitingBadge } from "../devices/ConnectDeviceViews";
+import {
+  allowedStartsOpen,
+  approveOutcomeMessage,
+  connectDeviceName,
+  isCompleteApprovalCode,
+  makeSeenNotices,
+  takeUnseenNotices,
+} from "../../studio/connectDevices.logic";
+import {
+  ConnectDevicesList,
+  type ConnectDevicesListActions,
+  WaitingBadge,
+} from "../devices/ConnectDeviceViews";
 
 const actions: ConnectDevicesListActions = {
   onApprove: vi.fn(async () => null),
@@ -246,7 +257,6 @@ describe("Compact allowed list (1710)", () => {
       allowedStartsOpen({ ...ten, needsReview: false, devices: ten.devices.slice(0, 3) }),
     ).toBe(false);
   });
-
 });
 
 describe("New device approved notices on other devices", () => {
@@ -277,11 +287,9 @@ describe("New device approved notices on other devices", () => {
     expect(next.fresh.map((notice) => notice.id)).toEqual(["notice-2"]);
     expect(next.seen).toEqual(["notice-1", "notice-2"]);
   });
-
 });
 
 describe("approval notices when storage cannot save", () => {
-
   it("keeps seen notices across reloads when storage works", () => {
     const saved = new Map<string, string>();
     const storage = {

@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
-import { EnvironmentId, ProjectId, type ProjectBoardCard, type ProjectBoardResult } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  type ProjectBoardCard,
+  type ProjectBoardResult,
+} from "@specweave-studio/contracts";
 import { act, cloneElement, useState, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -223,11 +228,9 @@ describe("BoardPane increment view", () => {
       ).toBe(true);
       expect(runtime.detailInputs.at(-1)).toEqual({ projectId, incrementId: "0002-build" });
     });
-
   });
 
   describe("folded groups", () => {
-
     it("unfolds the group of an increment opened by a link, and remembers it", async () => {
       localStorage.setItem(
         "studio:project-board-folded:v1",
@@ -294,11 +297,9 @@ describe("BoardPane increment view", () => {
         "host:atlas": ["planned"],
       });
     });
-
   });
 
   describe("layout", () => {
-
     it("opens the view a link names, without a click", async () => {
       runtime.reply = board(fourCards());
       await render({ initial: "0004-check" });
@@ -330,7 +331,6 @@ describe("BoardPane increment view", () => {
   });
 
   describe("missing parts", () => {
-
     it("says an increment removed from disk is gone and offers the way back", async () => {
       runtime.reply = board([card("0002-build", "active")]);
       runtime.detail = { projectId, incrementId: "0099-gone", increment: null };
@@ -342,6 +342,5 @@ describe("BoardPane increment view", () => {
       expect(view()).toBeNull();
       expect(opener("0002-build")).not.toBeNull();
     });
-
   });
 });

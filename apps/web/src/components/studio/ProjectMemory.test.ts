@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { memorySyncBadges, toggleLocalOnlyMemoryFile } from "./ProjectMemory";
 
 describe("project memory names", () => {
-
   it("returns clear badges for localOnly and secretDetected memory files", () => {
     expect(memorySyncBadges({})).toEqual([]);
     expect(memorySyncBadges({ localOnly: true })).toEqual([

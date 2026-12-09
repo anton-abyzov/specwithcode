@@ -57,5 +57,4 @@ describe("recommendedModelProviderOrder", () => {
     ]);
     expect(ids(order)).toEqual(["copilot:claude-opus-5.5", "claudeWork:claude-opus-5-5"]);
   });
-
 });

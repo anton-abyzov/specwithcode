@@ -191,7 +191,6 @@ describe("the Advisor row in the options menu", () => {
     );
     expect(renderer.toJSON()).toBeNull();
   });
-
 });
 
 describe("renderProviderTraitsPicker", () => {

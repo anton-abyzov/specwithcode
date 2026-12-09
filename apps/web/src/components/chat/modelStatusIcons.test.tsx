@@ -171,4 +171,3 @@ describe("modelStatusIconsFor an open-model route", () => {
     });
   });
 });
-

@@ -98,7 +98,6 @@ afterEach(() => {
 });
 
 describe("ConnectAdminUsage", () => {
-
   it("keeps Connect's numbers when Clerk was not read, and says so", async () => {
     state.usage = { ok: true, value: { ...usage, signUps: null } };
     await mount();
@@ -137,16 +136,13 @@ describe("ConnectAdminUsage", () => {
     expect(pageText()).toContain("This account is not a Connect owner");
     expect(renderer!.root.findAll((node) => node.type === "button")).toHaveLength(0);
   });
-
 });
 
 describe("usage logic", () => {
-
   it("scales bars to the tallest week and keeps a small week visible", () => {
     const bars = weekBars(weeks([0, 1, 100]), "en");
     expect(bars.map((bar) => bar.height)).toEqual([0, 6, 100]);
     expect(weekBars(weeks([0, 0]), "en").map((bar) => bar.height)).toEqual([0, 0]);
     expect(weekBars([], "en")).toEqual([]);
   });
-
 });

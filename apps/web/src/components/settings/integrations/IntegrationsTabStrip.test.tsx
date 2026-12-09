@@ -164,5 +164,4 @@ describe("IntegrationsMachineState", () => {
       expect(shown.textContent).toBe("rows");
     },
   );
-
 });

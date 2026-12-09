@@ -282,5 +282,4 @@ describe("MessagesTimeline advisor consults", () => {
       act(() => renderer.unmount());
     }
   });
-
 });

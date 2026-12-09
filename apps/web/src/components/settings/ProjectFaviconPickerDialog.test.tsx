@@ -55,5 +55,4 @@ describe("ProjectFaviconPickerDialog", () => {
     expect(canPickExternalProjectFavicon("/home/me/project", "Win32")).toBe(false);
     expect(canPickExternalProjectFavicon("C:\\Users\\me\\project", "Win32")).toBe(true);
   });
-
 });

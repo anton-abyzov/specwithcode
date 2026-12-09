@@ -83,7 +83,6 @@ describe("ComposerPendingUserInputPanel", () => {
       "data-pending-user-input-dismiss",
     );
   });
-
 });
 
 describe("ComposerPendingUserInputPanel multi-select step", () => {
@@ -140,7 +139,6 @@ describe("ComposerPendingUserInputPanel multi-select step", () => {
     expect(nextButton(markup)).not.toContain(`disabled=""`);
     expect(markup).toContain("Submit answers");
   });
-
 });
 
 describe("ComposerPendingUserInputPanel machine (1427 AC-07)", () => {
@@ -159,7 +157,8 @@ describe("ComposerPendingUserInputPanel machine (1427 AC-07)", () => {
       />,
     );
     expect(markup).toContain("Release notes asks");
-    expect(markup).toMatch(/data-action-machine-tag[^>]*>on <span[^>]*data-machine-color="teal"[^>]*>M5</);
+    expect(markup).toMatch(
+      /data-action-machine-tag[^>]*>on <span[^>]*data-machine-color="teal"[^>]*>M5</,
+    );
   });
-
 });

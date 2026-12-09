@@ -248,4 +248,3 @@ describe("AddOpenModelDialog", () => {
     expect(settingsHooks.mutate).not.toHaveBeenCalled();
   });
 });
-

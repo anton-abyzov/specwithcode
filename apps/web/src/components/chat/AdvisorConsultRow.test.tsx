@@ -78,7 +78,6 @@ const result = (value: Record<string, unknown>) => ({
 });
 
 describe("AdvisorConsultRow", () => {
-
   it("says the advisor is still working", () => {
     const renderer = render(
       projected({

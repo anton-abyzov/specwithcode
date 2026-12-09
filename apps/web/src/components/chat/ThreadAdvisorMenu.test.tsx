@@ -292,7 +292,6 @@ describe("threadAdvisorMenuState", () => {
 });
 
 describe("ThreadAdvisorMenu", () => {
-
   it.each<[ThreadAdvisorMode | null, boolean, string, string]>([
     [null, false, "follow", "Follow project (off)"],
     ["on", false, "on", "Follow project (off)"],

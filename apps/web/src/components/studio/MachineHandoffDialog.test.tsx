@@ -400,7 +400,6 @@ describe("machine handoff dialog", () => {
 });
 
 describe("shared handoff controls", () => {
-
   it("shows uncommitted changes inline and offers to commit them", async () => {
     const onCommit = vi.fn();
     const changes = { state: "dirty", fileCount: 3, committing: false, error: null, onCommit };
@@ -431,7 +430,6 @@ describe("shared handoff controls", () => {
     );
     expect(document.body.textContent).not.toContain("Commit for me");
   });
-
 });
 
 describe("handoff file method and intent", () => {

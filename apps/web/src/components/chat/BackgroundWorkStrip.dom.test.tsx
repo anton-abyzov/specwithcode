@@ -50,4 +50,3 @@ describe("BackgroundWorkStopButton", () => {
     expect(onStop).not.toHaveBeenCalled();
   });
 });
-

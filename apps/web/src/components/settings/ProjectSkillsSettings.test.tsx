@@ -644,7 +644,6 @@ describe("ProjectSkillsView", () => {
       expect(agentChip("claudeAgent")).toBeNull();
       expect(container.querySelector("[data-testid='skills-filters']")).toBeNull();
     });
-
   });
   it("ignores a thread folder after switching to another settings context", async () => {
     state.search = {
@@ -745,7 +744,5 @@ describe("ProjectSkillsView", () => {
       expect(bodyRows()).toHaveLength(50);
       expect(range()).toBe("1–50 of 60");
     });
-
   });
-
 });

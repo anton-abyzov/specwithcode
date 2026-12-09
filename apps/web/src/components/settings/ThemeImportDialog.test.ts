@@ -14,5 +14,4 @@ describe("theme import size guard", () => {
     expect(message).toContain("100.0 MB");
     expect(message).toContain("256 KB");
   });
-
 });

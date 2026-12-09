@@ -8,7 +8,11 @@ import {
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import { AsyncResult } from "effect/reactivity";
 
-import { wrapExpandedImageIndex, attachVideoThumbnail, resolveMarkdownMediaPreview } from "./ExpandedImagePreview";
+import {
+  wrapExpandedImageIndex,
+  attachVideoThumbnail,
+  resolveMarkdownMediaPreview,
+} from "./ExpandedImagePreview";
 
 describe("resolveMarkdownMediaPreview", () => {
   afterEach(() => {
@@ -74,7 +78,6 @@ describe("resolveMarkdownMediaPreview", () => {
 });
 
 describe("buildExpandedImagePreview", () => {
-
   it("releases a video thumbnail URL when detached", async () => {
     const video = { src: "" } as HTMLVideoElement;
     const file = new File([new Uint8Array([1, 2, 3])], "demo.mp4", { type: "video/mp4" });

@@ -5,7 +5,6 @@ import { connectReachCopy } from "./ConnectReachBanner";
 const anna = { environmentId: "env-anna", label: "Anna", onConnect: false };
 
 describe("connectReachCopy", () => {
-
   it("offers the Connect route to a discovered machine this window has no route for", () => {
     const m3 = { environmentId: "env-m3", label: "M3", onConnect: true, hasConnectRoute: false };
     const copy = connectReachCopy([m3, anna], true, new Set(["env-m3"]));
@@ -34,5 +33,4 @@ describe("connectReachCopy", () => {
     // Signed out, it is not offered a sign-in either.
     expect(connectReachCopy([old], false, new Set())?.signIn).toBe(false);
   });
-
 });

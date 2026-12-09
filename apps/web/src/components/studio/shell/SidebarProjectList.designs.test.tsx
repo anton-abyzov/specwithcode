@@ -34,7 +34,6 @@ const groupOf = (...members: SidebarProjectGroupMember[]) =>
 const noScratch = () => null;
 
 describe("designsProjectId", () => {
-
   it("prefers the displayed checkout when the primary environment has several", () => {
     const shown = member(host, "second");
     const group = groupOf(member(host, "first"), shown);
@@ -56,4 +55,3 @@ describe("designsProjectId", () => {
     expect(designsProjectId(group, undefined, host, scratchRootFor)).toBeUndefined();
   });
 });
-

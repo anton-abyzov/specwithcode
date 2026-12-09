@@ -60,7 +60,6 @@ function group(
 const groups = [group("studio", [first, second, third]), group("other", [other])];
 
 describe("settings scope search", () => {
-
   it("retains an orphan checkout so it cannot turn into all environments", () => {
     const search = validateSettingsScopeSearch({ checkout: first.physicalProjectKey });
     expect(search).toEqual({ checkout: first.physicalProjectKey });

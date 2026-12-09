@@ -118,5 +118,4 @@ describe("ThreadModelBadge", () => {
     expect(modelConnection(new Map([codex, removed]), "codex")).toBeNull();
     expect(modelConnection(both, "devin")).toBeNull();
   });
-
 });

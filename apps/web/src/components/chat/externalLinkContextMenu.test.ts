@@ -33,7 +33,6 @@ function createHarness(
 }
 
 describe("external chat link context menu", () => {
-
   it("still offers the link's own actions where the integrated browser cannot be opened", async () => {
     const harness = createHarness(null);
 

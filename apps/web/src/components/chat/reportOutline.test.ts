@@ -21,7 +21,6 @@ describe("findTextRanges", () => {
     expect(findTextRanges(root, "vp")).toHaveLength(3);
     expect(findTextRanges(root, "startup vp")).toHaveLength(1);
   });
-
 });
 
 describe("reportFileName", () => {

@@ -3,7 +3,18 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
 import { isVideoAttachment, videoMimeType } from "../../types";
-import { attachmentsToReleaseOnUploadCapabilityLoss, classifyComposerAttachmentFile, composerDraftImageUsage, composerOtherFilesForPresentation, fileAttachmentCapabilityBlockReason, fileAttachmentStagingLimit, inferImageMimeTypeFromName, isPreviewableComposerVideo, normalizeComposerImageFileMimeType, shouldHandleComposerAttachmentPaste } from "./composerAttachmentFiles";
+import {
+  attachmentsToReleaseOnUploadCapabilityLoss,
+  classifyComposerAttachmentFile,
+  composerDraftImageUsage,
+  composerOtherFilesForPresentation,
+  fileAttachmentCapabilityBlockReason,
+  fileAttachmentStagingLimit,
+  inferImageMimeTypeFromName,
+  isPreviewableComposerVideo,
+  normalizeComposerImageFileMimeType,
+  shouldHandleComposerAttachmentPaste,
+} from "./composerAttachmentFiles";
 
 describe("composer attachment files", () => {
   it("keeps inline non-media files out of the legacy attachment row", () => {
@@ -371,5 +382,4 @@ describe("composer attachment files", () => {
     ).toEqual({ count: 3, bytes: 3300 });
     expect(composerDraftImageUsage({ images: [], files: [] })).toEqual({ count: 0, bytes: 0 });
   });
-
 });

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { inlineRunTerminalId, looksLikeShellCommand, resolveCodeFenceLanguage, runnableShellCommand, shellRunMachineWarning, shellRunNeedsConfirmation, terminalOutputPlainText, withoutTerminalEscapes } from "./shellCodeBlocks";
+import {
+  inlineRunTerminalId,
+  looksLikeShellCommand,
+  resolveCodeFenceLanguage,
+  runnableShellCommand,
+  shellRunMachineWarning,
+  shellRunNeedsConfirmation,
+  terminalOutputPlainText,
+  withoutTerminalEscapes,
+} from "./shellCodeBlocks";
 
 const SCREENSHOT_COMMAND =
   "cd ~/Downloads/specwithcode-browser-cws && mkdir -p unpacked && unzip -o *.zip -d unpacked";

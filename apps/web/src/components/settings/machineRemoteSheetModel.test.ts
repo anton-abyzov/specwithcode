@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildRemoteSheetModel, isTemporaryWorkspace, shortenHomePath, type RemoteSheetCheckout, type RemoteSheetThread } from "./machineRemoteSheetModel";
+import {
+  buildRemoteSheetModel,
+  isTemporaryWorkspace,
+  shortenHomePath,
+  type RemoteSheetCheckout,
+  type RemoteSheetThread,
+} from "./machineRemoteSheetModel";
 
 const HOME = "/Users/you";
 const checkout = (
@@ -200,5 +206,4 @@ describe("buildRemoteSheetModel", () => {
       buildRemoteSheetModel({ checkouts, threads, query: "the thread where we", now }).threads,
     ).toEqual([]);
   });
-
 });

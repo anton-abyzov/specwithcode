@@ -84,7 +84,6 @@ async function settle(ms = 150) {
 }
 
 describe("guided tour host (1486)", () => {
-
   it("walks every step with Next and Back, spotlighting each target (AC-01, AC-02)", async () => {
     drawTargets();
     await act(async () => root.render(<GuidedTourHost />));

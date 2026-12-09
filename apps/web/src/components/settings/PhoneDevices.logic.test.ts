@@ -24,4 +24,3 @@ describe("visiblePhones", () => {
     expect(visiblePhones([kept, removed], new Set(["removed"]))).toEqual([kept]);
   });
 });
-

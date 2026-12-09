@@ -52,7 +52,6 @@ const project = (workspaceRoot: string): DesignEntryProject => ({
 });
 
 describe("useNewDesignEntries", () => {
-
   it("opens the Design studio's New dialogs preset to the project, and opens no file", async () => {
     await render({ project: project("/work/atlas") });
     const [design, slides, system] = entries;

@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isPhoneStepDismissed, machineConnect, machineDeregisteredNote, machineFacts, machineNextStep, machinePhones, machineRole, machineVersionLabel, machineVersionState, withPhoneStepDismissed, type MachineConnect, type MachineRoleRow } from "./machineNextStep.logic";
+import {
+  isPhoneStepDismissed,
+  machineConnect,
+  machineDeregisteredNote,
+  machineFacts,
+  machineNextStep,
+  machinePhones,
+  machineRole,
+  machineVersionLabel,
+  machineVersionState,
+  withPhoneStepDismissed,
+  type MachineConnect,
+  type MachineRoleRow,
+} from "./machineNextStep.logic";
 
 const signedOut: MachineConnect = { kind: "signed-out" };
 const off: MachineConnect = { kind: "off", account: "sam@example.com" };
@@ -184,7 +197,6 @@ describe("machineNextStep", () => {
       kind: "done",
     });
   });
-
 });
 
 describe("machineRole", () => {
@@ -240,7 +252,6 @@ describe("machineRole", () => {
   it("is not set up when it was meant to join and no machine may run work here yet", () => {
     expect(machineRole({ rows: [], chosen: "joined" })).toEqual({ kind: "not-set-up" });
   });
-
 });
 
 describe("machineVersionState", () => {

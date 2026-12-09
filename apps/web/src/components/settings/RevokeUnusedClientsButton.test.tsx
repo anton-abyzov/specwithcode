@@ -31,7 +31,6 @@ const session = (sessionId: string, overrides: Partial<Candidate> = {}): Candida
 });
 
 describe("RevokeUnusedClientsButton", () => {
-
   it("is absent while the list is unknown or nothing is unused", () => {
     expect(renderToStaticMarkup(<RevokeUnusedClientsButton clientSessions={null} />)).toBe("");
     expect(

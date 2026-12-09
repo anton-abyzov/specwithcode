@@ -135,7 +135,6 @@ describe("diagnoseChrome", () => {
 });
 
 describe("ChromeSettings this computer", () => {
-
   it("tells the card which computer you are on when another is picked", async () => {
     state.primary = "m4";
     state.search = { machine: "m1" };

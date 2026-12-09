@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { checkoutPathError, environmentFieldErrorCount, originUpdateFor, repositoryUrlError } from "./projectEnvironmentDraft";
+import {
+  checkoutPathError,
+  environmentFieldErrorCount,
+  originUpdateFor,
+  repositoryUrlError,
+} from "./projectEnvironmentDraft";
 
 const oldUrl = "https://github.com/anton-abyzov/specwithcode-dev.git";
 const newUrl = "https://github.com/anton-abyzov/specwithcode.git";
@@ -66,5 +71,4 @@ describe("entry helpers", () => {
       }),
     ).toBe(1);
   });
-
 });

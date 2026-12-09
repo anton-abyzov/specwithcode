@@ -22,11 +22,9 @@ describe("greetingLine", () => {
     expect(greetingLine("Alice's MacBook Pro")).toBe("Hi Alice,");
     expect(greetingLine("Sam's Mac mini")).toBe("Hi Sam,");
   });
-
 });
 
 describe("quickStartDraft", () => {
-
   it("swaps one chip's untouched text for another's", () => {
     expect(quickStartDraft(promptOf("make-plan"), promptOf("recent-work"))).toBe(
       promptOf("recent-work"),

@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { EnvironmentId, ProjectId, type ProjectBoardBlocker, type ProjectBoardCard, type ProjectBoardIncrement, type ProjectBoardIncrementResult, type ThreadIncrementTask } from "@specweave-studio/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  type ProjectBoardBlocker,
+  type ProjectBoardCard,
+  type ProjectBoardIncrement,
+  type ProjectBoardIncrementResult,
+  type ThreadIncrementTask,
+} from "@specweave-studio/contracts";
 import { act, cloneElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -248,7 +256,6 @@ describe("BoardIncrementView", () => {
         `Resume increment ${ID}: it is paused ("Waiting for design"). Check whether that still holds, then pick up its next open task.`,
       ]);
     });
-
   });
 
   describe("blockers", () => {
@@ -375,7 +382,6 @@ describe("BoardIncrementView", () => {
       );
       expect(box.querySelectorAll("button")).toHaveLength(0);
     });
-
   });
 
   describe("tasks", () => {
@@ -448,7 +454,6 @@ describe("BoardIncrementView", () => {
         `Increment ${ID}, task T-03: its claim by agent@desk is older than two hours. Release it or pick it up.`,
       ]);
     });
-
   });
 
   it("opens each pull request through the link opener, with its state when known", async () => {
@@ -520,7 +525,6 @@ describe("BoardIncrementView", () => {
       await act(async () => vi.advanceTimersByTime(BOARD_VIEW_REFRESH_MS * 3));
       expect(runtime.refresh).not.toHaveBeenCalled();
     });
-
   });
 
   describe("primary action", () => {
@@ -619,5 +623,4 @@ describe("BoardIncrementView", () => {
       expect(runtime.refresh).toHaveBeenCalledTimes(3);
     });
   });
-
 });

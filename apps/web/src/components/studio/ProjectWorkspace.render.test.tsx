@@ -225,6 +225,5 @@ describe("coordinator conversation rendering", () => {
       await view.scrollTo(view.top());
       expect(latestButton()).toBeNull();
     });
-
   });
 });

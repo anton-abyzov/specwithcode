@@ -46,7 +46,6 @@ beforeEach(() => {
 });
 
 describe("Add a device with a code, in Settings > Machines", () => {
-
   it("is offered only for the machine this window is served from, to a window that may approve", async () => {
     const answers: boolean[] = [];
     function Probe({ id }: { id: string | null }) {

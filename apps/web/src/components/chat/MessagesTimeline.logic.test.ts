@@ -18,7 +18,20 @@ import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
 import { MessageId, RunId } from "@specweave-studio/contracts";
-import { computeStableMessagesTimelineRows, computeMessageDurationStart, deriveMessagesTimelineRows, deriveMessagesTimelineRowsWithState, liveWorkEntryLabel, normalizeCompactToolLabel, resolveAssistantMessageCopyState, type MessagesTimelineRow, workEntryDisplayLabel, workEntryReadOutput, withHistoryGapRow, withTurnFoldEnds } from "./MessagesTimeline.logic";
+import {
+  computeStableMessagesTimelineRows,
+  computeMessageDurationStart,
+  deriveMessagesTimelineRows,
+  deriveMessagesTimelineRowsWithState,
+  liveWorkEntryLabel,
+  normalizeCompactToolLabel,
+  resolveAssistantMessageCopyState,
+  type MessagesTimelineRow,
+  workEntryDisplayLabel,
+  workEntryReadOutput,
+  withHistoryGapRow,
+  withTurnFoldEnds,
+} from "./MessagesTimeline.logic";
 import type { WorkLogEntry } from "../../session-logic";
 
 describe("work entry labels", () => {
@@ -118,7 +131,6 @@ describe("work entry labels", () => {
       expect(liveWorkEntryLabel(commandEntry, undefined, false)).toBe(settledLabel);
     },
   );
-
 });
 
 describe("computeMessageDurationStart", () => {
@@ -304,18 +316,15 @@ describe("computeMessageDurationStart", () => {
       ]),
     );
   });
-
 });
 
 describe("normalizeCompactToolLabel", () => {
-
   it("removes trailing completion wording from other labels", () => {
     expect(normalizeCompactToolLabel("Read file completed")).toBe("Read file");
   });
 });
 
 describe("resolveAssistantMessageCopyState", () => {
-
   it("hides copy while an assistant message is still streaming", () => {
     expect(
       resolveAssistantMessageCopyState({

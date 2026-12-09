@@ -55,7 +55,6 @@ const send = () =>
   act(async () => container.querySelector<HTMLButtonElement>("button.sws-send")!.click());
 
 describe("answering the coordinator's question from the message box", () => {
-
   it("sends what was typed and pasted as the answer, in chat", async () => {
     ask();
     await render();

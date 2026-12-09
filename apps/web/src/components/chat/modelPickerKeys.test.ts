@@ -22,7 +22,6 @@ describe("model picker item keys", () => {
       slug: "codex",
     });
   });
-
 });
 
 describe("model picker group headers", () => {

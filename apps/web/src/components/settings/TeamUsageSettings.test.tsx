@@ -216,4 +216,3 @@ it("refuses a plain http endpoint with a clear message, without calling the mach
   expect(updates()).toEqual([]);
   expect(host.textContent).toContain("The team endpoint must use https://.");
 });
-

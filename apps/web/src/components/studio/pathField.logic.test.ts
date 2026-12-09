@@ -98,7 +98,6 @@ describe("completeTypedPath", () => {
     expect(completeTypedPath({ typed: "~/zz", previous: "~/z", names, machine: mac })).toBeNull();
     expect(completeTypedPath({ typed: "~/", previous: "~", names, machine: mac })).toBeNull();
   });
-
 });
 
 describe("addFolderKey", () => {
@@ -119,7 +118,6 @@ describe("addFolderKey", () => {
     expect(addFolderKey({ ...base, key: "Enter", highlighted: 1 })).toEqual({ kind: "submit" });
     expect(addFolderKey({ ...base, key: "Enter", modified: true })).toEqual({ kind: "submit" });
   });
-
 });
 
 describe("recent folders", () => {

@@ -93,7 +93,6 @@ const button = (name: string) =>
 const line = () => container.querySelector("[data-specweave-offer]");
 
 describe("SpecweaveOffer", () => {
-
   it("does not show once seen, declined, set up, or where the server cannot store it", async () => {
     for (const snapshot of [
       off({ specweaveAdviceSeen: true }),

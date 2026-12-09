@@ -9,7 +9,6 @@ const config = (environmentIcon: boolean | undefined) =>
   }) as unknown as ServerConfig;
 
 describe("resolveEnvironmentIconPickerLock", () => {
-
   it("locks on servers that predate the setting, before looking at permissions", () => {
     expect(
       resolveEnvironmentIconPickerLock({

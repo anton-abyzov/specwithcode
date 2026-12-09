@@ -229,7 +229,6 @@ afterEach(() => {
 });
 
 describe("AdvisorSettings", () => {
-
   it("renders the defaults, off, with the other rows waiting for the switch", () => {
     render();
     expect(renderer!.root.findByProps({ role: "group", "aria-label": "Advisor" })).toBeDefined();

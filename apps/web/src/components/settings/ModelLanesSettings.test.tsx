@@ -163,7 +163,6 @@ describe("ModelLanesSettings", () => {
   });
 
   describe("component rendering", () => {
-
     it("seeds favorites into hardest work when clicked", () => {
       act(() => {
         renderer = create(<ModelLanesSettings />);

@@ -14,7 +14,6 @@ const anyone = { isConnectAdmin: false, overviewVisible: false };
 const owner = { isConnectAdmin: true, overviewVisible: true };
 
 describe("settings areas", () => {
-
   it("place every page in exactly one area", () => {
     const placed = SETTINGS_NAV_GROUPS.flatMap((area) => area.paths);
     expect(new Set(placed).size).toBe(placed.length);
@@ -64,4 +63,3 @@ describe("settings areas", () => {
     expect(isSettingsNavItemShown("/settings/skills", anyone)).toBe(true);
   });
 });
-

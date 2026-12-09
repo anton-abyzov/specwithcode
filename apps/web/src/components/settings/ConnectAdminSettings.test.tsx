@@ -11,7 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { ConnectAdminFailure, ConnectAdminRead } from "~/cloud/connectAdminState";
 import { ConnectAdminSettings } from "./ConnectAdminSettings";
-import { accountListOf, appendAccountPage, failureCopy, failureIsFinal } from "./ConnectAdminSettings.logic";
+import {
+  accountListOf,
+  appendAccountPage,
+  failureCopy,
+  failureIsFinal,
+} from "./ConnectAdminSettings.logic";
 
 type Call =
   | { readonly kind: "overview" }
@@ -327,11 +332,9 @@ describe("ConnectAdminSettings", () => {
     expect(pageText()).toContain("No machine has been linked to this account.");
     expect(pageText()).toContain("No phone is signed in to this account.");
   });
-
 });
 
 describe("Connect admin page logic", () => {
-
   it("appends a page without repeating an account that moved", () => {
     const first = accountListOf(page([account("user_a"), account("user_b")], { nextCursor: "n" }));
     const merged = appendAccountPage(
@@ -370,5 +373,4 @@ describe("Connect admin page logic", () => {
       "not_owner",
     ]);
   });
-
 });

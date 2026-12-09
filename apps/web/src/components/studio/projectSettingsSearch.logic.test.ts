@@ -10,21 +10,15 @@ describe("searchProjectSettings", () => {
     expect(results.map((r) => r.id)).toContain("project-memory");
   });
 
-  it.each(["knowledge"])(
-    "finds Project knowledge on the Memory tab by %s",
-    (query) => {
-      const results = searchProjectSettings(query, PROJECT_SETTINGS_TABS);
-      expect(results.map((r) => r.id)).toContain("project-knowledge");
-    },
-  );
+  it.each(["knowledge"])("finds Project knowledge on the Memory tab by %s", (query) => {
+    const results = searchProjectSettings(query, PROJECT_SETTINGS_TABS);
+    expect(results.map((r) => r.id)).toContain("project-knowledge");
+  });
 
-  it.each(["advisor"])(
-    "finds the Advisor in the project dialog by %s",
-    (query) => {
-      const results = searchProjectSettings(query, PROJECT_SETTINGS_TABS);
-      expect(results.map((r) => r.id)).toContain("project-advisor");
-    },
-  );
+  it.each(["advisor"])("finds the Advisor in the project dialog by %s", (query) => {
+    const results = searchProjectSettings(query, PROJECT_SETTINGS_TABS);
+    expect(results.map((r) => r.id)).toContain("project-advisor");
+  });
 
   it("leaves the Advisor out for machines that do not offer it", () => {
     const ids = (hasAdvisor?: boolean) =>
@@ -39,4 +33,3 @@ describe("searchProjectSettings", () => {
     expect(ids()).toContain("project-advisor");
   });
 });
-

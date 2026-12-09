@@ -18,4 +18,3 @@ describe("loadPreferenceForWeight", () => {
     expect(loadPreferenceForWeight(80)).toBe(100);
   });
 });
-

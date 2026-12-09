@@ -205,7 +205,6 @@ describe("HtmlRenderFrame earlier versions", () => {
     );
     expect(container.textContent).toContain("install-button");
   });
-
 });
 
 describe("useHtmlRenderSrc", () => {

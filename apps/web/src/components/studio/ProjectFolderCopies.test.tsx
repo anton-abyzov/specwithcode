@@ -108,4 +108,3 @@ it("shows Folder missing with Relink for a connected machine, and stays silent o
   expect(row("m5")?.querySelector("button")?.textContent).toBe("Relink…");
   expect(row("m1")?.textContent).not.toContain("Folder missing");
 });
-

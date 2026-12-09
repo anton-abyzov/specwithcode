@@ -121,7 +121,6 @@ describe("Copilot sign-in hints", () => {
     expect(renderer.root.findAll((node) => node.type === "input")).toHaveLength(1);
     expect(text(renderer.root)).toContain("Sign-in goes to acme.ghe.com");
   });
-
 });
 
 describe("GitHub host helpers", () => {

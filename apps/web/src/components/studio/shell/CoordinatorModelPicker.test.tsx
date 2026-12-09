@@ -980,5 +980,4 @@ describe("CoordinatorModelPicker limit fallback", () => {
     );
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ instanceId: "copilot", model: "gpt-6" });
   });
-
 });

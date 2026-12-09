@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_ARTIFACT_COLUMN_WIDTHS, clampArtifactColumnWidth, parseArtifactColumnWidths, serializeArtifactColumnWidths, withArtifactColumnWidth } from "./artifactColumns";
+import {
+  DEFAULT_ARTIFACT_COLUMN_WIDTHS,
+  clampArtifactColumnWidth,
+  parseArtifactColumnWidths,
+  serializeArtifactColumnWidths,
+  withArtifactColumnWidth,
+} from "./artifactColumns";
 
 const parseJson = (text: string) => parseArtifactColumnWidths(JSON.parse(text));
 
 describe("artifact column bounds", () => {
-
   it("clamps, rounds and refuses non-finite widths", () => {
     expect(clampArtifactColumnWidth("thread", 10)).toBe(96);
     expect(clampArtifactColumnWidth("thread", 99999)).toBe(360);
@@ -43,7 +48,6 @@ describe("parseArtifactColumnWidths", () => {
     expect(parseJson('{"size":150.7}').size).toBe(140);
     expect(parseJson('{"thread":150.7}').thread).toBe(151);
   });
-
 });
 
 describe("serializeArtifactColumnWidths", () => {
@@ -55,6 +59,4 @@ describe("serializeArtifactColumnWidths", () => {
       ),
     ).toEqual({ size: 90 });
   });
-
 });
-

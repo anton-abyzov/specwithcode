@@ -114,5 +114,4 @@ describe("the Codex row at first run, with the Codex CLI's own sign-in", () => {
     expect(buttons()).toEqual(["Sign in with ChatGPT"]);
     expect(container.querySelector("[data-command]")).toBeNull();
   });
-
 });

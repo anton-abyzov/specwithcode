@@ -40,7 +40,6 @@ const worker: StudioFleetRemoteWorker = {
 };
 
 describe("remote worker card", () => {
-
   it("the list says Checking while that machine connects or its threads still load", () => {
     const list = () => renderToStaticMarkup(<RemoteWorkerCardList workers={[worker]} />);
     expect(list()).toContain("Connect M1 in Settings &gt; Machines");

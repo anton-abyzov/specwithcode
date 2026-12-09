@@ -13,7 +13,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("~/state/entities", () => ({
-  useServerConfigs: () => new Map([["host", { environment: { capabilities: state.capabilities } }]]),
+  useServerConfigs: () =>
+    new Map([["host", { environment: { capabilities: state.capabilities } }]]),
 }));
 vi.mock("~/state/session", () => ({ useEnvironmentScope: () => state.canWrite }));
 vi.mock("~/studio/design", () => ({ design: { documentSave: { label: "save" } } }));
@@ -64,7 +65,6 @@ afterEach(async () => {
 });
 
 describe("the New document entry", () => {
-
   it("is hidden without write access or an editing machine", async () => {
     state.canWrite = false;
     await act(async () => {

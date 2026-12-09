@@ -132,7 +132,6 @@ afterEach(() => {
 });
 
 describe("Your phone", () => {
-
   it("says where to do it in a window that cannot change this machine's link", () => {
     const view = show(setupOf({ kind: "signed-out" }, { kind: "sign-in", canAct: false }));
     expect(view.text()).toContain("Open SpecWithCode on Sam's MacBook Pro to do this.");

@@ -405,4 +405,3 @@ it("offers no Unlink on a side coordinator another copy works for, or one alone"
   await render([main, copy("m4", "joined", roster, "transferred"), alone]);
   expect(labels()).not.toContain("Unlink EasyChamp on M1");
 });
-

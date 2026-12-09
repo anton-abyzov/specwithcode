@@ -37,4 +37,3 @@ describe("pickerBackgroundWorkLabel", () => {
     expect(label({ driver: null })).toBeNull();
   });
 });
-

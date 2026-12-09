@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ResolvedKeybindingsConfig } from "@specweave-studio/contracts";
 
-import { buildKeybindingRows, keybindingConflictLabels, keybindingFromKeyboardEvent, parseWhenExpressionDraft, shortcutToKeybindingInput, unknownWhenVariables, whenAstToExpression } from "./KeybindingsSettings.logic";
+import {
+  buildKeybindingRows,
+  keybindingConflictLabels,
+  keybindingFromKeyboardEvent,
+  parseWhenExpressionDraft,
+  shortcutToKeybindingInput,
+  unknownWhenVariables,
+  whenAstToExpression,
+} from "./KeybindingsSettings.logic";
 
 describe("KeybindingsSettings.logic", () => {
-
   it("builds searchable rows with readable key and when values", () => {
     const rows = buildKeybindingRows(
       [

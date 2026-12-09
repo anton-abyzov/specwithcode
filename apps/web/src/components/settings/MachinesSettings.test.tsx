@@ -360,7 +360,6 @@ afterEach(async () => {
 });
 
 describe("Settings > Machines", () => {
-
   it("offers to add a project only on a connected machine that holds none", () => {
     setUp();
     // MacBook Pro (m3) is connected and has a project; M1Max is not connected, M4MAX is here.
@@ -663,7 +662,6 @@ describe("Add for agents", () => {
     );
     expect(html).not.toMatch(/main machine/iu);
   });
-
 });
 
 describe("Machine card: Set up… and Allow… always land on a step", () => {

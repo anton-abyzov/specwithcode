@@ -163,7 +163,6 @@ const builtIn = (view: HTMLElement) =>
   );
 
 describe("the Skills page on one machine", () => {
-
   it("lists a home with only claude.ai-synced skills read-only, and names the empty agent", async () => {
     const view = await render(snapshotOf([synced("docx"), synced("pdf")], { Claude: 2, Codex: 0 }));
     expect(builtIn(view)).toEqual([

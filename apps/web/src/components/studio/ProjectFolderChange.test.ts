@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { nestedProjectsSummary, planningSummary, repositorySummary, workspaceRecommendationLine } from "./ProjectFolderChange";
+import {
+  nestedProjectsSummary,
+  planningSummary,
+  repositorySummary,
+  workspaceRecommendationLine,
+} from "./ProjectFolderChange";
 
 describe("folder check summaries", () => {
-
   it("asks for confirmation only when plan cards would read other increments", () => {
     const base = { currentRoot: "/Users/me/umb/repositories/a/one" };
     expect(planningSummary(base)).toBeNull();

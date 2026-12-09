@@ -135,5 +135,4 @@ describe("AccessGrantsList", () => {
     expect(alert?.props.children).toBe("Could not save the access.");
     expect(text(tree)).toContain("iPhone 17 Pro");
   });
-
 });

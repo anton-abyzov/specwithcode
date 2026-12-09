@@ -1,7 +1,13 @@
 import { ProviderInstanceId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { countModelSearchMatches, modelSearchMatchedAlias, rankModelPickerSearch, scoreModelPickerSearch, searchModelPicker } from "./modelPickerSearch";
+import {
+  countModelSearchMatches,
+  modelSearchMatchedAlias,
+  rankModelPickerSearch,
+  scoreModelPickerSearch,
+  searchModelPicker,
+} from "./modelPickerSearch";
 
 /** The catalog in the report: Copilot Enterprise and personal, Claude and Codex. */
 const item = (
@@ -188,7 +194,6 @@ describe("searchModelPicker", () => {
 });
 
 describe("highlighting", () => {
-
   it("names the alias when the shown name does not carry the match", () => {
     expect(modelSearchMatchedAlias({ aliases: ["mythos"] }, "Claude Fable 5.2", "myth")).toBe(
       "mythos",

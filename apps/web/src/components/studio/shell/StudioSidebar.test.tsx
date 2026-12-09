@@ -305,7 +305,6 @@ afterEach(async () => {
 });
 
 describe("projects and chats sidebar", () => {
-
   it("lists projects, marks the open one and counts what waits on the person", async () => {
     state.params = { projectKey: "host:/b" };
     state.shells = state.shells.map((thread) =>
@@ -1028,9 +1027,7 @@ describe("saved project names across grouped checkouts", () => {
     return { ...group, memberProjects: [...group.memberProjects] };
   }
 
-  it.each([
-    ["sw-easychamp", "EasyChamp"],
-  ])(
+  it.each([["sw-easychamp", "EasyChamp"]])(
     "shows %s's saved checkout name despite conflicting proof titles",
     async (repository, title) => {
       const group = groupFor(repository, title);

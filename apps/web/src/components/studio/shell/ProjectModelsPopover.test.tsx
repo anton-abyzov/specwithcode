@@ -106,7 +106,6 @@ async function mount(overrides: Record<string, unknown> = {}) {
 const row = (name: string) => container.querySelector(`[data-project-models-row="${name}"]`)!;
 
 describe("ProjectModelsPopover", () => {
-
   it("titles the thread picker and saves its choice on the project", async () => {
     const calls = await mount();
     expect(state.pickers.at(-1)).toMatchObject({
@@ -260,5 +259,4 @@ describe("ProjectModelsPopover", () => {
       ],
     });
   });
-
 });

@@ -376,7 +376,6 @@ describe("settledSendReason", () => {
     });
     expect(reason(null, ["b-1"])?.threadId).toBe("thread-1");
   });
-
 });
 
 describe("questionSendResult", () => {

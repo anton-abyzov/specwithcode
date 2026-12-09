@@ -120,5 +120,4 @@ describe("useBackgroundWorkBlockRecovery", () => {
     await act(async () => vi.advanceTimersByTime(60_000));
     expect(continueRun).not.toHaveBeenCalled();
   });
-
 });

@@ -61,7 +61,6 @@ async function follow(router: TestRouter) {
 }
 
 describe("Integrations tabs", () => {
-
   it("sends the old section anchors to their tabs and anything else to the first", () => {
     expect(integrationsTabForAnchor("#mcp-connections")).toBe("mcp");
     expect(integrationsTabForAnchor("#browser-access")).toBe("access");
@@ -97,5 +96,4 @@ describe("Integrations tabs", () => {
     expect(router.state.location.search).toEqual({ machine: "mini" });
     expect(router.state.location.hash).toBe("browser-recording-frame-rate");
   });
-
 });

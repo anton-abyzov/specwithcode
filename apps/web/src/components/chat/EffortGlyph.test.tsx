@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { effortGlyphLevel, effortLevelLabel } from "./EffortGlyph";
 
 describe("effortGlyphLevel", () => {
-
   it("reads provider spellings and rejects values off the ladder", () => {
     expect(effortGlyphLevel("extra-high")?.bars).toBe(4);
     expect(effortGlyphLevel("minimal")?.bars).toBe(1);

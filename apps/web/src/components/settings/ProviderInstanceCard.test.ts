@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { type ServerProviderModel } from "@specweave-studio/contracts";
 
-import { deriveProviderModelsForDisplay, nextProviderEnvironmentWithFieldValue, providerEnvironmentWithoutNames, readProviderEnvironmentVariable } from "./ProviderInstanceCard";
+import {
+  deriveProviderModelsForDisplay,
+  nextProviderEnvironmentWithFieldValue,
+  providerEnvironmentWithoutNames,
+  readProviderEnvironmentVariable,
+} from "./ProviderInstanceCard";
 
 describe("deriveProviderModelsForDisplay", () => {
   it("uses current config custom models instead of stale live custom rows", () => {
@@ -74,8 +79,6 @@ describe("deriveProviderModelsForDisplay", () => {
       capabilities: customCapabilities,
     });
   });
-
-
 });
 
 describe("provider environment helpers", () => {

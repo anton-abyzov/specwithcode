@@ -1,7 +1,18 @@
 import { assert, expect, it } from "vite-plus/test";
 import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotState } from "@specweave-studio/contracts";
 
-import { createRecordingRequestTracker, snapShotStatus, snapShotShortcutStatus, snapShotSoundPatch, snapShotFeedbackUnavailableMessage, snapShotSetupSummary, snapShotSetupButtonLabel, snapShotSetupComplete, snapShotDescription, snapShotAccessibilityUnavailableMessage } from "./SnapShotSettings.logic";
+import {
+  createRecordingRequestTracker,
+  snapShotStatus,
+  snapShotShortcutStatus,
+  snapShotSoundPatch,
+  snapShotFeedbackUnavailableMessage,
+  snapShotSetupSummary,
+  snapShotSetupButtonLabel,
+  snapShotSetupComplete,
+  snapShotDescription,
+  snapShotAccessibilityUnavailableMessage,
+} from "./SnapShotSettings.logic";
 
 it.each([
   ["off", { snapShotPlaySound: false }],

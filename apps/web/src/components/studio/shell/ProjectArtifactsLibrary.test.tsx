@@ -140,7 +140,6 @@ afterEach(async () => {
 });
 
 describe("resizable artifact columns", () => {
-
   it("resizes with the arrow keys, stops at the limits and stores on key up", async () => {
     await render();
     const thread = handle("thread");
@@ -237,5 +236,4 @@ describe("resizable artifact columns", () => {
     expect(columnVar("size")).toBe("90px");
     expect(columnVar("modified")).toBe("96px");
   });
-
 });

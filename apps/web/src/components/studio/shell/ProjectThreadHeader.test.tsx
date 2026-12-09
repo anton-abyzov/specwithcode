@@ -328,4 +328,3 @@ it.each([
   await act(async () => button("Reopen thread").click());
   expect(handlers.onToggleResolved).toHaveBeenCalledOnce();
 });
-

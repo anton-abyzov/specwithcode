@@ -66,4 +66,3 @@ it("orders an account change or limit, then errors, warnings, running work and t
   await act(() => toggle.props.onClick());
   expect(titles()).toEqual(["account", "error", "warning", "watcher", "info"]);
 });
-

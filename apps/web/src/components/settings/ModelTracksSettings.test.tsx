@@ -166,7 +166,6 @@ afterEach(() => {
 });
 
 describe("ModelTracksSettings Review card", () => {
-
   it("previews reviews for the saved one-model project selection", () => {
     state.settings = { ...state.settings, threadModelMode: "model" };
     state.projectModel = sel("codex", "gpt-6.1-sol");
@@ -218,5 +217,4 @@ describe("ModelTracksSettings Review card", () => {
     const stale = notes.find((node) => node.props["data-usage-unknown"] === "stale")!;
     expect(textOf(stale)).toContain("A review tries a ready model below first.");
   });
-
 });
