@@ -72,6 +72,8 @@ import {
   validRepositoryNames,
 } from "../project/ProjectRepositoryDiscovery.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
+import { declaredGitRoot } from "../project/DeclaredRepositories.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -323,6 +325,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   // Worktree sets need the filesystem and the worktrees folder; a test layer may lack them.
+  const declared = yield* DeclaredRepositories.DeclaredRepositories;
   const setFileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
   const setPath = yield* Effect.serviceOption(Path.Path);
   const setConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
@@ -364,6 +367,11 @@ const make = Effect.gen(function* () {
           cwd: inFolder.path,
           repository: { id: inFolder.relativePath, path: inFolder.path },
         };
+      // Not here by id or path: a repository the project declares, found by origin.
+      const byOrigin = yield* declaredGitRoot(declared, input.projectId, project, requested).pipe(
+        Effect.mapError(mapError(input, "resolve-repository", threadId)),
+      );
+      if (byOrigin !== null) return byOrigin;
       const names = validRepositoryNames(
         yield* Effect.promise(() =>
           discoverProjectRepositories({ projectId: input.projectId, ...project }),
@@ -572,12 +580,16 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
         }
         yield* setupTracker.stageStatus(threadId, "fetch", "skipped");
+        // A repository the project declares is found here by origin, and cloned when missing.
+        const named = yield* declared
+          .resolve({
+            project: { id: input.projectId, workspaceRoot: project.workspaceRoot },
+            checkouts: projectRepositoryCheckouts(project),
+            entries: setRepositories,
+          })
+          .pipe(Effect.mapError(mapError(input, "resolve-repository", threadId)));
         const members = yield* services(
-          resolveWorktreeSetRepositories(
-            project.workspaceRoot,
-            projectRepositoryCheckouts(project),
-            setRepositories,
-          ),
+          resolveWorktreeSetRepositories(project.workspaceRoot, named.checkouts, named.entries),
         ).pipe(Effect.mapError(mapError(input, "resolve-repository", threadId)));
         // A `studio/` prefix collides with a `studio` branch in any member.
         if (branch !== null && isTemporaryWorktreeBranch(branch) && branch.includes("/"))
@@ -1239,8 +1251,9 @@ const make = Effect.gen(function* () {
       // no agent can mint a full-shell conversation (1687 AC-05). A person's
       // own launch stays their choice; the setting then says it is not narrow.
       if (input.createdBy === "agent" && projectKeepsConversationsNarrow(project)) {
-        const driver = (yield* providerRegistry.getProviders.pipe(Effect.orElseSucceed(() => [])))
-          .find((provider) => provider.instanceId === input.modelSelection.instanceId)?.driver;
+        const driver = (yield* providerRegistry.getProviders.pipe(
+          Effect.orElseSucceed(() => []),
+        )).find((provider) => provider.instanceId === input.modelSelection.instanceId)?.driver;
         if (!providerEnforcesNoShell(driver))
           return yield* mapError(
             input,

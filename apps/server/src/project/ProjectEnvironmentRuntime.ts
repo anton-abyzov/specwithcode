@@ -10,6 +10,7 @@ import {
   fullAccessAcpProjectFolders,
   providerEnforcesProjectFolders,
   type ProjectId,
+  projectRepositoryIdentity,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -25,12 +26,30 @@ import {
   type ProjectEnvironmentProblem,
   resolveProjectEnvironmentForRun,
 } from "./ProjectEnvironmentPaths.ts";
-import { worktreeSetManifestPath } from "../worktreeSet.ts";
+import * as ServerConfig from "../config.ts";
+import { readWorktreeSet, worktreeSetManifestPath } from "../worktreeSet.ts";
+import { isInsideManagedRepositories } from "./DeclaredRepositories.ts";
 
 /** Capture filesystem services once; dispatch effects run after layer construction. */
+/** `remote.origin.url` from a clone's own `.git/config`, or null. */
+export function originUrlOfGitConfig(config: string): string | null {
+  let inOrigin = false;
+  for (const line of config.split(/\r?\n/u)) {
+    const section = /^\s*\[(.*)\]\s*$/u.exec(line);
+    if (section !== null) {
+      inOrigin = /^remote\s+"origin"$/u.test(section[1]!.trim());
+      continue;
+    }
+    const url = inOrigin ? /^\s*url\s*=\s*(.*?)\s*$/u.exec(line) : null;
+    if (url !== null && url[1]) return url[1];
+  }
+  return null;
+}
+
 export const makeEnvironmentRuntime = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
   return <E>(
     session: ProviderAdapterV2SessionRuntime,
     read: (projectId: ProjectId) => Effect.Effect<Option.Option<Project>, E>,
@@ -40,6 +59,50 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
       problems: ReadonlyArray<ProjectEnvironmentProblem>,
     ) => Effect.Effect<void> = () => Effect.void,
   ): ProviderAdapterV2SessionRuntime => {
+    /** The folders of the app's own clones this thread's folder holds worktrees of. */
+    const managedClonesOf = (cwd: unknown, root: string) =>
+      Effect.gen(function* () {
+        if (Option.isNone(config) || typeof cwd !== "string" || cwd === root) return [];
+        const set = yield* readWorktreeSet(cwd).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.orElseSucceed(() => null),
+        );
+        return (set?.members ?? [])
+          .map((member) => member.repository)
+          .filter((repository) => isInsideManagedRepositories(config.value.baseDir, repository));
+      });
+    /**
+     * Whether where the project folder now leads is still this project: every saved
+     * repository kept inside the old folder is a clone really inside the new one, at the
+     * same place, with its saved remote. A project with none saved there has no proof.
+     */
+    const savedRepositoryFollows = (
+      from: string,
+      to: string,
+      repositories: ReadonlyArray<{ readonly url: string; readonly localPath: string | null }>,
+    ) =>
+      Effect.gen(function* () {
+        const tied = repositories.flatMap((repository) => {
+          if (repository.localPath === null) return [];
+          const relative = path.relative(from, repository.localPath);
+          return relative.startsWith("..") || path.isAbsolute(relative)
+            ? []
+            : [{ url: repository.url, probe: path.join(to, relative) }];
+        });
+        if (tied.length === 0) return false;
+        for (const { url, probe } of tied) {
+          const real = yield* fs.realPath(probe).pipe(Effect.option);
+          if (Option.isNone(real) || real.value !== probe) return false;
+          const origin = yield* fs.readFileString(path.join(probe, ".git", "config")).pipe(
+            Effect.map(originUrlOfGitConfig),
+            Effect.orElseSucceed(() => null),
+          );
+          const identity = origin === null ? null : projectRepositoryIdentity(origin);
+          if (identity === null || identity !== projectRepositoryIdentity(url)) return false;
+        }
+        return true;
+      });
     const start = (input: ProviderAdapterV2TurnInput, compact = false, prepare = false) =>
       Effect.gen(function* () {
         const found = yield* read(input.appThread.projectId);
@@ -106,7 +169,20 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.provideService(Path.Path, path),
         );
-        if (resolved.workspaceRoot !== project.workspaceRoot)
+        // A project folder reached through a link (a linked home, a folder moved with a
+        // link left behind). With nothing else approved the turn follows it, as a thread
+        // in the project folder already does. With approvals, only when a saved repository
+        // is found really inside where it now leads; the registration is never rewritten here.
+        if (
+          resolved.workspaceRoot !== project.workspaceRoot &&
+          !emptyEnvironment &&
+          (project.workspaceRoot === null ||
+            !(yield* savedRepositoryFollows(
+              project.workspaceRoot,
+              resolved.workspaceRoot,
+              environment.repositories,
+            )))
+        )
           return yield* new ProjectEnvironmentError({
             projectId: project.id,
             code: "folder_changed",
@@ -115,6 +191,8 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
         const directories = [
           ...(input.runtimePolicy.cwd === resolved.workspaceRoot ? [] : [resolved.workspaceRoot]),
           ...resolved.additionalFolders,
+          // A worktree of a clone the app keeps for the project commits into that clone.
+          ...(yield* managedClonesOf(cwd, resolved.workspaceRoot)),
         ];
         const unrestrictedAcp =
           session.driver === "acpRegistry" && fullAccessAcpProjectFolders(input.runtimePolicy);
