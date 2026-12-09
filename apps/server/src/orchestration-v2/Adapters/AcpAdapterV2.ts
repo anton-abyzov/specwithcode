@@ -2102,6 +2102,10 @@ export function makeAcpAdapterV2(
         // only repeats the failure, so activation refuses it and turn start
         // replaces it with a fresh native session plus a context handoff.
         const poisonedNativeSessionIds = yield* Ref.make(new Set<string>());
+        // Native sessions this runtime created with session/new and has not
+        // loaded or resumed since: a history rejection on one of them is
+        // about the request built in the turn, not about restored history.
+        const freshNativeSessionIds = yield* Ref.make(new Set<string>());
         const runtimeTeardownState = yield* Ref.make<AcpRuntimeTeardownState>({ _tag: "Idle" });
         const runtimeCallbackGeneration = yield* Ref.make(0);
         const runtimeCallbackGenerationCounter = yield* Ref.make(0);
@@ -6938,6 +6942,11 @@ export function makeAcpAdapterV2(
             });
         yield* Ref.set(activeSessionId, started.sessionId);
         yield* Ref.set(activeSessionSetup, started);
+        if (input.initialNativeThreadId === undefined || !Result.isSuccess(initialStart)) {
+          yield* Ref.update(freshNativeSessionIds, (current) =>
+            new Set(current).add(started.sessionId),
+          );
+        }
         rememberTerminalEnvironment(started.sessionId, input.threadId);
         const capabilities = negotiatedCapabilities(flavor.capabilities, started);
         const canLoadSession = started.initializeResult.agentCapabilities?.loadSession === true;
@@ -6968,6 +6977,9 @@ export function makeAcpAdapterV2(
             const fresh = yield* runtime.start();
             yield* Ref.set(activeSessionId, fresh.sessionId);
             yield* Ref.set(activeSessionSetup, fresh);
+            yield* Ref.update(freshNativeSessionIds, (current) =>
+              new Set(current).add(fresh.sessionId),
+            );
             return yield* new ProviderAdapter.ProviderAdapterProtocolError({
               driver,
               detail: `ACP session ${sessionId} was retired: its restored history is invalid for the model`,
@@ -6984,6 +6996,13 @@ export function makeAcpAdapterV2(
                   detail: `ACP driver cannot load or resume session ${sessionId}`,
                 });
           rememberTerminalEnvironment(activated.sessionId, threadId);
+          yield* Ref.update(freshNativeSessionIds, (current) => {
+            if (!current.has(sessionId) && !current.has(activated.sessionId)) return current;
+            const next = new Set(current);
+            next.delete(sessionId);
+            next.delete(activated.sessionId);
+            return next;
+          });
           return activated;
         });
 
@@ -7969,10 +7988,13 @@ export function makeAcpAdapterV2(
                     // on this native session. Retire the session and restart
                     // the runtime so the next turn starts fresh with a
                     // context handoff.
+                    const historyOrigin = {
+                      restored: !(yield* Ref.get(freshNativeSessionIds)).has(requestedSessionId),
+                    };
                     const historyError =
                       failure.class === "provider_error" && !typedFailure
-                        ? (nativeHistoryInvalidFailure(promptCauseMessage) ??
-                          nativeHistoryInvalidFailure(failure.message))
+                        ? (nativeHistoryInvalidFailure(promptCauseMessage, historyOrigin) ??
+                          nativeHistoryInvalidFailure(failure.message, historyOrigin))
                         : null;
                     if (historyError !== null) {
                       yield* Ref.update(poisonedNativeSessionIds, (current) =>
