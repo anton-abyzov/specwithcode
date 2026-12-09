@@ -16,7 +16,7 @@ import { SettingsGroup } from "./SettingsGroup";
 import { searchableSetting } from "./settingsSearch";
 import { TaskRoutingSettings } from "./TaskRoutingSettings";
 import { useScopedSettings } from "./useScopedSettings";
-import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
+import { SettingsPageContainer, SettingsSearchTarget, SettingsSection } from "./settingsLayout";
 import { ModelProviderStrip } from "./ModelProviderStrip";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useNamedEnvironments } from "./useNamedEnvironments";
@@ -53,7 +53,10 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         variant="plain"
       >
         <ModelProviderStrip environment={environment} />
-        <SharedModelSetupCard environmentId={environmentId} />
+        {/* Project settings > Models links here when the machines' global setups differ (1733). */}
+        <SettingsSearchTarget id="shared-model-setup">
+          <SharedModelSetupCard environmentId={environmentId} />
+        </SettingsSearchTarget>
         {canWriteSettings ? (
           <ReplaceModelControls
             environmentId={environmentId}

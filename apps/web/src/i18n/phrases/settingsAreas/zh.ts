@@ -20,14 +20,9 @@ export const settingsAreasZh: PhraseCatalog = {
   "Set with the other shortcuts on the Keybindings page.":
     "与其他快捷键一起在 Keybindings 页面设置。",
   "On for {on} of {total} machines": "{total} 台机器中 {on} 台已开启",
-  "On for {on} of {total} copies": "{total} 个副本中 {on} 个已开启",
   "Your machines differ: on for {onNames}, off for {offNames}. Switching sets it on for every machine.":
     "你的机器设置不一致：{onNames} 已开启，{offNames} 已关闭。切换后所有机器都会开启。",
-  "This project's copies differ: on for {onNames}, off for {offNames}. Switching sets it on for every copy.":
-    "此项目的副本设置不一致：{onNames} 已开启，{offNames} 已关闭。切换后所有副本都会开启。",
   Differs: "不一致",
-  "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
-    "此页面所更改的机器或副本取值不同。切换后会为它们设置相同的值。",
   Tracks: "轨道",
   "Sign in needed": "需要登录",
   "Sign-in not checked yet": "尚未检查登录",

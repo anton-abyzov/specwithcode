@@ -1,5 +1,6 @@
 import type { PhraseCatalog } from "../phrases";
 import { sharedModelSetupRu } from "./sharedModelSetup/ru";
+import { projectModelsRu } from "./projectModels/ru";
 import { settingsAreasRu } from "./settingsAreas/ru";
 import { syncRu } from "./sync/ru";
 import { handoffRu } from "./handoff/ru";
@@ -26,6 +27,7 @@ import { connectAdminFiltersRu } from "./connectAdminFilters/ru";
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
   ...sharedModelSetupRu,
+  ...projectModelsRu,
   ...settingsAreasRu,
   ...syncRu,
   ...skillInstallScopeRu,

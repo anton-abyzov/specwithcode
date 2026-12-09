@@ -20,14 +20,9 @@ export const settingsAreasPt: PhraseCatalog = {
   "Set with the other shortcuts on the Keybindings page.":
     "Defina com os outros atalhos na página Keybindings.",
   "On for {on} of {total} machines": "Ativado em {on} de {total} máquinas",
-  "On for {on} of {total} copies": "Ativado em {on} de {total} cópias",
   "Your machines differ: on for {onNames}, off for {offNames}. Switching sets it on for every machine.":
     "Suas máquinas divergem: ativado em {onNames}, desativado em {offNames}. Ao alternar, ativa em todas.",
-  "This project's copies differ: on for {onNames}, off for {offNames}. Switching sets it on for every copy.":
-    "As cópias deste projeto divergem: ativado em {onNames}, desativado em {offNames}. Ao alternar, ativa em todas.",
   Differs: "Varia",
-  "The machines or copies this page changes have different values. Switching sets the same value on all of them.":
-    "As máquinas ou cópias que esta página altera têm valores diferentes. Ao alternar, todas ficam com o mesmo valor.",
   Tracks: "Trilhas",
   "Sign in needed": "É preciso entrar",
   "Sign-in not checked yet": "Login ainda não verificado",

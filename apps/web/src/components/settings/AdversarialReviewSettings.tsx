@@ -16,7 +16,11 @@ import { Switch } from "../ui/switch";
 import { ModelTracksSettings } from "./ModelTracksSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { PolicyTooltip, SettingResetButton, SettingsRow } from "./settingsLayout";
-import { ADVERSARIAL_REVIEW_TIME_NOTE, SLOWER_WORK_NOTE_LABEL } from "./slowerWorkNotes";
+import {
+  ADVERSARIAL_REVIEW_TIME_NOTE,
+  AUTO_REVIEW_COVERAGE_NOTE,
+  SLOWER_WORK_NOTE_LABEL,
+} from "./slowerWorkNotes";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -123,11 +127,11 @@ export function AdversarialReviewSettings({ part }: { readonly part?: "depth" } 
                 {tx(ADVERSARIAL_REVIEW_TIME_NOTE)}
               </PolicyTooltip>
             }
-            description={tx(
+            description={`${tx(
               isProjectScope
                 ? "When a thread you started finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this project only. Reviews you or an agent ask for, and the review at increment close, run either way."
                 : "When a thread you started finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this machine's projects unless a project overrides it. Reviews you or an agent ask for, and the review at increment close, run either way.",
-            )}
+            )} ${tx(AUTO_REVIEW_COVERAGE_NOTE)}`}
             resetAction={
               review.autoOnFeatureComplete ? (
                 <SettingResetButton

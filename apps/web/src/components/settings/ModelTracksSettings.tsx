@@ -88,12 +88,17 @@ import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   useRelativeTimeTick,
 } from "./settingsLayout";
-import { ADVERSARIAL_REVIEW_TIME_NOTE, SLOWER_WORK_NOTE_LABEL } from "./slowerWorkNotes";
+import {
+  ADVERSARIAL_REVIEW_TIME_NOTE,
+  AUTO_REVIEW_COVERAGE_NOTE,
+  SLOWER_WORK_NOTE_LABEL,
+} from "./slowerWorkNotes";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+import { useProjectPartMode } from "./projectPartMode";
 
 /** A source's mark: its bundled logo, its registry icon, or its initials. */
 function SourceIcon({
@@ -617,6 +622,8 @@ function TrackCard(props: {
   /** Review: read a source's usage again. */
   readonly onCheckUsage?: (provider: ServerProvider) => void;
   readonly onSave: (models: ReadonlyArray<ModelSelection>) => void;
+  /** A project's part: no "Use the built-in order", since the part's own reset follows global again. */
+  readonly projectPart?: boolean;
 }) {
   const tx = useTx();
   const { track, saved, providers } = props;
@@ -852,7 +859,7 @@ function TrackCard(props: {
       </SortableOrderList>
       <div className="flex flex-wrap items-center gap-2 border-t border-border/70 px-3 py-2">
         {props.picker(add, props.mixed || current.length >= MAX_LANE_MODELS)}
-        {saved.length > 0 ? (
+        {props.projectPart ? null : saved.length > 0 ? (
           <Button type="button" size="xs" variant="outline" onClick={() => save([])}>
             {tx("Use the built-in order")}
           </Button>
@@ -863,7 +870,7 @@ function TrackCard(props: {
         )}
       </div>
       {refusal !== null ? <Note tone="warning">{tx(TRACK_ENTRY_REFUSALS[refusal])}</Note> : null}
-      {saved.length === 0 && unlisted.length > 0 ? (
+      {!props.projectPart && saved.length === 0 && unlisted.length > 0 ? (
         <Note>
           {`${tx("Changing this list saves it as yours without")} ${unlisted
             .map((row) => row.name)
@@ -1123,6 +1130,9 @@ export function ModelTracksSettings(
   const sourceOrder = settings.defaultModelProviders ?? [];
   // The same lists the first-run Models block reads (`modelTrackLists` fits them).
   const saved = savedModelTracks(settings);
+  // Inside a project's model part (1733) a save goes to every machine and the
+  // part around the card resets it, so the card has no reset or lock of its own.
+  const projectPart = useProjectPartMode() !== null;
   const save = (track: ModelTrack, models: ReadonlyArray<ModelSelection>) =>
     track === "review"
       ? updateSettings({ adversarialReview: { reviewers: [...models] } })
@@ -1234,6 +1244,7 @@ export function ModelTracksSettings(
           sourceName={sourceName}
           nowMs={nowMs}
           mixed={track === "review" ? mixedReview : mixedLanes}
+          projectPart={projectPart}
           picker={picker(track)}
           onSave={(models) => save(track, models)}
           {...(track === "review"
@@ -1260,9 +1271,9 @@ export function ModelTracksSettings(
               <span className="flex items-center gap-1">
                 <label
                   className="flex items-center gap-2 text-xs text-muted-foreground"
-                  title={tx(
+                  title={`${tx(
                     "When a thread you started finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this machine's projects unless a project overrides it. Reviews you or an agent ask for, and the review at increment close, run either way.",
-                  )}
+                  )} ${tx(AUTO_REVIEW_COVERAGE_NOTE)}`}
                 >
                   {tx("Review each finished increment")}
                   <Switch
