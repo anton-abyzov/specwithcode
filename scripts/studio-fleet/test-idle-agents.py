@@ -178,6 +178,8 @@ class KernelProcess(unittest.TestCase):
         self.addCleanup(plain.kill)
         child, descriptor = pty.fork()
         if child == 0:
+            # pty.fork has made the terminal this child's own by now: say so on it, then sleep.
+            os.write(1, b'R')
             os.execv('/bin/sleep', ['/bin/sleep', '5'])
         self.addCleanup(os.close, descriptor)
         self.addCleanup(os.waitpid, child, 0)
@@ -185,11 +187,9 @@ class KernelProcess(unittest.TestCase):
         birth, terminal = quiescence.kernel_process(plain.pid)
         self.assertFalse(terminal)
         self.assertLess(abs(birth - started), 5)
-        # pty.fork returns before the child has taken the terminal as its own,
-        # so on a loaded machine the first read can come too early.
-        deadline = time.time() + 3
-        while not quiescence.kernel_process(child)[1] and time.time() < deadline:
-            time.sleep(0.02)
+        # pty.fork returns in this process before the child has taken the terminal as its own:
+        # its first byte on the terminal says it has.
+        self.assertEqual(os.read(descriptor, 1), b'R')
         self.assertTrue(quiescence.kernel_process(child)[1])
         self.assertIsNone(quiescence.kernel_process(2 ** 22 + 7))
 
