@@ -119,6 +119,10 @@ export const ensureProjectRuntimeRoot = async (
     const old = await NodeFSP.lstat(legacy).catch(() => null);
     if (old?.isDirectory() === true) return legacy;
   }
+  // `~/Persi` is a normal folder people open; only `Projects` and below are owner-only.
+  const root = NodePath.dirname(folder);
+  if (NodePath.basename(NodePath.dirname(root)) === PERSI_FOLDER)
+    await NodeFSP.mkdir(NodePath.dirname(root), { recursive: true });
   // Its `.specweave/` holds what the app saves for the project (sheets, documents,
   // designs), which is only ever written where that folder exists.
   await NodeFSP.mkdir(NodePath.join(folder, ".specweave"), { recursive: true, mode: 0o700 });
