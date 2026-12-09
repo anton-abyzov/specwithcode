@@ -10,6 +10,11 @@ import * as Queue from "effect/Queue";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { makeRotatingLogFileWriter } from "../app/DesktopObservability.ts";
+import {
+  HEAP_PROFILE_DIRECTORY_NAME,
+  isRendererHeapProfileEnabled,
+  makeRendererHeapProfiler,
+} from "./RendererHeapProfile.ts";
 
 export interface RendererIdentity {
   readonly surface: "main" | "project" | "preview" | "splash" | "picture-in-picture" | "devtools";
@@ -104,6 +109,16 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
       ),
     ),
   );
+
+  // The working set says that a window's memory grew; this says what grew.
+  const heapProfiler = makeRendererHeapProfiler({
+    directory: path.join(environment.logDir, HEAP_PROFILE_DIRECTORY_NAME),
+    enabled: isRendererHeapProfileEnabled(process.env),
+    now: () => clock.currentTimeMillisUnsafe(),
+    log: (message, details) => {
+      runFork(Effect.logInfo(message).pipe(Effect.annotateLogs(details)));
+    },
+  });
 
   const writeRecord = (record: RendererRecord) =>
     writer.writeText(`${JSON.stringify(record)}\n`).pipe(Effect.ignore);
@@ -216,10 +231,12 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
       const onGone = (_event: Electron.Event, details: Electron.RenderProcessGoneDetails) => {
         readPid(renderer);
         renderer.gone = true;
+        heapProfiler.reset(webContents);
         record(renderer, "render-process-gone", details);
       };
       const onDestroyed = () => {
         record(renderer, "destroyed");
+        heapProfiler.reset(webContents);
         active.delete(webContents.id);
         renderer.removeListeners();
       };
@@ -271,6 +288,13 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
             workingSetBytes: nonnegative(metric.memory.workingSetSize * 1024) ?? 0,
             peakWorkingSetBytes: nonnegative(metric.memory.peakWorkingSetSize * 1024) ?? 0,
           };
+          if (renderer.identity.surface === "main" && renderer.pid !== null) {
+            heapProfiler.observe(
+              renderer.webContents,
+              renderer.pid,
+              renderer.memory.workingSetBytes,
+            );
+          }
         }
         // A process can host multiple contents; these rows must not be summed.
         record(renderer, "sample");
@@ -283,7 +307,10 @@ const make = Effect.fn("DesktopRendererHistory.make")(function* () {
     );
   const shutdown = Effect.sync(() => {
     accepting = false;
-    for (const renderer of active.values()) renderer.removeListeners();
+    for (const renderer of active.values()) {
+      heapProfiler.reset(renderer.webContents);
+      renderer.removeListeners();
+    }
     active.clear();
   }).pipe(Effect.andThen(Fiber.interrupt(writerFiber)), Effect.asVoid);
   yield* Effect.addFinalizer(() => shutdown);
