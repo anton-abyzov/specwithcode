@@ -151,6 +151,8 @@ public final class WatchLiveChannel: LiveRelayChannel {
   public func cancel() { hangUp() }
 
   private func hangUp() {
+    // Already over: a second end would only wake the iPhone again.
+    guard !closed else { return }
     closed = true
     loop?.cancel()
     loop = nil

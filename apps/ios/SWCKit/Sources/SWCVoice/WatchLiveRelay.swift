@@ -57,6 +57,12 @@ public final class WatchLiveRelay {
   private let silenceLimit: Duration
   /// The Mac's open in flight, cancelled when the start is given up or ended.
   private var opening: Task<Void, Never>?
+  private var openingId: UUID?
+  /// Locked sessions ended while their open was still in flight. The
+  /// voice-only connection is let go when that open has exited: letting it
+  /// go earlier would let the open's own late calls bring it back up with
+  /// nothing left to release it.
+  private var releaseAfterOpen: [UUID: LiveUnavailable?] = [:]
   /// The session given up because the Watch stopped asking, said once on its
   /// next exchange so the Watch does not blame the Mac.
   private var lapsed: UUID?
@@ -133,16 +139,20 @@ public final class WatchLiveRelay {
         // cancelled so it cannot land on the Mac after a newer start.
         let left = deadline - ContinuousClock.now
         guard left > .zero else { throw WatchLiveLimit.TimedOut() }
+        openingId = id
         let info = try await WatchLiveLimit.run(left, onTask: { [weak self] in self?.opening = $0 }) { [weak self] in
-          let info = try await relay.open(request) { [weak self] event in
-            guard self?.active == id else { return }
-            self?.receive(event)
+          do {
+            let info = try await relay.open(request) { [weak self] event in
+              guard self?.active == id else { return }
+              self?.receive(event)
+            }
+            self?.openExited(id, relay, opened: true)
+            return info
+          } catch {
+            self?.openExited(id, relay, opened: false)
+            throw error
           }
-          // Opened after the start was given up or ended: close it.
-          if self?.active != id { relay.send(.close) }
-          return info
         }
-        opening = nil
         guard active == id else { return refuse(takeSuspended(id) ? .phoneSuspended : .unreachable, "ended while the Mac was opening") }
         armExpiry(silenceLimit)
         Self.log.info("watch live started")
@@ -245,6 +255,21 @@ public final class WatchLiveRelay {
     }
   }
 
+  /// The Mac's open returned or threw, possibly after its start was given up.
+  private func openExited(_ id: UUID, _ relay: any LiveRelayChannel, opened: Bool) {
+    if openingId == id { opening = nil; openingId = nil }
+    guard active != id else { return }
+    let release = releaseAfterOpen.removeValue(forKey: id)
+    // Opened after the start was given up or ended. Unlocked, close it on
+    // the Mac. Locked, only drop it here, since a close would bring the
+    // voice-only connection back up; the Mac ends a session nobody listens
+    // to after its own grace window.
+    if opened { if release != nil { relay.cancel() } else { relay.send(.close) } }
+    // Not while a newer locked session is using the same connection; that
+    // one releases it when it ends.
+    if let release, !(activeIsLocked && active != nil), starting == nil { routes.lockedEnded(release) }
+  }
+
   private func refuse(_ problem: LiveUnavailable, _ why: String) -> WatchLiveAnswer {
     Self.log.error("watch live start refused: \(problem.rawValue, privacy: .public), \(why, privacy: .public)")
     return .failed(problem)
@@ -258,18 +283,20 @@ public final class WatchLiveRelay {
       Self.log.info("watch live ended: \(cause.rawValue, privacy: .public) after \(seconds, privacy: .public) s")
     }
     began = nil
+    let openInFlight = opening != nil && openingId == active
     opening?.cancel()
-    opening = nil
     starting = nil
     expiry?.cancel()
     expiry = nil
-    let wasActive = active != nil
+    let ended = active
     channel?.send(.close)
     channel = nil
     active = nil
     pending.removeAll()
     quietUntil = .now
-    if wasActive, activeIsLocked { routes.lockedEnded(lockedProblem) }
+    if let ended, activeIsLocked {
+      if openInFlight { releaseAfterOpen[ended] = lockedProblem } else { routes.lockedEnded(lockedProblem) }
+    }
     activeIsLocked = false
     lockedProblem = nil
   }

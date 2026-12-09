@@ -35,7 +35,9 @@ struct WatchLiveView: View {
     // background audio keeps the app going. Only a start still waiting ends.
     // `.inactive` is a permission sheet, a notification or a glance away,
     // and ends nothing.
-    .onChange(of: phase) { _, value in if value == .background { run.wentToBackground() } }
+    .onChange(of: phase) { _, value in
+      if value == .background { run.wentToBackground() } else if value == .active { run.cameBack() }
+    }
     // The system posts this on its own thread; the closure runs on the main actor.
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
       // Only an interruption that begins ends it, not the note that one is over.
@@ -56,7 +58,7 @@ private final class WatchLiveRun {
   private var turn: LiveTurn?
   private var channel: WatchLiveChannel?
   private var began: ContinuousClock.Instant?
-  /// The screen turned off at some point in this conversation.
+  /// The screen is off now, with the conversation still running.
   private var wentDark = false
 
   func start() {
@@ -124,6 +126,8 @@ private final class WatchLiveRun {
     // Still connecting with the screen off: nothing is running to keep.
     if listening { wentDark = true } else { finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.") }
   }
+
+  func cameBack() { wentDark = false }
 
   private var seconds: Int { began.map { Int((ContinuousClock.now - $0).components.seconds) } ?? 0 }
 

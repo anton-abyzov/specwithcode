@@ -408,4 +408,22 @@ import SWCWire
     #expect(failed(await relay.handle(.exchange(id, []))) == .phoneUnreachable)
     #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable, "Said once")
   }
+
+  /// A locked start given up lets the voice-only connection go only once the
+  /// Mac's open has exited, so a late open cannot bring it back up unreleased.
+  @Test func aLockedStartGivenUpReleasesTheLoginAfterItsOpenExits() async throws {
+    let (relay, world) = make(startLimit: .milliseconds(80))
+    world.locked = true
+    var held: CheckedContinuation<Void, Never>?
+    world.whileOpening = { await withCheckedContinuation { held = $0 } }
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    #expect(world.released.isEmpty, "Still opening: not released yet")
+    // The close sent when the start was given up; the real channel drops it, having no session yet.
+    let sentBefore = world.opened[0].sent.count
+    held?.resume()
+    let deadline = ContinuousClock.now + .seconds(3)
+    while world.released.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(world.released == [.unreachable])
+    #expect(world.opened[0].sent.count == sentBefore, "A late locked open is dropped, not closed over the released connection")
+  }
 }
