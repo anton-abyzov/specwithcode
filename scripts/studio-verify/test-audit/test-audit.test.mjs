@@ -274,7 +274,11 @@ NodeTest.test("removes neighbouring last rows together and reads nested arrays a
   const file = "a.test.ts";
   const root = repo(t, {
     [file]: `it.each(["a", "b", "c", ""])("%s is short", () => {});
-it.each([["x", 1], ["y", 2], ["z", 3]])("pairs %s", () => {});
+it.each([
+  [1, "a"],
+  ["x", 1],
+  ["y", 2],
+])("pairs %s", () => {});
 it.each([
   { env: { A: "1" }, warnings: [ONE] },
   { env: { A: "2" }, warnings: [ONE, ONE] },
