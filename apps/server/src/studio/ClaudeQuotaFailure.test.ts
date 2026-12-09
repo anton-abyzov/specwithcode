@@ -455,9 +455,8 @@ describe("Claude failure observation expiry", () => {
     await expect(
       start({ ...record(), lastQuotaErrorAt: native.checkedAt }, native),
     ).rejects.toThrow(/no remaining permitted usage/);
-    await expect(start(record(), { ...native, usageLimits: usage(null) })).rejects.toThrow(
-      /no remaining permitted usage/,
-    );
+    // No 5-hour reading is a plan without that limit: the weekly alone has room.
+    await expect(start(record(), { ...native, usageLimits: usage(null) })).resolves.toBeUndefined();
   });
 
   it.each([1, 2])("still requires a reset for zero-use weekly window %s", async (index) => {
@@ -495,7 +494,7 @@ describe("Claude failure observation expiry", () => {
   });
 
   it.each([undefined, null, { utilization: null, resets_at: null }])(
-    "reads a missing 5-hour window (%j) as no 5-hour limit, without clearing an old failure",
+    "reads a missing 5-hour window (%j) as no 5-hour limit, a complete read that clears an old failure",
     async (five_hour) => {
       const usageLimits = claudeUsageResponseToLimits({
         checkedAt: claude().checkedAt,
@@ -509,12 +508,10 @@ describe("Claude failure observation expiry", () => {
       }).limits;
       expect(usageLimits.unavailable).toBeUndefined();
       expect(usageLimits.windows.map((window) => window.id)).toEqual(["seven_day"]);
-      // Without a 5-hour reading the read is not a complete allowance, so a
-      // recorded quota failure still needs a complete read to clear.
-      expect(usageLimits.nativeAllowanceObservedAt).toBeUndefined();
-      await expect(start(record(), { ...claude(), usageLimits })).rejects.toThrow(
-        /no remaining permitted usage/,
-      );
+      // Plans without a 5-hour limit (Ultra) only ever send the weekly: with
+      // room there the read is complete, else a failure could never clear.
+      expect(usageLimits.nativeAllowanceObservedAt).toBe(claude().checkedAt);
+      await expect(start(record(), { ...claude(), usageLimits })).resolves.toBeUndefined();
     },
   );
 
@@ -966,11 +963,14 @@ describe("Claude failure observation expiry", () => {
     expect(snapshot(record(), native).accounts[0]?.status).toBe("exhausted");
   });
 
-  it("requires both unique native account-wide windows and preserves newer or observed failures", () => {
-    for (const index of [0, 1]) {
+  it("requires the weekly, unique windows, and preserves newer or observed failures", () => {
+    for (const [index, status] of [
+      [0, "unknown"],
+      [1, "exhausted"],
+    ] as const) {
       const native = currentNativeWindows();
       native.usageLimits.windows.splice(index, 1);
-      expect(snapshot(record(), native).accounts[0]?.status).toBe("exhausted");
+      expect(snapshot(record(), native).accounts[0]?.status).toBe(status);
     }
     const duplicate = currentNativeWindows();
     duplicate.usageLimits.windows.push(duplicate.usageLimits.windows[0]!);
