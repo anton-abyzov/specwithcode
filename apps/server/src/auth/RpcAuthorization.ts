@@ -267,6 +267,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsWriteFile]: AuthFilesystemWriteScope,
   // Says which project folder holds a path; it reads no file.
   [WS_METHODS.projectsResolvePath]: AuthFilesystemReadScope,
+  // Says only that a file this connection already read has changed.
+  [WS_METHODS.projectsWatchFile]: AuthFilesystemReadScope,
   [WS_METHODS.projectsEnsureScratch]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,

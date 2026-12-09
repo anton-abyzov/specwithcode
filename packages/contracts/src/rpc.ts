@@ -310,7 +310,10 @@ import {
   ProjectListEntriesInput,
   ProjectListEntriesResult,
   ProjectReadFileError,
+  ProjectFileChange,
   ProjectResolvePathError,
+  ProjectWatchFileError,
+  ProjectWatchFileInput,
   ProjectResolvePathInput,
   ProjectResolvePathResult,
   ProjectReadFileInput,
@@ -505,6 +508,7 @@ export const WS_METHODS = {
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
   projectsResolvePath: "projects.resolvePath",
+  projectsWatchFile: "projects.watchFile",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1540,6 +1544,13 @@ const WsProjectsResolvePathRpc = Rpc.make(WS_METHODS.projectsResolvePath, {
   error: Schema.Union([ProjectResolvePathError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsWatchFileRpc = Rpc.make(WS_METHODS.projectsWatchFile, {
+  payload: ProjectWatchFileInput,
+  success: ProjectFileChange,
+  error: Schema.Union([ProjectWatchFileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -2555,8 +2566,10 @@ export const WsProjectKnowledgeRpcGroup = RpcGroup.make(...projectKnowledgeRpcs)
  * belongs to. Its own group, so the core group's handler type stays within
  * what the compiler can expand.
  */
-export const WsProjectFilesRpcGroup =
-  RpcGroup.make(WsProjectsResolvePathRpc).middleware(RpcScopeAuthorization);
+export const WsProjectFilesRpcGroup = RpcGroup.make(
+  WsProjectsResolvePathRpc,
+  WsProjectsWatchFileRpc,
+).middleware(RpcScopeAuthorization);
 
 export const WsProjectSkillsActionsRpcGroup = RpcGroup.make(...projectSkillsActionRpcs).middleware(
   RpcScopeAuthorization,

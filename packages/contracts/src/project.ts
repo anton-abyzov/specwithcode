@@ -942,6 +942,37 @@ export class ProjectResolvePathError extends Schema.TaggedError<ProjectResolvePa
   },
 ) {}
 
+/** A file open in a viewer, named as its read named it (1728). */
+export const ProjectWatchFileInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePath: TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_READ_FILE_PATH_MAX_LENGTH)),
+});
+export type ProjectWatchFileInput = typeof ProjectWatchFileInput.Type;
+
+/** The file was written by something else; the viewer reads it again. */
+export const ProjectFileChange = Schema.Struct({
+  /** Counts the changes seen by this watch, from 1. */
+  sequence: PositiveInt,
+});
+export type ProjectFileChange = typeof ProjectFileChange.Type;
+
+export const ProjectWatchFileFailure = Schema.Literals([
+  "invalid",
+  "protected",
+  "not_read",
+  "too_many",
+  "missing",
+]);
+export type ProjectWatchFileFailure = typeof ProjectWatchFileFailure.Type;
+
+export class ProjectWatchFileError extends Schema.TaggedError<ProjectWatchFileError>()(
+  "ProjectWatchFileError",
+  {
+    failure: ProjectWatchFileFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
 export const ProjectReadFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   // Workspace-relative, or an absolute host path for a file outside the

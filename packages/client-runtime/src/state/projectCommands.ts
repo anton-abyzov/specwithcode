@@ -20,6 +20,7 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import {
   type ChangeProjectFolderInput,
@@ -118,6 +119,12 @@ export function createProjectEnvironmentAtoms<R, E>(
       execute: (input: UpdateProjectInput) => updateProject(input),
       scheduler: projectScheduler,
       concurrency: projectConcurrency,
+    }),
+    /** A tick each time a file open in a viewer is written by something else (1728). */
+    watchFile: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:projects:watch-file",
+      tag: WS_METHODS.projectsWatchFile,
+      idleTtlMs: 0,
     }),
     folderCheck: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:folder-check",

@@ -2,11 +2,12 @@ import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state
 import { AuthFilesystemWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
 import { WHITEBOARD_LIMITS, isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { Cause } from "effect";
-import { type ReactNode, useCallback } from "react";
+import { type ReactNode, useCallback, useEffect } from "react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useTheme } from "~/hooks/useTheme";
 import { projectEnvironment } from "~/state/projects";
+import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -42,6 +43,23 @@ export function WhiteboardFileView(props: {
   const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
   const relativePath = sheetRelativePath(props.cwd, props.path);
   const { environmentId, cwd, path } = props;
+  // Once the board is read, the machine says when something else writes the file (an agent,
+  // another editor), and the board is read again at once instead of at the next timed refresh.
+  // The editor then does what it does for any newer copy: shows it, or keeps unsaved edits and
+  // says the file changed. An older server has no such call; the timed refresh still runs.
+  const watched = useEnvironmentQuery(
+    file.data === null
+      ? null
+      : projectEnvironment.watchFile({
+          environmentId: props.environmentId,
+          input: { cwd: props.cwd, relativePath: props.path },
+        }),
+  );
+  const change = watched.data?.sequence ?? 0;
+  const refreshFile = file.refresh;
+  useEffect(() => {
+    if (change > 0) refreshFile();
+  }, [change, refreshFile]);
   const reload = useCallback(async (): Promise<void> => {
     clearProjectFileQueryData(environmentId, cwd, path);
     file.refresh();
