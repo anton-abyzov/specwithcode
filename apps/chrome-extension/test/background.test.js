@@ -684,7 +684,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
 
   it("does not let popup status polls bypass 4409 replacement backoff and shows conflict tooltip", async () => {
     vi.useFakeTimers();
-    const { chrome, ask } = await startWorker();
+    const { ask } = await startWorker();
     await tick();
     const ws1 = FakeWebSocket.opened[0];
     ws1.open();
@@ -740,7 +740,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     expect(updated).toEqual([{ id: 7, props: { title: "SpecWithCode · Work", color: "blue" } }]);
 
     // 2. Handshake drag-out reconciliation, removed adopted tab release, and local pause close log details.
-    const { chrome, ask } = await startWorker();
+    const { chrome } = await startWorker();
     await tick();
     const ws1 = FakeWebSocket.opened[0];
     ws1.open();
