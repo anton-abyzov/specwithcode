@@ -238,6 +238,21 @@ jobs:
           cache: true
           run-install: true
 
+      # Full lint is not part of the gate, so the test-signal rules (docs/internals/testing.md)
+      # run here on their own: changed test files on a pull request, every test file when the
+      # rules, their baseline or the lint config changed, or on a manual run.
+      - name: Test-signal lint
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          base="$(git merge-base origin/main HEAD)"
+          changed="$(git diff --name-only --diff-filter=AMR "$base" HEAD)"
+          if [ "$EVENT_NAME" != pull_request ] || printf '%s\n' "$changed" | grep -qE '^(oxlint-plugin-studio/|vite\.config\.ts$)'; then
+            node oxlint-plugin-studio/test-signal-baseline.mjs --check
+          else
+            printf '%s\n' "$changed" | xargs -r node oxlint-plugin-studio/test-signal-baseline.mjs --check
+          fi
+
       - name: Cache Electron runtime
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -400,7 +415,21 @@ jobs:
   # can never pass silently. Server artifacts prove all 6 shards ran when server tests were selected.
   verdict:
     name: PR Gate
-    needs: [changes, attribution, gate, server, web, typecheck, security, google, release, fleet, fleet-linux, native]
+    needs:
+      [
+        changes,
+        attribution,
+        gate,
+        server,
+        web,
+        typecheck,
+        security,
+        google,
+        release,
+        fleet,
+        fleet-linux,
+        native,
+      ]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

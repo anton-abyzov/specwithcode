@@ -6,6 +6,9 @@
 //   node oxlint-plugin-studio/test-signal-baseline.mjs            lower counts to today's hits (default)
 //   node oxlint-plugin-studio/test-signal-baseline.mjs --compare <ref>
 //                                                                 fail if the file grew since <ref>
+//   node oxlint-plugin-studio/test-signal-baseline.mjs --check [files...]
+//                                                                 fail on hits over the baseline (all test files
+//                                                                 when none are named); the PR gate runs this
 //   node oxlint-plugin-studio/test-signal-baseline.mjs --init     write it from scratch (rule landing only)
 //
 // The default never adds a file or raises a count: the baseline only shrinks.
@@ -39,7 +42,7 @@ const testFiles = () =>
     .filter((file) => NodeFS.existsSync(NodePath.join(ROOT, file)));
 
 /** Runs only the test-signal rules, with no baseline, and counts hits per file and rule. */
-const countHits = () => {
+const countHits = (only) => {
   const oxlintPackage = NodeModule.createRequire(
     NodeModule.createRequire(import.meta.url).resolve("vite-plus/package.json"),
   ).resolve("oxlint/package.json");
@@ -58,7 +61,7 @@ const countHits = () => {
     }),
   );
   const counts = {};
-  const files = testFiles();
+  const files = only ?? testFiles();
   try {
     for (let start = 0; start < files.length; start += 400) {
       const batch = files.slice(start, start + 400);
@@ -134,6 +137,24 @@ const main = (args) => {
     const grown = growth(before, read());
     for (const line of grown) console.log(line);
     process.exitCode = grown.length > 0 ? 1 : 0;
+    return;
+  }
+  if (args[0] === "--check") {
+    const named = args
+      .slice(1)
+      .filter((file) => TEST_FILE.test(file) && NodeFS.existsSync(NodePath.join(ROOT, file)));
+    if (args.length > 1 && named.length === 0) {
+      console.log("No test files to check.");
+      return;
+    }
+    const over = growth(read(), countHits(args.length > 1 ? named : undefined));
+    for (const line of over) console.log(`over the baseline: ${line}`);
+    if (over.length > 0) {
+      console.log(
+        "Fix the new hits (docs/internals/testing.md); `vp lint <file>` shows where they are.",
+      );
+    }
+    process.exitCode = over.length > 0 ? 1 : 0;
     return;
   }
   const current = countHits();
