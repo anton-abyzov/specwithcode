@@ -6,7 +6,7 @@
  * machine, carry the desktop app's own session (`isOwnApp`) with the file
  * write scope, and carry the app's proof in `x-specwithcode-desktop-proof`:
  * the owner proof for an installed service, or the host proof of the launch
- * secret for a backend the app started, as screen sharing checks it. The
+ * secret for a backend the app started (`ownAppProofKind`). The
  * app's window holds neither, so a page, a link, a tool or another machine
  * cannot make a grant. The body is JSON `{ path }`; a file a live project owns
  * gets no grant and opens in its project. Neither the id, the proof nor the
