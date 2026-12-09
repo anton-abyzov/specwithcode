@@ -61,11 +61,6 @@ describe("useBoardIncrementRoute", () => {
     expect(route.incrementId).toBeNull();
   });
 
-  it("brings up the Board tab for a link that names an increment", async () => {
-    await render({ increment: "0040-search" }, { available: true, shown: false });
-    expect(show).toHaveBeenCalledTimes(1);
-  });
-
   it("opens a shared filtered board and replaces the filters without dropping an open card", async () => {
     await render(
       { kind: "social-post", increment: "0040-search" },

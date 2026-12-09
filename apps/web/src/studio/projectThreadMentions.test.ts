@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { DateTime } from "effect";
 import { ThreadId } from "@specweave-studio/contracts";
 import { prepareProjectMarkdown } from "./projectWorkspaceModel";
-import { epochMillis, linkedThreadIds, newThreadsByMessage } from "./projectThreadMentions";
+import { linkedThreadIds, newThreadsByMessage } from "./projectThreadMentions";
 
 const at = (time: string) => DateTime.makeUnsafe(`2026-10-11T${time}Z`);
 const old = { id: ThreadId.make("old"), title: "Skills panel", createdAt: "2026-10-10T09:00:00Z" };
@@ -83,14 +83,5 @@ describe("thread mentions in the coordinator conversation", () => {
         threads,
       ).size,
     ).toBe(0);
-  });
-
-  it("reads host DateTimes, ISO strings and Dates, and nothing else", () => {
-    const ms = Date.parse("2026-10-11T05:00:00Z");
-    expect(epochMillis(at("05:00:00"))).toBe(ms);
-    expect(epochMillis("2026-10-11T05:00:00Z")).toBe(ms);
-    expect(epochMillis(new Date(ms))).toBe(ms);
-    expect(epochMillis("not a time")).toBeNull();
-    expect(epochMillis(undefined)).toBeNull();
   });
 });

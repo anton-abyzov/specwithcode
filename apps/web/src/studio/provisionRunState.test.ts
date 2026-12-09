@@ -4,7 +4,6 @@ import {
   canResumeProvision,
   failProvisionRun,
   IDLE_PROVISION_RUN,
-  PROVISION_LOG_LINES,
   reduceProvisionEvent,
   startProvisionRun,
 } from "./provisionRunState";
@@ -41,14 +40,6 @@ describe("provision run state", () => {
     });
     expect(state.status).toBe("done");
     expect(canResumeProvision(state)).toBe(false);
-  });
-
-  it("keeps only the last log lines of a step", () => {
-    let state = startProvisionRun(IDLE_PROVISION_RUN);
-    for (let index = 0; index < PROVISION_LOG_LINES + 5; index += 1)
-      state = reduceProvisionEvent(state, { type: "log", id: "node", line: String(index) });
-    expect(state.logs.node).toHaveLength(PROVISION_LOG_LINES);
-    expect(state.logs.node?.[0]).toBe("5");
   });
 
   it("offers Retry after a failed step, a root step or a lost connection", () => {

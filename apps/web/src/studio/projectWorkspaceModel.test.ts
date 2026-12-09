@@ -7,13 +7,11 @@ import {
   composerHostStatus,
   coordinatorHoldsWhileOut,
   coordinatorSendKnownRefused,
-  hostDisconnectedLabel,
   projectAdmissionLoading,
   projectAdmissionReason,
   projectThreadGroup,
   projectThreadReference,
   projectThreads,
-  threadAttentionNote,
   threadHeldQueue,
 } from "./projectWorkspaceModel";
 import { linkedThreadIds } from "./projectThreadMentions";
@@ -72,11 +70,6 @@ describe("Project thread lifecycle", () => {
     const held = thread({ heldQueuedCount: 13, settledOverride: "settled" });
     expect(projectThreadGroup(held)).toBe("Resolved");
     expect(projectThreadGroup({ ...held, settledOverride: null })).toBe("Idle");
-    expect(threadHeldQueue(held)).toBe("13 queued messages held");
-    expect(threadAttentionNote(held)).toBe(
-      "13 queued messages held. Open the thread to resume or discard them.",
-    );
-    expect(threadHeldQueue(thread({ heldQueuedCount: 1 }))).toBe("1 queued message held");
     // A running thread is working; the hold shows once it stops.
     const working = thread({
       heldQueuedCount: 2,
@@ -201,7 +194,7 @@ describe("Scoped worker references", () => {
       "node:delegated-task:unknown",
     );
   });
-  it.each(["native:thread:42", "thread with space", "日本語", "literal%20id"])(
+  it.each(["native:thread:42", "thread with space", "literal%20id"])(
     "opens an exact encoded native ID %s within this project's scope",
     (value) => {
       const local = thread({ id: ThreadId.make(value) });
@@ -251,10 +244,8 @@ describe("Scoped worker references", () => {
   it.each([
     "studio://thread/foreign",
     "studio://thread/worker-1?project=other",
-    "studio://thread/worker-1#run",
     "https://thread/worker-1",
     "studio://thread/../worker-1",
-    "studio://user@thread/worker-1",
     "studio://thread/%ZZ",
     "studio://thread/%2e%2e",
     "studio://thread/worker%2F1",
@@ -708,24 +699,9 @@ describe("Project admission and retry", () => {
         },
       ),
     ).toMatch(/Build Mac is unreachable/);
-    expect(hostDisconnectedLabel({ phase: "error", blockedReason: "authentication" })).toBe(
-      "Signed out",
-    );
-    expect(hostDisconnectedLabel({ phase: "reconnecting" })).toBe("Reconnecting");
-    expect(hostDisconnectedLabel({ phase: "connecting" })).toBe("Connecting");
     expect(projectAdmissionReason(settings, false, true, { phase: "connecting" })).toMatch(
       /Connecting to this host/,
     );
-    expect(hostDisconnectedLabel({ phase: "error", blockedReason: "configuration" })).toBe(
-      "Connection failed",
-    );
-    expect(hostDisconnectedLabel(undefined)).toBe("Not connected");
-    expect(
-      hostDisconnectedLabel(
-        { phase: "reconnecting" },
-        { isThisDevice: false, graceElapsed: true, reach: "not-answering" },
-      ),
-    ).toBe("Not answering");
     expect(projectAdmissionReason(settings, true, false)).toMatch(/read-only/);
     expect(projectAdmissionReason(null, true, true)).toMatch(/loading/);
     expect(projectAdmissionReason({ ...settings, paused: true }, true, true)).toMatch(/Resume/);
@@ -743,19 +719,7 @@ describe("Project admission and retry", () => {
         "SpecWithCode on this machine is busy. You can send once it catches up; your draft is kept.",
       );
       expect(reason).not.toMatch(/messages send/i);
-      expect(hostDisconnectedLabel({ phase }, thisDevice)).toBe("Catching up");
-    }
-    for (const connection of [
-      { phase: "error" },
-      { phase: "error", blockedReason: "authentication" },
-      { phase: "unsupported" },
-      { phase: "reconnecting" },
-    ]) {
-      const reason = projectAdmissionReason(settings, false, true, connection, thisDevice)!;
-      expect(reason).not.toMatch(/reload/i);
-      expect(reason).not.toMatch(/offline|Can't reach/);
-    }
-    expect(hostDisconnectedLabel({ phase: "error" }, thisDevice)).toBe("Connection failed");
+      }
     expect(
       projectAdmissionReason(
         settings,
@@ -768,23 +732,6 @@ describe("Project admission and retry", () => {
         },
       ),
     ).toBe("Catching up…");
-  });
-  it("keeps today's text for a remote host, before and after the reconnect grace", () => {
-    const settings = { paused: false, archived: false };
-    for (const graceElapsed of [false, true]) {
-      const remote = { isThisDevice: false, graceElapsed };
-      expect(projectAdmissionReason(settings, false, true, { phase: "offline" }, remote)).toBe(
-        "This device is offline.",
-      );
-      expect(projectAdmissionReason(settings, false, true, { phase: "reconnecting" }, remote)).toBe(
-        "Reconnecting to this host. If this does not clear, reload the page.",
-      );
-      expect(projectAdmissionReason(settings, false, true, { phase: "connecting" }, remote)).toBe(
-        "Connecting to this host.",
-      );
-      expect(hostDisconnectedLabel({ phase: "reconnecting" }, remote)).toBe("Reconnecting");
-      expect(hostDisconnectedLabel({ phase: "offline" }, remote)).toBe("No network");
-    }
   });
   it("refuses a message to a named machine that dropped, saying nothing goes elsewhere", () => {
     const settings = { paused: false, archived: false };

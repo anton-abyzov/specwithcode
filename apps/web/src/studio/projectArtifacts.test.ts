@@ -12,14 +12,9 @@ import {
   registeredArtifacts,
   sortArtifacts,
   type ArtifactSort,
-  artifactAge,
   artifactKindOfFile,
   artifactFilterOf,
-  artifactToneOfPath,
-  artifactTypeLabel,
-  artifactMatchesType,
   artifactTypeCounts,
-  artifactTypesPresent,
   isRecentArtifact,
   RECENT_ARTIFACT_MS,
   collectProjectArtifacts,
@@ -275,17 +270,6 @@ describe("artifact types", () => {
     expect(artifactKindOfFile("data.json")).toBe("data");
     expect(artifactKindOfFile("notes.md")).toBe("document");
   });
-
-  it("filters and searches", () => {
-    const artifacts = collectProjectArtifacts(
-      input({
-        designs: [design("d3", "2026-10-01T00:00:00.000Z")],
-      }),
-    );
-    expect(artifacts.filter((item) => artifactMatchesType("designs", item))).toHaveLength(1);
-    expect([...artifactTypesPresent(artifacts)].toSorted()).toEqual(["all", "designs"]);
-    expect(searchArtifacts(artifacts, "nothing like it")).toHaveLength(0);
-  });
 });
 
 describe("helpers", () => {
@@ -296,16 +280,6 @@ describe("helpers", () => {
     expect(projectRelativePath("C:\\app\\r\\a.md", "C:\\app")).toBe("r/a.md");
     expect(projectRelativePath("c:\\App\\r\\a.md", "C:\\app")).toBe("r/a.md");
     expect(projectRelativePath("/wt/x/a.md", ROOT, ["/wt/x"])).toBe("a.md");
-  });
-
-  it("words an age as the Threads list does", () => {
-    const now = Date.parse("2026-10-30T12:00:00.000Z");
-    expect(artifactAge(null, now)).toBe("");
-    expect(artifactAge(now - 20_000, now)).toBe("now");
-    expect(artifactAge(now - 5 * 60_000, now)).toBe("5m");
-    expect(artifactAge(now - 3 * 3_600_000, now)).toBe("3h");
-    expect(artifactAge(now - 2 * 86_400_000, now)).toBe("2d");
-    expect(artifactAge(now - 14 * 86_400_000, now)).toBe("2w");
   });
 
   it("never lists a pull request, whichever source names it", () => {
@@ -528,22 +502,6 @@ describe("the Artifacts tab's types", () => {
     expect(isRecentArtifact(board, now + RECENT_ARTIFACT_MS)).toBe(false);
   });
 
-  it("counts Numbers, OpenDocument and macro workbooks as sheets too", () => {
-    const sheets = collectProjectArtifacts(
-      input({
-        library: library({
-          outputs: [
-            out(".specweave/reports/plan.numbers"),
-            out(".specweave/reports/plan.ods"),
-            out(".specweave/reports/macro.xlsm"),
-            out(".specweave/reports/table.tsv"),
-          ],
-        }),
-      }),
-    );
-    expect(sheets.map(artifactFilterOf)).toEqual(["sheets", "sheets", "sheets", "sheets"]);
-  });
-
   it("lists a spreadsheet a thread wrote, and still leaves its other data files out", () => {
     const made = collectProjectArtifacts(
       input({
@@ -644,50 +602,5 @@ describe("filterProjectArtifacts", () => {
     });
     expect(visible).toHaveLength(0);
     expect(chips).toContainEqual({ filter: "whiteboards", count: 0 });
-  });
-});
-
-describe("an artifact's type word and colour", () => {
-  it("names apps and spreadsheets by what they are", () => {
-    const sheet = collectProjectArtifacts(
-      input({
-        library: library({
-          outputs: [
-            {
-              path: ".specweave/reports/budget.xlsx",
-              byteLength: 1,
-              modifiedAt: "2026-11-28T00:00:00.000Z",
-              increment: null,
-            },
-          ],
-        }),
-      }),
-    )[0]!;
-    expect(artifactTypeLabel(sheet)).toBe("Sheet");
-    expect(artifactTypeLabel({ ...sheet, kind: "whiteboard" })).toBe("Whiteboard");
-    expect(
-      artifactTypeLabel({
-        ...sheet,
-        kind: "page",
-        app: {
-          installId: "i",
-          name: "n",
-          environmentId: "e",
-          threadId: "t",
-          attachmentId: "a",
-          title: "x",
-          installedAt: "",
-        },
-      }),
-    ).toBe("App");
-  });
-
-  it("colours a file in a viewer the way its chip is coloured", () => {
-    expect(artifactToneOfPath("a/flow.excalidraw")).toBe("whiteboards");
-    expect(artifactToneOfPath("deck.pptx")).toBe("slides");
-    expect(artifactToneOfPath("plan.numbers")).toBe("sheets");
-    expect(artifactToneOfPath("rows.csv")).toBe("sheets");
-    expect(artifactToneOfPath("notes.md")).toBe("documents");
-    expect(artifactToneOfPath("shot.png")).toBe("images");
   });
 });

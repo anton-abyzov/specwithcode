@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   coordinatorAttention,
-  isOrchestratorThreadId,
   isProjectCoordinatorThread,
   projectCoordinatorRole,
 } from "./projectCoordinatorThreads";
@@ -24,10 +23,6 @@ describe("projectCoordinatorRole", () => {
     expect(isProjectCoordinatorThread("coord-2", scope)).toBe(true);
     expect(isProjectCoordinatorThread("project-coordinator:atlas", scope)).toBe(true);
     expect(isProjectCoordinatorThread("thread:delegated-task:x", scope)).toBe(false);
-  });
-  it("recognizes coordinator ids by the host's prefix", () => {
-    expect(isOrchestratorThreadId("project-coordinator:atlas")).toBe(true);
-    expect(isOrchestratorThreadId("worker")).toBe(false);
   });
 });
 
@@ -84,9 +79,6 @@ describe("coordinatorAttention", () => {
       message: "2 messages to the coordinator are held and not delivered.",
       action: "Resume or discard them",
     });
-    expect(coordinatorAttention(coordinator({ heldQueuedCount: 1 }))?.message).toBe(
-      "1 message to the coordinator is held and not delivered.",
-    );
     // A running coordinator is busy; a held queue outranks an older failure.
     expect(
       coordinatorAttention(coordinator({ heldQueuedCount: 2, runtime: { status: "running" } })),

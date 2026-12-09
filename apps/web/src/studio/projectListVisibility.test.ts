@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   archivedMemberKeys,
   archiveWorkspacePatch,
-  ineligibleProjectLabel,
   ineligibleSelectedGroup,
   ineligibleSelectedMember,
   isArchivedGroup,
@@ -238,16 +237,6 @@ describe("project pickers", () => {
     expect(describeMember("host", "r1")).toBeNull();
     expect(describeMember("host", "a1")).toBeNull();
     expect(ineligibleSelectedMember(members, null, scratchRootFor)).toBeNull();
-  });
-
-  it("says why a current selection cannot be chosen", () => {
-    expect(ineligibleProjectLabel("archived")).toBe("Archived project, not available here");
-    expect(ineligibleProjectLabel("automated")).toBe("Automated project, not available here");
-    expect(ineligibleProjectLabel("scratch")).toBe("No project, not available here");
-    expect(ineligibleProjectLabel("not-code")).toBe("Not a code project, not available here");
-    expect(ineligibleProjectLabel("assistant")).toBe(
-      "Persi is opened from its own entry, not as a project",
-    );
   });
 
   it("keeps personal assistants for design and any, never for work, and only code for code", () => {
