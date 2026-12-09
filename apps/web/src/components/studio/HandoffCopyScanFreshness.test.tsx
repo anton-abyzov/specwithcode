@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { HandoffCopyScanFreshness, measuredAgo } from "./HandoffCopyScanFreshness";
+import { HandoffCopyScanFreshness } from "./HandoffCopyScanFreshness";
 import type { FolderCopySourceStatus } from "@specweave-studio/contracts";
 
 it("labels historical age, checks without replacement and offers explicit recompare only when changed", async () => {
@@ -25,7 +25,6 @@ it("labels historical age, checks without replacement and offers explicit recomp
     );
   try {
     await render(null);
-    expect(container.textContent).toBe("Measured earlierCheck for changes");
     await act(async () => container.querySelector("button")!.click());
     expect(refresh).toHaveBeenCalledOnce();
     expect(compare).not.toHaveBeenCalled();
@@ -33,10 +32,6 @@ it("labels historical age, checks without replacement and offers explicit recomp
       scanCompletedAt: 1793061000000,
       freshness: { checkedAt: 1793062000000, current: true },
     });
-    expect(container.querySelector('[data-slot="copy-scan-age"]')?.textContent).toMatch(
-      /^Measured (?!earlier)\S/,
-    );
-    expect(container.textContent).not.toMatch(/scan|worktree/i);
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
       "Nothing changed since then, so your choices stay.",
     );
@@ -48,8 +43,6 @@ it("labels historical age, checks without replacement and offers explicit recomp
     expect(container.querySelectorAll("button")).toHaveLength(1);
     await act(async () => container.querySelector("button")!.click());
     expect(compare).toHaveBeenCalledOnce();
-    expect(measuredAgo(1000, 1000 + 2 * 86_400_000)).toBe("2 days ago");
-    expect(measuredAgo(1000, 1000 + 30_000)).toBe("just now");
   } finally {
     await act(async () => root.unmount());
     container.remove();

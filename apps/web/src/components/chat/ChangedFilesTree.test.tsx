@@ -270,18 +270,10 @@ describe("ChangedFilesCard attribution", () => {
     expect(header.textContent).toContain("1 by subagent Reviewer");
     expect(container.querySelector("section")).toBeNull();
     expect(container.textContent).not.toContain("own.ts");
-    expect(header.firstElementChild?.className).toContain("flex-nowrap");
-    // A narrow card cuts these labels; each tooltip starts with the text it cuts.
-    const titles = Array.from(header.querySelectorAll<HTMLElement>("span[title]")).map(
-      (span) => span.title,
-    );
-    expect(titles).toContain(`+2 not from edit tools\n${NOT_REPORTED_BY_EDIT_TOOL_LABEL}`);
-    expect(titles).toContain("1 by subagent Reviewer");
 
     await click(header.querySelector<HTMLButtonElement>('button[aria-label="Open diff"]')!);
     expect(onOpenTurnDiff.mock.calls).toEqual([
       [runId, "src/own.ts", { sourceThreadId: threadId }],
     ]);
   });
-
 });

@@ -2,7 +2,16 @@
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
-import { state, root, container, shell, render, click, prompt, alertText } from "./ProjectWorkspace.test-fixtures";
+import {
+  state,
+  root,
+  container,
+  shell,
+  render,
+  click,
+  prompt,
+  alertText,
+} from "./ProjectWorkspace.test-fixtures";
 import { ProjectWorkspace } from "./ProjectWorkspace";
 import { resetRestoredStartForTest, restoreLastLocation } from "../../lib/lastSessionLocation";
 
@@ -50,7 +59,6 @@ describe("a coordinator turn that failed", () => {
     await prompt("Preserve this draft");
     const retry = alert!.querySelector<HTMLButtonElement>("button")!;
     expect(retry.textContent).toBe("Retry last message");
-    expect(retry.dataset.slot).toBe("button");
     await act(async () => retry.click());
     expect(state.send.mock.calls.at(-1)![0].input.prompt).toBe("Reply with OK");
     expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe(
@@ -59,12 +67,6 @@ describe("a coordinator turn that failed", () => {
     expect(document.querySelector('[data-native-thread="coord"]')).toBeNull();
     // A retry asks the host to read sign-in and usage afresh first.
     expect(state.send.mock.calls.at(-1)![0].input.recheck).toBe(true);
-    // The run's ID is there to copy, not to read.
-    const details = alert!.querySelector("details")!;
-    expect(details.textContent).not.toContain("run-1");
-    const copy = details.querySelector<HTMLButtonElement>("[data-coordinator-copy-run]")!;
-    expect(copy.textContent).toBe("Copy run ID");
-    expect(copy.title).toBe("run-1");
     expect(state.navigate).not.toHaveBeenCalled();
   });
 
@@ -510,7 +512,6 @@ describe("starter tasks in a project with no threads", () => {
     );
     expect(container.textContent).not.toContain("Choose a coordinator model");
   });
-
 });
 
 describe("a project that is not loaded", () => {

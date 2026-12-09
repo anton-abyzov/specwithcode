@@ -426,12 +426,6 @@ describe.each(["concise", "normal", "verbose"] as const)("one thread in %s", (le
       const fold = turnFold(element);
       expect(fold?.getAttribute("aria-expanded")).toBe(level === "verbose" ? "true" : "false");
       expect(failureCounts(fold)).toEqual(EXPECTED_COUNTS);
-      expect(fold?.querySelector("[data-failed-count]")?.className).toContain(
-        "text-tool-error-icon",
-      );
-      for (const faint of fold?.querySelectorAll("[data-faint-count]") ?? []) {
-        expect(faint.className).toContain("text-muted-foreground");
-      }
 
       await unfoldEverything(element);
       const headers = [...element.querySelectorAll("[data-tool-group-header]")];

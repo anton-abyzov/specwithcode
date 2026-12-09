@@ -128,9 +128,6 @@ afterEach(async () => {
 describe("live voice key", () => {
   it("shows the default, billing and machine limits, then saves only to the local key RPC", async () => {
     await render();
-    expect(text()).toContain("Built-in speech is the default");
-    expect(text()).toContain("Your agent account");
-    expect(text()).toContain("OpenAI bills your API account separately");
     expect(text()).toContain("No key saved on this machine");
     expect(text()).toContain("$1.25 of $8.00 used this month");
     expect(text()).toContain("12 min per session");

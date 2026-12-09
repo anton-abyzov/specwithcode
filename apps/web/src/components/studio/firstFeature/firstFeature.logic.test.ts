@@ -1,7 +1,20 @@
 import type { ProjectBoardCard, ProjectBoardCardReview } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { FIRST_FEATURE_REQUEST, FIRST_FEATURE_REQUEST_NO_REVIEW, WAITING_ASK, WAITING_SPECWEAVE, askStatus, featureCard, firstFeatureOffer, guideShown, guideView, reviewIsCrossFamily, reviewNote, type GuideInput } from "./firstFeature.logic";
+import {
+  FIRST_FEATURE_REQUEST,
+  FIRST_FEATURE_REQUEST_NO_REVIEW,
+  WAITING_ASK,
+  WAITING_SPECWEAVE,
+  askStatus,
+  featureCard,
+  firstFeatureOffer,
+  guideShown,
+  guideView,
+  reviewIsCrossFamily,
+  reviewNote,
+  type GuideInput,
+} from "./firstFeature.logic";
 
 const card = (over: Partial<ProjectBoardCard> = {}): ProjectBoardCard => ({
   incrementId: "0001-dark-mode-switch",
@@ -174,7 +187,6 @@ describe("step 3: the reviews", () => {
     expect(reviewNote(card({ column: "done" }), true)).toEqual({ kind: "none-recorded" });
     expect(reviewNote(card(), true)).toBeNull();
   });
-
 });
 
 describe("guideShown", () => {

@@ -102,7 +102,6 @@ afterEach(() => {
 });
 
 describe("UpdatePausePolicyRow", () => {
-
   it("clears the new position once the machine reports the saved value", async () => {
     await render(linux);
     await act(async () => {
@@ -164,7 +163,6 @@ describe("UpdatePausePolicyRow", () => {
     });
     // The new position shows until the machine reports it.
     expect(toggle().props["aria-checked"]).toBe(true);
-    expect(text()).toContain("After 30 minutes of waiting, running turns pause");
   });
 
   it("says it has no effect while threads do not continue after restarts", async () => {

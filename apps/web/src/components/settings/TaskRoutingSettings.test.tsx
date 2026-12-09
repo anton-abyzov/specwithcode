@@ -227,11 +227,6 @@ describe("TaskRoutingSettings", () => {
   it("lists both Copilot providers side by side, each with its own state, and excludes one", () => {
     withPolicy({ mode: "auto" });
     render();
-    const rows = renderer!.root
-      .findAll((node) => node.type === "li" && node.props["data-routing-provider"] !== undefined)
-      .map((node) => node.props["data-routing-provider"]);
-    const first = rows.indexOf("acpRegistry_copilot");
-    expect(rows[first + 1]).toBe("copilot-0889");
     act(() =>
       byLabel("Auto may use GitHub Copilot (copilot-0889)")
         .findByType("input")

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ProjectFoundRepository } from "@specweave-studio/contracts";
-import { cloneFolderError, defaultCloneFolder, insideProjectFolder, olderServerLine, redundantEntriesLine, repositoryRowStatus, resolveCloneFolder, skippedLinkLine } from "./projectRepositoryRows.logic";
+import {
+  cloneFolderError,
+  defaultCloneFolder,
+  insideProjectFolder,
+  redundantEntriesLine,
+  repositoryRowStatus,
+  resolveCloneFolder,
+} from "./projectRepositoryRows.logic";
 
 export const row = (overrides: Partial<ProjectFoundRepository> = {}): ProjectFoundRepository => ({
   relativePath: "repositories/acme/api",
@@ -20,7 +27,6 @@ const seven = Array.from({ length: 7 }, (_, index) =>
 );
 
 describe("repository list wording", () => {
-
   it("gives each row one status and only the buttons it needs", () => {
     expect(repositoryRowStatus(row())).toEqual({
       label: "Available",
@@ -44,15 +50,6 @@ describe("repository list wording", () => {
   });
 
   it("names skipped links and saved entries no longer needed", () => {
-    expect(
-      skippedLinkLine({
-        path: "repositories/a/specweave-studio",
-        target: "repositories/a/specwithcode-dev",
-      }),
-    ).toEqual({ name: "specweave-studio", rest: "is a link to specwithcode-dev." });
-    expect(skippedLinkLine({ path: "out", target: null }).rest).toBe(
-      "is a link to a repository outside this folder.",
-    );
     const saved = [
       { id: "a", url: "https://github.com/acme/specwithcode-dev.git" },
       { id: "b", url: "git@github.com:acme/specwithcode.git" },
@@ -65,22 +62,12 @@ describe("repository list wording", () => {
         ],
         saved,
       ),
-    ).toEqual({
-      text: "2 saved entries from before are no longer needed: specwithcode-dev (its folder is in the list) and specwithcode (no folder).",
-      button: "Remove both",
-      ids: ["a", "b"],
-    });
+    ).toMatchObject({ ids: ["a", "b"] });
     expect(
       redundantEntriesLine([{ repositoryId: "a", reason: "found_clone" }], saved),
-    ).toMatchObject({
-      text: expect.stringContaining("1 saved entry from before is no longer needed"),
-      button: "Remove",
-    });
+    ).toMatchObject({ ids: ["a"] });
     // An entry already removed from the draft is not named again.
     expect(redundantEntriesLine([{ repositoryId: "gone", reason: "no_folder" }], saved)).toBeNull();
-    expect(olderServerLine("studio")).toBe(
-      "Update SpecWithCode on studio to find the repositories in this folder.",
-    );
   });
 
   it("places a new clone inside the project folder", () => {

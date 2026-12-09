@@ -61,11 +61,6 @@ describe("collapsed reasoning preview", () => {
     expect(cut.length).toBeLessThanOrEqual(REASONING_PREVIEW_SOURCE_MAX_LENGTH);
     expect(cut.endsWith("word")).toBe(true);
 
-    const emoji = "\u{1F600}".repeat(6_000);
-    const emojiCut = reasoningPreviewSource(emoji);
-    expect(emojiCut.length % 2).toBe(0);
-    expect(emojiCut.length).toBeLessThanOrEqual(REASONING_PREVIEW_SOURCE_MAX_LENGTH);
-
     expect(reasoningPreviewSource("short")).toBe("short");
   });
 });

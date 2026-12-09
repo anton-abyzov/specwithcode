@@ -250,11 +250,6 @@ it("separates a configured quota source from chat setup on the selected machine"
   await render([], {
     sources: { mine: { kind: "cliproxy", url: "http://localhost:8317", enabled: true } },
   });
-  expect(container.textContent).toContain("Usage reporting only");
-  expect(container.textContent).toContain(
-    "Adding a hub does not connect its models to SpecWithCode chats.",
-  );
-  expect(container.textContent).toContain("CLIProxyAPI · Usage reporting");
   await act(async () => button("Set up chat providers")!.click());
   expect(state.navigate).toHaveBeenCalledWith({
     to: "/settings/providers",

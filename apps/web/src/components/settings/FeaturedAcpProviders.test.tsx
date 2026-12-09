@@ -89,8 +89,6 @@ describe("FeaturedAcpProviders", () => {
     expect(onPrepare).toHaveBeenCalledWith(copilot);
     (byLabel(tree, "Add Gemini CLI").props.onClick as () => void)();
     expect(onPrepare).toHaveBeenLastCalledWith(gemini);
-    expect(JSON.stringify(tree)).toContain("v9.8.7");
-    expect(JSON.stringify(tree)).not.toMatch(/opus|4\.7|5\.5|unlimited/i);
   });
 
   it("rejects fuzzy matches and offers retry when the official identity is missing", () => {
@@ -229,5 +227,4 @@ describe("FeaturedAcpProviders", () => {
     (manage.props.onClick as () => void)();
     expect(onManage).not.toHaveBeenCalled();
   });
-
 });

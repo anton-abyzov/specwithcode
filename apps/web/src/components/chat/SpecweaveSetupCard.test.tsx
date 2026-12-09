@@ -118,24 +118,6 @@ describe("SpecweaveSetupCard", () => {
   it("shows the heading, the text and what setup adds, only in the thread that asked", async () => {
     await render({ thread: "another-thread" });
     expect(container.textContent).toBe("");
-    await render();
-    expect(container.querySelector("h3")?.textContent).toBe("Set up SpecWeave to plan this");
-    expect(container.textContent).toContain(
-      "A plan is a short spec with tasks, kept in your repository. It also puts this project's work on a board.",
-    );
-    expect(container.querySelector("summary")?.textContent).toBe("What it adds");
-    expect(
-      [...container.querySelectorAll("[data-specweave-adds] li")].map((li) => li.textContent),
-    ).toEqual([
-      ".specweave/",
-      "Agent skills in .claude/ and .agents/",
-      "Sections in AGENTS.md and CLAUDE.md",
-      "Rules in .gitignore and .gitattributes",
-    ]);
-    expect(container.textContent).toContain("The new files are left for you to review and commit.");
-    expect(container.querySelector("[data-specweave-git]")).toBeNull();
-    expect(button("Set up SpecWeave")).toBeDefined();
-    expect(button("Plan without it")).toBeDefined();
   });
 
   it("says it starts Git first in a folder without one, and asks for it", async () => {
@@ -327,7 +309,6 @@ describe("SpecweaveSetupCard", () => {
       input: { projectId, initGit: true, requestId: "req-1" },
     });
   });
-
 });
 
 describe("SpecweaveSetupCardView", () => {

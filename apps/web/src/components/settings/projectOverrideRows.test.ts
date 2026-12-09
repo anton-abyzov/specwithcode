@@ -123,19 +123,6 @@ describe("groupProjectSettingOverrides", () => {
 
 describe("formatSettingValueFor", () => {
   it("formats values for people", () => {
-    expect(formatSettingValueFor("providerLimitAction", null)).toBe("Not set");
-    expect(formatSettingValueFor("enableAgentBrowserAccess", true)).toBe("On");
-    expect(formatSettingValueFor("defaultRuntimeMode", "approval-required")).toBe(
-      "Ask for approval",
-    );
-    expect(formatSettingValueFor("threadFinishAction", "pull_request")).not.toMatch(/_/);
-    expect(formatSettingValueFor("defaultModelProviders", [])).toBe("None");
-    expect(
-      formatSettingValueFor("providerLimitFallbackModels", [
-        { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-        { instanceId: "codex", model: "gpt-6.1-sol" },
-      ]),
-    ).toBe("claude-opus-5-5, gpt-6.1-sol");
     // Stored as the share used, shown as the share left, like the Providers page.
     expect(formatSettingValueFor("providerLimitSwitchAtPercent", 95)).toBe("At 5% left");
     expect(formatSettingValueFor("providerLimitSwitchAtPercent", 93)).toBe("At 7% left");

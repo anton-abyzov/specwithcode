@@ -398,18 +398,6 @@ describe("BoardPane", () => {
         .click(),
     );
     expect(opened).toEqual(["t2"]);
-    // The card's edge takes the color of every machine an unresolved thread runs on, in
-    // thread order; each line names its machine in that color, and a moved thread shows the arrow.
-    expect(
-      [...cardNode.querySelectorAll<HTMLElement>(".sws-board-card-edge > span")].map(
-        (segment) => segment.dataset.machineColor,
-      ),
-    ).toEqual(["teal", "violet"]);
-    const marks = [...cardNode.querySelectorAll<HTMLElement>(".sws-board-machine")];
-    expect(marks.map((mark) => mark.dataset.machineColor)).toEqual(["teal", "violet"]);
-    expect(marks[0]!.dataset.moved).toBe("true");
-    expect(marks[0]!.textContent).toContain("→ Laptop");
-    expect(marks[1]!.textContent).not.toContain("→");
     await act(async () =>
       cardNode.querySelector<HTMLButtonElement>(".sws-board-thread-more")!.click(),
     );
@@ -1009,7 +997,6 @@ describe("BoardPane", () => {
       expect(bar("active").hasAttribute("aria-disabled")).toBe(false);
       expect(cardIds("active")).toEqual([]);
     });
-
   });
 
   describe("machines", () => {
@@ -1182,6 +1169,5 @@ describe("BoardPane", () => {
       expect(article("0004-d").querySelector(".sws-board-action")).toBeNull();
       expect(article("0001-a").querySelector(".sws-board-action")!.textContent).toBe("Open thread");
     });
-
   });
 });

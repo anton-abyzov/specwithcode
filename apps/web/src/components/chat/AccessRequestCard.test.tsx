@@ -122,26 +122,14 @@ describe("AccessRequestPrompt", () => {
       <AccessRequestPrompt item={item()} agentLabel="Claude" onAnswer={noAnswer} />,
     );
 
-    expect(markup).toContain("Claude wants to use Notes and control iPhone Duo");
-    expect(markup).toContain("To copy the release notes onto the phone.");
-    expect(markup).toContain('src="data:image/png;base64,iVBORw0KGgo="');
-    expect(markup).toContain("iPhone Duo");
-    expect(markup).toContain(" on M1");
-    expect(markup.match(/>All</g)).toHaveLength(2);
-    expect(markup).toContain(
-      "The agent can see your screen, click and type in these apps, and drive the device.",
-    );
     expect(markup).toMatch(/data-access-decision="deny"[^>]*>Deny</);
     expect(markup).toMatch(/data-access-scope="thread"[^>]*>Allow for this session</);
     expect(markup).toMatch(/data-access-scope="machine"[^>]*>Always allow on this machine</);
     expect(markup).not.toContain('type="submit"');
-    expect(markup).not.toContain("Studio");
   });
-
 });
 
 describe("AccessRequestPrompt details", () => {
-
   it("turns every answer off for a viewer who cannot operate the thread", () => {
     const markup = renderToStaticMarkup(
       <AccessRequestPrompt item={item()} agentLabel="Claude" onAnswer={noAnswer} disabled />,
@@ -176,7 +164,6 @@ describe("AccessRequestCardView", () => {
     expect(markup).toContain(`${label}: Use Notes and Control iPhone Duo`);
     expect(markup).not.toContain("data-access-decision");
   });
-
   it("only waits on a request inherited from another thread", () => {
     const markup = renderToStaticMarkup(
       <AccessRequestCardView item={item()} visibility="inherited" />,

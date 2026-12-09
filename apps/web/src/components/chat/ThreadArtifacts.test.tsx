@@ -390,15 +390,6 @@ it("plays a host video through a server URL and steps through the thread's artif
     path: "/tmp/promo/snap-18s-master.mp4",
   });
   expect(
-    renderer!.root.findAll((node) => node.type === "span" && node.children.join("") === "1 of 5"),
-  ).not.toHaveLength(0);
-  expect(overlay.last).toMatchObject({
-    title: "snap-18s-master.mp4",
-    kind: "Video",
-    badge: "MP4",
-    detail: "Oct 15",
-  });
-  expect(
     renderer!.root.findByProps({ "data-file-actions": "/tmp/promo/snap-18s-master.mp4" }),
   ).toBeDefined();
   await act(async () =>

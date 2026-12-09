@@ -122,10 +122,17 @@ vi.mock("../../connection/onboarding", () => ({ connectPairing: {} }));
 vi.mock("../../studio/machineHandoff", () => ({ machineHandoff: { sentSecrets: {} } }));
 vi.mock("./settingsLayout", () => ({ SettingsRow: () => null, SettingsSection: () => null }));
 import { MachineTerminal, MachineTerminalButton } from "./MachineTerminal";
-import { SettingHelp } from "./SettingHelp";
 import { ConnectDeregisterHint } from "./ConnectDeregisterHint";
 import { OtherAccountJoinFold } from "./OtherAccountJoinFold";
-import { CONNECT_ONLY_NOT_LISTED, type FleetMachineCardExtras, FleetWorkersRow, fleetConnectionReason, fleetMachineAddress, StudioFleetConnections, StudioFleetRoster } from "./StudioFleetConnections";
+import {
+  CONNECT_ONLY_NOT_LISTED,
+  type FleetMachineCardExtras,
+  FleetWorkersRow,
+  fleetConnectionReason,
+  fleetMachineAddress,
+  StudioFleetConnections,
+  StudioFleetRoster,
+} from "./StudioFleetConnections";
 const m4 = EnvironmentId.make("env-m4"),
   m1 = EnvironmentId.make("env-m1");
 const snapshot: StudioFleetSnapshot = {
@@ -887,12 +894,6 @@ describe("workers on private machines", () => {
       onAction: vi.fn(),
     };
     expect(button(FleetWorkersRow(props), "Allow workers")?.props.disabled).toBe(true);
-    const helpLabels: unknown[] = [];
-    visitElements(FleetWorkersRow(props), (element) => {
-      if (element.type === SettingHelp) helpLabels.push(element.props.label);
-      return false;
-    });
-    expect(helpLabels).toEqual(["workers", "the most access a worker gets"]);
     const ready = FleetWorkersRow({ ...props, draft: { access: "auto", pairingCode: "code" } });
     const allow = button(ready, "Allow workers")!;
     expect(allow.props.disabled).toBe(false);

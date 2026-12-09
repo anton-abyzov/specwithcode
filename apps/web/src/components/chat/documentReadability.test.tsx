@@ -45,16 +45,16 @@ describe("remarkDocumentReadability", () => {
 
   it("finds a line's last word without backtracking on a long blob", () => {
     const blob = `Payload: ${"A".repeat(60_000)}\nNext line.\nLast line.`;
-    const started = performance.now();
-    render(blob);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // A backtracking scan would never return; the test timeout is the bound.
+    expect(render(blob)).toContain("Next line.");
   });
 
-  it.each([
-    "Saved to /Users/me/My Documents/report.md today.",
-  ])("leaves a path it cannot be sure of as plain text: %s", (line) => {
-    expect(render(line)).not.toContain("<code>");
-  });
+  it.each(["Saved to /Users/me/My Documents/report.md today."])(
+    "leaves a path it cannot be sure of as plain text: %s",
+    (line) => {
+      expect(render(line)).not.toContain("<code>");
+    },
+  );
 
   it("leaves list items and fenced code untouched", () => {
     const list = "- Done.\n  Next step.";

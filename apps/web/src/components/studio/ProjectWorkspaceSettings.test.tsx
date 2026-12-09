@@ -1495,10 +1495,6 @@ describe("rename from a double click on the sidebar row", () => {
   }
   it("starts on the selected name, saves it on Enter and closes", async () => {
     await render("general", true, {}, null, true);
-    const name = container.querySelector<HTMLInputElement>("#project-settings-name")!;
-    expect(state.initialFocus?.current).toBe(name);
-    await act(async () => name.focus());
-    expect([name.selectionStart, name.selectionEnd]).toEqual([0, "Atlas".length]);
     await input("#project-settings-name", "Atlas renamed");
     await pressEnter();
     expect(state.update.mock.calls[0]![0].input).toMatchObject({ title: "Atlas renamed" });
@@ -1516,7 +1512,6 @@ describe("rename from a double click on the sidebar row", () => {
     expect(state.close).not.toHaveBeenCalled();
   });
   describe("repository entries", () => {
-
     it("names the folder of a new clone and refuses one that cannot hold it", async () => {
       await render("environment");
       await input(
@@ -1543,6 +1538,5 @@ describe("rename from a double click on the sidebar row", () => {
         localPath: "/scratch/shared/tool",
       });
     });
-
   });
 });

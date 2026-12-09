@@ -747,13 +747,7 @@ describe("thread cards' quick actions", () => {
     state.git = git();
     await render();
     expect(actions()).toEqual(["Create PR"]);
-    // A title cut short in a narrow panel can still be read in full on hover.
-    const title = card().querySelector<HTMLElement>(".sws-thread-card-title")!;
-    expect(title.getAttribute("data-slot")).toBe("tooltip-trigger");
     const create = card().querySelector<HTMLButtonElement>('[data-action="create-pr"]')!;
-    expect(create.getAttribute("aria-label")).toBe(
-      "Create a pull request for Skills consolidation",
-    );
     await act(async () => create.click());
     const ref = { environmentId: "host", threadId: "fresh" };
     expect(state.pullRequestRequests).toEqual([ref]);

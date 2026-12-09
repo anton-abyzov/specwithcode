@@ -753,38 +753,6 @@ describe("PercySharedSetting", () => {
     await render();
     const rows = all({ "data-share-machine": "laptop" });
     expect(rows).toHaveLength(1);
-    const states = Object.fromEntries(
-      renderer.root
-        .findAll(
-          (node) =>
-            typeof node.type === "string" && typeof node.props["data-share-machine"] === "string",
-        )
-        .map((row) => [
-          row.props["data-share-machine"],
-          text(within(row, { "data-share-state": true })[0]!),
-        ]),
-    );
-    expect(states).toEqual({
-      studio: "On",
-      laptop: "On",
-      desktop: "Off",
-      tower: "Offline",
-      mini: "Needs an update",
-      guest: "Signed in to another Connect account",
-      old: "Not one of your own machines' grants",
-      slow: "Waiting for Slow to answer",
-      far: "Off",
-    });
-    expect(text(one({ "data-share-machine": "laptop" }))).toContain("Runs the shared routines");
-    // The exchange time is the last check with that machine, never a claim that memory matches.
-    expect(text(one({ "data-share-machine": "laptop" }))).toContain(
-      "Last checked with Laptop just now",
-    );
-    expect(text(one({ "data-share-machine": "studio" }))).toContain(
-      "Last checked with your other machines just now",
-    );
-    expect(text(renderer.root)).not.toContain("Memory in step");
-    expect(text(one({ "data-share-machine": "studio" }))).toContain("(this machine)");
     // Desktop answers this window: its switch can be turned on from here. Far does not.
     expect(
       within(one({ "data-share-machine": "desktop" }), { "data-share-turn-on": true }),

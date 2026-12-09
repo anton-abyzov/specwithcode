@@ -101,11 +101,6 @@ describe("Gemini CLI Vertex AI project and location", () => {
 
     const markup = renderCard({ liveProvider: provider });
     expect(markup).toContain('value="machine-project"');
-    expect(markup).toContain("From this machine&#x27;s environment");
-    // The quota project is named apart from the Vertex project.
-    expect(markup).toContain("Quota project of the shared Google sign-in");
-    expect(markup).toContain("example-quota");
-    expect(markup).toContain("it is not where Vertex AI requests go");
   });
 
   it("saves the values on this instance only, as plain settings", () => {

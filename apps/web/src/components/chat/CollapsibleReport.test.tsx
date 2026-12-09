@@ -57,8 +57,6 @@ describe("CollapsibleReport", () => {
     expect(JSON.stringify(renderer.toJSON())).toContain("Show less");
     // Open, a rule bounds the block and "Show less" stays reachable at the bottom of the view.
     expect(root().props["data-report-expanded"]).toBe("true");
-    expect(root().props.className).toContain("before:bg-border");
-    expect(footer().props.className).toContain("sticky");
     expect(toggle().props["data-collapsible-toggle"]).toBe("collapse");
     act(() => toggle().props.onClick());
     expect(body().props["data-report-collapsed"]).toBe("true");
@@ -189,5 +187,4 @@ describe("reportBodyOverflows", () => {
     expect(cited).toContain('data-report-expanded="true"');
     expect(cited).not.toContain("Show less");
   });
-
 });

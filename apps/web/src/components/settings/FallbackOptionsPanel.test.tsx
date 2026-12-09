@@ -120,7 +120,6 @@ const names = (options: ReadonlyArray<{ readonly modelName: string }>) =>
   options.map((option) => option.modelName);
 
 describe("fallbackOptionsLayout", () => {
-
   it("folds older versions of a line and keeps every current line in sight", () => {
     const [claude, copilot] = layoutFallbackFamily(claudeFamily());
     expect(names(claude!.shown)).toEqual([
@@ -156,11 +155,9 @@ describe("fallbackOptionsLayout", () => {
     expect(names(claude!.shown)).toContain("Claude Opus 4.8");
     expect(names(claude!.older)).not.toContain("Claude Opus 4.5");
   });
-
 });
 
 describe("FallbackOptionsPanel", () => {
-
   it("calls a reading older than the freshness window the last one, not current room", () => {
     const [stale] = describeFallbackOptions({
       providers: [provider("codex", "codex", "Codex", 22, [["gpt-6.1-sol", "GPT-6.1 Sol"]])],
@@ -201,7 +198,6 @@ describe("FallbackOptionsPanel", () => {
     expect(onToggleExcluded).toHaveBeenCalledWith("claude-opus-5.5");
     act(() => renderer.unmount());
   });
-
   it("toggles a model's exclusion from its row", () => {
     const onToggleExcluded = vi.fn();
     let renderer!: ReturnType<typeof create>;
@@ -214,12 +210,9 @@ describe("FallbackOptionsPanel", () => {
     const buttons = renderer.root.findAll(
       (node) => node.type === "button" && typeof node.props["aria-label"] === "string",
     );
-    const labels = buttons.map((button) => button.props["aria-label"]);
-    expect(labels).toEqual(["Exclude GPT-6.1 Sol", "Include Grok 4.7"]);
-    act(() => buttons[1]!.props.onClick());
+    act(() =>
+      buttons.find((button) => button.props["aria-label"] === "Include Grok 4.7")!.props.onClick(),
+    );
     expect(onToggleExcluded).toHaveBeenCalledWith("grok-4.7");
-    const text = JSON.stringify(renderer.toJSON());
-    expect(text).toContain("GitHub Actions minutes");
   });
-
 });

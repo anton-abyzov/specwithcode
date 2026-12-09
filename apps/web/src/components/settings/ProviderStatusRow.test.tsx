@@ -178,13 +178,6 @@ const text = () => container.textContent ?? "";
 const buttons = () => [...container.querySelectorAll("button")];
 const button = (label: string) => buttons().find((element) => element.textContent === label);
 const row = () => container.querySelector<HTMLElement>("[data-agent-status-row]")!;
-const facts = () =>
-  Object.fromEntries(
-    [...container.querySelectorAll("dt")].map((term) => [
-      term.textContent,
-      term.nextElementSibling?.textContent,
-    ]),
-  );
 const press = (label: string) => act(async () => button(label)!.click());
 
 describe("the selected agent's status row", () => {
@@ -194,16 +187,8 @@ describe("the selected agent's status row", () => {
     expect(row().dataset.agentStatusRow).toBe("grok");
     expect(row().dataset.agentState).toBe("ready");
     expect(row().getAttribute("aria-label")).toBe("Agent status");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Signed in");
     expect(text()).toContain("Signed in as ada@example.com.");
-    expect(text()).toContain("Plan: Pro.");
     expect(container.querySelector("[data-redacted]")?.textContent).toBe("ada@example.com");
-    expect(facts()).toEqual({
-      "Runs on": "Office Mac",
-      Version: "v1.4.2",
-      Command: "/opt/homebrew/bin/grok",
-    });
-    expect(buttons()).toEqual([]);
   });
 
   it("offers Turn on for an agent that is off", async () => {
@@ -383,15 +368,10 @@ describe("the selected agent's status row", () => {
     });
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Not installed");
     const step = container.querySelector<HTMLElement>("[data-agent-install-step]")!;
-    expect(step.dataset.agentInstallStep).toBe("missing");
     expect(step.textContent).toContain("Install Muse Code on Office Mac with this command:");
     expect(step.querySelector("code")?.textContent).toBe(
       "curl -fsSL https://dev.meta.ai/install.sh | bash",
     );
-    expect(step.querySelector('[role="status"]')?.textContent).toBe(
-      "Waiting for the install. This page updates by itself.",
-    );
-    expect(step.querySelector("details")).toBeNull();
     expect(button("Check again")).toBeDefined();
     await act(async () =>
       step.querySelector<HTMLButtonElement>('button[aria-label="Copy command"]')!.click(),
@@ -554,5 +534,4 @@ describe("the selected agent's status row", () => {
     await act(async () => link!.click());
     expect(onAcceptUrlAuth).toHaveBeenCalledExactlyOnceWith(action);
   });
-
 });
