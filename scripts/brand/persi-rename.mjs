@@ -91,6 +91,12 @@ export const LINE_RULES = [
   [/SpecWithCode workers/, "worker grant label that saved sessions carry"],
   [/SpecWithCode commands|Added by SpecWithCode/, "marker line written into shell startup files"],
   [/client_label=SpecWithCode/, "session label that saved sessions carry, URL-encoded"],
+  [
+    /SpecWithCode is cloning a repository into this folder/,
+    "mark file text read back from older builds",
+  ],
+  [/own SpecWithCode Connect account/, "refusal wording of builds up to 1.0.265"],
+  [/Name=SpecWithCode SnapShots/, "KDE desktop entry compared with the installed file"],
   [/# SpecWithCode worktree set/, "marker line written into .git/info/exclude"],
   [
     /<Description>SpecWithCode background service/,

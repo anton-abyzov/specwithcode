@@ -269,8 +269,9 @@ export function fleetAddFailureMessage(cause: Cause.Cause<unknown>): string {
   );
 }
 
+// The older build's own words, under the earlier name it carried.
 const OLD_BUILD_ACCOUNT_JOIN_REFUSAL =
-  "Only a sign-in through this machine's own Persi Connect account";
+  "Only a sign-in through this machine's own SpecWithCode Connect account";
 
 /**
  * What to say when a machine of the same account did not take this machine's

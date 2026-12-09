@@ -4,6 +4,9 @@ import { RpcClientError } from "effect/rpc";
 import { NETWORK_BLOCKING_HINT } from "./network.ts";
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Messages stored before the Persi name carry the earlier name: match both.
+const underEitherName = (text: string) =>
+  escapeRegExp(text).replaceAll("Persi", "(?:Persi|SpecWithCode)");
 
 /**
  * Why a request to the server on this machine did not go: it has no session
@@ -15,7 +18,7 @@ export const THIS_MACHINE_RPC_UNAVAILABLE_MESSAGE =
 
 const TRANSPORT_ERROR_PATTERNS = [
   // Transient like "<machine> is not connected." below; the busy banner already says it.
-  new RegExp(`^${escapeRegExp(THIS_MACHINE_RPC_UNAVAILABLE_MESSAGE)}$`),
+  new RegExp(`^${underEitherName(THIS_MACHINE_RPC_UNAVAILABLE_MESSAGE)}$`),
   /\bSocketCloseError\b/i,
   /\bSocketOpenError\b/i,
   /\bSocketReadError\b/,
@@ -26,7 +29,7 @@ const TRANSPORT_ERROR_PATTERNS = [
   // message can still be stored on a thread. Any other trailing text means a
   // different error that the user should still see.
   new RegExp(
-    `\\b(?:is not connected|disconnected|stopped responding|could not establish a WebSocket connection)\\.(?: ${escapeRegExp(NETWORK_BLOCKING_HINT)})?$`,
+    `\\b(?:is not connected|disconnected|stopped responding|could not establish a WebSocket connection)\\.(?: ${underEitherName(NETWORK_BLOCKING_HINT)})?$`,
     "i",
   ),
   /\bClientProtocolError\b/i,
