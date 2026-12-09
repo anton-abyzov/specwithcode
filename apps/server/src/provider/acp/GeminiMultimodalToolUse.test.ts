@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -204,13 +205,23 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
           environment,
           model: "gemini-4-neon",
           fileSystem: fs,
-          platform,
-        });
+        }).pipe(Effect.provideService(HostProcessPlatform, platform));
       assert.isTrue(yield* run("win32"));
       assert.isTrue(yield* fs.exists(`${windowsHome}/.gemini/settings.json`));
       assert.isFalse(yield* fs.exists(`${shellHome}/.gemini/settings.json`));
       assert.isTrue(yield* run("darwin"));
       assert.isTrue(yield* fs.exists(`${shellHome}/.gemini/settings.json`));
+      // No home and no absolute GEMINI_CLI_HOME: nothing names the file.
+      for (const spawn of [{}, { env: { GEMINI_CLI_HOME: "~/elsewhere" } }])
+        assert.isFalse(
+          yield* ensureGeminiMultimodalToolUseForSpawn({
+            agentId: "gemini",
+            spawn: { ...spawn, extendEnv: false },
+            environment: {},
+            model: "gemini-4-neon",
+            fileSystem: fs,
+          }),
+        );
     }),
   );
 
@@ -218,7 +229,10 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
     Effect.gen(function* () {
       const { fs, root, file } = yield* home;
       yield* fs.makeDirectory(`${root}/.gemini`, { recursive: true });
-      yield* fs.writeFileString(file, '{ "security": { "auth": { "selectedType": "vertex-ai" } } }');
+      yield* fs.writeFileString(
+        file,
+        '{ "security": { "auth": { "selectedType": "vertex-ai" } } }',
+      );
       const input = {
         agentId: "gemini",
         spawn: {},

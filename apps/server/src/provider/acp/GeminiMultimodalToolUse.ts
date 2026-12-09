@@ -18,6 +18,7 @@
  *
  * @module provider/acp/GeminiMultimodalToolUse
  */
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
@@ -129,82 +130,86 @@ let temporaryWrites = 0;
  * before its process starts. Never fails: a file that cannot be read, edited
  * or written leaves the session to start as before.
  */
-export const ensureGeminiMultimodalToolUse = Effect.fn("ensureGeminiMultimodalToolUse")(function* (
-  input: {
+export const ensureGeminiMultimodalToolUse = Effect.fn("ensureGeminiMultimodalToolUse")(
+  function* (input: {
     readonly environment: NodeJS.ProcessEnv;
     readonly home: string;
     readonly models: ReadonlyArray<string | undefined>;
     readonly fileSystem: FileSystem.FileSystem;
-  },
-) {
-  const { fileSystem } = input;
-  const file = nativeSkillSwitchFile("gemini", input.environment, input.home);
-  const write = Effect.gen(function* () {
-    const exists = yield* fileSystem.exists(file);
-    const text = exists ? yield* fileSystem.readFileString(file) : "";
-    const next = geminiMultimodalToolUseEdit(text, input.models);
-    if (next === undefined) return false;
-    const directory = file.slice(0, Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")));
-    if (!exists && directory.length > 0)
-      yield* fileSystem.makeDirectory(directory, { recursive: true });
-    // One name per write: two sessions starting together must never share a
-    // half-written file, and each renames a complete one into place.
-    temporaryWrites += 1;
-    const temporary = `${file}.${process.pid}-${temporaryWrites}.tmp`;
-    yield* fileSystem
-      .writeFileString(temporary, next.endsWith("\n") ? next : `${next}\n`)
-      .pipe(
-        Effect.andThen(fileSystem.rename(temporary, file)),
-        Effect.ensuring(fileSystem.remove(temporary, { force: true }).pipe(Effect.ignore)),
-      );
-    return true;
-  });
-  return yield* write.pipe(
-    Effect.tap((changed) =>
-      changed ? Effect.logInfo("gemini-cli.multimodal-tool-use.settings-updated", { file }) : Effect.void,
-    ),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("gemini-cli.multimodal-tool-use.settings-skipped", { file, cause }).pipe(
-        Effect.as(false),
+  }) {
+    const { fileSystem } = input;
+    const file = nativeSkillSwitchFile("gemini", input.environment, input.home);
+    const write = Effect.gen(function* () {
+      const exists = yield* fileSystem.exists(file);
+      const text = exists ? yield* fileSystem.readFileString(file) : "";
+      const next = geminiMultimodalToolUseEdit(text, input.models);
+      if (next === undefined) return false;
+      const directory = file.slice(0, Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")));
+      if (!exists && directory.length > 0)
+        yield* fileSystem.makeDirectory(directory, { recursive: true });
+      // One name per write: two sessions starting together must never share a
+      // half-written file, and each renames a complete one into place.
+      temporaryWrites += 1;
+      const temporary = `${file}.${process.pid}-${temporaryWrites}.tmp`;
+      yield* fileSystem
+        .writeFileString(temporary, next.endsWith("\n") ? next : `${next}\n`)
+        .pipe(
+          Effect.andThen(fileSystem.rename(temporary, file)),
+          Effect.ensuring(fileSystem.remove(temporary, { force: true }).pipe(Effect.ignore)),
+        );
+      return true;
+    });
+    return yield* write.pipe(
+      Effect.tap((changed) =>
+        changed
+          ? Effect.logInfo("gemini-cli.multimodal-tool-use.settings-updated", { file })
+          : Effect.void,
       ),
-    ),
-  );
-});
+      Effect.catchCause((cause) =>
+        Effect.logWarning("gemini-cli.multimodal-tool-use.settings-skipped", { file, cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+  },
+);
 
 /**
  * The step a Gemini CLI spawn runs first: the settings file is the one that
  * process will read, from the environment it will get. Other agents pass
  * through untouched.
  */
-export const ensureGeminiMultimodalToolUseForSpawn = (input: {
+export const ensureGeminiMultimodalToolUseForSpawn = Effect.fn(
+  "ensureGeminiMultimodalToolUseForSpawn",
+)(function* (input: {
   readonly agentId: string | undefined;
   readonly spawn: { readonly env?: NodeJS.ProcessEnv | undefined; readonly extendEnv?: boolean };
   readonly environment: NodeJS.ProcessEnv;
   readonly model: string | undefined;
   readonly fileSystem: FileSystem.FileSystem;
-  readonly platform?: NodeJS.Platform | undefined;
-}) => {
-  if (input.agentId !== "gemini") return Effect.succeed(false);
+}) {
+  if (input.agentId !== "gemini") return false;
   const environment: NodeJS.ProcessEnv = {
     ...(input.spawn.extendEnv === false ? {} : input.environment),
     ...input.spawn.env,
   };
-  // The home the process will see; the server's own when the spawn replaces
-  // the environment without naming one.
   // Node's os.homedir(), which the CLI uses, reads USERPROFILE on Windows
-  // and HOME elsewhere.
+  // and HOME elsewhere. The server's own home stands in when the spawn
+  // replaces the environment without naming one.
   const variables =
-    (input.platform ?? process.platform) === "win32"
+    (yield* HostProcessPlatform) === "win32"
       ? (["USERPROFILE", "HOME"] as const)
       : (["HOME", "USERPROFILE"] as const);
   const home =
     variables.map((name) => environment[name]?.trim()).find(Boolean) ||
     variables.map((name) => input.environment[name]?.trim()).find(Boolean);
-  if (!home && !environment.GEMINI_CLI_HOME?.trim()) return Effect.succeed(false);
-  return ensureGeminiMultimodalToolUse({
+  // Without a home, only an absolute GEMINI_CLI_HOME names the file.
+  const cliHome = environment.GEMINI_CLI_HOME?.trim();
+  if (!home && (!cliHome || cliHome.startsWith("~"))) return false;
+  return yield* ensureGeminiMultimodalToolUse({
     environment,
     home: home ?? "",
     models: [input.model, ...GEMINI_UNLISTED_MODELS.map((model) => model.id)],
     fileSystem: input.fileSystem,
   });
-};
+});
