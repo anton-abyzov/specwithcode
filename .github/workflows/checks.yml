@@ -317,7 +317,9 @@ jobs:
           else
             node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
           fi
-          # The real-browser render tests (HtmlRender, design previews) skip without this.
+          # The real-browser render tests (HtmlRender, design previews) skip without this. Ubuntu
+          # 24.04's AppArmor blocks the user namespaces Chromium's sandbox needs on this runner.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           shell="$(find ~/.cache/ms-playwright -path '*chromium_headless_shell-*' -type f -name chrome-headless-shell | sort | tail -n 1)"
           if [ -z "$shell" ]; then
             echo "No Chromium headless shell under ~/.cache/ms-playwright."
