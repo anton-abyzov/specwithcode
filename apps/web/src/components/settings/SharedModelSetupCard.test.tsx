@@ -26,7 +26,8 @@ const state = vi.hoisted(() => ({
     savedEnvironmentIds: new Set<string>(),
     failedLabels: [],
   })),
-  Pass: ({ children }: { children?: unknown }) => children as never,
+  /** The radio group's change handler, so a test can pick another machine. */
+  pick: undefined as ((value: string) => void) | undefined,
 }));
 vi.mock("./useNamedEnvironments", () => ({
   useNamedEnvironments: () => ({ environments: state.environments }),
@@ -41,7 +42,13 @@ vi.mock("../../hooks/useSettings", () => ({
   },
 }));
 vi.mock("./useScopedSettings", () => ({ useRunScopedPlan: () => state.run }));
-vi.mock("../ui/radio-group", () => ({ RadioGroup: state.Pass, Radio: () => null }));
+vi.mock("../ui/radio-group", () => ({
+  RadioGroup: (props: { children?: ReactNode; onValueChange?: (value: string) => void }) => {
+    state.pick = props.onValueChange;
+    return props.children;
+  },
+  Radio: () => null,
+}));
 vi.mock("../ui/badge", () => ({
   Badge: ({ children }: { children?: ReactNode }) => <span data-badge>{children}</span>,
 }));
@@ -52,7 +59,8 @@ vi.mock("../ui/button", () => ({
 }));
 
 import { machineShareState, SharedModelSetupCard } from "./SharedModelSetupCard";
-import { diffSetupValues, unrunnableRows } from "./machineSetupDiff";
+import { closestMachine } from "./ShareSetupChoice";
+import { diffSetupValues, rowName, unrunnableRows } from "./machineSetupDiff";
 
 function provider(
   id: string,
@@ -133,9 +141,17 @@ describe("SharedModelSetupCard", () => {
       machine("m1", null),
     ];
     render("M5");
-    expect(text(byMachine("m4"))).toContain(
-      "Complex: adds gpt-6-astra (Codex); removes gemini-4-neon (GitHub Copilot)",
-    );
+    // Collapsed: one chip per part with counts, and no model name (1732 AC-01).
+    const chip = byMachine("m4").find((node) => node.props["data-chip"] === "complex");
+    expect(text(chip)).toBe("Complexadds +1removes −1");
+    expect(text(byMachine("m4"))).toContain("What M5's setup changes on m4:");
+    expect(text(byMachine("m4"))).not.toContain("gpt-6-astra");
+    act(() => button("Show changes").props.onClick());
+    const added = byMachine("m4").find((node) => node.props["data-group"] === "added");
+    expect(text(added)).toBe("Adds · 1+gpt-6-astra (Codex)");
+    expect(text(byMachine("m4"))).toContain("gemini-4-neon (GitHub Copilot)");
+    act(() => button("Hide changes").props.onClick());
+    expect(text(byMachine("m4"))).not.toContain("gpt-6-astra");
     expect(text(byMachine("m1"))).toContain("Takes the shared setup from a paired machine");
     expect(state.run).not.toHaveBeenCalled();
 
@@ -298,6 +314,7 @@ describe("machineSetupDiff", () => {
         removed: ["gemini-4-neon (GitHub Copilot)"],
         moved: [],
         updated: [],
+        blocked: [],
       },
       {
         list: "complex",
@@ -305,8 +322,16 @@ describe("machineSetupDiff", () => {
         removed: [],
         moved: ["gpt-6-astra (Codex)", "claude-fable-5-2 (Claude)"],
         updated: ["claude-fable-5-2 (Claude)"],
+        blocked: [],
       },
-      { list: "sources", added: [], removed: [], moved: ["GitHub Copilot", "Codex"], updated: [] },
+      {
+        list: "sources",
+        added: [],
+        removed: [],
+        moved: ["GitHub Copilot", "Codex"],
+        updated: [],
+        blocked: [],
+      },
     ]);
     expect(fields).toEqual([{ field: "review.tier", from: "regular", to: "frontier" }]);
   });
@@ -325,24 +350,266 @@ describe("machineSetupDiff", () => {
   });
 });
 
+describe("readable machine differences (1732)", () => {
+  const named = (id: string, label: string, models: Array<[string, string]>): ServerProvider => ({
+    ...provider(id, []),
+    displayName: label,
+    models: models.map(([slug, name]) => ({ slug, name, isCustom: false, capabilities: null })),
+  });
+  const enterprise = named("acp_2", "Copilot Enterprise (abycrash)", [
+    ["gemini-4-neon", "Gemini 4 Neon"],
+  ]);
+  const codexNamed = named("codex", "Codex", [["gpt-6.2-sol", "GPT-6.2 Sol"]]);
+  const never = (models: Array<{ model: string; instanceId?: string }>) =>
+    machineSetupValues(
+      applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+        providerLimitExcludedModels: models.map((entry) =>
+          entry.instanceId === undefined
+            ? { model: entry.model }
+            : { model: entry.model, instanceId: ProviderInstanceId.make(entry.instanceId) },
+        ),
+      }),
+    );
+
+  it("names a row from another machine's catalog when this one knows neither source nor model (AC-03)", () => {
+    const row = sel("acp_2", "gemini-4-neon");
+    expect(rowName(row, [claude])).toBe("gemini-4-neon (acp_2)");
+    expect(rowName(row, [claude], [[enterprise]])).toBe(
+      "Gemini 4 Neon (Copilot Enterprise (abycrash))",
+    );
+    // The source is here but does not list the model: its name comes from elsewhere.
+    expect(rowName(sel("codex", "gpt-6.2-sol"), [codex], [[codexNamed]])).toBe(
+      "GPT-6.2 Sol (Codex)",
+    );
+    // The receiving machine's own label for a source wins.
+    expect(rowName(astra, [codex], [[named("codex", "Codex (work)", [])]])).toBe(
+      "gpt-6-astra (Codex)",
+    );
+  });
+
+  it("names a sourceless exclusion from any catalog and never reports a reorder (AC-03, AC-04)", () => {
+    const before = never([{ model: "gpt-6.2-sol" }, { model: "gpt-5-mini" }]);
+    const after = never([{ model: "gpt-5-mini" }, { model: "gpt-6.2-sol" }]);
+    expect(diffSetupValues(before, after, ["fallback"], [claude]).lists).toEqual([]);
+    const { lists } = diffSetupValues(never([]), before, ["fallback"], [claude], [[codexNamed]]);
+    expect(lists[0]!.added).toEqual(["GPT-6.2 Sol", "gpt-5-mini"]);
+  });
+
+  it("says which added rows cannot run on the receiving machine, and why (AC-05)", () => {
+    const { lists } = diffSetupValues(
+      machineSetupValues(withLanes([fable])),
+      machineSetupValues(withLanes([fable, astra, sel("acp_2", "gemini-4-neon")])),
+      ["tracks"],
+      [claude, provider("codex", ["gpt-6-astra"], { auth: { status: "unauthenticated" } })],
+      [[enterprise]],
+    );
+    expect(lists[0]!.blocked).toEqual([
+      { index: 0, row: "gpt-6-astra (Codex)", problem: "signed-out" },
+      { index: 1, row: "Gemini 4 Neon (Copilot Enterprise (abycrash))", problem: "no-source" },
+    ]);
+    // The receiving machine has that account under another id: say so.
+    const renamed = diffSetupValues(
+      machineSetupValues(withLanes([fable])),
+      machineSetupValues(withLanes([fable, sel("acp_2", "gemini-4-neon")])),
+      ["tracks"],
+      [claude, { ...enterprise, instanceId: ProviderInstanceId.make("copilotEnterprise") }],
+      [[enterprise]],
+    );
+    expect(renamed.lists[0]!.blocked).toEqual([
+      {
+        index: 0,
+        row: "Gemini 4 Neon (Copilot Enterprise (abycrash))",
+        problem: "no-source",
+        otherId: true,
+      },
+    ]);
+    // The source is on the machine but switched off: that is not another id.
+    const off = diffSetupValues(
+      machineSetupValues(withLanes([fable])),
+      machineSetupValues(withLanes([fable, sel("acp_2", "gemini-4-neon")])),
+      ["tracks"],
+      [
+        claude,
+        { ...enterprise, enabled: false },
+        { ...enterprise, instanceId: ProviderInstanceId.make("copilotEnterprise") },
+      ],
+    );
+    expect(off.lists[0]!.blocked).toEqual([
+      { index: 0, row: "Gemini 4 Neon (Copilot Enterprise (abycrash))", problem: "no-source" },
+    ]);
+
+    state.environments = [
+      machine("M5", withLanes([fable, astra, sel("acp_2", "gemini-4-neon")]), [
+        claude,
+        codex,
+        enterprise,
+      ]),
+      machine("m4", withLanes([fable]), [claude, codex]),
+    ];
+    render("M5");
+    expect(text(byMachine("m4"))).toContain("Added rows that cannot run on m4: 1");
+    act(() => button("Show changes").props.onClick());
+    expect(text(byMachine("m4"))).toContain(
+      "Gemini 4 Neon (Copilot Enterprise (abycrash))Skipped on m4: its source is not set up",
+    );
+  });
+
+  it("keeps a long group behind Show all, and Never continue on closed (AC-02)", () => {
+    const many = Array.from({ length: 8 }, (_, index) => sel("claudeAgent", `model-${index}`));
+    const wide = applyServerSettingsPatch(withLanes(many), {
+      providerLimitExcludedModels: [{ model: "gpt-5-mini" }, { model: "gpt-5.1" }],
+    });
+    state.environments = [machine("M5", wide), machine("m4", withLanes([]))];
+    render("M5");
+    act(() => button("Show changes").props.onClick());
+    const list = (key: string) => byMachine("m4").find((node) => node.props["data-list"] === key);
+    expect(text(list("complex"))).toContain("model-5 (Claude)");
+    expect(text(list("complex"))).not.toContain("model-6 (Claude)");
+    expect(text(list("excluded"))).toBe("Never continue onAdds · 2Show models");
+    act(() => button("Show all 8").props.onClick());
+    expect(text(list("complex"))).toContain("model-7 (Claude)");
+    act(() => button("Show models").props.onClick());
+    expect(text(list("excluded"))).toContain("gpt-5.1");
+  });
+
+  it("does not borrow another source's name for a generic id such as default", () => {
+    const grok = named("grok", "Grok Build", []);
+    const other = named("claudeAgent", "Claude", [["default", "Claude Default (Sonnet 5.5)"]]);
+    expect(rowName(sel("grok", "default"), [grok], [[other]])).toBe("default (Grok Build)");
+    const { lists } = diffSetupValues(
+      never([]),
+      never([{ model: "default" }]),
+      ["fallback"],
+      [grok],
+      [[other]],
+    );
+    expect(lists[0]!.added).toEqual(["default"]);
+  });
+
+  it("labels a skipped row by its place, not its name, when two rows share a name", () => {
+    const twin = named("acp_3", "Copilot Enterprise (abycrash)", [
+      ["gemini-4-neon", "Gemini 4 Neon"],
+    ]);
+    state.environments = [
+      machine(
+        "M5",
+        withLanes([fable, sel("acp_3", "gemini-4-neon"), sel("acp_2", "gemini-4-neon")]),
+        [claude, enterprise, twin],
+      ),
+      // m4 has the first of the two sources only.
+      machine("m4", withLanes([fable]), [claude, twin]),
+    ];
+    render("M5");
+    act(() => button("Show changes").props.onClick());
+    const added = byMachine("m4").find((node) => node.props["data-group"] === "added");
+    expect(text(added)).toBe(
+      "Adds · 2+Gemini 4 Neon (Copilot Enterprise (abycrash))" +
+        "+Gemini 4 Neon (Copilot Enterprise (abycrash))Skipped on m4: this source has another id there",
+    );
+  });
+
+  it("offers Show changes only when there are rows to show, and closes it on another choice", () => {
+    const advisorOff = applyServerSettingsPatch(withLanes([fable]), {
+      advisor: { enabled: false },
+    });
+    const advisorOn = applyServerSettingsPatch(withLanes([fable]), { advisor: { enabled: true } });
+    state.environments = [
+      machine("M5", advisorOn),
+      machine("m4", advisorOff),
+      machine("m1", withLanes([neon])),
+    ];
+    render("M5");
+    // m4 differs in a switch only: the chip says it all.
+    expect(text(byMachine("m4"))).toContain("AdvisorOff → On");
+    expect(byMachine("m4").findAll((node) => node.type === "button")).toEqual([]);
+    act(() => button("Show changes").props.onClick());
+    expect(text(byMachine("m1"))).toContain("gemini-4-neon (GitHub Copilot)");
+    act(() => state.pick!("m4"));
+    expect(text(byMachine("m1"))).not.toContain("gemini-4-neon");
+    expect(text(byMachine("m1"))).toContain("What m4's setup changes on m1:");
+  });
+
+  it("keeps an advisor model's name out of the chip (AC-01)", () => {
+    const withAdvisor = (model: ModelSelection) =>
+      applyServerSettingsPatch(withLanes([fable]), { advisor: { enabled: true, model } });
+    state.environments = [machine("M5", withAdvisor(fable)), machine("m4", withAdvisor(astra))];
+    render("M5");
+    const chip = byMachine("m4").find((node) => node.props["data-chip"] === "advisor.model");
+    expect(text(chip)).toBe("Advisor modelchanged");
+    act(() => button("Show changes").props.onClick());
+    expect(text(byMachine("m4").find((node) => node.props["data-field"] === "advisor.model"))).toBe(
+      "Advisor modelgpt-6-astra (Codex) → claude-fable-5-2 (Claude)",
+    );
+    expect(text(byMachine("m4"))).not.toContain("cannot run on m4");
+
+    // An advisor model m4 cannot run is counted and explained like an added row.
+    act(() => renderer?.unmount());
+    state.environments = [
+      machine("M5", withAdvisor(fable)),
+      machine("m4", withAdvisor(astra), [codex, copilot]),
+    ];
+    render("M5");
+    expect(text(byMachine("m4"))).toContain("Added rows that cannot run on m4: 1");
+    act(() => button("Show changes").props.onClick());
+    expect(
+      text(byMachine("m4").find((node) => node.props["data-field"] === "advisor.model")),
+    ).toContain("Skipped on m4: its source is not set up");
+  });
+
+  it("marks the other machine nearest this one's setup, whichever is selected (AC-06)", () => {
+    const environments = [
+      machine("M5", withLanes([fable, astra])),
+      machine("m4", withLanes([fable])),
+      machine("m1", withLanes([neon])),
+      machine("mini", null),
+    ];
+    expect(closestMachine(environments, "M5" as EnvironmentId)).toBe("m4");
+    // A machine that is already the same, a tie, or one differing machine: no badge.
+    expect(
+      closestMachine(
+        [...environments, machine("m2", withLanes([fable, astra]))],
+        "M5" as EnvironmentId,
+      ),
+    ).toBeNull();
+    expect(
+      closestMachine(
+        [environments[0]!, environments[1]!, machine("m1", withLanes([astra]))],
+        "M5" as EnvironmentId,
+      ),
+    ).toBeNull();
+    expect(closestMachine(environments.slice(0, 2), "M5" as EnvironmentId)).toBeNull();
+    state.environments = environments;
+    render("M5");
+    expect(text(byMachine("m4"))).toContain("Closest to this machine");
+    expect(text(byMachine("m1"))).not.toContain("Closest to this machine");
+  });
+});
+
 describe("SharedModelSetupCard phrases", () => {
   it("translates every phrase the card shows in every language (AC-07)", async () => {
     const NodeFS = await import("node:fs");
     const NodeURL = await import("node:url");
-    const source = NodeFS.readFileSync(
-      NodeURL.fileURLToPath(new URL("./SharedModelSetupCard.tsx", import.meta.url)),
-      "utf8",
-    );
+    const source = ["SharedModelSetupCard.tsx", "ShareSetupChoice.tsx", "sharedSetupLabels.ts"]
+      .map((file) =>
+        NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(`./${file}`, import.meta.url)), "utf8"),
+      )
+      .join("\n");
     const phrases = new Set<string>(
       [...source.matchAll(/\btx\(\s*("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string),
     );
-    for (const block of ["SECTION_LABELS", "LIST_LABELS", "FIELD_LABELS", "PROBLEMS"]) {
+    for (const block of [
+      "SECTION_LABELS",
+      "LIST_LABELS",
+      "FIELD_LABELS",
+      "PROBLEMS",
+      "PROBLEMS_THERE",
+    ]) {
       const start = source.indexOf(`${block}:`);
       const body = source.slice(start, source.indexOf("};", start));
       for (const m of body.matchAll(/:\s*("(?:[^"\\]|\\.)*"),/g))
         phrases.add(JSON.parse(m[1]!) as string);
     }
-    expect(phrases.size).toBeGreaterThan(50);
+    expect(phrases.size).toBeGreaterThan(65);
     const catalogs = await Promise.all(
       ["de", "es", "fr", "ja", "ko", "pt", "ru", "zh"].map(
         async (lang) =>
