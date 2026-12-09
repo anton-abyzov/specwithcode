@@ -2106,6 +2106,14 @@ export function makeAcpAdapterV2(
         // loaded or resumed since: a history rejection on one of them is
         // about the request built in the turn, not about restored history.
         const freshNativeSessionIds = yield* Ref.make(new Set<string>());
+        // Called wherever a session is loaded or resumed from saved history.
+        const forgetFreshNativeSession = (...sessionIds: ReadonlyArray<string>) =>
+          Ref.update(freshNativeSessionIds, (current) => {
+            if (!sessionIds.some((sessionId) => current.has(sessionId))) return current;
+            const next = new Set(current);
+            for (const sessionId of sessionIds) next.delete(sessionId);
+            return next;
+          });
         const runtimeTeardownState = yield* Ref.make<AcpRuntimeTeardownState>({ _tag: "Idle" });
         const runtimeCallbackGeneration = yield* Ref.make(0);
         const runtimeCallbackGenerationCounter = yield* Ref.make(0);
@@ -6996,13 +7004,7 @@ export function makeAcpAdapterV2(
                   detail: `ACP driver cannot load or resume session ${sessionId}`,
                 });
           rememberTerminalEnvironment(activated.sessionId, threadId);
-          yield* Ref.update(freshNativeSessionIds, (current) => {
-            if (!current.has(sessionId) && !current.has(activated.sessionId)) return current;
-            const next = new Set(current);
-            next.delete(sessionId);
-            next.delete(activated.sessionId);
-            return next;
-          });
+          yield* forgetFreshNativeSession(sessionId, activated.sessionId);
           return activated;
         });
 
@@ -8685,6 +8687,7 @@ export function makeAcpAdapterV2(
                     yield* Ref.set(activeSessionSetup, activated);
                     yield* Ref.set(activeSelection, null);
                     yield* Ref.set(activeInteractionMode, null);
+                    yield* forgetFreshNativeSession(sessionId, activated.sessionId);
                   }
                   const state = yield* Ref.get(snapshot);
                   const now = yield* DateTime.now;

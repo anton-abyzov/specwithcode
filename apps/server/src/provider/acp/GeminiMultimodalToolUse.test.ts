@@ -191,6 +191,55 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
     }),
   );
 
+  it.effect("uses the home Gemini CLI itself resolves on each platform", () =>
+    Effect.gen(function* () {
+      const { fs, root } = yield* home;
+      const windowsHome = `${root}/windows`;
+      const shellHome = `${root}/shell`;
+      const environment = { HOME: shellHome, USERPROFILE: windowsHome };
+      const run = (platform: NodeJS.Platform) =>
+        ensureGeminiMultimodalToolUseForSpawn({
+          agentId: "gemini",
+          spawn: {},
+          environment,
+          model: "gemini-4-neon",
+          fileSystem: fs,
+          platform,
+        });
+      assert.isTrue(yield* run("win32"));
+      assert.isTrue(yield* fs.exists(`${windowsHome}/.gemini/settings.json`));
+      assert.isFalse(yield* fs.exists(`${shellHome}/.gemini/settings.json`));
+      assert.isTrue(yield* run("darwin"));
+      assert.isTrue(yield* fs.exists(`${shellHome}/.gemini/settings.json`));
+    }),
+  );
+
+  it.effect("keeps a whole file when sessions start together", () =>
+    Effect.gen(function* () {
+      const { fs, root, file } = yield* home;
+      yield* fs.makeDirectory(`${root}/.gemini`, { recursive: true });
+      yield* fs.writeFileString(file, '{ "security": { "auth": { "selectedType": "vertex-ai" } } }');
+      const input = {
+        agentId: "gemini",
+        spawn: {},
+        environment: { HOME: root },
+        model: "gemini-4-neon",
+        fileSystem: fs,
+      };
+      yield* Effect.all(
+        Array.from({ length: 8 }, () => ensureGeminiMultimodalToolUseForSpawn(input)),
+        { concurrency: "unbounded" },
+      );
+      const settings = parseJsonc(yield* fs.readFileString(file)) as Record<string, unknown>;
+      assert.deepStrictEqual(settings.security, { auth: { selectedType: "vertex-ai" } });
+      assert.deepStrictEqual(settings.experimental, { dynamicModelConfiguration: true });
+      assert.deepStrictEqual(
+        (yield* fs.readDirectory(`${root}/.gemini`)).filter((name) => name.endsWith(".tmp")),
+        [],
+      );
+    }),
+  );
+
   it.effect("skips other agents and a file it cannot edit, without failing", () =>
     Effect.gen(function* () {
       const { fs, root, file } = yield* home;

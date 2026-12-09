@@ -365,7 +365,15 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
       // form Vertex AI rejects for the Gemini 4 models (see
       // GeminiMultimodalToolUse). Never fails the spawn.
       yield* ensureGeminiMultimodalToolUseForSpawn({
-        agentId: options.settings.agentId,
+        // A local install is Gemini CLI when its command is named gemini.
+        agentId:
+          options.settings.source === "local"
+            ? /^gemini(?:\.(?:exe|cmd|bat))?$/iu.test(
+                options.settings.commandPath.split(/[\\/]/u).pop() ?? "",
+              )
+              ? "gemini"
+              : undefined
+            : options.settings.agentId,
         spawn: pinnedSpawn,
         environment: options.environment,
         model: modelSelection?.model,

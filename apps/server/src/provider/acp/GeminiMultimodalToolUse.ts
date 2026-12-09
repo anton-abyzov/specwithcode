@@ -122,6 +122,8 @@ export function geminiMultimodalToolUseEdit(
   return next === source ? undefined : next;
 }
 
+let temporaryWrites = 0;
+
 /**
  * Brings the Gemini CLI settings file the spawned agent will read up to date
  * before its process starts. Never fails: a file that cannot be read, edited
@@ -145,9 +147,16 @@ export const ensureGeminiMultimodalToolUse = Effect.fn("ensureGeminiMultimodalTo
     const directory = file.slice(0, Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")));
     if (!exists && directory.length > 0)
       yield* fileSystem.makeDirectory(directory, { recursive: true });
-    const temporary = `${file}.${process.pid}.tmp`;
-    yield* fileSystem.writeFileString(temporary, next.endsWith("\n") ? next : `${next}\n`);
-    yield* fileSystem.rename(temporary, file);
+    // One name per write: two sessions starting together must never share a
+    // half-written file, and each renames a complete one into place.
+    temporaryWrites += 1;
+    const temporary = `${file}.${process.pid}-${temporaryWrites}.tmp`;
+    yield* fileSystem
+      .writeFileString(temporary, next.endsWith("\n") ? next : `${next}\n`)
+      .pipe(
+        Effect.andThen(fileSystem.rename(temporary, file)),
+        Effect.ensuring(fileSystem.remove(temporary, { force: true }).pipe(Effect.ignore)),
+      );
     return true;
   });
   return yield* write.pipe(
@@ -173,6 +182,7 @@ export const ensureGeminiMultimodalToolUseForSpawn = (input: {
   readonly environment: NodeJS.ProcessEnv;
   readonly model: string | undefined;
   readonly fileSystem: FileSystem.FileSystem;
+  readonly platform?: NodeJS.Platform | undefined;
 }) => {
   if (input.agentId !== "gemini") return Effect.succeed(false);
   const environment: NodeJS.ProcessEnv = {
@@ -181,11 +191,15 @@ export const ensureGeminiMultimodalToolUseForSpawn = (input: {
   };
   // The home the process will see; the server's own when the spawn replaces
   // the environment without naming one.
+  // Node's os.homedir(), which the CLI uses, reads USERPROFILE on Windows
+  // and HOME elsewhere.
+  const variables =
+    (input.platform ?? process.platform) === "win32"
+      ? (["USERPROFILE", "HOME"] as const)
+      : (["HOME", "USERPROFILE"] as const);
   const home =
-    environment.HOME?.trim() ||
-    environment.USERPROFILE?.trim() ||
-    input.environment.HOME?.trim() ||
-    input.environment.USERPROFILE?.trim();
+    variables.map((name) => environment[name]?.trim()).find(Boolean) ||
+    variables.map((name) => input.environment[name]?.trim()).find(Boolean);
   if (!home && !environment.GEMINI_CLI_HOME?.trim()) return Effect.succeed(false);
   return ensureGeminiMultimodalToolUse({
     environment,
