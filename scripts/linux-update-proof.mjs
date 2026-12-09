@@ -266,20 +266,16 @@ const pkexecRunsOf = (command) =>
     .stdout.split("\n")
     .filter((line) => line.includes(`COMMAND=${command}`)).length;
 const pkexecRuns = () => pkexecRunsOf("/bin/bash");
-/** Chromium's own line, from that process, when --remote-debugging-port could not be bound. */
-const devtoolsPortRefused = (pid) =>
+/** Whether the app process `pid` wrote a line containing `text` to the journal. */
+const appLogged = (pid, text) =>
   spawnSync(
     "journalctl",
-    ["-t", "specweave-studio-desktop.desktop", "--no-pager", "-q", "-o", "cat"],
-    {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    },
+    ["-t", "specweave-studio-desktop.desktop", "-S", "-30min", "--no-pager", "-q", "-o", "short"],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   )
     .stdout.split("\n")
     .some(
-      (line) =>
-        line.startsWith(`[${pid}:`) && line.includes("Cannot start http server for devtools"),
+      (line) => line.includes(`specweave-studio-desktop.desktop[${pid}]: `) && line.includes(text),
     );
 const helperRuns = () => pkexecRunsOf(HELPER);
 const hasHelper = (deb) =>
@@ -585,34 +581,36 @@ const prove = async () => {
     if (!link.endsWith(" (deleted)")) fail(`Binary not replaced: ${link}`);
     const runs = pkexecRuns();
     await install();
-    // The app's own relaunch is a new process on the new binary; the old one's link says "(deleted)".
-    const relaunched = await until("the app to relaunch itself", 120_000, () =>
-      appPids().find((pid) => {
+    await until("the replaced process to exit", 60_000, () => !existsSync(`/proc/${before}`));
+    // The app's own relaunch is a new process on the new binary that got as far as its window. It
+    // is read again on every poll: the first such process can be the short-lived one that only
+    // starts the app again without no_new_privs.
+    // The app starts its successor before it exits, so the successor can find the DevTools port
+    // still held and run without it. Only then, started and alive and with Chromium's own line as
+    // proof, does the proof start the app again to read the version. Anything else times out here.
+    const relaunch = await until("the app to relaunch itself and open its window", 180_000, () => {
+      const pid = appPids().find((candidate) => {
         try {
-          return pid !== before && readlinkSync(`/proc/${pid}/exe`) === APP;
+          return (
+            candidate !== before &&
+            readlinkSync(`/proc/${candidate}/exe`) === APP &&
+            appLogged(candidate, "main window created")
+          );
         } catch {
           return false;
         }
-      }),
-    );
+      });
+      if (pid === undefined) return false;
+      return updateState().then(
+        () => ({ pid, portLost: false }),
+        () =>
+          appLogged(pid, "Cannot start http server for devtools") ? { pid, portLost: true } : false,
+      );
+    });
     if (pkexecRuns() !== runs) fail("The relaunch ran the updater's install");
-    await until("the replaced process to exit", 60_000, () => !existsSync(`/proc/${before}`));
-    // The app starts its successor before it exits, so the successor can find the DevTools port
-    // still held and run without it. Only then, with that process alive and its own log line as
-    // proof, does the proof start the app again to read the version; any other silence fails below.
-    const portLost = await until("the relaunched app's window or its DevTools error", 120_000, () =>
-      updateState().then(
-        () => "answers",
-        () => {
-          if (!existsSync(`/proc/${relaunched}`))
-            fail(`The relaunched app (pid ${relaunched}) exited`);
-          return devtoolsPortRefused(relaunched) ? "lost" : false;
-        },
-      ),
-    );
-    if (portLost === "lost") {
+    if (relaunch.portLost) {
       log(
-        `relaunched app (pid ${relaunched}) could not bind DevTools port ${CDP_PORT}; starting it again to read it`,
+        `relaunched app (pid ${relaunch.pid}) opened its window without DevTools port ${CDP_PORT}; starting it again to read it`,
       );
       await relaunchOnFeed(previous);
     }
