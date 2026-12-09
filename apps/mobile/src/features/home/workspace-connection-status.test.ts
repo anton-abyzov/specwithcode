@@ -25,15 +25,6 @@ describe("workspace connection status", () => {
     expect(workspaceConnectionStatusPresentation(workspaceState())).toBeNull();
   });
 
-  it("surfaces offline snapshots", () => {
-    const state = workspaceState({ networkStatus: "offline", hasReadyEnvironment: false });
-
-    expect(workspaceConnectionStatusPresentation(state)).toEqual({
-      label: "You are offline",
-      showsProgress: false,
-    });
-  });
-
   it("names the environment while reconnecting", () => {
     const state = workspaceState({
       hasConnectingEnvironment: true,

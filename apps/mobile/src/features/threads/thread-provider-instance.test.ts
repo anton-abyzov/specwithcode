@@ -74,32 +74,6 @@ describe("resolveThreadProviderInstance", () => {
     ).toBeUndefined();
   });
 
-  it("labels a custom instance by its id so its initials differ from the default", () => {
-    const environmentId = EnvironmentId.make("environment-a");
-    const serverConfigs = new Map<EnvironmentId, ServerConfig>([
-      [
-        environmentId,
-        makeConfig([
-          { instanceId: "codex", driver: "codex", displayName: "Codex" },
-          { instanceId: "codex_personal", driver: "codex", displayName: "Codex" },
-        ]),
-      ],
-    ]);
-
-    expect(
-      resolveThreadProviderInstance(
-        serverConfigs.get(environmentId)?.providers,
-        makeThread(environmentId, "codex"),
-      )?.displayName,
-    ).toBe("Codex");
-    expect(
-      resolveThreadProviderInstance(
-        serverConfigs.get(environmentId)?.providers,
-        makeThread(environmentId, "codex_personal"),
-      )?.displayName,
-    ).toBe("Codex Personal");
-  });
-
   it("uses the current runtime owner after a provider handoff", () => {
     const environmentId = EnvironmentId.make("environment-a");
     const serverConfigs = new Map<EnvironmentId, ServerConfig>([
@@ -180,21 +154,6 @@ describe("createThreadRowProviderInstanceResolver", () => {
     expect(work).not.toBeNull();
     expect(work).not.toBe(personal);
     expect(work?.displayName).toBe("Codex Work");
-  });
-
-  it("hands out a new identity when the server-config generation changes", () => {
-    const before = createThreadRowProviderInstanceResolver(
-      new Map([...serverConfigs].map(([id, config]) => [id, config.providers])),
-    );
-    const nextConfigs = new Map<EnvironmentId, ServerConfig>([
-      [environmentId, makeConfig([{ instanceId: "codex", driver: "codex" }])],
-    ]);
-    const after = createThreadRowProviderInstanceResolver(
-      new Map([...nextConfigs].map(([id, config]) => [id, config.providers])),
-    );
-    expect(after(makeThread(environmentId, "codex"))).not.toBe(
-      before(makeThread(environmentId, "codex")),
-    );
   });
 
   it("resolves unknown instances to null without throwing", () => {

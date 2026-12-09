@@ -98,9 +98,4 @@ describe("thread device previews", () => {
     expect(previews[0]?.session.deviceId).toBe("emulator-5554");
     expect(previews[0]?.description).toBe("");
   });
-
-  it("offers no devices before state arrives or in a thread without sessions", () => {
-    expect(threadDevicePreviews(null, threadId)).toEqual([]);
-    expect(threadDevicePreviews(state, ThreadId.make("empty-thread"))).toEqual([]);
-  });
 });

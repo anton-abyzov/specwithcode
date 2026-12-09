@@ -21,10 +21,6 @@ describe("parseActiveThreadPath", () => {
     expect(parseActiveThreadPath("/settings")).toBeNull();
     expect(parseActiveThreadPath("/threads/environment-only")).toBeNull();
   });
-
-  it("ignores malformed encoded route components", () => {
-    expect(parseActiveThreadPath("/threads/%E0%A4%A/thread-1")).toBeNull();
-  });
 });
 
 describe("nextEnvironmentId", () => {

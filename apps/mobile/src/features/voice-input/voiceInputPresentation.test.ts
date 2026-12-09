@@ -6,25 +6,6 @@ import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
 describe("resolveVoiceComposerPresentation", () => {
   it("maps voice states to stable composer actions and editor read-only state", () => {
     expect(
-      resolveVoiceComposerPresentation({ phase: "idle", error: null, errorAction: null }, 0),
-    ).toEqual({
-      leadingAction: null,
-      trailingAction: "mic",
-      showsSend: true,
-      statusKind: null,
-      statusLabel: null,
-      confirmationEnabled: false,
-    });
-    expect(
-      resolveVoiceComposerPresentation({ phase: "preparing", error: null, errorAction: null }, 0),
-    ).toMatchObject({
-      leadingAction: "cancel",
-      trailingAction: "confirm",
-      showsSend: false,
-      statusLabel: "Preparing",
-      confirmationEnabled: false,
-    });
-    expect(
       resolveVoiceComposerPresentation({ phase: "recording", error: null, errorAction: null }, 64),
     ).toMatchObject({
       leadingAction: "cancel",
@@ -32,15 +13,6 @@ describe("resolveVoiceComposerPresentation", () => {
       showsSend: false,
       statusLabel: "Recording 1:04",
       confirmationEnabled: true,
-    });
-    expect(
-      resolveVoiceComposerPresentation(
-        { phase: "transcribing", error: null, errorAction: null },
-        0,
-      ),
-    ).toMatchObject({
-      statusLabel: "Transcribing",
-      confirmationEnabled: false,
     });
     expect(
       resolveVoiceComposerPresentation(

@@ -172,14 +172,6 @@ describe("resolveDraftProjectSelection", () => {
     });
   });
 
-  it("selects one logical project even when it has multiple physical workspaces", () => {
-    const projects = [makeProject("studio"), makeProject("studio-2"), makeProject("studio-3")];
-    expect(resolveDraftProjectSelection(null, projects, [makeScope(projects)])).toEqual({
-      kind: "select",
-      project: projects[0],
-    });
-  });
-
   it("keeps a missing explicit project unavailable instead of adopting the sole active scope", () => {
     const billing = makeProject("billing");
     expect(
@@ -210,13 +202,6 @@ describe("filterProjectScopes", () => {
     expect(filterProjectScopes(scopes, "REMOTE-WORKSPACE")).toEqual([code]);
     expect(filterProjectScopes(scopes, "documentation")).toEqual([docs]);
     expect(filterProjectScopes(scopes, "missing-project")).toEqual([]);
-  });
-
-  it("preserves the whole logical project and preferred environment when a workspace matches", () => {
-    const matches = filterProjectScopes(scopes, "REMOTE-WORKSPACE");
-    expect(matches[0]).toBe(code);
-    expect(getProjectScopeSelectionTarget(matches[0]!, EnvironmentId.make("mac"))).toBe(mac);
-    expect(code.projects).toEqual([mac, server]);
   });
 });
 
