@@ -1,0 +1,387 @@
+/**
+ * The one-time choice on the shared model setup card (1711 AC-05): which
+ * machine's setup every machine shares. Each machine shows what the chosen
+ * setup changes on it as one chip per part; the rows are behind "Show
+ * changes" (1732). Nothing changes until it is applied.
+ */
+import { type EnvironmentId, MACHINE_SETUP_SECTIONS } from "@specweave-studio/contracts";
+import { machineSetupValues } from "@specweave-studio/shared/sharedModelSetup";
+import { useState } from "react";
+
+import { type TranslatePhrase, useTx } from "../../i18n";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Radio, RadioGroup } from "../ui/radio-group";
+import {
+  diffSetupValues,
+  type RowProblem,
+  type SetupFieldChange,
+  type SetupListChange,
+  setupDistance,
+} from "./machineSetupDiff";
+import {
+  FIELD_LABELS,
+  LIST_LABELS,
+  PROBLEMS_THERE,
+  type SetupEnvironment,
+} from "./sharedSetupLabels";
+
+/** Rows a group shows before "Show all". "Never continue on" runs to dozens, so it shows none. */
+const GROUP_ROWS = 6;
+
+type Diff = {
+  readonly lists: ReadonlyArray<SetupListChange>;
+  readonly fields: ReadonlyArray<SetupFieldChange>;
+};
+
+/** Switches and "none" read in the window's language; names and numbers stay as they are. */
+const shown = (tx: TranslatePhrase, value: string) =>
+  value === "On" ? tx("On") : value === "Off" ? tx("Off") : value === "none" ? tx("none") : value;
+
+/**
+ * The other machine whose setup differs least from this machine's, or null
+ * when fewer than two differ or the least is shared by two.
+ */
+export function closestMachine(
+  environments: ReadonlyArray<SetupEnvironment>,
+  thisId: EnvironmentId,
+): EnvironmentId | null {
+  const mine = environments.find((e) => e.environmentId === thisId)?.serverConfig;
+  if (mine === null || mine === undefined) return null;
+  const own = machineSetupValues(mine.settings);
+  const distances = environments
+    .flatMap((e) =>
+      e.environmentId === thisId || e.connection.phase !== "connected" || e.serverConfig === null
+        ? []
+        : [
+            {
+              id: e.environmentId,
+              distance: setupDistance(
+                own,
+                machineSetupValues(e.serverConfig.settings),
+                MACHINE_SETUP_SECTIONS,
+                mine.providers,
+              ),
+            },
+          ],
+    )
+    .filter((entry) => entry.distance > 0)
+    .sort((a, b) => a.distance - b.distance);
+  const [first, second] = distances;
+  if (first === undefined || second === undefined || first.distance === second.distance)
+    return null;
+  return first.id;
+}
+
+/** "Daily +1 −2 reordered": one part of the setup and how much of it changes. */
+function ListChip(props: { readonly change: SetupListChange }) {
+  const tx = useTx();
+  const { change } = props;
+  return (
+    <li
+      data-chip={change.list}
+      className="flex items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5"
+    >
+      <span className="font-medium">{tx(LIST_LABELS[change.list])}</span>
+      {change.added.length > 0 ? (
+        <span className="text-success-foreground">
+          <span className="sr-only">{tx("adds")} </span>+{change.added.length}
+        </span>
+      ) : null}
+      {change.removed.length > 0 ? (
+        <span className="text-destructive-foreground">
+          <span className="sr-only">{tx("removes")} </span>−{change.removed.length}
+        </span>
+      ) : null}
+      {change.moved.length > 0 ? (
+        <span className="text-muted-foreground">{tx("reordered")}</span>
+      ) : null}
+      {change.updated.length > 0 ? (
+        <span className="text-muted-foreground">
+          <span className="sr-only">{tx("changes effort or Ultracode of")} </span>
+          {tx("{count} changed", { count: change.updated.length })}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+
+/** One kind of change to a list: its rows one per line, the long ones behind a button. */
+function RowGroup(props: {
+  readonly kind: "added" | "removed" | "moved" | "updated";
+  readonly label: string;
+  readonly rows: ReadonlyArray<string>;
+  readonly limit: number;
+  readonly problems: ReadonlyMap<string, RowProblem>;
+  readonly machine: string;
+}) {
+  const tx = useTx();
+  const [all, setAll] = useState(false);
+  if (props.rows.length === 0) return null;
+  const rows =
+    all || props.rows.length <= props.limit ? props.rows : props.rows.slice(0, props.limit);
+  const sign = props.kind === "added" ? "+" : props.kind === "removed" ? "−" : "·";
+  const tone =
+    props.kind === "added"
+      ? "text-success-foreground"
+      : props.kind === "removed"
+        ? "text-destructive-foreground"
+        : "text-muted-foreground";
+  return (
+    <div data-group={props.kind} className="flex flex-col gap-0.5">
+      <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+        <span>
+          {props.label} · {props.rows.length}
+        </span>
+        {rows.length < props.rows.length ? (
+          <Button size="xs" variant="outline" onClick={() => setAll(true)}>
+            {tx("Show all {count}", { count: props.rows.length })}
+          </Button>
+        ) : null}
+      </div>
+      {rows.length > 0 ? (
+        <ul className="flex flex-col gap-0.5">
+          {rows.map((row) => {
+            const problem = props.kind === "added" ? props.problems.get(row) : undefined;
+            return (
+              <li key={row} className="flex gap-1.5">
+                <span aria-hidden className={`w-3 shrink-0 text-center ${tone}`}>
+                  {sign}
+                </span>
+                <span className="min-w-0 break-words">
+                  {row}
+                  {problem !== undefined ? (
+                    <span className="block text-warning-foreground">
+                      {tx("Skipped on {machine}: {reason}", {
+                        machine: props.machine,
+                        reason: tx(PROBLEMS_THERE[problem]),
+                      })}
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** Every changed row of one machine, part by part. */
+function ChangeDetail(props: { readonly diff: Diff; readonly machine: string }) {
+  const tx = useTx();
+  return (
+    <div className="mt-2 flex flex-col divide-y divide-border/60 border-t border-border/60 text-xs">
+      {props.diff.lists.map((change) => {
+        const limit = change.list === "excluded" ? 0 : GROUP_ROWS;
+        const problems = new Map(change.blocked.map((entry) => [entry.row, entry.problem]));
+        const group = { limit, problems, machine: props.machine };
+        return (
+          <div
+            key={change.list}
+            data-list={change.list}
+            className="grid gap-x-3 gap-y-1 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]"
+          >
+            <span className="font-medium">{tx(LIST_LABELS[change.list])}</span>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <RowGroup kind="added" label={tx("Adds")} rows={change.added} {...group} />
+              <RowGroup kind="removed" label={tx("Removes")} rows={change.removed} {...group} />
+              <RowGroup kind="moved" label={tx("New order")} rows={change.moved} {...group} />
+              <RowGroup
+                kind="updated"
+                label={tx("Changes effort or Ultracode")}
+                rows={change.updated}
+                {...group}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ShareSetupChoice(props: {
+  readonly environments: ReadonlyArray<SetupEnvironment>;
+  readonly thisId: EnvironmentId;
+  readonly writable: ReadonlySet<EnvironmentId>;
+  readonly busy?: boolean;
+  readonly onApply: (chosen: SetupEnvironment) => void;
+}) {
+  const tx = useTx();
+  const readable = props.environments.filter(
+    (e) => e.connection.phase === "connected" && e.serverConfig !== null,
+  );
+  const [chosenId, setChosenId] = useState<string>(props.thisId);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const chosen = readable.find((e) => e.environmentId === chosenId) ?? readable[0];
+  if (chosen === undefined || chosen.serverConfig === null) return null;
+  const chosenConfig = chosen.serverConfig;
+  const values = machineSetupValues(chosenConfig.settings);
+  const closest = closestMachine(props.environments, props.thisId);
+  return (
+    <section
+      id="shared-model-setup"
+      aria-label={tx("Share one model setup")}
+      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+    >
+      <div>
+        <h3 className="text-sm font-semibold">{tx("Use one model setup on all your machines")}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {tx(
+            "Tracks, the Sources order, Review, the advisor and fallback are then the same on every paired machine, and an edit on any of them reaches the rest. Each machine can still keep a section as its own. Pick the setup to start from:",
+          )}
+        </p>
+      </div>
+      <RadioGroup
+        aria-label={tx("Start from")}
+        value={chosen.environmentId}
+        onValueChange={(value) => setChosenId(String(value))}
+      >
+        <ul className="flex flex-col gap-2">
+          {props.environments.map((environment) => {
+            const config = environment.serverConfig;
+            const connected = environment.connection.phase === "connected" && config !== null;
+            const isChosen = environment.environmentId === chosen.environmentId;
+            const diff =
+              connected && !isChosen
+                ? diffSetupValues(
+                    machineSetupValues(config.settings),
+                    values,
+                    MACHINE_SETUP_SECTIONS,
+                    config.providers,
+                    // The chosen machine knows its own rows best; then any other machine.
+                    [
+                      chosenConfig.providers,
+                      ...readable.flatMap((e) =>
+                        e === chosen || e === environment || e.serverConfig === null
+                          ? []
+                          : [e.serverConfig.providers],
+                      ),
+                    ],
+                  )
+                : null;
+            const same = diff !== null && diff.lists.length + diff.fields.length === 0;
+            const differs = diff !== null && !same;
+            const blocked = diff?.lists.reduce((sum, change) => sum + change.blocked.length, 0);
+            const isOpen = open.has(environment.environmentId);
+            return (
+              <li
+                key={environment.environmentId}
+                data-machine={environment.label}
+                className="rounded-md border border-border/70 px-3 py-2 text-sm"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2">
+                    <Radio value={environment.environmentId} disabled={!connected} />
+                    <span className="font-medium">{environment.label}</span>
+                  </label>
+                  {environment.environmentId === props.thisId ? (
+                    <Badge variant="outline" size="sm">
+                      {tx("This machine")}
+                    </Badge>
+                  ) : null}
+                  {isChosen ? (
+                    <Badge variant="info" size="sm">
+                      {tx("Shared setup")}
+                    </Badge>
+                  ) : !connected ? (
+                    <Badge variant="warning" size="sm">
+                      {tx("Offline")}
+                    </Badge>
+                  ) : same ? (
+                    <Badge variant="outline" size="sm">
+                      {tx("Already the same")}
+                    </Badge>
+                  ) : null}
+                  {environment.environmentId === closest ? (
+                    <Badge variant="success" size="sm">
+                      {tx("Closest to this machine")}
+                    </Badge>
+                  ) : null}
+                  <span className="flex-1" />
+                  {differs ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setOpen((current) => {
+                          const next = new Set(current);
+                          if (!next.delete(environment.environmentId))
+                            next.add(environment.environmentId);
+                          return next;
+                        })
+                      }
+                    >
+                      {isOpen ? tx("Hide changes") : tx("Show changes")}
+                    </Button>
+                  ) : null}
+                </div>
+                {!connected ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {tx("Takes the shared setup from a paired machine when it is back online.")}
+                  </p>
+                ) : !isChosen && !props.writable.has(environment.environmentId) ? (
+                  <p className="mt-1 text-xs text-warning-foreground">
+                    {tx(
+                      "This window cannot change settings on {machine}. It takes the shared setup from a paired machine that may; allow it on {machine} in Settings > Machines > Who can run work here.",
+                      { machine: environment.label },
+                    )}
+                  </p>
+                ) : null}
+                {differs ? (
+                  <div className="mt-1.5 flex flex-col gap-1.5 text-xs">
+                    <span className="text-muted-foreground">
+                      {tx("What {chosen}'s setup changes on {machine}:", {
+                        chosen: chosen.label,
+                        machine: environment.label,
+                      })}
+                    </span>
+                    <ul className="flex flex-wrap gap-1.5">
+                      {diff.lists.map((change) => (
+                        <ListChip key={change.list} change={change} />
+                      ))}
+                      {diff.fields.map((field) => (
+                        <li
+                          key={field.field}
+                          data-chip={field.field}
+                          className="flex items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5"
+                        >
+                          <span className="font-medium">{tx(FIELD_LABELS[field.field])}</span>
+                          <span className="text-muted-foreground">
+                            {`${shown(tx, field.from)} → ${shown(tx, field.to)}`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    {blocked !== undefined && blocked > 0 ? (
+                      <span className="text-warning-foreground">
+                        {tx("Added rows that cannot run on {machine}: {count}", {
+                          machine: environment.label,
+                          count: blocked,
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                {differs && isOpen ? (
+                  <ChangeDetail diff={diff} machine={environment.label} />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      </RadioGroup>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={props.busy === true} onClick={() => props.onApply(chosen)}>
+          {tx("Share {machine}'s setup with every machine", { machine: chosen.label })}
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          {tx("Each machine's current setup is kept on this device, so it can be put back.")}
+        </span>
+      </div>
+    </section>
+  );
+}

@@ -49,6 +49,8 @@ export interface SetupListChange {
   readonly moved: ReadonlyArray<string>;
   /** Same model on the same source, with another effort or Ultracode. */
   readonly updated: ReadonlyArray<string>;
+  /** Added rows that cannot run on the machine as saved, with the reason. */
+  readonly blocked: ReadonlyArray<{ readonly row: string; readonly problem: RowProblem }>;
 }
 
 export interface SetupFieldChange {
@@ -57,20 +59,67 @@ export interface SetupFieldChange {
   readonly to: string;
 }
 
-/** "GPT-6 Sol (Codex)": the model and the source it runs on, as `providers` name them. */
-export function rowName(entry: ModelSelection, providers: Providers): string {
-  const provider = providers.find((candidate) => candidate.instanceId === entry.instanceId);
-  const model = describeModel(provider, entry.model).name ?? entry.model;
-  return `${model} (${provider?.displayName ?? entry.instanceId})`;
+/** Normalised spelling of a model id, for matching one model across catalogs. */
+const slugKey = (model: string) => model.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+/** The name any catalog gives `model`, whatever source lists it. */
+function modelNameAnywhere(model: string, catalogs: ReadonlyArray<Providers>): string | undefined {
+  const key = slugKey(model);
+  for (const exact of [true, false])
+    for (const providers of catalogs)
+      for (const provider of providers) {
+        const found = provider.models.find((candidate) =>
+          exact ? candidate.slug === model : slugKey(candidate.slug) === key,
+        );
+        if (found?.name) return found.name;
+      }
+  return undefined;
 }
 
-function sourceName(instanceId: string, providers: Providers): string {
-  return providers.find((p) => p.instanceId === instanceId)?.displayName ?? instanceId;
+/**
+ * "GPT-6 Sol (Codex)": the model and the source it runs on, as `providers`
+ * name them. A machine that has neither the source nor the model would show
+ * raw ids, so `others` (the catalogs of the other machines, the nearest
+ * first) name what `providers` cannot.
+ */
+export function rowName(
+  entry: ModelSelection,
+  providers: Providers,
+  others: ReadonlyArray<Providers> = [],
+): string {
+  let source: string | undefined;
+  let model: string | undefined;
+  for (const catalog of [providers, ...others]) {
+    const provider = catalog.find((candidate) => candidate.instanceId === entry.instanceId);
+    if (provider === undefined) continue;
+    source ??= provider.displayName;
+    model ??= describeModel(provider, entry.model).name;
+    if (model !== undefined) break;
+  }
+  model ??= modelNameAnywhere(entry.model, [providers, ...others]);
+  return `${model ?? entry.model} (${source ?? entry.instanceId})`;
 }
 
-function excludedName(entry: Excluded, providers: Providers): string {
-  if (entry.instanceId === undefined) return entry.model;
-  return rowName({ instanceId: entry.instanceId, model: entry.model }, providers);
+function sourceName(
+  instanceId: string,
+  providers: Providers,
+  others: ReadonlyArray<Providers>,
+): string {
+  for (const catalog of [providers, ...others]) {
+    const provider = catalog.find((candidate) => candidate.instanceId === instanceId);
+    if (provider?.displayName !== undefined) return provider.displayName;
+  }
+  return instanceId;
+}
+
+function excludedName(
+  entry: Excluded,
+  providers: Providers,
+  others: ReadonlyArray<Providers>,
+): string {
+  if (entry.instanceId === undefined)
+    return modelNameAnywhere(entry.model, [providers, ...others]) ?? entry.model;
+  return rowName({ instanceId: entry.instanceId, model: entry.model }, providers, others);
 }
 
 /** One model on one source, whatever spelling the catalog uses for it. */
@@ -82,8 +131,7 @@ function sameRow(a: ModelSelection, b: ModelSelection, providers: Providers): bo
 }
 
 function sameExcluded(a: Excluded, b: Excluded): boolean {
-  const norm = (model: string) => model.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  return a.instanceId === b.instanceId && norm(a.model) === norm(b.model);
+  return a.instanceId === b.instanceId && slugKey(a.model) === slugKey(b.model);
 }
 
 const optionsKey = (entry: ModelSelection) => JSON.stringify(entry.options ?? []);
@@ -127,6 +175,7 @@ export function unrunnableRows(
   section: MachineSetupSection,
   values: MachineSetupValues,
   providers: Providers,
+  others: ReadonlyArray<Providers> = [],
 ): ReadonlyArray<UnrunnableRow> {
   const lists: Array<[SetupListKey, ReadonlyArray<ModelSelection> | undefined]> =
     section === "tracks"
@@ -142,7 +191,7 @@ export function unrunnableRows(
   return lists.flatMap(([list, entries]) =>
     (entries ?? []).flatMap((entry) => {
       const problem = rowProblem(entry, providers);
-      return problem === null ? [] : [{ list, row: rowName(entry, providers), problem }];
+      return problem === null ? [] : [{ list, row: rowName(entry, providers, others), problem }];
     }),
   );
 }
@@ -154,15 +203,23 @@ function listDiff<T>(
   same: (a: T, b: T) => boolean,
   name: (entry: T) => string,
   changed: (a: T, b: T) => boolean,
+  more: {
+    /** False for a set: its order means nothing, so a move is not a change. */
+    readonly ordered?: boolean;
+    readonly problem?: (entry: T) => RowProblem | null;
+  } = {},
 ): SetupListChange | null {
   const added = after.filter((entry) => !before.some((old) => same(old, entry)));
   const removed = before.filter((entry) => !after.some((now) => same(now, entry)));
   const keptBefore = before.filter((entry) => after.some((now) => same(now, entry)));
   const keptAfter = after.filter((entry) => before.some((old) => same(old, entry)));
-  const moved = keptAfter.filter((entry, index) => {
-    const was = keptBefore[index];
-    return was === undefined || !same(was, entry);
-  });
+  const moved =
+    more.ordered === false
+      ? []
+      : keptAfter.filter((entry, index) => {
+          const was = keptBefore[index];
+          return was === undefined || !same(was, entry);
+        });
   const updated = keptAfter.filter((entry) => {
     const old = before.find((candidate) => same(candidate, entry));
     return old !== undefined && changed(old, entry);
@@ -174,24 +231,34 @@ function listDiff<T>(
     removed: removed.map(name),
     moved: moved.map(name),
     updated: updated.map(name),
+    blocked: added.flatMap((entry) => {
+      const problem = more.problem?.(entry) ?? null;
+      return problem === null ? [] : [{ row: name(entry), problem }];
+    }),
   };
 }
 
-function show(value: unknown, providers: Providers): string {
+function show(value: unknown, providers: Providers, others: ReadonlyArray<Providers>): string {
   if (value === undefined) return "—";
   if (value === null) return "none";
   if (typeof value === "boolean") return value ? "On" : "Off";
   if (typeof value === "object" && "instanceId" in value)
-    return rowName(value as ModelSelection, providers);
+    return rowName(value as ModelSelection, providers, others);
   return String(value);
 }
 
-/** What changes on one machine when `next` replaces `current`, for the given sections. */
+/**
+ * What changes on one machine when `next` replaces `current`, for the given
+ * sections. `providers` is that machine's catalog: it decides which rows are
+ * the same and which added rows cannot run there. `others` only names rows
+ * that catalog does not know.
+ */
 export function diffSetupValues(
   current: MachineSetupValues,
   next: MachineSetupValues,
   sections: ReadonlyArray<MachineSetupSection>,
   providers: Providers,
+  others: ReadonlyArray<Providers> = [],
 ): { readonly lists: SetupListChange[]; readonly fields: SetupFieldChange[] } {
   const keys = new Set<MachineSetupKey>(
     sections.flatMap((section) => MACHINE_SETUP_SECTION_KEYS[section]),
@@ -212,13 +279,18 @@ export function diffSetupValues(
         a ?? [],
         b ?? [],
         (x, y) => sameRow(x, y, providers),
-        (entry) => rowName(entry, providers),
+        (entry) => rowName(entry, providers, others),
         (x, y) => optionsKey(x) !== optionsKey(y),
+        { problem: (entry) => rowProblem(entry, providers) },
       ),
     );
   const field = (key: SetupFieldKey, a: unknown, b: unknown) => {
     if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null))
-      fields.push({ field: key, from: show(a, providers), to: show(b, providers) });
+      fields.push({
+        field: key,
+        from: show(a, providers, others),
+        to: show(b, providers, others),
+      });
   };
   if (keys.has("modelLanes")) {
     rows("daily", current.modelLanes?.routine, next.modelLanes?.routine);
@@ -231,7 +303,7 @@ export function diffSetupValues(
         current.defaultModelProviders ?? [],
         next.defaultModelProviders ?? [],
         (x, y) => x === y,
-        (id) => sourceName(id, providers),
+        (id) => sourceName(id, providers, others),
         () => false,
       ),
     );
@@ -263,9 +335,35 @@ export function diffSetupValues(
         current.providerLimitExcludedModels ?? [],
         next.providerLimitExcludedModels ?? [],
         sameExcluded,
-        (entry) => excludedName(entry, providers),
+        (entry) => excludedName(entry, providers, others),
         () => false,
+        { ordered: false },
       ),
     );
   return { lists, fields };
+}
+
+/**
+ * How far apart two setups are: one for each row added, removed or given
+ * other options, one for a list whose order differs, one for each field.
+ */
+export function setupDistance(
+  a: MachineSetupValues,
+  b: MachineSetupValues,
+  sections: ReadonlyArray<MachineSetupSection>,
+  providers: Providers,
+): number {
+  const { lists, fields } = diffSetupValues(a, b, sections, providers);
+  return (
+    fields.length +
+    lists.reduce(
+      (sum, change) =>
+        sum +
+        change.added.length +
+        change.removed.length +
+        change.updated.length +
+        (change.moved.length > 0 ? 1 : 0),
+      0,
+    )
+  );
 }

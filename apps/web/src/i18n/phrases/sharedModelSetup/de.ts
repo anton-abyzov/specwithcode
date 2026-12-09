@@ -72,7 +72,6 @@ export const sharedModelSetupDe: PhraseCatalog = {
   "its source is not set up here": "seine Quelle ist hier nicht eingerichtet",
   "not installed here": "hier nicht installiert",
   removes: "entfernt",
-  reorders: "ordnet neu",
   "runs without Ultracode here": "läuft hier ohne Ultracode",
   "signed out here": "hier abgemeldet",
   "{list}: {row} is skipped on this machine, {reason}. It stays in the shared setup.":
@@ -83,4 +82,25 @@ export const sharedModelSetupDe: PhraseCatalog = {
   On: "An",
   Off: "Aus",
   none: "keins",
+  reordered: "neu geordnet",
+  "{count} changed": "{count} geändert",
+  "Skipped on {machine}: {reason}": "Auf {machine} übersprungen: {reason}",
+  Adds: "Fügt hinzu",
+  Removes: "Entfernt",
+  "New order": "Neue Reihenfolge",
+  "Changes effort or Ultracode": "Ändert Aufwand oder Ultracode",
+  "Closest to this machine": "Diesem Rechner am ähnlichsten",
+  "Hide changes": "Änderungen ausblenden",
+  "Show changes": "Änderungen anzeigen",
+  "What {chosen}'s setup changes on {machine}:":
+    "Was die Einrichtung von {chosen} auf {machine} ändert:",
+  "Added rows that cannot run on {machine}: {count}":
+    "Hinzugefügte Zeilen, die auf {machine} nicht laufen können: {count}",
+  "its source is not set up": "die Quelle ist nicht eingerichtet",
+  "its source does not list this model": "die Quelle führt dieses Modell nicht",
+  "billed per token": "Abrechnung pro Token",
+  "its billing is unknown": "die Abrechnung ist unbekannt",
+  "signed out": "abgemeldet",
+  "not installed": "nicht installiert",
+  "runs without Ultracode": "läuft ohne Ultracode",
 };

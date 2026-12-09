@@ -72,7 +72,6 @@ export const sharedModelSetupEs: PhraseCatalog = {
   "its source is not set up here": "su fuente no está configurada aquí",
   "not installed here": "no instalado aquí",
   removes: "quita",
-  reorders: "reordena",
   "runs without Ultracode here": "funciona sin Ultracode aquí",
   "signed out here": "sesión cerrada aquí",
   "{list}: {row} is skipped on this machine, {reason}. It stays in the shared setup.":
@@ -83,4 +82,25 @@ export const sharedModelSetupEs: PhraseCatalog = {
   On: "Activado",
   Off: "Desactivado",
   none: "ninguno",
+  reordered: "reordenado",
+  "{count} changed": "{count} con cambios",
+  "Skipped on {machine}: {reason}": "Omitida en {machine}: {reason}",
+  Adds: "Añade",
+  Removes: "Quita",
+  "New order": "Nuevo orden",
+  "Changes effort or Ultracode": "Cambia el esfuerzo o Ultracode",
+  "Closest to this machine": "La más parecida a este equipo",
+  "Hide changes": "Ocultar cambios",
+  "Show changes": "Mostrar cambios",
+  "What {chosen}'s setup changes on {machine}:":
+    "Lo que la configuración de {chosen} cambia en {machine}:",
+  "Added rows that cannot run on {machine}: {count}":
+    "Filas añadidas que no pueden ejecutarse en {machine}: {count}",
+  "its source is not set up": "su fuente no está configurada",
+  "its source does not list this model": "su fuente no incluye este modelo",
+  "billed per token": "se cobra por token",
+  "its billing is unknown": "su facturación es desconocida",
+  "signed out": "sesión cerrada",
+  "not installed": "no instalado",
+  "runs without Ultracode": "se ejecuta sin Ultracode",
 };

@@ -48,11 +48,27 @@ try {
       const text = await card.innerText();
       if (state === "choice") {
         NodeAssert.match(text, /Use one model setup on all your machines/);
-        NodeAssert.match(
-          text,
-          /Complex: adds GPT-6 Astra \(Codex\); removes GPT-6 Astra \(GitHub Copilot\)/,
-        );
         NodeAssert.match(text, /Share M5's setup with every machine/);
+        // Collapsed (1732): chips with counts, no model name and no raw source id.
+        const m4 = page.locator('[data-machine="m4"]');
+        const collapsed = await m4.innerText();
+        NodeAssert.match(collapsed, /What M5's setup changes on m4:/);
+        NodeAssert.match(collapsed, /Never continue on\s*(adds\s*)?\+4\s*(removes\s*)?−9/);
+        NodeAssert.match(collapsed, /Closest to this machine/);
+        NodeAssert.match(collapsed, /Added rows that cannot run on m4: 4/);
+        NodeAssert.doesNotMatch(text, /Gemini 4 Neon|acpRegistry|gpt-|reorder/);
+        await card.screenshot({ path: NodePath.join(output, `${state}-${theme}.png`) });
+        // Expanded: display names from the machine that has the source, exclusions still closed.
+        await m4.getByRole("button", { name: "Show changes" }).click();
+        const open = await m4.innerText();
+        NodeAssert.match(open, /Gemini 4 Neon \(Copilot Enterprise \(abycrash\)\)/);
+        NodeAssert.match(open, /Skipped on m4: its source is not set up/);
+        NodeAssert.doesNotMatch(open, /acpRegistry|gemini-4-neon|gpt-5-mini/);
+        await card.screenshot({ path: NodePath.join(output, `${state}-open-${theme}.png`) });
+        await m4.locator('[data-list="excluded"] [data-group="removed"] button').click();
+        NodeAssert.match(await m4.innerText(), /gpt-5-mini/);
+        await page.close();
+        continue;
       } else {
         NodeAssert.match(text, /One model setup on all your machines/);
         NodeAssert.match(text, /GPT-6 Astra \(Codex\) is skipped on this machine, signed out here/);
@@ -62,8 +78,29 @@ try {
       await card.screenshot({ path: NodePath.join(output, `${state}-${theme}.png`) });
       await page.close();
     }
+  // A narrow window (1732 AC-07): nothing wider than the page, collapsed or open.
+  const narrow = await browser.newPage({
+    viewport: { width: 420, height: 900 },
+    deviceScaleFactor: 2,
+    reducedMotion: "reduce",
+  });
+  narrow.on("pageerror", (error) => errors.push(String(error)));
+  await narrow.goto(`${origin}/?state=choice&width=narrow`);
+  const narrowCard = narrow.locator("section").first();
+  await narrowCard.waitFor();
+  const fits = () =>
+    narrow.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    );
+  NodeAssert.equal(await fits(), true);
+  await narrowCard.screenshot({ path: NodePath.join(output, "choice-narrow.png") });
+  const closed = narrow.getByRole("button", { name: "Show changes" });
+  while ((await closed.count()) > 0) await closed.first().click();
+  NodeAssert.equal(await fits(), true);
+  await narrowCard.screenshot({ path: NodePath.join(output, "choice-narrow-open.png") });
+  await narrow.close();
   NodeAssert.deepEqual(errors, []);
-  console.log(`ok: 4 screenshots in ${output}`);
+  console.log(`ok: 8 screenshots in ${output}`);
 } finally {
   await browser.close();
   server.close();
