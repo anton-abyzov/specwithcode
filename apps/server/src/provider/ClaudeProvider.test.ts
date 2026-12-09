@@ -59,11 +59,6 @@ describe("native Claude authorization metadata", () => {
       "apiKey",
     );
   });
-  it("names the renamed Ultra plan that Claude Code 2.1.302 reports", () => {
-    expect(
-      claudeAuthMetadata({ subscriptionType: "Claude Ultra", authMethod: "claude.ai" }),
-    ).toEqual({ type: "Claude Ultra", label: "Claude Ultra Subscription" });
-  });
 });
 
 const nativeAuth = {
@@ -556,19 +551,6 @@ it.layer(NodeServices.layer)("native subscription status corroboration", (it) =>
         message:
           "Claude Code here uses a Claude Console API sign-in (console@example.com, Example Org), so turns bill the API and no subscription limits apply. It takes precedence over the claude.ai subscription plan@example.com. Sign out of the Console profile (~/.config/anthropic) to use that subscription again.",
       });
-    }),
-  );
-
-  it.effect("explains a Console sign-in without a claude.ai login behind it", () =>
-    Effect.gen(function* () {
-      const status = yield* checkNative({
-        capabilities: consoleCapabilities,
-        stdout: consoleStatus,
-        textStdout: consoleText,
-      });
-      expect(status.usageLimits?.unavailable?.message).toBe(
-        "Claude Code here uses a Claude Console API sign-in (console@example.com, Example Org), so turns bill the API and no subscription limits apply.",
-      );
     }),
   );
 

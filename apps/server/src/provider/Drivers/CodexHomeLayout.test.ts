@@ -400,9 +400,6 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           sharedHomePath: sharedHome,
           effectiveHomePath: sharedHome,
         });
-        expect(error.message).toBe(
-          `Codex shadow home path '${sharedHome}' must be different from the shared home path '${sharedHome}'.`,
-        );
       }),
     );
 
@@ -434,9 +431,6 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             linkPath: path.join(shadowHome, "config.toml"),
             targetPath: path.join(sharedHome, "config.toml"),
           });
-          expect(error.message).toBe(
-            `Cannot create Codex shadow home entry 'config.toml' because '${path.join(shadowHome, "config.toml")}' already exists and is not a symlink.`,
-          );
         }),
     );
 

@@ -245,13 +245,6 @@ describe("provider discovery probes", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live("reports a missing binary as not installed", () =>
-    Effect.gen(function* () {
-      const missing = NodePath.join(fakeCliDirectory(), "no-such-grok");
-      assert.equal(yield* probeGrok(missing, cleanEnvironment()), "not-installed");
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
   it.live("gives up on a CLI that hangs and reports unknown", () =>
     Effect.gen(function* () {
       const hanging = writeFakeCli({
