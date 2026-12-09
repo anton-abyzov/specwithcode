@@ -63,6 +63,23 @@ private actor HeldWatchExchange {
     await phone.release()
   }
 
+  @Test func workPastItsLimitIsCancelled() async throws {
+    var cancelled = false
+    await #expect(throws: WatchLiveLimit.TimedOut.self) {
+      try await WatchLiveLimit.run(.milliseconds(50)) {
+        while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        cancelled = true
+      }
+    }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !cancelled, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(cancelled)
+  }
+
+  @Test func workInsideItsLimitReturnsItsValue() async throws {
+    #expect(try await WatchLiveLimit.run(.seconds(5)) { 7 } == 7)
+  }
+
   @Test func aWatchConnectivityFailureKeepsItsCode() async throws {
     let channel = WatchLiveChannel { _ in throw WatchLiveStall.link(domain: "WCErrorDomain", code: 7007) }
     await #expect(throws: LiveUnavailable.phoneUnreachable) {

@@ -33,8 +33,11 @@ struct WatchLiveView: View {
     .onDisappear { run.end(.leftScreen) }
     // A lowered wrist no longer ends a running conversation (1742 AC-05):
     // background audio keeps the app going. Only a start still waiting ends.
-    .onChange(of: phase) { _, value in run.sceneChanged(active: value == .active) }
-    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+    // `.inactive` is a permission sheet, a notification or a glance away,
+    // and ends nothing.
+    .onChange(of: phase) { _, value in if value == .background { run.wentToBackground() } }
+    // The system posts this on its own thread; the closure runs on the main actor.
+    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { note in
       // Only an interruption that begins ends it, not the note that one is over.
       let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
       guard raw == AVAudioSession.InterruptionType.began.rawValue, run.busy else { return }
@@ -74,6 +77,10 @@ private final class WatchLiveRun {
         try session.setCategory(.playAndRecord, mode: .voiceChat)
         try session.setActive(true)
         let audio = EngineLiveAudio()
+        audio.onStopped = { [weak self] what in
+          guard let self, self.attempt == id else { return }
+          self.finish(.audioInterrupted, "\(what) Start again to continue.")
+        }
         let channel = WatchLiveChannel(exchange: WatchLiveConnection.exchange)
         let turn = LiveTurn(transport: RelayLiveTransport(channel: channel), microphone: audio, playback: audio)
         self.turn = turn
@@ -90,7 +97,12 @@ private final class WatchLiveRun {
       } catch {
         guard attempt == id else { return }
         if let problem = error as? LiveUnavailable {
-          finish(LiveEndCause(ended: problem), Self.message(problem, stall: channel?.stall))
+          if problem == .unsupported, let system = turn?.microphoneError {
+            // The Watch's own microphone or audio engine refused, not the Mac.
+            finish(.unsupported, "The Watch’s microphone could not start: \(system.localizedDescription)")
+          } else {
+            finish(LiveEndCause(ended: problem), Self.message(problem, stall: channel?.stall))
+          }
         } else {
           // The audio session or engine refused: say what the system said.
           finish(.unsupported, "Live audio could not start: \(error.localizedDescription)")
@@ -107,21 +119,35 @@ private final class WatchLiveRun {
     }
   }
 
-  func sceneChanged(active: Bool) {
-    guard busy, !active else { return }
+  func wentToBackground() {
+    guard busy else { return }
     // Still connecting with the screen off: nothing is running to keep.
     if listening { wentDark = true } else { finish(.leftScreen, "The Watch screen turned off before live voice connected. Start again.") }
   }
 
   private var seconds: Int { began.map { Int((ContinuousClock.now - $0).components.seconds) } ?? 0 }
 
-  /// What to say when the session's last message arrived.
+  /// What to say when a running session's last message arrived. A session
+  /// that was running did reach the Mac, so these do not reuse the start's
+  /// "the Mac did not answer".
   private func ended(_ problem: LiveUnavailable?) -> String {
-    guard let problem else { return "Persi ended the conversation after a quiet pause. Start again to continue." }
-    if wentDark, problem == .phoneUnreachable || problem == .unreachable {
-      return "The conversation stopped while the Watch screen was off\(Self.code(channel?.stall)). Start again to continue."
+    let stall = channel?.stall
+    switch problem {
+    case nil:
+      // The Mac gives no reason for its 2 minute quiet window, nor for a
+      // session another start replaced; this does not claim which.
+      return "Persi’s Mac closed the conversation. That is usually its 2 minute quiet pause. Start again to continue."
+    case .phoneUnreachable, .unreachable:
+      if wentDark { return "The conversation stopped while the Watch screen was off\(Self.code(stall)). Start again to continue." }
+      if stall != nil { return Self.message(.phoneUnreachable, stall: stall) }
+      return problem == .unreachable
+        ? "Persi’s Mac ended the conversation or went offline. Start again to continue."
+        : "The Watch and your iPhone lost touch for a few seconds, so the conversation ended. Start again to continue."
+    case .needsUnlock:
+      return "Your iPhone locked, so the conversation ended. Unlock it, or start again to talk with it locked."
+    case let problem?:
+      return Self.message(problem, stall: stall)
     }
-    return Self.message(problem, stall: channel?.stall)
   }
 
   private func finish(_ cause: LiveEndCause, _ message: String) {

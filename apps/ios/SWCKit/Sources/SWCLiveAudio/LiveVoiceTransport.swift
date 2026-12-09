@@ -16,8 +16,10 @@ public enum LiveEvent: Hashable, Sendable {
 public enum LiveEndCause: String, Hashable, Sendable {
   /// The person ended it.
   case user
-  /// Nobody spoke for the Mac's quiet window.
-  case quiet
+  /// The Mac closed it without a reason. Its quiet window ends this way, and
+  /// so does a session another start from the same iPhone replaced: the wire
+  /// gives both no reason, so this does not claim which.
+  case macClosed
   case timeLimit
   case budget
   /// iOS took the iPhone's background time back.
@@ -37,11 +39,10 @@ public enum LiveEndCause: String, Hashable, Sendable {
   case leftScreen
   case unsupported
 
-  /// What the session's last message says. No cause is the Mac's ordinary
-  /// close, which on a session nobody hung up is its quiet window.
+  /// What the session's last message says.
   public init(ended problem: LiveUnavailable?) {
     switch problem {
-    case nil: self = .quiet
+    case nil: self = .macClosed
     case .sessionLimit: self = .timeLimit
     case .spendLimit: self = .budget
     case .phoneSuspended: self = .phonePaused

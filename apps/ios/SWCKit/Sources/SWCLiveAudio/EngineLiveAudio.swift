@@ -24,6 +24,11 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
   private var tapped = false
   private var queued = 0
   private var generation = 0
+  private var watching: [any NSObjectProtocol] = []
+
+  /// The engine stopped by itself after a route or media-services change,
+  /// with what happened. Nothing is heard or played after this.
+  public var onStopped: (@MainActor (String) -> Void)?
 
   nonisolated static var wireFormat: AVAudioFormat {
     AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(PCMFramer.sampleRate), channels: 1, interleaved: true)!
@@ -58,19 +63,55 @@ public final class EngineLiveAudio: LiveMicrophone, LivePlayback {
       Self.log.error("no microphone format: \(format.sampleRate, privacy: .public) Hz, \(format.channelCount, privacy: .public) channels")
       throw LiveUnavailable.unsupported
     }
-    guard AVAudioConverter(from: format, to: wire) != nil else { throw LiveUnavailable.unsupported }
+    guard AVAudioConverter(from: format, to: wire) != nil else {
+      Self.log.error("no converter from the microphone format \(format.description, privacy: .public)")
+      throw LiveUnavailable.unsupported
+    }
     input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tapBlock(wire: wire, deliver: onSamples))
     tapped = true
     engine.prepare()
-    do { try engine.start() } catch { stop(); throw error }
+    do { try engine.start() } catch {
+      Self.log.error("audio engine did not start: \(error.localizedDescription, privacy: .public); microphone \(format.description, privacy: .public)")
+      stop()
+      throw error
+    }
     player.play()
-    Self.log.info("microphone open: \(format.sampleRate, privacy: .public) Hz, \(format.channelCount, privacy: .public) channels, voice processing \(input.isVoiceProcessingEnabled, privacy: .public)")
+    watch()
+    // Without voice processing Persi's own answer can reach the microphone
+    // and read as the person speaking over it: the log says which mode ran.
+    Self.log.info("microphone open: \(format.sampleRate, privacy: .public) Hz, \(format.channelCount, privacy: .public) channels, voice processing \(input.isVoiceProcessingEnabled ? "on" : "off (no echo cancellation)", privacy: .public)")
   }
 
   public func stop() {
+    for token in watching { NotificationCenter.default.removeObserver(token) }
+    watching = []
     if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
     flush()
     engine.stop()
+  }
+
+  /// A route change stops the engine, and a media-services reset kills it;
+  /// either would leave the screen on "Listening" with nothing running.
+  private func watch() {
+    watching.append(Self.observe(.AVAudioEngineConfigurationChange, object: engine) { [weak self] in
+      guard let self, self.tapped, !self.engine.isRunning else { return }
+      Self.log.error("audio engine stopped after a configuration change")
+      self.onStopped?("The audio route changed and live audio stopped.")
+    })
+    #if !os(macOS)
+    watching.append(Self.observe(AVAudioSession.mediaServicesWereResetNotification, object: nil) { [weak self] in
+      guard let self, self.tapped else { return }
+      Self.log.error("media services were reset")
+      self.onStopped?("The system restarted audio and live audio stopped.")
+    })
+    #endif
+  }
+
+  /// Not isolated: the system posts these on its own threads.
+  private nonisolated static func observe(_ name: Notification.Name, object: AnyObject?, _ then: @escaping @MainActor () -> Void) -> any NSObjectProtocol {
+    NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { _ in
+      Task { @MainActor in then() }
+    }
   }
 
   /// The microphone tap. Not isolated: AVFAudio calls it on its own queue,

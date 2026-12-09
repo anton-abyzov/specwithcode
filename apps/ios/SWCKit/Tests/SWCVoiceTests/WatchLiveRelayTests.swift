@@ -50,7 +50,7 @@ import SWCWire
     let voice = FakeVoiceRpc()
   }
 
-  func make(startLimit: Duration = .seconds(12)) -> (WatchLiveRelay, World) {
+  func make(startLimit: Duration = .seconds(13), silenceLimit: Duration = .seconds(8)) -> (WatchLiveRelay, World) {
     let world = World()
     let relay = WatchLiveRelay(
       routes: .init(
@@ -66,6 +66,7 @@ import SWCWire
       ),
       selectedVoice: { world.voiceId },
       startLimit: startLimit,
+      silenceLimit: silenceLimit,
       makeChannel: { rpc in
         let channel = FakeLiveChannel(login: rpc === world.voice ? "voice" : "full")
         channel.openError = world.openError
@@ -332,7 +333,7 @@ import SWCWire
     _ = await relay.handle(.start(id, locale: "en_US"))
     world.opened[1].onMessage?(.ended(reason: nil))
     _ = await relay.handle(.exchange(id, []))
-    #expect(relay.lastEnded?.cause == .quiet)
+    #expect(relay.lastEnded?.cause == .macClosed)
 
     id = UUID()
     _ = await relay.handle(.start(id, locale: "en_US"))
@@ -350,5 +351,61 @@ import SWCWire
     world.locked = true
     #expect(failed(await relay.handle(.exchange(id, []))) == .needsUnlock)
     #expect(relay.lastEnded?.cause == .phoneLocked)
+  }
+
+  /// The start's one deadline counts from when the packet arrived, so waits
+  /// before the Mac is asked cannot push the reply past the Watch's limit.
+  @Test func aStartThatArrivedTooLongAgoIsRefusedWithoutAskingTheMac() async {
+    let (relay, world) = make(startLimit: .seconds(13))
+    let answer = await relay.handle(.start(UUID(), locale: "en_US"), arrived: .now - .seconds(14))
+    #expect(failed(answer) == .unreachable)
+    #expect(world.opened.first?.request == nil, "The Mac was never asked")
+    #expect(!relay.isActive)
+  }
+
+  /// A start given up is cancelled, so it cannot reach the Mac after a newer one.
+  @Test func aStartGivenUpIsCancelled() async throws {
+    let (relay, world) = make(startLimit: .milliseconds(80))
+    var cancelled = false
+    world.whileOpening = {
+      while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+      cancelled = true
+    }
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !cancelled, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(cancelled)
+  }
+
+  /// The Watch ending a start still opening cancels the open as well.
+  @Test func theWatchEndingAStartStillOpeningCancelsIt() async throws {
+    let (relay, world) = make()
+    var cancelled = false
+    world.whileOpening = {
+      while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+      cancelled = true
+    }
+    let id = UUID()
+    async let answer = relay.handle(.start(id, locale: "en_US"))
+    let deadline = ContinuousClock.now + .seconds(3)
+    while world.opened.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    _ = await relay.handle(.end(id))
+    #expect(failed(await answer) == .unreachable)
+    while !cancelled, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(cancelled)
+  }
+
+  /// A session given up because the Watch stopped asking says so on the
+  /// Watch's next exchange, once, instead of blaming the Mac.
+  @Test func aWatchThatWentSilentIsToldTheLinkLapsed() async throws {
+    let (relay, world) = make(silenceLimit: .milliseconds(60))
+    let id = UUID()
+    #expect(started(await relay.handle(.start(id, locale: "en_US"))) != nil)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while relay.isActive, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(relay.lastEnded?.cause == .watchSilent)
+    #expect(world.opened[0].sent.last == .close)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .phoneUnreachable)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable, "Said once")
   }
 }

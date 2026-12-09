@@ -11,11 +11,11 @@ public enum WatchLiveStall: Error, Hashable, Sendable {
   case notActivated
 }
 
-/// Runs `work` and gives up waiting after `limit`. The work is not cancelled:
-/// a WatchConnectivity send cannot be, so its late answer is dropped.
+/// Runs `work` and gives up waiting after `limit`, cancelling it. Work that
+/// cannot be cancelled (a WatchConnectivity send) has its late answer dropped.
 @MainActor
 public enum WatchLiveLimit {
-  public struct TimedOut: Error {}
+  public struct TimedOut: Error { public init() {} }
 
   private final class Gate<Value: Sendable> {
     var waiting: CheckedContinuation<Value, any Error>?
@@ -25,20 +25,24 @@ public enum WatchLiveLimit {
     }
   }
 
-  public static func run<Value: Sendable>(_ limit: Duration, _ work: @escaping @MainActor () async throws -> Value) async throws -> Value {
+  /// `onTask` receives the running work, so its owner can cancel it early.
+  public static func run<Value: Sendable>(_ limit: Duration, onTask: ((Task<Void, Never>) -> Void)? = nil, _ work: @escaping @MainActor () async throws -> Value) async throws -> Value {
     let gate = Gate<Value>()
     return try await withCheckedThrowingContinuation { continuation in
       gate.waiting = continuation
-      let timer = Task {
-        do { try await Task.sleep(for: limit) } catch { return }
-        gate.finish(.failure(TimedOut()))
-      }
-      Task {
+      var timer: Task<Void, Never>?
+      let running = Task {
         let result: Result<Value, any Error>
         do { result = .success(try await work()) } catch { result = .failure(error) }
-        timer.cancel()
+        timer?.cancel()
         gate.finish(result)
       }
+      timer = Task {
+        do { try await Task.sleep(for: limit) } catch { return }
+        gate.finish(.failure(TimedOut()))
+        running.cancel()
+      }
+      onTask?(running)
     }
   }
 }
@@ -50,8 +54,10 @@ public final class WatchLiveChannel: LiveRelayChannel {
   private let exchangeLimit: Duration
 
   /// `startLimit` bounds the whole start, so "Connecting…" always ends;
-  /// `exchangeLimit` bounds each later round trip.
-  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(10), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
+  /// `exchangeLimit` bounds each later round trip, and stays under the 8
+  /// seconds after which the iPhone gives a silent Watch up, so the Watch
+  /// reports a lost link itself.
+  public init(startLimit: Duration = .seconds(20), exchangeLimit: Duration = .seconds(6), exchange: @escaping @Sendable (WatchLivePacket) async throws -> WatchLiveAnswer) {
     self.exchange = exchange
     self.startLimit = startLimit
     self.exchangeLimit = exchangeLimit
