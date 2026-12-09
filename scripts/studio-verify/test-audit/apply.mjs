@@ -51,7 +51,7 @@ function isInert(stmt) {
  * The shape of a table row, for the question "does another row already give the table this
  * type?". Literals reduce to their widened type; anything else must match as text.
  */
-export function rowShape(node) {
+export function rowShape(node, nested = false) {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return "string";
   if (ts.isNumericLiteral(node)) return "number";
   if (ts.isPrefixUnaryExpression(node) && ts.isNumericLiteral(node.operand)) return "number";
@@ -61,14 +61,16 @@ export function rowShape(node) {
   if (node.kind === ts.SyntaxKind.NullKeyword) return "null";
   if (ts.isIdentifier(node) && node.text === "undefined") return "undefined";
   if (ts.isArrayLiteralExpression(node) && !node.elements.some(ts.isSpreadElement)) {
-    return `[${node.elements.map(rowShape).join(",")}]`;
+    // A row is a tuple; an array inside a row is inferred as an array of its element types.
+    const shapes = node.elements.map((element) => rowShape(element, true));
+    return nested ? `Array<${[...new Set(shapes)].sort().join("|")}>` : `[${shapes.join(",")}]`;
   }
   if (ts.isObjectLiteralExpression(node)) {
     const plain = node.properties.every(
       (p) => ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)),
     );
     if (plain) {
-      const parts = node.properties.map((p) => `${p.name.text}:${rowShape(p.initializer)}`);
+      const parts = node.properties.map((p) => `${p.name.text}:${rowShape(p.initializer, true)}`);
       return `{${parts.sort().join(",")}}`;
     }
   }
@@ -84,8 +86,15 @@ function eachRowObstacle(item, rowNumbers) {
   if (missing !== undefined) return `row ${missing} is not in the table`;
   const kept = table.elements.filter((_, i) => !rowNumbers.includes(i + 1));
   if (kept.length === 0) return "every row would go: delete the case instead";
-  const typed = (item.wrapper.typeArguments?.length ?? 0) > 0;
-  if (typed) return null;
+  // With explicit type arguments, or a callback whose parameters are all annotated, the rows
+  // that stay are still assignable whatever the table's inferred type becomes.
+  const callback = item.node.arguments.at(-1);
+  const annotated =
+    callback &&
+    (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
+    callback.parameters.length > 0 &&
+    callback.parameters.every((parameter) => parameter.type);
+  if ((item.wrapper.typeArguments?.length ?? 0) > 0 || annotated) return null;
   const keptShapes = new Set(kept.map(rowShape));
   const narrowing = rowNumbers.find((n) => !keptShapes.has(rowShape(table.elements[n - 1])));
   if (narrowing !== undefined) {
@@ -159,20 +168,19 @@ export function planFile(file, text, rows) {
       continue;
     }
     const elements = tableOf(item.wrapper).elements;
-    for (const number of numbers) {
-      const element = elements[number - 1];
-      const next = elements[number];
-      // Through the comma: up to the next row, or back over the previous comma for the last.
-      edits.push(
-        next
-          ? { start: element.getStart(sf), end: next.getStart(sf) }
-          : {
-              start: elements[number - 2]?.getEnd() ?? element.getStart(sf),
-              end: element.getEnd(),
-            },
-      );
-      result.rowsRemoved += 1;
+    const gone = new Set(numbers.map((n) => n - 1));
+    const lastKept = elements.findLastIndex((_, i) => !gone.has(i));
+    // A removed row goes with the comma after it; the rows after the last kept one go as one
+    // range that starts at that row's end, so no two ranges overlap.
+    for (const index of gone) {
+      if (index < lastKept) {
+        edits.push({ start: elements[index].getStart(sf), end: elements[index + 1].getStart(sf) });
+      }
     }
+    if (lastKept < elements.length - 1) {
+      edits.push({ start: elements[lastKept].getEnd(), end: elements.at(-1).getEnd() });
+    }
+    result.rowsRemoved += gone.size;
   }
   if (result.refused.length > 0) return result;
 

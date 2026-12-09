@@ -231,6 +231,16 @@ export function tableOf(wrapper) {
   return table && ts.isArrayLiteralExpression(table) ? table : null;
 }
 
+/** Row count of a table, also through `as const` and `satisfies`; null when it is not inline. */
+function rowCountOf(wrapper) {
+  if (!wrapper || !ts.isCallExpression(wrapper)) return null;
+  let table = wrapper.arguments[0];
+  while (table && (ts.isAsExpression(table) || ts.isSatisfiesExpression(table))) {
+    table = table.expression;
+  }
+  return table && ts.isArrayLiteralExpression(table) ? table.elements.length : null;
+}
+
 function isEachWrapper(wrapper) {
   if (!wrapper) return false;
   const callee = ts.isCallExpression(wrapper) ? wrapper.expression : wrapper.tag;
@@ -279,7 +289,6 @@ export function collect(file, text) {
         const callback = args.findLast(isFunctionLike);
         const titled = args[0] && !isFunctionLike(args[0]) ? titleOf(args[0], sf) : null;
         const each = isEachWrapper(found.wrapper);
-        const table = tableOf(found.wrapper);
         const scope = {
           kind: found.kind,
           title: titled?.title ?? null,
@@ -290,7 +299,7 @@ export function collect(file, text) {
           parent: ctx.scope,
           cases: [],
           children: [],
-          rows: each ? (table ? table.elements.length : null) : 1,
+          rows: each ? rowCountOf(found.wrapper) : 1,
         };
         scopes.push(scope);
         ctx.scope?.children.push(scope);
@@ -315,7 +324,6 @@ export function collect(file, text) {
         seen.set(key, occurrence);
         const stmt = statementOf(node);
         const each = isEachWrapper(found.wrapper);
-        const table = tableOf(found.wrapper);
         const flags = new Set(ctx.flags);
         if (each) flags.add("each");
         if (!isStatic) flags.add("title");
@@ -332,7 +340,7 @@ export function collect(file, text) {
           start_line: lineOf(start),
           end_line: lineOf(end),
           lines: lineOf(end) - lineOf(start) + 1,
-          rows: each ? (table ? table.elements.length : null) : 1,
+          rows: each ? rowCountOf(found.wrapper) : 1,
           dynamic: [...flags].sort(),
           skipped: /\b(?:skip|todo|skipIf|runIf|fails|failing)\b/.test(found.kind),
           ...signalsOf(text.slice(start, end)),

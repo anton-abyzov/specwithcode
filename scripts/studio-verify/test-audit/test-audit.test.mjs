@@ -270,6 +270,32 @@ it.each([["a"], ["b"]] as const)("const table", () => {});
   NodeAssert.equal(collect(file, after).cases[0].rows, 2);
 });
 
+NodeTest.test("removes neighbouring last rows together and reads nested arrays as arrays", (t) => {
+  const file = "a.test.ts";
+  const root = repo(t, {
+    [file]: `it.each(["a", "b", "c", ""])("%s is short", () => {});
+it.each([
+  { env: { A: "1" }, warnings: [ONE] },
+  { env: { A: "2" }, warnings: [ONE, ONE] },
+  { env: {}, warnings: [] },
+])("reads $env", () => {});
+it.each([[1, "a"], [2, undefined]])("typed %s", (n: number, s: string | undefined) => {});
+`,
+  });
+  const result = apply(root, [
+    row(file, "", "%s is short", "1/row3", "each-row"),
+    row(file, "", "%s is short", "1/row4", "each-row"),
+    row(file, "", "reads $env", "1/row2", "each-row"),
+    row(file, "", "typed %s", "1/row2", "each-row"),
+  ]);
+  NodeAssert.equal(result.exitCode, 0, result.output);
+  NodeAssert.deepEqual(result.skipped, []);
+  const rows = collect(file, NodeFS.readFileSync(NodePath.join(root, file), "utf8")).cases.map(
+    (c) => c.rows,
+  );
+  NodeAssert.deepEqual(rows, [2, 2, 1]);
+});
+
 NodeTest.test("a dry run reports and writes nothing", (t) => {
   const text = `it("a", () => {});\nit("b", () => {});\n`;
   const root = repo(t, { "a.test.ts": text });
