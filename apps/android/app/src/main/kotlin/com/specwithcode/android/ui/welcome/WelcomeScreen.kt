@@ -61,13 +61,13 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s4),
         ) {
-            // The launcher icon: the brand gradient tile, and the foreground layer whose central
+            // The launcher icon: the Persi tile, top left to bottom right, and the foreground layer whose central
             // 72dp of 108dp holds the mark.
             Box(
                 Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(colorResource(R.color.brand_tile_top), colorResource(R.color.brand_tile_bottom))))
+                    .background(Brush.linearGradient(listOf(colorResource(R.color.brand_tile_top), colorResource(R.color.brand_tile_center), colorResource(R.color.brand_tile_bottom))))
                     .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) { Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(108.dp)) }
