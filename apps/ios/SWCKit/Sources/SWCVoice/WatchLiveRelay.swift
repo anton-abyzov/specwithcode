@@ -63,6 +63,9 @@ public final class WatchLiveRelay {
   /// go earlier would let the open's own late calls bring it back up with
   /// nothing left to release it.
   private var releaseAfterOpen: [UUID: LiveUnavailable?] = [:]
+  /// A release the voice-only login is owed, held while an open is still in
+  /// flight or a newer start may use the same connection.
+  private var owedRelease: LiveUnavailable??
   /// The session given up because the Watch stopped asking, said once on its
   /// next exchange so the Watch does not blame the Mac.
   private var lapsed: UUID?
@@ -103,7 +106,10 @@ public final class WatchLiveRelay {
       suspended = nil
       lapsed = nil
       starting = id
-      defer { if starting == id { starting = nil } }
+      defer {
+        if starting == id { starting = nil }
+        settleLocked()
+      }
       let locked = routes.isLocked()
       let rpc: any VoiceRpc
       if locked {
@@ -265,9 +271,17 @@ public final class WatchLiveRelay {
     // voice-only connection back up; the Mac ends a session nobody listens
     // to after its own grace window.
     if opened { if release != nil { relay.cancel() } else { relay.send(.close) } }
-    // Not while a newer locked session is using the same connection; that
-    // one releases it when it ends.
-    if let release, !(activeIsLocked && active != nil), starting == nil { routes.lockedEnded(release) }
+    if let release { owedRelease = release }
+    settleLocked()
+  }
+
+  /// Lets the voice-only connection go once, when no open is still in flight
+  /// and no newer start or locked session is using it; a locked session
+  /// releases it itself when it ends.
+  private func settleLocked() {
+    guard let problem = owedRelease, releaseAfterOpen.isEmpty, starting == nil, !(activeIsLocked && active != nil) else { return }
+    owedRelease = nil
+    routes.lockedEnded(problem)
   }
 
   private func refuse(_ problem: LiveUnavailable, _ why: String) -> WatchLiveAnswer {
@@ -295,9 +309,10 @@ public final class WatchLiveRelay {
     pending.removeAll()
     quietUntil = .now
     if let ended, activeIsLocked {
-      if openInFlight { releaseAfterOpen[ended] = lockedProblem } else { routes.lockedEnded(lockedProblem) }
+      if openInFlight { releaseAfterOpen[ended] = lockedProblem } else { owedRelease = lockedProblem }
     }
     activeIsLocked = false
     lockedProblem = nil
+    settleLocked()
   }
 }

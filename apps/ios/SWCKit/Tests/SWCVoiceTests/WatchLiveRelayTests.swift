@@ -426,4 +426,40 @@ import SWCWire
     #expect(world.released == [.unreachable])
     #expect(world.opened[0].sent.count == sentBefore, "A late locked open is dropped, not closed over the released connection")
   }
+
+  @Test func aReleaseHeldForANewerStartIsNotLostWhenThatStartFails() async throws {
+    let (relay, world) = make(startLimit: .milliseconds(80))
+    world.locked = true
+    var held: CheckedContinuation<Void, Never>?
+    world.whileOpening = { await withCheckedContinuation { held = $0 } }
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    // A second start waits for its route while the first open is still unwinding.
+    world.holdReady = true
+    world.hasLogin = false
+    let second = Task { await relay.handle(.start(UUID(), locale: "en_US")) }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while world.waiting == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    held?.resume()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(world.released.isEmpty, "A newer start may use the connection: not released yet")
+    world.waiting?.resume()
+    #expect(failed(await second.value) == .needsUnlock)
+    #expect(world.released == [.unreachable], "Released once when the newer start failed")
+  }
+
+  @Test func aLockedSessionEndedWhileAnEarlierOpenUnwindsReleasesOnce() async throws {
+    let (relay, world) = make(startLimit: .milliseconds(80))
+    world.locked = true
+    var held: CheckedContinuation<Void, Never>?
+    world.whileOpening = { await withCheckedContinuation { held = $0 } }
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    // A start that arrived too long ago ends before its own open, with the first still in flight.
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"), arrived: .now - .seconds(1))) == .unreachable)
+    #expect(world.released.isEmpty, "The first open is still in flight")
+    held?.resume()
+    let deadline = ContinuousClock.now + .seconds(3)
+    while world.released.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(world.released == [.unreachable])
+  }
 }
