@@ -50,7 +50,7 @@ enum Captured {
       Issue.record("Expected appTooOld")
     } catch let TransportError.appTooOld(descriptor) {
       #expect(descriptor.protocolVersion == 3)
-      #expect(TransportError.appTooOld(descriptor).localizedDescription == "Wire Probe runs a newer SpecWithCode. Update the app to connect.")
+      #expect(TransportError.appTooOld(descriptor).localizedDescription == "Wire Probe runs a newer Persi. Update the app to connect.")
     }
   }
 
@@ -61,7 +61,7 @@ enum Captured {
       Issue.record("Expected serverTooOld")
     } catch let TransportError.serverTooOld(descriptor) {
       #expect(descriptor.protocolVersion == 1)
-      #expect(TransportError.serverTooOld(descriptor).localizedDescription == "Update SpecWithCode on Wire Probe to connect.")
+      #expect(TransportError.serverTooOld(descriptor).localizedDescription == "Update Persi on Wire Probe to connect.")
     }
   }
 
@@ -154,7 +154,7 @@ enum Captured {
   @Test func aPhoneWaitingForItsCodeIsNotTeamRulesOrARepair() async throws {
     let waiting = #"{"_tag":"EnvironmentAuthInvalidError","code":"auth_invalid","reason":"invalid_credential","teamRulesMessage":"Open SpecWithCode on m4 and type this code: K7QX2M","refusal":"device_not_approved","approvalCode":"K7QX2M","traceId":"t"}"#
     let fake = FakeHTTP { _ in (401, waiting) }
-    let expected = TransportError.awaitingApproval(code: "K7QX2M", message: "Open Persi on m4 and type this code: K7QX2M")
+    let expected = TransportError.awaitingApproval(code: "K7QX2M", message: "Open SpecWithCode on m4 and type this code: K7QX2M")
     await #expect(throws: expected) {
       try await MachineHTTP(transport: fake).websocketTicket(token: "tok", at: base)
     }
