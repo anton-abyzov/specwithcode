@@ -20,6 +20,7 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import {
   type ChangeProjectFolderInput,
@@ -119,6 +120,12 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: projectConcurrency,
     }),
+    /** A tick each time a file open in a viewer is written by something else (1728). */
+    watchFile: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:projects:watch-file",
+      tag: WS_METHODS.projectsWatchFile,
+      idleTtlMs: 0,
+    }),
     folderCheck: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:folder-check",
       tag: WS_METHODS.projectsFolderCheck,
@@ -127,6 +134,22 @@ export function createProjectEnvironmentAtoms<R, E>(
     resolvePath: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:resolve-path",
       tag: WS_METHODS.projectsResolvePath,
+    }),
+    // A board no project owns, by the one-file grant the desktop app got for it (1728).
+    // Commands, not a cached query: the grant id stays in the viewer's own memory.
+    readLooseFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:read-loose-file",
+      tag: WS_METHODS.projectsReadLooseFile,
+    }),
+    writeLooseFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:write-loose-file",
+      tag: WS_METHODS.projectsWriteLooseFile,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        // One loose save at a time per machine; the grant id is no key anywhere.
+        key: ({ environmentId }) => JSON.stringify([environmentId, "loose-file"]),
+      },
     }),
     folderStop: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:folder-stop",

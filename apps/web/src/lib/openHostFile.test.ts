@@ -1,9 +1,15 @@
-import type { ProjectPathMatch } from "@specweave-studio/contracts";
+import {
+  EnvironmentAuthorizationError,
+  LOOSE_FILE_REFUSAL,
+  ProjectLooseFileError,
+  type ProjectPathMatch,
+} from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   copyDestination,
   hostFileName,
+  looseFileFailure,
   planHostFileOpen,
   rememberHostFileOpen,
   takeHostFileOpen,
@@ -90,5 +96,22 @@ describe("hostFileName", () => {
     expect(copyDestination(".excalidraw", [".specweave/artifacts/whiteboard.excalidraw"])).toBe(
       ".specweave/artifacts/whiteboard-2.excalidraw",
     );
+  });
+});
+
+describe("looseFileFailure", () => {
+  it("keeps the server's own reason, and reads a refused session as a grant that ended", () => {
+    expect(
+      looseFileFailure(new ProjectLooseFileError({ failure: "conflict", message: "Changed." })),
+    ).toEqual({ failure: "conflict", message: "Changed." });
+    expect(
+      looseFileFailure(
+        new EnvironmentAuthorizationError({
+          message: "anything",
+          requiredScope: "filesystem:write",
+        }),
+      ),
+    ).toEqual({ failure: "refused", message: LOOSE_FILE_REFUSAL });
+    expect(looseFileFailure(new Error("socket closed")).failure).toBe("failed");
   });
 });

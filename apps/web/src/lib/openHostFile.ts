@@ -7,8 +7,13 @@
  * same way, with the folder it sits under kept for the viewer in memory, since
  * a full path never goes into a URL. A file no project owns is a loose file.
  */
-import type { ProjectPathMatch } from "@specweave-studio/contracts";
+import {
+  LOOSE_FILE_REFUSAL,
+  type ProjectLooseFileFailure,
+  type ProjectPathMatch,
+} from "@specweave-studio/contracts";
 import { WHITEBOARD_DIR, isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
+import { createContext } from "react";
 
 export type HostFileOpenPlan =
   | {
@@ -93,4 +98,44 @@ export function copyDestination(name: string, taken: ReadonlyArray<string>): str
     const candidate = `${WHITEBOARD_DIR}/${copy === 1 ? stem : `${stem}-${copy}`}${suffix}`;
     if (!used.has(candidate.toLowerCase())) return candidate;
   }
+}
+
+/**
+ * A loose board opened from Finder with a one-file grant (1728 D-03): the
+ * viewer that shows `path` reads and saves it by `grantId`. Held only in this
+ * React tree's memory, never in a URL, the history or storage; it is gone when
+ * the viewer closes or the window reloads.
+ */
+export interface LooseFileGrantTarget {
+  readonly path: string;
+  readonly grantId: string;
+}
+
+export const LooseFileGrantContext = createContext<LooseFileGrantTarget | null>(null);
+
+/** What a refused loose read or save means for the viewer, from whatever the call failed with. */
+export function looseFileFailure(error: unknown): {
+  readonly failure: ProjectLooseFileFailure;
+  readonly message: string;
+} {
+  if (typeof error === "object" && error !== null && "_tag" in error) {
+    const tagged = error as {
+      readonly _tag: unknown;
+      readonly failure?: unknown;
+      readonly message?: unknown;
+    };
+    if (
+      tagged._tag === "ProjectLooseFileError" &&
+      typeof tagged.failure === "string" &&
+      typeof tagged.message === "string"
+    )
+      return { failure: tagged.failure as ProjectLooseFileFailure, message: tagged.message };
+    // The machine does not take this window as the app's own: the same as a grant that ended.
+    if (tagged._tag === "EnvironmentAuthorizationError")
+      return { failure: "refused", message: LOOSE_FILE_REFUSAL };
+  }
+  return {
+    failure: "failed",
+    message: "The file could not be reached. Open it again from Finder.",
+  };
 }

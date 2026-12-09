@@ -36,8 +36,13 @@ const MAX_LINK_LENGTH = 8192;
 /** More than this many waiting opens means something is flooding the app, not a person. */
 const MAX_PENDING = 32;
 
+/**
+ * Every file here came from the operating system (`open-file`, a launch or a
+ * second launch's argument), never from a link or a drop, so each may be
+ * asked a one-file grant for when the main window takes it (`openFile.ts`).
+ */
 export type DesktopOpenRequest =
-  | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "file"; readonly path: string; readonly grantId?: string }
   | { readonly kind: "link"; readonly url: string };
 
 type Stat = (path: string) => { isFile(): boolean } | undefined;

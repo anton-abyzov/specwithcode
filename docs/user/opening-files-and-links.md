@@ -56,12 +56,25 @@ A board belongs to a project because of where it is. Nothing is imported or copi
 
 ### A board no project owns
 
-A board outside every project opens at once as a loose file. You can look at it but not change
-it. **Add to project…** copies it into the artifacts folder of the project you choose and opens
-the copy there, ready to edit. The original stays where it was.
+A board outside every project opens at once as a loose file, under **Loose files**, with no
+question first.
 
-SpecWithCode saves whiteboards, sheets and forms only inside project folders. To edit a board
-where it is, add its folder to a project in **Project settings > Folders**.
+- **Opened from Finder, Explorer or a file manager**, the board is editable where it is. Edits
+  save to that same file, and a change another app makes to the file shows up in the viewer.
+  The desktop app asks its own SpecWithCode service on this machine for permission to edit that
+  one file. Nothing else can ask for it: not a link, a web page, an agent or another machine.
+- **Dropped on the window, or named by a link**, a loose board opens view-only.
+
+A loose file still lacks what a project file has. It is on no **Artifacts** tab, has no link,
+and cannot be opened from your other machines. The permission to edit it ends when SpecWithCode
+restarts, or after 12 hours unused: open the file from Finder again to keep editing.
+
+**Add to project…** copies the board into the artifacts folder of the project you choose and
+opens the copy there. The original stays where it was, as last saved.
+
+Apart from a loose board opened from Finder, SpecWithCode saves whiteboards, sheets and forms
+only inside project folders. To keep a board where it is and give it a project, add its folder
+to a project in **Project settings > Folders**.
 
 ### Links to a project file
 

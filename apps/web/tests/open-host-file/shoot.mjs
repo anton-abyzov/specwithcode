@@ -4,7 +4,13 @@
 // script checks where each one opens: a project's board in its project, a board in a
 // project's extra folder in that project, a loose board view-only with "Add to
 // project…", links by project and path, refused links, and the server's refusal to
-// save a board outside a project folder.
+// save a board outside a project folder. Then the one-file grant (1728 D-03): the server
+// starts as the desktop app starts it (a launch secret on a bootstrap pipe), the script
+// mints a grant the way the desktop's main process does (the app's own session and the
+// host proof of the launch secret, posted to the loopback grant route), and checks that a
+// loose board with the grant is editable and saves to the same file, that the grant calls
+// refuse a made-up id and a session that is not the app's, and that a loose board without
+// a grant is still view-only.
 //
 // Build web, then server (the server bundles the web build). Usage:
 //   node apps/web/tests/open-host-file/shoot.mjs /absolute/owned/report-dir
@@ -60,6 +66,23 @@ NodeFS.mkdirSync(looseRoot, { recursive: true });
 NodeFS.writeFileSync(NodePath.join(projectRoot, "diagrams/plan.excalidraw"), BOARD);
 NodeFS.writeFileSync(NodePath.join(extraRoot, "extra.excalidraw"), BOARD);
 NodeFS.writeFileSync(NodePath.join(looseRoot, "loose.excalidraw"), BOARD);
+// Its own file, so the view-only case above never shares a board with the granted one.
+const grantedPath = NodePath.join(looseRoot, "granted.excalidraw");
+NodeFS.writeFileSync(grantedPath, BOARD);
+// The launch secret only the desktop's main process and its backend hold; derived as
+// packages/shared/src/desktopBootstrapToken.ts derives the window's token and the host proof.
+const launchSecret = NodeCrypto.randomBytes(32).toString("hex");
+const hmac = (label) => NodeCrypto.createHmac("sha256", launchSecret).update(label).digest("hex");
+// Every secret value of the run, so the logs and the scratch home can be searched for them.
+const secretValues = new Set([launchSecret]);
+const keep = (value) => {
+  if (typeof value === "string" && value.length > 0) secretValues.add(value);
+  return value;
+};
+const desktopToken = () =>
+  keep(hmac(`studio-desktop-bootstrap:${Math.floor(Date.now() / (12 * 60 * 60 * 1000))}`));
+const hostProof = () =>
+  keep(hmac(`studio-screen-share-host:${Math.floor(Date.now() / (10 * 60 * 1000))}`));
 const projectId = NodeCrypto.randomUUID();
 const projectTitle = "Board project";
 
@@ -84,6 +107,8 @@ const child = NodeChildProcess.spawn(
     "--base-dir",
     state,
     "--no-browser",
+    "--bootstrap-fd",
+    "3",
   ],
   {
     cwd: state,
@@ -97,12 +122,31 @@ const child = NodeChildProcess.spawn(
       LANG: "en_US.UTF-8",
       PWDEBUG: "0",
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", "pipe"],
   },
 );
+// What the desktop app hands a backend it starts: desktop mode and the launch secret.
+child.stdio[3].end(
+  `${JSON.stringify({
+    mode: "desktop",
+    noBrowser: true,
+    port,
+    studioHome: state,
+    host: "127.0.0.1",
+    desktopBootstrapToken: desktopToken(),
+    desktopBootstrapSecret: launchSecret,
+    tailscaleServeEnabled: false,
+    tailscaleServePort: 443,
+  })}\n`,
+);
 let serverLog = "";
-child.stdout.on("data", (chunk) => (serverLog = (serverLog + chunk).slice(-20000)));
-child.stderr.on("data", (chunk) => (serverLog = (serverLog + chunk).slice(-20000)));
+// All of it, kept apart from the tail, for the search for secrets at the end.
+let serverLogFull = "";
+for (const stream of [child.stdout, child.stderr])
+  stream.on("data", (chunk) => {
+    serverLog = (serverLog + chunk).slice(-20000);
+    serverLogFull += chunk;
+  });
 
 const playwrightEntry =
   process.env.STUDIO_PLAYWRIGHT_MODULE ??
@@ -255,38 +299,31 @@ let browser;
 let page;
 let failed = false;
 try {
-  const token = await new Promise((done, reject) => {
-    let output = "";
-    const timer = setTimeout(() => reject(new Error("Scratch server did not become ready")), 45000);
-    const observe = (chunk) => {
-      output += chunk;
-      const match = output.match(/(?:^|\n)Token: ([^\s]+)/);
-      if (match) {
-        clearTimeout(timer);
-        done(match[1]);
-      }
-    };
-    child.stdout.on("data", observe);
-    child.stderr.on("data", observe);
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Scratch server exited: ${code}`));
+  // Ready once the app's own token is accepted: the desktop app exchanges the token its
+  // launch secret gives for this window, as the window itself does.
+  const exchange = (subjectToken, label) =>
+    fetch(`${origin}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+        subject_token: subjectToken,
+        subject_token_type: "urn:specweave-studio:params:oauth:token-type:environment-bootstrap",
+        requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+        client_label: label,
+        client_device_type: "desktop",
+      }),
     });
-  });
-  // The one-time token the server prints, exchanged for an access token as the desktop app does.
-  const exchanged = await fetch(`${origin}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-      subject_token: token,
-      subject_token_type: "urn:specweave-studio:params:oauth:token-type:environment-bootstrap",
-      requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-      client_label: "Open host file check",
-    }),
-  });
-  NodeAssert.equal(exchanged.status, 200, "token exchange");
-  const accessToken = (await exchanged.json()).access_token;
+  let exchanged = null;
+  const readyBy = Date.now() + 60000;
+  while (exchanged === null) {
+    if (child.exitCode !== null) throw new Error(`Scratch server exited: ${child.exitCode}`);
+    if (Date.now() > readyBy) throw new Error("Scratch server did not become ready");
+    const response = await exchange(desktopToken(), "SpecWithCode Desktop").catch(() => null);
+    if (response?.status === 200) exchanged = response;
+    else await new Promise((done) => setTimeout(done, 500));
+  }
+  const accessToken = keep((await exchanged.json()).access_token);
   browser = await chromium.launch({
     headless: true,
     ...(process.env.STUDIO_TEST_CHROMIUM
@@ -686,6 +723,289 @@ try {
     record("D: server write rule", false, { error: String(error.message ?? error) });
   }
 
+  // 6. Case E: a loose board with a one-file grant.
+  const hash = (path) =>
+    NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(path)).digest("hex");
+  const askGrant = (path, headers) =>
+    fetch(`${origin}/api/loose-files/grant`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ path }),
+    });
+  // The CLI's session on this machine: a real session that is not the desktop app's.
+  const cliToken = (() => {
+    const file = NodePath.join(state, "userdata/secrets/local-cli-credential.bin");
+    return NodeFS.existsSync(file) ? keep(NodeFS.readFileSync(file, "utf8").trim()) : null;
+  })();
+  result.grantSetup = { cliSession: cliToken !== null };
+  let grantId = null;
+  try {
+    // Minted as the desktop's main process does it: its session and the host proof.
+    const granted = await askGrant(grantedPath, {
+      Authorization: `Bearer ${accessToken}`,
+      "x-specwithcode-desktop-proof": hostProof(),
+    });
+    const body = await granted.json();
+    grantId = body.kind === "granted" ? keep(body.grantId) : null;
+    // The same ask without the proof (what the app's window could send), from the CLI,
+    // and for a board a project owns.
+    const noProof = await askGrant(grantedPath, { Authorization: `Bearer ${accessToken}` });
+    const fromCli =
+      cliToken === null
+        ? null
+        : await askGrant(grantedPath, {
+            Authorization: `Bearer ${cliToken}`,
+            "x-specwithcode-desktop-proof": hostProof(),
+          });
+    const owned = await askGrant(NodePath.join(projectRoot, "diagrams/plan.excalidraw"), {
+      Authorization: `Bearer ${accessToken}`,
+      "x-specwithcode-desktop-proof": hostProof(),
+    });
+    const ownedBody = await owned.json();
+    record(
+      "E0: only the app's process gets a grant, and none for a project's board",
+      granted.status === 200 &&
+        typeof grantId === "string" &&
+        grantId.length === 43 &&
+        noProof.status === 403 &&
+        (fromCli === null || fromCli.status === 403) &&
+        ownedBody.kind === "owned",
+      {
+        granted: granted.status,
+        grantIdLength: grantId?.length ?? null,
+        withoutProof: noProof.status,
+        fromCliSession: fromCli?.status ?? "no CLI session",
+        projectBoard: ownedBody,
+      },
+    );
+  } catch (error) {
+    record("E0: only the app's process gets a grant, and none for a project's board", false, {
+      error: String(error.message ?? error),
+    });
+  }
+  if (grantId !== null) {
+    const before = NodeFS.readFileSync(grantedPath, "utf8");
+    try {
+      await page.reload();
+      await appReady();
+      const routeBefore = await route();
+      await deliver({ kind: "file", path: grantedPath, grantId });
+      const seen = await waitBoard();
+      const note = page.locator("[data-loose-file-note]").first();
+      const noteKind = await note.getAttribute("data-loose-file-note").catch(() => null);
+      const noteText = (await note.textContent().catch(() => null))?.trim() ?? null;
+      const addThere = (await page.locator("[data-loose-file-add]").count()) > 0;
+      await shot("case-e1-loose-board-with-grant");
+      // Draw one rectangle; the board saves on its own after a short pause.
+      const frameBox = await page.locator("iframe[data-whiteboard-frame]").first().boundingBox();
+      await page.mouse.click(frameBox.x + frameBox.width / 2, frameBox.y + frameBox.height / 2);
+      await page.keyboard.press("r");
+      const from = { x: frameBox.x + frameBox.width * 0.4, y: frameBox.y + frameBox.height * 0.4 };
+      const to = { x: frameBox.x + frameBox.width * 0.55, y: frameBox.y + frameBox.height * 0.55 };
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      for (let step = 1; step <= 8; step += 1)
+        await page.mouse.move(
+          from.x + ((to.x - from.x) * step) / 8,
+          from.y + ((to.y - from.y) * step) / 8,
+        );
+      await page.mouse.up();
+      let saved = null;
+      for (let wait = 0; wait < 40 && saved === null; wait += 1) {
+        await page.waitForTimeout(500);
+        const now = NodeFS.readFileSync(grantedPath, "utf8");
+        if (now !== before) saved = now;
+      }
+      await page.waitForTimeout(500);
+      await shot("case-e2-loose-board-edited");
+      const elements = saved === null ? [] : (JSON.parse(saved).elements ?? []);
+      const beside = NodeFS.readdirSync(looseRoot).filter((name) => name.endsWith(".tmp"));
+      const leaks = await page.evaluate((id) => {
+        const stores = [];
+        for (const store of [localStorage, sessionStorage])
+          for (let index = 0; index < store.length; index += 1) {
+            const key = store.key(index) ?? "";
+            stores.push(key, store.getItem(key) ?? "");
+          }
+        return {
+          location: window.location.href.includes(id),
+          storage: stores.some((value) => value.includes(id)),
+          history: window.__openHostFile.routes.some((entry) => entry.includes(id)),
+        };
+      }, grantId);
+      record(
+        "E1: a loose board with a grant opens editable, with Add to project",
+        seen.crumb === "Loose files" &&
+          seen.status !== "view-only" &&
+          noteKind === "editable" &&
+          addThere &&
+          seen.route === routeBefore &&
+          !leaks.location &&
+          !leaks.storage &&
+          !leaks.history,
+        { ...seen, noteKind, noteText, addThere, routeBefore, grantIdIn: leaks },
+      );
+      record(
+        "E2: an edit lands in that same file, by a replace that leaves nothing beside it",
+        saved !== null &&
+          elements.some((element) => element.type === "rectangle" && !element.isDeleted) &&
+          beside.length === 0 &&
+          !NodeFS.lstatSync(grantedPath).isSymbolicLink(),
+        {
+          saved: saved !== null,
+          elements: elements.map((element) => element.type),
+          temporaryFilesBeside: beside,
+        },
+      );
+      // E2b: another app rewrites the file while it is open; the viewer follows, and the next
+      // edit builds on that version instead of overwriting it.
+      if (saved !== null) {
+        const scene = JSON.parse(saved);
+        const drawn = scene.elements.find((element) => element.type === "rectangle");
+        const outside = {
+          ...drawn,
+          id: "written-by-another-app",
+          type: "ellipse",
+          x: drawn.x + 400,
+          seed: 7,
+          versionNonce: 7,
+          version: 1,
+        };
+        NodeFS.writeFileSync(
+          grantedPath,
+          JSON.stringify({ ...scene, elements: [...scene.elements, outside] }),
+        );
+        await page.waitForTimeout(2500);
+        const afterOutside = NodeFS.readFileSync(grantedPath, "utf8");
+        await page.keyboard.press("r");
+        const from2 = {
+          x: frameBox.x + frameBox.width * 0.3,
+          y: frameBox.y + frameBox.height * 0.7,
+        };
+        const to2 = { x: frameBox.x + frameBox.width * 0.4, y: frameBox.y + frameBox.height * 0.8 };
+        await page.mouse.move(from2.x, from2.y);
+        await page.mouse.down();
+        for (let step = 1; step <= 8; step += 1)
+          await page.mouse.move(
+            from2.x + ((to2.x - from2.x) * step) / 8,
+            from2.y + ((to2.y - from2.y) * step) / 8,
+          );
+        await page.mouse.up();
+        let resaved = null;
+        for (let wait = 0; wait < 40 && resaved === null; wait += 1) {
+          await page.waitForTimeout(500);
+          const now = NodeFS.readFileSync(grantedPath, "utf8");
+          if (now !== afterOutside) resaved = now;
+        }
+        await page.waitForTimeout(500);
+        await shot("case-e2b-loose-board-followed");
+        const live =
+          resaved === null ? [] : (JSON.parse(resaved).elements ?? []).filter((e) => !e.isDeleted);
+        const conflict = (await page.getByText("Reload latest").count()) > 0;
+        record(
+          "E2b: a change on disk shows in the open loose board, and the next edit keeps it",
+          resaved !== null &&
+            live.some((element) => element.id === "written-by-another-app") &&
+            live.filter((element) => element.type === "rectangle").length >= 2 &&
+            !conflict,
+          {
+            resaved: resaved !== null,
+            elements: live.map(
+              (element) =>
+                `${element.type}:${element.id === "written-by-another-app" ? "outside" : "drawn"}`,
+            ),
+            conflictBanner: conflict,
+          },
+        );
+      }
+    } catch (error) {
+      await shot("case-e1-loose-board-with-grant").catch(() => undefined);
+      record("E1: a loose board with a grant opens editable, with Add to project", false, {
+        error: String(error.message ?? error),
+      });
+    }
+    await closeViewer();
+
+    // E3: the calls themselves.
+    try {
+      const bytesBefore = hash(grantedPath);
+      const current = NodeFS.readFileSync(grantedPath, "utf8");
+      const write = (token, id) =>
+        rpc(token, "projects.writeLooseFile", {
+          grantId: id,
+          contents: BOARD,
+          expectedRevision: "any",
+        });
+      const own = await rpc(accessToken, "projects.readLooseFile", { grantId });
+      const madeUp = NodeCrypto.randomBytes(32).toString("base64url");
+      const madeUpRead = await rpc(accessToken, "projects.readLooseFile", { grantId: madeUp });
+      const madeUpWrite = await write(accessToken, madeUp);
+      const cliRead =
+        cliToken === null ? null : await rpc(cliToken, "projects.readLooseFile", { grantId });
+      const cliWrite = cliToken === null ? null : await write(cliToken, grantId);
+      const messageOf = (exit) => {
+        const text = JSON.stringify(exit);
+        const match = text.match(/"message":"([^"]*)"/);
+        return match ? match[1] : null;
+      };
+      const refusals = [madeUpRead, madeUpWrite, cliRead, cliWrite].filter((exit) => exit !== null);
+      const messages = refusals.map(messageOf);
+      const leaked = refusals.some((exit) => JSON.stringify(exit).includes(grantId));
+      record(
+        "E3: the grant calls refuse a made-up id and a session that is not the app's, alike",
+        own?._tag === "Success" &&
+          own.value?.contents === current &&
+          refusals.every((exit) => exit._tag === "Failure") &&
+          new Set(messages).size === 1 &&
+          messages[0] !== null &&
+          !leaked &&
+          hash(grantedPath) === bytesBefore &&
+          cliToken !== null,
+        {
+          ownSessionRead: own?._tag ?? null,
+          madeUpId: [madeUpRead._tag, madeUpWrite._tag],
+          cliSession: cliToken === null ? "missing" : [cliRead._tag, cliWrite._tag],
+          refusalMessages: [...new Set(messages)],
+          idInRefusal: leaked,
+          fileUnchanged: hash(grantedPath) === bytesBefore,
+        },
+      );
+    } catch (error) {
+      record(
+        "E3: the grant calls refuse a made-up id and a session that is not the app's, alike",
+        false,
+        {
+          error: String(error.message ?? error),
+        },
+      );
+    }
+  }
+
+  // E4: the same board without a grant (a drop, a link, an older app) is still view-only.
+  try {
+    await page.reload();
+    await appReady();
+    await deliver({ kind: "file", path: grantedPath });
+    const seen = await waitBoard();
+    const noteKind = await page
+      .locator("[data-loose-file-note]")
+      .first()
+      .getAttribute("data-loose-file-note")
+      .catch(() => null);
+    await shot("case-e4-loose-board-without-grant");
+    record(
+      "E4: a loose board without a grant is still view-only",
+      seen.crumb === "Loose files" && seen.status === "view-only" && noteKind === "view-only",
+      { ...seen, noteKind },
+    );
+  } catch (error) {
+    await shot("case-e4-loose-board-without-grant").catch(() => undefined);
+    record("E4: a loose board without a grant is still view-only", false, {
+      error: String(error.message ?? error),
+    });
+  }
+  await closeViewer();
+
   const bridgeTaken = await page.evaluate(() => window.__openHostFile.taken.length);
   result.requestsTaken = bridgeTaken;
   record("page raised no errors", result.pageErrors.length === 0, result.pageErrors.slice(0, 10));
@@ -706,6 +1026,45 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   child.kill("SIGTERM");
+  await new Promise((done) => {
+    if (child.exitCode !== null) return done();
+    const timer = setTimeout(done, 10000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      done();
+    });
+  });
+  // AC-04: the grant id, the proof, the launch secret and the sessions' tokens never reach a
+  // log. Searched in all the server wrote and in every file of the scratch home, except the
+  // databases and the secrets folder (which holds the CLI's credential by design).
+  try {
+    const found = [];
+    const values = [...secretValues];
+    const holds = (text) => values.filter((value) => text.includes(value)).length;
+    if (holds(serverLogFull) > 0) found.push("server output");
+    const walk = (dir) => {
+      for (const entry of NodeFS.readdirSync(dir, { withFileTypes: true })) {
+        const full = NodePath.join(dir, entry.name);
+        const relative = NodePath.relative(state, full);
+        if (entry.isDirectory()) {
+          if (relative === NodePath.join("userdata", "secrets")) continue;
+          walk(full);
+        } else if (entry.isFile() && !/\.sqlite/.test(entry.name)) {
+          if (holds(NodeFS.readFileSync(full).toString("latin1")) > 0) found.push(relative);
+        }
+      }
+    };
+    walk(state);
+    record("F: no grant id, proof, launch secret or token in any log or file", found.length === 0, {
+      valuesSearched: values.length,
+      serverOutputBytes: serverLogFull.length,
+      foundIn: found,
+    });
+  } catch (error) {
+    record("F: no grant id, proof, launch secret or token in any log or file", false, {
+      error: String(error.message ?? error),
+    });
+  }
   result.finishedAt = new Date().toISOString();
   const failures = Object.entries(result.cases).filter(([, value]) => value.status === "fail");
   result.ok = !failed && failures.length === 0;

@@ -821,3 +821,101 @@ export async function writeSheetFileCompareAndSet(
     }),
   );
 }
+
+/** The checks a loose-file save runs inside the lock: before staging, and again just before the rename. */
+export type ReplaceCheck = () => Promise<void>;
+
+/**
+ * Replaces an existing board outside every project (1728 D-14): under the same
+ * per-file lock project boards take, the new bytes go to a temporary file beside
+ * it (created exclusively, never through a link), are synced, and are renamed
+ * over it once `check` passes again and the revision on disk is still
+ * `expectedRevision`. A rename never writes through a link, and a crash or a
+ * full disk mid-save leaves the old board whole. `target` is a real path.
+ */
+export async function replaceFileCompareAndSet(input: {
+  readonly target: string;
+  readonly contents: string;
+  readonly expectedRevision: string;
+  readonly check: ReplaceCheck;
+  /** The largest file on disk this save compares itself with; a larger one is a conflict. */
+  readonly maxBytes?: number;
+}): Promise<void> {
+  const { target, contents, expectedRevision, check } = input;
+  if (expectedRevision === NEW_FILE_REVISION)
+    throw invalid("Conflict: this save may only replace a file that is there.");
+  const label = NodePath.basename(target);
+  // First, so a file or folder that is gone is reported by the caller's own rule.
+  await check();
+  // The same identity the project writer uses, without creating any folder.
+  const lockIdentity = NodePath.join(
+    await NodeFSP.realpath(NodePath.dirname(target)),
+    label,
+  ).toLowerCase();
+  await oneWriteAtATime(lockIdentity, () =>
+    withKernelSheetLock(lockIdentity, label, async () => {
+      await check();
+      // The saved file keeps the permissions the board had; until then only its owner reads it.
+      const mode = (await NodeFSP.lstat(target)).mode & 0o777;
+      const tempPath = `${target}.${NodeCrypto.randomUUID()}.tmp`;
+      const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+      const handle = await NodeFSP.open(
+        tempPath,
+        NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL | NodeFS.constants.O_WRONLY | noFollow,
+        0o600,
+      );
+      // Any failure before the rename, a late one from close included, removes the temp file.
+      try {
+        try {
+          await handle.writeFile(contents, "utf8");
+          await handle.chmod(mode);
+          await handle.sync();
+        } catch (error) {
+          await handle.close().catch(() => undefined);
+          throw error;
+        }
+        await handle.close();
+        await check();
+        const current = await readNoFollow(target, input.maxBytes);
+        if (current === null)
+          throw invalid(`Conflict: expected revision ${expectedRevision}, but ${label} is gone.`);
+        const revision = sheetContentRevision(current);
+        if (revision !== expectedRevision)
+          throw invalid(
+            `Conflict: ${label} changed on disk (expected ${expectedRevision}, current ${revision}).`,
+          );
+        await NodeFSP.rename(tempPath, target);
+      } catch (error) {
+        await NodeFSP.unlink(tempPath).catch(() => undefined);
+        throw error;
+      }
+    }),
+  );
+}
+
+/**
+ * A file's text read without following a link at its end; null when it is not there.
+ * Where the platform cannot refuse a link on open (Windows), the opened file must be the
+ * regular file `lstat` saw. A file over `maxBytes` is a conflict: nothing that large was read.
+ */
+async function readNoFollow(target: string, maxBytes?: number): Promise<string | null> {
+  const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  };
+  const before = await NodeFSP.lstat(target).catch(missing);
+  if (before === null) return null;
+  const changed = () => invalid(`Conflict: ${NodePath.basename(target)} changed on disk.`);
+  if (!before.isFile()) throw changed();
+  const handle = await NodeFSP.open(target, NodeFS.constants.O_RDONLY | noFollow).catch(missing);
+  if (handle === null) return null;
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev) throw changed();
+    if (maxBytes !== undefined && opened.size > maxBytes) throw changed();
+    return await handle.readFile("utf8");
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}

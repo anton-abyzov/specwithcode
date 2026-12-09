@@ -1,3 +1,7 @@
+// Kept first: where this module is first seen decides the order the type checker resolves
+// the server's layer graph in, and further down the checker reports `ProjectService` as
+// unprovided at `runServer`, which it does not for the same graph in this order.
+import * as LooseFileGrantHttp from "./project/LooseFileGrantHttp.ts";
 import * as CoordinatorMessageOutbox from "./project/CoordinatorMessageOutbox.ts";
 import * as CoordinatorMessageRpc from "./project/CoordinatorMessageRpc.ts";
 import * as AssistantReachRpc from "./project/AssistantReachRpc.ts";
@@ -106,6 +110,8 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as ScreenShareHttp from "./screenShare/ScreenShareHttp.ts";
+import * as LooseFileGrants from "./project/LooseFileGrants.ts";
+import * as SharedProjectPathResolver from "./project/SharedProjectPathResolver.ts";
 import * as ComputerUseBroker from "./computerUse/ComputerUseBroker.ts";
 import * as BrowserExtension from "./browserExtension/BrowserExtension.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
@@ -1273,7 +1279,9 @@ const layerMakeRoutes = Layer.mergeAll(
     GoogleOAuthRoute.pickerLayer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
-    ScreenShareHttp.routeLayer,
+    // Two routes that answer only the desktop app, as one entry: this list is at the
+    // length where one more item makes the checker lose the services it has been given.
+    Layer.merge(ScreenShareHttp.routeLayer, LooseFileGrantHttp.routeLayer),
     BrowserExtension.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off
@@ -1309,7 +1317,12 @@ const layerMakeRoutes = Layer.mergeAll(
   // Design-system proposals made over MCP are the ones Settings reviews over WebSocket.
   Layer.provide(DesignSystemProposals.layer),
   // The relay route, the Settings RPCs and the chrome_* MCP tools share one hub.
-  Layer.provide(BrowserExtension.layer),
+  // The loose-file grant route and every connection's loose-file calls share one store and
+  // one list of project folders (1728). One entry with the hub: `pipe` is typed for a fixed
+  // number of steps, and one more step here loses the services provided below it.
+  Layer.provide(
+    Layer.mergeAll(BrowserExtension.layer, LooseFileGrants.layer, SharedProjectPathResolver.layer),
+  ),
   // The stream route and the WebSocket RPCs share one browser.
   Layer.provide(ServerBrowser.layer.pipe(Layer.provide(DesktopBrowserChannel.layer))),
   // Server browser tabs and HTML render previews install and run the same headless browser.

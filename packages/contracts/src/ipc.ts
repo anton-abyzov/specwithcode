@@ -1184,6 +1184,14 @@ export const DesktopOpenRequestSchema = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("file"),
     path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+    /**
+     * A one-file grant the app's own process got for a board no project owns
+     * (1728 D-03), so it opens editable. Only for a file the operating system
+     * handed over, and only to the main window; the window keeps it in memory.
+     */
+    grantId: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+    ),
   }),
   Schema.Struct({
     kind: Schema.Literal("link"),

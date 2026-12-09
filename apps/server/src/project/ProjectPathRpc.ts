@@ -8,19 +8,33 @@
  * @module project/ProjectPathRpc
  */
 import {
+  ProjectFileChange,
   ProjectId,
   ProjectResolvePathError,
+  ProjectWatchFileError,
+  type ProjectWatchFileFailure,
   ThreadId,
   WS_METHODS,
   WsProjectFilesRpcGroup,
 } from "@specweave-studio/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- node:fs watch events drive the open-file watcher.
+import * as NodeFs from "node:fs";
+
 import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
+import {
+  type ConnectionFileWatches,
+  type OpenFileWatchDeps,
+  openFilePath,
+} from "../workspace/OpenFileWatch.ts";
 import * as WorkspaceSensitivePaths from "../workspace/WorkspaceSensitivePaths.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import type * as LooseFileGrants from "./LooseFileGrants.ts";
 import { makeProjectPathResolver, type ProjectPathResolver } from "./ProjectPathResolver.ts";
 
 /** The resolver over this server's projects and thread worktrees. It creates nothing on disk. */
@@ -82,11 +96,100 @@ export const makeServerProjectPathResolver = Effect.gen(function* () {
   });
 });
 
-/** `resolver` is the server's one list of project folders, shared by every connection. */
-export const layerRpcHandlers = (resolver: ProjectPathResolver) =>
+/** What the open-file watcher needs from this server: the sensitive-path rule and the disk. */
+export const makeServerFileWatchDeps = Effect.gen(function* () {
+  const pathGuard = yield* WorkspaceSensitivePaths.sensitivePathGuard;
+  const deps: OpenFileWatchDeps = {
+    isDenied: (candidate) => pathGuard.isDenied(candidate),
+    isProtected: (realPath) => pathGuard.matchesProtectedIdentity(realPath),
+    realpath: (target) => WorkspaceSensitivePaths.realpathNative(target),
+    // lstat: a file that was swapped for a link is no longer the file that was read.
+    stat: async (target) => {
+      const stat = await NodeFs.promises.lstat(target).catch(() => null);
+      return stat === null || !stat.isFile()
+        ? null
+        : { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino };
+    },
+    watchFolder: (folder, onEvent, onError) => {
+      const watcher = NodeFs.watch(folder, { persistent: false }, (_event, name) =>
+        onEvent(typeof name === "string" ? name : null),
+      );
+      // A folder that is removed or unmounted ends its watch quietly; the viewer keeps its own refresh.
+      watcher.on("error", onError);
+      return { close: () => watcher.close() };
+    },
+  };
+  return deps;
+});
+
+const WATCH_REFUSALS: Record<ProjectWatchFileFailure, string> = {
+  invalid: "Only a file named by its path can be followed.",
+  protected: "This is a protected credential or app state file, so the app does not follow it.",
+  not_read: "A file is followed only after this window has opened it.",
+  too_many: "This window is already following as many files as it may.",
+  missing: "The file is no longer there.",
+};
+
+/**
+ * `resolver` is the server's one list of project folders, shared by every connection;
+ * `fileWatches` belongs to one connection: its reads decide what it may follow.
+ * `looseFiles` is the server's grant store and who this connection is to it.
+ */
+export const layerRpcHandlers = (
+  resolver: ProjectPathResolver,
+  fileWatches: ConnectionFileWatches,
+  looseFiles: {
+    readonly grants: LooseFileGrants.LooseFileGrants["Service"];
+    readonly caller: LooseFileGrants.LooseFileCaller;
+  },
+) =>
   WsProjectFilesRpcGroup.middleware(RpcInstrumentation).toLayer(
     Effect.sync(() => {
       return {
+        // A loose board read by its grant may be followed like any file this connection read,
+        // by its real path only: the path Finder gave may run through a link that moves.
+        [WS_METHODS.projectsReadLooseFile]: (input: { readonly grantId: string }) =>
+          looseFiles.grants.read(input.grantId, looseFiles.caller).pipe(
+            Effect.tap((read) => Effect.sync(() => fileWatches.noteRead(read.path))),
+            Effect.map((read) => ({
+              contents: read.contents,
+              byteLength: read.byteLength,
+              path: read.path,
+            })),
+          ),
+        [WS_METHODS.projectsWriteLooseFile]: (input: {
+          readonly grantId: string;
+          readonly contents: string;
+          readonly expectedRevision: string;
+        }) => looseFiles.grants.write(input, looseFiles.caller).pipe(Effect.as({})),
+        [WS_METHODS.projectsWatchFile]: (input: {
+          readonly cwd: string;
+          readonly relativePath: string;
+        }) =>
+          Stream.callback<ProjectFileChange, ProjectWatchFileError>((queue) => {
+            let sequence = 0;
+            return Effect.acquireRelease(
+              Effect.promise(() =>
+                fileWatches.watch(openFilePath(input.cwd, input.relativePath), () => {
+                  sequence += 1;
+                  Queue.offerUnsafe(queue, { sequence });
+                }),
+              ),
+              (granted) => Effect.sync(() => (granted.ok ? granted.close() : undefined)),
+            ).pipe(
+              Effect.flatMap((granted) =>
+                granted.ok
+                  ? Effect.void
+                  : Queue.fail(
+                      queue,
+                      new ProjectWatchFileError({
+                        failure: granted.reason,
+                        message: WATCH_REFUSALS[granted.reason],
+                      }),
+                    ),
+              ),
+            );
+          }),
         [WS_METHODS.projectsResolvePath]: (input: { readonly path: string }) =>
           Effect.tryPromise({
             try: () => resolver.resolve(input.path),
