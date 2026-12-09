@@ -178,6 +178,13 @@ const text = () => container.textContent ?? "";
 const buttons = () => [...container.querySelectorAll("button")];
 const button = (label: string) => buttons().find((element) => element.textContent === label);
 const row = () => container.querySelector<HTMLElement>("[data-agent-status-row]")!;
+const facts = () =>
+  Object.fromEntries(
+    [...container.querySelectorAll("dt")].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent,
+    ]),
+  );
 const press = (label: string) => act(async () => button(label)!.click());
 
 describe("the selected agent's status row", () => {
