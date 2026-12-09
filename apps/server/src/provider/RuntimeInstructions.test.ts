@@ -207,7 +207,9 @@ describe("buildRuntimeInstructions", () => {
     );
     expect(writing).toContain("ask what makes this look machine-generated, and fix it");
     // Karpathy's first rung: controlled English, close to ASD-STE100.
-    expect(writing).toContain("Write short sentences, one idea each, in common words and the active voice.");
+    expect(writing).toContain(
+      "Write short sentences, one idea each, in common words and the active voice.",
+    );
   });
 
   it("keeps the writing rules within their per-turn budget", () => {
@@ -289,9 +291,13 @@ describe("buildRuntimeInstructions", () => {
     const presentation = STUDIO_PRESENTATION_INSTRUCTIONS;
     expect(presentation).toContain("attention is scarce and tokens are cheap");
     // Anton's visual-first rule (December 9, 2026), after Karpathy's diagram, HTML, video ladder.
-    expect(presentation).toContain("lead with the visual that explains the result fastest, then 1-3 sentences");
+    expect(presentation).toContain(
+      "lead with the visual that explains the result fastest, then 1-3 sentences",
+    );
     expect(presentation).toContain("One-line answers stay plain text");
-    expect(presentation).toContain("Prefer a diagram to a paragraph whenever the result has more than one part");
+    expect(presentation).toContain(
+      "Prefer a diagram to a paragraph whenever the result has more than one part",
+    );
     expect(presentation).not.toContain("never add a visual for its own sake");
     // ChatMarkdown renders Mermaid fences inline.
     expect(presentation).toContain("Mermaid diagram");
@@ -308,7 +314,9 @@ describe("buildRuntimeInstructions", () => {
     expect(presentation).toContain("html_render when available, preview first");
     expect(presentation).toContain("animate the diagram in an HTML page");
     expect(presentation).toContain("narrated explainer video when asked");
-    expect(presentation).toContain("Check every arrow, number and label in a visual against its source");
+    expect(presentation).toContain(
+      "Check every arrow, number and label in a visual against its source",
+    );
     expect(presentation).toContain("walk them through it one step at a time");
     // The October 21 release evidence read "merged7f5f…" and "health200" as one paragraph.
     expect(presentation).toContain("separate paragraphs with a blank line");
