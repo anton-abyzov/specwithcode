@@ -685,7 +685,7 @@ try {
   // The same address cannot be used twice.
   await NodeAssert.rejects(
     rpc(context, "googleAccount.completeSignIn", { callbackUrl: landed }),
-    /not the one SpecWithCode started/u,
+    /not the one (?:Persi|SpecWithCode) started/u,
   );
   receipt.checks.push({ pastedSignIn: true, singleUseState: true, forgedCallbackRefused: true });
 

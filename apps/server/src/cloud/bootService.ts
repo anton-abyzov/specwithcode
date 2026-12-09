@@ -65,7 +65,8 @@ const BOOT_SERVICE_PLIST_FILE = `${BOOT_SERVICE_LAUNCHD_LABEL}.plist`;
 export const BOOT_SERVICE_UNIT_ENV = "STUDIO_BOOT_SERVICE_UNIT";
 const BOOT_SERVICE_TASK_FILE = "studio-service.xml";
 const BOOT_SERVICE_TASK_SCRIPT_FILE = "studio-service.cmd";
-const BOOT_SERVICE_TASK_NAME = "Persi Service";
+// An install identifier (increment 1740): installed tasks are found by this name, so it stays.
+const BOOT_SERVICE_TASK_NAME = "SpecWithCode Service"; // persi-rename-keep
 /** File in the logs dir that receives the service's stdout and stderr. `specweave-studio triage` points agents at it. */
 export const BOOT_SERVICE_LOG_FILE = "boot-service.log";
 

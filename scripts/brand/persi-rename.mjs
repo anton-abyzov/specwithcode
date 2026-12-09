@@ -61,6 +61,7 @@ export const LINE_RULES = [
     "product or file name",
   ],
   [/Safe Storage|Keychain item|keychain item/, "Keychain item name"],
+  [/SpecWithCode Service|BOOT_SERVICE_TASK_NAME|\/TN /, "Windows scheduled task name"],
   [/userData|appDataDirectory|Application Support|AppData|\.config\//, "profile folder"],
   [/\/Applications\/|Contents\/MacOS|Program Files|LOCALAPPDATA|Programs\\\\/, "install path"],
   [/user-agent|clientInfo|serverInfo|user agent|agent_name_hint/i, "protocol identity"],

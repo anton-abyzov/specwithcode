@@ -60,7 +60,7 @@ service is still installed and will start at the next login.
 Windows runs the service as a scheduled task for your user, so setup needs no
 administrator. It starts when you sign in and stops when you sign out, like macOS.
 No console window opens. If the service stops, Task Scheduler starts it again
-within a minute. The task is named `Persi Service - <your user name>`, and
+within a minute. The task is named `SpecWithCode Service - <your user name>`, and
 its definition is kept in `%USERPROFILE%\AppData\Local\SpecWithCode`.
 
 Persi Connect can offer service installation during setup, but the two are managed
