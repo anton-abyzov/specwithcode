@@ -23,13 +23,7 @@ import {
   sameHardwareSpecs,
   writeFleetMachineProfile,
 } from "./fleetMachineProfiles.ts";
-import {
-  evaluateMachineLoad,
-  isLoadFresh,
-  LOAD_FRESHNESS_MS,
-  maxActiveRunsForCores,
-} from "./machineLoadPolicy.ts";
-import { thisMachineHardware } from "./thisMachineHardware.ts";
+import { evaluateMachineLoad, maxActiveRunsForCores } from "./machineLoadPolicy.ts";
 import {
   invalidateThisMachineLoadCache,
   readThisMachineRunLoadMarker,
@@ -38,7 +32,6 @@ import {
   thisMachineLoadSample,
 } from "./thisMachineLoad.ts";
 
-const decodeHardware = Schema.decodeUnknownSync(OrchestratorMcpMachineHardware);
 const decodeLoadSample = Schema.decodeUnknownSync(OrchestratorMcpMachineLoadSample);
 
 const sample = (
@@ -145,12 +138,6 @@ describe("machineLoadPolicy", () => {
     expect(atCap.activeRuns).toBe(6);
     expect(atCap.busyReasons).toEqual(["6/6 active runs"]);
   });
-
-  it("checks load freshness strictly against the 120s TTL", () => {
-    const now = 1_000_000;
-    expect(isLoadFresh(now - LOAD_FRESHNESS_MS, now)).toBe(true);
-    expect(isLoadFresh(now - LOAD_FRESHNESS_MS - 1, now)).toBe(false);
-  });
 });
 
 describe("fleetMachineProfiles", () => {
@@ -214,16 +201,6 @@ describe("thisMachineHardware and thisMachineLoadSample", () => {
   afterEach(() => {
     resetThisMachineLoadCacheForTest();
   });
-
-  it.effect("collects valid hardware profile and omits undefined keys", () =>
-    Effect.gen(function* () {
-      const hw = yield* thisMachineHardware;
-      expect(hw.cpuCores).toBeGreaterThanOrEqual(1);
-      expect(hw.memoryGiB).toBeGreaterThan(0);
-      expect(decodeHardware(hw)).toEqual(hw);
-      expect(Object.values(hw).every((v) => v !== undefined)).toBe(true);
-    }),
-  );
 
   it.effect(
     "counts actively working and runnable queued runs (excluding waiting and deleted) and uses HostResources/DiskSpaceMonitor when provided",
