@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
+import type { BoardFilterRoute } from "./useBoardFilter";
 import type { ProjectPaneBarProps } from "./ProjectPaneBar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -193,12 +194,14 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
   const render = async (
     threads: EnvironmentThreadShell[] = [],
     onOpenThread: (t: EnvironmentThreadShell) => void = () => undefined,
+    filterRoute?: BoardFilterRoute,
   ) => {
     await act(async () => {
       root.render(
         <BoardPane
           environmentId={environmentId}
           projectId={projectId}
+          filterRoute={filterRoute}
           workspaceRoot="/repo"
           bar={bar}
           specweave
@@ -221,6 +224,96 @@ describe("BoardPane Needs you, Kind filter, and routine exceptions", () => {
     [...container.querySelectorAll("[data-board-routine]")].map((el) =>
       el.getAttribute("data-board-routine"),
     );
+
+  it("renders a labeled icon for each work kind on a mixed board", async () => {
+    const kinds = ["feature", "fix", "release", "marketing", "social-post", "owner-task"] as const;
+    runtime.reply = board(
+      kinds.map((workKind, i) => card("11" + i + "0-item", "active", { workKind })),
+    );
+    await render();
+    for (const kind of kinds) {
+      const chip = container.querySelector('[data-work-kind="' + kind + '"]');
+      expect(chip?.textContent?.toLowerCase()).toBe(kind.replace("-", " "));
+      expect(chip?.querySelector("svg")).not.toBeNull();
+    }
+  });
+
+  it("clears a restored kind when the router already has an empty search", async () => {
+    localStorage.setItem(
+      "studio.board.filters." + JSON.stringify([environmentId, projectId]),
+      JSON.stringify({ kind: "social-post" }),
+    );
+    runtime.reply = board([
+      card("0100-fix", "active", { workKind: "fix" }),
+      card("0101-post", "active", { workKind: "social-post" }),
+    ]);
+    const route = { filters: {}, replaceFilters: vi.fn() };
+    await render([], undefined, route);
+    expect(groupCards("active")).toEqual(["0101-post"]);
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Kind"]')!;
+    await act(async () => {
+      select.value = "all";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(route.replaceFilters).toHaveBeenCalledWith({});
+    expect(select.value).toBe("all");
+    expect(groupCards("active")).toContain("0100-fix");
+  });
+
+  it("uses a shared kind without a saved status and distinguishes approvals from review", async () => {
+    localStorage.setItem(
+      "studio.board.filters." + JSON.stringify([environmentId, projectId]),
+      JSON.stringify({ status: "done" }),
+    );
+    const initialUrl = window.location.href;
+    try {
+      window.history.replaceState(null, "", "?kind=social-post");
+      runtime.reply = board([
+        card("1111-post", "review", {
+          workKind: "social-post",
+          columnReason: "status",
+          status: "in-review",
+        }),
+        card("1112-fix", "review", { workKind: "fix" }),
+      ]);
+      runtime.routines = [
+        {
+          id: "post-approval",
+          projectId,
+          title: "Daily Instagram post",
+          enabled: true,
+          lastRunStatus: "succeeded",
+          threadId: "draft",
+          brief: { prepareOnly: true },
+        },
+      ];
+      await render([threadShell("draft", "Instagram draft", true)]);
+      expect(groupCards("review")).toEqual(["1111-post"]);
+      const reviewTags = container.querySelector(
+        '[data-increment="1111-post"] .sws-board-card-tags',
+      )?.textContent;
+      expect(reviewTags).toContain("In review");
+      expect(reviewTags).not.toContain("Ready to close");
+      expect(container.querySelector('[data-work-kind="social-post"]')).not.toBeNull();
+      expect(routineIds()).toEqual(["post-approval"]);
+      const status = container.querySelector<HTMLSelectElement>('select[aria-label="Status"]')!;
+      await act(async () => {
+        status.value = "needs-you";
+        status.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(groupCards("review")).toEqual([]);
+      expect(routineIds()).toEqual(["post-approval"]);
+      expect(location.search).toContain("status=needs-you");
+      await act(async () => {
+        status.value = "in-review";
+        status.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(groupCards("review")).toEqual(["1111-post"]);
+      expect(routineIds()).toEqual([]);
+    } finally {
+      window.history.replaceState(null, "", initialUrl);
+    }
+  });
 
   it("surfaces waiting increments in Needs you without Ready to close or Complete, and returns them when answered", async () => {
     const waitingCard = card("0101-waiting", "active", { tasks: { total: 4, done: 1 } });

@@ -874,7 +874,7 @@ export function boardCardMatchesKind(
   return boardCardKind(card) === filter;
 }
 
-export type BoardRoutineExceptionKind = "failed" | "waiting" | "draft";
+export type BoardRoutineExceptionKind = "failed" | "waiting" | "draft" | "schedule";
 
 export interface BoardRoutineException {
   readonly id: string;
@@ -926,6 +926,7 @@ export function boardExceptionRoutines(
   projectId: string | null,
   threadsById: ReadonlyMap<string, BoardRoutineThreadState>,
   incrementThreadIds: ReadonlySet<string>,
+  includeSchedules = false,
 ): BoardRoutineException[] {
   const result: BoardRoutineException[] = [];
   for (const task of tasks) {
@@ -987,6 +988,19 @@ export function boardExceptionRoutines(
         exception: "draft",
         statusLabel: "Draft ready",
         reason: "Prepared for your review. Settle its thread once posted or dismissed.",
+        threadId,
+        ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
+        lastRunAt,
+        updatedAt,
+      });
+    } else if (includeSchedules && kind === "marketing") {
+      result.push({
+        id: task.id,
+        title: task.title,
+        kind,
+        exception: "schedule",
+        statusLabel: task.lastRunStatus === "running" ? "Running" : "Scheduled",
+        reason: "Recurring schedule",
         threadId,
         ...(task.environmentId !== undefined ? { environmentId: task.environmentId } : {}),
         lastRunAt,

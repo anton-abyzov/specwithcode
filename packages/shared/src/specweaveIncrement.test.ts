@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  boardWorkKind,
   classifyBoardCardKind,
   compareIncrementFolders,
   compareIncrementFoldersNewestFirst,
@@ -82,4 +83,19 @@ describe("specweaveIncrement", () => {
       }),
     ).toBe("engineering");
   });
+});
+
+it("respects the chosen work kind and never infers personal ownership from a title", () => {
+  expect(boardWorkKind({ kind: "owner-task", title: "Instagram draft" })).toBe("owner-task");
+  expect(boardWorkKind({ kind: "release", title: "Marketing rollout" })).toBe("release");
+  expect(boardWorkKind({ title: "Ask the owner" })).toBe("feature");
+  expect(boardWorkKind({ title: "Weekly LinkedIn post" })).toBe("social-post");
+  expect(boardWorkKind({ type: "hotfix" })).toBe("fix");
+});
+
+it("uses legacy engineering types regardless of capitalization", () => {
+  expect(boardWorkKind({ kind: "engineering", type: "HOTFIX", title: "Instagram login" })).toBe(
+    "fix",
+  );
+  expect(boardWorkKind({ kind: "engineering", type: "Release" })).toBe("release");
 });
