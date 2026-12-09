@@ -32,7 +32,6 @@ import {
   PERSI_PROJECTS_FOLDER,
   PROJECT_WORKSPACES_FOLDER,
 } from "./ManagedWorkspacesRoot.ts";
-import { moveManagedWorkspace } from "./ManagedWorkspaceMove.ts";
 
 export {
   legacyManagedWorkspacesRoot,
@@ -82,9 +81,16 @@ export const namesFolderlessProject = (folder: string, projectId: string): boole
 };
 
 /** Whether `folder` is, or is inside, the app-managed project workspaces, old or new place. */
-export const isInsideManagedProjectWorkspaces = (baseDir: string, folder: string): boolean =>
+export const isInsideManagedProjectWorkspaces = (
+  baseDir: string,
+  folder: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean =>
   managedWorkspacesRoots(baseDir).some((root) => {
-    const relative = NodePath.relative(root, NodePath.resolve(folder));
+    // macOS and Windows disks ignore letter case: `~/persi/projects` is the same folder.
+    const fold = (value: string) =>
+      platform === "darwin" || platform === "win32" ? value.toLowerCase() : value;
+    const relative = NodePath.relative(fold(root), fold(NodePath.resolve(folder)));
     return (
       relative === "" ||
       (relative !== ".." &&
@@ -106,9 +112,13 @@ export const ensureProjectRuntimeRoot = async (
 ): Promise<string> => {
   if (project.workspaceRoot !== null) return project.workspaceRoot;
   const folder = managedProjectWorkspace(baseDir, project.id);
-  // A folder still in the old place moves first, so a thread never starts in an empty
-  // new folder while its files wait in the old one (1729).
-  await moveManagedWorkspace(baseDir, workspaceSegment(project.id)).catch(() => undefined);
+  // Only the server's start moves folders (1729). Until this one has moved, its files are
+  // still in the old place: the thread runs there and no empty new folder is made beside it.
+  const legacy = NodePath.join(legacyManagedWorkspacesRoot(baseDir), workspaceSegment(project.id));
+  if (legacy !== folder) {
+    const old = await NodeFSP.lstat(legacy).catch(() => null);
+    if (old?.isDirectory() === true) return legacy;
+  }
   // Its `.specweave/` holds what the app saves for the project (sheets, documents,
   // designs), which is only ever written where that folder exists.
   await NodeFSP.mkdir(NodePath.join(folder, ".specweave"), { recursive: true, mode: 0o700 });

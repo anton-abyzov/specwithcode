@@ -89,12 +89,18 @@ describe("moving managed workspaces to ~/Persi (1729)", () => {
     expect(NodeFS.lstatSync(legacy("p1")).isDirectory()).toBe(true);
   });
 
-  it("moves a project's folder on first use, before its thread starts there", async () => {
+  it("runs a project in its old folder until the server's start moves it, making no empty new one", async () => {
     write(legacy("p1"), "a.txt", "a");
-    const folder = await ensureProjectRuntimeRoot(baseDir, { id: "p1", workspaceRoot: null });
-    expect(folder).toBe(visible("p1"));
-    expect(NodeFS.readFileSync(NodePath.join(folder, "a.txt"), "utf8")).toBe("a");
-    expect(NodeFS.lstatSync(legacy("p1")).isSymbolicLink()).toBe(true);
+    const before = await ensureProjectRuntimeRoot(baseDir, { id: "p1", workspaceRoot: null });
+    expect(before).toBe(legacy("p1"));
+    expect(NodeFS.existsSync(visible("p1"))).toBe(false);
+    await moveManagedWorkspaces(baseDir);
+    const after = await ensureProjectRuntimeRoot(baseDir, { id: "p1", workspaceRoot: null });
+    expect(after).toBe(visible("p1"));
+    expect(NodeFS.readFileSync(NodePath.join(after, "a.txt"), "utf8")).toBe("a");
+    // A new project starts straight in the new place.
+    const fresh = await ensureProjectRuntimeRoot(baseDir, { id: "p2", workspaceRoot: null });
+    expect(fresh).toBe(visible("p2"));
   });
 
   it("reads project ids back from folder names", () => {

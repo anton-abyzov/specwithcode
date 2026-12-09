@@ -110,8 +110,14 @@ export async function moveManagedWorkspace(
     await linkFolder(to, from, platform);
   } catch (cause) {
     // Without the link an old path would not open: put the folder back.
-    await NodeFSP.rename(to, from).catch(() => undefined);
-    return { segment, outcome: "kept", detail: `no link could be left: ${String(cause)}` };
+    const restored = await NodeFSP.rename(to, from).then(
+      () => true,
+      () => false,
+    );
+    return restored
+      ? { segment, outcome: "kept", detail: `no link could be left: ${String(cause)}` }
+      : // The data is whole in the new place, which is where the project now runs.
+        { segment, outcome: "moved", detail: `no link at the old path: ${String(cause)}` };
   }
   return { segment, outcome: "moved" };
 }

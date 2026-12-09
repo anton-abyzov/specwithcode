@@ -69,6 +69,11 @@ describe("managed workspaces in ~/Persi (1729)", () => {
     assert.isTrue(namesFolderlessProject(NodePath.join(home, "Persi", "Projects", "p1"), "p1"));
     assert.isTrue(namesFolderlessProject("/x/.specwithcode/project-workspaces/p1", "p1"));
     assert.isFalse(namesFolderlessProject("/x/Projects/p1", "p1"));
+    // Another letter case names the same folder on macOS and Windows disks.
+    const upper = NodePath.join(home, "PERSI", "projects", "p1");
+    assert.isTrue(isInsideManagedProjectWorkspaces(installed, upper, "darwin"));
+    assert.isTrue(isInsideManagedProjectWorkspaces(installed, upper, "win32"));
+    assert.isFalse(isInsideManagedProjectWorkspaces(installed, upper, "linux"));
     assert.isFalse(namesFolderlessProject(NodePath.join(home, "Persi", "Projects", "p2"), "p1"));
   });
 });
