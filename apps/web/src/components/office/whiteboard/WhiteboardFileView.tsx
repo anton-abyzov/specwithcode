@@ -2,7 +2,7 @@ import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state
 import { AuthFilesystemWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
 import { WHITEBOARD_LIMITS, isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 import { Cause } from "effect";
-import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useTheme } from "~/hooks/useTheme";
@@ -191,15 +191,27 @@ function LooseWhiteboardFileView(props: {
     | { readonly kind: "error"; readonly message: string }
     | null
   >(null);
+  // True once the board has been shown.
+  const openRef = useRef(false);
   const load = useCallback(async (): Promise<void> => {
     const result = await readFile({ environmentId, input: { grantId } });
-    if (result._tag === "Success")
+    if (result._tag === "Success") {
+      openRef.current = true;
       setFile({ kind: "loaded", text: result.value.contents, realPath: result.value.path });
-    else
-      setFile({
-        kind: "error",
-        message: looseFileFailure(squashAtomCommandFailure(result)).message,
-      });
+    } else {
+      const message = looseFileFailure(squashAtomCommandFailure(result)).message;
+      // A board that is already open stays open, with its unsaved work, when a later read fails
+      // (an editor mid-save, the file moved): the next save says what is wrong.
+      if (!openRef.current) setFile({ kind: "error", message });
+      else
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not reload file",
+            description: message,
+          }),
+        );
+    }
   }, [environmentId, grantId, readFile]);
   useEffect(() => {
     void load();
@@ -241,10 +253,8 @@ function LooseWhiteboardFileView(props: {
         return true;
       }
       const failed = looseFileFailure(squashAtomCommandFailure(result));
-      if (failed.failure === "conflict") {
-        void load();
-        return "conflict";
-      }
+      // The board asks for the reload itself on a conflict.
+      if (failed.failure === "conflict") return "conflict";
       toastManager.add(
         stackedThreadToast({
           type: "error",
@@ -254,7 +264,7 @@ function LooseWhiteboardFileView(props: {
       );
       return false;
     },
-    [environmentId, grantId, load, writeFile],
+    [environmentId, grantId, writeFile],
   );
   if (file === null || file.kind === "error") {
     return (

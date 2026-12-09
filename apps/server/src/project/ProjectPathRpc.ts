@@ -21,7 +21,6 @@ import {
 import * as NodeFs from "node:fs";
 
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -103,19 +102,20 @@ export const makeServerFileWatchDeps = Effect.gen(function* () {
   const deps: OpenFileWatchDeps = {
     isDenied: (candidate) => pathGuard.isDenied(candidate),
     isProtected: (realPath) => pathGuard.matchesProtectedIdentity(realPath),
-    realpath: (target) => NodeFs.promises.realpath(target),
+    realpath: (target) => WorkspaceSensitivePaths.realpathNative(target),
+    // lstat: a file that was swapped for a link is no longer the file that was read.
     stat: async (target) => {
-      const stat = await NodeFs.promises.stat(target).catch(() => null);
+      const stat = await NodeFs.promises.lstat(target).catch(() => null);
       return stat === null || !stat.isFile()
         ? null
         : { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino };
     },
-    watchFolder: (folder, onEvent) => {
+    watchFolder: (folder, onEvent, onError) => {
       const watcher = NodeFs.watch(folder, { persistent: false }, (_event, name) =>
         onEvent(typeof name === "string" ? name : null),
       );
       // A folder that is removed or unmounted ends its watch quietly; the viewer keeps its own refresh.
-      watcher.on("error", () => watcher.close());
+      watcher.on("error", onError);
       return { close: () => watcher.close() };
     },
   };
@@ -147,15 +147,10 @@ export const layerRpcHandlers = (
     Effect.sync(() => {
       return {
         // A loose board read by its grant may be followed like any file this connection read,
-        // by the path Finder gave or by its real path.
+        // by its real path only: the path Finder gave may run through a link that moves.
         [WS_METHODS.projectsReadLooseFile]: (input: { readonly grantId: string }) =>
           looseFiles.grants.read(input.grantId, looseFiles.caller).pipe(
-            Effect.tap((read) =>
-              Effect.sync(() => {
-                fileWatches.noteRead(read.path);
-                fileWatches.noteRead(read.openedPath);
-              }),
-            ),
+            Effect.tap((read) => Effect.sync(() => fileWatches.noteRead(read.path))),
             Effect.map((read) => ({
               contents: read.contents,
               byteLength: read.byteLength,

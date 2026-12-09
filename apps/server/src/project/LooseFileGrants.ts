@@ -155,6 +155,8 @@ export interface LooseFileDisk {
 /** A board's name, as Windows reads it too (it drops dots and spaces from the end). */
 const isBoardName = (path: string) => {
   const name = NodePath.basename(path);
+  // A colon in a Windows name selects another stream of a file, not the file.
+  if (NodePath.sep === "\\" && name.includes(":")) return false;
   return isWhiteboardPath(name) && isWhiteboardPath(name.replace(/[. ]+$/u, ""));
 };
 
@@ -308,6 +310,7 @@ export function makeLooseFileAccess(
         target: grant.realPath,
         contents: input.contents,
         expectedRevision: input.expectedRevision,
+        maxBytes: WHITEBOARD_LIMITS.bytes,
         check: async () => {
           if ((await grantedFileChange(grant.realPath, disk)) !== null)
             throw new GrantedFileChanged();
@@ -391,7 +394,8 @@ const make = Effect.gen(function* () {
           .watchEnd({ sessionId: session.sessionId, expiresAt: session.expiresAt })
           .pipe(Effect.flatMap((ended) => ended)),
       ).pipe(
-        Effect.andThen(
+        // Also when the watch itself is cut short: a session never keeps grants unwatched.
+        Effect.ensuring(
           Effect.sync(() => {
             table.dropSession(session.sessionId);
             watched.delete(session.sessionId);

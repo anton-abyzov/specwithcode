@@ -119,6 +119,74 @@ describe("a watch on an open file", () => {
     }
   });
 
+  it("refuses a path that no longer leads to the file that was read", async () => {
+    let target = board;
+    const { watches, folders } = fixture({ realpath: async () => target });
+    watches.noteRead(board);
+    target = NodePath.join(root, "other.excalidraw");
+    expect(await watches.watch(board, () => undefined)).toEqual({ ok: false, reason: "not_read" });
+    expect(folders).toEqual([]);
+    expect(watches.size()).toBe(0);
+  });
+
+  it("stops telling once the file is swapped for a link or its folder is moved", async () => {
+    let target = board;
+    const { watches, folders, files, settle } = fixture({ realpath: async () => target });
+    watches.noteRead(board);
+    const onChange = vi.fn();
+    expect((await watches.watch(board, onChange)).ok).toBe(true);
+    target = NodePath.resolve("/elsewhere/plan.excalidraw");
+    files.set(board, { mtimeMs: 2, size: 20, ino: 2 });
+    folders[0]!.emit("plan.excalidraw");
+    await settle();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("answers missing, not a defect, when the folder cannot be watched", async () => {
+    const { watches } = fixture({
+      watchFolder: () => {
+        throw new Error("ENOSPC");
+      },
+    });
+    watches.noteRead(board);
+    expect(await watches.watch(board, () => undefined)).toEqual({ ok: false, reason: "missing" });
+    expect(watches.size()).toBe(0);
+    // The place was given back: the limit is still whole.
+    const again = fixture();
+    again.watches.noteRead(board);
+    expect((await again.watches.watch(board, () => undefined)).ok).toBe(true);
+  });
+
+  it("gives its place back when its watcher dies", async () => {
+    const died: Array<() => void> = [];
+    const { watches } = fixture({
+      watchFolder: (_folder, _onEvent, onError) => {
+        died.push(onError);
+        return { close: () => undefined };
+      },
+    });
+    watches.noteRead(board);
+    for (let index = 0; index < MAX_WATCHES_PER_CONNECTION; index += 1)
+      expect((await watches.watch(board, () => undefined)).ok).toBe(true);
+    expect(await watches.watch(board, () => undefined)).toEqual({ ok: false, reason: "too_many" });
+    died[0]!();
+    expect(watches.size()).toBe(MAX_WATCHES_PER_CONNECTION - 1);
+    expect((await watches.watch(board, () => undefined)).ok).toBe(true);
+  });
+
+  it("matches the changed name the way a Mac's disk does", async () => {
+    const named = NodePath.join(root, "Caf\u00e9.excalidraw");
+    const { watches, folders, files, settle } = fixture({ platform: "darwin" });
+    files.set(named, { mtimeMs: 1, size: 10, ino: 1 });
+    watches.noteRead(named);
+    const onChange = vi.fn();
+    expect((await watches.watch(named, onChange)).ok).toBe(true);
+    files.set(named, { mtimeMs: 2, size: 20, ino: 1 });
+    folders[0]!.emit("cafe\u0301.excalidraw");
+    await settle();
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it("is granted only for a file this connection has read", async () => {
     const { watches, calls } = fixture();
     expect(await watches.watch(board, () => undefined)).toEqual({ ok: false, reason: "not_read" });
@@ -196,8 +264,10 @@ describe("on a real folder", () => {
       isProtected: async () => false,
       realpath: (path) => NodeFs.promises.realpath(path),
       stat: async (path) => {
-        const stat = await NodeFs.promises.stat(path).catch(() => null);
-        return stat === null ? null : { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino };
+        const stat = await NodeFs.promises.lstat(path).catch(() => null);
+        return stat === null || !stat.isFile()
+          ? null
+          : { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino };
       },
       watchFolder: (target, onEvent) => {
         const watcher = NodeFs.watch(target, (_event, name) =>

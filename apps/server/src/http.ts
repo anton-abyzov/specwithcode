@@ -4,6 +4,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  LOOSE_FILE_GRANT_PATH,
 } from "@specweave-studio/contracts";
 import { isDevProxiedPath } from "@specweave-studio/shared/devProxy";
 import { decodeOtlpTraceRecords } from "@specweave-studio/shared/observability";
@@ -351,8 +352,11 @@ const routeMatcher = (paths: ReadonlyArray<`/${string}`>) => {
   };
 };
 
-/** The MCP transport's path; McpHttpServer serves it. */
-const isMcpRequest = routeMatcher(["/mcp"]);
+/**
+ * Paths no page may call: the MCP transport (McpHttpServer) and the loose-file grant route,
+ * which only the desktop app's own process uses.
+ */
+const isMcpRequest = routeMatcher(["/mcp", LOOSE_FILE_GRANT_PATH]);
 
 export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
   global: true,
@@ -380,8 +384,8 @@ export const layerBrowserApiCors = Layer.unwrap(
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,
     });
-    // `/mcp` refuses every browser origin (McpHttpServer), so no CORS answer or
-    // preflight may invite a page to call it.
+    // These paths refuse every browser origin, so no CORS answer or preflight may invite
+    // a page to call them.
     return HttpRouter.middleware(
       (httpEffect) => {
         const withCors = cors(httpEffect);
