@@ -63,7 +63,6 @@ export const sharedModelSetupZh: PhraseCatalog = {
     "你的其他机器共享一套模型设置。{machine} 在连上其中任意一台后一分钟内获取。",
   adds: "添加",
   "billed per token here": "这里按 token 计费",
-  "changes effort or Ultracode of": "更改努力程度或 Ultracode：",
   "its billing is unknown here": "这里的计费方式未知",
   "its source here does not list this model": "这里的来源不提供此模型",
   "its source is not set up here": "这里未设置其来源",
@@ -98,4 +97,6 @@ export const sharedModelSetupZh: PhraseCatalog = {
   "not installed": "未安装",
   "runs without Ultracode": "不使用 Ultracode 运行",
   "this source has another id there": "此来源在那台机器上使用另一个 ID",
+  changed: "有更改",
+  "Show models": "显示模型",
 };

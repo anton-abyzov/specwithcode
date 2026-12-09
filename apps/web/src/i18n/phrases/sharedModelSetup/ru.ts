@@ -65,7 +65,6 @@ export const sharedModelSetupRu: PhraseCatalog = {
     "Другие твои компьютеры используют общую настройку моделей. {machine} получит её в течение минуты после связи с одним из них.",
   adds: "добавляет",
   "billed per token here": "здесь оплата за токены",
-  "changes effort or Ultracode of": "меняет усилие или Ultracode у",
   "its billing is unknown here": "здесь способ оплаты неизвестен",
   "its source here does not list this model": "его источник здесь не предлагает эту модель",
   "its source is not set up here": "его источник здесь не настроен",
@@ -102,4 +101,6 @@ export const sharedModelSetupRu: PhraseCatalog = {
   "not installed": "не установлено",
   "runs without Ultracode": "работает без Ultracode",
   "this source has another id there": "там у этого источника другой идентификатор",
+  changed: "меняется",
+  "Show models": "Показать модели",
 };

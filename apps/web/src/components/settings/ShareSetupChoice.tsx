@@ -16,6 +16,7 @@ import {
   diffSetupValues,
   type BlockedRow,
   type SetupFieldChange,
+  type SetupFieldKey,
   type SetupListChange,
   setupDistance,
 } from "./machineSetupDiff";
@@ -25,6 +26,9 @@ import {
   PROBLEMS_THERE,
   type SetupEnvironment,
 } from "./sharedSetupLabels";
+
+/** Fields whose value is a model row: named in the detail, not in the chip. */
+const ROW_FIELDS: Partial<Record<SetupFieldKey, true>> = { "advisor.model": true };
 
 /** Rows a group shows before "Show all". "Never continue on" runs to dozens, so it shows none. */
 const GROUP_ROWS = 6;
@@ -99,7 +103,6 @@ function ListChip(props: { readonly change: SetupListChange }) {
       ) : null}
       {change.updated.length > 0 ? (
         <span className="text-muted-foreground">
-          <span className="sr-only">{tx("changes effort or Ultracode of")} </span>
           {tx("{count} changed", { count: change.updated.length })}
         </span>
       ) : null}
@@ -113,7 +116,8 @@ function RowGroup(props: {
   readonly label: string;
   readonly rows: ReadonlyArray<string>;
   readonly limit: number;
-  readonly problems: ReadonlyMap<string, BlockedRow>;
+  /** Blocked rows by their place in the list of added rows. */
+  readonly problems: ReadonlyMap<number, BlockedRow>;
   readonly machine: string;
 }) {
   const tx = useTx();
@@ -136,16 +140,20 @@ function RowGroup(props: {
         </span>
         {rows.length < props.rows.length ? (
           <Button size="xs" variant="outline" onClick={() => setAll(true)}>
-            {tx("Show all {count}", { count: props.rows.length })}
+            {props.limit === 0
+              ? tx("Show models")
+              : tx("Show all {count}", { count: props.rows.length })}
           </Button>
         ) : null}
       </div>
       {rows.length > 0 ? (
         <ul className="flex flex-col gap-0.5">
-          {rows.map((row) => {
-            const problem = props.kind === "added" ? props.problems.get(row) : undefined;
+          {rows.map((row, index) => {
+            const problem = props.kind === "added" ? props.problems.get(index) : undefined;
             return (
-              <li key={row} className="flex gap-1.5">
+              // Two rows can share a name, and the list never reorders: the index is the key.
+              // oxlint-disable-next-line react/no-array-index-key
+              <li key={index} className="flex gap-1.5">
                 <span aria-hidden className={`w-3 shrink-0 text-center ${tone}`}>
                   {sign}
                 </span>
@@ -178,7 +186,7 @@ function ChangeDetail(props: { readonly diff: Diff; readonly machine: string }) 
     <div className="mt-2 flex flex-col divide-y divide-border/60 border-t border-border/60 text-xs">
       {props.diff.lists.map((change) => {
         const limit = change.list === "excluded" ? 0 : GROUP_ROWS;
-        const problems = new Map(change.blocked.map((entry) => [entry.row, entry]));
+        const problems = new Map(change.blocked.map((entry) => [entry.index, entry]));
         const group = { limit, problems, machine: props.machine };
         return (
           <div
@@ -201,6 +209,20 @@ function ChangeDetail(props: { readonly diff: Diff; readonly machine: string }) 
           </div>
         );
       })}
+      {props.diff.fields
+        .filter((field) => field.field in ROW_FIELDS)
+        .map((field) => (
+          <div
+            key={field.field}
+            data-field={field.field}
+            className="grid gap-x-3 gap-y-1 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]"
+          >
+            <span className="font-medium">{tx(FIELD_LABELS[field.field])}</span>
+            <span className="min-w-0 break-words">
+              {`${shown(tx, field.from)} → ${shown(tx, field.to)}`}
+            </span>
+          </div>
+        ))}
     </div>
   );
 }
@@ -240,7 +262,11 @@ export function ShareSetupChoice(props: {
       <RadioGroup
         aria-label={tx("Start from")}
         value={chosen.environmentId}
-        onValueChange={(value) => setChosenId(String(value))}
+        onValueChange={(value) => {
+          // Another setup means other differences: start from the short view again.
+          setChosenId(String(value));
+          setOpen(new Set());
+        }}
       >
         <ul className="flex flex-col gap-2">
           {props.environments.map((environment) => {
@@ -267,6 +293,10 @@ export function ShareSetupChoice(props: {
                 : null;
             const same = diff !== null && diff.lists.length + diff.fields.length === 0;
             const differs = diff !== null && !same;
+            // A switch or a number is whole in its chip; only rows have more to show.
+            const hasDetail =
+              differs &&
+              (diff.lists.length > 0 || diff.fields.some((field) => field.field in ROW_FIELDS));
             const blocked = diff?.lists.reduce((sum, change) => sum + change.blocked.length, 0);
             const isOpen = open.has(environment.environmentId);
             return (
@@ -304,7 +334,7 @@ export function ShareSetupChoice(props: {
                     </Badge>
                   ) : null}
                   <span className="flex-1" />
-                  {differs ? (
+                  {hasDetail ? (
                     <Button
                       size="xs"
                       variant="outline"
@@ -350,11 +380,13 @@ export function ShareSetupChoice(props: {
                         <li
                           key={field.field}
                           data-chip={field.field}
-                          className="flex items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5"
+                          className="flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5"
                         >
                           <span className="font-medium">{tx(FIELD_LABELS[field.field])}</span>
-                          <span className="text-muted-foreground">
-                            {`${shown(tx, field.from)} → ${shown(tx, field.to)}`}
+                          <span className="min-w-0 break-words text-muted-foreground">
+                            {field.field in ROW_FIELDS
+                              ? tx("changed")
+                              : `${shown(tx, field.from)} → ${shown(tx, field.to)}`}
                           </span>
                         </li>
                       ))}
@@ -369,8 +401,12 @@ export function ShareSetupChoice(props: {
                     ) : null}
                   </div>
                 ) : null}
-                {differs && isOpen ? (
-                  <ChangeDetail diff={diff} machine={environment.label} />
+                {hasDetail && isOpen ? (
+                  <ChangeDetail
+                    key={chosen.environmentId}
+                    diff={diff}
+                    machine={environment.label}
+                  />
                 ) : null}
               </li>
             );

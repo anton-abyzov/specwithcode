@@ -66,7 +66,6 @@ export const sharedModelSetupDe: PhraseCatalog = {
     "Deine anderen Rechner teilen eine Modell-Einrichtung. {machine} übernimmt sie innerhalb einer Minute, nachdem er einen davon erreicht.",
   adds: "fügt hinzu",
   "billed per token here": "hier pro Token abgerechnet",
-  "changes effort or Ultracode of": "ändert Aufwand oder Ultracode von",
   "its billing is unknown here": "seine Abrechnung ist hier unbekannt",
   "its source here does not list this model": "seine Quelle hier bietet dieses Modell nicht an",
   "its source is not set up here": "seine Quelle ist hier nicht eingerichtet",
@@ -104,4 +103,6 @@ export const sharedModelSetupDe: PhraseCatalog = {
   "not installed": "nicht installiert",
   "runs without Ultracode": "läuft ohne Ultracode",
   "this source has another id there": "diese Quelle hat dort eine andere Kennung",
+  changed: "geändert",
+  "Show models": "Modelle anzeigen",
 };

@@ -64,7 +64,6 @@ export const sharedModelSetupJa: PhraseCatalog = {
     "他のマシンは 1 つのモデル設定を共有しています。{machine} はそのいずれかに接続してから 1 分以内に受け取ります。",
   adds: "追加:",
   "billed per token here": "ここではトークン課金",
-  "changes effort or Ultracode of": "エフォートまたは Ultracode を変更:",
   "its billing is unknown here": "ここでは課金方法が不明",
   "its source here does not list this model": "ここのソースはこのモデルを提供していません",
   "its source is not set up here": "ここではソースが設定されていません",
@@ -100,4 +99,6 @@ export const sharedModelSetupJa: PhraseCatalog = {
   "not installed": "未インストール",
   "runs without Ultracode": "Ultracode なしで実行",
   "this source has another id there": "このソースは向こうでは別の ID です",
+  changed: "変更",
+  "Show models": "モデルを表示",
 };

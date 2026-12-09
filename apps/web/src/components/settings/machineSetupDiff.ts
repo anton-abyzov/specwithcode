@@ -54,6 +54,8 @@ export interface SetupListChange {
 }
 
 export interface BlockedRow {
+  /** Its place in `added`: two rows can share a name. */
+  readonly index: number;
   readonly row: string;
   readonly problem: RowProblem;
   /** The machine has a source of the same name under another id, so the row still cannot run. */
@@ -69,9 +71,14 @@ export interface SetupFieldChange {
 /** Normalised spelling of a model id, for matching one model across catalogs. */
 const slugKey = (model: string) => model.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
-/** The name any catalog gives `model`, whatever source lists it. */
+/**
+ * The name any catalog gives `model`, whatever source lists it. Only for an
+ * id with a digit: "auto" or "default" name different models on different
+ * sources, so one source's name for them says nothing about another's.
+ */
 function modelNameAnywhere(model: string, catalogs: ReadonlyArray<Providers>): string | undefined {
   const key = slugKey(model);
+  if (!/\d/.test(key)) return undefined;
   for (const exact of [true, false])
     for (const providers of catalogs)
       for (const provider of providers) {
@@ -213,7 +220,7 @@ function listDiff<T>(
   more: {
     /** False for a set: its order means nothing, so a move is not a change. */
     readonly ordered?: boolean;
-    readonly problem?: (entry: T) => Omit<BlockedRow, "row"> | null;
+    readonly problem?: (entry: T) => Omit<BlockedRow, "row" | "index"> | null;
   } = {},
 ): SetupListChange | null {
   const added = after.filter((entry) => !before.some((old) => same(old, entry)));
@@ -238,9 +245,9 @@ function listDiff<T>(
     removed: removed.map(name),
     moved: moved.map(name),
     updated: updated.map(name),
-    blocked: added.flatMap((entry) => {
+    blocked: added.flatMap((entry, index) => {
       const problem = more.problem?.(entry) ?? null;
-      return problem === null ? [] : [{ row: name(entry), ...problem }];
+      return problem === null ? [] : [{ index, row: name(entry), ...problem }];
     }),
   };
 }

@@ -64,7 +64,6 @@ export const sharedModelSetupKo: PhraseCatalog = {
     "다른 기기들이 하나의 모델 설정을 공유합니다. {machine}은(는) 그중 하나에 연결되면 1분 안에 받습니다.",
   adds: "추가:",
   "billed per token here": "여기서는 토큰당 과금",
-  "changes effort or Ultracode of": "노력 수준 또는 Ultracode 변경:",
   "its billing is unknown here": "여기서는 과금 방식을 알 수 없음",
   "its source here does not list this model": "여기의 소스는 이 모델을 제공하지 않음",
   "its source is not set up here": "여기에 소스가 설정되지 않음",
@@ -101,4 +100,6 @@ export const sharedModelSetupKo: PhraseCatalog = {
   "not installed": "설치되지 않음",
   "runs without Ultracode": "Ultracode 없이 실행",
   "this source has another id there": "이 소스는 그쪽에서 다른 ID를 씁니다",
+  changed: "변경",
+  "Show models": "모델 보기",
 };
