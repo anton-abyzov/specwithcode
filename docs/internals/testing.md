@@ -93,6 +93,19 @@ it.skip("restores a 300-character worktree path", ...);
 `<issue>` is a GitHub issue (`#1234`), an increment number (`1744`) or a link. `only` is never
 committed.
 
+## Lint
+
+`oxlint-plugin-studio` enforces the waiting and skip rules in test files:
+`studio/no-real-time-wait-in-tests`, `studio/no-wall-clock-in-tests`,
+`studio/no-test-timeout-or-retry`, `studio/no-polling-loop-in-tests` and
+`studio/no-unreasoned-skip`. Files that broke a rule before the rule existed are listed with their
+count in `oxlint-plugin-studio/test-signal-baseline.json`. A count may only go down: a new hit in
+any file fails lint. After removing hits, lower the file with
+`node oxlint-plugin-studio/test-signal-baseline.mjs`.
+
+A documented performance or budget guard that has to measure time says so on its line:
+`// oxlint-disable-next-line studio/no-wall-clock-in-tests -- <the budget it guards>`.
+
 ## In review
 
 A reviewer who asks for a test names the realistic future regression and why the existing checks
