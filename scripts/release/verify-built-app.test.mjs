@@ -25,20 +25,27 @@ import {
 const IS_WIN = process.platform === "win32";
 
 /**
- * True once `pid` runs no more: gone, or a zombie that only waits for its new
- * parent to reap it. An orphan killed with its group is reaped by init in its
- * own time, so a bare kill(pid, 0) right after the kill can still find it.
+ * A grandchild's life, read from a FIFO it holds as its stdout: `running` resolves on
+ * the first byte it writes, `gone` on end of file, once no process holds it open. A
+ * probe of its pid right after the kill can still find it, so the test waits for this.
  */
-const stopped = (pid) => {
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    return error.code === "ESRCH";
-  }
-  const state = NodeChildProcess.spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
-    encoding: "utf8",
-  });
-  return state.status !== 0 || state.stdout.trim().startsWith("Z");
+const watchGrandchild = (name) => {
+  const fifo = NodePath.join(ROOT, name);
+  NodeFS.rmSync(fifo, { force: true });
+  assert.equal(NodeChildProcess.spawnSync("mkfifo", [fifo]).status, 0);
+  let ran;
+  const running = new Promise((resolve) => (ran = resolve));
+  // Opening the read end waits for the writer; reading ends when every writer has gone.
+  const gone = new Promise((resolve, reject) =>
+    NodeFS.open(fifo, "r", (error, fd) => {
+      if (error) return reject(error);
+      const stream = NodeFS.createReadStream("", { fd });
+      stream.on("data", () => ran());
+      stream.once("end", resolve);
+      stream.once("error", reject);
+    }),
+  );
+  return { fifo, running, gone };
 };
 
 const ROOT = NodeFS.realpathSync(
@@ -125,8 +132,10 @@ if (mode === "inner-timeout") {
     process.exit(1);
   }, Number(opt("--timeout-ms")));
 } else if (mode === "hang") {
-  const child = spawn("sleep", ["600"], { stdio: "ignore" });
-  fs.writeFileSync(path.join(out, "grandchild.pid"), String(child.pid));
+  // The grandchild holds the test's FIFO: one byte once it runs, end of file once it is gone.
+  const stdout = fs.openSync(behaviour.fifo, "w");
+  spawn("sh", ["-c", "printf R; exec sleep 600"], { stdio: ["ignore", stdout, "ignore"] });
+  fs.closeSync(stdout);
   setInterval(() => {}, 1000);
 } else {
   const version = fs.readFileSync(path.join(path.dirname(app), "version.txt"), "utf8").trim();
@@ -322,17 +331,21 @@ describe("runStep", () => {
     "stops a step and everything in its group at the deadline",
     { skip: IS_WIN && "POSIX process groups" },
     async () => {
-      const pidFile = NodePath.join(ROOT, "step-grandchild.pid");
+      const grandchild = watchGrandchild("step-grandchild.fifo");
       const started = Date.now();
-      const step = await runStep("sh", ["-c", `sleep 600 & echo $! > '${pidFile}'; wait`], {
-        timeoutMs: 1_500,
-        log: NodePath.join(ROOT, "step.log"),
-      });
+      const step = await runStep(
+        "sh",
+        ["-c", `(printf R; exec sleep 600) > '${grandchild.fifo}' & wait`],
+        {
+          timeoutMs: 1_500,
+          log: NodePath.join(ROOT, "step.log"),
+        },
+      );
       assert.equal(step.timedOut, true);
       assert.notEqual(step.code, 0);
       assert.ok(Date.now() - started < 15_000, "the deadline did not stop the step");
-      const grandchild = Number(NodeFS.readFileSync(pidFile, "utf8"));
-      assert.ok(stopped(grandchild), `the grandchild ${grandchild} still runs`);
+      await grandchild.running;
+      await grandchild.gone;
     },
   );
 
@@ -486,8 +499,9 @@ describe("fresh mode", { skip: IS_WIN && "POSIX shell fakes" }, () => {
 
   it("fails a hung run at --timeout-ms and stops what it started", async () => {
     const out = outDir("fresh-hang");
+    const grandchild = watchGrandchild("hang-grandchild.fifo");
     const started = Date.now();
-    const code = await withBehaviour({ e2e: "hang" }, () =>
+    const code = await withBehaviour({ e2e: "hang", fifo: grandchild.fifo }, () =>
       run([
         "--mode",
         "fresh",
@@ -510,10 +524,8 @@ describe("fresh mode", { skip: IS_WIN && "POSIX shell fakes" }, () => {
       ),
     );
     assert.deepEqual(leftScratch(), []);
-    const grandchild = Number(
-      NodeFS.readFileSync(NodePath.join(out, "fresh", "fresh", "grandchild.pid"), "utf8"),
-    );
-    assert.ok(stopped(grandchild), `the grandchild ${grandchild} still runs`);
+    await grandchild.running;
+    await grandchild.gone;
   });
 
   it("on SIGTERM stops every child group and removes its temporary folders", async () => {
@@ -527,7 +539,8 @@ describe("fresh mode", { skip: IS_WIN && "POSIX shell fakes" }, () => {
 for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => interrupted(sig));
 process.exitCode = await main(process.argv.slice(2), { scripts: ${JSON.stringify(SCRIPTS)}, log: () => {} });\n`,
     );
-    NodeFS.writeFileSync(BEHAVIOUR, JSON.stringify({ e2e: "hang" }));
+    const grandchild = watchGrandchild("sigterm-grandchild.fifo");
+    NodeFS.writeFileSync(BEHAVIOUR, JSON.stringify({ e2e: "hang", fifo: grandchild.fifo }));
     try {
       const child = NodeChildProcess.spawn(
         process.execPath,
@@ -551,31 +564,14 @@ process.exitCode = await main(process.argv.slice(2), { scripts: ${JSON.stringify
       const exited = new Promise((resolve) =>
         child.on("exit", (code, signal) => resolve({ code, signal })),
       );
-      const pidFile = () => {
-        const walk = (dir) =>
-          NodeFS.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-            entry.isDirectory()
-              ? walk(NodePath.join(dir, entry.name))
-              : entry.name === "grandchild.pid"
-                ? [NodePath.join(dir, entry.name)]
-                : [],
-          );
-        return walk(tmp)[0];
-      };
-      const started = Date.now();
-      // The fake writes the file right after its spawn; an empty read is that write in progress.
-      while (!pidFile() || NodeFS.readFileSync(pidFile(), "utf8") === "") {
-        assert.ok(Date.now() - started < 30_000, `the hung e2e never started: ${stderr}`);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      const grandchild = Number(NodeFS.readFileSync(pidFile(), "utf8"));
-      assert.ok(grandchild > 0);
+      // The hung e2e has started the grandchild: stop the run now.
+      await grandchild.running;
       child.kill("SIGTERM");
       const { code } = await exited;
       assert.equal(code, 143, stderr);
       assert.match(stderr, /stopped by SIGTERM/);
       assert.deepEqual(NodeFS.readdirSync(tmp), []);
-      assert.ok(stopped(grandchild), `the grandchild ${grandchild} still runs`);
+      await grandchild.gone;
     } finally {
       NodeFS.rmSync(BEHAVIOUR, { force: true });
     }
