@@ -16,6 +16,10 @@
  * the two keys to the settings file it already edits for skill switches, and
  * keeps everything else in it.
  *
+ * Only for Vertex AI sign-ins: the old shape works on the Gemini API key
+ * route (48 of 48 image reads on M5 before it moved to Vertex AI), and the new
+ * one is unproven there for Gemini 4.
+ *
  * @module provider/acp/GeminiMultimodalToolUse
  */
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -24,6 +28,7 @@ import * as FileSystem from "effect/FileSystem";
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
 
 import { nativeSkillSwitchFile } from "../../project/nativeSkillSwitches.ts";
+import { selectedGeminiAuthMethod } from "./GeminiAuthSource.ts";
 
 /**
  * Official Cloud coding models accepted by Gemini CLI's unrestricted
@@ -40,6 +45,8 @@ export const GEMINI_UNLISTED_MODELS: ReadonlyArray<{
   { id: "gemini-4-neon", name: "Gemini 4 Neon" },
   { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
 ];
+
+const VERTEX_AUTH_METHOD = "vertex-ai";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -66,13 +73,15 @@ const FORMATTING = { formattingOptions: { insertSpaces: true, tabSize: 2 } } as 
 /**
  * The settings text with dynamic model configuration on and a multimodal
  * tool-use definition for each of `models`, or undefined when nothing is to
- * change: the values are already there, the user turned dynamic model
- * configuration off, or the text is not a JSON object this can edit safely.
+ * change: the sign-in is not Vertex AI, the values are already there, the
+ * user turned dynamic model configuration off, or the text is not a JSON
+ * object this can edit safely.
  * A model whose definition already says either way is left as the user set it.
  */
 export function geminiMultimodalToolUseEdit(
   text: string,
   models: ReadonlyArray<string | undefined>,
+  options: { readonly vertexWhenUnset?: boolean } = {},
 ): string | undefined {
   const ids = geminiModelsNeedingMultimodalDefinition(models);
   if (ids.length === 0) return undefined;
@@ -80,6 +89,11 @@ export function geminiMultimodalToolUseEdit(
   const errors: Array<ParseError> = [];
   const document: unknown = parseJsonc(source, errors, { allowTrailingComma: true });
   if (errors.length > 0 || !isRecord(document)) return undefined;
+  // The sign-in the file names decides; a file that names none follows the
+  // instance (its own auth method, or GOOGLE_GENAI_USE_VERTEXAI).
+  const method = selectedGeminiAuthMethod(document);
+  if (method === null ? options.vertexWhenUnset !== true : method !== VERTEX_AUTH_METHOD)
+    return undefined;
 
   const experimental = document.experimental;
   if (experimental !== undefined && !isRecord(experimental)) return undefined;
@@ -135,6 +149,7 @@ export const ensureGeminiMultimodalToolUse = Effect.fn("ensureGeminiMultimodalTo
     readonly environment: NodeJS.ProcessEnv;
     readonly home: string;
     readonly models: ReadonlyArray<string | undefined>;
+    readonly vertexWhenUnset: boolean;
     readonly fileSystem: FileSystem.FileSystem;
   }) {
     const { fileSystem } = input;
@@ -142,7 +157,9 @@ export const ensureGeminiMultimodalToolUse = Effect.fn("ensureGeminiMultimodalTo
     const write = Effect.gen(function* () {
       const exists = yield* fileSystem.exists(file);
       const text = exists ? yield* fileSystem.readFileString(file) : "";
-      const next = geminiMultimodalToolUseEdit(text, input.models);
+      const next = geminiMultimodalToolUseEdit(text, input.models, {
+        vertexWhenUnset: input.vertexWhenUnset,
+      });
       if (next === undefined) return false;
       const directory = file.slice(0, Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")));
       if (!exists && directory.length > 0)
@@ -186,6 +203,7 @@ export const ensureGeminiMultimodalToolUseForSpawn = Effect.fn(
   readonly spawn: { readonly env?: NodeJS.ProcessEnv | undefined; readonly extendEnv?: boolean };
   readonly environment: NodeJS.ProcessEnv;
   readonly model: string | undefined;
+  readonly authMethodId: string | undefined;
   readonly fileSystem: FileSystem.FileSystem;
 }) {
   if (input.agentId !== "gemini") return false;
@@ -210,6 +228,9 @@ export const ensureGeminiMultimodalToolUseForSpawn = Effect.fn(
     environment,
     home: home ?? "",
     models: [input.model, ...GEMINI_UNLISTED_MODELS.map((model) => model.id)],
+    vertexWhenUnset:
+      input.authMethodId === VERTEX_AUTH_METHOD ||
+      /^(?:true|1)$/iu.test(environment.GOOGLE_GENAI_USE_VERTEXAI?.trim() ?? ""),
     fileSystem: input.fileSystem,
   });
 });

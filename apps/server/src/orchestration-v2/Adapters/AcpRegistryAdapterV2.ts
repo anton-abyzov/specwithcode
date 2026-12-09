@@ -377,6 +377,7 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         spawn: pinnedSpawn,
         environment: options.environment,
         model: modelSelection?.model,
+        authMethodId: options.settings.authMethodId,
         fileSystem: options.fileSystem,
       });
       // GitHub access is resolved per spawn, so a copy or removal reaches the next session.

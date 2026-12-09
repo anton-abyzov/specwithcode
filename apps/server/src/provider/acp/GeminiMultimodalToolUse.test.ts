@@ -14,6 +14,7 @@ import {
 } from "./GeminiMultimodalToolUse.ts";
 
 const DEFINITION = { features: { multimodalToolUse: true } };
+const VERTEX = { vertexWhenUnset: true } as const;
 
 describe("Gemini CLI multimodal tool-use settings", () => {
   it("picks Gemini families after 3 and nothing else", () => {
@@ -38,7 +39,7 @@ describe("Gemini CLI multimodal tool-use settings", () => {
 
   it("adds the flag and one definition per model to an empty or missing file", () => {
     for (const text of ["", "  \n", "{}"]) {
-      const next = geminiMultimodalToolUseEdit(text, ["gemini-4-neon", "gemini-4-argon"]);
+      const next = geminiMultimodalToolUseEdit(text, ["gemini-4-neon", "gemini-4-argon"], VERTEX);
       assert.deepStrictEqual(parseJsonc(next!), {
         modelConfigs: {
           modelDefinitions: { "gemini-4-neon": DEFINITION, "gemini-4-argon": DEFINITION },
@@ -72,10 +73,35 @@ describe("Gemini CLI multimodal tool-use settings", () => {
     assert.deepStrictEqual(errors, []);
   });
 
+  it("edits only for a Vertex AI sign-in", () => {
+    const selected = (type: string) =>
+      JSON.stringify({ security: { auth: { selectedType: type } } });
+    // The file's own choice decides, whatever the instance says.
+    assert.isDefined(geminiMultimodalToolUseEdit(selected("vertex-ai"), ["gemini-4-neon"]));
+    assert.isDefined(
+      geminiMultimodalToolUseEdit(JSON.stringify({ selectedAuthType: "vertex-ai" }), [
+        "gemini-4-neon",
+      ]),
+    );
+    for (const type of ["gemini-api-key", "oauth-personal", "compute-default-credentials"])
+      assert.isUndefined(
+        geminiMultimodalToolUseEdit(selected(type), ["gemini-4-neon"], VERTEX),
+        type,
+      );
+    // A file that names no sign-in follows the instance.
+    assert.isUndefined(geminiMultimodalToolUseEdit("{}", ["gemini-4-neon"]));
+    assert.isUndefined(geminiMultimodalToolUseEdit("", ["gemini-4-neon"]));
+    assert.isDefined(geminiMultimodalToolUseEdit("{}", ["gemini-4-neon"], VERTEX));
+  });
+
   it("is a no-op once the values are there", () => {
-    const first = geminiMultimodalToolUseEdit("{}", ["gemini-4-neon"])!;
-    assert.isUndefined(geminiMultimodalToolUseEdit(first, ["gemini-4-neon"]));
-    const second = geminiMultimodalToolUseEdit(first, ["gemini-4-neon", "gemini-4-carbon"])!;
+    const first = geminiMultimodalToolUseEdit("{}", ["gemini-4-neon"], VERTEX)!;
+    assert.isUndefined(geminiMultimodalToolUseEdit(first, ["gemini-4-neon"], VERTEX));
+    const second = geminiMultimodalToolUseEdit(
+      first,
+      ["gemini-4-neon", "gemini-4-carbon"],
+      VERTEX,
+    )!;
     assert.deepStrictEqual(
       Object.keys(
         (parseJsonc(second) as { modelConfigs: { modelDefinitions: object } }).modelConfigs
@@ -91,6 +117,7 @@ describe("Gemini CLI multimodal tool-use settings", () => {
       geminiMultimodalToolUseEdit(
         JSON.stringify({ experimental: { dynamicModelConfiguration: false } }),
         ["gemini-4-neon"],
+        VERTEX,
       ),
     );
     // A definition that already says no keeps saying no, and the flag is not
@@ -100,7 +127,7 @@ describe("Gemini CLI multimodal tool-use settings", () => {
         modelDefinitions: { "gemini-4-neon": { features: { multimodalToolUse: false } } },
       },
     });
-    assert.isUndefined(geminiMultimodalToolUseEdit(refused, ["gemini-4-neon"]));
+    assert.isUndefined(geminiMultimodalToolUseEdit(refused, ["gemini-4-neon"], VERTEX));
     // A definition without the feature gains only the feature.
     const partial = JSON.stringify({
       experimental: { dynamicModelConfiguration: true },
@@ -110,7 +137,7 @@ describe("Gemini CLI multimodal tool-use settings", () => {
     });
     assert.deepStrictEqual(
       (
-        parseJsonc(geminiMultimodalToolUseEdit(partial, ["gemini-4-neon"])!) as {
+        parseJsonc(geminiMultimodalToolUseEdit(partial, ["gemini-4-neon"], VERTEX)!) as {
           modelConfigs: { modelDefinitions: Record<string, unknown> };
         }
       ).modelConfigs.modelDefinitions["gemini-4-neon"],
@@ -119,7 +146,9 @@ describe("Gemini CLI multimodal tool-use settings", () => {
   });
 
   it("does not touch models the CLI handles or text it cannot edit safely", () => {
-    assert.isUndefined(geminiMultimodalToolUseEdit("{}", ["gemini-3.8-flash", "auto", undefined]));
+    assert.isUndefined(
+      geminiMultimodalToolUseEdit("{}", ["gemini-3.8-flash", "auto", undefined], VERTEX),
+    );
     for (const text of [
       "not json",
       "[]",
@@ -129,7 +158,7 @@ describe("Gemini CLI multimodal tool-use settings", () => {
       '{ "modelConfigs": { "modelDefinitions": { "gemini-4-neon": 1 } } }',
       '{ "modelConfigs": { "modelDefinitions": { "gemini-4-neon": { "features": 1 } } } }',
     ])
-      assert.isUndefined(geminiMultimodalToolUseEdit(text, ["gemini-4-neon"]), text);
+      assert.isUndefined(geminiMultimodalToolUseEdit(text, ["gemini-4-neon"], VERTEX), text);
   });
 });
 
@@ -150,6 +179,7 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
         spawn: { env: { GEMINI_CLI_HOME: root }, extendEnv: false },
         environment: { HOME: "/nowhere" },
         model: "gemini-4-neon",
+        authMethodId: "vertex-ai",
         fileSystem: fs,
       };
       assert.isTrue(yield* ensureGeminiMultimodalToolUseForSpawn(input));
@@ -181,14 +211,40 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
         yield* ensureGeminiMultimodalToolUseForSpawn({
           agentId: "gemini",
           spawn: {},
-          environment: { HOME: root },
+          environment: { HOME: root, GOOGLE_GENAI_USE_VERTEXAI: "true" },
           model: undefined,
+          authMethodId: undefined,
           fileSystem: fs,
         }),
       );
       const settings = parseJsonc(yield* fs.readFileString(file)) as Record<string, unknown>;
       assert.deepStrictEqual(settings.skills, { disabled: ["x"] });
       assert.deepStrictEqual(settings.experimental, { dynamicModelConfiguration: true });
+    }),
+  );
+
+  it.effect("leaves a sign-in other than Vertex AI alone", () =>
+    Effect.gen(function* () {
+      const { fs, root, file } = yield* home;
+      const run = (authMethodId: string | undefined) =>
+        ensureGeminiMultimodalToolUseForSpawn({
+          agentId: "gemini",
+          spawn: {},
+          environment: { HOME: root },
+          model: "gemini-4-neon",
+          authMethodId,
+          fileSystem: fs,
+        });
+      // Nothing names Vertex AI: no file is created.
+      assert.isFalse(yield* run(undefined));
+      assert.isFalse(yield* run("gemini-api-key"));
+      assert.isFalse(yield* fs.exists(file));
+      // The file's own sign-in wins over the instance's.
+      const apiKey = '{ "security": { "auth": { "selectedType": "gemini-api-key" } } }';
+      yield* fs.makeDirectory(`${root}/.gemini`, { recursive: true });
+      yield* fs.writeFileString(file, apiKey);
+      assert.isFalse(yield* run("vertex-ai"));
+      assert.strictEqual(yield* fs.readFileString(file), apiKey);
     }),
   );
 
@@ -204,6 +260,7 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
           spawn: {},
           environment,
           model: "gemini-4-neon",
+          authMethodId: "vertex-ai",
           fileSystem: fs,
         }).pipe(Effect.provideService(HostProcessPlatform, platform));
       assert.isTrue(yield* run("win32"));
@@ -219,6 +276,7 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
             spawn: { ...spawn, extendEnv: false },
             environment: {},
             model: "gemini-4-neon",
+            authMethodId: "vertex-ai",
             fileSystem: fs,
           }),
         );
@@ -238,6 +296,7 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
         spawn: {},
         environment: { HOME: root },
         model: "gemini-4-neon",
+        authMethodId: "vertex-ai",
         fileSystem: fs,
       };
       yield* Effect.all(
@@ -264,6 +323,7 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
           spawn,
           environment: {},
           model: "gemini-4-neon",
+          authMethodId: "vertex-ai",
           fileSystem: fs,
         }),
       );
@@ -276,6 +336,7 @@ it.layer(NodeServices.layer)("Gemini CLI settings before a spawn", (it) => {
           spawn,
           environment: {},
           model: "gemini-4-neon",
+          authMethodId: "vertex-ai",
           fileSystem: fs,
         }),
       );
