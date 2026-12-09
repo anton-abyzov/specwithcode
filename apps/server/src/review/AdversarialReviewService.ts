@@ -20,7 +20,7 @@ import {
 } from "@specweave-studio/contracts";
 import {
   ADVERSARIAL_REVIEW_TITLE_PREFIX,
-  isAdversarialReviewThreadTitle,
+  isReviewThread,
   resolveReviewer,
   reviewerChain,
   selectionFamily,
@@ -57,22 +57,12 @@ import { isReviewDelegation, reviewDeltaLines } from "./reviewRounds.ts";
 export { ADVERSARIAL_REVIEW_TITLE_PREFIX };
 const MAX_SOURCE_TITLE_CHARS = 80;
 
-/**
- * Whether a thread is a review of other work. The stored mark comes first:
- * `reviewOf` on a review this service started, the reviewer lock on a review
- * handed out with `delegate_task`. A rename changes neither. The title prefix
- * is read for review threads made before the mark existed.
- */
+/** Whether a thread is a review of other work, by its stored marks (`isReviewThread`). */
 export function isAdversarialReviewThread(
   thread: Pick<OrchestrationV2AppThread, "title"> &
-    Partial<Pick<OrchestrationV2AppThread, "reviewOf" | "routing">>,
+    Partial<Pick<OrchestrationV2AppThread, "reviewOf" | "routing" | "lineage">>,
 ) {
-  return (
-    thread.reviewOf !== undefined ||
-    thread.routing?.reviewFamily !== undefined ||
-    thread.routing?.reviewAuthorFamily !== undefined ||
-    isAdversarialReviewThreadTitle(thread.title)
-  );
+  return isReviewThread(thread);
 }
 
 /**
@@ -84,15 +74,23 @@ export type StandingReview =
   | { readonly kind: "running" }
   | { readonly kind: "recorded"; readonly head: string; readonly reportPath: string };
 
-/** The recorded review of the head under review, when another model family than the author wrote it. */
-export function crossFamilyReviewOfHead(
-  reviewed: ReviewedHead | null,
+/**
+ * The newest recorded review of the commits under review by another model
+ * family than the author, when every repository under review has one. A
+ * review by the author's own family recorded later does not hide it, and one
+ * repository reviewed does not stand for another.
+ */
+export function crossFamilyReviewOfHeads(
+  headRecords: ReadonlyArray<ReadonlyArray<ReviewedHead>> | null,
   authorFamily: string | null,
 ): ReviewedHead | null {
-  return reviewed !== null &&
-    reviewPolicyAccepts({ family: "cross-family" }, reviewed, reviewed.author ?? authorFamily)
-    ? reviewed
-    : null;
+  if (headRecords === null || headRecords.length === 0) return null;
+  const accepted = headRecords.map((records) =>
+    records.find((record) =>
+      reviewPolicyAccepts({ family: "cross-family" }, record, record.author ?? authorFamily),
+    ),
+  );
+  return accepted.every((record) => record !== undefined) ? accepted[0]! : null;
 }
 
 export function adversarialReviewTitle(sourceTitle: string): string {
@@ -202,8 +200,8 @@ const make = Effect.gen(function* () {
       yield* providerRegistry.getProviders,
       source.modelSelection,
     );
-    const reviewed = crossFamilyReviewOfHead(
-      rounds.headReviewed,
+    const reviewed = crossFamilyReviewOfHeads(
+      rounds.headRecords,
       authorFamily === "other" ? null : authorFamily,
     );
     return reviewed === null

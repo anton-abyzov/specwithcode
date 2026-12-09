@@ -115,8 +115,14 @@ describe("readBranchReviewRounds", () => {
       author: "claude",
     });
 
+    // Every record of the head, newest first: who reviewed is asked of all of them.
+    expect(
+      result.headRecords?.map((records) => records.map((record) => record.reportPath)),
+    ).toEqual([[again, NodePath.join(increment, "reports", "reviews", "review-1.md")]]);
+
     commit("apps/web/src/List.tsx", "fixed");
     expect((await rounds()).headReviewed).toBeNull();
+    expect((await rounds()).headRecords).toEqual([[]]);
   });
 
   it("reads whether the last report of the branch has a critical or high finding", async () => {
@@ -238,6 +244,7 @@ describe("readBranchReviewRounds", () => {
       tier: "standard",
       latestHasHighFinding: false,
       headReviewed: null,
+      headRecords: null,
     });
   });
 });

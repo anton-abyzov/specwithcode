@@ -127,7 +127,7 @@ import {
   type LifecycleReceipt,
   type TurnItemId,
 } from "@specweave-studio/contracts";
-import { isAdversarialReviewThreadTitle } from "@specweave-studio/shared/adversarialReview";
+import { isReviewThread } from "@specweave-studio/shared/adversarialReview";
 import { modelSelectionsEqual } from "@specweave-studio/shared/model";
 import {
   teamRulesCarriedRefusal,
@@ -4312,7 +4312,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A review thread never reviews its own work, and an advisor child is not
           // the author of the work it advises on.
           return thread.purpose === "advisor" ||
-            isAdversarialReviewThreadTitle(thread.title) ||
+            isReviewThread(thread) ||
             (thread.reviewMode ?? null) === command.reviewMode
             ? thread
             : { ...thread, reviewMode: command.reviewMode, updatedAt: now };
@@ -5187,6 +5187,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly creationSource: OrchestrationV2ConversationMessage["creationSource"];
     readonly scheduledTaskId?: OrchestrationV2ConversationMessage["scheduledTaskId"];
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
+    readonly senderRunId?: OrchestrationV2ConversationMessage["senderRunId"] | null;
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly forceRestart: boolean;
   }) =>
@@ -5341,6 +5342,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? {}
               : { scheduledTaskId: input.scheduledTaskId }),
             ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+            ...(input.senderRunId == null ? {} : { senderRunId: input.senderRunId }),
             id: input.messageId,
             threadId: input.command.threadId,
             runId: messageInput.runId,
@@ -6523,6 +6525,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
+          senderRunId: command.senderRunId,
           forceRestart: dispatchMode.type === "restart_active",
         });
         return;
@@ -6776,7 +6779,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
-          ...(command.senderRunId === undefined ? {} : { senderRunId: command.senderRunId }),
+          ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -7165,7 +7168,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(command.senderThreadId === undefined
             ? {}
             : { senderThreadId: command.senderThreadId }),
-          ...(command.senderRunId === undefined ? {} : { senderRunId: command.senderRunId }),
+          ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
           id: command.messageId,
           threadId: command.threadId,
           runId,
@@ -7861,7 +7864,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
-        ...(command.senderRunId === undefined ? {} : { senderRunId: command.senderRunId }),
+        ...(command.senderRunId == null ? {} : { senderRunId: command.senderRunId }),
         id: command.messageId,
         threadId: command.threadId,
         runId,
@@ -9637,6 +9640,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(queuedMessage.senderThreadId === undefined
           ? {}
           : { senderThreadId: queuedMessage.senderThreadId }),
+        senderRunId: queuedMessage.senderRunId,
         forceRestart: false,
       });
 

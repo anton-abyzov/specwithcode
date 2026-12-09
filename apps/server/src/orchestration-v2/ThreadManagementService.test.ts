@@ -627,6 +627,8 @@ it.effect("names the sending thread's live run on a message it sends", () =>
     // A sender with no run going, and one that cannot be read, leave it out.
     yield* service.dispatch(message("idle", idle));
     yield* service.dispatch(message("gone", ThreadId.make("thread:thread-management:gone")));
+    // A replayed message keeps its own answer: none is not filled from a run going now.
+    yield* service.dispatch({ ...message("replay", senderThreadId), senderRunId: null });
     yield* service
       .sendToThread({
         projectId,
@@ -647,6 +649,7 @@ it.effect("names the sending thread's live run on a message it sends", () =>
       undefined,
       undefined,
       undefined,
+      null,
       senderRunId,
     ]);
   }),

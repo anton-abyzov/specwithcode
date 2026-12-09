@@ -4079,10 +4079,12 @@ export type OrchestrationV2ServerCommand =
   | (Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> & {
       /**
        * Server only: the sending thread's live run, filled in from
-       * `senderThreadId` when the command is taken. Absent from the public
-       * command schema and stripped at transport decoding.
+       * `senderThreadId` when the command is taken. A replay of a stored
+       * message passes that message's own value, null when it had none, so
+       * a run going now is never named for it. Absent from the public command
+       * schema and stripped at transport decoding.
        */
-      readonly senderRunId?: RunId;
+      readonly senderRunId?: RunId | null;
     })
   | (Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }> & {
       /** Server only: absent from the public command schema and stripped at transport decoding. */

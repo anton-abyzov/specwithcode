@@ -144,3 +144,18 @@ it.effect("stores what a review thread reviews", () =>
     );
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("never names a run for a replayed message that had none", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* createThread("replayed");
+    yield* send("replayed", {
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: ThreadId.make("thread:lead"),
+      senderRunId: null,
+    });
+    const replayed = yield* projections.getThreadProjection(ThreadId.make("thread:replayed"));
+    assert.isUndefined(replayed.messages[0]!.senderRunId);
+  }).pipe(Effect.provide(layerTest)),
+);

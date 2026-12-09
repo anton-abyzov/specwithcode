@@ -130,7 +130,7 @@ type LaunchMessage = Pick<
   "scheduledTaskId" | "senderThreadId" | "senderRunId"
 >;
 type LaunchThread = Pick<OrchestrationV2AppThread, "id" | "projectId" | "origin" | "title"> &
-  Partial<Pick<OrchestrationV2AppThread, "reviewOf" | "routing">>;
+  Partial<Pick<OrchestrationV2AppThread, "reviewOf" | "routing" | "lineage">>;
 
 /** A sending thread and the message that started the run it sent from. */
 export interface LaunchChainLink {
@@ -271,7 +271,9 @@ export const start = Effect.gen(function* () {
   /** A sending thread and the message that started the run it sent from; null when unreadable. */
   const readSender = (threadId: ThreadId, runId: RunId) =>
     Effect.gen(function* () {
-      const { thread, runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+      const { thread, runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+        runIds: [runId],
+      });
       const run = runs.find((candidate) => candidate.id === runId);
       if (run === undefined) return null;
       const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
@@ -297,7 +299,7 @@ export const start = Effect.gen(function* () {
     });
     const thread = records.thread;
     const userMessage = records.messages.find((message) => message.id === userMessageId);
-    if (!(yield* runTakesAutoReview(thread, userMessage, readSender))) return undefined;
+    if (thread.reviewMode === "off") return undefined;
     const project = Option.getOrUndefined(yield* projects.getById(thread.projectId));
     if (project === undefined) return undefined;
     const settings = resolveProjectSettings(
@@ -305,7 +307,9 @@ export const start = Effect.gen(function* () {
       project.id,
       project,
     ).settings;
+    // The setting first: with the review off, no launch is followed back.
     if (!threadReviewState(thread.reviewMode, settings.adversarialReview).enabled) return undefined;
+    if (!(yield* runTakesAutoReview(thread, userMessage, readSender))) return undefined;
     return { thread, project };
   });
 
