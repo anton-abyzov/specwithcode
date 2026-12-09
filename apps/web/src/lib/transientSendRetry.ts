@@ -4,10 +4,7 @@
  * server deduplicates by command id, so a send that did land before the
  * connection dropped is not delivered twice.
  */
-import {
-  SERVICE_UPDATE_IN_PROGRESS_MESSAGE,
-  SERVICE_UPDATE_VERIFYING_MESSAGE,
-} from "@specweave-studio/contracts";
+import { SERVICE_UPDATE_HOLD_MESSAGES } from "@specweave-studio/contracts";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -24,7 +21,7 @@ const TRANSIENT_TAGS = new Set([
 ]);
 // A lost socket (RpcClientError) may have carried the request; these never left the window.
 const UNSENT_TAGS = new Set(["EnvironmentRpcUnavailableError", "ServiceUpdateInProgressError"]);
-const TRANSIENT_MESSAGES = [SERVICE_UPDATE_IN_PROGRESS_MESSAGE, SERVICE_UPDATE_VERIFYING_MESSAGE];
+const TRANSIENT_MESSAGES = SERVICE_UPDATE_HOLD_MESSAGES;
 
 function matchesFailure(error: unknown, tags: ReadonlySet<string>): boolean {
   const seen = new Set<unknown>();

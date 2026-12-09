@@ -150,7 +150,7 @@ const rootExcludeFile = Effect.fn("worktreeSet.rootExclude")(function* (
   return isDirectory ? path.join(gitDir, "info", "exclude") : null;
 });
 
-const excludeTag = (folder: string) => `# Persi worktree set ${folder}`;
+const excludeTag = (folder: string) => `# SpecWithCode worktree set ${folder}`;
 
 /**
  * Keeps nested members out of the root member's status: they sit inside its

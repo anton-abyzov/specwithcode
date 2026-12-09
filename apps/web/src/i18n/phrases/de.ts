@@ -1282,7 +1282,7 @@ export const de: PhraseCatalog = {
   Connect: "Verbinden",
   "Try sign-in in your browser": "Anmeldung im Browser versuchen",
   "Other ways to connect": "Andere Verbindungswege",
-  "Use Persi desktop for automatic return": "SpecWithCode Desktop für automatische Rückkehr nutzen",
+  "Use Persi desktop for automatic return": "Persi Desktop für automatische Rückkehr nutzen",
   "Having trouble signing in?": "Probleme bei der Anmeldung?",
   "Connected to ChatGPT.": "Mit ChatGPT verbunden.",
   "Setting up...": "Wird eingerichtet...",

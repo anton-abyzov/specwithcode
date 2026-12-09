@@ -11,6 +11,21 @@ export const SERVICE_UPDATE_STOP_REASON = "Stopped to install the Persi update";
 export const SERVICE_UPDATE_VERIFYING_MESSAGE =
   "Persi is finishing an update. Send this again in a minute.";
 
+const EARLIER_NAME = "SpecWithCode"; // the earlier name, which servers before Persi wrote
+const withEarlierName = (text: string) => text.replace("Persi", EARLIER_NAME);
+/** The stop reason as this and older servers recorded it. */
+export const SERVICE_UPDATE_STOP_REASONS: ReadonlyArray<string> = [
+  SERVICE_UPDATE_STOP_REASON,
+  withEarlierName(SERVICE_UPDATE_STOP_REASON),
+];
+/** The update-hold messages as this and older servers send or record them. */
+export const SERVICE_UPDATE_HOLD_MESSAGES: ReadonlyArray<string> = [
+  SERVICE_UPDATE_IN_PROGRESS_MESSAGE,
+  SERVICE_UPDATE_VERIFYING_MESSAGE,
+  withEarlierName(SERVICE_UPDATE_IN_PROGRESS_MESSAGE),
+  withEarlierName(SERVICE_UPDATE_VERIFYING_MESSAGE),
+];
+
 /**
  * Work that keeps the Studio service from installing an update. The service's
  * update helper refuses to snapshot the database while any of it exists, so

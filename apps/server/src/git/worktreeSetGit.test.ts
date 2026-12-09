@@ -164,7 +164,9 @@ describe("worktree sets", () => {
         expect(status.stdout.trim()).toBe("");
         expect((yield* readWorktreeSet(folder))?.members).toHaveLength(3);
         const exclude = path.join(project, ".git", "info", "exclude");
-        expect(yield* fs.readFileString(exclude)).toContain(`# Persi worktree set ${folder}`);
+        expect(yield* fs.readFileString(exclude)).toContain(
+          `# SpecWithCode worktree set ${folder}`,
+        );
 
         // A set whose folder is gone but whose manifest stays is not overwritten.
         yield* fs.remove(folder, { recursive: true });
