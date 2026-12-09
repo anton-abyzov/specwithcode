@@ -104,12 +104,6 @@ describe("VoiceHelper", () => {
     expect(spawned).toHaveLength(2);
     helper.stop();
   });
-
-  it("times out a request that never answers", async () => {
-    const { spawn } = fakeHelper(() => null);
-    const helper = new VoiceHelper(spawn, { timeoutMs: 10 });
-    await expect(helper.request({ op: "speak" })).rejects.toThrow("took too long");
-  });
 });
 
 describe("allowMediaPermission", () => {

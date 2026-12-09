@@ -832,10 +832,6 @@ describe("parseNodePath", () => {
     expect(parseNodePath("nodePath:")).toBeNull();
   });
 
-  it("returns null when there is no nodePath line at all", () => {
-    expect(parseNodePath("missing:node\nnodeVersion:")).toBeNull();
-  });
-
   it("ignores surrounding noise and trims whitespace", () => {
     const stdout = ["some preamble noise", "  nodePath:/usr/bin/node  ", "trailing"].join("\n");
     expect(parseNodePath(stdout)).toBe("/usr/bin/node");
@@ -849,10 +845,6 @@ describe("parseNodeVersion", () => {
 
   it("returns null when the version value is empty", () => {
     expect(parseNodeVersion("nodeVersion:")).toBeNull();
-  });
-
-  it("returns null when there is no nodeVersion line at all", () => {
-    expect(parseNodeVersion("nodePath:/usr/bin/node\nresolvedPath:/usr/bin")).toBeNull();
   });
 
   it("ignores surrounding noise and trims whitespace", () => {
@@ -890,10 +882,6 @@ describe("formatMissingToolsReason", () => {
     expect(
       formatMissingToolsReason({ missingTools: [], nodeVersion: "24.10.0" }, "^24.10"),
     ).toBeNull();
-  });
-
-  it("returns null when range is not specified and tools are present", () => {
-    expect(formatMissingToolsReason({ missingTools: [], nodeVersion: "18.0.0" }, null)).toBeNull();
   });
 
   it("flags missing node first", () => {

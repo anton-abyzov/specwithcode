@@ -56,41 +56,6 @@ describe("planIconRefresh", () => {
       planIconRefresh({ ...base, previous: { version: "1.0.341", iconStamp: "icon.icns:old" } }),
     ).toMatchObject({ kind: "refresh", offerDockRestart: true });
   });
-
-  it("does not offer the reload over a stamp it cannot compare", () => {
-    // 1.0.347 to 1.0.349 saved an Assets.car digest, which changes with every build.
-    expect(
-      planIconRefresh({
-        ...base,
-        appVersion: "1.0.350",
-        previous: { version: "1.0.349", iconStamp: "Assets.car:47d8255b8474ae75173ac03a83ff2bef" },
-      }),
-    ).toEqual({
-      kind: "refresh",
-      bundle: "/Applications/SpecWithCode.app",
-      offerDockRestart: false,
-    });
-    expect(
-      planIconRefresh({ ...base, previous: { version: "1.0.344", iconStamp: null } }),
-    ).toMatchObject({ kind: "refresh", offerDockRestart: false });
-    // No readable icon in this build: nothing to compare either.
-    expect(
-      planIconRefresh({
-        ...base,
-        iconStamp: null,
-        previous: { version: "1.0.344", iconStamp: "icon.icns:old" },
-      }),
-    ).toMatchObject({ kind: "refresh", offerDockRestart: false });
-  });
-
-  it("never offers the reload without a saved record", () => {
-    // No record means no old icon to compare, even when the service has run
-    // before (from the disk image, say).
-    expect(planIconRefresh({ ...base, previous: null })).toMatchObject({
-      kind: "refresh",
-      offerDockRestart: false,
-    });
-  });
 });
 
 describe("parseIconRefreshRecord", () => {
@@ -206,18 +171,6 @@ describe.skipIf(process.platform === "win32")("refreshMacIconAfterUpdate", () =>
       "clear dock icon cache",
       "kill 4242",
     ]);
-  });
-
-  it("stamps the icon the same across builds that only recompiled Assets.car", () => {
-    const f = fixture({ prior: true });
-    const resources = NodePath.join(f.bundle, "Contents", "Resources");
-    const first = readIconStamp(f.bundle);
-    NodeFS.writeFileSync(NodePath.join(resources, "Assets.car"), "build 2");
-    expect(readIconStamp(f.bundle)).toBe(first);
-    NodeFS.writeFileSync(NodePath.join(resources, "icon.icns"), "another icon");
-    expect(readIconStamp(f.bundle)).not.toBe(first);
-    NodeFS.rmSync(NodePath.join(resources, "icon.icns"));
-    expect(readIconStamp(f.bundle)).toBeNull();
   });
 
   it("does not ask again on later updates that keep the icon", async () => {

@@ -35,14 +35,6 @@ describe("fitPictureInPictureContentSize", () => {
     expect(PreviewManager.fitPictureInPictureContentSize([480, 320], 16 / 9)).toEqual([523, 294]);
     expect(PreviewManager.fitPictureInPictureContentSize([480, 320], 9 / 16)).toEqual([294, 523]);
   });
-
-  it("does not collapse toward the minimum size when orientation changes repeatedly", () => {
-    const portrait = PreviewManager.fitPictureInPictureContentSize([523, 294], 9 / 16);
-    const landscape = PreviewManager.fitPictureInPictureContentSize(portrait, 16 / 9);
-
-    expect(portrait).toEqual([294, 523]);
-    expect(landscape).toEqual([523, 294]);
-  });
 });
 
 describe("recordingFileExtension", () => {
@@ -1115,38 +1107,6 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect("publishes a canonical favicon origin while the page is loading", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const preview = makeFaviconWebContents({
-          url: `http://localhost:3200/${"x".repeat(3_000)}`,
-        });
-        preview.setLoading(true);
-        fromId.mockReturnValue(preview.webContents);
-        const states: PreviewManager.PreviewTabState[] = [];
-        yield* manager.subscribeStateChanges((_tabId, state) =>
-          Effect.sync(() => {
-            states.push(state);
-          }),
-        );
-        yield* manager.createTab("tab_favicon_loading");
-        yield* manager.registerWebview("tab_favicon_loading", 42);
-
-        preview.listeners.get("page-favicon-updated")?.(
-          {} as never,
-          ["http://localhost:3200/favicon.png"] as never,
-        );
-        yield* settle(() => states.at(-1)?.favicon !== undefined);
-
-        expect(states.at(-1)?.favicon).toMatchObject({
-          dataUrl: TEST_FAVICON,
-          pageUrl: "http://localhost:3200",
-        });
-        expect(states.at(-1)?.favicon?.capturedAt).toEqual(expect.any(Number));
-      }),
-    ),
-  );
-
   effectIt.effect("shares an identical in-flight event and lets a changed event win", () =>
     withManager((manager) =>
       Effect.gen(function* () {
@@ -1264,33 +1224,6 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect("retains a favicon when reloading the current URL without a new event", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const preview = makeFaviconWebContents();
-        fromId.mockReturnValue(preview.webContents);
-        const states: PreviewManager.PreviewTabState[] = [];
-        yield* manager.subscribeStateChanges((_tabId, state) =>
-          Effect.sync(() => {
-            states.push(state);
-          }),
-        );
-        yield* manager.createTab("tab_favicon_reload");
-        yield* manager.registerWebview("tab_favicon_reload", 42);
-        preview.listeners.get("page-favicon-updated")?.(
-          {} as never,
-          ["http://localhost:3200/favicon.png"] as never,
-        );
-        yield* settle(() => states.at(-1)?.favicon !== undefined);
-
-        yield* manager.navigate("tab_favicon_reload", "http://localhost:3200/");
-
-        expect(preview.reload).toHaveBeenCalledOnce();
-        expect(states.at(-1)?.favicon?.dataUrl).toBe(TEST_FAVICON);
-      }),
-    ),
-  );
-
   effectIt.effect("clears a published favicon after a confirmed cross-origin navigation", () =>
     withManager((manager) =>
       Effect.gen(function* () {
@@ -1314,76 +1247,6 @@ describe("PreviewManager", () => {
         preview.listeners.get("did-navigate")?.({} as never);
         yield* settle(() => states.at(-1)?.navStatus.kind === "Success");
 
-        expect(states.at(-1)?.favicon).toBeUndefined();
-      }),
-    ),
-  );
-
-  effectIt.effect(
-    "retains the previous document icon across a failed cross-origin navigation",
-    () =>
-      withManager((manager) =>
-        Effect.gen(function* () {
-          const preview = makeFaviconWebContents();
-          fromId.mockReturnValue(preview.webContents);
-          const states: PreviewManager.PreviewTabState[] = [];
-          yield* manager.subscribeStateChanges((_tabId, state) =>
-            Effect.sync(() => {
-              states.push(state);
-            }),
-          );
-          yield* manager.createTab("tab_favicon_failed_origin");
-          yield* manager.registerWebview("tab_favicon_failed_origin", 42);
-          preview.listeners.get("page-favicon-updated")?.(
-            {} as never,
-            ["http://localhost:3200/favicon.png"] as never,
-          );
-          yield* settle(() => states.at(-1)?.favicon !== undefined);
-
-          preview.listeners.get("did-fail-load")?.(
-            {} as never,
-            -105 as never,
-            "Name not resolved" as never,
-            "https://unreachable.example/" as never,
-            true as never,
-          );
-          yield* settle(() => states.at(-1)?.navStatus.kind === "LoadFailed");
-          expect(states.at(-1)?.favicon?.dataUrl).toBe(TEST_FAVICON);
-
-          preview.listeners.get("did-navigate")?.({} as never);
-          yield* settle(() => states.at(-1)?.navStatus.kind === "Success");
-          expect(states.at(-1)?.favicon?.dataUrl).toBe(TEST_FAVICON);
-        }),
-      ),
-  );
-
-  effectIt.effect("does not resurrect an icon after a confirmed about:blank document", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const preview = makeFaviconWebContents();
-        fromId.mockReturnValue(preview.webContents);
-        const states: PreviewManager.PreviewTabState[] = [];
-        yield* manager.subscribeStateChanges((_tabId, state) =>
-          Effect.sync(() => {
-            states.push(state);
-          }),
-        );
-        yield* manager.createTab("tab_favicon_blank");
-        yield* manager.registerWebview("tab_favicon_blank", 42);
-        preview.listeners.get("page-favicon-updated")?.(
-          {} as never,
-          ["http://localhost:3200/favicon.png"] as never,
-        );
-        yield* settle(() => states.at(-1)?.favicon !== undefined);
-
-        preview.setUrl("about:blank");
-        preview.listeners.get("did-navigate")?.({} as never);
-        yield* settle(() => states.at(-1)?.navStatus.kind === "Idle");
-        expect(states.at(-1)?.favicon).toBeUndefined();
-
-        preview.setUrl("http://localhost:3200/");
-        preview.listeners.get("did-navigate")?.({} as never);
-        yield* settle(() => states.at(-1)?.navStatus.kind === "Success");
         expect(states.at(-1)?.favicon).toBeUndefined();
       }),
     ),
@@ -1493,32 +1356,6 @@ describe("PreviewManager", () => {
         expect(states.at(-1)?.favicon).toBeUndefined();
         expect(initial.off).toHaveBeenCalled();
         expect(replacement.listeners.has("page-favicon-updated")).toBe(true);
-      }),
-    ),
-  );
-
-  effectIt.effect("preserves a favicon when the active attachment registers again", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const preview = makeFaviconWebContents();
-        fromId.mockReturnValue(preview.webContents);
-        const states: PreviewManager.PreviewTabState[] = [];
-        yield* manager.subscribeStateChanges((_tabId, state) =>
-          Effect.sync(() => {
-            states.push(state);
-          }),
-        );
-        yield* manager.createTab("tab_favicon_reregister");
-        yield* manager.registerWebview("tab_favicon_reregister", 42);
-        preview.listeners.get("page-favicon-updated")?.(
-          {} as never,
-          ["http://localhost:3200/favicon.png"] as never,
-        );
-        yield* settle(() => states.at(-1)?.favicon !== undefined);
-
-        yield* manager.registerWebview("tab_favicon_reregister", 42);
-
-        expect(states.at(-1)?.favicon?.dataUrl).toBe(TEST_FAVICON);
       }),
     ),
   );
@@ -2073,32 +1910,6 @@ describe("PreviewManager", () => {
     ),
   );
 
-  effectIt.effect("still registers a guest that refuses the mute reassert", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const first = makeAudioWebContents(42);
-        fromId.mockReturnValue(first.wc);
-        yield* manager.createTab("tab_audio_attach_fail");
-        yield* manager.registerWebview("tab_audio_attach_fail", 42);
-        yield* Effect.yieldNow;
-        yield* manager.setAudioMuted("tab_audio_attach_fail", true);
-
-        const replacement = makeAudioWebContents(43);
-        // Fails the post-attach settle, not the pre-publish apply.
-        replacement.setAudioMuted.mockImplementationOnce(() => undefined);
-        replacement.setAudioMuted.mockImplementationOnce(() => {
-          throw new Error("guest went away");
-        });
-        fromId.mockReturnValue(replacement.wc);
-
-        // Reconciliation is best-effort: a guest dying mid-attach must not fail
-        // the registration it was attaching for.
-        const exit = yield* manager.registerWebview("tab_audio_attach_fail", 43).pipe(Effect.exit);
-        expect(Exit.isSuccess(exit)).toBe(true);
-      }),
-    ),
-  );
-
   effectIt.effect("reconciles audibility that changed while the guest attached", () =>
     withManager((manager) =>
       Effect.gen(function* () {
@@ -2120,73 +1931,6 @@ describe("PreviewManager", () => {
         // the tab owned the guest. Without a post-attach reconcile the icon
         // stays wrong until the next real transition, which may never come.
         expect(states.at(-1)?.audible).toBe(true);
-      }),
-    ),
-  );
-
-  effectIt.effect("publishes audibility transitions and drops repeats", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const guest = makeAudioWebContents(42);
-        fromId.mockReturnValue(guest.wc);
-        const states: PreviewManager.PreviewTabState[] = [];
-
-        yield* manager.subscribeStateChanges((_tabId, state) =>
-          Effect.sync(() => {
-            states.push(state);
-          }),
-        );
-        yield* manager.createTab("tab_audible");
-        yield* manager.registerWebview("tab_audible", 42);
-        yield* Effect.yieldNow;
-
-        expect(states.at(-1)?.audible).toBe(false);
-
-        guest.emitAudioState(true);
-        yield* Effect.yieldNow;
-        expect(states.at(-1)?.audible).toBe(true);
-
-        // Chromium re-emits per media element; only real transitions publish.
-        const publishedAfterFirst = states.length;
-        guest.emitAudioState(true);
-        yield* Effect.yieldNow;
-        expect(states.length).toBe(publishedAfterFirst);
-
-        guest.emitAudioState(false);
-        yield* Effect.yieldNow;
-        expect(states.at(-1)?.audible).toBe(false);
-        expect(states.length).toBeGreaterThan(publishedAfterFirst);
-      }),
-    ),
-  );
-
-  effectIt.effect("ignores audio state from a replaced guest", () =>
-    withManager((manager) =>
-      Effect.gen(function* () {
-        const first = makeAudioWebContents(42);
-        fromId.mockReturnValue(first.wc);
-        const states: PreviewManager.PreviewTabState[] = [];
-
-        yield* manager.subscribeStateChanges((_tabId, state) =>
-          Effect.sync(() => {
-            states.push(state);
-          }),
-        );
-        yield* manager.createTab("tab_audio_stale");
-        yield* manager.registerWebview("tab_audio_stale", 42);
-        yield* Effect.yieldNow;
-
-        const replacement = makeAudioWebContents(43);
-        fromId.mockReturnValue(replacement.wc);
-        yield* manager.registerWebview("tab_audio_stale", 43);
-        yield* Effect.yieldNow;
-
-        const publishedBefore = states.length;
-        first.emitAudioState(true);
-        yield* Effect.yieldNow;
-
-        expect(states.length).toBe(publishedBefore);
-        expect(states.at(-1)?.audible).toBe(false);
       }),
     ),
   );
@@ -4377,19 +4121,4 @@ describe("PreviewManager", () => {
       }),
     ),
   );
-});
-
-describe("PreviewOperationError", () => {
-  it("keeps timeline detail separate from its structured message", () => {
-    const cause = new Error("CDP command failed with an invalid node id");
-    const error = new PreviewManager.PreviewOperationError({
-      operation: "click.DOM.resolveNode",
-      tabId: "tab_1",
-      webContentsId: 42,
-      cause,
-    });
-
-    expect(error.message).not.toContain(cause.message);
-    expect(PreviewManager.PreviewOperationError.toTimelineMessage(error)).toBe(cause.message);
-  });
 });

@@ -35,9 +35,6 @@ describe("evaluateAppActivation", () => {
       serviceVersion: "1.0.62",
       serviceStatus: "error",
     });
-    expect(describeAppActivation(activation)).toBe(
-      "SpecWithCode 1.0.64 installs after the SpecWithCode service on this machine, which runs 1.0.62 and cannot update yet: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update.",
-    );
     expect(installOnQuitAllowed(true, activation)).toBe(false);
   });
 

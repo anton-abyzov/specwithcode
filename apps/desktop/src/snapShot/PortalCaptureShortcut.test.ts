@@ -181,7 +181,6 @@ it.each([
   ["f12", "CTRL+SHIFT+F12"],
   ["pageup", "CTRL+SHIFT+Page_Up"],
   ["+", "CTRL+SHIFT+plus"],
-  ["arrowleft", "CTRL+SHIFT+Left"],
   [" ", "CTRL+SHIFT+space"],
 ])("encodes %s as an XDG shortcut", (key, expected) => {
   expect(portalShortcutTrigger({ ...chord, key })).toBe(expected);

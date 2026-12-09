@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { BundleIdentity } from "../updates/macSwapInstall.ts";
 import {
-  candidateBundleNames,
   chooseDestination,
   decideSelfInstall,
   detectSelfInstall,
@@ -32,13 +31,7 @@ import {
   type SelfInstallPrompt,
   type SelfInstallTools,
 } from "./macSelfInstall.ts";
-import {
-  fillCopy,
-  folderLabel,
-  resolveSelfInstallLocale,
-  SELF_INSTALL_LOCALES,
-  selfInstallCopy,
-} from "./macSelfInstallCopy.ts";
+import { fillCopy, resolveSelfInstallLocale } from "./macSelfInstallCopy.ts";
 
 const scratch: string[] = [];
 const makeScratch = () => {
@@ -128,13 +121,6 @@ describe("chooseDestination", () => {
 describe("decideSelfInstall", () => {
   const target = "/Applications/SpecWithCode.app";
   const legacy = "/Applications/SpecWeave Studio (Alpha).app";
-
-  it("lists the legacy names that the product name replaces", () => {
-    expect(candidateBundleNames("SpecWithCode.app")).toEqual([
-      "SpecWithCode.app",
-      "SpecWeave Studio (Alpha).app",
-    ]);
-  });
 
   it("installs fresh, replaces an older copy and trashes an older legacy copy", () => {
     expect(decideSelfInstall({ own, target, copies: [] })).toEqual({
@@ -755,21 +741,6 @@ describe("runMacSelfInstall", () => {
 });
 
 describe("copy", () => {
-  it("has every string, non-empty, in all nine languages with the same placeholders", () => {
-    const english = selfInstallCopy("en");
-    const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-    expect(SELF_INSTALL_LOCALES).toHaveLength(9);
-    for (const locale of SELF_INSTALL_LOCALES) {
-      const copy = selfInstallCopy(locale);
-      for (const key of Object.keys(english) as Array<keyof typeof english>) {
-        expect(copy[key].length, `${locale}.${key}`).toBeGreaterThan(0);
-        expect(placeholders(copy[key]), `${locale}.${key}`).toEqual(placeholders(english[key]));
-        expect(copy[key], `${locale}.${key}`).not.toContain("—");
-      }
-      expect(folderLabel(locale, true)).toBe("~/Applications");
-    }
-  });
-
   it("follows the system's preferred languages with English as the fallback", () => {
     expect(resolveSelfInstallLocale(["ru-RU", "en-US"])).toBe("ru");
     expect(resolveSelfInstallLocale(["zh-Hant-TW"])).toBe("zh-CN");

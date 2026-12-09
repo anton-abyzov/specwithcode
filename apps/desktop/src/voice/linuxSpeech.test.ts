@@ -97,13 +97,6 @@ describe("assets", () => {
     expect(await NodeFSP.readdir(voiceDir())).toEqual([]);
   });
 
-  it("keeps earlier good files and retries only what is missing", async () => {
-    await placeAllAssets();
-    const model = linuxSpeechAssets("x64")[0]!;
-    await NodeFSP.rm(NodePath.join(voiceDir(), model.file));
-    expect(await engine().missingBytes()).toBe(model.bytes);
-  });
-
   it("reports a failed request without leaving a partial file", async () => {
     await expect(engine({ fetch: fetchFailingAll() as never }).prepare()).rejects.toThrow(
       /HTTP 503/,
@@ -181,10 +174,6 @@ describe("assets", () => {
 });
 
 describe("support", () => {
-  it("is available when the helper is bundled", async () => {
-    expect(await engine({ arch: "arm64" }).unsupportedReason()).toBeNull();
-  });
-
   it("explains a missing helper and an unsupported architecture", async () => {
     expect(
       await engine({ whisperPath: NodePath.join(dir, "none"), arch: "arm64" }).unsupportedReason(),

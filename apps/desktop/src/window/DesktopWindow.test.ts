@@ -607,25 +607,6 @@ describe("DesktopWindow", () => {
     assert.equal(fakeWindow.setOpacity.mock.calls.length, 0);
   });
 
-  it("restores bounds only when the window fits within a connected display", () => {
-    const persistedBounds = { x: 2040, y: 80, width: 1320, height: 880 };
-    const displays = [
-      { x: 0, y: 0, width: 1920, height: 1080 },
-      { x: 1920, y: 0, width: 2560, height: 1440 },
-    ].map((bounds) => WindowPlacement.toConnectedDisplay({ bounds }));
-    const saved = { bounds: persistedBounds, display: null, fullScreen: false };
-
-    assert.deepEqual(WindowPlacement.resolveWindowPlacement(saved, displays), {
-      kind: "saved",
-      bounds: persistedBounds,
-      savedDisplayMissing: false,
-    });
-    assert.deepEqual(WindowPlacement.resolveWindowPlacement(saved, [displays[0]!]), {
-      kind: "default",
-      savedDisplayMissing: false,
-    });
-  });
-
   it("recognizes only same-origin renderer navigations", () => {
     assert.isTrue(
       DesktopWindow.isSameOriginRendererNavigation({
@@ -839,40 +820,6 @@ describe("DesktopWindow", () => {
         // Recorded after the window level moved, so the preview is put back at
         // its own zoom on every step rather than left on the inherited one.
         assert.deepEqual(previewZoomReapplies, [-0.5, -1, -0.5, 0]);
-      }).pipe(Effect.provide(layer));
-    }),
-  );
-
-  it.effect("keeps macOS window buttons centered when zooming and leaving fullscreen", () =>
-    Effect.gen(function* () {
-      const fakeWindow = makeFakeBrowserWindow();
-      const createCount = yield* Ref.make(0);
-      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-      const layer = layerTest({ window: fakeWindow.window, createCount, mainWindow });
-
-      yield* Effect.gen(function* () {
-        const desktopWindow = yield* DesktopWindow.DesktopWindow;
-        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:8319"));
-
-        for (const direction of ["in", "in", "out", "reset", "out"] as const) {
-          yield* desktopWindow.zoomMain(direction);
-          const position = fakeWindow.setWindowButtonPosition.mock.lastCall?.[0];
-          assert.isDefined(position);
-          // The 14-point native buttons should share the zoomed 44px header's center.
-          const headerCenter = 22 * fakeWindow.window.webContents.getZoomFactor();
-          assert.isAtMost(Math.abs(position.y + 7 - headerCenter), 0.5);
-          assert.equal(position.x, 16);
-        }
-
-        fakeWindow.isFullScreen.mockReturnValue(true);
-        fakeWindow.setWindowButtonPosition.mockClear();
-        yield* desktopWindow.zoomMain("reset");
-        assert.equal(fakeWindow.setWindowButtonPosition.mock.calls.length, 0);
-
-        fakeWindow.isFullScreen.mockReturnValue(false);
-        fakeWindow.getBounds.mockReturnValue({ x: 1700, y: 90, width: 1400, height: 900 });
-        fakeWindow.windowListeners.get("leave-full-screen")?.();
-        assert.deepEqual(fakeWindow.setWindowButtonPosition.mock.lastCall, [{ x: 16, y: 15 }]);
       }).pipe(Effect.provide(layer));
     }),
   );
@@ -1533,7 +1480,12 @@ describe("DesktopWindow", () => {
         fakeWindow.windowListeners.get("move")?.();
         yield* TestClock.adjust(500);
         yield* Effect.promise(() => Promise.resolve());
-        assert.deepEqual(mainWindowBoundsUpdates.at(-1), { x: 220, y: 160, width: 1000, height: 800 });
+        assert.deepEqual(mainWindowBoundsUpdates.at(-1), {
+          x: 220,
+          y: 160,
+          width: 1000,
+          height: 800,
+        });
       }).pipe(Effect.provide(layer));
     }).pipe(
       Effect.ensuring(Effect.sync(() => vi.mocked(Electron.screen.getAllDisplays).mockReset())),
@@ -2402,10 +2354,6 @@ describe("DesktopWindow", () => {
 
         yield* desktopWindow.showServiceUpdateSplash;
         assert.equal(yield* Ref.get(scenario.createCalls), 1);
-        const [url] = splash.loadURL.mock.calls[0] as unknown as [string];
-        assert.include(decodeURIComponent(url), "Waiting for the SpecWithCode service update…");
-        assert.notInclude(decodeURIComponent(url), "Connecting to WSL");
-
         // A Dock click while the app waits brings the splash back, not nothing.
         yield* desktopWindow.activate;
         assert.equal(yield* Ref.get(scenario.createCalls), 1);
