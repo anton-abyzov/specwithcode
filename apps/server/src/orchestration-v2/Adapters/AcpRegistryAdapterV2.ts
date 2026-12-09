@@ -9,6 +9,7 @@ import {
   isGeminiInvalidKeyMessage,
   readGeminiAuthSource,
 } from "../../provider/acp/GeminiAuthSource.ts";
+import { ensureGeminiMultimodalToolUseForSpawn } from "../../provider/acp/GeminiMultimodalToolUse.ts";
 import {
   AcpRegistrySettings,
   defaultInstanceIdForDriver,
@@ -359,6 +360,26 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
         options.settings.agentId === COPILOT_USAGE_AGENT_ID
           ? yield* pinCopilotAccount(options, sessionSpawn)
           : sessionSpawn;
+      // Per-agent exception: Gemini CLI reads its settings once at startup,
+      // and without a model definition it sends an image a tool read in a
+      // form Vertex AI rejects for the Gemini 4 models (see
+      // GeminiMultimodalToolUse). Never fails the spawn.
+      yield* ensureGeminiMultimodalToolUseForSpawn({
+        // A local install is Gemini CLI when its command is named gemini.
+        agentId:
+          options.settings.source === "local"
+            ? /^gemini(?:\.(?:exe|cmd|bat))?$/iu.test(
+                options.settings.commandPath.split(/[\\/]/u).pop() ?? "",
+              )
+              ? "gemini"
+              : undefined
+            : options.settings.agentId,
+        spawn: pinnedSpawn,
+        environment: options.environment,
+        model: modelSelection?.model,
+        authMethodId: options.settings.authMethodId,
+        fileSystem: options.fileSystem,
+      });
       // GitHub access is resolved per spawn, so a copy or removal reaches the next session.
       const spawn =
         pinnedSpawn === resolvedSpawn && !hasGitHubSpawnToken()

@@ -34,6 +34,22 @@ describe("native history invalid errors", () => {
     }
   });
 
+  it("does not blame saved history on a session that was never restored", () => {
+    for (const message of [GEMINI_SIGNATURE_ERROR, GEMINI_MODEL_TURN_ERROR]) {
+      const fresh = nativeHistoryInvalidFailure(message, { restored: false });
+      assert.strictEqual(fresh?.code, "native_history_invalid");
+      assert.strictEqual(fresh?.class, "provider_error");
+      assert.notInclude(fresh?.message ?? "", "could not restore");
+      assert.include(fresh?.message ?? "", "No saved history was involved");
+      assert.include(fresh?.message ?? "", "fresh session");
+      assert.deepStrictEqual(
+        nativeHistoryInvalidFailure(message, { restored: true }),
+        nativeHistoryInvalidFailure(message),
+      );
+    }
+    assert.isNull(nativeHistoryInvalidFailure("Network error: fetch failed", { restored: false }));
+  });
+
   it("leaves other errors and prose alone", () => {
     for (const message of [
       "",

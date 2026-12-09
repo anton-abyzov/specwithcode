@@ -110,6 +110,7 @@ import {
   type GeminiApiListedModel,
   type GeminiApiModelCache,
 } from "../acp/GeminiApiModelCatalog.ts";
+import { GEMINI_UNLISTED_MODELS } from "../acp/GeminiMultimodalToolUse.ts";
 
 const DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
@@ -141,21 +142,13 @@ const makeUnsupportedTextGeneration = (): TextGeneration["Service"] => {
 };
 
 /**
- * Official Cloud coding models accepted by Gemini CLI's unrestricted
- * session/set_model, but missing from its bundled catalog (0.68 and 0.70).
- * Google Cloud's Gemini 4 guide and publisher metadata confirm these IDs.
- * This is model existence, not the selected account's inference entitlement.
- * Keep the CLI/API-key catalog first and preserve its names and ordering.
+ * Models an agent accepts but does not list itself. Keep the CLI/API-key
+ * catalog first and preserve its names and ordering.
  */
 const UNLISTED_AGENT_MODELS: Readonly<
   Record<string, ReadonlyArray<{ readonly id: string; readonly name: string }>>
 > = {
-  gemini: [
-    { id: "gemini-4-argon", name: "Gemini 4 Argon" },
-    { id: "gemini-4-carbon", name: "Gemini 4 Carbon" },
-    { id: "gemini-4-neon", name: "Gemini 4 Neon" },
-    { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
-  ],
+  gemini: GEMINI_UNLISTED_MODELS,
 };
 
 const GEMINI_CATALOG_ACCESS_NOTE =
