@@ -314,6 +314,11 @@ import {
   ProjectResolvePathError,
   ProjectWatchFileError,
   ProjectWatchFileInput,
+  ProjectLooseFileError,
+  ProjectReadLooseFileInput,
+  ProjectReadLooseFileResult,
+  ProjectWriteLooseFileInput,
+  ProjectWriteLooseFileResult,
   ProjectResolvePathInput,
   ProjectResolvePathResult,
   ProjectReadFileInput,
@@ -509,6 +514,8 @@ export const WS_METHODS = {
   projectsWriteFile: "projects.writeFile",
   projectsResolvePath: "projects.resolvePath",
   projectsWatchFile: "projects.watchFile",
+  projectsReadLooseFile: "projects.readLooseFile",
+  projectsWriteLooseFile: "projects.writeLooseFile",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1551,6 +1558,18 @@ const WsProjectsWatchFileRpc = Rpc.make(WS_METHODS.projectsWatchFile, {
   stream: true,
 });
 
+const WsProjectsReadLooseFileRpc = Rpc.make(WS_METHODS.projectsReadLooseFile, {
+  payload: ProjectReadLooseFileInput,
+  success: ProjectReadLooseFileResult,
+  error: Schema.Union([ProjectLooseFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsWriteLooseFileRpc = Rpc.make(WS_METHODS.projectsWriteLooseFile, {
+  payload: ProjectWriteLooseFileInput,
+  success: ProjectWriteLooseFileResult,
+  error: Schema.Union([ProjectLooseFileError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -2569,6 +2588,8 @@ export const WsProjectKnowledgeRpcGroup = RpcGroup.make(...projectKnowledgeRpcs)
 export const WsProjectFilesRpcGroup = RpcGroup.make(
   WsProjectsResolvePathRpc,
   WsProjectsWatchFileRpc,
+  WsProjectsReadLooseFileRpc,
+  WsProjectsWriteLooseFileRpc,
 ).middleware(RpcScopeAuthorization);
 
 export const WsProjectSkillsActionsRpcGroup = RpcGroup.make(...projectSkillsActionRpcs).middleware(

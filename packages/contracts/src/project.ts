@@ -973,6 +973,75 @@ export class ProjectWatchFileError extends Schema.TaggedError<ProjectWatchFileEr
   },
 ) {}
 
+/**
+ * A board no project owns, opened from Finder (1728 D-03): read and saved only
+ * by the grant the desktop app's own process got for it, never by a path.
+ */
+export const LOOSE_FILE_GRANT_PATH = "/api/loose-files/grant";
+/** The longest grant id worth looking up; a real one is 43 characters. */
+const LOOSE_FILE_GRANT_ID_MAX_LENGTH = 128;
+/** What every refused grant use answers, whatever the reason: it says nothing about the id. */
+export const LOOSE_FILE_REFUSAL =
+  "This file is no longer open for editing here. Open it again from Finder.";
+
+export const LooseFileGrantId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(LOOSE_FILE_GRANT_ID_MAX_LENGTH),
+);
+
+/** The longest path the desktop process may post to `LOOSE_FILE_GRANT_PATH`, as JSON `{ path }`. */
+export const LOOSE_FILE_GRANT_MAX_PATH_LENGTH = PROJECT_RESOLVE_PATH_MAX_LENGTH;
+
+/** A file a live project owns gets no grant: it opens in its project. */
+export const LooseFileGrantResponse = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("granted"), grantId: LooseFileGrantId }),
+  Schema.Struct({ kind: Schema.Literal("owned") }),
+]);
+export type LooseFileGrantResponse = typeof LooseFileGrantResponse.Type;
+
+export const ProjectReadLooseFileInput = Schema.Struct({ grantId: LooseFileGrantId });
+export type ProjectReadLooseFileInput = typeof ProjectReadLooseFileInput.Type;
+
+export const ProjectReadLooseFileResult = Schema.Struct({
+  contents: Schema.String,
+  byteLength: NonNegativeInt,
+  /** The file's real path, which the viewer names when it asks to follow changes. */
+  path: TrimmedNonEmptyString,
+});
+export type ProjectReadLooseFileResult = typeof ProjectReadLooseFileResult.Type;
+
+export const ProjectWriteLooseFileInput = Schema.Struct({
+  grantId: LooseFileGrantId,
+  contents: Schema.String,
+  /** The revision the edit builds on; a loose save only ever replaces the file that is there. */
+  expectedRevision: TrimmedNonEmptyString,
+});
+export type ProjectWriteLooseFileInput = typeof ProjectWriteLooseFileInput.Type;
+
+export const ProjectWriteLooseFileResult = Schema.Struct({});
+export type ProjectWriteLooseFileResult = typeof ProjectWriteLooseFileResult.Type;
+
+/**
+ * `refused` is the one answer for any grant that is not this window's to use;
+ * `changed` means the file is no longer the one granted (replaced by a link, a
+ * second name, moved); `invalid` is a save that is not a board within limits.
+ */
+export const ProjectLooseFileFailure = Schema.Literals([
+  "refused",
+  "conflict",
+  "changed",
+  "invalid",
+  "failed",
+]);
+export type ProjectLooseFileFailure = typeof ProjectLooseFileFailure.Type;
+
+export class ProjectLooseFileError extends Schema.TaggedError<ProjectLooseFileError>()(
+  "ProjectLooseFileError",
+  {
+    failure: ProjectLooseFileFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
 export const ProjectReadFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   // Workspace-relative, or an absolute host path for a file outside the

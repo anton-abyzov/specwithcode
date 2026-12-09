@@ -1,6 +1,8 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
 import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
+import * as LooseFileGrants from "./project/LooseFileGrants.ts";
+import { isOwnAppSession } from "./auth/personDevice.ts";
 import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
 import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
 import { forgetOfficeScans } from "./project/ProjectLibrary.ts";
@@ -3792,11 +3794,14 @@ const inferredWebSocketLayer = Layer.unwrap(
       forgetOfficeScans,
     );
     const fileWatchDeps = yield* ProjectPathRpc.makeServerFileWatchDeps;
+    const looseFileGrants = yield* LooseFileGrants.LooseFileGrants;
     return HttpRouter.add(
       "GET",
       "/ws",
       serveRpcWebSocket(({ session, clientOrigin, clientAnalyticsProps, ...client }) => {
         const fileWatches = makeConnectionFileWatches(fileWatchDeps);
+        // The desktop app's own session, straight from this machine: only it uses loose-file grants.
+        const ownAppHere = isOwnAppSession(session) && client.arrivedFromThisMachine;
         return Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -3808,6 +3813,7 @@ const inferredWebSocketLayer = Layer.unwrap(
                   session.principal,
                   session.deviceKey,
                   deviceTrust,
+                  ownAppHere,
                 ),
                 rpcDeadlineLayer,
                 rpcInstrumentationLayer,
@@ -3844,7 +3850,10 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.merge(
                 Layer.mergeAll(
                   PersonalLinkService.layerRpcHandlers,
-                  ProjectPathRpc.layerRpcHandlers(projectPathResolver, fileWatches),
+                  ProjectPathRpc.layerRpcHandlers(projectPathResolver, fileWatches, {
+                    grants: looseFileGrants,
+                    caller: { sessionId: session.sessionId, ownAppHere },
+                  }),
                   PersonalShare.layerRpcHandlers,
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),

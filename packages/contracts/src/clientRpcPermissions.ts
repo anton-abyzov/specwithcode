@@ -49,6 +49,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.browserSignInInput]: AuthTerminalOperateScope,
   [WS_METHODS.browserSignInEnd]: AuthTerminalOperateScope,
   [WS_METHODS.nativeConnectionApply]: AuthFilesystemWriteScope,
+  // A board outside every project, by the desktop app's one-file grant (1728).
+  [WS_METHODS.projectsReadLooseFile]: AuthFilesystemWriteScope,
+  [WS_METHODS.projectsWriteLooseFile]: AuthFilesystemWriteScope,
   // Skills control center. Writes widen per action kind in `projectSkillsActionScopes`.
   [WS_METHODS.projectsSkillsVersions]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsSkillsAction]: AuthFilesystemWriteScope,

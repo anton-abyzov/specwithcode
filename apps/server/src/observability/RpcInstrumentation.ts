@@ -396,6 +396,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsWriteFile]: "workspace",
   [WS_METHODS.projectsResolvePath]: "workspace",
   [WS_METHODS.projectsWatchFile]: "workspace",
+  [WS_METHODS.projectsReadLooseFile]: "workspace",
+  [WS_METHODS.projectsWriteLooseFile]: "workspace",
   [WS_METHODS.projectsEnsureScratch]: "orchestration",
   [WS_METHODS.projectsCreateNew]: "orchestration",
   [WS_METHODS.shellOpenInEditor]: "workspace",

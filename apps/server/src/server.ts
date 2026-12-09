@@ -106,6 +106,8 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as ScreenShareHttp from "./screenShare/ScreenShareHttp.ts";
+import * as LooseFileGrantHttp from "./project/LooseFileGrantHttp.ts";
+import * as LooseFileGrants from "./project/LooseFileGrants.ts";
 import * as ComputerUseBroker from "./computerUse/ComputerUseBroker.ts";
 import * as BrowserExtension from "./browserExtension/BrowserExtension.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
@@ -1274,6 +1276,7 @@ const layerMakeRoutes = Layer.mergeAll(
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     ScreenShareHttp.routeLayer,
+    LooseFileGrantHttp.routeLayer,
     BrowserExtension.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     // @effect-diagnostics-next-line anyUnknownInErrorContext:off
@@ -1310,6 +1313,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(DesignSystemProposals.layer),
   // The relay route, the Settings RPCs and the chrome_* MCP tools share one hub.
   Layer.provide(BrowserExtension.layer),
+  // The loose-file grant route and every connection's loose-file calls share one store (1728).
+  Layer.provide(LooseFileGrants.layer),
   // The stream route and the WebSocket RPCs share one browser.
   Layer.provide(ServerBrowser.layer.pipe(Layer.provide(DesktopBrowserChannel.layer))),
   // Server browser tabs and HTML render previews install and run the same headless browser.

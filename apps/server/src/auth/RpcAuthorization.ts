@@ -32,6 +32,7 @@ import {
   AuthVoiceConverseScope,
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
+  LOOSE_FILE_REFUSAL,
   rpcAllowedByVoiceScope,
   RpcScopeAuthorization,
   VOICE_RPC_METHODS,
@@ -269,6 +270,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsResolvePath]: AuthFilesystemReadScope,
   // Says only that a file this connection already read has changed.
   [WS_METHODS.projectsWatchFile]: AuthFilesystemReadScope,
+  // A board outside every project, by its one-file grant (1728 D-03): reading it is part of
+  // editing it, so both ask for write; the desktop app's own session is checked as well.
+  [WS_METHODS.projectsReadLooseFile]: AuthFilesystemWriteScope,
+  [WS_METHODS.projectsWriteLooseFile]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsEnsureScratch]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,
@@ -547,6 +552,21 @@ export const refusesRemoteDocumentSession = (
   DOCUMENT_SESSION_METHODS.has(method) &&
   (principal?.kind === "coordinator" || deviceKey !== undefined);
 
+const LOOSE_FILE_METHODS: ReadonlySet<string> = new Set([
+  WS_METHODS.projectsReadLooseFile,
+  WS_METHODS.projectsWriteLooseFile,
+]);
+
+/**
+ * Loose files (1728 D-03) are read and saved only by the desktop app's own
+ * session (`isOwnAppSession`) on a connection that arrived from this machine.
+ * A paired machine, a browser sign-in, the CLI, a bot, a coordinator key and
+ * an MCP client are refused here, whatever grant id they send, with the same
+ * words the grant store answers an unknown id with.
+ */
+export const refusesLooseFileRpc = (method: string, ownAppHere: boolean) =>
+  LOOSE_FILE_METHODS.has(method) && !ownAppHere;
+
 const LOCAL_OWNER_SUBJECTS: ReadonlySet<string> = new Set([
   "desktop-bootstrap",
   "administrative-bootstrap",
@@ -639,6 +659,12 @@ export const layer = (
    * passes the one it was built with; without it the context's is read.
    */
   deviceTrust?: ConnectDeviceTrust.ConnectDeviceTrustShape,
+  /**
+   * The desktop app's own session on a connection from this machine
+   * (`isOwnAppSession` and the upgrade's `arrivedFromThisMachine`, 1728).
+   * Absent means no.
+   */
+  ownAppHere?: boolean,
 ) =>
   Layer.succeed(RpcScopeAuthorization)((call, { rpc, payload }) => {
     const effect =
@@ -657,6 +683,14 @@ export const layer = (
       return Effect.fail(
         new EnvironmentAuthorizationError({
           message: REMOTE_DOCUMENT_SESSION_MESSAGE,
+          requiredScope: AuthFilesystemWriteScope,
+        }),
+      );
+    }
+    if (refusesLooseFileRpc(rpc._tag, ownAppHere === true)) {
+      return Effect.fail(
+        new EnvironmentAuthorizationError({
+          message: LOOSE_FILE_REFUSAL,
           requiredScope: AuthFilesystemWriteScope,
         }),
       );

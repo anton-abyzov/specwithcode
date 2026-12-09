@@ -34,6 +34,7 @@ import {
 } from "../workspace/OpenFileWatch.ts";
 import * as WorkspaceSensitivePaths from "../workspace/WorkspaceSensitivePaths.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import type * as LooseFileGrants from "./LooseFileGrants.ts";
 import { makeProjectPathResolver, type ProjectPathResolver } from "./ProjectPathResolver.ts";
 
 /** The resolver over this server's projects and thread worktrees. It creates nothing on disk. */
@@ -131,14 +132,40 @@ const WATCH_REFUSALS: Record<ProjectWatchFileFailure, string> = {
 /**
  * `resolver` is the server's one list of project folders, shared by every connection;
  * `fileWatches` belongs to one connection: its reads decide what it may follow.
+ * `looseFiles` is the server's grant store and who this connection is to it.
  */
 export const layerRpcHandlers = (
   resolver: ProjectPathResolver,
   fileWatches: ConnectionFileWatches,
+  looseFiles: {
+    readonly grants: LooseFileGrants.LooseFileGrants["Service"];
+    readonly caller: LooseFileGrants.LooseFileCaller;
+  },
 ) =>
   WsProjectFilesRpcGroup.middleware(RpcInstrumentation).toLayer(
     Effect.sync(() => {
       return {
+        // A loose board read by its grant may be followed like any file this connection read,
+        // by the path Finder gave or by its real path.
+        [WS_METHODS.projectsReadLooseFile]: (input: { readonly grantId: string }) =>
+          looseFiles.grants.read(input.grantId, looseFiles.caller).pipe(
+            Effect.tap((read) =>
+              Effect.sync(() => {
+                fileWatches.noteRead(read.path);
+                fileWatches.noteRead(read.openedPath);
+              }),
+            ),
+            Effect.map((read) => ({
+              contents: read.contents,
+              byteLength: read.byteLength,
+              path: read.path,
+            })),
+          ),
+        [WS_METHODS.projectsWriteLooseFile]: (input: {
+          readonly grantId: string;
+          readonly contents: string;
+          readonly expectedRevision: string;
+        }) => looseFiles.grants.write(input, looseFiles.caller).pipe(Effect.as({})),
         [WS_METHODS.projectsWatchFile]: (input: {
           readonly cwd: string;
           readonly relativePath: string;
