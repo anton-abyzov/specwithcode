@@ -266,7 +266,7 @@ describe("appSubject cache", () => {
 });
 
 describe("isSpecWithCodeApp", () => {
-  it("matches SpecWithCode in each of its builds and nothing else", () => {
+  it("matches the app under each of its names and builds and nothing else", () => {
     for (const name of [
       "SpecWithCode",
       " specwithcode ",
@@ -277,10 +277,25 @@ describe("isSpecWithCodeApp", () => {
       "SpecWeave Studio (Dev)",
       "SpecWeave Studio (Alpha)",
       "SpecWithCode.app",
+      "Persi",
+      " persi ",
+      "Persi (Nightly)",
+      "Persi (Dev)",
+      "Persi.app",
     ]) {
       assert.isTrue(AccessGate.isSpecWithCodeApp(name), name);
     }
-    for (const name of ["Notes", "SpecWithCodeHelper", "Code", "Visual Studio Code", "Spec"]) {
+    for (const name of [
+      "Notes",
+      "SpecWithCodeHelper",
+      "Code",
+      "Visual Studio Code",
+      "Spec",
+      "Persist",
+      "Persimmon",
+      "Persi Helper",
+      "PersiHelper",
+    ]) {
       assert.isFalse(AccessGate.isSpecWithCodeApp(name), name);
     }
   });

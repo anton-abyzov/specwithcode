@@ -1370,7 +1370,7 @@ describe("DesktopUpdates", () => {
     );
     assert.equal(
       DesktopUpdates.describeUpdateNotice("downloaded", "1.0.44", true).title,
-      "SpecWithCode 1.0.44 is ready to install",
+      "Persi 1.0.44 is ready to install",
     );
   });
 });

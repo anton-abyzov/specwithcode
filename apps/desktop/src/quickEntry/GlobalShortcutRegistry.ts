@@ -166,7 +166,7 @@ export function globalShortcutClaimMessage(claim: GlobalShortcutClaim): string |
     case "reserved":
       return "The system keeps this shortcut for itself.";
     case "menu":
-      return "SpecWithCode's menu already uses this shortcut.";
+      return "Persi's menu already uses this shortcut.";
     case "invalid":
       return "This is not a shortcut the system can register.";
     case "system":

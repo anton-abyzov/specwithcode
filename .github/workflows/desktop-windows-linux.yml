@@ -278,6 +278,8 @@ jobs:
           appimage="$PWD/$(ls release/*.AppImage | head -1)"
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract >/dev/null)
           "$RUNNER_TEMP/squashfs-root/resources/cli/specwithcode" --version
+          persi="$("$RUNNER_TEMP/squashfs-root/resources/cli/persi" --version)"
+          case "$persi" in *"persi v"*) ;; *) echo "::error::persi --version printed '$persi'"; exit 1 ;; esac
           node scripts/desktop-e2e/command-line-tool.mjs --resources "$RUNNER_TEMP/squashfs-root/resources" \
             --app-image "$appimage" --app-version auto --result "$RUNNER_TEMP/linux-appimage-command-line.json"
 
@@ -444,11 +446,15 @@ jobs:
           v="${RELEASE_TAG#v}"
           [ "$(node -p 'require("./apps/desktop/package.json").version')" = "$v" ] || { echo "::error::checked-out source is not $v"; exit 1; }
           rm -rf release && mkdir release && cd release
-          for name in SHA256SUMS "SpecWithCode-$v-arm64.zip"; do
-            curl -fsSL --retry 3 -o "$name" "$PUBLIC_RELEASES/$RELEASE_TAG/$name"
+          curl -fsSL --retry 3 -o SHA256SUMS "$PUBLIC_RELEASES/$RELEASE_TAG/SHA256SUMS"
+          # Releases before the Persi rename publish SpecWithCode-<v>-arm64.zip.
+          zip=""
+          for candidate in "Persi-$v-arm64.zip" "SpecWithCode-$v-arm64.zip"; do
+            if grep -q "  $candidate$" SHA256SUMS; then zip="$candidate"; break; fi
           done
+          [ -n "$zip" ] || { echo "::error::no arm64 zip listed in SHA256SUMS"; exit 1; }
+          curl -fsSL --retry 3 -o "$zip" "$PUBLIC_RELEASES/$RELEASE_TAG/$zip"
           shasum -a 256 -c --ignore-missing SHA256SUMS
-          grep -q "  SpecWithCode-$v-arm64.zip$" SHA256SUMS
 
       # The zip as a person (and the updater) gets it, unpacked with ditto into a temporary
       # folder; the main window is created offscreen against a throwaway home.
@@ -457,8 +463,12 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/macos-app"
           rm -rf "$dir" && mkdir -p "$dir"
-          ditto -x -k "$(ls release/SpecWithCode-*-arm64.zip | head -1)" "$dir"
-          STUDIO_SMOKE_EXECUTABLE="$dir/SpecWithCode.app/Contents/MacOS/SpecWithCode" STUDIO_SMOKE_RESULT="$RUNNER_TEMP/macos-zip.json" \
+          ditto -x -k "$(ls release/*-arm64.zip | head -1)" "$dir"
+          # Persi.app from this build, SpecWithCode.app from a release before the rename.
+          app="$(ls -d "$dir"/*.app | head -1)"
+          exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          echo "MACOS_APP=$app" >> "$GITHUB_ENV"
+          STUDIO_SMOKE_EXECUTABLE="$app/Contents/MacOS/$exe" STUDIO_SMOKE_RESULT="$RUNNER_TEMP/macos-zip.json" \
             node apps/desktop/scripts/smoke-test.mjs
 
       # "Install command-line tool" against the unpacked app in a throwaway home: the link in
@@ -466,7 +476,7 @@ jobs:
       - name: Command-line tool from the unpacked app
         if: ${{ success() || failure() }}
         run: |
-          node scripts/desktop-e2e/command-line-tool.mjs --resources "$RUNNER_TEMP/macos-app/SpecWithCode.app/Contents/Resources" \
+          node scripts/desktop-e2e/command-line-tool.mjs --resources "$MACOS_APP/Contents/Resources" \
             --app-version auto --result "$RUNNER_TEMP/macos-command-line.json"
 
       # The release's verify stage in its fresh mode (scripts/release/verify-built-app.mjs):
@@ -482,7 +492,7 @@ jobs:
           set -euo pipefail
           node apps/server/node_modules/playwright-core/cli.js install --only-shell chromium
           v="$(node -p 'require("./apps/server/package.json").version')"
-          node scripts/release/verify-built-app.mjs --mode fresh --no-proofs --archive "$(ls release/SpecWithCode-*-arm64.zip | head -1)" \
+          node scripts/release/verify-built-app.mjs --mode fresh --no-proofs --archive "$(ls release/*-arm64.zip | head -1)" \
             --version "$v" --out "$RUNNER_TEMP/verify-macos"
 
       - name: Upload the app and results
@@ -595,21 +605,27 @@ jobs:
           node scripts/smoke-cli-archive.ts --archive "release-cli/studio-$v-win32-x64.zip" --expect-version "$v"
           echo "CLI_VERSION=$v" >> "$GITHUB_ENV"
 
-      - name: Leave shortcuts from a pre-1.0 install
+      - name: Leave shortcuts from pre-1.0 and SpecWithCode installs
         # Published releases before this check do not repair shortcuts.
         if: env.RELEASE_TAG == ''
         shell: pwsh
         run: |
           # Builds before 1.0 installed "SpecWeave Studio.exe" into the same folder;
           # the rename deleted it and left these shortcuts pointing at nothing.
+          # SpecWithCode builds named their shortcuts SpecWithCode; Persi keeps the
+          # executable but names its shortcuts Persi.
           $shell = New-Object -ComObject WScript.Shell
           $stale = "$env:LOCALAPPDATA\Programs\studio\SpecWeave Studio.exe"
+          $kept = "$env:LOCALAPPDATA\Programs\studio\SpecWithCode.exe"
           $desktop = [Environment]::GetFolderPath("Desktop")
           $menu = [Environment]::GetFolderPath("Programs")
           $pins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
           New-Item -ItemType Directory -Force -Path $desktop, $menu, $pins | Out-Null
           foreach ($link in @("$desktop\SpecWeave Studio.lnk", "$menu\SpecWeave Studio.lnk", "$pins\SpecWeave Studio.lnk")) {
             $s = $shell.CreateShortcut($link); $s.TargetPath = $stale; $s.Save()
+          }
+          foreach ($link in @("$desktop\SpecWithCode.lnk", "$menu\SpecWithCode.lnk", "$pins\SpecWithCode.lnk")) {
+            $s = $shell.CreateShortcut($link); $s.TargetPath = $kept; $s.Save()
           }
 
       - name: Install silently
@@ -635,24 +651,46 @@ jobs:
           $desktop = [Environment]::GetFolderPath("Desktop")
           $menu = [Environment]::GetFolderPath("Programs")
           $pins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+          # The executable keeps its SpecWithCode name; only the shortcuts are named Persi.
+          if ((Split-Path -Leaf $env:STUDIO_INSTALLED_EXE) -ne "SpecWithCode.exe") { Write-Error "Installed executable is $env:STUDIO_INSTALLED_EXE, not SpecWithCode.exe"; exit 1 }
           function Assert-Shortcuts([string]$when) {
             # The installer creates the current shortcuts, drops the old-named ones
-            # beside them, and repoints the taskbar pin, which it never removes.
-            foreach ($link in @("$desktop\SpecWithCode.lnk", "$menu\SpecWithCode.lnk", "$pins\SpecWeave Studio.lnk")) {
+            # beside them, and repoints the taskbar pins, which it never removes.
+            foreach ($link in @("$desktop\Persi.lnk", "$menu\Persi.lnk", "$pins\SpecWeave Studio.lnk", "$pins\SpecWithCode.lnk")) {
               if (-not (Test-Path $link)) { Write-Error "$when`: $link is missing"; exit 1 }
               $target = $shell.CreateShortcut($link).TargetPath
               if ($target -ne $env:STUDIO_INSTALLED_EXE) { Write-Error "$when`: $link points at $target, not $env:STUDIO_INSTALLED_EXE"; exit 1 }
             }
-            foreach ($link in @("$desktop\SpecWeave Studio.lnk", "$menu\SpecWeave Studio.lnk")) {
+            foreach ($link in @("$desktop\SpecWeave Studio.lnk", "$menu\SpecWeave Studio.lnk", "$desktop\SpecWithCode.lnk", "$menu\SpecWithCode.lnk")) {
               if (Test-Path $link) { Write-Error "$when`: $link was left behind"; exit 1 }
             }
           }
+          function Update-InPlace([string]$when) {
+            # electron-updater runs the new installer with --updated /S over the existing install.
+            $proc = Start-Process -FilePath $installer.FullName -ArgumentList "--updated", "/S" -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { Write-Error "$when`: in-place update exited with $($proc.ExitCode)"; exit 1 }
+            if (-not (Test-Path $env:STUDIO_INSTALLED_EXE)) { Write-Error "$when`: in-place update removed $env:STUDIO_INSTALLED_EXE"; exit 1 }
+          }
           Assert-Shortcuts "after install"
-          # electron-updater runs the new installer with --updated /S over the existing install.
-          $proc = Start-Process -FilePath $installer.FullName -ArgumentList "--updated", "/S" -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { Write-Error "In-place update exited with $($proc.ExitCode)"; exit 1 }
-          if (-not (Test-Path $env:STUDIO_INSTALLED_EXE)) { Write-Error "In-place update removed $env:STUDIO_INSTALLED_EXE"; exit 1 }
+          Update-InPlace "in-place update"
           Assert-Shortcuts "after in-place update"
+          # A SpecWithCode install recorded its shortcut name as SpecWithCode
+          # (HKCU\Software\<app GUID>, ShortcutName). Put this install back in that
+          # state; the update must rename SpecWithCode.lnk to Persi.lnk.
+          $installDir = Split-Path -Parent $env:STUDIO_INSTALLED_EXE
+          $records = @(Get-ChildItem HKCU:\Software -ErrorAction SilentlyContinue | Where-Object {
+            $p = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+            $p -and $p.ShortcutName -eq "Persi" -and $p.InstallLocation -eq $installDir
+          })
+          if ($records.Count -ne 1) { Write-Error "Expected one install record with ShortcutName Persi for $installDir, found $($records.Count)"; exit 1 }
+          Set-ItemProperty -LiteralPath $records[0].PSPath -Name ShortcutName -Value "SpecWithCode"
+          foreach ($dir in @($desktop, $menu)) {
+            Move-Item -LiteralPath "$dir\Persi.lnk" -Destination "$dir\SpecWithCode.lnk"
+          }
+          Update-InPlace "update from a SpecWithCode install"
+          Assert-Shortcuts "after an update from a SpecWithCode install"
+          $recorded = (Get-ItemProperty -LiteralPath $records[0].PSPath).ShortcutName
+          if ($recorded -ne "Persi") { Write-Error "The update recorded ShortcutName $recorded, not Persi"; exit 1 }
 
       # "Install command-line tool" against the installed app: the launcher in LOCALAPPDATA, the
       # user PATH in HKCU, a new PowerShell runs specwithcode --version, launch repair, Remove.
@@ -662,6 +700,8 @@ jobs:
           $resources = Join-Path (Split-Path $env:STUDIO_INSTALLED_EXE) "resources"
           node scripts/desktop-e2e/command-line-tool.mjs --resources $resources --app-version auto --result "$env:RUNNER_TEMP\windows-command-line.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $persi = & (Join-Path $resources "cli\persi.cmd") --version
+          if ($LASTEXITCODE -ne 0 -or "$persi" -notmatch 'persi v') { Write-Error "persi.cmd --version printed '$persi'"; exit 1 }
 
       - name: Launch the installed app
         shell: pwsh

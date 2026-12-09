@@ -52,6 +52,7 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as MacBundleName from "../updates/macBundleName.ts";
+import { repairLaunchAgentsAfterRename } from "../updates/macRenameLaunchAgents.ts";
 import { refreshMacIconAfterUpdate } from "../updates/macIconRefresh.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { runElectronSelfInstall } from "../install/electronSelfInstall.ts";
@@ -94,10 +95,10 @@ export class DesktopLocalServiceUnresponsiveError extends Schema.TaggedError<Des
   },
 ) {
   override get message(): string {
-    const unresponsive = `Another SpecWithCode process (pid ${this.pid}) owns ${this.stateDir} but does not answer at ${this.origin}.`;
+    const unresponsive = `Another Persi process (pid ${this.pid}) owns ${this.stateDir} but does not answer at ${this.origin}.`;
     if (this.lowDisk !== undefined) {
       const machine = this.lowDisk.onMac ? "This Mac" : "This computer";
-      return `${machine} is almost out of disk space (${formatStorageFreeSpace(this.lowDisk.freeBytes)} free), which is the likely reason SpecWithCode does not respond. ${unresponsive} Free some space, then open the app again. Starting a second server on the same data could damage it.`;
+      return `${machine} is almost out of disk space (${formatStorageFreeSpace(this.lowDisk.freeBytes)} free), which is the likely reason Persi does not respond. ${unresponsive} Free some space, then open the app again. Starting a second server on the same data could damage it.`;
     }
     return `${unresponsive} Wait for it to finish starting or stop it, then open the app again. Starting a second server on the same data could damage it.`;
   }
@@ -112,7 +113,7 @@ export class DesktopInstalledServiceNotStartedError extends Schema.TaggedError<D
   },
 ) {
   override get message(): string {
-    const holds = `The SpecWithCode service that holds your projects (${this.stateDir})`;
+    const holds = `The Persi service that holds your projects (${this.stateDir})`;
     const fix = `The app did not open an empty store in its place. Check it with \`specweave-studio triage\` or restart the service, then retry.`;
     if (this.reason === "not-running") {
       return `${holds} keeps stopping right after launchd starts it. ${fix}`;
@@ -129,7 +130,7 @@ export class DesktopEmbeddedBackendRefusedError extends Schema.TaggedError<Deskt
   { reason: Schema.String },
 ) {
   override get message(): string {
-    return `SpecWithCode did not start its own server: ${this.reason}. Start the installed service (\`specweave-studio triage\`), then open the app again.`;
+    return `Persi did not start its own server: ${this.reason}. Start the installed service (\`specweave-studio triage\`), then open the app again.`;
   }
 }
 
@@ -214,7 +215,7 @@ const handleFatalStartupError = Effect.fn("desktop.startup.handleFatalStartupErr
   const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
   if (!wasQuitting) {
     yield* electronDialog.showErrorBox(
-      "SpecWithCode failed to start",
+      "Persi failed to start",
       `Stage: ${stage}\n${message}${detail}`,
     );
   }
@@ -262,8 +263,8 @@ const askToRetryLocalService = Effect.fn("desktop.bootstrap.askToRetryLocalServi
   const choice = yield* electronDialog
     .showMessageBox({
       type: "warning",
-      title: "SpecWithCode service",
-      message: "The SpecWithCode service is not responding",
+      title: "Persi service",
+      message: "The Persi service is not responding",
       detail,
       buttons: ["Retry", "Quit"],
       defaultId: 0,
@@ -662,6 +663,25 @@ const startup = Effect.gen(function* () {
     yield* electronApp.exit(0);
     return yield* Effect.never;
   }
+  // After that rename, background jobs that ran from the old bundle path run from this one.
+  yield* Effect.sync(() =>
+    repairLaunchAgentsAfterRename({
+      platform: environment.platform,
+      isPackaged: environment.isPackaged,
+      execPath: process.execPath,
+    }),
+  ).pipe(
+    Effect.flatMap((result) =>
+      result.rewritten.length > 0
+        ? logStartupInfo("pointed launch agents at the renamed app", { ...result })
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) =>
+      logStartupError("could not update launch agents after the rename", {
+        cause: Cause.pretty(cause),
+      }),
+    ),
+  );
   // The first launch of each version re-registers the bundle so macOS draws its current icon.
   const iconRefreshContext = yield* Effect.context<never>();
   yield* Effect.forkScoped(

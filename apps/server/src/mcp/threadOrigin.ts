@@ -1,15 +1,19 @@
-import type {
-  OrchestratorMcpOriginHint,
-  OrchestrationV2ThreadOrigin,
-  TeamRulesCarried,
+import {
+  FLEET_ORIGIN_APP_LABEL,
+  type OrchestratorMcpOriginHint,
+  type OrchestrationV2ThreadOrigin,
+  type TeamRulesCarried,
 } from "@specweave-studio/contracts";
 import { teamRulesArrivingCarried } from "@specweave-studio/shared/teamRules";
 
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import type { WorkGrantContext } from "./workGrantAccess.ts";
 
-/** The app that sends fleet work between machines, as the badge names it. */
-export const FLEET_ORIGIN_APP_LABEL = "SpecWithCode";
+/**
+ * The app that sends fleet work between machines, as the badge names it.
+ * Threads recorded as "SpecWithCode" show as Persi through `threadOriginDisplayLabel`.
+ */
+export { FLEET_ORIGIN_APP_LABEL };
 
 const MAX_LABEL_LENGTH = 80;
 

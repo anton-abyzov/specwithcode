@@ -1,0 +1,87 @@
+/**
+ * The names the operating system shows for the desktop app, per platform.
+ *
+ * Every transition between names is carried out by the release being
+ * replaced: the old swap script or Squirrel.Mac installs the new bundle at the
+ * running path, the old NSIS uninstaller runs during a Windows update, and
+ * the old Linux app relaunches its own path after a .deb upgrade. So only the
+ * names those steps do not depend on change here:
+ *
+ * - macOS: the bundle, executable, Dock and menu bar name become Persi. An
+ *   upgraded install keeps its old bundle path until the new release renames
+ *   itself on first launch (apps/desktop/src/updates/macBundleName.ts).
+ * - Windows: shortcuts, the Apps and Features entry, the installer title and
+ *   the toast sender follow productName and become Persi. The executable
+ *   keeps its name through `win.executableName`: the CLI shim, installed page
+ *   shortcuts and taskbar pins point at it, and the 1.0.0 rename left
+ *   shortcuts on a deleted executable.
+ * - Linux: productName stays SpecWithCode, because the .deb installs to
+ *   `/opt/<productName>` and the old app relaunches that path after an
+ *   upgrade. The menu entry shows Persi through `linux.desktop.entry.Name`.
+ *
+ * This module only computes names; it does not read the build environment.
+ */
+
+export type DesktopNamingPlatform = "mac" | "win" | "linux";
+export type DesktopNamingChannel = "latest" | "nightly";
+
+/** The product name people see. Kept equal to apps/desktop/package.json `productName`. */
+export const DESKTOP_PRODUCT_NAME = "Persi";
+
+/**
+ * The name installs before Persi were built under. It stays wherever an
+ * installed path depends on it: the Windows executable and `/opt/SpecWithCode`.
+ */
+export const LEGACY_DESKTOP_PRODUCT_NAME = "SpecWithCode";
+
+function withChannel(name: string, channel: DesktopNamingChannel): string {
+  return channel === "nightly" ? `${name} (Nightly)` : name;
+}
+
+/** The name shown in menus, shortcuts, the Dock and installer titles. */
+export function resolveDesktopDisplayName(channel: DesktopNamingChannel): string {
+  return withChannel(DESKTOP_PRODUCT_NAME, channel);
+}
+
+/**
+ * electron-builder's productName for one platform. On macOS it also names the
+ * bundle and executable; on Windows the shortcut and Apps and Features entry;
+ * on Linux the `/opt` folder, which must not move.
+ */
+export function resolveDesktopProductNameFor(
+  platform: DesktopNamingPlatform,
+  channel: DesktopNamingChannel,
+): string {
+  return platform === "linux"
+    ? withChannel(LEGACY_DESKTOP_PRODUCT_NAME, channel)
+    : resolveDesktopDisplayName(channel);
+}
+
+/**
+ * The Windows executable file name without `.exe`, set as `win.executableName`.
+ * electron-builder otherwise derives it from productName and would rename it.
+ */
+export function resolveWindowsExecutableName(channel: DesktopNamingChannel): string {
+  return withChannel(LEGACY_DESKTOP_PRODUCT_NAME, channel);
+}
+
+/** `Name=` of the Linux menu entry; the desktop file name and WM class stay. */
+export function resolveLinuxDesktopEntryName(channel: DesktopNamingChannel): string {
+  return resolveDesktopDisplayName(channel);
+}
+
+/** The prompts macOS shows when the app first asks for a privacy permission. */
+export const MAC_USAGE_DESCRIPTIONS = {
+  NSScreenCaptureUsageDescription: `${DESKTOP_PRODUCT_NAME} captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.`,
+  NSMicrophoneUsageDescription: `${DESKTOP_PRODUCT_NAME} listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.`,
+  NSSpeechRecognitionUsageDescription: `${DESKTOP_PRODUCT_NAME} turns what you say during a voice call into text on this Mac.`,
+} as const;
+
+/**
+ * The packaged app description: the Windows shortcut comment, the Apps and
+ * Features comment and the .deb description.
+ */
+export const DESKTOP_APP_DESCRIPTION = `${DESKTOP_PRODUCT_NAME} is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.`;
+
+/** The .deb `Maintainer` field, required by the control file. */
+export const LINUX_DEB_MAINTAINER = `${DESKTOP_PRODUCT_NAME} <hello@studio.invalid>`;

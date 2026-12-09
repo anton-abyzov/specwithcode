@@ -115,7 +115,7 @@ function createWindow(
     resizable: false,
     show: false,
     skipTaskbar: true,
-    title: "SpecWithCode Snapshot Animation",
+    title: "Persi Snapshot Animation",
     transparent: true,
     webPreferences: {
       backgroundThrottling: false,

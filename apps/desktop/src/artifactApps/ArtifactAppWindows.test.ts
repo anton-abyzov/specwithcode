@@ -280,6 +280,7 @@ const setup = (input: {
           DesktopEnvironment.DesktopEnvironment.of({
             platform: input.platform ?? "darwin",
             isDevelopment: false,
+            displayName: "Persi",
             preloadPath: "/app/preload.js",
             appUserModelId: "com.specweave.studio",
             linuxApplicationsDir: LINUX_APPLICATIONS,
@@ -755,6 +756,7 @@ describe("ArtifactAppWindows", () => {
       yield* Effect.yieldNow;
       assert.equal(fixture.messages.length, 1);
       assert.equal(fixture.messages[0]?.message, "Too many installed pages are open");
+      assert.equal(fixture.messages[0]?.title, "Persi");
 
       // Closing one makes room.
       fixture.created[0]?.window.close();

@@ -51,10 +51,12 @@ jobs:
             exit 0
           fi
           mkdir assets
-          # release.sh's names (release-windows-linux.ts isReleaseShAssetName).
+          # release.sh's names (release-windows-linux.ts isReleaseShAssetName): the zip is
+          # Persi-<v>-arm64.zip from the rename on and SpecWithCode-<v>-arm64.zip before it.
           gh release download "v$version" -R "$GITHUB_REPOSITORY" -D assets \
             -p '*-mac.yml' -p '*.dmg' -p '*.dmg.blockmap' -p 'SpecWithCode-*-arm64.zip' \
-            -p 'SpecWithCode-*-arm64.zip.blockmap' -p SHA256SUMS -p studio-update.json \
+            -p 'SpecWithCode-*-arm64.zip.blockmap' -p 'Persi-*-arm64.zip' -p 'Persi-*-arm64.zip.blockmap' \
+            -p SHA256SUMS -p studio-update.json \
             -p deployment-helpers-manifest.json -p install.sh -p 'studio-*.tar.gz'
           cd assets
           [ -s SHA256SUMS ] || { echo "::error::v$version has no SHA256SUMS."; exit 1; }

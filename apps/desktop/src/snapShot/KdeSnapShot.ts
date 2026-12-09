@@ -29,11 +29,15 @@ export function kdeCapturePaths(paths: KdeCapturePaths) {
   };
 }
 
-export function kdeCaptureDesktopEntry(executable: string): string {
+const KDE_CAPTURE_NAME = "Persi SnapShots";
+// Helpers installed before the rename stay valid: a name change alone never asks for an update.
+const LEGACY_KDE_CAPTURE_NAMES = ["SpecWithCode SnapShots"] as const;
+
+export function kdeCaptureDesktopEntry(executable: string, name = KDE_CAPTURE_NAME): string {
   return [
     "[Desktop Entry]",
     "Type=Application",
-    "Name=SpecWithCode SnapShots",
+    `Name=${name}`,
     "NoDisplay=true",
     `Exec=${escapeDesktopEntryExecArgument(executable)} check`,
     // KService reads this custom property as a KConfig list, not an XDG ';' list.
@@ -119,7 +123,10 @@ export class KdeCaptureSetup {
           message:
             "The capture helper is missing from this build. Update or reinstall SpecWithCode.",
         };
-      if (!installed.equals(bundle) || entry.toString() !== kdeCaptureDesktopEntry(executable))
+      const current = [KDE_CAPTURE_NAME, ...LEGACY_KDE_CAPTURE_NAMES].some(
+        (name) => entry.toString() === kdeCaptureDesktopEntry(executable, name),
+      );
+      if (!installed.equals(bundle) || !current)
         return {
           status: "update-required",
           message: "Update the bundled capture helper to continue.",

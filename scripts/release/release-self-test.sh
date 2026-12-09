@@ -23,7 +23,8 @@
 # once its whole process group is gone), server-wait waits for a suite still running and names
 # only its own run's flakes, and every retry is in retries.jsonl and the timing table. And the
 # desktop stage: it waits for the app's own update (its swap, or Squirrel.Mac's ShipIt) and moves
-# aside, without a snapshot, an app on the release that fails its signature check. And the Linux
+# aside, without a snapshot, an app on the release that fails its signature check; a Persi build
+# replaces SpecWithCode.app as Persi.app and leaves no second copy (release-self-test-desktop.sh). And the Linux
 # workers last (fleet-linux, after merge), skipped with --ci, whose failure only warns. And the
 # update rehearsal: in the background after stage 1, waited on before drafts, a failure stopping
 # the release before drafts and rerun by --resume, skipped with --ci. And the candidate channel
@@ -157,7 +158,7 @@ use_machine() {  # use_machine ROOT VERSION
   STUB_LOG="$STAGE/stub.log"
   STUB_ENV=(HOME="$root/home" RELEASE_STUB=1 RELEASE_STAGING_ROOT="$STAGING" RELEASE_TREES="$root/trees.noindex"
     RELEASE_ENV="$root/secrets/release.env" NVM_DIR="$root/nvm" STUDIO_FLEET_HOSTS="$root/fleet/hosts.json"
-    STUDIO_PUBLIC_RULES="$root/public-rules/rules.json" RELEASE_DESKTOP_APP="$root/Applications/SpecWithCode.app"
+    STUDIO_PUBLIC_RULES="$root/public-rules/rules.json" RELEASE_DESKTOP_APP_DIR="$root/Applications"
     RELEASE_STUB_PREVIOUS=1.1.0 RELEASE_STUB_SHA="$SHA_A" RELEASE_STUB_FAIL= RELEASE_STUB_FAIL_ONCE=
     RELEASE_STUB_STATUS= RELEASE_STUB_OUTPUT= RELEASE_JOBS=2 RELEASE_FLEET_SSH=
     RELEASE_PRIVATE_REPO=example/specwithcode-private)  # Two repositories, unless a case sets one.
@@ -1245,6 +1246,10 @@ desktop_shipit_ok() {
 }
 check "the desktop stage waits for the app's own ShipIt and stops while it runs; another app's ShipIt is ignored" desktop_shipit_ok
 stub_set RELEASE_STUB_OUTPUT=
+
+# The desktop stage across the app's names: Persi.app, SpecWithCode.app and the state between them.
+# shellcheck source=release-self-test-desktop.sh
+. "$HERE/release-self-test-desktop.sh"
 
 # ---------------------------------------------------------------- timing comparison
 

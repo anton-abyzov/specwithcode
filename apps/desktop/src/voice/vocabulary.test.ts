@@ -122,9 +122,9 @@ describe("product vocabulary", () => {
 
   it("puts the product's words ahead of an imported list in the hint", () => {
     const prompt = whisperPrompt(withProductVocabulary(imported));
-    expect(prompt.startsWith("SpecWithCode, SpecWeave, worktree, worktrees, increment,")).toBe(
-      true,
-    );
+    expect(
+      prompt.startsWith("Persi, SpecWithCode, SpecWeave, worktree, worktrees, increment,"),
+    ).toBe(true);
     expect(prompt.endsWith("stdio, Northwind, minisforum.")).toBe(true);
     expect(prompt).not.toMatch(/specwithcode|specweave|claude,|codex|mcp/);
   });
@@ -172,7 +172,7 @@ describe("product vocabulary", () => {
     expect(correctTranscript("spec weave in ultra code", respelled)).toBe(
       "Specweave in ultra code",
     );
-    expect(whisperPrompt(respelled).startsWith("SpecWithCode, Specweave,")).toBe(true);
+    expect(whisperPrompt(respelled).startsWith("Persi, SpecWithCode, Specweave,")).toBe(true);
     expect(respelled).toHaveLength(PRODUCT_VOCABULARY.length);
     // A built-in alias writes their spelling too, even beside a lowercase line for it.
     expect(correctTranscript("check spec wave", respelled)).toBe("check Specweave");

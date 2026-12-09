@@ -220,8 +220,8 @@ describe("DesktopAppIdentity", () => {
 
         // macOS names its Keychain item after the packaged package.json name,
         // so the Electron name is free to follow the product name there.
-        assert.deepEqual(calls.setName, ["SpecWithCode"]);
-        assert.equal(calls.setAboutPanelOptions[0]?.applicationName, "SpecWithCode");
+        assert.deepEqual(calls.setName, ["Persi"]);
+        assert.equal(calls.setAboutPanelOptions[0]?.applicationName, "Persi");
         assert.equal(calls.setAboutPanelOptions[0]?.applicationVersion, "1.2.3");
         assert.equal(calls.setAboutPanelOptions[0]?.version, "0123456789ab");
         // Packaged: the bundle's own icon stands, so a custom one the user
@@ -262,10 +262,10 @@ describe("DesktopAppIdentity", () => {
           // Electron reads app.name for "<name> Safe Storage" before ready; it
           // must still be the packaged package.json name then.
           assert.deepEqual(calls.setName, []);
-          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, "SpecWithCode");
+          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, "Persi");
 
           yield* identity.configure;
-          assert.deepEqual(calls.setName, ["SpecWithCode"]);
+          assert.deepEqual(calls.setName, ["Persi"]);
         }),
         { calls },
       );

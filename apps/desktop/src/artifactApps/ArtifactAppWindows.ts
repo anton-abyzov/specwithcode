@@ -273,8 +273,10 @@ const make = Effect.gen(function* () {
   const showLimitMessage = electronDialog
     .showMessageBox({
       type: "info",
+      // Untitled, Windows and Linux would title the box with Electron's legacy app name.
+      title: environment.displayName,
       message: "Too many installed pages are open",
-      detail: `SpecWithCode opens up to ${ARTIFACT_APP_WINDOW_LIMIT} installed pages at once. Close one of them, then open this page again.`,
+      detail: `Persi opens up to ${ARTIFACT_APP_WINDOW_LIMIT} installed pages at once. Close one of them, then open this page again.`,
       buttons: ["OK"],
       defaultId: 0,
     })

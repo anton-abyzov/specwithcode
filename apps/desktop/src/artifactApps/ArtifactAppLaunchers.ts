@@ -8,6 +8,8 @@
  */
 import * as NodePath from "node:path";
 
+import type { DesktopAppStageLabel } from "@specweave-studio/contracts";
+
 import { isArtifactAppFileName } from "./ArtifactAppName.ts";
 import {
   artifactAppLaunchUrl,
@@ -286,15 +288,29 @@ export function windowsArtifactAppShortcut(input: {
   };
 }
 
+/**
+ * The folder installed pages live in on macOS and in the Windows Start menu.
+ * It keeps the name the app had when pages were first installed, so a renamed
+ * app still finds the pages, launchers and records it made before; it is never
+ * derived from the display name. Each build stage keeps its own folder.
+ */
+const ARTIFACT_APPS_FOLDER_BASE_NAME = "SpecWithCode";
+
+export function artifactAppsFolderName(stageLabel: DesktopAppStageLabel): string {
+  return stageLabel === "Alpha"
+    ? `${ARTIFACT_APPS_FOLDER_BASE_NAME} Apps`
+    : `${ARTIFACT_APPS_FOLDER_BASE_NAME} (${stageLabel}) Apps`;
+}
+
 /** Where launchers go. Joined with the target platform's path rules, not the host's. */
 export function artifactAppInstallFolders(input: {
   readonly platform: NodeJS.Platform;
   readonly homeDir: string;
   readonly appDataDir: string;
   readonly desktopDir: string;
-  readonly displayName: string;
+  readonly appsFolderName: string;
 }): { readonly primary: string; readonly desktop: string | null } {
-  const appsFolder = `${input.displayName} Apps`;
+  const appsFolder = input.appsFolderName;
   if (input.platform === "darwin") {
     return {
       primary: NodePath.posix.join(input.homeDir, "Applications", appsFolder),

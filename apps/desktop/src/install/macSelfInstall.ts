@@ -27,7 +27,7 @@ import {
 } from "./macSelfInstallCopy.ts";
 
 /**
- * "Install SpecWithCode": when the app is opened straight from its disk image
+ * "Install Persi": when the app is opened straight from its disk image
  * (or from the read-only copy macOS makes of a quarantined app, App
  * Translocation), it offers to install itself before anything else starts.
  *
@@ -216,7 +216,7 @@ function escapeRegExp(value: string): string {
 
 /**
  * Points every path inside one of the old bundles at the installed bundle.
- * Only whole bundle paths match: `/Volumes/X/SpecWithCode.app` followed by
+ * Only whole bundle paths match: `/Volumes/X/Persi.app` followed by
  * `/` or the end of the string value, never a longer name.
  */
 export function rewriteBundlePaths(
@@ -344,7 +344,7 @@ export function translocationSource(
   return best?.from ?? null;
 }
 
-/** `/Volumes/SpecWithCode 1.0.306/SpecWithCode.app` -> `/Volumes/SpecWithCode 1.0.306` */
+/** `/Volumes/Persi 1.2.0/Persi.app` -> `/Volumes/Persi 1.2.0` */
 export function volumeOf(path: string): string | null {
   const match = /^\/Volumes\/[^/]+/.exec(path);
   return match ? match[0] : null;

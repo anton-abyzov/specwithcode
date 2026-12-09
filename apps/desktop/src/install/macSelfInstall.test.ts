@@ -102,6 +102,9 @@ describe("detectSelfInstall", () => {
     expect(
       detect({ execPath: "/Volumes/X/SpecWithCode copy.app/Contents/MacOS/SpecWithCode" }),
     ).toMatchObject({ bundleName: "SpecWithCode.app" });
+    expect(
+      detect({ execPath: "/Volumes/Persi 1.2.0/Persi copy.app/Contents/MacOS/Persi" }),
+    ).toMatchObject({ bundleName: "Persi.app" });
   });
 });
 
@@ -119,21 +122,37 @@ describe("chooseDestination", () => {
 });
 
 describe("decideSelfInstall", () => {
-  const target = "/Applications/SpecWithCode.app";
-  const legacy = "/Applications/SpecWeave Studio (Alpha).app";
+  const target = "/Applications/Persi.app";
+  const legacy = "/Applications/SpecWithCode.app";
+  const alpha = "/Applications/SpecWeave Studio (Alpha).app";
 
-  it("installs fresh, replaces an older copy and trashes an older legacy copy", () => {
+  it("lists the legacy names that the product name replaces", () => {
+    expect(candidateBundleNames("Persi.app")).toEqual([
+      "Persi.app",
+      "SpecWeave Studio (Alpha).app",
+      "SpecWithCode.app",
+    ]);
+    expect(candidateBundleNames("Persi (Nightly).app")).toEqual([
+      "Persi (Nightly).app",
+      "SpecWeave Studio (Nightly).app",
+      "SpecWithCode (Nightly).app",
+    ]);
+  });
+
+  it("installs fresh, replaces an older copy and trashes older legacy copies", () => {
     expect(decideSelfInstall({ own, target, copies: [] })).toEqual({
       kind: "install",
       target,
       replace: null,
       trash: [],
     });
-    expect(decideSelfInstall({ own, target, copies: [copyAt(target), copyAt(legacy)] })).toEqual({
+    expect(
+      decideSelfInstall({ own, target, copies: [copyAt(target), copyAt(legacy), copyAt(alpha)] }),
+    ).toEqual({
       kind: "install",
       target,
       replace: target,
-      trash: [legacy],
+      trash: [legacy, alpha],
     });
   });
 
@@ -632,7 +651,7 @@ describe("runMacSelfInstall", () => {
   it("keeps today's behaviour after Not now", async () => {
     const { host, prompts } = setup({ answers: [1] });
     expect(await runMacSelfInstall(host)).toEqual({ kind: "continue", reason: "not-now" });
-    expect(prompts[0]?.title).toBe("Install SpecWithCode");
+    expect(prompts[0]?.title).toBe("Install Persi");
     expect(prompts[0]?.buttons).toEqual(["Install", "Not now"]);
   });
 
@@ -652,7 +671,7 @@ describe("runMacSelfInstall", () => {
       ...host,
       writable: (path) => path !== "/Applications",
     });
-    expect(prompts[0]?.title).toBe("SpecWithCode is already installed");
+    expect(prompts[0]?.title).toBe("Persi is already installed");
     expect(result).toEqual({ kind: "exit", reason: "open-installed" });
     expect(opened).toEqual([installed]);
   });
@@ -671,8 +690,8 @@ describe("runMacSelfInstall", () => {
       writable: (path) => path !== "/Applications",
     });
     expect(prompts.map((prompt) => prompt.title)).toEqual([
-      "Quit the older SpecWithCode first",
-      "Install SpecWithCode",
+      "Quit the older Persi first",
+      "Install Persi",
     ]);
     expect(prompts[1]?.detail).toContain(
       "The older version in the ~/Applications folder is replaced",
@@ -724,7 +743,7 @@ describe("runMacSelfInstall", () => {
       writable: (path) => path !== "/Applications",
     });
     expect(result).toEqual({ kind: "continue", reason: "failed" });
-    expect(prompts[1]?.title).toBe("SpecWithCode couldn't be installed");
+    expect(prompts[1]?.title).toBe("Persi couldn't be installed");
     expect(prompts[1]?.detail).toContain("No space left on device");
     expect(relaunches).toEqual([]);
   });

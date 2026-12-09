@@ -86,7 +86,8 @@ jobs:
           if [ -z "$ARTIFACT" ]; then
             gh release download "v$VERSION" -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-$VERSION-amd64.deb" -p latest-linux.yml -D "$RUNNER_TEMP/candidate"
           fi
-          # The newest published release below the candidate that carries a .deb.
+          # The newest published release below the candidate that carries a .deb, named
+          # Persi-<v>-amd64.deb from the rename on and SpecWithCode-<v>-amd64.deb before it.
           previous=$(gh release list -R "$PUBLIC_REPOSITORY" -L 40 --exclude-pre-releases --json tagName --jq '.[].tagName' \
             | sed 's/^v//' | sort -rV \
             | while read -r v; do
@@ -94,12 +95,20 @@ jobs:
                 [ "$(printf '%s\n%s\n' "$v" "$VERSION" | sort -V | head -1)" = "$v" ] || continue
                 # Read in full first: a pipe into grep -q kills gh, and pipefail reads that as no .deb.
                 assets=$(gh release view "v$v" -R "$PUBLIC_REPOSITORY" --json assets --jq '.assets[].name')
-                if grep -qx -- "SpecWithCode-$v-amd64.deb" <<<"$assets"; then echo "$v"; break; fi
+                for name in "Persi-$v-amd64.deb" "SpecWithCode-$v-amd64.deb"; do
+                  if grep -qx -- "$name" <<<"$assets"; then echo "$v $name"; break 2; fi
+                done
               done)
           [ -n "$previous" ] || { echo "::error::No published .deb below $VERSION"; exit 1; }
-          echo "previous release: $previous"
+          name="${previous#* }"
+          previous="${previous%% *}"
+          echo "previous release: $previous ($name)"
           echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
-          gh release download "v$previous" -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-$previous-amd64.deb" -D "$RUNNER_TEMP/previous"
+          gh release download "v$previous" -R "$PUBLIC_REPOSITORY" -p "$name" -D "$RUNNER_TEMP/previous"
+          # The proof step reads the previous .deb under one name, whichever name its release gave it.
+          if [ "$name" != "SpecWithCode-$previous-amd64.deb" ]; then
+            mv "$RUNNER_TEMP/previous/$name" "$RUNNER_TEMP/previous/SpecWithCode-$previous-amd64.deb"
+          fi
       - name: Prove the update
         env:
           PHASES: ${{ inputs.phases || 'update,retry,replaced,signed' }}

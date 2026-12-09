@@ -32,14 +32,15 @@ export const SELF_CONTROL_REFUSAL =
   "Agents cannot click or type in SpecWithCode itself, so they cannot answer their own access requests.";
 
 /**
- * Names the desktop app goes by: "SpecWithCode", stage builds such as
- * "SpecWithCode (Dev)" or "SpecWithCode (Nightly)", and older "SpecWeave
- * Studio" builds (see apps/desktop DesktopEnvironment and electron-launcher).
+ * Names the desktop app goes by: "Persi", stage builds such as "Persi
+ * (Nightly)", and the earlier "SpecWithCode" and "SpecWeave Studio" builds,
+ * which a machine still runs until it updates or the bundle renames itself
+ * (see apps/desktop DesktopEnvironment, macBundleName and electron-launcher).
  */
 const SELF_APP_NAME =
-  /^(specwithcode|specweave studio)(\s*\([^)]*\)|\s+(dev|nightly|alpha|beta|preview|desktop))?$/;
+  /^(persi|specwithcode|specweave studio)(\s*\([^)]*\)|\s+(dev|nightly|alpha|beta|preview|desktop))?$/;
 
-/** Whether an app name is SpecWithCode itself, in any of its builds. */
+/** Whether an app name is the app itself (Persi, formerly SpecWithCode), in any of its builds. */
 export function isSpecWithCodeApp(name: string): boolean {
   return SELF_APP_NAME.test(
     name

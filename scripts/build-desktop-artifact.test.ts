@@ -59,6 +59,7 @@ import {
   resolveFffNativeDependencies,
   resolveBuildOptions,
   resolveDesktopProductName,
+  resolveDesktopWindowsExecutableName,
   WINDOWS_NSIS_INCLUDE,
   resolveStableDmgAssetName,
   STAGE_PACKAGE_NAME,
@@ -251,11 +252,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.equal(resolveDesktopUpdateChannel("0.0.17"), "latest");
   });
 
-  it("switches desktop packaging product names to nightly for nightly builds", () => {
-    // The Windows executable is named after this, so changing it renames
-    // SpecWithCode.exe on every install; installer.nsh only repairs the names it lists.
-    assert.equal(resolveDesktopProductName("1.0.0"), "SpecWithCode");
-    assert.equal(resolveDesktopProductName("1.0.1-nightly.20260413.42"), "SpecWithCode (Nightly)");
+  it("names the app Persi on macOS and Windows and keeps the Linux install folder", () => {
+    assert.equal(resolveDesktopProductName("1.0.0", "mac"), "Persi");
+    assert.equal(resolveDesktopProductName("1.0.1-nightly.20260413.42", "mac"), "Persi (Nightly)");
+    assert.equal(resolveDesktopProductName("1.0.0", "win"), "Persi");
+    assert.equal(resolveDesktopProductName("1.0.1-nightly.20260413.42", "win"), "Persi (Nightly)");
+    // The .deb installs to /opt/<productName>; the old app relaunches that path.
+    assert.equal(resolveDesktopProductName("1.0.0", "linux"), "SpecWithCode");
+    assert.equal(
+      resolveDesktopProductName("1.0.1-nightly.20260413.42", "linux"),
+      "SpecWithCode (Nightly)",
+    );
+    // The Windows executable keeps its name; installer.nsh repairs shortcuts by name.
+    assert.equal(resolveDesktopWindowsExecutableName("1.0.0"), "SpecWithCode");
+    assert.equal(
+      resolveDesktopWindowsExecutableName("1.0.1-nightly.20260413.42"),
+      "SpecWithCode (Nightly)",
+    );
   });
 
   it("names a version-free installer for releases/latest download links", () => {
@@ -280,7 +293,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assertStagePackageKeepsKeychainIdentity({ name: "studio", version: "1.0.0" });
     assert.throws(() => assertStagePackageKeepsKeychainIdentity({ name: "SpecWithCode" }));
     assert.throws(() =>
-      assertStagePackageKeepsKeychainIdentity({ name: "studio", productName: "SpecWithCode" }),
+      assertStagePackageKeepsKeychainIdentity({ name: "studio", productName: "Persi" }),
     );
   });
 
@@ -801,7 +814,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         "**/*.map",
       ]);
       assert.deepStrictEqual(mac.dmg, {
-        title: "SpecWithCode 1.2.3 Installer",
+        title: "Persi 1.2.3 Installer",
         background: "dmg/dmg-background-latest.png",
         window: { width: 640, height: 432 },
         contents: [
@@ -819,6 +832,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         { name: "SpecWeave Studio", schemes: ["studio", "studio-dev"] },
       ]);
       assert.deepStrictEqual(linux.toolsets, { appimage: "1.0.3" });
+      // Persi on macOS and Windows. Windows keeps its executable name; Linux keeps
+      // /opt/SpecWithCode, its desktop file and WM class, and shows Persi in the menu.
+      assert.equal(mac.productName, "Persi");
+      assert.notProperty(mac.mac as Record<string, unknown>, "executableName");
+      assert.equal(win.productName, "Persi");
+      assert.equal((win.win as Record<string, unknown>).executableName, "SpecWithCode");
+      assert.equal(linux.productName, "SpecWithCode");
+      assert.equal(
+        (linux.linux as Record<string, unknown>).executableName,
+        "specweave-studio-desktop",
+      );
+      assert.deepStrictEqual(
+        ((linux.linux as Record<string, unknown>).desktop as Record<string, unknown>).entry,
+        { Name: "Persi", StartupWMClass: "specweave-studio" },
+      );
+      assert.equal(mac.appId, "com.specweave.studio");
+      assert.equal(win.appId, "com.specweave.studio");
       assert.notProperty(mac, "toolsets");
       assert.notProperty(win, "toolsets");
       // Electron's Linux zips can carry group- and world-writable files; the hook
