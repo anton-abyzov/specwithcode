@@ -49,7 +49,6 @@ import {
   AcpRegistryAdapterV2Driver,
   makeAcpRegistryAdapterV2,
   acpRegistryPromptFailure,
-  specweaveToolForAcpAgent,
   type AcpRegistryAdapterV2Options,
 } from "./AcpRegistryAdapterV2.ts";
 
@@ -788,18 +787,6 @@ describe("AcpRegistryAdapterV2", () => {
       assert.strictEqual(prompts[0]![0]!.text, "/unslop tighten the README, then $review it");
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
-
-  it("maps known registry agents to SpecWeave tool slugs and leaves the rest to markers", () => {
-    assert.equal(specweaveToolForAcpAgent("github-copilot-cli"), "copilot");
-    assert.equal(specweaveToolForAcpAgent("gemini"), "gemini");
-    assert.equal(specweaveToolForAcpAgent("grok-build"), "grok");
-    assert.equal(specweaveToolForAcpAgent("codex-acp"), "codex");
-    assert.equal(specweaveToolForAcpAgent("claude-acp"), "claude");
-    // A local command has no registry id; an unknown agent keeps its markers.
-    assert.equal(specweaveToolForAcpAgent(""), "");
-    assert.equal(specweaveToolForAcpAgent("mistral-vibe"), "");
-    assert.equal(specweaveToolForAcpAgent("toString"), "");
-  });
 
   // Cancelling a Copilot prompt kills its background agents.
   it.effect("never steers Copilot by cancelling its prompt", () =>

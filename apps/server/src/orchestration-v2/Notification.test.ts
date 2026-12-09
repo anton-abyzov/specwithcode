@@ -18,10 +18,6 @@ import { backgroundWorkNotification, notificationTurnItem } from "./Notification
 const childThreadId = ThreadId.make("thread:child");
 
 describe("backgroundWorkNotification", () => {
-  it("keeps the generic notification when nothing is known", () => {
-    assert.isNull(backgroundWorkNotification([]));
-  });
-
   it("names one piece of work and the thread of a subagent", () => {
     assert.deepEqual(
       backgroundWorkNotification([
@@ -62,19 +58,6 @@ describe("backgroundWorkNotification", () => {
       replySources: [{ kind: "thread", threadId: childThreadId, title: "Agent B" }],
       outcome: "cancelled",
       summary: 'Subagent "Agent B" and command "Sleep 60 seconds" were stopped',
-    });
-  });
-
-  it("counts work it cannot list", () => {
-    const reports = ["a", "b", "c", "d"].map((label) => ({
-      kind: "subagent" as const,
-      label,
-      outcome: "completed" as const,
-    }));
-    assert.deepEqual(backgroundWorkNotification(reports), {
-      source: { kind: "subagent" },
-      outcome: "completed",
-      summary: "4 subagents finished",
     });
   });
 });

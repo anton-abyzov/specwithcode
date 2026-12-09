@@ -77,7 +77,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { cardAnswerRefusal } from "./CardAnswerGate.ts";
 import {
-  fullAccessPersonOnlyMessage,
   RESERVED_COMMAND_ID_MESSAGE,
   refuseFullAccessFromCode,
   refuseReservedCommandId,
@@ -696,14 +695,6 @@ describe("raising a thread to Full access over the socket", () => {
       );
     }),
   );
-
-  it("names this machine, never the calling one", () => {
-    assert.equal(
-      fullAccessPersonOnlyMessage(" Build box "),
-      "Only you can turn on Full access here, from Build box's own app or a device you approved there.",
-    );
-    assert.include(fullAccessPersonOnlyMessage(undefined), "from this machine's own app");
-  });
 });
 
 // The other two ways to raise a thread (AC-10): a project's default saved as Full

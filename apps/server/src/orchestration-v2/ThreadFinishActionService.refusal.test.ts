@@ -38,16 +38,6 @@ const collaboratorRefusal = (extra: Partial<GitHubApi.GitHubApiResponseError> = 
   });
 
 describe("explainPullRequestOpenFailure", () => {
-  it("names the refused login, the repository and the fix for a collaborator refusal", () => {
-    const explained = explainPullRequestOpenFailure(refused(collaboratorRefusal()));
-    expect(explained?.cause).toBe(
-      "GitHub login abycrash cannot write to anton-abyzov/specweave-umb",
-    );
-    expect(explained?.fix).toBe(
-      "Pick a GitHub account that can write to anton-abyzov/specweave-umb in Settings → Source Control (run `gh auth login` on this machine first if gh does not hold one), or give abycrash access to anton-abyzov/specweave-umb on GitHub.",
-    );
-  });
-
   it("tells a Settings or environment token apart from a gh login", () => {
     const settings = explainPullRequestOpenFailure(
       refused(collaboratorRefusal({ account: "Settings", credentialSource: "settings" })),

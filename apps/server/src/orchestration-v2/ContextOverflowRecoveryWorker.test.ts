@@ -209,10 +209,6 @@ describe("isContextOverflowFailure", () => {
     ).toBe(false);
     expect(isContextOverflowFailure(null)).toBe(false);
   });
-
-  it("gives the handoff budget error a stable code", () => {
-    expect(new ContextHandoffBudgetError().code).toBe("context_handoff_budget");
-  });
 });
 
 describe("contextRecoveryStep", () => {

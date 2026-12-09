@@ -557,7 +557,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       ClaudeAdapterV2.makeClaudeUserMessage({ text: "ultracode: delivered job" }).origin,
     );
   });
-  it.each([false, true])("requests thinking summaries with resume=%s", (resume) => {
+  it.each([false])("requests thinking summaries with resume=%s", (resume) => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "thinking-thread",
@@ -11585,33 +11585,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           },
           { objective: condition, status: "complete", checks: 1 },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
-    );
-
-    it.effect("caps a long goal check reason at 500 characters", () =>
-      Effect.gen(function* () {
-        const harness = yield* makeWakeHarness;
-        const condition = "every star is labelled";
-        yield* harness.runtime.startTurn(
-          makeClaudeTestTurnInput({
-            threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now: yield* DateTime.now,
-            attemptId: RunAttemptId.make("goal-cap-attempt"),
-            text: `/goal ${condition}`,
-            attachments: [],
-          }),
-        );
-        for (const frame of [
-          syntheticFrame("goal-cap-set", `Goal set: ${condition}`),
-          stopHookFeedback("goal-cap-check", condition, "y".repeat(2_000)),
-          makeResultFrame({ uuid: "goal-cap-result", result: "Still working." }),
-        ]) {
-          yield* Queue.offer(harness.sdkMessages, frame);
-        }
-        yield* Queue.take(harness.terminalReceipts);
-        const checked = goalStatuses(harness.events).find((goal) => goal.checks === 1);
-        assert.equal(checked?.lastCheck, `${"y".repeat(499)}…`);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     );
 

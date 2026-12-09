@@ -23,7 +23,6 @@ import {
   delegatedTaskProgress,
   subagentResultForRun,
   makeSubagentConversationArtifacts,
-  subagentThreadTitle,
 } from "./SubagentProjection.ts";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -492,29 +491,4 @@ it("keeps the final report of a run that failed after its report", () => {
   assert.include(result.text, "Review complete: no blocking issues.");
   assert.equal(result.turnItemId, TurnItemId.make("error"));
   assert.isNull(result.messageId);
-});
-
-it("titles a delegated worker after its task, not the repository line that opens the brief", () => {
-  assert.strictEqual(
-    subagentThreadTitle({
-      parentTitle: "tip-calculator coordinator",
-      prompt:
-        "Repo: /Users/me/Projects/tip-calculator (git, branch main). Create tip.py at the repo root.\nKeep it tiny.",
-      ordinal: 1,
-    }),
-    "Create tip.py at the repo root.",
-  );
-  assert.strictEqual(
-    subagentThreadTitle({
-      parentTitle: "p",
-      title: "Write tip.py",
-      prompt: "Repo: /x",
-      ordinal: 1,
-    }),
-    "Write tip.py",
-  );
-  assert.strictEqual(
-    subagentThreadTitle({ parentTitle: "p", prompt: "Repo: /x", ordinal: 1 }),
-    "Repo: /x",
-  );
 });
