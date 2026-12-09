@@ -537,6 +537,10 @@ const layerSourceControlRepositoryService = SourceControlRepositoryService.layer
   Layer.provideMerge(layerSourceControlProviderRegistry),
 );
 
+const layerDeclaredRepositories = RuntimeLayer.layerDeclaredRepositories.pipe(
+  Layer.provide(layerSourceControlRepositoryService),
+);
+
 const layerProjectCloneTracker = ProjectCloneTracker.layer.pipe(
   Layer.provide(layerSourceControlRepositoryService),
 );
@@ -1133,6 +1137,8 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerWorkspace),
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
+  // Finds a repository a project declares on this machine, for launches and thread adds.
+  Layer.provideMerge(layerDeclaredRepositories),
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(layerServerEnvironment),
   // Who may run work here, from other machines: read by /mcp sign-in, the

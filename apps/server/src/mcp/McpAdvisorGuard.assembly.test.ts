@@ -33,6 +33,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -107,6 +108,7 @@ const layerStubServices = Layer.mergeAll(
   McpToolAccessTestkit.noProjectsLayer,
   ServerSettings.layerTest({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
+  DeclaredRepositories.layerNone,
   Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
   Layer.mock(ProjectStore.ProjectStoreV2)({}),

@@ -27,6 +27,7 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
@@ -86,6 +87,8 @@ const project: Project = {
 } as Project;
 
 interface HarnessOptions {
+  /** The declared-repository resolver refuses with this sentence. */
+  readonly declaredRefusal?: string;
   readonly thread?: ThreadFixture | null;
   readonly threadReadError?: "projection" | "dispatch";
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
@@ -121,6 +124,14 @@ interface HarnessOptions {
 }
 
 const makeHarness = (options: HarnessOptions = {}) => {
+  const resolveDeclared = vi.fn(
+    (
+      input: Parameters<DeclaredRepositories.DeclaredRepositories["Service"]["resolve"]>[0],
+    ): Effect.Effect<DeclaredRepositories.DeclaredRepositoriesResult, string> =>
+      options.declaredRefusal === undefined
+        ? Effect.succeed({ entries: input.entries, checkouts: input.checkouts })
+        : Effect.fail(options.declaredRefusal),
+  );
   const thread = options.thread === undefined ? {} : options.thread;
   const scope = makeScope(options.capabilities ?? new Set(["preview", "worktree"]));
   const dispatch = vi.fn((_: unknown) =>
@@ -353,6 +364,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
           removeWorktree,
           deleteLocalBranch,
         } satisfies Partial<GitWorkflowService.GitWorkflowService["Service"]>),
+        Layer.succeed(DeclaredRepositories.DeclaredRepositories, { resolve: resolveDeclared }),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread,
         } satisfies Partial<ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]>),
@@ -373,6 +385,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     remoteExists,
     resolveRemoteTrackingCommit,
     createWorktree,
+    resolveDeclared,
     removeWorktree,
     deleteLocalBranch,
     localStatus,
@@ -990,6 +1003,31 @@ describe("studio_worktree_handoff", () => {
         service.handoff(harness.scope, { branch: "feature/guard-2" }),
       );
       expectTypedFailure(second, { _tag: "WorktreeMcpFailure", code: "already_in_worktree" });
+    });
+  });
+
+  it.effect("finds a declared repository only for an add that can happen", () => {
+    const refused = makeHarness();
+    const harness = makeHarness({
+      declaredRefusal: "acme/app could not be cloned from https://github.com/acme/app.",
+      thread: { branch: "feature/set", worktreePath: "/worktrees/project/set" },
+    });
+    return Effect.gen(function* () {
+      yield* Effect.exit(runAddRepository(refused, "acme/app"));
+      expect(refused.resolveDeclared).not.toHaveBeenCalled();
+      const exit = yield* Effect.exit(runAddRepository(harness, "acme/app"));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "operation_failed",
+        message: expect.stringContaining("could not be cloned"),
+      });
+      expect(harness.resolveDeclared).toHaveBeenCalledWith({
+        project: { id: projectId, workspaceRoot },
+        checkouts: [],
+        entries: ["acme/app"],
+        refuseClone: null,
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
     });
   });
 

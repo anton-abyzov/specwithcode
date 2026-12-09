@@ -31,6 +31,7 @@ import { NARROW_PROJECT_WORKTREE_MESSAGE } from "../project/assistantAccess.ts";
 import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import { addRepositoryToThread } from "../project/ThreadRepositories.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { projectUsesWorktrees } from "./toolkits/project/launchWorkspace.ts";
@@ -78,6 +79,7 @@ const make = Effect.gen(function* () {
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const setupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+  const declared = yield* DeclaredRepositories.DeclaredRepositories;
   const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
   const diskSpace = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
 
@@ -582,6 +584,8 @@ const make = Effect.gen(function* () {
       submodules: resolved.settings.worktreeSubmodules,
       storage,
       addedBy: "agent",
+      declared,
+      projectId: project.id,
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem.value),
       Effect.provideService(Path.Path, path),
@@ -624,6 +628,7 @@ export const layer: Layer.Layer<
   WorktreeMcpService,
   never,
   | Crypto.Crypto
+  | DeclaredRepositories.DeclaredRepositories
   | Path.Path
   | ThreadManagementService.ThreadManagementService
   | ProjectService.ProjectService
