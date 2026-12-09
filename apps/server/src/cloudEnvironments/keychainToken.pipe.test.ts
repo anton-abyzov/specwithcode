@@ -1,6 +1,7 @@
-import { EventEmitter } from "node:events";
+import * as NodeEvents from "node:events";
 import * as Effect from "effect/Effect";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 
 import { makeKeychainToken } from "./keychainToken.ts";
 
@@ -10,28 +11,30 @@ vi.mock("node:child_process", async (original) => ({
   spawn,
 }));
 
-it("survives a security process that exits before accepting input", async () => {
-  const stdinModes: string[] = [];
-  spawn.mockImplementation((_command, _args, { stdio }) => {
-    stdinModes.push(stdio[0]);
-    const pipe = new EventEmitter();
-    const stdin =
-      stdio[0] === "pipe"
-        ? Object.assign(pipe, {
-            end() {
-              queueMicrotask(() =>
-                pipe.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" })),
-              );
-            },
-          })
-        : null;
-    const child = Object.assign(new EventEmitter(), { stdin, stdout: null });
-    setImmediate(() => child.emit("close", 44));
-    return child;
-  });
-  const keychain = makeKeychainToken("test-account", "darwin");
-  expect(await Effect.runPromise(keychain.get)).toBeNull();
-  expect(await Effect.runPromise(keychain.clear)).toBe(true);
-  expect(await Effect.runPromise(keychain.set("x".repeat(64)))).toBe(false);
-  expect(stdinModes).toEqual(["ignore", "ignore", "pipe", "ignore"]);
-});
+it.effect("survives a security process that exits before accepting input", () =>
+  Effect.gen(function* () {
+    const stdinModes: string[] = [];
+    spawn.mockImplementation((_command, _args, { stdio }) => {
+      stdinModes.push(stdio[0]);
+      const pipe = new NodeEvents.EventEmitter();
+      const stdin =
+        stdio[0] === "pipe"
+          ? Object.assign(pipe, {
+              end() {
+                queueMicrotask(() =>
+                  pipe.emit("error", Object.assign(new Error("write EPIPE"), { code: "EPIPE" })),
+                );
+              },
+            })
+          : null;
+      const child = Object.assign(new NodeEvents.EventEmitter(), { stdin, stdout: null });
+      setImmediate(() => child.emit("close", 44));
+      return child;
+    });
+    const keychain = makeKeychainToken("test-account", "darwin");
+    expect(yield* keychain.get).toBeNull();
+    expect(yield* keychain.clear).toBe(true);
+    expect(yield* keychain.set("x".repeat(64))).toBe(false);
+    expect(stdinModes).toEqual(["ignore", "ignore", "pipe", "ignore"]);
+  }),
+);
