@@ -41,6 +41,7 @@ data class WeaveColors(
     val onIris: Color,
     val gold: Color,
     val goldTint: Color,
+    val goldFill: Color,
     val onGold: Color,
     val pass: Color,
     val passTint: Color,
@@ -62,7 +63,7 @@ data class WeaveColors(
                 ink = c(WeaveToken.Ink), muted = c(WeaveToken.Muted), line = c(WeaveToken.Line), control = c(WeaveToken.Control),
                 iris = c(WeaveToken.Iris), irisStrong = c(WeaveToken.IrisStrong), irisTint = c(WeaveToken.IrisTint),
                 onIris = c(WeaveToken.OnIris), gold = c(WeaveToken.Gold), goldTint = c(WeaveToken.GoldTint),
-                onGold = c(WeaveToken.OnGold), pass = c(WeaveToken.Pass), passTint = c(WeaveToken.PassTint),
+                goldFill = c(WeaveToken.GoldFill), onGold = c(WeaveToken.OnGold), pass = c(WeaveToken.Pass), passTint = c(WeaveToken.PassTint),
                 warn = c(WeaveToken.Warn), warnTint = c(WeaveToken.WarnTint), fail = c(WeaveToken.Fail),
                 failTint = c(WeaveToken.FailTint), bubble = c(WeaveToken.Bubble), isDark = dark,
             )

@@ -22,10 +22,14 @@ enum class WeaveToken(val light: Long, val dark: Long) {
     IrisTint(0xFFECE6F8, 0xFF2B2340),
     OnIris(0xFFFFFFFF, 0xFF1B1328),
 
-    /** Selected, checked, badged and highlighted states. Never text on light sunken, iris tint or bubble. */
-    Gold(0xFF9A6200, 0xFFFFC24D),
-    GoldTint(0xFFFBF1DC, 0xFF2E2410),
-    OnGold(0xFFFFFFFF, 0xFF1B1328),
+    /** Weave wv-accent: selected, checked, badged and highlighted states. Never an action or a status. */
+    Gold(0xFF7A5800, 0xFFFFD15C),
+    /** wv-accent-tint: ground of a selected or highlighted row. */
+    GoldTint(0xFFFBF2CC, 0xFF332E12),
+    /** wv-accent-fill: bright badge fill, always with OnGold text. */
+    GoldFill(0xFFFFD15C, 0xFFFFD15C),
+    /** wv-on-accent: text and icons on GoldFill. */
+    OnGold(0xFF241A00, 0xFF241A00),
     Pass(0xFF1D7348, 0xFF5CC68D),
     PassTint(0xFFE3F2E9, 0xFF15301F),
     Warn(0xFF8F5400, 0xFFE8AB3E),
@@ -116,8 +120,8 @@ object WeaveContrast {
         Triple(WeaveToken.Warn, WeaveToken.Panel, 4.5), Triple(WeaveToken.Fail, WeaveToken.Panel, 4.5),
         Triple(WeaveToken.Control, WeaveToken.Canvas, 3.0), Triple(WeaveToken.Control, WeaveToken.Panel, 3.0),
         Triple(WeaveToken.Gold, WeaveToken.Canvas, 4.5), Triple(WeaveToken.Gold, WeaveToken.Panel, 4.5),
-        Triple(WeaveToken.Gold, WeaveToken.GoldTint, 4.5), Triple(WeaveToken.OnGold, WeaveToken.Gold, 4.5),
-        Triple(WeaveToken.Gold, WeaveToken.Sunken, 3.0), Triple(WeaveToken.Gold, WeaveToken.IrisTint, 3.0),
+        Triple(WeaveToken.Gold, WeaveToken.Sunken, 4.5), Triple(WeaveToken.Gold, WeaveToken.IrisTint, 4.5),
+        Triple(WeaveToken.Gold, WeaveToken.GoldTint, 4.5), Triple(WeaveToken.OnGold, WeaveToken.GoldFill, 4.5),
     )
 
     data class Failure(val foreground: WeaveToken, val background: WeaveToken, val dark: Boolean, val ratio: Double, val minimum: Double)

@@ -9,7 +9,7 @@ enum WatchTheme {
   static let iris = Color(red: 0xa8 / 255, green: 0x8c / 255, blue: 0xf6 / 255)
   static let warn = Color(red: 0xe8 / 255, green: 0xab / 255, blue: 0x3e / 255)
   /// Selection, check marks and highlights; never status.
-  static let gold = Color(red: 0xff / 255, green: 0xc2 / 255, blue: 0x4d / 255)
+  static let gold = Color(red: 0xff / 255, green: 0xd1 / 255, blue: 0x5c / 255)
   static let pass = Color(red: 0x5c / 255, green: 0xc6 / 255, blue: 0x8d / 255)
   static let end = Color(red: 0xb4 / 255, green: 0x23 / 255, blue: 0x2c / 255)
   /// The app icon's tile, top left to bottom right.

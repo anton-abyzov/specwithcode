@@ -9,6 +9,6 @@ import Weave
 
   @Test func goldPairsAreChecked() {
     let pairs = Set(WeaveContrast.allChecks().filter { $0.foreground == .gold || $0.foreground == .onGold }.map { "\($0.foreground)/\($0.background)" })
-    #expect(pairs == ["gold/canvas", "gold/panel", "gold/goldTint", "onGold/gold", "gold/sunken", "gold/irisTint"])
+    #expect(pairs == ["gold/canvas", "gold/panel", "gold/sunken", "gold/irisTint", "gold/goldTint", "onGold/goldFill"])
   }
 }
