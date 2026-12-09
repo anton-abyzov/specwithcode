@@ -85,14 +85,21 @@ export function runRecordRefusal(name: string, content: string): string | undefi
   return undefined;
 }
 /**
+ * Why no tool call may save under this name, whoever makes it (a thread, an outside
+ * client, another machine's work): the app keeps the repository list itself, and
+ * clones what it lists with this machine's Git credentials.
+ */
+export function repositoryNoteRefusal(name: string): string | undefined {
+  return name === REPOSITORY_NOTE
+    ? `${REPOSITORY_NOTE} is kept by the app from the repositories in the project folder, so it cannot be written through this tool. Clone or add the repository in the project folder and the app lists it.`
+    : undefined;
+}
+/**
  * Why an agent may not save this text under this name, on a new file or an
  * existing one. Sync from another machine and the person's own edits are not
  * checked: the context bounds whatever CORE.md holds.
  */
 export function memoryWriteRefusal(name: string, content: string): string | undefined {
-  // The app keeps this list itself, and clones what it lists with this machine's credentials.
-  if (name === REPOSITORY_NOTE)
-    return `${REPOSITORY_NOTE} is kept by the app from the repositories in the project folder, so a thread cannot write it. Clone or add the repository in the project folder and the app lists it.`;
   if (name === PROJECT_MEMORY_CORE_NAME && content.length > PROJECT_MEMORY_CORE_CHARACTER_LIMIT) {
     const limit = PROJECT_MEMORY_CORE_CHARACTER_LIMIT.toLocaleString("en-US");
     return `${PROJECT_MEMORY_CORE_NAME} is sent to every thread and holds at most ${limit} characters; this is ${content.length.toLocaleString("en-US")}. Keep only standing rules in it, one line each, and move detail into a topic file that search finds.`;
@@ -152,10 +159,13 @@ export const layer = Access.toLayer(ProjectMemoryToolkit, {
       // Revisions start at 1, so a missing value or 0 can only mean "create this file".
       const expectedRevision = input.expectedRevision || null;
       // Only new files from threads: updating an existing file, imports and sync stay open.
-      const refusal = context.caller
-        ? ((expectedRevision === null ? runRecordRefusal(input.name, input.content) : undefined) ??
-          memoryWriteRefusal(input.name, input.content))
-        : undefined;
+      const refusal =
+        repositoryNoteRefusal(input.name) ??
+        (context.caller
+          ? ((expectedRevision === null
+              ? runRecordRefusal(input.name, input.content)
+              : undefined) ?? memoryWriteRefusal(input.name, input.content))
+          : undefined);
       if (refusal) {
         return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
       }

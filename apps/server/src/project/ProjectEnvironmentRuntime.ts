@@ -92,12 +92,15 @@ export const makeEnvironmentRuntime = Effect.gen(function* () {
                 Effect.orElseSucceed(() => null),
               )
             : null;
-        const marker = `${path.sep}.git${path.sep}worktrees${path.sep}`;
+        // Git writes the pointer with forward slashes on every system, and relative when
+        // asked to (`worktree.useRelativePaths`).
+        const gitDir = pointer === null ? null : path.resolve(cwd, pointer).replaceAll("\\", "/");
+        const marker = "/.git/worktrees/";
         const candidates =
           set !== null
             ? set.members.map((member) => member.repository)
-            : pointer !== null && path.isAbsolute(pointer) && pointer.includes(marker)
-              ? [pointer.slice(0, pointer.lastIndexOf(marker))]
+            : gitDir !== null && gitDir.includes(marker)
+              ? [path.resolve(gitDir.slice(0, gitDir.lastIndexOf(marker)))]
               : [];
         const clones: Array<string> = [];
         for (const candidate of candidates) {

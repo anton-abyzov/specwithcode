@@ -724,6 +724,16 @@ it.layer(NodeServices.layer)("project folder runtime boundary", (it) => {
         runtimePolicy: { ...turn().runtimePolicy, cwd: single },
       });
       assert.deepEqual(received[1]?.projectAdditionalDirectories, [main, managed]);
+      // A relative pointer (`worktree.useRelativePaths`) names the same clone.
+      yield* fs.writeFileString(
+        path.join(single, ".git"),
+        `gitdir: ${path.relative(single, path.join(managed, ".git", "worktrees", "two"))}\n`,
+      );
+      yield* runtime.startTurn({
+        ...turn(),
+        runtimePolicy: { ...turn().runtimePolicy, cwd: single },
+      });
+      assert.deepEqual(received[2]?.projectAdditionalDirectories, [main, managed]);
       // A worktree of any other checkout runs as it did.
       yield* fs.writeFileString(
         path.join(single, ".git"),
@@ -733,7 +743,7 @@ it.layer(NodeServices.layer)("project folder runtime boundary", (it) => {
         ...turn(),
         runtimePolicy: { ...turn().runtimePolicy, cwd: single },
       });
-      assert.equal(received[2]?.projectAdditionalDirectories, undefined);
+      assert.equal(received[3]?.projectAdditionalDirectories, undefined);
     }),
   );
 
