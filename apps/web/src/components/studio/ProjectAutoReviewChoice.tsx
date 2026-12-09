@@ -13,6 +13,11 @@ export function ProjectAutoReviewChoice(props: {
   /** What the global switch resolves to on the machine in view. */
   readonly globalOn: boolean;
   readonly disabled?: boolean;
+  /**
+   * Machines hold different values, so pressing the selected choice again
+   * applies it to all of them instead of doing nothing.
+   */
+  readonly reapply?: boolean;
   readonly onChange: (value: ProjectAutoReviewValue) => void;
 }) {
   const tx = useTx();
@@ -22,7 +27,8 @@ export function ProjectAutoReviewChoice(props: {
       value={[props.value]}
       disabled={props.disabled === true}
       onValueChange={(next) => {
-        const value = next[0];
+        // Pressing the selected choice empties the group; with `reapply` that means "this, everywhere".
+        const value = next[0] ?? (props.reapply ? props.value : undefined);
         if (value === "follow" || value === "on" || value === "off") props.onChange(value);
       }}
     >

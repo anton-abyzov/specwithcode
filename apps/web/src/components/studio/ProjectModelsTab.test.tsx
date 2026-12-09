@@ -159,7 +159,11 @@ vi.mock("../ui/toggle-group", () => ({
   }) => (
     <div data-auto-review={props.value[0]}>
       {["follow", "on", "off"].map((value) => (
-        <button key={value} data-auto={value} onClick={() => props.onValueChange([value])} />
+        <button
+          key={value}
+          data-auto={value}
+          onClick={() => props.onValueChange(props.value[0] === value ? [] : [value])}
+        />
       ))}
       {props.children}
     </div>
@@ -422,19 +426,37 @@ describe("Project settings > Models", () => {
     expect(button(part("daily"), "Customize")).toBeDefined();
   });
 
-  it("shows and saves the machine in view when another machine owns the part", async () => {
+  it("follows global everywhere when the machine in view follows and another owns the part", async () => {
     // M5 is in view and follows global (off); win holds the project's own On.
-    await render([
+    const machines = [
       machine("M5"),
       machine("win", { own: { adversarialReview: { autoOnFeatureComplete: true } as never } }),
-    ]);
+    ];
+    await render(machines);
     expect(container.querySelector("[data-auto-review]")?.getAttribute("data-auto-review")).toBe(
       "follow",
     );
+    // Each of the three ways removes win's value; none makes M5 own Off.
+    const expected = { win: { clear: ["adversarialReview"] } };
     await click(button(part("autoReview"), "Use this on all 2 machines"));
+    expect(lastWrites()).toEqual(expected);
+    await click(button(part("autoReview"), "Reset to global"));
+    expect(lastWrites()).toEqual(expected);
+    // Pressing the selected Follow global again: the group reports nothing selected.
+    await click(container.querySelector('[data-auto="follow"]'));
+    expect(lastWrites()).toEqual(expected);
+    expect(state.run).toHaveBeenCalledTimes(3);
+  });
+
+  it("saves the list of the machine in view when another machine owns a track", async () => {
+    await render([
+      machine("M5", { global: { modelLanes: { routine: [opus], complex: [] } } }),
+      machine("win", { own: { modelLanes: { routine: [sonnet] } as never } }),
+    ]);
+    await click(button(part("daily"), "Use this on all 2 machines"));
     expect(lastWrites()).toEqual({
-      M5: { set: { adversarialReview: { autoOnFeatureComplete: false } } },
-      win: { set: { adversarialReview: { autoOnFeatureComplete: false } } },
+      M5: { set: { modelLanes: { routine: [opus] } } },
+      win: { set: { modelLanes: { routine: [opus] } } },
     });
   });
 

@@ -167,6 +167,14 @@ export function ProjectModelsTab(props: {
 
   /** Save the value of the machine in view as the project's own on every machine. */
   const useEverywhere = (state: ProjectModelPartState) => {
+    // Automatic review shows Follow global when the machine in view follows: that, everywhere, is a reset.
+    if (
+      state.id === "autoReview" &&
+      !state.owners.some((owner) => owner.environmentId === target?.environmentId)
+    ) {
+      void reset(["autoReview"], false);
+      return;
+    }
     const storage = PROJECT_MODEL_PART_STORAGE[state.id];
     const plan =
       "keys" in storage
@@ -361,6 +369,7 @@ export function ProjectModelsTab(props: {
                           : "follow"
                       }
                       globalOn={state.global === true}
+                      reapply={state.split}
                       disabled={disabled}
                       onChange={setAutoReview}
                     />

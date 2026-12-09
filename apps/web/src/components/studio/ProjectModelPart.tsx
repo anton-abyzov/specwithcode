@@ -64,7 +64,7 @@ export function ProjectModelPart(props: {
         </Badge>
         <span className="flex-1" />
         {props.control}
-        {state.owned && props.control === undefined ? (
+        {state.owned && (props.control === undefined || state.split) ? (
           <Button
             type="button"
             size="xs"
