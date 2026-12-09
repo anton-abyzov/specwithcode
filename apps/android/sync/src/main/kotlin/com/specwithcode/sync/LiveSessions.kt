@@ -472,7 +472,7 @@ internal class SessionHub(private val engine: LiveEngine) {
         if (!entry.record.enabled) return "Turn on the connection to ${MachineNickname.shortName(entry.label)} to send messages."
         return when (entry.status.state) {
             MachineConnection.State.NEEDS_REPAIR -> "Pair ${MachineNickname.shortName(entry.label)} again to send messages."
-            MachineConnection.State.UNSUPPORTED -> "Update SpecWithCode to send messages to ${MachineNickname.shortName(entry.label)}."
+            MachineConnection.State.UNSUPPORTED -> "Update Persi to send messages to ${MachineNickname.shortName(entry.label)}."
             else -> null
         }
     }

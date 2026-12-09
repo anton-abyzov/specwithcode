@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
 internal fun MachineSummary.detailLine(): String = buildList {
     platform?.let(::add)
     serverVersion?.let { add("v$it") }
-    if (viaConnect || connectedViaConnect) add("SpecWithCode Connect")
+    if (viaConnect || connectedViaConnect) add("Persi Connect")
     when {
         viaConnect -> Unit
         tokenDaysLeft != null && tokenDaysLeft!! <= 0 -> add("Pairing expired")
@@ -109,7 +109,7 @@ fun MachinesScreen(
         ) {
             error?.let { message -> item("error") { Banner(message, Tone.Fail, actionLabel = "Dismiss", onAction = { error = null }) } }
             if (machines.isEmpty()) {
-                item("empty") { EmptyState("No computers yet", "Pair a computer running SpecWithCode to control it from here.") }
+                item("empty") { EmptyState("No computers yet", "Pair a computer running Persi to control it from here.") }
             }
             items(machines, key = { it.id }) { machine ->
                 MachineCard(

@@ -73,7 +73,7 @@ private final class WatchLiveRun {
     Task {
       let allowed = await AVAudioApplication.requestRecordPermission()
       guard attempt == id else { return }
-      guard allowed else { return finish(.unsupported, "Allow microphone access for SpecWithCode on your Watch.") }
+      guard allowed else { return finish(.unsupported, "Allow microphone access for Persi on your Watch.") }
       do {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .voiceChat)
@@ -177,25 +177,25 @@ private final class WatchLiveRun {
   private static func message(_ problem: LiveUnavailable, stall: WatchLiveStall? = nil) -> String {
     // The Watch's own link failed: name the step, with the system's code (1742 AC-02).
     switch stall {
-    case let .noReply(seconds): return "Your iPhone did not answer in \(seconds) seconds. Open SpecWithCode on it and try again."
-    case .notActivated: return "The Watch’s link to your iPhone has not started. Open SpecWithCode on your iPhone and try again."
+    case let .noReply(seconds): return "Your iPhone did not answer in \(seconds) seconds. Open Persi on it and try again."
+    case .notActivated: return "The Watch’s link to your iPhone has not started. Open Persi on your iPhone and try again."
     case let .link(_, code):
       // 7007: the companion app is not reachable.
       return code == 7007
-        ? "Your iPhone is out of reach (WatchConnectivity error 7007). Bring it near and open SpecWithCode."
-        : "The Watch could not reach your iPhone (WatchConnectivity error \(code)). Open SpecWithCode on it and try again."
+        ? "Your iPhone is out of reach (WatchConnectivity error 7007). Bring it near and open Persi."
+        : "The Watch could not reach your iPhone (WatchConnectivity error \(code)). Open Persi on it and try again."
     case nil: break
     }
     return switch problem {
     case .notSetUp: "No live voice key on Persi’s Mac. Add one in Voice settings."
-    case .phoneUnreachable: "Your iPhone didn’t answer. Bring it nearby and open SpecWithCode."
-    case .phoneIncompatible: "Update SpecWithCode on your iPhone and Watch."
+    case .phoneUnreachable: "Your iPhone didn’t answer. Bring it nearby and open Persi."
+    case .phoneIncompatible: "Update Persi on your iPhone and Watch."
     case .spendLimit: "Your Mac’s monthly voice budget is used up."
     case .sessionLimit: "The session reached its time limit."
     // Each says what to do; built-in Talk on Home still works (1702 T-08).
-    case .lockedDisabled: "Talk while locked is off on your iPhone. Unlock it, or turn it on in SpecWithCode’s voice settings."
-    case .lockedOff: "Locked-phone voice is off on Persi’s Mac. Unlock your iPhone, or turn it on in SpecWithCode on the Mac."
-    case .needsUnlock: "Locked voice needs renewing. Unlock your iPhone and open SpecWithCode once."
+    case .lockedDisabled: "Talk while locked is off on your iPhone. Unlock it, or turn it on in Persi’s voice settings."
+    case .lockedOff: "Locked-phone voice is off on the Mac. Unlock your iPhone, or turn it on in Persi on the Mac."
+    case .needsUnlock: "Locked voice needs renewing. Unlock your iPhone and open Persi once."
     case .phoneSuspended: "Your iPhone paused live voice in the background. Start again to continue."
     case .unreachable: "Your iPhone answered, but Persi’s Mac did not. It may be offline or out of date."
     case .unsupported: "Live audio is unavailable. Check your audio route and your Mac’s app version."

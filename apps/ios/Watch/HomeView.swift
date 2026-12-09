@@ -41,7 +41,7 @@ struct HomeView: View {
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
         StateMark(phase: .ready, size: 26)
-          .accessibilityLabel("SpecWithCode")
+          .accessibilityLabel("Persi")
           .accessibilityHidden(false)
       }
       ToolbarItem(placement: .topBarTrailing) {

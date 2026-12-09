@@ -14,7 +14,7 @@ public enum VoiceListenError: Error, Equatable, LocalizedError {
 
   public var errorDescription: String? {
     switch self {
-    case .notAllowed: "Allow the microphone and speech recognition for SpecWithCode in Settings."
+    case .notAllowed: "Allow the microphone and speech recognition for Persi in Settings."
     case .unavailable: "Speech recognition is not available right now."
     }
   }

@@ -69,7 +69,7 @@ struct ProjectSettingsSheet: View {
         Button("Archive project", role: .destructive) { archive() }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("It leaves the drawer and its coordinator stops. You can restore it in SpecWithCode on \(summary?.machineLabel ?? "your computer").")
+        Text("It leaves the drawer and its coordinator stops. You can restore it in Persi on \(summary?.machineLabel ?? "your computer").")
       }
       .alert("Discard changes?", isPresented: $confirmDiscard) {
         Button("Discard changes", role: .destructive) { dismiss() }

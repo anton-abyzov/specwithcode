@@ -99,8 +99,8 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
   /// One line for Home when there is nothing to talk to; nil when there is.
   public var emptyReason: String? {
     if isLoading && coordinators.isEmpty { return "Loading from iPhone…" }
-    if machinesTotal == 0, signedOut == true { return "Sign in to SpecWithCode on your iPhone." }
-    if machinesTotal == 0 { return "Add a computer in SpecWithCode on your iPhone." }
+    if machinesTotal == 0, signedOut == true { return "Sign in to Persi on your iPhone." }
+    if machinesTotal == 0 { return "Add a computer in Persi on your iPhone." }
     if machinesOnline == 0 { return machinesTotal == 1 ? "Your computer is offline." : "Your computers are offline." }
     if coordinators.isEmpty { return "No project to talk to yet." }
     return nil

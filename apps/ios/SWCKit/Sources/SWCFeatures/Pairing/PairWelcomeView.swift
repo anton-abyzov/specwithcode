@@ -20,8 +20,8 @@ struct PairWelcomeView: View {
   private var compactHero: Bool { isShort || needsSignIn }
 
   static let steps = [
-    "Open SpecWithCode on your computer.",
-    "In Settings > Machines, choose Pair a phone. If it offers SpecWithCode Connect first, choose Use a private QR code instead: this build of the app pairs directly, over the same Wi-Fi or Tailscale.",
+    "Open Persi on your computer.",
+    "In Settings > Machines, choose Pair a phone. If it offers Persi Connect first, choose Use a private QR code instead: this build of the app pairs directly, over the same Wi-Fi or Tailscale.",
     "Scan the code with this phone, or paste the link here.",
   ]
 
@@ -43,12 +43,15 @@ struct PairWelcomeView: View {
           .accessibilityHidden(true)
           .padding(.top, compactHero ? WeaveSpacing.s4 : WeaveSpacing.s8 * 2)
         VStack(spacing: WeaveSpacing.s3) {
-          Text("Control SpecWithCode from your phone")
+          Text("Control Persi from your phone")
             .weaveFont(.display)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(Color.weave.ink)
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
+          Text("Formerly SpecWithCode")
+            .weaveFont(.footnote)
+            .foregroundStyle(Color.weave.muted)
           if !needsSignIn {
             Text("Talk to Persi, follow your projects and answer approvals while you're away from your desk.")
               .weaveFont(.callout)

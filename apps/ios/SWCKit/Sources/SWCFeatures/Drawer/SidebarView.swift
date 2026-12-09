@@ -552,7 +552,7 @@ extension View {
       .listRowSeparator(.hidden)
       .listRowBackground(
         RoundedRectangle(cornerRadius: WeaveRadius.lg, style: .continuous)
-          .fill(selected ? Color.weave.iris.opacity(0.14) : Color.clear)
+          .fill(selected ? Color.weave.goldTint : Color.clear)
           .padding(.horizontal, WeaveSpacing.s2)
       )
   }

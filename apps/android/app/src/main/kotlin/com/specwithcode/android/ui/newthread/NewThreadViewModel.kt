@@ -54,7 +54,7 @@ data class NewThreadUi(
     /** Why Start is off, when it is not just an empty message. */
     val blockedReason: String?
         get() = when {
-            projects.isEmpty() -> "No projects yet. Create one in SpecWithCode on your computer."
+            projects.isEmpty() -> "No projects yet. Create one in Persi on your computer."
             project != null && !project.machineOnline -> "${project.machineLabel} is offline. Pick a project on a connected computer."
             else -> null
         }

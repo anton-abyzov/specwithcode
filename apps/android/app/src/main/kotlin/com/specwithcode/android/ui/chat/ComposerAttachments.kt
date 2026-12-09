@@ -95,7 +95,7 @@ internal object ComposerIcons {
 }
 
 /** The text of the notice when a permission is off. */
-internal const val CAMERA_DENIED = "The camera is off for SpecWithCode. Turn it on in Settings > Apps > SpecWithCode > Permissions."
+internal const val CAMERA_DENIED = "The camera is off for Persi. Turn it on in Settings > Apps > Persi > Permissions."
 
 /** Opens this app's page in system Settings, where its permissions are. */
 internal fun openAppSettings(context: Context) {

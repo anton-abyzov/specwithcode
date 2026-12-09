@@ -68,15 +68,15 @@ import SWCTransport
   @Test func recoveryDistinguishesNetworkPairingAccountAndLocalPause() {
     var machine = MachineSummary(id: "m", label: "Mac", status: .offline)
     #expect(machine.canRetryConnection)
-    #expect(machine.recoveryMessage.hasPrefix("Use SpecWithCode Connect"))
+    #expect(machine.recoveryMessage.hasPrefix("Use Persi Connect"))
     #expect(machine.recoveryMessage.contains("Tailscale"))
     machine.status = .needsRepair
     #expect(machine.recoveryTitle == "Connection needs attention")
-    #expect(machine.recoveryMessage.hasPrefix("Use SpecWithCode Connect"))
+    #expect(machine.recoveryMessage.hasPrefix("Use Persi Connect"))
     #expect(!machine.canRetryConnection)
     machine.viaConnect = true
     machine.status = .offline
-    #expect(machine.recoveryMessage.hasPrefix("SpecWithCode Connect is the primary connection"))
+    #expect(machine.recoveryMessage.hasPrefix("Persi Connect is the primary connection"))
     machine.status = .needsRepair
     machine.hasDirectPairing = false
     #expect(machine.recoveryTitle == "Connection needs attention")

@@ -93,7 +93,7 @@ class FixtureEngine(
     private val lastSeen = mutableMapOf<String, Instant>()
     private var counter = 0
 
-    private fun requireModel(): AppModel = model ?: throw FixtureFailure("SpecWithCode isn't ready yet. Try again in a moment.")
+    private fun requireModel(): AppModel = model ?: throw FixtureFailure("Persi isn't ready yet. Try again in a moment.")
 
     // MARK: AppEngine
 
@@ -137,7 +137,7 @@ class FixtureEngine(
         pause(latencyMs)
         if (trimmed.isEmpty() || trimmed.lowercase().contains("bad")) {
             throw FixtureFailure(
-                "This pairing link didn't work. It may have expired or been used already. Create a new one in SpecWithCode on your computer and try again.",
+                "This pairing link didn't work. It may have expired or been used already. Create a new one in Persi on your computer and try again.",
             )
         }
         val model = requireModel()
@@ -150,7 +150,7 @@ class FixtureEngine(
         val address = host?.let { h -> "${url.scheme ?: "https"}://$h${if (url.port != -1) ":${url.port}" else ""}" }
         if (expectedEnvironmentId != null && (address == null || model.machines.firstOrNull { it.address == address }?.id != expectedEnvironmentId)) {
             val label = model.machine(expectedEnvironmentId)?.label ?: "this machine"
-            throw FixtureFailure("This pairing link is for a different machine. Create one in SpecWithCode on $label and try again.")
+            throw FixtureFailure("This pairing link is for a different machine. Create one in Persi on $label and try again.")
         }
         val existing = address?.let { a -> model.machines.firstOrNull { it.address == a } }
         if (existing != null) {

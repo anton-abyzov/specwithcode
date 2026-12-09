@@ -41,7 +41,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 if coordinator.id == store.coordinator?.id {
-                  Image(systemName: "checkmark").foregroundStyle(WatchTheme.iris)
+                  Image(systemName: "checkmark").foregroundStyle(WatchTheme.gold)
                 }
               }
             }
@@ -68,7 +68,7 @@ struct SettingsView: View {
           Label(store.phoneAnswered ? "iPhone connected" : PhoneLinkCopy.looking, systemImage: store.phoneAnswered ? "iphone" : "iphone.slash")
             .foregroundStyle(store.phoneAnswered ? WatchTheme.pass : WatchTheme.warn)
           Label(machines, systemImage: "desktopcomputer")
-          Text("The watch works through SpecWithCode on your iPhone and keeps no sign-in of its own.")
+          Text("The watch works through Persi on your iPhone and keeps no sign-in of its own.")
             .font(.caption2)
             .foregroundStyle(WatchTheme.muted)
         }
@@ -119,7 +119,7 @@ struct VoicePickerView: View {
                   }
                   Spacer()
                   if voice.id == store.snapshot.voiceId {
-                    Image(systemName: "checkmark").foregroundStyle(WatchTheme.iris)
+                    Image(systemName: "checkmark").foregroundStyle(WatchTheme.gold)
                   }
                 }
               }

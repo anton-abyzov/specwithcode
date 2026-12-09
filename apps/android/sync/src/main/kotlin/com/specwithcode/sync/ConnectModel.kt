@@ -95,7 +95,7 @@ data class ConnectPhone(
         fun confirmTitle(phone: ConnectPhone): String = if (phone.isThisPhone) "Remove this phone?" else "Remove ${phone.title}?"
 
         fun confirmMessage(phone: ConnectPhone): String = if (phone.isThisPhone) {
-            "This signs this phone out of SpecWithCode Connect. It forgets the computers it reached through your account; computers you paired with a link or QR code stay."
+            "This signs this phone out of Persi Connect. It forgets the computers it reached through your account; computers you paired with a link or QR code stay."
         } else {
             "${phone.title} stops getting notifications and signs out. It can't reach your computers until it signs in again."
         }

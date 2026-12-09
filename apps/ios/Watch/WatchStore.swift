@@ -494,7 +494,7 @@ final class WatchStore {
       session.state.stopListening()
       session.state.failed(reply.message ?? PhoneLinkCopy.noAnswer)
       // The iPhone cannot recognize speech at all: dictate on the watch from now on.
-      if [PhoneLinkCopy.noListening, PhoneLinkCopy.allowSpeech, WatchRecognition.timedOut].contains(reply.message ?? "") { session.usesDictation = true }
+      if [PhoneLinkCopy.noListening, PhoneLinkCopy.allowSpeech, PhoneLinkCopy.allowSpeechBeforePersi, WatchRecognition.timedOut].contains(reply.message ?? "") { session.usesDictation = true }
     }
   }
 

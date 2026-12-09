@@ -50,7 +50,7 @@ enum Captured {
       Issue.record("Expected appTooOld")
     } catch let TransportError.appTooOld(descriptor) {
       #expect(descriptor.protocolVersion == 3)
-      #expect(TransportError.appTooOld(descriptor).localizedDescription == "Wire Probe runs a newer SpecWithCode. Update the app to connect.")
+      #expect(TransportError.appTooOld(descriptor).localizedDescription == "Wire Probe runs a newer Persi. Update the app to connect.")
     }
   }
 
@@ -61,7 +61,7 @@ enum Captured {
       Issue.record("Expected serverTooOld")
     } catch let TransportError.serverTooOld(descriptor) {
       #expect(descriptor.protocolVersion == 1)
-      #expect(TransportError.serverTooOld(descriptor).localizedDescription == "Update SpecWithCode on Wire Probe to connect.")
+      #expect(TransportError.serverTooOld(descriptor).localizedDescription == "Update Persi on Wire Probe to connect.")
     }
   }
 
