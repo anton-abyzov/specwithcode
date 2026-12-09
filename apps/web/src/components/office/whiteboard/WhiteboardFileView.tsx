@@ -31,6 +31,8 @@ export function WhiteboardFileView(props: {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
   readonly path: string;
+  /** Shown without saving, as a board no project owns is (1728). */
+  readonly readOnly?: boolean | undefined;
 }): ReactNode {
   const tx = useTx();
   const { resolvedTheme } = useTheme();
@@ -113,7 +115,7 @@ export function WhiteboardFileView(props: {
       name={whiteboardName(path)}
       mode={mode}
       onReload={reload}
-      onSave={canWrite && relativePath !== null ? save : undefined}
+      onSave={canWrite && relativePath !== null && props.readOnly !== true ? save : undefined}
     />
   );
 }

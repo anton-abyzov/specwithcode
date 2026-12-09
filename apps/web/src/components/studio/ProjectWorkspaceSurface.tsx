@@ -1740,6 +1740,7 @@ export function ProjectWorkspaceSurface({
         ready={selectionSettled}
         checkoutGone={whiteboardCheckoutGone}
         environmentId={project.environmentId}
+        projectId={project.id}
         workspaceRoot={artifactRoot}
         artifacts={projectArtifacts.artifacts}
         loaded={projectArtifacts.loaded}
@@ -2640,6 +2641,7 @@ export function ProjectWorkspaceSurface({
                         onOpenThread={openThread}
                         designProject={designProject}
                         onViewAll={() => setPaneTab("artifacts")}
+                        projectId={project.id}
                       />
                     )
                   }

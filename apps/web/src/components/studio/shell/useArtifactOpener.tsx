@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@specweave-studio/contracts";
+import { formatArtifactLink } from "@specweave-studio/shared/artifactLink";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -8,6 +9,7 @@ import { artifactFileEnvironment } from "../../../studio/artifactPreview";
 import type { ProjectArtifact, ProjectArtifactApp } from "../../../studio/projectArtifacts";
 import { designRoute } from "../../design/gallery/designLinks";
 import { FeatureSlot, lazyFeature } from "../../LazyFeature";
+import { Button } from "../../ui/button";
 import { toastManager } from "../../ui/toast";
 import type { LibraryViewerFile } from "./LibraryFileViewer";
 
@@ -26,6 +28,8 @@ export function useArtifactOpener(
   workspaceRoot: string,
   /** Where the viewer says the file was opened from: "Artifacts" or "Library". */
   origin?: string,
+  /** The project, so a file of its own folder can be linked to (1728). */
+  projectId?: string,
 ) {
   const router = useRouter();
   const openLink = useOpenLink(null);
@@ -36,6 +40,8 @@ export function useArtifactOpener(
     environmentId: EnvironmentId;
     /** A thread's worktree for a file not yet in the project. */
     root: string | null;
+    /** Said in the breadcrumb instead of the opener's own origin, as "Finder" is. */
+    origin?: string | undefined;
   } | null>(null);
   const open = (artifact: ProjectArtifact, siblings: ReadonlyArray<ProjectArtifact> = []) => {
     if (artifact.app) {
@@ -82,8 +88,19 @@ export function useArtifactOpener(
     }
   };
   /** A file of the project by its path, such as a whiteboard just created. */
-  const openPath = (path: string, name: string) =>
-    setOpened({ file: { path, name }, files: [{ path, name }], environmentId, root: null });
+  const openPath = (
+    path: string,
+    name: string,
+    from?: { readonly root?: string | null; readonly origin?: string },
+  ) =>
+    setOpened({
+      file: { path, name },
+      files: [{ path, name }],
+      environmentId,
+      // A file under one of the project's extra folders or a worktree (1728).
+      root: from?.root ?? null,
+      origin: from?.origin,
+    });
   const viewer = opened ? (
     <FeatureSlot feature={LibraryFileViewer} placement="overlay" onDismiss={() => setOpened(null)}>
       <LibraryFileViewer
@@ -102,11 +119,39 @@ export function useArtifactOpener(
           )
         }
         onClose={() => setOpened(null)}
-        origin={origin}
+        origin={opened.origin ?? origin}
+        extraActions={
+          // A file in an extra folder or a worktree gets no link here: those differ per machine.
+          projectId !== undefined && opened.root === null ? (
+            <CopyArtifactLink projectId={projectId} path={opened.file.path} />
+          ) : null
+        }
       />
     </FeatureSlot>
   ) : null;
   return { open, openPath, viewer };
+}
+
+/** Copies the `studio://app/artifact` link to a file of the project; nothing for a path a link cannot carry. */
+function CopyArtifactLink(props: { readonly projectId: string; readonly path: string }) {
+  const link = formatArtifactLink({ projectId: props.projectId, relativePath: props.path });
+  if (link === null) return null;
+  return (
+    <Button
+      type="button"
+      size="xs"
+      variant="outline"
+      data-copy-artifact-link=""
+      onClick={() =>
+        void navigator.clipboard
+          .writeText(link)
+          .then(() => toastManager.add({ type: "success", title: "Link copied" }))
+          .catch(() => toastManager.add({ type: "error", title: "Could not copy the link" }))
+      }
+    >
+      Copy link
+    </Button>
+  );
 }
 
 /**

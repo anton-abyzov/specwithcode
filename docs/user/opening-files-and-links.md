@@ -30,6 +30,49 @@ An HTML page opened in the viewer works like a page on disk, within limits:
 
 In a Markdown file, relative links and images resolve from the file's own folder.
 
+## Whiteboards from Finder, Explorer or a file manager
+
+The desktop app opens Excalidraw whiteboards (`.excalidraw`). Double-click one and SpecWithCode
+comes forward with the board in the editor.
+
+- A stable release registers as the default app for `.excalidraw`. An app you pick yourself with
+  **Get Info > Open with > Change All** (macOS) or **Open with > Choose another app** (Windows)
+  still wins. Nightly and preview builds never become the default; on macOS they are listed under
+  **Open With**.
+- The app does not change what opens `.json`, `.xlsx` or `.docx` files.
+
+### Which project the board opens in
+
+A board belongs to a project because of where it is. Nothing is imported or copied.
+
+- The board opens in the project whose folder contains it: the project's own folder, one of its
+  extra folders, or the working copy of one of its threads. The viewer's breadcrumb says
+  **Finder**. Edits save to the same file.
+- When two projects' folders contain the file, the deepest folder wins. When two projects share
+  one folder, the board opens in the one with the most recent thread activity.
+- Every whiteboard, sheet and form under a project's own folder is also listed on that project's
+  **Artifacts** tab, with or without SpecWeave. A very large folder is listed in part, and the tab
+  says so.
+
+### A board no project owns
+
+A board outside every project opens at once as a loose file. You can look at it but not change
+it. **Add to project…** copies it into the artifacts folder of the project you choose and opens
+the copy there, ready to edit. The original stays where it was.
+
+SpecWithCode saves whiteboards, sheets and forms only inside project folders. To edit a board
+where it is, add its folder to a project in **Project settings > Folders**.
+
+### Links to a project file
+
+**Copy link** in the viewer gives a link such as
+`studio://app/artifact?project=<id>&path=diagrams/plan.excalidraw`. It names the project and the
+path inside it, never a full path on a machine. Opening it on the machine that has the project
+opens the board. A link that names another machine, a missing project or a path outside its
+project opens nothing and says why. Opening a link never creates a folder or a file. Files in a
+project's extra folders and in thread working copies have no link, because those folders differ
+from machine to machine.
+
 ## On another machine
 
 A thread runs on one machine, and the paths in its replies are paths on that machine. If you read

@@ -1176,6 +1176,22 @@ export const DesktopOpenProjectWindowInputSchema = Schema.Struct({
 });
 export type DesktopOpenProjectWindowInput = typeof DesktopOpenProjectWindowInputSchema.Type;
 
+/**
+ * Something the operating system asked the app to open (1728): a file by its
+ * full path on this machine, or a `studio://app/artifact` link to a project file.
+ */
+export const DesktopOpenRequestSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("file"),
+    path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("link"),
+    url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8192)),
+  }),
+]);
+export type DesktopOpenRequest = typeof DesktopOpenRequestSchema.Type;
+
 /** The thread a native thread notification opens when clicked. */
 export const DesktopThreadNotificationTargetSchema = Schema.Struct({
   projectId: Schema.optionalKey(Schema.String),
@@ -1287,6 +1303,15 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
    * file. Absent on desktop builds predating it.
    */
   startFileDrag?: (path: string) => Promise<boolean>;
+  /**
+   * The files and project-file links the operating system handed to the app
+   * since the last call (a board opened from Finder, a `studio://app/artifact`
+   * link). Each is returned once, and only to the main window. Absent on
+   * desktop builds predating it.
+   */
+  takeOpenRequests?: () => Promise<ReadonlyArray<DesktopOpenRequest>>;
+  /** Fires when something new is waiting for `takeOpenRequests`. */
+  onOpenRequest?: (listener: () => void) => () => void;
   /**
    * Prints a document page (HTML the app built, pictures as data URLs) to PDF
    * in a hidden window that runs no script, then asks where to save it.
