@@ -268,13 +268,18 @@ const pkexecRunsOf = (command) =>
 const pkexecRuns = () => pkexecRunsOf("/bin/bash");
 /** Chromium's own line, from that process, when --remote-debugging-port could not be bound. */
 const devtoolsPortRefused = (pid) =>
-  spawnSync("journalctl", ["-t", "specweave-studio-desktop.desktop", "--no-pager", "-q", "-o", "cat"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
+  spawnSync(
+    "journalctl",
+    ["-t", "specweave-studio-desktop.desktop", "--no-pager", "-q", "-o", "cat"],
+    {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  )
     .stdout.split("\n")
     .some(
-      (line) => line.startsWith(`[${pid}:`) && line.includes("Cannot start http server for devtools"),
+      (line) =>
+        line.startsWith(`[${pid}:`) && line.includes("Cannot start http server for devtools"),
     );
 const helperRuns = () => pkexecRunsOf(HELPER);
 const hasHelper = (deb) =>
@@ -599,13 +604,16 @@ const prove = async () => {
       updateState().then(
         () => "answers",
         () => {
-          if (!existsSync(`/proc/${relaunched}`)) fail(`The relaunched app (pid ${relaunched}) exited`);
+          if (!existsSync(`/proc/${relaunched}`))
+            fail(`The relaunched app (pid ${relaunched}) exited`);
           return devtoolsPortRefused(relaunched) ? "lost" : false;
         },
       ),
     );
     if (portLost === "lost") {
-      log(`relaunched app (pid ${relaunched}) could not bind DevTools port ${CDP_PORT}; starting it again to read it`);
+      log(
+        `relaunched app (pid ${relaunched}) could not bind DevTools port ${CDP_PORT}; starting it again to read it`,
+      );
       await relaunchOnFeed(previous);
     }
     const after = await waitForApp(previous);
