@@ -82,7 +82,8 @@ public final class WatchLiveChannel: LiveRelayChannel {
       hangUp()
       throw note(error, limit: startLimit)
     }
-    if case let .failed(problem) = answer { throw problem }
+    // Refused: the iPhone holds no session, so there is nothing to end.
+    if case let .failed(problem) = answer { closed = true; throw problem }
     guard case let .started(info) = answer, !closed, !Task.isCancelled else {
       hangUp()
       throw LiveUnavailable.unreachable

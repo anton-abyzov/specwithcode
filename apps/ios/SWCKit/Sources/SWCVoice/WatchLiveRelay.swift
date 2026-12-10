@@ -253,8 +253,9 @@ public final class WatchLiveRelay {
     expiry?.cancel()
     expiry = Task { [weak self] in
       do { try await Task.sleep(for: duration) } catch { return }
-      // The Watch stopped asking: out of reach, asleep or closed.
-      guard let self else { return }
+      // The Watch stopped asking: out of reach, asleep or closed. Not when
+      // the sleep finished just as an exchange re-armed it.
+      guard !Task.isCancelled, let self else { return }
       let id = self.active
       self.end(.watchSilent)
       self.lapsed = id
@@ -271,8 +272,15 @@ public final class WatchLiveRelay {
     // voice-only connection back up; the Mac ends a session nobody listens
     // to after its own grace window.
     if opened { if release != nil { relay.cancel() } else { relay.send(.close) } }
-    if let release { owedRelease = release }
+    if let release { owe(release) }
     settleLocked()
+  }
+
+  /// A refused login is kept over a later plain release: it is what makes
+  /// the iPhone forget that login.
+  private func owe(_ problem: LiveUnavailable?) {
+    if owedRelease == .some(.needsUnlock) { return }
+    owedRelease = .some(problem)
   }
 
   /// Lets the voice-only connection go once, when no open is still in flight
@@ -309,7 +317,7 @@ public final class WatchLiveRelay {
     pending.removeAll()
     quietUntil = .now
     if let ended, activeIsLocked {
-      if openInFlight { releaseAfterOpen[ended] = lockedProblem } else { owedRelease = lockedProblem }
+      if openInFlight { releaseAfterOpen[ended] = lockedProblem } else { owe(lockedProblem) }
     }
     activeIsLocked = false
     lockedProblem = nil

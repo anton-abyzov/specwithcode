@@ -88,6 +88,17 @@ private actor HeldWatchExchange {
     #expect(channel.stall == .link(domain: "WCErrorDomain", code: 7007))
   }
 
+  @Test func aRefusedStartSendsNoEnd() async throws {
+    let phone = RefusingPhone()
+    let channel = WatchLiveChannel { await phone.exchange($0) }
+    await #expect(throws: LiveUnavailable.lockedDisabled) {
+      _ = try await channel.open(.init(turnId: "watch-test", surface: .watch)) { _ in }
+    }
+    channel.cancel()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await phone.packets == 1, "Only the start: the iPhone holds nothing to end")
+  }
+
   @Test func theIPhonesOwnReasonIsNotALinkFailure() async throws {
     let channel = WatchLiveChannel { _ in .failed(.unreachable) }
     await #expect(throws: LiveUnavailable.unreachable) {
@@ -109,6 +120,15 @@ private actor HeldWatchExchange {
 }
 
 /// An iPhone that takes the start and never replies.
+/// Refuses every start and counts what it is sent.
+private actor RefusingPhone {
+  var packets = 0
+  func exchange(_ packet: WatchLivePacket) -> WatchLiveAnswer {
+    packets += 1
+    return .failed(.lockedDisabled)
+  }
+}
+
 private actor SilentPhone {
   var held: [CheckedContinuation<WatchLiveAnswer, Never>] = []
   var ended = false
