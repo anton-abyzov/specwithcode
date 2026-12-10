@@ -20,9 +20,8 @@ const server = NodeHttp.createServer(async (req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
     const file = NodePath.resolve(site, `.${pathname === "/" ? "/index.html" : pathname}`);
     if (!file.startsWith(site + NodePath.sep)) return void res.writeHead(403).end();
-    res
-      .writeHead(200, { "Content-Type": MIME[NodePath.extname(file)] ?? "text/html" })
-      .end(await NodeFSP.readFile(file));
+    const body = await NodeFSP.readFile(file);
+    res.writeHead(200, { "Content-Type": MIME[NodePath.extname(file)] ?? "text/html" }).end(body);
   } catch {
     res.writeHead(404).end();
   }
@@ -33,12 +32,14 @@ const executablePath = process.env.STUDIO_TEST_CHROMIUM ?? process.env.STUDIO_CH
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
 const problems = [];
 for (const theme of ["light", "dark"]) {
-  const page = await browser.newPage({ viewport: { width: 700, height: 620 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport: { width: 700, height: 680 }, deviceScaleFactor: 2 });
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${origin}/?theme=${theme}`);
   const search = page.locator("input").first();
   await search.waitFor({ timeout: 15_000 });
+  // The picker holds the height it had when the search started, as in the app.
+  await page.waitForTimeout(800);
   await search.fill("neon");
   await page.waitForTimeout(500);
   const text = await page.evaluate(() => document.body.innerText);

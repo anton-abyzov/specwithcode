@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
 } from "@specweave-studio/contracts";
+import type React from "react";
 import { createRoot } from "react-dom/client";
 
 import { ModelPickerContent } from "../../src/components/chat/ModelPickerContent";
@@ -16,7 +17,13 @@ import "./fixture.css";
 const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 
-const neon = { slug: "gemini-4-neon", name: "Gemini 4 Neon", isCustom: false, capabilities: null };
+// Enough models that the picker opens at its full height before the search, as in the app.
+const MODELS = [
+  ["gemini-4-neon", "Gemini 4 Neon"],
+  ["gemini-4-carbon", "Gemini 4 Carbon"],
+  ["gemini-4-argon", "Gemini 4 Argon"],
+  ["gemini-3.8-flash", "Gemini 3.8 Flash"],
+].map(([slug, name]) => ({ slug: slug!, name: name!, isCustom: false, capabilities: null }));
 const provider = (
   instanceId: string,
   driver: string,
@@ -33,7 +40,7 @@ const provider = (
     status: "ready",
     auth,
     checkedAt: "2026-12-10T15:30:00.000Z",
-    models: [neon],
+    models: MODELS,
     slashCommands: [],
     skills: [],
     setup: { canAuthenticate: true, canInstall: false },
@@ -62,14 +69,19 @@ const entries = deriveProviderInstanceEntries([
 
 createRoot(document.getElementById("root")!).render(
   <div className="p-6">
-    <div className="w-[640px] h-[560px] rounded-xl border bg-popover shadow-lg overflow-hidden flex flex-col">
+    <div
+      className="w-[640px] rounded-xl border bg-popover p-3 shadow-lg"
+      style={{ "--available-height": "600px" } as React.CSSProperties}
+    >
       <ModelPickerContent
         activeInstanceId={ProviderInstanceId.make("antigravity")}
         model="gemini-4-neon"
         lockedProvider={null}
         instanceEntries={entries}
         modelOptionsByInstance={
-          new Map(entries.map((entry) => [entry.instanceId, [{ slug: neon.slug, name: neon.name }]]))
+          new Map(
+            entries.map((entry) => [entry.instanceId, MODELS.map(({ slug, name }) => ({ slug, name }))]),
+          )
         }
         terminalOpen={false}
         title="Model for this thread"
