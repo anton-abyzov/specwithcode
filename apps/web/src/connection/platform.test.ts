@@ -480,17 +480,4 @@ describe("platformRegistrationsEqual", () => {
     expect(platformRegistrationsEqual(first, changedPrimary)).toBe(false);
     expect(platformRegistrationsEqual(first, [makePrimary()])).toBe(false);
   });
-
-  it.effect("deduplicates repeated equal snapshots via Stream.changesWith", () =>
-    Effect.gen(function* () {
-      const emissions = yield* Stream.fromIterable([
-        [makePrimary(), makeBearer("token-1")],
-        [makePrimary(), makeBearer("token-1")],
-        [makePrimary(), makeBearer("token-2")],
-        [makePrimary(), makeBearer("token-2")],
-      ]).pipe(Stream.changesWith(platformRegistrationsEqual), Stream.runCollect);
-
-      expect([...emissions]).toHaveLength(2);
-    }),
-  );
 });

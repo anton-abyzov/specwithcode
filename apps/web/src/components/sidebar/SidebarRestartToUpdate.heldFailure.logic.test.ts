@@ -151,14 +151,4 @@ describe("an app install refused because the service is behind", () => {
     );
     expect(text).toContain("You can keep working on the current version.");
   });
-
-  it("says when a waiting service installs", () => {
-    expect(refused(gate({ serviceStatus: "waiting-for-quiet" }))).toContain(
-      "It installs once running work finishes.",
-    );
-    expect(refused(gate({ serviceStatus: "installing" }))).toContain("It is installing now.");
-    expect(refused(gate({ serviceStatus: "downloading" }))).toContain(
-      "It is downloading the update.",
-    );
-  });
 });

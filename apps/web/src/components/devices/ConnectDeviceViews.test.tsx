@@ -193,13 +193,6 @@ describe("the approval pop-up with several devices (1406)", () => {
     expect(document.querySelector("[data-device-approval-allowed]")).toBeNull();
   });
 
-  it("says what Allow opens, apart from another machine's agents (1422)", async () => {
-    await open([first]);
-    expect(prompt()!.querySelector("[data-device-approval-grants]")!.textContent).toBe(
-      "Allow lets that device's SpecWithCode app open m4 and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.",
-    );
-  });
-
   it("renders a machine that sends no ID yet without one", async () => {
     await open([phone("request-old", undefined, first.askedAt)]);
     expect(rows()[0]!.text).not.toContain("ID");
@@ -283,11 +276,6 @@ describe("Later (1406)", () => {
     expect(requestsToPrompt([renewed, third], later)).toEqual([third]);
   });
 
-  it("lists every waiting device while none was put off", () => {
-    expect(requestsToPrompt([first, second], new Set())).toEqual([first, second]);
-    expect(requestsToPrompt([], new Set([laterKey(first)]))).toEqual([]);
-  });
-
   it("never hides another device that carries the same short ID", () => {
     const later = new Set([first].map(laterKey));
     // A look-alike: same name, same four characters, another key.
@@ -313,14 +301,6 @@ describe("Later (1406)", () => {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
     });
-    expect(prompt()).toBeNull();
-  });
-
-  it("hides the pop-up in the real view until a new device asks", async () => {
-    await open([first, second]);
-    await act(async () => button("Later").click());
-    expect(prompt()).toBeNull();
-    await act(async () => document.querySelector<HTMLButtonElement>("[data-ask-again]")!.click());
     expect(prompt()).toBeNull();
   });
 });

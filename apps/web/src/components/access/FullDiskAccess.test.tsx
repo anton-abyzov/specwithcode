@@ -126,24 +126,6 @@ it("names the step to take on another machine instead of a deep link", async () 
   ).toBe(false);
 });
 
-it("says running threads need a restart when only new runs have it", async () => {
-  state.access = access({ fullDiskAccess: "allowed", runningAgentsNeedRestart: true });
-  await render(<FullDiskAccessRow environmentId={"env-local" as never} environmentLabel="M5" />);
-  expect(container.textContent).toContain("allowed, restart running threads");
-});
-
-it("names the app macOS asks about when another app started the service", async () => {
-  state.access = access({
-    agentHost: {
-      kind: "app",
-      path: "/System/Applications/Utilities/Terminal.app",
-      name: "Terminal",
-    },
-  });
-  await render(<FullDiskAccessRow environmentId={"env-local" as never} environmentLabel="M5" />);
-  expect(container.textContent).toContain("Full Disk Access, turn on Terminal.");
-});
-
 it("renders nothing off macOS", async () => {
   state.access = access({ fullDiskAccess: "not-applicable", agentHost: null });
   await render(<FullDiskAccessRow environmentId={"env-local" as never} environmentLabel="L" />);

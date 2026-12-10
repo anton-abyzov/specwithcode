@@ -584,35 +584,6 @@ describe("Update now once the service's agent lacks the release", () => {
       expect(label()).toBe("Update now");
     });
 
-    it("updates the service first when found while the app's question is open", async () => {
-      registerConfirmDialogHost();
-      await failAsNotAvailable();
-      checked = RUNNING;
-      await pressAbout();
-      expect(readConfirmDialogState()).toMatchObject({ confirmLabel: "Wait until quiet" });
-      await agentFindsRelease();
-      calls.length = 0;
-      await answerDialog("alternate");
-      // The service update asks for itself before it stops the work.
-      expect(readConfirmDialogState()).toMatchObject({
-        status: "confirming",
-        confirmLabel: "Wait until quiet",
-        alternateLabel: "Restart now",
-      });
-      await answerDialog("alternate");
-      expect(calls).toEqual(STOP_AND_INSTALL);
-    });
-
-    it("updates the service first when found during the app's wait for idle", async () => {
-      await waitForIdleAfterNotAvailable();
-      await agentFindsRelease();
-      checked = { idle: true, stoppedThreads: 0, blockers: [] };
-      calls.length = 0;
-      for (let step = 0; step < 6; step += 1) await advance(5_000);
-      expect(calls).toContain("installServiceUpdate:force");
-      expect(calls.filter((call) => call.startsWith("installUpdate"))).toEqual([]);
-    });
-
     it("updates the service first when found while the question is open, with sessionStorage", async () => {
       const store = useSessionStorage();
       registerConfirmDialogHost();

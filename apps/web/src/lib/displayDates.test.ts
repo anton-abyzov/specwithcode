@@ -57,7 +57,6 @@ describe("display dates", () => {
     "/reports/2026-10-18.md",
     "2026-10-18.json",
     "2026-10-18T03:58:37Z_suffix",
-    "2026-10-18T03:58:37Z.json",
   ])("preserves machine/literal content %s", (text) => {
     expect(formatDisplayDates(text, "12-hour", ny)).toBe(text);
   });

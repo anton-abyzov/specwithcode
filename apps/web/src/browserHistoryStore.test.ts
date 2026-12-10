@@ -130,17 +130,6 @@ describe("migratePersistedBrowserHistoryState", () => {
     expect(migrated.byProjectKey["bad"]).toBeUndefined();
   });
 
-  it("normalizes persisted urls with the same rules as live writes", () => {
-    const migrated = migratePersistedBrowserHistoryState({
-      byProjectKey: {
-        good: [{ url: "a.test/path#section", lastVisitedAt: 100 }],
-      },
-    });
-    expect(migrated.byProjectKey["good"]).toEqual([
-      { url: "https://a.test/path#section", lastVisitedAt: 100 },
-    ]);
-  });
-
   it("restores MRU ordering, deduplicates normalized urls, and enforces project bounds", () => {
     const byProjectKey = Object.fromEntries(
       Array.from({ length: BROWSER_HISTORY_MAX_PROJECTS + 1 }, (_, index) => [

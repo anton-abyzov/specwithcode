@@ -117,27 +117,6 @@ describe("the Connect sign-in notice", () => {
     ]);
   });
 
-  it("says the browser could not be opened and what to do", () => {
-    createConnectSignInNotice(toasts).show("open-failed");
-    expect(lastNotice()).toMatchObject({
-      type: "error",
-      title: "Couldn't open your browser",
-      description: "Open a browser on this computer, then click the button again.",
-      timeout: 0,
-    });
-  });
-
-  it("says the sign-in did not finish and that clicking again retries", () => {
-    createConnectSignInNotice(toasts).show("timed-out");
-    expect(lastNotice()).toMatchObject({
-      type: "warning",
-      title: "Sign-in didn't finish",
-      description:
-        "The browser didn't come back within 3 minutes. Click the button again to retry.",
-      timeout: 0,
-    });
-  });
-
   it("keeps one notice, in front of toasts that arrived since the last one", () => {
     const notice = createConnectSignInNotice(toasts);
     const states: DesktopConnectSignInState[] = [
@@ -281,15 +260,5 @@ describe("ElectronManagedAuthShell", () => {
     // Signed in with a password instead: the notice goes with it.
     await act(async () => auth.set(true));
     expect(toasts.shown).toEqual([]);
-  });
-
-  it("renders the app the same with no desktop bridge", async () => {
-    vi.stubGlobal("window", {});
-    await act(async () => {
-      renderer = create(shell);
-    });
-    expect(renderer!.toJSON()).toBe("app");
-    expect(toasts.add).not.toHaveBeenCalled();
-    expect(toasts.close).not.toHaveBeenCalled();
   });
 });

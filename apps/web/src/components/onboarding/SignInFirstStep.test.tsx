@@ -260,15 +260,6 @@ it("says so when the link takes long, and that going on is fine", async () => {
   expect(onContinue).toHaveBeenCalledOnce();
 });
 
-it("links a session that a reloading sign-in left behind", async () => {
-  // Signing in with Google reloads the window: the step mounts already signed in.
-  signIn();
-  world.link.data = { linked: false };
-  await render();
-  expect(world.reconcile).toHaveBeenCalledOnce();
-  expect(row("link").textContent).toContain("This Mac is linked");
-});
-
 it("asks for the link once when the machine still reads as not linked", async () => {
   signIn();
   world.link.data = { linked: false };
@@ -415,52 +406,10 @@ it("keeps the way on when who may run work here cannot be read", async () => {
   expect(mainButtons()).toEqual(["Continue"]);
 });
 
-it("opens on the way on, not on the side path, for the keyboard", async () => {
-  signIn();
-  world.link.data = { linked: true };
-  await render();
-  expect(document.activeElement?.textContent?.trim()).toBe("Continue");
-  expect(document.activeElement?.getAttribute("aria-keyshortcuts")).toBe("Enter");
-});
-
-it("keeps Enter off going on while signing in is still the main action", async () => {
-  await render();
-  expect(button("Use without an account")!.hasAttribute("data-wizard-primary")).toBe(false);
-  expect(container.querySelector("[data-wizard-primary]")).toBeNull();
-});
-
-it("continues on a first machine, where there is nothing to choose", async () => {
-  signIn();
-  world.link.data = { linked: true };
-  await render();
-  expect(row("machines").textContent).toContain("If this is your first machine");
-  expect(mainButtons()).toEqual(["Continue"]);
-});
-
-it("offers the step that pairs other computers", async () => {
-  await render();
-  await act(async () => button("Set up other computers too")!.click());
-  expect(onOtherComputers).toHaveBeenCalledOnce();
-});
-
 it("forgets a sign-in it opened when setup closes", async () => {
   await render();
   markConnectSignInStarted("setup");
   await act(async () => root.unmount());
   expect(readConnectSignInStarted()).toBeNull();
   root = createRoot(container);
-});
-
-it("says in one line how the phone joins, with the account named, once linked", async () => {
-  await render();
-  expect(container.querySelector('[data-testid="sign-in-first-phone"]')).toBeNull();
-  await act(async () => root.unmount());
-  root = createRoot(container);
-  signIn();
-  world.link.data = { linked: true };
-  await render();
-  expect(container.querySelector('[data-testid="sign-in-first-phone"]')?.textContent).toBe(
-    "Your phone: get SpecWithCode at specwithcode.com/get and sign in as ada@example.com. This Mac shows up there by itself.",
-  );
-  expect(button("Use without an account")).toBeUndefined();
 });

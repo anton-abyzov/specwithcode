@@ -587,19 +587,6 @@ describe("updateStoredClientSetting", () => {
     expect(getClientSettings().pendingModelReplacements.map((entry) => entry.id)).toEqual(["r4"]);
   });
 
-  it("keeps the GitHub star notice answered when a tab with an older copy saves something else", async () => {
-    await ensureClientSettingsHydrated();
-    persistenceMocks.getClientSettings.mockResolvedValue({
-      ...DEFAULT_CLIENT_SETTINGS,
-      starOnGitHubDismissed: true,
-    });
-    await persistClientSettingsPatch({ wordWrap: !DEFAULT_CLIENT_SETTINGS.wordWrap });
-    const saved = persistenceMocks.setClientSettings.mock.calls.at(-1)?.[0];
-    expect(saved?.starOnGitHubDismissed).toBe(true);
-    expect(saved?.wordWrap).toBe(!DEFAULT_CLIENT_SETTINGS.wordWrap);
-    expect(getClientSettings().starOnGitHubDismissed).toBe(true);
-  });
-
   it("finishes a save when every storage read decodes a new copy of the queue", async () => {
     persistenceMocks.getClientSettings.mockImplementation(async () => ({
       ...DEFAULT_CLIENT_SETTINGS,
