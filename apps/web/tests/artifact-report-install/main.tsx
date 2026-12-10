@@ -1,9 +1,10 @@
 // The project Artifacts tab with a thread's html_render report, an .html file and whiteboards
-// (1776). verify.mjs opens the report row's menu and screenshots it. Query: ?theme=light|dark
+// (1776). verify.mjs opens a row's menu and screenshots it. Query: ?theme=light|dark
 import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import { installProjectFileMenuItem } from "../../src/components/artifactApps/InstallProjectFileItem";
 import { ProjectArtifactsLibrary } from "../../src/components/studio/shell/ProjectArtifactsLibrary";
 import type { ArtifactTypeFilter } from "../../src/studio/projectArtifacts";
 import { collectProjectArtifacts } from "../../src/studio/projectArtifacts";
@@ -84,6 +85,9 @@ function Fixture() {
         onPin={() => undefined}
         open={() => undefined}
         onOpenThread={() => undefined}
+        extraItems={(artifact) =>
+          installProjectFileMenuItem(artifact, { environmentId: env, projectId: "security" }, (text) => text)
+        }
       />
     </div>
   );

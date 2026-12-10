@@ -13,6 +13,8 @@ const { chromium } = process.env.STUDIO_PLAYWRIGHT_MODULE
 const site = NodePath.resolve(".artifacts/artifact-report-install/site");
 const output = NodePath.resolve(process.argv[2] ?? ".artifacts/artifact-report-install/evidence");
 const prefix = process.argv[3] ?? "artifacts-menu";
+// "file" opens the .html file's menu instead of the report's.
+const want = process.argv[4] ?? "report";
 await NodeFSP.mkdir(output, { recursive: true });
 const MIME = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = NodeHttp.createServer(async (req, res) => {
@@ -51,6 +53,7 @@ for (const theme of ["light", "dark"]) {
   );
   // The report when the list has it; otherwise the .html file, the closest a build without 1776 lists.
   const target =
+    (want === "file" ? rows.find((name) => name.endsWith(".html")) : undefined) ??
     rows.find((name) => name.includes("weekly report")) ??
     rows.find((name) => name.endsWith(".html")) ??
     rows[0];
