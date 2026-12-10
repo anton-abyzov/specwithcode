@@ -236,7 +236,7 @@ function isBypassDisabledCause(cause: unknown): boolean {
   if (typeof cause === "string") return BYPASS_DISABLED_TEXT.test(cause);
   if (typeof cause !== "object" || cause === null) return false;
   return (
-    stringField(cause, "error_code") === "bypass_disabled" ||
+    (cause as { readonly error_code?: unknown }).error_code === "bypass_disabled" ||
     BYPASS_DISABLED_TEXT.test(stringField(cause, "message") ?? "")
   );
 }
