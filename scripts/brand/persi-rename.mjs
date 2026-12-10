@@ -27,7 +27,7 @@ export const FILE_RULES = [
     "mobile apps and store listings (increment 1720)",
   ],
   [/^apps\/marketing\//, "d", "website (stage 2)"],
-  [/^README(\.zh-CN)?\.md$/, "d", "README rewrite (its own pull request)"],
+  [/^README(\.zh-CN|\.ja)?\.md$/, "d", "README rewrite (its own pull request)"],
   [/^apps\/chrome-extension\//, "d", "Chrome Web Store listing"],
   [/^(THIRD_PARTY_NOTICES\.md|LICENSE|third-party-licenses)/, "c", "notice"],
   [/(^|\/)CHANGELOG\.md$/, "c", "past release notes"],
