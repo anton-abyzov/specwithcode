@@ -299,7 +299,22 @@ class StateBackupPrune(updater_base.ApplyRecovery):
   self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[1].name])
   self.assertEqual(outside.read_bytes(),b'private')
   self.assertTrue(old[0].is_dir() and (old[0]/'statev2.sqlite').is_symlink() and new.is_dir())
-  self.assertEqual(json.loads(self.output.read_text())['stateBackupPruneSkipped'][0]['reason'],'database-is-a-link')
+  self.assertEqual([entry['reason'] for entry in json.loads(self.output.read_text())['stateBackupPruneSkipped']],['database-is-a-link'])
+ def test_a_held_reference_that_names_a_copy_another_way_still_keeps_it(self):
+  # Review of 1767: each of these lost the copy a held rollback needs once one bad reference no longer stopped the scan.
+  old=self.old_copies(4);new=self.verified_receipt(old);receipts=self.output.parent
+  held={'phase':'restart-requested','rollback':'held-new-release-state-restore-failed'}
+  (receipts/'update-old-1.json').write_text(json.dumps({**held,'stateBackup':str(old[0])}))  # The folder, no file name.
+  alias=self.root/('pre-000000000000-20260901T000000Z-%s'%('9'*32));alias.symlink_to(old[1])  # A link to another local copy.
+  (receipts/'update-old-2.json').write_text(json.dumps({**held,'stateBackup':str(alias/'statev2.sqlite')}))
+  (receipts/'update-old-3.json').write_text(json.dumps({**held,'stateBackup':'/x'}))  # Names no copy: nothing can be held.
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[])
+  self.assertEqual(json.loads(self.output.read_text())['stateBackupPruneError'],'receipt-names-no-copy: '+str(receipts/'update-old-3.json'))
+  self.assertTrue(all(p.is_dir() for p in old))
+  (receipts/'update-old-3.json').unlink()
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[2].name,old[3].name])
+  self.assertTrue(old[0].is_dir() and old[1].is_dir() and alias.is_symlink())
+  self.assertNotIn('stateBackupPruneError',json.loads(self.output.read_text()))
  def test_archived_links_hold_their_names_without_blocking_verified_local_pruning(self):
   old=self.old_copies(6);new=self.verified_receipt(old)
   archive_links=[]
@@ -339,8 +354,9 @@ class StateBackupPrune(updater_base.ApplyRecovery):
  def test_archive_link_with_different_backup_name_is_held_and_never_followed(self):
   old=self.old_copies(2);new=self.verified_receipt(old)
   self.linked_elsewhere(old[0],'/Volumes/Archive/Archive/specwithcode/db-backups-20261028/'+old[1].name)
-  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[1].name])
-  self.assertTrue(old[0].is_symlink() and new.is_dir())
+  # The link names another local copy: that one is held with it, as a link inside the backups folder would be.
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[])
+  self.assertTrue(old[0].is_symlink() and old[1].is_dir() and new.is_dir())
  def test_a_scan_that_stops_says_why_in_the_receipt(self):
   old=self.old_copies(2);new=self.verified_receipt(old)
   broken=self.output.parent/'update-0.0.1-20261001T000000Z.json';broken.write_text('{partial')
@@ -377,8 +393,9 @@ class StateBackupPrune(updater_base.ApplyRecovery):
   value=subprocess.run([sys.executable,'-B','-E','-s',str(HERE/'state_backup_prune.py'),'--prune','--plan','--identity','m4'],env=env,capture_output=True,timeout=60)
   self.assertEqual(value.returncode,0,value.stderr.decode()[-2000:])
   self.assertEqual(json.loads(value.stdout)['removed'],[])
-  value=subprocess.run([sys.executable,'-B','-E','-s',str(HERE/'state_backup_prune.py'),'--prune','--identity','../x'],env=env,capture_output=True,timeout=60)
-  self.assertNotEqual(value.returncode,0)
+  for identity,error in (('../x','Unsafe Studio identity'),('stage','Reserved Studio identity'),('sandbox','No such identity in this home')):
+   value=subprocess.run([sys.executable,'-B','-E','-s',str(HERE/'state_backup_prune.py'),'--prune','--identity',identity],env=env,capture_output=True,timeout=60)
+   self.assertEqual((value.returncode,json.loads(value.stdout)['error'],json.loads(value.stdout)['removed']),(0,error,[]),identity)
 class Spawn(unittest.TestCase):
  def setUp(self):
   # spawn never waits for its child to exit (it runs on after the helper): no warning for that here.

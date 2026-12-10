@@ -77,6 +77,39 @@ export const BACKUP_PRUNE_EVERY = Duration.minutes(55);
 export const BACKUP_PRUNE_TIMEOUT = Duration.minutes(5);
 /** The identities the script takes (installation_descriptor.validate_identity). */
 const PRUNE_IDENTITY = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
+/** Folder names in the app home that are never an identity (its RESERVED_IDENTITIES, and stage). */
+const RESERVED = new Set([
+  "backups",
+  "install",
+  "userdata",
+  "dev",
+  "caches",
+  "runtime",
+  "worktrees",
+  "stage",
+]);
+
+/**
+ * The identity whose copies this service may prune: the folder above its state
+ * dir, only when that folder sits directly in the user's app home. The script
+ * prunes `~/.specwithcode/backups` whatever base folder the service runs from,
+ * so a service started with another base folder (a test, a sandbox, the desktop
+ * app) gets none.
+ */
+export const pruneIdentityOf = (input: {
+  readonly stateDir: string;
+  readonly userHome: string;
+  readonly path: Path.Path;
+}): string | null => {
+  const { path } = input;
+  const identityHome = path.dirname(input.stateDir);
+  const identity = agentIdentityOf(path, input.stateDir);
+  const appHomes = [".specwithcode", ".specweave-studio"].map((name) =>
+    path.join(input.userHome, name),
+  );
+  if (identity === null || !PRUNE_IDENTITY.test(identity) || RESERVED.has(identity)) return null;
+  return appHomes.includes(path.dirname(identityHome)) ? identity : null;
+};
 const decodeResult = Schema.decodeOption(Schema.fromJsonString(BackupPruneResult));
 
 export const makeBackupRetention = (deps: BackupRetentionDeps): BackupRetention["Service"] => {
@@ -186,7 +219,7 @@ export const layer = Layer.effect(
     const platform = yield* HostProcessPlatform;
     const helperContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     return makeBackupRetention({
-      identity: agentIdentityOf(path, config.stateDir),
+      identity: pruneIdentityOf({ stateDir: config.stateDir, userHome: NodeOS.homedir(), path }),
       // Resolved on each call: an update can replace the release's files while this runs.
       script: Effect.gen(function* () {
         const owner = yield* Effect.try({ try: () => NodeOS.userInfo(), catch: () => null });

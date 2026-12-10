@@ -1162,7 +1162,7 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
                                                for table, widening in sorted(widenings.items())}
         result.update({key: progress[key] for key in ('serviceLaunchAgent', 'serverBrowserStop', 'cliAliasKeptAside', 'cliPersi', 'cliPersiKeptAside', 'cliPersiBackup', 'afterProof', 'agentTimings', 'diskIoPolicy', 'readDeltaMisses',
                                                       'serviceRestartBeganAt', 'releaseStagedAhead', 'gateAcknowledged', 'pageModeRefused',
-                                                      'fullReadMigrations')
+                                                      'fullReadMigrations', 'stateBackupPruneError', 'stateBackupPruneSkipped')
                        if key in progress})
         if after_carried is not None:
             # Counts only: how many log rows the services appended after the prestate.

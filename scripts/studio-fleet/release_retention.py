@@ -182,6 +182,11 @@ def _skip(report, name, reason, receipt):
         report.setdefault('skipped', []).append({'name': name, 'reason': reason, 'receipt': receipt.name})
 
 
+def _copy_names(path):
+    """Every component of `path` that is a pre-update copy's folder name. Text only: nothing is followed."""
+    return {part for part in pathlib.PurePath(path).parts if STATE_BACKUP_NAME.fullmatch(part)}
+
+
 def state_backup_references(home, report=None):
     """Recovery and completed copies named by every identity, without opening any database.
 
@@ -243,10 +248,14 @@ def state_backup_references(home, report=None):
                                 or target.parent.parent != studio_paths.backups_root(home)
                                 or not STATE_BACKUP_NAME.fullmatch(target.parent.name)):
                             # Never authorize a local deletion with a foreign basename: a local
-                            # folder of that name stays.
-                            if STATE_BACKUP_NAME.fullmatch(target.parent.name):
-                                held.add(target.parent.name)
-                            _skip(report, target.parent.name, 'outside-backups-root', path)
+                            # folder of any copy name the path holds stays. A reference that names
+                            # no copy at all cannot be held, so it still stops the scan.
+                            named = _copy_names(target)
+                            if not named:
+                                return _stop(report, 'receipt-names-no-copy', path)
+                            held.update(named)
+                            for name in sorted(named):
+                                _skip(report, name, 'outside-backups-root', path)
                             continue
                         if _archived_backup_link(target.parent):
                             held.add(target.parent.name)
@@ -259,6 +268,10 @@ def state_backup_references(home, report=None):
                                    else 'database-missing' if not target.is_file() else None)
                         if unknown:
                             held.add(target.parent.name)  # Never followed, never removed.
+                            # A link to another local copy: that copy is the one it needs.
+                            for link in (target.parent, target):
+                                if link.is_symlink():
+                                    held.update(_copy_names(pathlib.Path(os.readlink(link))))
                             _skip(report, target.parent.name, unknown, path)
                             continue
                         retired = path != unread and (_finished(value) or path in superseded)
@@ -303,7 +316,7 @@ def prune_state_backups(home, keep=(), keep_newest=STATE_BACKUPS_KEPT, now=None,
         protected = {pathlib.Path(str(item)).name for item in keep if item} | held
         protected |= {pathlib.Path(str(item)).parent.name for item in keep if item}
         moment = time.time() if now is None else now
-        backups = []
+        backups, extras = [], []
         for child in root.iterdir():
             if not STATE_BACKUP_NAME.fullmatch(child.name):
                 continue
@@ -321,7 +334,9 @@ def prune_state_backups(home, keep=(), keep_newest=STATE_BACKUPS_KEPT, now=None,
                    for entry in entries):
                 # Not only what backup_state writes (or Finder's view settings): someone put it there by hand.
                 if report is not None:
-                    report.setdefault('skipped', []).append({'name': child.name, 'reason': 'holds-other-files'})
+                    extras.append((child, entries))
+                    if not any(entry['name'] == child.name for entry in report.get('skipped', [])):
+                        report.setdefault('skipped', []).append({'name': child.name, 'reason': 'holds-other-files'})
                 continue
             backups.append((child.name.split('-')[2], info.st_mtime, child, entries))
     except OSError as error:
@@ -337,6 +352,8 @@ def prune_state_backups(home, keep=(), keep_newest=STATE_BACKUPS_KEPT, now=None,
         report['copies'] = [{'name': child.name, 'bytes': _allocated(entries),
                              'action': 'remove' if child.name in going else 'keep'}
                             for _, _, child, entries in backups]
+        report['copies'] += [{'name': child.name, 'bytes': _allocated(entries), 'action': 'keep'}
+                             for child, entries in extras]
     if plan:
         return sorted(child.name for child, _ in candidates)
     for child, entries in candidates:
@@ -355,7 +372,9 @@ def _allocated(entries):
     total = 0
     for entry in entries:
         try:
-            total += os.lstat(str(entry)).st_blocks * 512
+            info = os.lstat(str(entry))
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_blocks * 512
         except OSError:
             continue
     return total

@@ -206,6 +206,7 @@ test("runtime packages the hourly backup prune with every module it imports", ()
     const home = join(isolated, "home");
     mkdirSync(scripts);
     mkdirSync(join(home, ".specwithcode", "install"), { recursive: true });
+    mkdirSync(join(home, ".specwithcode", "m1", "userdata"), { recursive: true });
     for (const name of required) cpSync(new URL(name, fleet), join(scripts, name));
     const printed = execFileSync(
       "/usr/bin/python3",

@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import type * as ProcessRunner from "../processRunner.ts";
@@ -8,6 +9,7 @@ import { ProcessTimeoutError } from "../processRunner.ts";
 import {
   BACKUP_PRUNE_TIMEOUT,
   makeBackupRetention,
+  pruneIdentityOf,
   resolveBackupPruneHelper,
 } from "./backupRetention.ts";
 
@@ -120,6 +122,20 @@ describe("backup retention", () => {
       yield* service.pruneWhenDue;
       expect(calls).toHaveLength(2);
     }),
+  );
+
+  it.effect("only an identity folder directly in the user's app home gets pruned", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const of = (stateDir: string) => pruneIdentityOf({ stateDir, userHome: "/Users/a", path });
+      expect(of("/Users/a/.specwithcode/m4/userdata")).toBe("m4");
+      expect(of("/Users/a/.specweave-studio/m1/userdata")).toBe("m1");
+      // The desktop app, a sandbox base folder, a staging service: none.
+      expect(of("/Users/a/.specwithcode/userdata")).toBeNull();
+      expect(of("/tmp/sandbox/userdata")).toBeNull();
+      expect(of("/Users/a/.specwithcode/stage/userdata")).toBeNull();
+      expect(of("/Users/a/.specwithcode/backups/userdata")).toBeNull();
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("only a non-root service resolves a script beside its own entry point", () =>

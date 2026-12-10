@@ -199,6 +199,9 @@ def after_install(identity, home, receipt, wait=LOCK_WAIT_SECONDS, sleep=time.sl
                 value['prunedStateBackups'] = list(value.get('prunedStateBackups') or []) + removed
                 value['stateBackupPruneAfterInstall'] = {'milliseconds': round((clock() - started) * 1000),
                                                          'at': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+                # This pass's own word replaces what the pass before the copy recorded.
+                value.pop('stateBackupPruneError', None)
+                value.pop('stateBackupPruneSkipped', None)
                 if error:
                     value['stateBackupPruneError'] = error
                 if report.get('skipped'):
@@ -227,7 +230,11 @@ def prune_now(home, identity, plan=False):
               'removableBytes': 0, 'keptBytes': 0, 'plan': bool(plan)}
     report = {}
     try:
+        validate_identity(identity)
         own = studio_paths.identity_home(home, identity)
+        # Only an identity this home really holds: a service run from another base folder whose
+        # last component happens to be a valid name never prunes this home's copies.
+        assert (own / 'userdata').is_dir() and not own.is_symlink(), 'No such identity in this home'
         with installation_lock(home):
             keep = held_state_backups(own) + [newest_complete_copy(home)]
             result['removed'] = prune_state_backups(home, keep=keep, keep_newest=KEPT_HOURLY, report=report, plan=plan)
@@ -297,8 +304,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.prune:
         assert args.identity, '--prune needs --identity'
-        validate_identity(args.identity)
-        print(json.dumps(prune_now(pathlib.Path.home(), args.identity, plan=args.plan)))
+        if not args.plan:
+            background_disk_io()  # Deleting 15 GB copies must not compete with the running service.
+        print(json.dumps(prune_now(pathlib.Path.home().resolve(), args.identity, plan=args.plan)))
         return
     stamp = mark_read(pathlib.Path.home(), args.mark_read)
     print(json.dumps({'receipt': str(args.mark_read), FAILURE_COPY_READ_KEY: stamp}))
