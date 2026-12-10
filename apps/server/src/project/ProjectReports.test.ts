@@ -90,7 +90,12 @@ describe("projectReportsFromRows", () => {
       [
         row("t1", pageId("t1", 1), "Suffixed", "2026-12-10T03:00:00.000Z", {}, `${TOOL} completed`),
         row("t1", pageId("t1", 2).replace(/-html$/, "-pdf"), "Weekly", "2026-12-10T02:00:00.000Z"),
-        row("t1", pageId("t1", 4).replace("0000-4000", "0000-4ABC"), "Weekly", "2026-12-10T01:30:00.000Z"),
+        row(
+          "t1",
+          pageId("t1", 4).replace("0000-4000", "0000-4ABC"),
+          "Weekly",
+          "2026-12-10T01:30:00.000Z",
+        ),
         row("t1", pageId("t1", 3), "Weekly", "2026-12-10T01:00:00.000Z"),
       ],
       () => true,
