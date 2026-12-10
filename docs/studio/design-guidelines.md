@@ -62,7 +62,7 @@ Colors come from the semantic tokens in `index.css`, which every theme and both 
 | Default text         | `text-foreground`           |                  |
 | Secondary text       | `text-muted-foreground`     | `bg-muted`       |
 | Lines                | `border-border`             |                  |
-| Accent, selection    | `text-primary`              | `bg-primary`     |
+| Actions, links       | `text-primary`              | `bg-primary`     |
 | Done, healthy        | `text-success-foreground`   | `bg-success`     |
 | Waiting, caution     | `text-warning-foreground`   | `bg-warning`     |
 | Failed               | `text-error-foreground`     | `bg-error`       |
