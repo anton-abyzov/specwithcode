@@ -243,18 +243,11 @@ export const SI_BLOCKED_SPELLINGS = /superintelligen|super-intelligen|personal s
 export function scanSiSpellings(root) {
   let listed = "";
   try {
-    listed = execFileSync(
-      "git",
-      [
-        "grep",
-        "-n",
-        "-I",
-        "-i",
-        "-E",
-        "superintelligen|super-intelligen|personal super ?intelligen",
-      ],
-      { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-    );
+    listed = execFileSync("git", ["grep", "-n", "-I", "-i", "-E", SI_BLOCKED_SPELLINGS.source], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
   } catch (error) {
     if (error.status !== 1) throw error; // 1 means no match
   }

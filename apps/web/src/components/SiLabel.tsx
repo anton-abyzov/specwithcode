@@ -9,7 +9,7 @@ export function SiLabel({ className }: { readonly className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-baseline gap-1.5 text-[11px] font-semibold tracking-[0.08em] uppercase",
+        "inline-flex items-baseline gap-1.5 text-2xs font-semibold tracking-[0.08em] uppercase",
         className,
       )}
       role="img"

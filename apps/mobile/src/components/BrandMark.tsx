@@ -26,7 +26,7 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
           borderRadius: compact ? 10 : 14,
         }}
       />
-      <View className="gap-1">
+      <View className="shrink gap-1">
         <View className="flex-row items-center gap-2">
           <PersiWordmark height={22} />
           <View className="rounded-full bg-subtle px-2 py-1">

@@ -446,8 +446,8 @@ export function FirstRunFrame<Id extends string>({
         <WizardHeader
           title={t("wizard.title")}
           identity={
-            <div className="flex flex-wrap items-center justify-between gap-3 pe-10">
-              <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-3 pe-10">
                 <div
                   className="flex items-center gap-2"
                   role="img"
@@ -458,15 +458,16 @@ export function FirstRunFrame<Id extends string>({
                     {APP_TAGLINE}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5" data-si-meaning="">
-                  <SiLabel />
-                  <span className="text-xs text-muted-foreground">{SI_MEANING_LINE}</span>
+                {/* Wraps on a narrow window, so the language select is never cut off at the edge. */}
+                <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
+                  <StarOnGitHubLink />
+                  <LanguageSelect showIcon className="w-auto sm:w-auto" />
                 </div>
               </div>
-              {/* Wraps on a narrow window, so the language select is never cut off at the edge. */}
-              <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
-                <StarOnGitHubLink />
-                <LanguageSelect showIcon className="w-auto sm:w-auto" />
+              {/* Its own row, so the controls above stay on one line at every width. */}
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5" data-si-meaning="">
+                <SiLabel />
+                <span className="text-xs text-muted-foreground">{SI_MEANING_LINE}</span>
               </div>
             </div>
           }
