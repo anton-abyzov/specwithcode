@@ -27,7 +27,7 @@ import * as ConnectionWakeups from "../connection/wakeups.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { makeEnvironmentShellState } from "./shell.ts";
+import { makeEnvironmentShellState, shellServerBuild } from "./shell.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import { v2Project, v2ShellSnapshot } from "./orchestrationV2TestFixtures.ts";
 
@@ -52,10 +52,16 @@ const LIVE_SHELL_SNAPSHOT: OrchestrationV2ShellSnapshot = {
   snapshotSequence: 1,
 };
 
-function session(client: WsRpcProtocolClient): RpcSession.RpcSession {
+function session(
+  client: WsRpcProtocolClient,
+  build?: { readonly serverVersion: string; readonly serverSourceCommit?: string },
+): RpcSession.RpcSession {
   return {
     client,
-    initialConfig: Effect.succeed({ shellResumeCompletionMarker: true } as never),
+    initialConfig: Effect.succeed({
+      shellResumeCompletionMarker: true,
+      ...(build === undefined ? {} : { environment: build }),
+    } as never),
     subscribeServerConfig: (input) => client.subscribeServerConfig(input),
     ready: Effect.void,
     probe: Effect.void,
@@ -450,6 +456,166 @@ describe("environment shell synchronization", () => {
       expect(yield* Ref.get(loaderCalls)).toBe(2);
     }),
   );
+
+  // 1748: a reconnect used to reload the machine's whole thread list every time.
+  const reconnectHarness = Effect.fn(function* (
+    first: { readonly serverVersion: string; readonly serverSourceCommit?: string } | undefined,
+  ) {
+    const events = yield* Queue.unbounded<OrchestrationV2ShellStreamItem>();
+    const loaderCalls = yield* Ref.make(0);
+    const capturedAfterSequences = yield* Ref.make<ReadonlyArray<number | undefined>>([]);
+    const client = {
+      [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input: { readonly afterSequence?: number }) =>
+        Stream.unwrap(
+          Ref.update(capturedAfterSequences, (captured) => [...captured, input.afterSequence]).pipe(
+            Effect.as(Stream.fromQueue(events)),
+          ),
+        ),
+    } as unknown as WsRpcProtocolClient;
+    const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+      Option.some(session(client, first)),
+    );
+    const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: TARGET,
+      state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+      session: activeSession,
+      prepared: yield* SubscriptionRef.make(Option.some(PREPARED)),
+      connect: Effect.void,
+      disconnect: Effect.void,
+      retryNow: Effect.void,
+    } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+    const cache = Persistence.EnvironmentCacheStore.of({
+      loadShell: () => Effect.succeedSome(LIVE_SHELL_SNAPSHOT),
+      saveShell: () => Effect.void,
+      loadThread: () => Effect.succeedNone,
+      saveThread: () => Effect.void,
+      removeThread: () => Effect.void,
+      loadServerConfig: () => Effect.succeedNone,
+      saveServerConfig: () => Effect.void,
+      loadVcsRefs: () => Effect.succeedNone,
+      saveVcsRefs: () => Effect.void,
+      removeVcsRefs: () => Effect.void,
+      clearVcsRefs: () => Effect.void,
+      clear: () => Effect.void,
+    });
+    const loadsFail = yield* Ref.make(false);
+    const snapshotLoader = ShellSnapshotLoader.ShellSnapshotLoader.of({
+      load: () =>
+        Effect.gen(function* () {
+          const count = yield* Ref.updateAndGet(loaderCalls, (value) => value + 1);
+          if (yield* Ref.get(loadsFail)) return Option.none();
+          return Option.some({ ...LIVE_SHELL_SNAPSHOT, snapshotSequence: count * 10 });
+        }),
+    });
+    const shellState = yield* makeEnvironmentShellState().pipe(
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Effect.provideService(Persistence.EnvironmentCacheStore, cache),
+      Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, snapshotLoader),
+    );
+    const failLoads = (value: boolean) => Ref.set(loadsFail, value);
+    const subscriptions = (count: number) =>
+      Effect.gen(function* () {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          if ((yield* Ref.get(capturedAfterSequences)).length >= count) break;
+          yield* Effect.yieldNow;
+        }
+        return yield* Ref.get(capturedAfterSequences);
+      });
+    // The first session loads the authoritative snapshot, then an event moves the cursor on.
+    expect(yield* subscriptions(1)).toEqual([10]);
+    yield* Queue.offer(events, { kind: "synchronized" });
+    yield* Queue.offer(events, {
+      kind: "snapshot",
+      snapshot: { ...LIVE_SHELL_SNAPSHOT, snapshotSequence: 40 },
+    });
+    yield* SubscriptionRef.changes(shellState).pipe(
+      Stream.filter(
+        (value) => Option.isSome(value.snapshot) && value.snapshot.value.snapshotSequence === 40,
+      ),
+      Stream.runHead,
+    );
+    const reconnect = (
+      next: { readonly serverVersion: string; readonly serverSourceCommit?: string } | undefined,
+    ) => SubscriptionRef.set(activeSession, Option.some(session(client, next)));
+    return { events, failLoads, loaderCalls, reconnect, subscriptions };
+  });
+
+  it.effect("a new session against the same server build resumes from the cursor", () =>
+    Effect.gen(function* () {
+      const build = { serverVersion: "1.1.66", serverSourceCommit: "729f4ac" };
+      const { loaderCalls, reconnect, subscriptions } = yield* reconnectHarness(build);
+      yield* reconnect({ ...build });
+      expect(yield* subscriptions(2)).toEqual([10, 40]);
+      yield* reconnect({ ...build });
+      expect(yield* subscriptions(3)).toEqual([10, 40, 40]);
+      expect(yield* Ref.get(loaderCalls)).toBe(1);
+    }),
+  );
+
+  it.effect("a new session against another server build reloads the full snapshot", () =>
+    Effect.gen(function* () {
+      const { loaderCalls, reconnect, subscriptions } = yield* reconnectHarness({
+        serverVersion: "1.1.66",
+        serverSourceCommit: "729f4ac",
+      });
+      yield* reconnect({ serverVersion: "1.1.67", serverSourceCommit: "0000000" });
+      expect(yield* subscriptions(2)).toEqual([10, 20]);
+      yield* reconnect({ serverVersion: "1.1.67", serverSourceCommit: "1111111" });
+      expect(yield* subscriptions(3)).toEqual([10, 20, 30]);
+      expect(yield* Ref.get(loaderCalls)).toBe(3);
+    }),
+  );
+
+  it.effect("a session that does not name its build reloads the full snapshot", () =>
+    Effect.gen(function* () {
+      const { loaderCalls, reconnect, subscriptions } = yield* reconnectHarness({
+        serverVersion: "1.1.66",
+      });
+      yield* reconnect({ serverVersion: "1.1.66" });
+      expect(yield* subscriptions(2)).toEqual([10, 20]);
+      expect(yield* Ref.get(loaderCalls)).toBe(2);
+    }),
+  );
+
+  it.effect("an enrichment refresh does not make a new build authoritative", () =>
+    Effect.gen(function* () {
+      const { events, failLoads, loaderCalls, reconnect, subscriptions } = yield* reconnectHarness({
+        serverVersion: "1.1.66",
+        serverSourceCommit: "729f4ac",
+      });
+      const next = { serverVersion: "1.1.67", serverSourceCommit: "0000000" };
+      // The new build's full snapshot fails to load, and only an enrichment
+      // refresh (metadata, no thread list) arrives on its stream.
+      yield* failLoads(true);
+      yield* reconnect(next);
+      expect(yield* subscriptions(2)).toEqual([10, undefined]);
+      yield* Queue.offer(events, {
+        kind: "snapshot",
+        snapshot: { ...LIVE_SHELL_SNAPSHOT, snapshotSequence: 41 },
+        resolvedRepositoryIdentityRoots: [],
+      });
+      for (let attempt = 0; attempt < 20; attempt += 1) yield* Effect.yieldNow;
+      // The next session on that build must still load the full snapshot.
+      yield* failLoads(false);
+      yield* reconnect({ ...next });
+      const captured = yield* subscriptions(3);
+      expect(captured.length).toBe(3);
+      expect(yield* Ref.get(loaderCalls)).toBe(3);
+    }),
+  );
+
+  it("names a server build only from a version and a source commit", () => {
+    expect(shellServerBuild({})).toBeNull();
+    expect(shellServerBuild({ environment: {} })).toBeNull();
+    // A dev checkout names no commit; its rebuilds share one version.
+    expect(shellServerBuild({ environment: { serverVersion: "1.1.66" } })).toBeNull();
+    expect(
+      shellServerBuild({ environment: { serverVersion: "", serverSourceCommit: "abc" } }),
+    ).toBeNull();
+    expect(
+      shellServerBuild({ environment: { serverVersion: "1.1.66", serverSourceCommit: "abc" } }),
+    ).toBe("1.1.66@abc");
+  });
 
   it.effect("throttles shell writes and flushes the latest snapshot on disconnect", () =>
     Effect.gen(function* () {

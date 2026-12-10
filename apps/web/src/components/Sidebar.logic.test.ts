@@ -631,6 +631,10 @@ describe("getSidebarThreadIdsToPrewarm", () => {
   it("returns only the first visible thread ids up to the prewarm limit", () => {
     expect(getSidebarThreadIdsToPrewarm(["t1", "t2", "specweave-studio"], 2)).toEqual(["t1", "t2"]);
   });
+
+  it("prewarms no sidebar rows by default", () => {
+    expect(getSidebarThreadIdsToPrewarm(["t1", "t2", "t3"])).toEqual([]);
+  });
 });
 
 describe("shouldClearThreadSelectionOnMouseDown", () => {

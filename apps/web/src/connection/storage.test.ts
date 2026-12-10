@@ -565,6 +565,7 @@ describe("ConnectionStorage environment cache optimizations", () => {
       Object.entries(initialStores ?? {}).map(([name, entries]) => [name, new Map(entries)]),
     );
     const putCounts = new Map<string, number>();
+    const getCounts = new Map<string, number>();
     const getStoreMap = (name: string) => {
       let store = stores.get(name);
       if (!store) {
@@ -579,7 +580,7 @@ describe("ConnectionStorage environment cache optimizations", () => {
       objectStoreNames: { contains: () => true },
       transaction: (storeNames: string | ReadonlyArray<string>) => {
         const allowedStores = new Set(Array.isArray(storeNames) ? storeNames : [storeNames]);
-        const tx = Object.assign(new EventTarget(), { error: null });
+        const tx = Object.assign(new EventTarget(), { error: null, abort: () => {} });
         let pendingRequests = 0;
         let completed = false;
         const scheduleComplete = () => {
@@ -599,20 +600,8 @@ describe("ConnectionStorage environment cache optimizations", () => {
             const map = getStoreMap(requestedName);
             return {
               get: (key: string) => {
+                getCounts.set(requestedName, (getCounts.get(requestedName) ?? 0) + 1);
                 const req = Object.assign(new EventTarget(), { result: map.get(key), error: null });
-                pendingRequests++;
-                queueMicrotask(() => {
-                  req.dispatchEvent(new Event("success"));
-                  pendingRequests--;
-                  scheduleComplete();
-                });
-                return req;
-              },
-              getKey: (key: string) => {
-                const req = Object.assign(new EventTarget(), {
-                  result: map.has(key) ? key : undefined,
-                  error: null,
-                });
                 pendingRequests++;
                 queueMicrotask(() => {
                   req.dispatchEvent(new Event("success"));
@@ -644,6 +633,19 @@ describe("ConnectionStorage environment cache optimizations", () => {
                   }
                 }
                 const req = Object.assign(new EventTarget(), { result: undefined, error: null });
+                pendingRequests++;
+                queueMicrotask(() => {
+                  req.dispatchEvent(new Event("success"));
+                  pendingRequests--;
+                  scheduleComplete();
+                });
+                return req;
+              },
+              getKey: (key: string) => {
+                const req = Object.assign(new EventTarget(), {
+                  result: map.has(key) ? key : undefined,
+                  error: null,
+                });
                 pendingRequests++;
                 queueMicrotask(() => {
                   req.dispatchEvent(new Event("success"));
@@ -720,7 +722,7 @@ describe("ConnectionStorage environment cache optimizations", () => {
         return req;
       },
     });
-    return { stores, putCounts, getStoreMap };
+    return { stores, putCounts, getCounts, getStoreMap };
   }
 
   it.effect("skips redundant IndexedDB writes when saveShell receives an unchanged snapshot", () =>
@@ -741,6 +743,65 @@ describe("ConnectionStorage environment cache optimizations", () => {
         yield* cache.clear(envId);
         yield* cache.saveShell(envId, makeShellSnapshot(2));
         expect(putCounts.get("shell")).toBe(3);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
+  );
+
+  it.effect("saveShell compares by the stored fingerprint and never reads the stored copy", () =>
+    Effect.gen(function* () {
+      const { getCounts, getStoreMap, putCounts } = installInMemoryIndexedDb();
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        yield* cache.saveShell(envId, makeShellSnapshot(2));
+        expect(putCounts.get("shell")).toBe(2);
+        expect(getCounts.get("shell") ?? 0).toBe(0);
+        expect(getStoreMap("catalog").get(`cache-fingerprint:shell:${envId}`)).toEqual(
+          expect.stringMatching(/^\d+:[0-9a-z]+:[0-9a-z]+$/),
+        );
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
+  );
+
+  it.effect("clear removes the fingerprints with the values", () =>
+    Effect.gen(function* () {
+      const { getStoreMap, putCounts } = installInMemoryIndexedDb();
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        expect(getStoreMap("catalog").has(`cache-fingerprint:shell:${envId}`)).toBe(true);
+        yield* cache.clear(envId);
+        expect(getStoreMap("catalog").has(`cache-fingerprint:shell:${envId}`)).toBe(false);
+        expect(getStoreMap("catalog").has(`cache-fingerprint:server-config:${envId}`)).toBe(false);
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        expect(putCounts.get("shell")).toBe(2);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
+  );
+
+  it.effect("skips shell and thread saves while the heap is near its limit, then saves again", () =>
+    Effect.gen(function* () {
+      const { putCounts } = installInMemoryIndexedDb();
+      const memory = { usedJSHeapSize: 3_500, jsHeapSizeLimit: 4_000 };
+      vi.stubGlobal("performance", { memory });
+      const stringify = vi.spyOn(JSON, "stringify");
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        const shell = yield* Effect.flip(cache.saveShell(envId, makeShellSnapshot(1)));
+        expect(shell.operation).toBe("save-shell");
+        const thread = yield* Effect.flip(cache.saveThread(envId, makeThreadSnapshot("t1")));
+        expect(thread.operation).toBe("save-thread");
+        expect(putCounts.get("shell") ?? 0).toBe(0);
+        expect(putCounts.get("thread") ?? 0).toBe(0);
+        expect(stringify).not.toHaveBeenCalled();
+
+        stringify.mockRestore();
+        memory.usedJSHeapSize = 1_000;
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        yield* cache.saveThread(envId, makeThreadSnapshot("t1"));
+        expect(putCounts.get("shell")).toBe(1);
+        expect(putCounts.get("thread")).toBe(1);
       }).pipe(Effect.provide(ConnectionStorage.layer));
     }),
   );

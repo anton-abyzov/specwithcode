@@ -79,7 +79,7 @@ import {
   type ToolActivityIcon,
 } from "@specweave-studio/contracts";
 import { parseScopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtime/environment";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomValueWhileShown } from "../../state/shownPage";
 import { environmentThreadDetails } from "../../state/threads";
 import { UserMessageExecutionOrigin, UserMessageProvenance } from "./UserMessageProvenance";
 import { RelayedMessage, type RelayedMessageSource } from "../studio/RelayedMessage";
@@ -4031,10 +4031,11 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
   const members = (row.subagents ?? [row.projectedItem]).flatMap(({ item }) =>
     item.type === "subagent" ? [item] : [],
   );
-  const liveAgents = useAtomValue(
+  const liveAgents = useAtomValueWhileShown(
     environmentThreadDetails.threadAtom(
       scopeThreadRef(ctx.activeThreadEnvironmentId, row.projectedItem.item.threadId),
     ),
+    undefined,
     (thread) => thread?.projection.subagents,
   );
   const agents = members.map((item) => {

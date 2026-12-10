@@ -6,7 +6,7 @@ import { projectedSubagentsToRuntime } from "@specweave-studio/client-runtime/st
 import type { ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomValueWhileShown } from "../../state/shownPage";
 import { scopeThreadRef, scopeProjectRef } from "@specweave-studio/client-runtime/environment";
 import { environmentThreadDetails } from "../../state/threads";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -390,8 +390,9 @@ export function SubagentNotificationLink(props: {
   readonly onOpenThread: (threadId: ThreadId) => void;
   readonly fallback: ReactNode;
 }) {
-  const agent = useAtomValue(
+  const agent = useAtomValueWhileShown(
     environmentThreadDetails.threadAtom(props.parentRef),
+    null,
     (thread) =>
       thread?.projection.subagents.find((agent) => agent.childThreadId === props.childThreadId) ??
       null,
@@ -448,8 +449,9 @@ function SubagentTimelineLink(props: {
     readonly timestamp: string;
   };
 }) {
-  const agent = useAtomValue(
+  const agent = useAtomValueWhileShown(
     environmentThreadDetails.threadAtom(props.parentRef),
+    null,
     (thread) => thread?.projection.subagents.find((agent) => agent.id === props.subagentId) ?? null,
   );
   const tx = useTx();

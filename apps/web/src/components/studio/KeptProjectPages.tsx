@@ -1,5 +1,6 @@
 import { Activity, type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
+import { PageHiddenContext } from "../../state/shownPage";
 import { createPagePopups, type PagePopups, PagePopupsContext } from "../ui/pagePopups";
 
 /** Recently visited project pages stay mounted, hidden, so switching back only shows them. */
@@ -11,7 +12,8 @@ type KeptPage = { key: string; page: ReactElement };
  * left stays mounted under a hidden Activity: its effects and subscriptions stop,
  * its DOM and state stay, so coming back shows it without rendering its
  * conversation again. The conversation puts its reader back itself
- * (useConversationFollow).
+ * (useConversationFollow). A hidden page is told so (PageHiddenContext): a
+ * context change still re-renders it, and it must not read thread details then.
  */
 export function KeptProjectPages({
   pageKey,
@@ -75,7 +77,9 @@ export function KeptProjectPages({
   // `#project-prompt` find it before a hidden page's copy.
   return [shown, ...hidden].map((entry) => (
     <Activity key={entry.key} mode={entry === shown ? "visible" : "hidden"}>
-      <PagePopupsContext value={popupsOf(entry.key)}>{entry.page}</PagePopupsContext>
+      <PageHiddenContext value={entry !== shown}>
+        <PagePopupsContext value={popupsOf(entry.key)}>{entry.page}</PagePopupsContext>
+      </PageHiddenContext>
     </Activity>
   ));
 }
