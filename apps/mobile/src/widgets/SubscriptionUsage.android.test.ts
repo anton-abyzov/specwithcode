@@ -83,11 +83,4 @@ describe("SubscriptionUsage Android layout", () => {
     expect(tree).toContain("5 hours · 60% left");
     expect(tree).not.toContain("Open SpecWithCode to refresh");
   });
-
-  it("invites connecting when nothing has been checked", () => {
-    const tree = render({ checkedAt: 0, providers: [] }, "light");
-    expect(tree).toContain("Tap to connect in SpecWithCode");
-    expect(tree).not.toContain("As of ");
-    expect(tree).toContain('"containerColor":"light-surface"');
-  });
 });

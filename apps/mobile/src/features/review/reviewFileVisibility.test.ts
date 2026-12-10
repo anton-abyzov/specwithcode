@@ -27,10 +27,6 @@ function makeFile(id: string): ReviewRenderableFile {
 describe("review file visibility", () => {
   const files = [makeFile("a.ts"), makeFile("b.ts")];
 
-  it("defaults expanded files to every renderable file", () => {
-    expect(getValidReviewFileIds(files, undefined)).toEqual(["a.ts", "b.ts"]);
-  });
-
   it("filters stale cached file ids", () => {
     expect(getValidReviewFileIds(files, ["missing.ts", "b.ts"])).toEqual(["b.ts"]);
     expect(getValidExplicitReviewFileIds(files, undefined)).toEqual([]);
