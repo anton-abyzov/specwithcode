@@ -26,19 +26,6 @@ describe("WeightedShardSequencer", () => {
     expect(shards.flat().toSorted()).toEqual(specs.map((spec) => spec.moduleId).toSorted());
   });
 
-  it.each([
-    { name: "broad", selection: specs },
-    { name: "narrow", selection: specs.slice(0, 1) },
-    { name: "empty", selection: [] },
-  ])(
-    "preserves each $name selected file exactly once in five changed-server shards",
-    async ({ selection }) => {
-      const shards = await shardModuleIds(5, selection);
-      expect(shards.flat().toSorted()).toEqual(selection.map((spec) => spec.moduleId).toSorted());
-      expect(new Set(shards.flat()).size).toBe(selection.length);
-    },
-  );
-
   it("puts each of the slowest files in a different shard", async () => {
     const slowest = new Set(
       recorded

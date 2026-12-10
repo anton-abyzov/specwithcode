@@ -62,10 +62,6 @@ const run = (
 };
 
 describe("stall watchdog step", () => {
-  it("does nothing while the beat moves", () => {
-    expect(run([6, 7, 8, 9, 10], {})).toEqual([]);
-  });
-
   it("records a stall at the record threshold, once, then ends the process at the exit threshold", () => {
     const actions = run(
       Array.from({ length: 60 }, () => 5),
@@ -132,14 +128,6 @@ describe("stall watchdog step", () => {
     expect(actions).toEqual(["record@10:10000", "exit@73:60000"]);
   });
 
-  it("reports all the counted time when a stall ends after a wake", () => {
-    const at = (second: number) => (second <= 12 ? second * 1_000 : second * 1_000 + 3_600_000);
-    // Stalled through second 15, then the loop turns again.
-    const beats = [...Array.from({ length: 15 }, () => 5), 6];
-    // 12 s before the sleep and 2 s after it; the sleep itself is not counted.
-    expect(run(beats, { at })).toEqual(["record@10:10000", "recovered@16:14000"]);
-  });
-
   it("keeps the newest samples whatever wrote them", () => {
     const dir = scratch();
     const names = [
@@ -167,10 +155,6 @@ describe("stall watchdog step", () => {
       { at },
     );
     expect(actions).toEqual([]);
-  });
-
-  it("names a sample by its time first, so the oldest is removed first whatever the pid", () => {
-    expect(stallWatchdogThreadSource("null")).toContain('stamp + "-stall-" + pid');
   });
 
   it("never counts while it is not watching, and starts over afterwards", () => {

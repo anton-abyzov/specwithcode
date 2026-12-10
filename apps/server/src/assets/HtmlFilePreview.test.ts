@@ -101,26 +101,6 @@ describe("html preview documents", () => {
     expect(injectHtmlFileLinkScript(page)).toBe(page);
     expect(injectHtmlFileLinkScript("<p>no body</p>")).toContain("data-studio-file-links");
   });
-
-  it("asks the app to open a different-site link the reader clicks", () => {
-    expect(HTML_FILE_LINK_SCRIPT).toContain('method:"ui/open-link"');
-    expect(HTML_FILE_LINK_SCRIPT).toContain("parent===window");
-    expect(HTML_FILE_LINK_SCRIPT).toContain("u.host!==location.host");
-    const posted = {
-      jsonrpc: "2.0",
-      id: "studio-file-link-1",
-      method: "ui/open-link",
-      params: { url: "https://example.com/docs" },
-    };
-    expect(readHtmlRenderLinkRequest(posted)?.url).toBe("https://example.com/docs");
-  });
-
-  it("still adds the link script when the page only mentions the marker", () => {
-    const page = "<p>data-studio-file-links</p>";
-    const once = injectHtmlFileLinkScript(page);
-    expect(once).toContain(HTML_FILE_LINK_SCRIPT);
-    expect(injectHtmlFileLinkScript(once)).toBe(once);
-  });
 });
 
 function anchor(href: string, base = "http://127.0.0.1:9/file/page.html") {

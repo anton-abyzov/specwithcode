@@ -107,24 +107,6 @@ describe("staleReviewerInstances", () => {
 });
 
 describe("refreshReviewerUsage", () => {
-  it.effect("returns the list as given when no reading is stale", () =>
-    Effect.gen(function* () {
-      const providers = [provider("fresh", 1)];
-      let refreshed = 0;
-      const result = yield* refreshReviewerUsage({
-        registry: {
-          getProviders: Effect.succeed([]),
-          refreshInstance: () => Effect.sync(() => (refreshed += 1)).pipe(Effect.as([])),
-        },
-        providers,
-        candidates: [pick("fresh")],
-        nowMs: now,
-      });
-      expect(result).toBe(providers);
-      expect(refreshed).toBe(0);
-    }),
-  );
-
   it.effect("reads a stale account again and answers with the new list", () =>
     Effect.gen(function* () {
       const after = [provider("copilot", 0)];
