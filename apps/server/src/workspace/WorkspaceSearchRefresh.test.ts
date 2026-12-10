@@ -1,8 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - one test waits on a real recursive file watch.
+import { once } from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as Chokidar from "chokidar";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -13,6 +15,8 @@ import {
   watchSearchRootOnLinux,
   watchedSearchRootCount,
 } from "./WorkspaceSearchRefresh.ts";
+
+vi.mock(import("chokidar"), { spy: true });
 
 /** A clock the test moves by hand; timers fire in due order as time passes. */
 function fakeClock() {
@@ -233,20 +237,29 @@ describe("watchSearchRoot", () => {
     );
     NodeFS.mkdirSync(NodePath.join(root, "src"));
     NodeFS.mkdirSync(NodePath.join(root, "scratch"));
-    const seen: Array<string | null> = [];
-    const stop = watchSearchRootOnLinux(root, (path) => seen.push(path));
+    const source = NodePath.join("src", "change.ts");
+    const ignored = NodePath.join("scratch", "change.ts");
+    const sourceChanged = Promise.withResolvers<void>();
+    const onChange = vi.fn((path: string | null) => {
+      if (path === source) sourceChanged.resolve();
+    });
+    const watch = vi.mocked(Chokidar.watch);
+    const stop = watchSearchRootOnLinux(root, onChange);
     try {
-      const deadline = Date.now() + 2_000;
-      const source = NodePath.join("src", "change.ts");
-      while (!seen.includes(source) && Date.now() < deadline) {
-        NodeFS.writeFileSync(NodePath.join(root, "scratch", "change.ts"), String(Date.now()));
-        NodeFS.writeFileSync(NodePath.join(root, source), String(Date.now()));
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      expect(seen).toContain(source);
-      expect(seen).not.toContain(NodePath.join("scratch", "change.ts"));
+      const opened = watch.mock.results.at(-1);
+      if (opened?.type !== "return") throw new Error("The Linux watcher did not open");
+      const watcher = opened.value;
+      await once(watcher, "ready");
+      expect(watcher.getWatched()[root]).toContain("src");
+      expect(watcher.getWatched()[root]).not.toContain("scratch");
+      NodeFS.writeFileSync(NodePath.join(root, ignored), "ignored");
+      NodeFS.writeFileSync(NodePath.join(root, source), "export {};\n");
+      await sourceChanged.promise;
+      expect(onChange).toHaveBeenCalledWith(source);
+      expect(onChange).not.toHaveBeenCalledWith(ignored);
     } finally {
       stop();
+      watch.mockClear();
       NodeFS.rmSync(root, { recursive: true, force: true });
     }
   });
