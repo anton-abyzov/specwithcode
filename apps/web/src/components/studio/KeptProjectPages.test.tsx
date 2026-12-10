@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { whiteboardRequestOf, type WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
-import { KeptProjectPages } from "./KeptProjectPages";
+import { KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS, KeptProjectPages } from "./KeptProjectPages";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -117,22 +117,41 @@ describe("kept project pages", () => {
     expect(container.querySelector<HTMLElement>("[data-page='b']")?.style.display).not.toBe("none");
   });
 
-  it("drops hidden kept pages when the document becomes hidden", async () => {
+  it("keeps hidden pages across brief hides and drops them after a sustained hide", async () => {
+    vi.useFakeTimers();
     await show("a", "host", vi.fn());
     await show("b", "host", vi.fn());
     expect(container.querySelector("[data-page='a']")).not.toBeNull();
+    let state: DocumentVisibilityState = "hidden";
     const descriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
-      get: () => "hidden",
+      get: () => state,
     });
     try {
+      // Brief hide and return keeps the hidden project page warm.
       await act(async () => {
         document.dispatchEvent(new Event("visibilitychange"));
+        vi.advanceTimersByTime(KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS - 1_000);
+      });
+      expect(container.querySelector("[data-page='a']")).not.toBeNull();
+      state = "visible";
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        vi.advanceTimersByTime(KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS + 1_000);
+      });
+      expect(container.querySelector("[data-page='a']")).not.toBeNull();
+
+      // Sustained hide past the threshold drops the hidden project page.
+      state = "hidden";
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        vi.advanceTimersByTime(KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS);
       });
       expect(container.querySelector("[data-page='a']")).toBeNull();
       expect(container.querySelector("[data-page='b']")).not.toBeNull();
     } finally {
+      vi.useRealTimers();
       if (descriptor) {
         Object.defineProperty(document, "visibilityState", descriptor);
       } else {

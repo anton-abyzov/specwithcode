@@ -439,6 +439,17 @@ describe("environment shell synchronization", () => {
       }
       expect(yield* Ref.get(capturedAfterSequences)).toEqual([10, 40, 40]);
 
+      // Healthy synchronizing or live shell does not resubscribe on desktop window show.
+      yield* Queue.offer(wakeups, "desktop-window-active");
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        yield* Effect.yieldNow;
+      }
+      expect((yield* Ref.get(capturedAfterSequences)).length).toBe(3);
+      yield* Queue.offer(events, { kind: "synchronized" });
+      yield* SubscriptionRef.changes(shellState).pipe(
+        Stream.filter((value) => value.status === "live"),
+        Stream.runHead,
+      );
       yield* Queue.offer(wakeups, "desktop-window-active");
       for (let attempt = 0; attempt < 10; attempt += 1) {
         yield* Effect.yieldNow;

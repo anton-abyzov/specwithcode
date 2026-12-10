@@ -91,10 +91,18 @@ function applyEpisodeObservation(
   return { id, dirty: true };
 }
 
+let pendingLockOps = 0;
+
 function withEpisodeLock<T>(run: () => T): Promise<T> {
-  return typeof navigator !== "undefined" && navigator.locks
-    ? (navigator.locks.request("specwithcode:notification-episodes", run) as Promise<T>)
-    : Promise.resolve(run());
+  pendingLockOps += 1;
+  const finish = () => {
+    pendingLockOps = Math.max(0, pendingLockOps - 1);
+  };
+  const promise =
+    typeof navigator !== "undefined" && navigator.locks
+      ? (navigator.locks.request("specwithcode:notification-episodes", run) as Promise<T>)
+      : Promise.resolve().then(run);
+  return promise.finally(finish);
 }
 
 /** Fast check for whether any notification episodes are tracked in memory/storage. */
@@ -110,7 +118,7 @@ export async function observeNotificationEpisode(
   revision: string,
   witnessedStart: boolean,
 ): Promise<string | null> {
-  if (!active) {
+  if (!active && pendingLockOps === 0) {
     syncMemoryFromStorage();
     const previous = memory.get(scope);
     if (previous === undefined) return null;
@@ -132,22 +140,26 @@ export async function endNotificationEpisodesBatch(
   observations: ReadonlyArray<{ readonly scope: string; readonly revision: string }>,
 ): Promise<void> {
   if (observations.length === 0) return;
-  syncMemoryFromStorage();
-  if (memory.size === 0) return;
-  const relevant = observations.filter(({ scope, revision }) => {
-    const previous = memory.get(scope);
-    if (previous === undefined) return false;
-    const timestamp = Date.parse(revision);
-    if (!Number.isFinite(timestamp) || timestamp < previous.revision) return false;
-    return previous.active || previous.revision !== timestamp;
-  });
-  if (relevant.length === 0) return;
+  let candidates = observations;
+  if (pendingLockOps === 0) {
+    syncMemoryFromStorage();
+    if (memory.size === 0) return;
+    candidates = observations.filter(({ scope, revision }) => {
+      const previous = memory.get(scope);
+      if (previous === undefined) return false;
+      const timestamp = Date.parse(revision);
+      if (!Number.isFinite(timestamp) || timestamp < previous.revision) return false;
+      return previous.active || previous.revision !== timestamp;
+    });
+    if (candidates.length === 0) return;
+  }
 
   await withEpisodeLock(() => {
     syncMemoryFromStorage();
+    if (memory.size === 0) return;
     const now = Date.now();
     let dirty = false;
-    for (const { scope, revision } of relevant) {
+    for (const { scope, revision } of candidates) {
       if (applyEpisodeObservation(scope, false, revision, false, now).dirty) {
         dirty = true;
       }
@@ -159,4 +171,5 @@ export async function endNotificationEpisodesBatch(
 export function __resetNotificationEpisodesForTests() {
   memory.clear();
   lastRaw = undefined;
+  pendingLockOps = 0;
 }

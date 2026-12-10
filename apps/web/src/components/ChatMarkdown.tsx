@@ -448,10 +448,21 @@ const highlightedCodeCache = new LRUCache<string>(
   MAX_HIGHLIGHT_CACHE_MEMORY_BYTES,
 );
 
+const HIGHLIGHT_CACHE_HIDDEN_EVICT_MS = 2 * 60_000;
+let highlightCacheEvictTimer: ReturnType<typeof setTimeout> | undefined;
+
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
+    if (highlightCacheEvictTimer !== undefined) {
+      clearTimeout(highlightCacheEvictTimer);
+      highlightCacheEvictTimer = undefined;
+    }
     if (document.visibilityState === "hidden") {
-      highlightedCodeCache.clear();
+      highlightCacheEvictTimer = setTimeout(() => {
+        highlightCacheEvictTimer = undefined;
+        if (document.visibilityState !== "hidden") return;
+        highlightedCodeCache.clear();
+      }, HIGHLIGHT_CACHE_HIDDEN_EVICT_MS);
     }
   });
 }

@@ -881,6 +881,16 @@ const CATALOG_READ_CACHE_TTL_MS = 5_000;
 const CATALOG_CHANGED_CHANNEL = "studio:connection-catalog-changed";
 let catalogWriteGeneration = 0;
 let catalogBroadcastChannel: BroadcastChannel | null | undefined;
+let catalogStorageListenerRegistered = false;
+
+function registerCatalogStorageListener(): void {
+  if (catalogStorageListenerRegistered) return;
+  catalogStorageListenerRegistered = true;
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  window.addEventListener("storage", () => {
+    catalogWriteGeneration += 1;
+  });
+}
 
 function getCatalogBroadcastChannel(): BroadcastChannel | null {
   if (catalogBroadcastChannel !== undefined) return catalogBroadcastChannel;
@@ -925,6 +935,7 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
 
   // Ensure this renderer subscribes to cross-window catalog invalidations.
   getCatalogBroadcastChannel();
+  registerCatalogStorageListener();
 
   let cachedDocument: ConnectionCatalogDocument | undefined;
   let cachedAt = 0;

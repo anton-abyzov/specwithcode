@@ -775,19 +775,23 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const ensureTranscript = (threadId: ThreadId) =>
-    confirmedTranscriptThreadIds.has(threadId)
-      ? Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 })
-      : ensureTranscriptBase(threadId).pipe(
-          Effect.mapError(
-            (cause) =>
-              new LegacyV1ThreadImportError({
-                operation: "hydrate transcript for",
-                threadId,
-                cause,
-              }),
-          ),
-        );
+  const ensureTranscript = (threadId: ThreadId) => {
+    if (confirmedTranscriptThreadIds.has(threadId)) {
+      confirmedTranscriptThreadIds.delete(threadId);
+      confirmedTranscriptThreadIds.add(threadId);
+      return Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 });
+    }
+    return ensureTranscriptBase(threadId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LegacyV1ThreadImportError({
+            operation: "hydrate transcript for",
+            threadId,
+            cause,
+          }),
+      ),
+    );
+  };
 
   const importPendingTranscripts = Effect.gen(function* () {
     const rows = yield* sql<LegacyImportRow>`

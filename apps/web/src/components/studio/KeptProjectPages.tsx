@@ -5,6 +5,8 @@ import { createPagePopups, type PagePopups, PagePopupsContext } from "../ui/page
 
 /** Recently visited project pages stay mounted, hidden, so switching back only shows them. */
 export const KEPT_PROJECT_PAGES = 2;
+/** Drop hidden project pages only after a sustained hide so quick window switches stay warm. */
+export const KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS = 2 * 60_000;
 type KeptPage = { key: string; page: ReactElement };
 
 /**
@@ -66,16 +68,31 @@ export function KeptProjectPages({
   useLayoutEffect(() => {
     lastShown.current = shown;
   });
-  // Drop hidden project pages when the window hides so backgrounded windows
-  // release detached DOM and fiber trees without disturbing the shown page.
+  // Drop hidden project pages after a sustained window hide so long-backgrounded
+  // windows release detached DOM/fiber trees without slowing quick window switches.
   useEffect(() => {
     if (typeof document === "undefined") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
     const onVisibilityChange = () => {
+      clearTimer();
       if (document.visibilityState !== "hidden") return;
-      setKept((current) => (current.length <= 1 ? current : current.slice(0, 1)));
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (document.visibilityState !== "hidden") return;
+        setKept((current) => (current.length <= 1 ? current : current.slice(0, 1)));
+      }, KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS);
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
   const hidden = kept.filter((entry) => entry.key !== shown.key && isLive(entry.key));
   const popupsOf = (key: string) => {

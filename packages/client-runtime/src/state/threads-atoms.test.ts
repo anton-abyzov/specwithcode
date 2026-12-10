@@ -432,6 +432,8 @@ describe("createEnvironmentThreadStateAtoms", () => {
           const sub = yield* Queue.take(h.subscriptions);
           unmount();
           yield* Deferred.await(sub.closed);
+          // Let the outer thread-state scope finalizer release ownership after the stream closes.
+          yield* Effect.yieldNow;
         }
 
         // Opening thread #0 again must reload because it was evicted once cap+1 threads ran.
@@ -449,6 +451,46 @@ describe("createEnvironmentThreadStateAtoms", () => {
         expect(h.counts().httpLoads).toBe(total + 1);
         remountRecent();
         yield* Deferred.await(recentSub.closed);
+      }),
+  );
+
+  it.effect(
+    "does not self-evict a returning idle thread when MAX_RETAINED_THREAD_SNAPSHOTS other threads are mounted",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const idleId = ThreadId.make("thread-returning-idle");
+        const idleAtom = h.rawAtoms.stateAtom(TARGET.environmentId, idleId);
+        const unmountIdle = h.registry.mount(idleAtom);
+        const idleSub = yield* Queue.take(h.subscriptions);
+        unmountIdle();
+        yield* Deferred.await(idleSub.closed);
+
+        // Mount MAX_RETAINED_THREAD_SNAPSHOTS other threads simultaneously so every
+        // other retained entry is owned when the user returns to idleId.
+        const ownedIds = Array.from({ length: MAX_RETAINED_THREAD_SNAPSHOTS }, (_, index) =>
+          ThreadId.make(`thread-owned-${index}`),
+        );
+        const ownedUnmounts: Array<() => void> = [];
+        const ownedSubs: Array<typeof idleSub> = [];
+        for (const ownedId of ownedIds) {
+          const atom = h.rawAtoms.stateAtom(TARGET.environmentId, ownedId);
+          ownedUnmounts.push(h.registry.mount(atom));
+          ownedSubs.push(yield* Queue.take(h.subscriptions));
+        }
+
+        // Returning to idleId must keep its warm snapshot (no extra HTTP load).
+        const loadsBeforeReturn = h.counts().httpLoads;
+        const remountIdle = h.registry.mount(idleAtom);
+        const returnSub = yield* Queue.take(h.subscriptions);
+        expect(h.counts().httpLoads).toBe(loadsBeforeReturn);
+        remountIdle();
+        yield* Deferred.await(returnSub.closed);
+
+        for (let i = 0; i < ownedUnmounts.length; i += 1) {
+          ownedUnmounts[i]!();
+          yield* Deferred.await(ownedSubs[i]!.closed);
+        }
       }),
   );
 

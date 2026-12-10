@@ -1163,14 +1163,22 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     AtomRegistry.AtomRegistry,
     Map<string, ThreadResumeCache>
   >();
-  const evictIdleResumes = (registry: AtomRegistry.AtomRegistry) => {
+  const evictIdleResumes = (registry: AtomRegistry.AtomRegistry, protectedKey?: string) => {
     const retained = retainedByRegistry.get(registry);
     if (!retained || retained.size <= MAX_RETAINED_THREAD_SNAPSHOTS) return;
+    let idleCount = 0;
     for (const [candidateKey, candidate] of retained) {
-      if (retained.size <= MAX_RETAINED_THREAD_SNAPSHOTS) break;
-      if (candidate.owner !== undefined) continue;
+      if (candidateKey !== protectedKey && candidate.owner === undefined) {
+        idleCount += 1;
+      }
+    }
+    if (idleCount <= MAX_RETAINED_THREAD_SNAPSHOTS) return;
+    for (const [candidateKey, candidate] of retained) {
+      if (idleCount <= MAX_RETAINED_THREAD_SNAPSHOTS) break;
+      if (candidateKey === protectedKey || candidate.owner !== undefined) continue;
       candidate.snapshot = undefined;
       retained.delete(candidateKey);
+      idleCount -= 1;
     }
   };
   const touchResume = (
@@ -1186,7 +1194,7 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     retained.delete(key);
     retained.set(key, resume);
     resume.onRelease = () => evictIdleResumes(registry);
-    evictIdleResumes(registry);
+    evictIdleResumes(registry, key);
   };
 
   // Cache definitions must outlive collectible live-atom definitions. The
