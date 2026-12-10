@@ -1,6 +1,6 @@
 {
   "name": "specweave-studio",
-  "version": "1.1.68",
+  "version": "1.1.69",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,9 +8,9 @@
     "directory": "apps/server"
   },
   "bin": {
+    "persi": "./dist/bin.mjs",
     "specweave-studio": "./dist/bin.mjs",
-    "specwithcode": "./dist/bin.mjs",
-    "persi": "./dist/bin.mjs"
+    "specwithcode": "./dist/bin.mjs"
   },
   "files": [
     "dist"
