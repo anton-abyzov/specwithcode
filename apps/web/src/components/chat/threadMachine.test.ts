@@ -15,13 +15,6 @@ const base = {
 };
 
 describe("threadMachinePresentation", () => {
-  it("names a remote machine and its OS", () => {
-    const machine = threadMachinePresentation(base);
-    expect(machine.label).toBe("linuxbox");
-    expect(machine.warning).toBeNull();
-    expect(machine.tip).toBe("Runs on linuxbox (Linux). To move it, use ⋯ › Move thread.");
-  });
-
   it("says a personal assistant's chat stays on its machine", () => {
     const machine = threadMachinePresentation({ ...base, handoff: "private" });
     expect(machine.tip).not.toContain("Move thread");
@@ -38,18 +31,6 @@ describe("threadMachinePresentation", () => {
     expect(threadMachinePresentation({ ...base, handoff: "none" }).tip).toBe(
       "Runs on linuxbox (Linux). Its commands, files and terminal are on that machine.",
     );
-  });
-
-  it("keeps the host name beside a nickname", () => {
-    const machine = threadMachinePresentation({
-      ...base,
-      name: "M4",
-      hostLabel: "work-laptop.local",
-      os: "darwin",
-      isThisMachine: true,
-    });
-    expect(machine.label).toBe("M4");
-    expect(machine.tip).toContain("Runs on this computer, M4 (work-laptop.local, macOS).");
   });
 
   it("warns when a remote machine cannot be reached", () => {

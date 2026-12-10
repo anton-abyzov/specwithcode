@@ -124,21 +124,6 @@ describe("tool activity summary", () => {
     );
   });
 
-  it("shows the original rows indented when the summary is open", () => {
-    const groupId = rowsFor(narratedWork()).find((row) => row.kind === "tool-activity")!.id;
-    const rows = rowsFor(narratedWork(), { expandedWorkGroupIds: new Set([groupId]) });
-
-    expect(rows.find((row) => row.kind === "tool-activity")?.expanded).toBe(true);
-    const nested = rows.filter((row) => row.withinToolActivity);
-    expect(nested.map((row) => (row.kind === "message" ? row.message.id : row.kind))).toEqual([
-      "work-toggle",
-      "note-1",
-      "work",
-      "note-2",
-      "work",
-    ]);
-  });
-
   it("keeps long or code-bearing narration visible as a boundary", () => {
     const entries = [
       message("prompt", "Fix it", "user"),

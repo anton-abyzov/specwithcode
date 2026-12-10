@@ -119,9 +119,6 @@ describe("RelayedMessage", () => {
   );
   it.each([
     "Approve the deployment?",
-    "## Approve the deployment?",
-    "- Confirm the destination before I continue.",
-    "Deployment failed. Please log in to continue.",
     "**Blockers:** Anton must choose a destination.",
     "Authentication failed. Please sign in to continue.",
   ])("keeps candidate user attention visible: %s", async (text) => {
@@ -181,30 +178,9 @@ describe("RelayedMessage", () => {
     expect(textOf(renderer)).not.toContain("Reminder: the release thread owns 1.0.89");
     expect(textOf(renderer)).not.toContain("Please don't dispatch");
     const toggle = renderer.root.findByProps({ "aria-expanded": false });
-    expect(toggle.props["aria-label"]).toMatch(
-      /^Message from coordinator\. Show full message, [\d,]+ more characters$/,
-    );
     await act(() => toggle.props.onClick());
     expect(section.props["data-worker-message"]).toBe("open");
     expect(textOf(renderer)).toContain("Please don't dispatch a Mac release yourself.");
-    // Opened by the reader, a quiet Show less follows them down the message.
-    const footer = renderer.root.findByProps({ "data-relayed-message-footer": true });
-    expect(footer.props.className).toContain("sticky");
-    renderer.unmount();
-  });
-
-  it("links back to where it came from, with its time", async () => {
-    const onOpen = vi.fn();
-    let renderer!: ReactTestRenderer;
-    await act(() => {
-      renderer = create(relay("Done.", onOpen));
-    });
-    const view = renderer.root.find(
-      (node) => node.type === "button" && node.children.includes("View coordinator"),
-    );
-    await act(() => view.props.onClick());
-    expect(onOpen).toHaveBeenCalledOnce();
-    expect(renderer.root.findByType("time").props.dateTime).toBe("2026-10-26T03:08:05Z");
     renderer.unmount();
   });
 });

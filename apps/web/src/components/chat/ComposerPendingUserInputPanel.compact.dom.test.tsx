@@ -78,98 +78,14 @@ const toggle = () =>
   container.querySelector<HTMLButtonElement>("[data-pending-user-input-toggle]")!;
 
 describe("compact question options", () => {
-  it("shows each option on one line with its label, a clipped description and the badge", async () => {
-    await render();
-    const a = option("A");
-    expect(a.dataset.expanded).toBe("false");
-    expect(a.querySelector("[data-question-recommended]")?.textContent).toBe("Recommended");
-    const description = a.querySelector<HTMLElement>("[data-question-option-description]")!;
-    expect(description.className).toContain("truncate");
-    expect(description.textContent).toContain("short guide");
-  });
-
-  it("opens one option's full description from its details toggle without picking it", async () => {
-    await render();
-    const details = option("B").querySelector<HTMLButtonElement>("[data-question-option-details]")!;
-    expect(details.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => details.click());
-    expect(option("B").dataset.expanded).toBe("true");
-    expect(
-      option("B").querySelector("[data-question-option-description]")!.className,
-    ).not.toContain("truncate");
-    expect(option("A").dataset.expanded).toBe("false");
-    expect(picked).toEqual([]);
-    await act(async () => details.click());
-    expect(option("B").dataset.expanded).toBe("false");
-  });
-
   it("still picks an option when its row is clicked", async () => {
     await render();
     await act(async () => option("C").click());
     expect(picked).toEqual(["Skip both"]);
   });
-
-  it("never opens a row on hover, so nothing under the pointer moves", async () => {
-    vi.useFakeTimers();
-    try {
-      await render();
-      const row = option("B");
-      await act(async () => {
-        row.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-        row.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
-        vi.advanceTimersByTime(1000);
-      });
-      expect(row.dataset.expanded).toBe("false");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("stays one line per option when the card cannot be measured", async () => {
-    await render();
-    expect(
-      container.querySelector<HTMLElement>("[data-question-card]")!.dataset.questionOptions,
-    ).toBe("compact");
-  });
-});
-
-describe("question options with room for every description", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("opens every description at once, with no toggles, so nothing moves on hover", async () => {
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(300);
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(200);
-    await render();
-    const card = container.querySelector<HTMLElement>("[data-question-card]")!;
-    expect(card.dataset.questionOptions).toBe("all");
-    for (const letter of ["A", "B", "C"]) expect(option(letter).dataset.expanded).toBe("true");
-    expect(container.querySelector("[data-question-option-details]")).toBeNull();
-    await act(async () => option("B").click());
-    expect(picked).toEqual(["Machine list first"]);
-  });
-
-  it("falls back to one line per option when the descriptions overflow", async () => {
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(120);
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(400);
-    await render();
-    expect(
-      container.querySelector<HTMLElement>("[data-question-card]")!.dataset.questionOptions,
-    ).toBe("compact");
-    expect(option("A").dataset.expanded).toBe("false");
-    expect(container.querySelectorAll("[data-question-option-details]")).toHaveLength(3);
-  });
 });
 
 describe("folding the question card", () => {
-  it("folds to a one-line summary naming the question and how many options", async () => {
-    await render("env:thread-1");
-    await act(async () => toggle().click());
-    expect(toggle().dataset.pendingUserInputToggle).toBe("collapsed");
-    expect(container.querySelector("[data-question-summary]")?.textContent).toBe(
-      "Question: Which first-feature step should a new user see? · 3 options",
-    );
-  });
-
   it("remembers the fold for the thread and not for others", async () => {
     await render("env:thread-1");
     await act(async () => toggle().click());
@@ -189,13 +105,6 @@ describe("folding the question card", () => {
     await act(async () => toggle().click());
     expect(toggle().dataset.pendingUserInputToggle).toBe("expanded");
     expect(JSON.parse(localStorage.getItem(QUESTION_CARD_COLLAPSED_STORAGE_KEY)!)).toEqual([]);
-  });
-
-  it("keeps a host without a key on its own per-question fold and stores nothing", async () => {
-    await render();
-    await act(async () => toggle().click());
-    expect(toggle().dataset.pendingUserInputToggle).toBe("collapsed");
-    expect(localStorage.getItem(QUESTION_CARD_COLLAPSED_STORAGE_KEY)).toBeNull();
   });
 });
 

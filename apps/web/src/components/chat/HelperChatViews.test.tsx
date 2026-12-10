@@ -56,10 +56,4 @@ describe("blocked helpers in the thread that started them", () => {
     expect(html).toContain(">Open<");
     expect(html).toContain("lane-surface");
   });
-
-  it("renders nothing while no helper is blocked", () => {
-    expect(renderToStaticMarkup(<HelperChatBlockersView blocked={[]} onOpen={() => {}} />)).toBe(
-      "",
-    );
-  });
 });

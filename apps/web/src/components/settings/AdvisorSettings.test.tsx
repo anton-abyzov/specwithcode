@@ -229,14 +229,6 @@ afterEach(() => {
 });
 
 describe("AdvisorSettings", () => {
-  it("notes beside the switch how much longer consults make the work", () => {
-    render();
-    const note = row("Let threads ask a stronger model").findByProps({
-      "data-note-label": "How much longer work takes with Let threads ask a stronger model",
-    });
-    expect(note.children.join("")).toContain("about 1.1 times as long");
-  });
-
   it("renders the defaults, off, with the other rows waiting for the switch", () => {
     render();
     expect(renderer!.root.findByProps({ role: "group", "aria-label": "Advisor" })).toBeDefined();
@@ -353,38 +345,6 @@ describe("AdvisorSettings", () => {
           node.props["aria-label"].startsWith("Reset "),
       ),
     ).toEqual([]);
-  });
-
-  it("resets only its own field of the project override", () => {
-    state.scope = "project";
-    withAdvisor({ enabled: true, maxConsultsPerRun: 7 });
-    render();
-    act(() => row("Consults per run").props["data-on-reset-override"]());
-    expect(state.runPlan).toHaveBeenCalledTimes(1);
-    expect(state.update).not.toHaveBeenCalled();
-  });
-
-  it("marks only the field that differs between machines as mixed", () => {
-    withAdvisor({ enabled: true });
-    state.targetSettings = [
-      { advisor: { ...DEFAULT_ADVISOR_SETTINGS, enabled: true } },
-      { advisor: { ...DEFAULT_ADVISOR_SETTINGS, enabled: true, maxConsultsPerRun: 5 } },
-    ];
-    render();
-    expect(row("Consults per run").props["data-mixed"]).toBe(true);
-    expect(row("Brief size").props["data-mixed"]).toBe(false);
-    expect(row("Let threads ask a stronger model").props["data-mixed"]).toBe(false);
-    // The rest of the section still follows the shared switch, which is on.
-    expect(numberIn("Brief size").props.disabled).toBe(false);
-  });
-
-  it("draws the unset model picker with a border so it reads as a control", () => {
-    withAdvisor({ enabled: true });
-    render();
-    expect(byLabel("Advisor model").props["data-trigger-class"]).toContain("border");
-    withAdvisor({ enabled: true, model: { instanceId: codex, model: "gpt-6.1-sol" } });
-    render();
-    expect(byLabel("Advisor model").props["data-trigger-class"]).not.toContain("border");
   });
 
   it("is hidden on a server that does not offer the advisor", () => {

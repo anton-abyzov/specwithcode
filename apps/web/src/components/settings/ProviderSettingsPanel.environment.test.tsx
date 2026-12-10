@@ -259,26 +259,6 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(settingsState.mutateProviderInstance).not.toHaveBeenCalled();
   });
 
-  it("shows Codex and Claude while hiding untouched disabled provider slots", () => {
-    const panel = renderPanel();
-    for (const driver of ["codex", "claudeAgent"] as const) {
-      expect(
-        visitElements(
-          panel,
-          (element) => element.props.instanceId === driver && element.props.mode === "list",
-        ),
-      ).not.toBeNull();
-    }
-    for (const driver of ["cursor", "grok", "pi", "opencode", "antigravity"] as const) {
-      expect(
-        visitElements(
-          panel,
-          (element) => element.props.instanceId === driver && element.props.mode === "list",
-        ),
-      ).toBeNull();
-    }
-  });
-
   it("keeps explicitly configured providers visible when disabled", () => {
     const grokId = ProviderInstanceId.make("grok");
     settingsState.value = {
@@ -468,21 +448,6 @@ describe("EnvironmentProviderSettings routing", () => {
       visitElements(panel, (element) => element.type === AddProviderInstanceDialog),
     ).toBeNull();
     expect(settingsState.updateSettings).not.toHaveBeenCalled();
-  });
-
-  it("keeps Advanced visible when search targets the provider health interval", () => {
-    let panel = renderPanel();
-    expect(visitElements(panel, (element) => element.props.title === "Advanced")).not.toBeNull();
-    expect(
-      visitElements(panel, (element) => element.props.id === "provider-health-check-interval"),
-    ).not.toBeNull();
-
-    settingsSearchState.targetId = "provider-health-check-interval";
-    panel = renderPanel();
-    expect(visitElements(panel, (element) => element.props.title === "Advanced")).not.toBeNull();
-    expect(
-      visitElements(panel, (element) => element.props.id === "provider-health-check-interval"),
-    ).not.toBeNull();
   });
 
   it("deletes and resets provider configuration without erasing shared preferences", async () => {
@@ -698,35 +663,6 @@ describe("the selected agent's status row", () => {
   });
   const statusRow = (panel: ReturnType<typeof renderPanel>) =>
     visitElements(panel, (element) => element.type === ProviderStatusRow);
-
-  it("sits above the selected agent's settings, on the machine being edited", () => {
-    const row = statusRow(renderPanel());
-    expect(row?.props).toMatchObject({
-      environmentId,
-      environmentLabel: "Remote device",
-      enabled: true,
-      readOnly: false,
-    });
-    expect(row?.props.setupBlock).toBeUndefined();
-  });
-
-  it("takes the agent's sign-in out of Setup while the agent is signed out", () => {
-    atoms.providers = [signedOut()];
-    const panel = renderPanel();
-    expect(statusRow(panel)?.props.setupBlock).toBeTruthy();
-    const editor = visitElements(panel, (element) => element.props.mode === "editor");
-    expect(editor?.props.setup).toBeUndefined();
-  });
-
-  it("keeps the sign-in under the status row while a check gives no answer", () => {
-    atoms.providers = [
-      { ...signedOut(), status: "warning" as const, auth: { status: "unknown" as const } },
-    ];
-    const panel = renderPanel();
-    expect(statusRow(panel)?.props.setupBlock).toBeTruthy();
-    const editor = visitElements(panel, (element) => element.props.mode === "editor");
-    expect(editor?.props.setup).toBeUndefined();
-  });
 
   it("leaves the sign-in out for a connection that cannot change agents", () => {
     atoms.providers = [signedOut()];

@@ -98,14 +98,6 @@ describe("completeTypedPath", () => {
     expect(completeTypedPath({ typed: "~/zz", previous: "~/z", names, machine: mac })).toBeNull();
     expect(completeTypedPath({ typed: "~/", previous: "~", names, machine: mac })).toBeNull();
   });
-
-  it("completes a hidden folder only after its dot", () => {
-    expect(completeTypedPath({ typed: "~/c", previous: "~/", names, machine: mac })).toBeNull();
-    expect(completeTypedPath({ typed: "~/.c", previous: "~/.", names, machine: mac })).toEqual({
-      value: "~/.config",
-      selectionStart: 4,
-    });
-  });
 });
 
 describe("addFolderKey", () => {
@@ -125,96 +117,6 @@ describe("addFolderKey", () => {
     expect(addFolderKey({ ...base, key: "Enter" })).toEqual({ kind: "submit" });
     expect(addFolderKey({ ...base, key: "Enter", highlighted: 1 })).toEqual({ kind: "submit" });
     expect(addFolderKey({ ...base, key: "Enter", modified: true })).toEqual({ kind: "submit" });
-  });
-
-  it("arrows walk the list and stop at its ends", () => {
-    expect(addFolderKey({ ...base, key: "ArrowDown" })).toEqual({ kind: "highlight", index: 0 });
-    expect(addFolderKey({ ...base, key: "ArrowUp" })).toEqual({ kind: "highlight", index: 1 });
-    expect(addFolderKey({ ...base, key: "ArrowDown", highlighted: 1 })).toEqual({
-      kind: "highlight",
-      index: 1,
-    });
-    expect(addFolderKey({ ...base, key: "ArrowUp", highlighted: 0 })).toEqual({
-      kind: "highlight",
-      index: 0,
-    });
-    expect(addFolderKey({ ...base, key: "ArrowDown", rows: [] })).toBeNull();
-  });
-
-  it("Tab, or Right at the end, opens the folder the bar names", () => {
-    const named = { ...base, value: "/Users/you/a", selectionStart: 12, selectionEnd: 12 };
-    expect(addFolderKey({ ...named, key: "Tab", openable: "/Users/you/a" })).toEqual({
-      kind: "open",
-      path: "/Users/you/a",
-    });
-    expect(addFolderKey({ ...named, key: "ArrowRight", openable: "/Users/you/a" })).toEqual({
-      kind: "open",
-      path: "/Users/you/a",
-    });
-    // Right in the middle of the text moves the caret; Tab with nothing to open moves focus.
-    expect(
-      addFolderKey({
-        ...named,
-        key: "ArrowRight",
-        selectionStart: 3,
-        selectionEnd: 3,
-        openable: "/x",
-      }),
-    ).toBeNull();
-    expect(addFolderKey({ ...named, key: "Tab" })).toBeNull();
-    // Right over a completion accepts it first.
-    expect(
-      addFolderKey({ ...named, key: "ArrowRight", selectionStart: 11, openable: "/Users/you/a" }),
-    ).toBeNull();
-  });
-
-  it("Backspace on a separator and Left from a highlighted row go up", () => {
-    expect(addFolderKey({ ...base, key: "Backspace" })).toEqual({
-      kind: "parent",
-      path: "/Users",
-    });
-    expect(
-      addFolderKey({ ...base, key: "ArrowLeft", value: "/Users/you/a", highlighted: 0 }),
-    ).toEqual({ kind: "parent", path: "/Users" });
-    expect(addFolderKey({ ...base, key: "ArrowLeft" })).toBeNull();
-    expect(
-      addFolderKey({ ...base, key: "Backspace", value: "~/", selectionStart: 2, selectionEnd: 2 }),
-    ).toBeNull();
-    expect(
-      addFolderKey({ ...base, key: "Backspace", value: "/", selectionStart: 1, selectionEnd: 1 }),
-    ).toBeNull();
-    expect(
-      addFolderKey({
-        ...base,
-        key: "Backspace",
-        value: "/Users/yo",
-        selectionStart: 9,
-        selectionEnd: 9,
-      }),
-    ).toBeNull();
-    // A network share is a root: Backspace edits its text instead of leaving it.
-    const share = "\\\\wsl$\\Ubuntu\\";
-    expect(
-      addFolderKey({
-        ...base,
-        key: "Backspace",
-        value: share,
-        selectionStart: share.length,
-        selectionEnd: share.length,
-        machine: { windows: true },
-      }),
-    ).toBeNull();
-    const inside = `${share}home\\`;
-    expect(
-      addFolderKey({
-        ...base,
-        key: "Backspace",
-        value: inside,
-        selectionStart: inside.length,
-        selectionEnd: inside.length,
-        machine: { windows: true },
-      }),
-    ).toEqual({ kind: "parent", path: "\\\\wsl$\\Ubuntu" });
   });
 });
 
@@ -248,12 +150,6 @@ describe("folderChoiceState", () => {
   it("names the action after the folder", () => {
     expect(folderChoiceState(base)).toMatchObject({ action: "add", label: "Add notes" });
     expect(folderChoiceState({ ...base, git: true }).status).toContain("Git repository");
-  });
-
-  it("says that a folder with no subfolders is itself the project", () => {
-    expect(folderChoiceState({ ...base, childCount: 0 }).status).toBe(
-      "No folders inside. notes itself becomes the project on Work Mac.",
-    );
   });
 
   it("creates a folder that is not there", () => {

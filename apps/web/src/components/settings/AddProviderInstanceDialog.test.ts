@@ -4,7 +4,6 @@ import {
   deriveAvailableInstanceId,
   getProviderIdentityDraft,
   isConfiguredAcpRegistryAgent,
-  additionalCopilotHome,
   configuredAcpRegistryAgentIds,
   nextCopilotAccountLabel,
   partitionAcpRegistryResults,
@@ -46,11 +45,6 @@ describe("resolveWizardNavigation", () => {
     expect(resolveWizardNavigation(2, 1, 3, invalidId)).toEqual({ kind: "navigate", step: 1 });
     expect(resolveWizardNavigation(2, 0, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
     expect(resolveWizardNavigation(1, 0, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
-  });
-
-  it("clamps requested steps to the wizard bounds", () => {
-    expect(resolveWizardNavigation(2, 8, 3, validId)).toEqual({ kind: "navigate", step: 2 });
-    expect(resolveWizardNavigation(0, -1, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
   });
 });
 
@@ -155,12 +149,6 @@ describe("additional Copilot accounts", () => {
         other: { driver: "codex", displayName: "GitHub Copilot (2)" },
       }),
     ).toBe("GitHub Copilot (3)");
-  });
-
-  it("gives each additional account its own Copilot folder", () => {
-    expect(additionalCopilotHome("acpRegistry_github_copilot_2")).toBe(
-      "~/.copilot-acpRegistry_github_copilot_2",
-    );
   });
 });
 

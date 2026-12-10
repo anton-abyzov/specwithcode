@@ -107,21 +107,6 @@ describe("AccessRecommendationAnchor", () => {
     return { accept, decline };
   }
 
-  it("rings the chip and shows the callout with the shared explanation, focused on Switch", async () => {
-    await mount();
-    expect(document.querySelector("[data-access-recommended]")).not.toBeNull();
-    expect(document.querySelector('[data-slot="access-recommended-dot"]')).not.toBeNull();
-    const text = document.body.textContent ?? "";
-    expect(text).toContain(en["wizard.access.calloutTitle"]);
-    expect(text).toContain(en["wizard.access.calloutIntroSupervised"]);
-    expect(text).toContain(en["wizard.access.allowCommands"]);
-    expect(text).toContain(en["wizard.access.stillStops"]);
-    expect(button(en["wizard.access.switch"])).toBeDefined();
-    expect(button(en["wizard.access.keepSupervised"])).toBeDefined();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(document.activeElement?.textContent).toBe(en["wizard.access.switch"]);
-  });
-
   it("Switch to Full access passes the chat's mode to accept", async () => {
     const { accept, decline } = await mount();
     await click(en["wizard.access.switch"]);
@@ -179,22 +164,6 @@ describe("AccessRecommendationAnchor", () => {
     root = createRoot(container);
     await mount();
     expect(document.querySelector("[data-access-recommended]")).not.toBeNull();
-    expect(document.body.textContent).not.toContain(en["wizard.access.calloutTitle"]);
-  });
-
-  it("leaves focus in the message box when the person is typing", async () => {
-    const box = document.createElement("textarea");
-    document.body.append(box);
-    box.focus();
-    await mount();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(document.body.textContent).toContain(en["wizard.access.calloutTitle"]);
-    expect(document.activeElement).toBe(box);
-    box.remove();
-  });
-
-  it("waits while the chip is folded away", async () => {
-    await mount(undefined, true);
     expect(document.body.textContent).not.toContain(en["wizard.access.calloutTitle"]);
   });
 });

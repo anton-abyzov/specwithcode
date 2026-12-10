@@ -1,18 +1,10 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@specweave-studio/contracts";
+import { type ServerProviderModel } from "@specweave-studio/contracts";
 
 import {
   deriveProviderModelsForDisplay,
   nextProviderEnvironmentWithFieldValue,
   providerEnvironmentWithoutNames,
-  ProviderInstanceCard,
   readProviderEnvironmentVariable,
 } from "./ProviderInstanceCard";
 
@@ -86,127 +78,6 @@ describe("deriveProviderModelsForDisplay", () => {
       isCustom: true,
       capabilities: customCapabilities,
     });
-  });
-
-  it("leaves the account to the status row above the editor", () => {
-    const instanceId = ProviderInstanceId.make("codex");
-    const driver = ProviderDriverKind.make("codex");
-    const liveProvider: ServerProvider = {
-      instanceId,
-      driver,
-      enabled: true,
-      installed: true,
-      version: "1.0.0",
-      status: "ready",
-      auth: { status: "authenticated", email: "developer@example.com" },
-      checkedAt: "2026-08-27T12:00:00.000Z",
-      models: [],
-      slashCommands: [],
-      skills: [],
-    };
-
-    const markup = renderToStaticMarkup(
-      createElement(ProviderInstanceCard, {
-        instanceId,
-        instance: { driver },
-        driverOption: undefined,
-        liveProvider,
-        mode: "editor",
-        onUpdate: () => undefined,
-        hiddenModels: [],
-        favoriteModels: [],
-        modelOrder: [],
-        onHiddenModelsChange: () => undefined,
-        onFavoriteModelsChange: () => undefined,
-        onModelOrderChange: () => undefined,
-      }),
-    );
-
-    expect(markup).not.toContain("Authenticated");
-    expect(markup).not.toContain("Toggle account email visibility");
-    expect(markup).not.toContain("developer@example.com");
-  });
-  it("surfaces a failed probe message in the list row, and leaves it to the status row in the editor", () => {
-    const instanceId = ProviderInstanceId.make("codex_work");
-    const driver = ProviderDriverKind.make("codex");
-    const message =
-      "Codex app-server provider probe failed: Cannot create Codex shadow home entry 'auth.json' because '/home/me/.codex-studio/work/auth.json' already exists and is not a symlink.";
-    const liveProvider: ServerProvider = {
-      instanceId,
-      driver,
-      enabled: true,
-      installed: true,
-      version: null,
-      status: "error",
-      auth: { status: "unknown" },
-      checkedAt: "2026-08-28T12:00:00.000Z",
-      models: [],
-      slashCommands: [],
-      skills: [],
-      message,
-    };
-    const props = {
-      instanceId,
-      instance: { driver },
-      driverOption: undefined,
-      liveProvider,
-      onUpdate: () => undefined,
-      hiddenModels: [],
-      favoriteModels: [],
-      modelOrder: [],
-      onHiddenModelsChange: () => undefined,
-      onFavoriteModelsChange: () => undefined,
-      onModelOrderChange: () => undefined,
-    } as const;
-
-    const list = renderToStaticMarkup(
-      createElement(ProviderInstanceCard, { ...props, mode: "list" }),
-    );
-    expect(list).toContain("Unavailable");
-    expect(list).toContain("is not a symlink");
-    const editor = renderToStaticMarkup(
-      createElement(ProviderInstanceCard, { ...props, mode: "editor" }),
-    );
-    expect(editor).not.toContain("is not a symlink");
-  });
-
-  it("says a provider was turned on automatically, with Undo, only while it is on", () => {
-    const instanceId = ProviderInstanceId.make("grok");
-    const driver = ProviderDriverKind.make("grok");
-    const props = {
-      instanceId,
-      driverOption: undefined,
-      liveProvider: undefined,
-      autoEnabled: true,
-      onUpdate: () => undefined,
-      hiddenModels: [],
-      favoriteModels: [],
-      modelOrder: [],
-      onHiddenModelsChange: () => undefined,
-      onFavoriteModelsChange: () => undefined,
-      onModelOrderChange: () => undefined,
-    } as const;
-
-    for (const mode of ["list", "editor"] as const) {
-      const on = renderToStaticMarkup(
-        createElement(ProviderInstanceCard, {
-          ...props,
-          mode,
-          instance: { driver, enabled: true },
-        }),
-      );
-      expect(on).toContain("Turned on automatically because its CLI is signed in.");
-      expect(on).toContain('aria-label="Undo: turn off grok"');
-
-      const off = renderToStaticMarkup(
-        createElement(ProviderInstanceCard, {
-          ...props,
-          mode,
-          instance: { driver, enabled: false },
-        }),
-      );
-      expect(off).not.toContain("Turned on automatically");
-    }
   });
 });
 

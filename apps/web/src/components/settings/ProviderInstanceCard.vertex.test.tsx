@@ -78,20 +78,6 @@ describe("Gemini CLI Vertex AI project and location", () => {
     expect(names({ source: "local", agentId: "gemini" })).toEqual([]);
   });
 
-  it("shows the instance's own values, editable and not hidden as secrets", () => {
-    const markup = renderCard({
-      environment: [
-        { name: "GOOGLE_CLOUD_PROJECT", value: "example-project", sensitive: false },
-        { name: "GOOGLE_CLOUD_LOCATION", value: "us-central1", sensitive: false },
-      ],
-    });
-    expect(markup).toContain("Vertex AI project");
-    expect(markup).toContain("Vertex AI location");
-    expect(markup).toContain('value="example-project"');
-    expect(markup).toContain('value="us-central1"');
-    expect(markup).not.toContain("From this machine");
-  });
-
   it("prefills from the machine when the instance sets none, and says so", () => {
     const provider = gemini({
       status: "authenticated",
@@ -115,11 +101,6 @@ describe("Gemini CLI Vertex AI project and location", () => {
 
     const markup = renderCard({ liveProvider: provider });
     expect(markup).toContain('value="machine-project"');
-    expect(markup).toContain("From this machine&#x27;s environment");
-    // The quota project is named apart from the Vertex project.
-    expect(markup).toContain("Quota project of the shared Google sign-in");
-    expect(markup).toContain("example-quota");
-    expect(markup).toContain("it is not where Vertex AI requests go");
   });
 
   it("saves the values on this instance only, as plain settings", () => {

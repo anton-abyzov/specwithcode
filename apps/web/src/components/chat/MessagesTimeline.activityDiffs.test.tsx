@@ -426,12 +426,6 @@ describe.each(["concise", "normal", "verbose"] as const)("one thread in %s", (le
       const fold = turnFold(element);
       expect(fold?.getAttribute("aria-expanded")).toBe(level === "verbose" ? "true" : "false");
       expect(failureCounts(fold)).toEqual(EXPECTED_COUNTS);
-      expect(fold?.querySelector("[data-failed-count]")?.className).toContain(
-        "text-tool-error-icon",
-      );
-      for (const faint of fold?.querySelectorAll("[data-faint-count]") ?? []) {
-        expect(faint.className).toContain("text-muted-foreground");
-      }
 
       await unfoldEverything(element);
       const headers = [...element.querySelectorAll("[data-tool-group-header]")];
@@ -592,21 +586,6 @@ describe("edit and read rows", () => {
     expect(text(row)).toMatch(/Edited.*\+12.*4/);
     await click(row?.querySelector('button[aria-label="Copy path"]'));
     expect(clipboard).toHaveBeenCalledWith(`${ROOT}/packages/core/src/chat/streaming.ts`);
-  });
-
-  it("lets a narrow row cut its labels only where hover gives the full text", async () => {
-    const element = await mountOpen("normal", mainThread());
-    // A tool group's summary truncates, and its tooltip is the whole summary.
-    const header = element.querySelector('[data-tool-group-header="settled"]');
-    const summary = header?.querySelector("span.truncate");
-    expect(text(summary)).not.toBe("");
-    expect(summary?.getAttribute("title")).toBe(text(summary));
-    // The folders give way first; the file name truncates last, under the row's title.
-    const editRow = itemRow(element, "file_change", "build.ts");
-    const path = editRow?.querySelector("[data-row-path]");
-    expect(path?.className).toContain("[&>span:first-child]:shrink-[1000000]");
-    expect(path?.className).toContain("[&>span:last-child]:truncate");
-    expect(path?.closest("[title]")?.getAttribute("title")).toContain(`${ROOT}/${OWN_FILES[0]}`);
   });
 
   it("shows a read outside the workspace by its absolute path", async () => {

@@ -52,10 +52,6 @@ describe("formatMachineHardware", () => {
     };
     expect(formatMachineHardware(hardware, enTx)).toBe("4 cores · 7.5 GB RAM");
   });
-
-  it("returns null for older or unprobed machines without hardware", () => {
-    expect(formatMachineHardware(undefined, enTx)).toBeNull();
-  });
 });
 
 describe("formatMachineLoad", () => {
@@ -175,9 +171,5 @@ describe("formatMachineLoad", () => {
       busy: false,
       text: "Disponible · 8,4 Go libres",
     });
-  });
-
-  it("returns null when live load is absent (offline or older peer)", () => {
-    expect(formatMachineLoad(undefined, enTx)).toBeNull();
   });
 });

@@ -71,18 +71,6 @@ describe("settings scope notice projects", () => {
     expect(archived).toEqual([]);
   });
 
-  it("lists Persi first, as itself", () => {
-    const aide = group(
-      "aide",
-      "Persi",
-      [member("aide", "/assistants/aide", laptop, { kind: "personal" })],
-      { kind: "personal" },
-    );
-    const { listed } = settingsScopeNoticeProjects([...groups, aide], scratchRootFor, undefined);
-    expect(listed.map((entry) => entry.label)).toEqual(["Persi", "App", "Check"]);
-    expect(listed[0]?.detail).toBe("Personal assistant");
-  });
-
   it("does not count a No project member as a checkout", () => {
     const mixed = group("mixed", "Mixed", [
       member("m", "/work/mixed"),

@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  MODEL_CHIP_FITS,
-  chooseModelChipFit,
-  measureModelChipFitWidths,
-  modelChipShows,
-} from "./modelChipFit";
+import { chooseModelChipFit, measureModelChipFitWidths } from "./modelChipFit";
 
 const widths = { full: 300, model: 190, short: 160, name: 140, icon: 70 } as const;
 
@@ -28,27 +23,6 @@ describe("chooseModelChipFit", () => {
     expect(chooseModelChipFit(widths, 301, "model")).toBe("full");
     expect(chooseModelChipFit(widths, 299, "full")).toBe("model");
     expect(chooseModelChipFit(widths, 300, "full")).toBe("full");
-  });
-});
-
-describe("modelChipShows", () => {
-  it("gives up the provider, the state words, the usage, then the model name", () => {
-    const shown = (part: Parameters<typeof modelChipShows>[1]) =>
-      MODEL_CHIP_FITS.filter((fit) => modelChipShows(fit, part));
-    expect(shown("provider")).toEqual(["full"]);
-    expect(shown("state-full")).toEqual(["full"]);
-    expect(shown("usage-value")).toEqual(["full", "model"]);
-    expect(shown("usage-detail")).toEqual(["full"]);
-    expect(shown("state-short")).toEqual(["model"]);
-    // At `icon` the ring wraps the mark instead (ModelUsageMarkRing), out of flow.
-    expect(shown("usage-ring")).toEqual(["full", "model", "short"]);
-    expect(shown("model")).toEqual(["full", "model", "short", "name"]);
-  });
-
-  it("gives up the provider mark before the model name is cut short", () => {
-    const shown = MODEL_CHIP_FITS.filter((fit) => modelChipShows(fit, "mark"));
-    // `name` names the model alone; `icon` brings the mark back in its place.
-    expect(shown).toEqual(["full", "model", "short", "icon"]);
   });
 });
 

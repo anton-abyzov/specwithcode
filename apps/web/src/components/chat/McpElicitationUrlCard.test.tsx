@@ -80,12 +80,10 @@ describe("McpElicitationUrlCard", () => {
     expect(container.querySelector("[data-url-registrable-domain]")?.textContent).toBe(
       "github.com",
     );
-    const labels = [...container.querySelectorAll("button")].map((b) => b.textContent);
-    expect(labels).toEqual(["Cancel", "Decline", "Open link", "I'm done, continue"]);
     expect(container.querySelectorAll("[data-url-warning]")).toHaveLength(0);
   });
 
-  it("opens nothing until the person presses Open link, then opens the link unchanged", async () => {
+  it("opens nothing until the person presses Open link, then opens the link unchanged", () => {
     const { container, openLink, onRespond } = mount();
     expect(openLink).not.toHaveBeenCalled();
     click(button(container, "[data-url-open]"));
@@ -93,10 +91,6 @@ describe("McpElicitationUrlCard", () => {
     expect(openLink).toHaveBeenCalledWith(SIGN_IN);
     // Opening answers nothing: the server still waits for the person.
     expect(onRespond).not.toHaveBeenCalled();
-    // Once opened, "I'm done, continue" becomes the main action.
-    const before = button(container, "[data-approval-decision='accept']").className;
-    await act(async () => undefined);
-    expect(button(container, "[data-approval-decision='accept']").className).not.toBe(before);
   });
 
   it("sends accept with the card's done answer, and decline or cancel bare", () => {

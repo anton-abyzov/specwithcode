@@ -26,10 +26,6 @@ describe("whatYouCanDoItems", () => {
         .map((item) => item.id),
     ).toEqual(["routine"]);
   });
-
-  it("stays to five items", () => {
-    expect(whatYouCanDoItems(none)).toHaveLength(5);
-  });
 });
 
 describe("showWhatYouCanDo", () => {

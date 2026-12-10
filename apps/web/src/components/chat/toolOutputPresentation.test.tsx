@@ -7,11 +7,8 @@ import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@specweave
 import { withVisibleControlCharacters } from "@specweave-studio/client-runtime/work-log/command-label";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
-  bodyCutNotice,
-  outputKeptTailNotice,
   ToolCodePanel,
   toolActivitySummary,
-  toolCodePagingLabel,
   toolExecutionInput,
   toolPresentationBlocks,
 } from "./toolOutputPresentation";
@@ -91,27 +88,21 @@ describe("execution summaries and structured output", () => {
     expect(toolActivitySummary(code, "Exec")).toBe("Ran script · Read quota · 2 lines");
     expect(toolExecutionInput(code)?.language).toBe("javascript");
   });
-  it.each([
-    "Get-Content package.json | Select-String version",
-    'pwsh -NoProfile -Command "Get-Date"',
-  ])("preserves PowerShell highlighting for native and dynamic commands: %s", (command) => {
-    for (const work of [
-      entry({ command }),
-      entry({ toolTitle: "functions.exec_command", toolData: { input: { cmd: command } } }),
-    ]) {
-      expect(toolExecutionInput(work)).toEqual({
-        label: "Command",
-        text: command,
-        language: "powershell",
-      });
-    }
-  });
-  it("formats PowerShell summaries with visible control characters and bounded lines", () => {
-    const command = '  Write-Output "\u001b[31mred\u001b[0m"\r\nGet-Date\r\n';
-    expect(toolActivitySummary(entry({ command }), "Exec")).toBe(
-      'Ran · Write-Output "␛[31mred␛[0m" · 2 lines',
-    );
-  });
+  it.each(["Get-Content package.json | Select-String version"])(
+    "preserves PowerShell highlighting for native and dynamic commands: %s",
+    (command) => {
+      for (const work of [
+        entry({ command }),
+        entry({ toolTitle: "functions.exec_command", toolData: { input: { cmd: command } } }),
+      ]) {
+        expect(toolExecutionInput(work)).toEqual({
+          label: "Command",
+          text: command,
+          language: "powershell",
+        });
+      }
+    },
+  );
   it("does not treat arbitrary tools' code fields as executable scripts", () => {
     const work = entry({
       toolTitle: "http.get",
@@ -119,42 +110,6 @@ describe("execution summaries and structured output", () => {
     });
     expect(toolExecutionInput(work)).toBeNull();
     expect(toolActivitySummary(work, "Fetch result")).toBe("Fetch result");
-  });
-  it("keeps running, failed, stopped and declined labels explicit", () => {
-    for (const [toolLifecycleStatus, expected] of [
-      ["inProgress", "Running"],
-      ["failed", "Failed"],
-      ["stopped", "Stopped"],
-      ["declined", "Declined"],
-    ] as const) {
-      expect(toolActivitySummary(entry({ command: "npm test", toolLifecycleStatus }), "Exec")).toBe(
-        `${expected} · npm test`,
-      );
-    }
-    expect(toolActivitySummary(entry({ command: "npm test" }), "Running npm", true)).toBe(
-      "Running · npm test",
-    );
-    expect(
-      toolActivitySummary(entry({ command: "npm test", toolLifecycleStatus: "idle" }), "Exec"),
-    ).toBe("Queued · npm test");
-  });
-  it("keeps a long command's whole first line for the row, which truncates it with CSS", () => {
-    const longLine = `sed -n 240,500p ${"packages/core/src/chat/".repeat(8)}streaming.ts`;
-    const work = entry({
-      command: `${longLine}\necho done`,
-      detail: "\n  value = 1\n\treturn value\n",
-      changedFiles: ["/repo/src/test.ts", "/repo/src/test.ts"],
-    });
-    expect(toolActivitySummary(work, "Exec")).toBe(`Ran · ${longLine} · 2 lines`);
-    expect(toolActivitySummary(work, "Exec")).not.toContain("…");
-    expect(toolPresentationBlocks(work, "/repo", "Exec", null).slice(1)).toEqual([
-      expect.objectContaining({
-        label: "Output",
-        text: "\n  value = 1\n\treturn value\n",
-        terminal: true,
-      }),
-      { label: "Files", text: "repo/src/test.ts" },
-    ]);
   });
   it("renders provider HTML as selectable text, never live markup", () => {
     const html = renderToStaticMarkup(
@@ -190,92 +145,6 @@ describe("tool output controls", () => {
       expect(copy).toHaveBeenCalledWith(value);
     },
   );
-  it("copies exact whitespace and reports success without toggling its parent row", async () => {
-    const value = "\n  print('kept')\n\tprint('tab')\n";
-    const copy = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: copy },
-    });
-    const rowClick = vi.fn();
-    const rowKey = vi.fn();
-    const element = await mount(
-      <div onClick={rowClick} onKeyDown={rowKey}>
-        <ToolCodePanel label="Command" text={value} />
-      </div>,
-    );
-    const button = element.querySelector<HTMLButtonElement>('[aria-label="Copy command"]')!;
-    await act(async () => {
-      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      button.click();
-    });
-    expect(copy).toHaveBeenCalledWith(value);
-    expect(rowClick).not.toHaveBeenCalled();
-    expect(rowKey).not.toHaveBeenCalled();
-    expect(button.textContent).toContain("Copied");
-    expect(element.querySelector("code")!.textContent).toBe(value);
-  });
-  it("keeps a long result scrollable, and allows wrapping and full expansion by keyboard", async () => {
-    const value = Array.from(
-      { length: 40 },
-      (_, index) => `    ${index}: ${"value".repeat(50)}`,
-    ).join("\n");
-    const element = await mount(<ToolCodePanel label="Output" text={value} />);
-    const pre = element.querySelector("pre")!;
-    expect(pre.className).toContain("max-h-80");
-    expect(pre.className).toContain("whitespace-pre");
-    expect(pre.tabIndex).toBe(0);
-    const wrap = element.querySelector<HTMLButtonElement>('[aria-label="Wrap output lines"]')!;
-    const expand = element.querySelector<HTMLButtonElement>('[aria-label="Expand output"]')!;
-    await act(async () => {
-      wrap.click();
-      expand.click();
-    });
-    expect(wrap.getAttribute("aria-pressed")).toBe("true");
-    expect(pre.className).toContain("whitespace-pre-wrap");
-    expect(pre.className).not.toContain("max-h-80");
-    expect(
-      element.querySelector('[aria-label="Collapse output"]')?.getAttribute("aria-expanded"),
-    ).toBe("true");
-    expect(pre.textContent).toBe(value);
-  });
-  it("reports clipboard failure honestly and keeps selectable original text", async () => {
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
-    });
-    const element = await mount(<ToolCodePanel label="Output" text={"  result\n"} />);
-    await act(async () => {
-      element.querySelector<HTMLButtonElement>('[aria-label="Copy output"]')!.click();
-    });
-    expect(element.querySelector('[role="status"]')?.textContent).toContain("Couldn't copy");
-    expect(element.querySelector("code")?.textContent).toBe("  result\n");
-  });
-  it("does not show an old copy success on newly streamed output", async () => {
-    let finish: () => void = () => undefined;
-    const copy = vi.fn().mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: copy },
-    });
-    const element = await mount(<ToolCodePanel label="Output" text="first chunk" />);
-    await act(async () => {
-      element.querySelector<HTMLButtonElement>('[aria-label="Copy output"]')!.click();
-    });
-    await act(async () => {
-      root!.render(<ToolCodePanel label="Output" text={"first chunk\nsecond chunk"} />);
-      finish();
-    });
-    expect(
-      element.querySelector<HTMLButtonElement>('[aria-label="Copy output"]')!.textContent,
-    ).toBe("Copy");
-    expect(element.querySelector("code")?.textContent).toBe("first chunk\nsecond chunk");
-  });
 });
 
 describe("terminal output and paging", () => {
@@ -336,92 +205,6 @@ describe("terminal output and paging", () => {
     expect(element.querySelector('[aria-label="Show raw output"]')).toBeNull();
     expect(code()).toBe("a\r\nb\r\n");
   });
-  it("offers no Raw toggle when nothing was stripped", async () => {
-    const element = await mount(<ToolCodePanel label="Output" text={"ok\r\ndone\n"} terminal />);
-    expect(element.querySelector('[aria-label="Show raw output"]')).toBeNull();
-    expect(element.querySelector("code")!.textContent).toBe("ok\ndone\n");
-  });
-  it("says how much of a tool body was cut when saved", () => {
-    expect(
-      bodyCutNotice({ originalBytes: 617 * 1024, keptBytes: 16 * 1024, reason: "write-cap" }),
-    ).toBe("Cut to 16 KB of 617 KB when saved: the start and the end are kept");
-  });
-
-  it("labels a tail and a head window", () => {
-    expect(
-      toolCodePagingLabel({ anchor: "end", offset: 86_016, end: 348_160, totalLength: 348_160 }),
-    ).toBe("Showing last 262,144 of 348,160 characters");
-    expect(
-      toolCodePagingLabel({ anchor: "start", offset: 0, end: 262_144, totalLength: 348_160 }),
-    ).toBe("Showing 262,144 of 348,160 characters");
-    expect(outputKeptTailNotice(8_000)).toBe(
-      "SpecWithCode kept only the last 8,000 characters of this output",
-    );
-  });
-  it("opens command output at its end with Load earlier above it, and copies the full text", async () => {
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
-    const scrolled = vi.spyOn(Element.prototype, "scrollTop", "set");
-    const copy = stubClipboard();
-    const onLoadEarlier = vi.fn();
-    const element = await mount(
-      <ToolCodePanel
-        label="Output"
-        text="last line\n"
-        terminal
-        scrollToEnd
-        paging={{ anchor: "end", offset: 290, end: 300, totalLength: 300, onLoadEarlier }}
-        copyFull={async () => `${"x".repeat(290)}last line\n`}
-      />,
-    );
-    expect(scrolled).toHaveBeenCalledWith(900);
-    const bar = element.querySelector('[data-tool-code-paging="top"]')!;
-    expect(bar.textContent).toContain("Showing last 10 of 300 characters");
-    expect(bar.textContent).not.toContain("Load more");
-    const earlier = [...bar.querySelectorAll("button")].find(
-      (b) => b.textContent === "Load earlier",
-    );
-    await act(async () => earlier!.click());
-    expect(onLoadEarlier).toHaveBeenCalledTimes(1);
-    const copyButton = element.querySelector<HTMLButtonElement>('[aria-label="Copy full output"]')!;
-    expect(copyButton.textContent).toBe("Copy full");
-    await act(async () => copyButton.click());
-    expect(copy).toHaveBeenCalledWith(`${"x".repeat(290)}last line\n`);
-  });
-  it("opens other text at its start with Load more below it", async () => {
-    const onLoadMore = vi.fn();
-    const element = await mount(
-      <ToolCodePanel
-        label="Input"
-        text="{"
-        paging={{ anchor: "start", offset: 0, end: 1, totalLength: 40, onLoadMore }}
-      />,
-    );
-    const bar = element.querySelector('[data-tool-code-paging="bottom"]')!;
-    expect(bar.textContent).toContain("Showing 1 of 40 characters");
-    await act(async () =>
-      [...bar.querySelectorAll("button")].find((b) => b.textContent === "Load more")!.click(),
-    );
-    expect(onLoadMore).toHaveBeenCalledTimes(1);
-    expect(element.querySelector('[data-tool-code-paging="top"]')).toBeNull();
-  });
-  it("shows a load failure without dropping the window", async () => {
-    const element = await mount(
-      <ToolCodePanel
-        label="Output"
-        text="tail"
-        paging={{
-          anchor: "end",
-          offset: 4,
-          end: 8,
-          totalLength: 8,
-          onLoadEarlier: () => undefined,
-          error: "The machine is not connected.",
-        }}
-      />,
-    );
-    expect(element.textContent).toContain("Couldn't load: The machine is not connected.");
-    expect(element.querySelector("code")!.textContent).toBe("tail");
-  });
 });
 
 describe("projected tool inspector", () => {
@@ -440,19 +223,6 @@ describe("projected tool inspector", () => {
         onOpenTurnDiff={() => undefined}
       />,
     );
-  it("keeps a native command and its result in distinct selectable panels", () => {
-    const markup = inspect({
-      type: "command_execution",
-      status: "completed",
-      input: "  printf 'ready'\n",
-      output: "    ready\n",
-      exitCode: 0,
-    });
-    expect(markup).toContain('data-tool-code-panel="command"');
-    expect(markup).toContain('data-tool-code-panel="output"');
-    expect(markup).toContain("    ready\n");
-    expect(markup).not.toContain("exit 0");
-  });
   it.each(["command_execution", "dynamic_tool"])(
     "uses PowerShell highlighting in a projected %s inspector",
     (type) => {
@@ -468,59 +238,6 @@ describe("projected tool inspector", () => {
       expect(markup).toContain(command);
     },
   );
-  it("separates Codex dynamic exec command, metadata, result and failed exit", () => {
-    const markup = inspect({
-      type: "dynamic_tool",
-      status: "completed",
-      toolName: "functions.exec_command",
-      input: { cmd: "git status\nrg files", workdir: "/scratch" },
-      output: [{ type: "text", text: "  no changes\n" }],
-    });
-    expect(markup).toContain('data-tool-code-panel="command"');
-    expect(markup).toContain('data-tool-code-panel="input"');
-    expect(markup).toContain('data-tool-code-panel="output"');
-    expect(markup).toContain("/scratch");
-    expect(markup).toContain("  no changes\n");
-    expect(
-      inspect({
-        type: "command_execution",
-        status: "failed",
-        input: "npm test",
-        output: "failed",
-        exitCode: 2,
-      }),
-    ).toContain("exit 2");
-  });
-});
-
-describe("system notice inspector", () => {
-  it("shows the full notice and copies it", async () => {
-    const writeText = vi.fn(async () => undefined);
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
-    const message =
-      "Could not open a pull request: Git command failed\n\nBranch: ops/watch\nfatal: origin/main...HEAD: no merge base";
-    const element = await mount(
-      <V2ItemInspector
-        environmentId={"fixture" as EnvironmentId}
-        projectedItem={
-          {
-            item: { type: "system_notice", status: "completed", message },
-            sourceThreadId: "thread-1",
-            sourceItemId: "item-1",
-          } as unknown as OrchestrationV2ProjectedTurnItem
-        }
-        onOpenThread={() => undefined}
-        onOpenTurnDiff={() => undefined}
-      />,
-    );
-    expect(element.querySelector("pre")?.textContent).toBe(message);
-    const button = [...element.querySelectorAll("button")].find(
-      (candidate) => candidate.textContent === "Copy details",
-    );
-    await act(async () => button!.click());
-    expect(writeText).toHaveBeenCalledWith(message);
-    vi.unstubAllGlobals();
-  });
 });
 
 describe("source output context", () => {

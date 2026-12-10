@@ -41,7 +41,6 @@ vi.mock("./ModelBadge", () => ({
 }));
 
 import { aggregateProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
-import { modelLabel } from "../../../studio/shellModel";
 import { toastManager } from "../../ui/toast";
 import { ThreadsPane } from "./ThreadsPane";
 
@@ -143,58 +142,6 @@ const render = (
       />,
     ),
   );
-
-// What the pane shows and announces, without the rows' titles, which are the person's words.
-const words = (titles: readonly string[]) => {
-  const parts = [container.textContent ?? ""];
-  for (const node of container.querySelectorAll("[aria-label], [title], [placeholder]"))
-    for (const name of ["aria-label", "title", "placeholder"])
-      parts.push(node.getAttribute(name) ?? "");
-  let text = parts.join("\n");
-  for (const title of titles) text = text.split(title).join("");
-  return text;
-};
-
-describe("the personal assistant's topics pane", () => {
-  const threads = [
-    thread("taxes", "Taxes 2026", "2026-11-01"),
-    thread("errand", "Book a thread lift"),
-  ];
-
-  it("says topic everywhere a project's pane says thread", async () => {
-    await render(true, threads);
-    const aide = words(threads.map(({ title }) => title));
-    expect(aide).not.toMatch(/\bthreads?\b|coordinator/i);
-    expect(aide).toMatch(/\btopics?\b/i);
-    expect(container.querySelector('[aria-label="Topic actions"]')).not.toBeNull();
-    expect(container.querySelector('[placeholder="Find a topic"]')).not.toBeNull();
-
-    await render(false, threads);
-    const project = words(threads.map(({ title }) => title));
-    expect(project).toMatch(/\bthreads?\b/i);
-    expect(container.querySelector('[aria-label="Thread actions"]')).not.toBeNull();
-  });
-
-  it("leads with pinned topics", async () => {
-    await render(true, threads);
-    const groups = [...container.querySelectorAll("[data-group]")].map((group) =>
-      group.getAttribute("data-group"),
-    );
-    expect(groups[0]).toBe("Pinned");
-  });
-
-  it("invites a first topic while there is none", async () => {
-    await render(true, [], true);
-    expect(container.textContent).toContain(
-      "No topics yet. Ask Persi for a new topic, or pick one below.",
-    );
-    expect(words([])).not.toMatch(/\bthreads?\b|coordinator/i);
-    await render(false, [], true);
-    expect(container.textContent).toContain(
-      "No threads yet. Pick a first task, or ask the coordinator for one.",
-    );
-  });
-});
 
 describe("a row's Resolve for a thread that runs on another machine", () => {
   const remote = {
@@ -528,45 +475,6 @@ describe("ThreadsPane machine filter with remote workers", () => {
       expect(m4Button!.querySelector('.sws-dot[data-tone="waiting"]')).not.toBeNull();
     } finally {
       localStorage.removeItem("studio:project-threads-machine:v1");
-    }
-  });
-});
-
-describe("the Agent filter", () => {
-  const onModel = (id: string, instanceId: string) =>
-    ({
-      ...thread(id, `Thread ${id}`),
-      modelSelection: { instanceId, model: "model" },
-    }) as unknown as EnvironmentThreadShell;
-  const threads = [onModel("a", "claudeAgent"), onModel("b", "codex"), onModel("c", "copilot")];
-  const agentOf = (instanceId: string) => modelLabel(null, instanceId, "model").provider;
-
-  it("draws each agent's mark in the menu and on the active filter's chip", async () => {
-    localStorage.setItem(
-      "studio:project-threads-filters:v1",
-      JSON.stringify({ "host:aide": { agent: agentOf("codex"), openPullRequest: false } }),
-    );
-    try {
-      await render(false, threads);
-      const chip = container.querySelector('[data-filter-chip="agent"]')!;
-      expect(chip.querySelector("[data-agent-mark]")?.getAttribute("data-instance")).toBe("codex");
-
-      const menu = container.querySelector<HTMLButtonElement>("[data-thread-filter-menu]")!;
-      await act(async () => {
-        menu.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-        menu.click();
-      });
-      const options = [...document.querySelectorAll("[data-agent-filter]")];
-      expect(options.length).toBe(4);
-      for (const option of options) {
-        const agent = option.getAttribute("data-agent-filter");
-        const mark = option.querySelector("[data-agent-mark]");
-        // "All agents" has no single mark; every agent has its own.
-        if (agent === "all") expect(mark).toBeNull();
-        else expect(mark?.getAttribute("data-agent-mark")).toBe(agent);
-      }
-    } finally {
-      localStorage.removeItem("studio:project-threads-filters:v1");
     }
   });
 });

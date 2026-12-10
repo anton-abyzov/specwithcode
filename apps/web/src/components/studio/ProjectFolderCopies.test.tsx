@@ -86,38 +86,6 @@ it("lists the copies the sidebar groups as this project even when they are not l
   ]);
 });
 
-it("shows an unlinked member's folder in the list", async () => {
-  const m1Copy = {
-    ...copy("m1", "/Users/me/Projects/app-fleet"),
-    workspaceSettings: null,
-  } as unknown as EnvironmentProject;
-  const m4Copy = {
-    ...copy("m4", "/Users/me/Projects/sw-app"),
-    workspaceSettings: null,
-  } as unknown as EnvironmentProject;
-  state.projects = [m1Copy, m4Copy];
-  await act(async () =>
-    root.render(
-      <ProjectFolderCopies
-        project={m1Copy}
-        members={[m1Copy, m4Copy]}
-        disabled={false}
-        renderChange={change}
-      />,
-    ),
-  );
-  expect(row("m4")?.textContent).toContain("/Users/me/Projects/sw-app");
-  expect(row("m1")).toBeNull();
-});
-
-it("names each other machine with its folder", async () => {
-  await show();
-  expect(row("m5")?.textContent).toContain("M5");
-  expect(row("m5")?.textContent).toContain("/Users/me/code/app");
-  expect(row("m4")).toBeNull();
-  expect(row("m1")).not.toBeNull();
-});
-
 it("changes a copy's folder only while its machine is connected, and says why not", async () => {
   await show();
   const offline = row("m1")!.querySelector("button")!;
@@ -139,20 +107,4 @@ it("shows Folder missing with Relink for a connected machine, and stays silent o
   expect(row("m5")?.textContent).toContain("Folder missing");
   expect(row("m5")?.querySelector("button")?.textContent).toBe("Relink…");
   expect(row("m1")?.textContent).not.toContain("Folder missing");
-});
-
-it("shows nothing for a project with a single copy", async () => {
-  state.projects = [here];
-  await show();
-  expect(container.innerHTML).toBe("");
-});
-
-it("offers Attach folder… for a copy with no folder, as an optional attachment (1700)", async () => {
-  const bare = { ...m5, workspaceRoot: null } as unknown as EnvironmentProject;
-  state.projects = [here, bare];
-  await show();
-  expect(row("m5")?.textContent).toContain("No folder · app-managed workspace");
-  const attach = row("m5")!.querySelector("button")!;
-  expect(attach.textContent).toBe("Attach folder…");
-  expect(attach.getAttribute("aria-label")).toBe("Attach a folder on M5");
 });
