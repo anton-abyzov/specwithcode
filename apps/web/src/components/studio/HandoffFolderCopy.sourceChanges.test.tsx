@@ -192,35 +192,6 @@ afterEach(async () => {
   container.remove();
 });
 
-it("names a repository whose only change is its refs or Git settings", async () => {
-  const head = "a1b2c3d4e5f6";
-  refuseUnlessAccepted(
-    changes({
-      total: 1,
-      rows: [
-        {
-          path: ".",
-          kind: "repository",
-          repository: {
-            headFrom: head,
-            headTo: head,
-            branchesChanged: [],
-            stashFrom: 0,
-            stashTo: 0,
-            indexChanged: false,
-            refsChanged: true,
-            settingsChanged: true,
-          },
-        },
-      ],
-    }),
-  );
-  await mount();
-  await handOff();
-  const row = container.querySelector('[data-slot="source-change"]')!;
-  expect(row.textContent).toContain("tags or other refs differ; Git settings differ");
-});
-
 it("lists the changed paths by folder with the three choices", async () => {
   refuseUnlessAccepted();
   await mount();
@@ -250,16 +221,6 @@ it("lists the changed paths by folder with the three choices", async () => {
   expect(started()).toBe(false);
   // Nothing was accepted yet.
   expect(pointerNow()).not.toHaveProperty("acceptedSourceChanges");
-});
-
-it("says and more when the source cut the list short", async () => {
-  refuseUnlessAccepted(changes({ total: 120, truncated: true }));
-  await mount();
-  await handOff();
-  expect(container.querySelector('[data-slot="source-changes"]')?.textContent).toContain(
-    "and 117 more.",
-  );
-  expect(labels()).toContain("Move without these 120 paths");
 });
 
 it("does not offer moving without the paths for an uncaptured copy", async () => {

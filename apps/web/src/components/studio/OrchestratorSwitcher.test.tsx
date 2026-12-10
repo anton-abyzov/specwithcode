@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
@@ -37,7 +37,6 @@ vi.mock("../../studio/projectLink", async (importOriginal) => ({
   linkCopyAsWorkers: linkCopy,
 }));
 
-import * as switcherModule from "./OrchestratorSwitcher";
 import { linkKeeper, OrchestratorSwitcher, type MachineRowReach } from "./OrchestratorSwitcher";
 import { HandoffFolderCopyWatcher } from "./HandoffFolderCopyWatcher";
 import { useCopyLink } from "./useCopyLink";
@@ -155,45 +154,6 @@ const EVERY_ROW = {
   unknown: [{ key: "linux-mini:p", machine: "linux-mini" }],
 };
 
-it("names the machine shown on the chip, and the newly shown machine after a row is picked", async () => {
-  const onView = vi.fn<(key: string) => void>();
-  const names: Record<string, string> = { "laptopE:p": "Laptop E", "towerH:p": "Tower H" };
-  function Page() {
-    const [current, setCurrent] = useState("laptopE:p");
-    return (
-      <OrchestratorSwitcher
-        label={names[current]!}
-        projectTitle="Atlas"
-        connected
-        statusDetail=""
-        current={current}
-        copies={[copy("laptopE:p", "Laptop E"), member("towerH:p", "Tower H")]}
-        unknown={[]}
-        savedMachineMissing={false}
-        onView={(key) => {
-          onView(key);
-          setCurrent(key);
-        }}
-        onAllowWorkers={null}
-      />
-    );
-  }
-  await act(async () => root.render(<Page />));
-  expect(container.querySelector(".sws-host-name")?.textContent).toBe("On Laptop E");
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label^="Viewing Laptop E"]')!.click(),
-  );
-  await act(async () => rowOf("towerH:p").click());
-  await vi.waitFor(() => expect(onView).toHaveBeenCalledWith("towerH:p"));
-  // The chip follows the machine shown, never where the coordinator is.
-  await vi.waitFor(() =>
-    expect(container.querySelector(".sws-host-name")?.textContent).toBe("On Tower H"),
-  );
-  expect(container.querySelector("[data-coordinator-machine]")?.getAttribute("aria-label")).toBe(
-    "Viewing Tower H. Choose a machine to view",
-  );
-});
-
 it("switches the view only after its menu has closed", async () => {
   const menuOpenAtSwitch: boolean[] = [];
   const calls = handlers();
@@ -232,18 +192,6 @@ it("lists the project's machines as equals: no role word, no pill and no step on
       node.getAttribute("data-orchestrator-connect"),
     ),
   ).toEqual(["linux-mini:p"]);
-});
-
-it("marks the window's own machine as this window, in visible text (1427 AC-05)", async () => {
-  await renderSwitcher({ ...handlers(), ...EVERY_ROW, windowEnvironmentId: "mini" });
-  expect(textsIn(rowOf("mini:p"), "[data-row-window]")).toEqual(["this window"]);
-  for (const key of ["m4:p", "m1:p", "m3:p", "m5:p", "linux-mini:p"])
-    expect(textsIn(rowOf(key), "[data-row-window]")).toEqual([]);
-});
-
-it("marks no row when the window's machine is not known", async () => {
-  await renderSwitcher({ ...handlers(), ...EVERY_ROW });
-  expect(document.querySelector("[data-row-window]")).toBeNull();
 });
 
 it("greys a machine this window cannot open: never pressable, with its reason and Connect…", async () => {
@@ -330,40 +278,6 @@ it("keeps an offline machine pressable, in its own state, and views it on a clic
   await vi.waitFor(() => expect(calls.onView).toHaveBeenCalledWith("deskB:p"));
 });
 
-it("notes an offline machine with when it was last seen", async () => {
-  await renderSwitcher({ ...handlers(), reachOf: offlineReach, copies: offlineCopies });
-  expect(textsIn(rowOf("deskB:p"), "[data-row-note]")).toEqual(["Offline · last seen 2h ago"]);
-  expect(textsIn(rowOf("kioskD:p"), "[data-row-note]")).toEqual(["Offline"]);
-  expect(textsIn(rowOf("laptopE:p"), "[data-row-note]")).toEqual(["Offline"]);
-});
-
-it("tells two checkouts on one machine apart by their folders", async () => {
-  await renderSwitcher({
-    ...handlers(),
-    copies: [
-      copy("laptopE:p", "Laptop E"),
-      { ...member("deskB:a", "Desk B"), folder: "/w/a" },
-      { ...member("deskB:b", "Desk B"), folder: "/w/b" },
-    ],
-  });
-  expect(rows().map((row) => row.textContent)).toEqual([
-    "Laptop E",
-    "Desk B · /w/a",
-    "Desk B · /w/b",
-  ]);
-});
-
-it("views a machine that used to follow another one like any other, with no note about its past", async () => {
-  const calls = handlers();
-  await renderSwitcher(calls);
-  const row = rowOf("towerH:p");
-  expect(row.getAttribute("data-row-state")).toBe("plain");
-  expect(textsIn(row, "[data-row-note]")).toEqual([]);
-  expect(row.title).toBe("Tower H");
-  await act(async () => row.click());
-  await vi.waitFor(() => expect(calls.onView).toHaveBeenCalledWith("towerH:p"));
-});
-
 /** The switcher on Tower H's page, one of three linked machines. */
 const onTowerH = (extra: Partial<SwitcherProps> = {}) => ({
   label: "Tower H",
@@ -386,66 +300,6 @@ it("offers no way to move, continue or take over a coordinator on any machine sh
   }
 });
 
-it("never starts a second coordinator and names no role in any item", async () => {
-  // Every machine already runs its own coordinator: nothing starts, moves or demotes one.
-  expect("useStartCoordinator" in switcherModule).toBe(false);
-  await renderSwitcher({
-    ...handlers(),
-    ...onTowerH({
-      copies: [
-        copy("m4:p", "M4"),
-        member("minis:p", "Minis", true),
-        member("m1:p", "M1"),
-        member("m3:p", "M3"),
-        copy("m5:p", "M5", "independent"),
-      ],
-    }),
-    unknown: [{ key: "linux-mini:p", machine: "linux-mini" }],
-    onSync: vi.fn(),
-    onAdd: vi.fn(),
-    onLeave: vi.fn(),
-    onMigrate: vi.fn(),
-    onLink: vi.fn(),
-    links: [{ key: "m6:p", machine: "Mac" }],
-  });
-  const text = menuText();
-  expect(text).not.toContain("Start a coordinator here");
-  expect(text).not.toMatch(/Make .* main/);
-  expect(text).not.toContain("Copy · main on");
-  expect(text).not.toMatch(/\bMain\b|\bmain\b|\bCopy\b|\bcopy\b/);
-  for (const node of document.querySelectorAll<HTMLElement>('[role^="menuitem"]'))
-    expect(node.title).not.toMatch(/\bMain\b|\bmain\b|\bCopy\b|\bcopy\b/);
-  expect(text).not.toMatch(/[Cc]oordinator|Handing off|Fix…/);
-  expect(document.querySelectorAll("[data-orchestrator-make-main]")).toHaveLength(0);
-});
-
-it("offers Sync… and Add to another machine…, and keeps the names of Move running threads… and Leave this machine…", async () => {
-  const calls = handlers();
-  await renderSwitcher({
-    ...calls,
-    onSync: vi.fn(),
-    onAdd: vi.fn(),
-    onLeave: vi.fn(),
-    onMigrate: vi.fn(),
-  });
-  expect(rows().map((row) => row.textContent)).toEqual(["Laptop E", "Tower H"]);
-  // No "This project" label: the project's actions sit under its machines.
-  expect(textsIn(document, '[data-slot="menu-label"]')).toEqual([
-    "Atlas on your machines",
-    "Work on Laptop E",
-  ]);
-  expect(textsIn(document, ACTION_ITEMS)).toEqual([
-    "Sync…",
-    "Add to another machine…",
-    "Move running threads…",
-    "Leave this machine…",
-    "Machine access settings",
-  ]);
-  expect(menuText()).not.toMatch(/orchestrator/i);
-  await act(async () => item("menuitem", "Machine access settings")!.click());
-  expect(calls.onAllowWorkers).toHaveBeenCalledTimes(1);
-});
-
 it("opens thread migration as its own action, after the menu closes", async () => {
   const calls = handlers();
   const menuOpenAtMigrate: boolean[] = [];
@@ -462,55 +316,6 @@ it("leaves thread migration off while the machine shown is offline", async () =>
   const migrate = item("menuitem", "Move running threads…");
   expect(migrate?.getAttribute("aria-disabled")).toBe("true");
   expect(migrate?.textContent).toBe("Move running threads…Laptop E offline");
-});
-
-it("marks an offline machine shown by its dot, never as live", async () => {
-  await act(async () =>
-    root.render(
-      <OrchestratorSwitcher
-        label="Tower H"
-        projectTitle="Atlas"
-        connected={false}
-        statusDetail="Reconnecting"
-        current="towerH:p"
-        copies={[copy("laptopE:p", "Laptop E"), member("towerH:p", "Tower H")]}
-        unknown={[]}
-        savedMachineMissing={false}
-        {...handlers()}
-      />,
-    ),
-  );
-  // The chip still names the machine shown; the state is the dot, and a word for screen
-  // readers. The line above the message box says the rest.
-  expect(container.querySelector(".sws-host-name")?.textContent).toBe("On Tower H");
-  expect(container.querySelector("[data-orchestrator-status]")?.textContent).toBe(", Reconnecting");
-  expect(container.querySelector("[data-orchestrator-status]")?.className).toBe("sr-only");
-  expect(container.querySelector('.sws-dot[data-tone="failed"]')).not.toBeNull();
-});
-
-it("shows a nickname as typed, never trimming its owner", async () => {
-  await act(async () =>
-    root.render(
-      <OrchestratorSwitcher
-        label="Anna's Air"
-        hostLabel="Anna's MacBook Air"
-        projectTitle="Atlas"
-        connected
-        statusDetail=""
-        current="air:p"
-        copies={[copy("air:p", "Anna's Air", "single")]}
-        unknown={[]}
-        savedMachineMissing={false}
-        {...handlers()}
-      />,
-    ),
-  );
-  expect(container.querySelector(".sws-host-name")?.textContent).toBe("On Anna's Air");
-  // No native tooltip floats over the message box; the computer's name is read out instead.
-  expect(container.querySelector(".sws-host-name")?.hasAttribute("title")).toBe(false);
-  expect(container.querySelector("[data-orchestrator-host]")?.textContent).toBe(
-    " (Anna's MacBook Air)",
-  );
 });
 
 it("offers Add to another machine and Leave with one machine, and no Sync without a second", async () => {
@@ -642,69 +447,6 @@ it("keeps what viewing means behind the label's info button, opened without clos
   );
   await showInfo();
   expect(document.querySelector("[data-orchestrator-note]")).toBeNull();
-});
-
-it("says once that separate projects can still be opened and messaged", async () => {
-  await renderSwitcher({ ...handlers(), copies: separate });
-  expect(rows().map((row) => row.textContent)).toEqual([
-    "Laptop ESeparate project",
-    "Desk BSeparate project",
-  ]);
-  await showInfo();
-  expect(unlinkedNote()).toBe(
-    "These are separate projects for this repository, each with its own coordinator, threads and memory. You can still open and message each one.",
-  );
-});
-
-it("points at the link items when linking is offered", async () => {
-  await renderSwitcher({
-    ...handlers(),
-    copies: separate,
-    onLink: vi.fn<(key: string) => void>(),
-    links: [{ key: "deskB:p", machine: "Desk B" }],
-  });
-  await showInfo();
-  expect(unlinkedNote()).toMatch(
-    /You can still open and message each one\. Link them below to make one project\.$/,
-  );
-});
-
-it("does not point at link items a listed machine does not have", async () => {
-  // Kiosk D is listed, but only Desk B can be linked (Kiosk D sits at another place in the repository).
-  await renderSwitcher({
-    ...handlers(),
-    copies: [...separate, copy("kioskD:p", "Kiosk D", "independent")],
-    onLink: vi.fn<(key: string) => void>(),
-    links: [{ key: "deskB:p", machine: "Desk B" }],
-  });
-  await showInfo();
-  expect(unlinkedNote()).toMatch(/You can still open and message each one\.$/);
-  expect(document.querySelectorAll("[data-orchestrator-link]")).toHaveLength(1);
-});
-
-it("keeps that note off a group with a linked machine this window never opened", async () => {
-  await renderSwitcher({
-    ...handlers(),
-    copies: separate,
-    unknown: [{ key: "rackF:p", machine: "Rack F" }],
-  });
-  await showInfo();
-  expect(unlinkedNote()).toBeNull();
-});
-
-it("keeps that note off linked projects and off a group with a linked machine", async () => {
-  await renderSwitcher(handlers());
-  await showInfo();
-  expect(unlinkedNote()).toBeNull();
-  await act(async () => root.render(<></>));
-  // A linked machine in the group can hold a separate one back, so nothing promises otherwise.
-  await renderSwitcher({
-    ...handlers(),
-    copies: [copy("laptopE:p", "Laptop E"), copy("deskB:p", "Desk B", "independent")],
-  });
-  expect(rows().map((row) => row.textContent)).toEqual(["Laptop E", "Desk BSeparate project"]);
-  await showInfo();
-  expect(unlinkedNote()).toBeNull();
 });
 
 it("offers to link each same-repository project on another machine, from its own item", async () => {

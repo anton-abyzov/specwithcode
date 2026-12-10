@@ -128,6 +128,27 @@ describe("SettingsScopeSentence", () => {
     expect(other.textContent).toContain("Changes here only affect Mini.");
   });
 
+  it("says the preview tab is saved in this app window and offers no machine", () => {
+    const view = render({
+      pathname: "/settings/integrations/preview",
+      search: { machine: "env-b" },
+      singleEnvironment: false,
+    });
+    expect(view.querySelector('[data-testid="settings-scope-app-window"]')!.textContent).toBe(
+      "Only in this app windowSaved in the app on this computer. Other machines and your phone keep their own.",
+    );
+    expect(view.querySelector("button")).toBeNull();
+    expect(choices(view)).toEqual([]);
+    // The browser client has no such settings, so it claims nothing about them.
+    act(() => root?.unmount());
+    try {
+      const browser = render({ desktop: false });
+      expect(browser.textContent).toBe("");
+    } finally {
+      state.desktop = true;
+    }
+  });
+
   it("makes no claim about your device when this page came from another machine", () => {
     const local = environments[0]!.entry;
     environments[0]!.entry = primaryAt("https://desk.example.ts.net");

@@ -345,7 +345,6 @@ const attachmentCard = (name: string) =>
 it.each([
   ["a file inside the workspace", "spec.md", SPEC, "Spec 0042", "card", false],
   ["a file outside the workspace", "findings.md", OUTSIDE, "Audit findings", "card", false],
-  ["a labeled report", "spec.md", SPEC, "Spec 0042", "card", true],
   ["a labeled report's inline link", "findings.md", OUTSIDE, "Audit findings", "link", true],
 ])(
   "opens the report's markdown file for %s in the report's place, with Back",

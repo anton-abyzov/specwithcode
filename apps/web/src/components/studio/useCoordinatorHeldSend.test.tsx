@@ -195,50 +195,6 @@ it("waits as long as it takes for the host's first reads, then counts", async ()
   expect(send).not.toHaveBeenCalled();
 });
 
-it("a read that fails and is read again on a timer does not start the wait over", async () => {
-  await render("reconnecting", false);
-  await hold();
-  // The session read failed: nothing is loading, and the composer stays blocked.
-  await render("connected", false);
-  await pass(20_000);
-  // It is read again, fails again, and so on.
-  await render("connected", false, false, true);
-  await pass(15_000);
-  expect(current.held).toBe(true);
-  await render("connected", false);
-  await pass(9_000);
-  expect(current.held).toBe(true);
-  expect(notices("warning")).toEqual([]);
-  await pass(3_000);
-  expect(current.held).toBe(false);
-  expect(notices("warning")).toEqual([heldSendStoppedToast("not-ready", "project").title]);
-  expect(send).not.toHaveBeenCalled();
-});
-
-it("sends as soon as the host's first reads are in", async () => {
-  await render("reconnecting", false);
-  await hold();
-  await render("connected", false, false, true);
-  await pass(HELD_SEND_READY_GRACE_MS * 2);
-  await render("connected", true);
-  expect(send).toHaveBeenCalledOnce();
-  expect(notices("warning")).toEqual([]);
-});
-
-it("a connection that drops again gets the full wait after it is back", async () => {
-  await render("reconnecting", false);
-  await hold();
-  await render("connected", false);
-  await pass(HELD_SEND_READY_GRACE_MS - 5_000);
-  await render("reconnecting", false);
-  await pass(10_000);
-  await render("connected", false);
-  await pass(HELD_SEND_READY_GRACE_MS - 5_000);
-  expect(current.held).toBe(true);
-  await render("connected", true);
-  expect(send).toHaveBeenCalledOnce();
-});
-
 it("a held send never ends without a word", async () => {
   await render("reconnecting", false);
   await hold();

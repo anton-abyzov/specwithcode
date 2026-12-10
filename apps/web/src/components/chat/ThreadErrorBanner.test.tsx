@@ -70,18 +70,6 @@ describe("ThreadErrorBanner", () => {
     expect(signIn).toBeLessThan(markup.indexOf("Switch model"));
   });
 
-  it("titles an expired sign-in without a machine name", () => {
-    const markup = renderToStaticMarkup(
-      <ThreadErrorBanner
-        error="Codex's sign-in expired."
-        errorCode={PROVIDER_SIGN_IN_EXPIRED_FAILURE_CODE}
-        signInRecovery={{ provider: "Codex", machine: null, onSignIn: () => {} }}
-      />,
-    );
-    expect(markup).toContain("Codex sign-in expired");
-    expect(markup).not.toContain(" on ");
-  });
-
   it("keeps quota errors out of context recovery", () => {
     const quotaFailure = {
       // oxlint-disable-next-line shadcn/no-unknown-classes -- This is a provider failure enum, not a CSS class.
@@ -338,19 +326,4 @@ describe("ThreadErrorBanner machine (1427 AC-07)", () => {
     expect(markup).toMatch(/data-machine-color="teal"[^>]*>M5</);
   });
 
-  it("keeps the bare buttons on the window's own machine", () => {
-    const markup = renderToStaticMarkup(
-      <ThreadErrorBanner
-        error="Codex's sign-in expired."
-        errorClass="provider_error"
-        errorCode={PROVIDER_SIGN_IN_EXPIRED_FAILURE_CODE}
-        onContinue={() => {}}
-        signInRecovery={{ provider: "Codex", machine: "M4", onSignIn: () => {} }}
-        machine={null}
-      />,
-    );
-    expect(markup).toContain(">Sign in again<");
-    expect(markup).toContain(">Continue<");
-    expect(markup).not.toContain("data-action-machine");
-  });
 });

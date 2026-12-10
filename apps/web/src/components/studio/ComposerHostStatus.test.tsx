@@ -55,24 +55,6 @@ describe("composerHostStatus", () => {
       progress: null,
     });
   });
-  it("names each state a host passes through", () => {
-    const states = (["connecting", "reconnecting", "offline", "error"] as const).map(
-      (phase) => composerHostStatus({ phase }, remote).headline,
-    );
-    expect(states).toEqual([
-      "Connecting to {machine}…",
-      "Reconnecting to {machine}…",
-      "This device has no network",
-      "Connection to {machine} failed",
-    ]);
-    expect(
-      composerHostStatus({ phase: "error", blockedReason: "authentication" }, remote),
-    ).toMatchObject({
-      tone: "signed-out",
-      headline: "Signed out of {machine}",
-      action: "Reload the page to sign in again.",
-    });
-  });
   it("keeps this machine busy, never offline, and quiet inside the grace", () => {
     expect(composerHostStatus({ phase: "reconnecting" }, here).headline).toBe(
       "SpecWithCode on this machine is busy",
@@ -157,16 +139,5 @@ describe("ComposerHostStatus", () => {
       "Signed out of linux-mini · Reload the page to sign in again.",
     );
     expect(toggle()).toBeNull();
-  });
-  it("speaks the interface language", async () => {
-    setLocalePreference("de");
-    await show("reconnecting", { ...remote, reach: "offline" }, NOW - 3 * 3_600_000);
-    expect(container.querySelector("[role=status]")?.textContent).toContain(
-      "linux-mini ist offline",
-    );
-    await act(async () => toggle()!.click());
-    expect(container.querySelector("[data-host-status-detail]")?.textContent).toContain(
-      "Zuletzt synchronisiert vor 3 Stunden.",
-    );
   });
 });

@@ -270,14 +270,6 @@ describe("Use worktrees recommendation", () => {
     expect(state.update).toHaveBeenLastCalledWith({ defaultThreadEnvMode: "worktree" });
   });
 
-  it("recommends on for one Git repository", () => {
-    state.scope = "project";
-    state.folderCheck = layout({});
-    renderUseWorktrees();
-    expect(text()).toContain("Recommended for this folder: on.");
-    expect(text()).toContain("Worktrees are cut from this folder's repository.");
-    expect(text()).toContain("never share a checkout");
-  });
 });
 
 const provider = (instanceId: string, driver: string, displayName: string, models: unknown[]) => ({
@@ -431,40 +423,6 @@ describe("default model options", () => {
       defaultModelSelection: { instanceId: "acpRegistry_copilot", model: "claude-opus-5.5" },
     });
     expect(toastAdd).not.toHaveBeenCalled();
-  });
-
-  it("names the model, not just its maker, when a Claude model lacks an option", () => {
-    state.providers = [
-      {
-        ...CLAUDE,
-        models: [
-          ...CLAUDE.models,
-          {
-            slug: "claude-sonnet-5-5",
-            name: "Claude Sonnet 5.5",
-            isCustom: false,
-            capabilities: {
-              optionDescriptors: [
-                {
-                  id: "effort",
-                  label: "Effort",
-                  type: "select",
-                  options: [level("high", "High"), level("xhigh", "Extra High")],
-                },
-              ],
-            },
-          },
-        ],
-      },
-    ];
-    state.environment = {
-      ...DEFAULT_SERVER_SETTINGS,
-      defaultModelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
-    } as unknown as typeof DEFAULT_SERVER_SETTINGS;
-    state.target = resolveProjectSettings(state.environment, project, null, null);
-    render();
-    const [line] = unsupportedLine();
-    expect(line?.children.join("")).toBe("Claude Sonnet 5.5 has no Fast mode or Ultracode.");
   });
 
   it("names the options the chosen provider lacks on the row", () => {

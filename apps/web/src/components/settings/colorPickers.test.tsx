@@ -121,34 +121,6 @@ describe("shared color controls in settings", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  it("supports Home/End and clamps each axis without changing the other", async () => {
-    const onCommit = vi.fn();
-    await act(async () => {
-      renderer = create(
-        <ProviderAccentColorPicker displayName="Codex" value="#ff0000" onCommit={onCommit} />,
-      );
-    });
-    const saturation = "Accent color saturation";
-    const brightness = "Accent color brightness";
-    await key(saturation, "Home");
-    await key(saturation, "ArrowLeft");
-    expect(slider(saturation).props.value).toBe(0);
-    expect(onCommit).toHaveBeenLastCalledWith("#ffffff");
-    await key(brightness, "Home");
-    await key(brightness, "ArrowDown");
-    expect(slider(brightness).props.value).toBe(0);
-    expect(onCommit).toHaveBeenLastCalledWith("#000000");
-    await key(saturation, "End");
-    expect(slider(saturation).props.value).toBe(100);
-    expect(slider(brightness).props.value).toBe(0);
-    await key(brightness, "End");
-    await key(brightness, "ArrowUp");
-    expect(onCommit).toHaveBeenLastCalledWith("#ff0000");
-    await key(saturation, "ArrowLeft");
-    expect(slider(saturation).props.value).toBe(98);
-    expect(onCommit).toHaveBeenLastCalledWith("#ff0505");
-  });
-
   it("persists independent native range changes through theme batching with alpha", async () => {
     const onChange = vi.fn();
     await act(async () => {

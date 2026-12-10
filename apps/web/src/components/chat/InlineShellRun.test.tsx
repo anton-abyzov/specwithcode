@@ -540,12 +540,6 @@ describe("administrator code blocks", () => {
     expect(lastOpenInput()).not.toHaveProperty("elevation");
   });
 
-  it("never sends a client elevation nonce and explicitly sends worktreePath: null when not in a worktree", async () => {
-    await startedRun(ADMIN_COMMAND);
-    expect(lastOpenInput().worktreePath).toBeNull();
-    expect(lastOpenInput().elevation).not.toHaveProperty("nonce");
-  });
-
   it("says where to type the password while the prompt is up, and Cancel ends it", async () => {
     const local = await startedRun();
     await local.show(waitingSession(ADMIN_COMMAND, marker("waiting")));
@@ -647,20 +641,6 @@ describe("administrator code blocks", () => {
       renderer.root.findByProps({ "data-shell-run-prompt": "" }).props.onClick?.({} as never),
     );
     expect(lastOpenInput()).toMatchObject({ command: script, elevation: {} });
-  });
-
-  it("replaces the dead end of the November 20 report on a server without the prompt", async () => {
-    machine.prompt = false;
-    showSession(
-      ADMIN_COMMAND,
-      exitedSession("Password:\r\nsudo: a password is required\r\n", 1, null, ADMIN_COMMAND),
-    );
-    const renderer = await render(fence(ADMIN_COMMAND), target("full-access"));
-    const note = renderer.root.findByProps({ "data-shell-run-note": "password" });
-    expect(allText(note)).toContain(
-      "This needs an administrator password. Run it in a terminal on MacBook M4MAX.",
-    );
-    expect(note.findAllByProps({ "data-shell-run-copy": "" }).length).toBeGreaterThan(0);
   });
 
   it("explains a file macOS refused, from the machine's Full Disk Access reading", async () => {

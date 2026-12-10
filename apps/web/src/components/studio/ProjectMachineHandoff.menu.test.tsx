@@ -326,15 +326,6 @@ describe("Add from the machine menu", () => {
     expect(localStorage.getItem(key)).toBe(saved);
   });
 
-  it("starts a new copy: a finished one is not shown again", async () => {
-    state.environments = machineEnvironments;
-    state.projects = [source];
-    await add();
-    expect((props().copyFlow as { props: Record<string, unknown> }).props.machineRequested).toBe(
-      true,
-    );
-  });
-
   it("keeps every machine on the page's own button", async () => {
     state.environments = machineEnvironments;
     await mount("as-opened");

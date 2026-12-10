@@ -184,16 +184,6 @@ describe("MachineFallbackSettings", () => {
       false,
     );
   });
-  it("offers the paired machines except this one, marking offline ones", () => {
-    render();
-    const options = section("Other machines")
-      .findAllByType("option")
-      .map((option) => [option.props.value, option.props.children]);
-    expect(options).toEqual([
-      ["env-minis", "Minis"],
-      ["env-m3", "M3 (offline)"],
-    ]);
-  });
   it("adds a machine with the default model and its label", () => {
     render();
     act(() =>

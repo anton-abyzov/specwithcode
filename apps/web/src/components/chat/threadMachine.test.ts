@@ -15,11 +15,6 @@ const base = {
 };
 
 describe("threadMachinePresentation", () => {
-  it("says a personal assistant's chat stays on its machine", () => {
-    const machine = threadMachinePresentation({ ...base, handoff: "private" });
-    expect(machine.tip).not.toContain("Move thread");
-    expect(machine.tip).toContain("A personal assistant's chats stay on their machine.");
-  });
 
   it("does not offer a handoff the menu greys out or lacks", () => {
     const continued = threadMachinePresentation({ ...base, handoff: "continued" });

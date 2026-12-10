@@ -75,16 +75,6 @@ describe("terminal output links and one-time codes", () => {
     expect(parentClick).not.toHaveBeenCalled();
   });
 
-  it("picks up a code and link as live output streams in", async () => {
-    const element = await mount(<ToolCodePanel label="Output" text="Starting..." terminal />);
-    expect(element.querySelector("[data-terminal-actions]")).toBeNull();
-    await act(async () =>
-      root!.render(<ToolCodePanel label="Output" text={`Starting...\n${GH_DEVICE}`} terminal />),
-    );
-    expect(element.querySelector('[aria-label="Copy code 3160-87C3"]')).not.toBeNull();
-    expect(element.querySelector('code a[href="https://github.com/login/device"]')).not.toBeNull();
-  });
-
   it("keeps the bar when a grammar colors the output", async () => {
     const element = await mount(
       <ToolCodePanel

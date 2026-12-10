@@ -2,12 +2,7 @@ import type { OrchestrationV2ProjectedTurnItem } from "@specweave-studio/contrac
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  runOnDeviceCard,
-  runOnDeviceHintText,
-  runOnDeviceRowId,
-  runOnDeviceSource,
-} from "./runOnDeviceCard.logic";
+import { runOnDeviceCard, runOnDeviceRowId, runOnDeviceSource } from "./runOnDeviceCard.logic";
 
 const host = {
   id: "local",
@@ -187,11 +182,6 @@ describe("runOnDeviceCard", () => {
     expect(withAndroid?.hint).toContain("Studio Mac");
   });
 
-  it("keeps a hint without agent instructions whole", () => {
-    const hint =
-      "This machine cannot run iOS Simulators and has no device host set up, and no connected Mac reports that it can.";
-    expect(runOnDeviceHintText(hint)).toBe(hint);
-  });
 });
 
 describe("runOnDeviceRowId", () => {

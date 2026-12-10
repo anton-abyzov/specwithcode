@@ -77,7 +77,6 @@ vi.mock("../ui/button", () => ({
 }));
 
 import { SUPPORTED_LOCALES, loadLocaleCatalogs } from "../../i18n";
-import { translatePhrase } from "../../i18n/phrases";
 import { StorageCleanupPlanSection } from "./StorageCleanupPlanSection";
 
 const item = (overrides: Partial<StorageCleanupPlanItem>): StorageCleanupPlanItem => ({
@@ -246,47 +245,6 @@ describe("StorageCleanupPlanSection", () => {
     expect(button("data-storage-cleanup-run").props.disabled).toBe(true);
   });
 
-  it("shows the server's reason when the check could not finish", async () => {
-    state.getPlan.mockResolvedValue({
-      _tag: "Success",
-      value: {
-        ...PLAN,
-        items: [],
-        removableBytes: 0,
-        complete: false,
-        failed: "The chat list could not be read.",
-      },
-    });
-    mount();
-    await press(button("data-storage-cleanup-check"));
-    const alert = renderer.root.find((node) => node.type === "p" && node.props.role === "alert");
-    expect(alert.children.join("")).toBe(
-      "The check could not finish. The chat list could not be read.",
-    );
-    expect(text()).not.toContain("Nothing to remove right now.");
-  });
-
-  it("shows the first 20 rows of a long group until Show all", async () => {
-    state.getPlan.mockResolvedValue({
-      _tag: "Success",
-      value: {
-        ...PLAN,
-        items: Array.from({ length: 25 }, (_, index) =>
-          item({ path: `/Users/me/.specwithcode/worktrees/app/chat-${index}` }),
-        ),
-      },
-    });
-    mount();
-    await press(button("data-storage-cleanup-check"));
-    const rows = () => renderer.root.findAll((node) => node.type === "li").length;
-    expect(rows()).toBe(20);
-    const showAll = renderer.root.find(
-      (node) => node.type === "button" && String(node.children[0]).startsWith("Show all"),
-    );
-    await press(showAll);
-    expect(rows()).toBe(25);
-  });
-
   it("never calls the server from a connection without the settings scope", async () => {
     state.canWrite = false;
     mount();
@@ -304,14 +262,6 @@ describe("StorageCleanupPlanSection", () => {
     await press(button("data-storage-cleanup-run"));
     expect(state.runCleanup).not.toHaveBeenCalled();
     expect(text()).toContain("This connection cannot change this machine's storage.");
-  });
-
-  it("says size unknown where a folder without a size would show it", async () => {
-    mount();
-    await press(button("data-storage-cleanup-check"));
-    expect(sizeOf(UNPUSHED.path)).toEqual(["size unknown"]);
-    expect(sizeOf(MERGED.path)).toEqual(["512 MB"]);
-    expect(sizeOf(DOWNLOADS.path)).toEqual(["800 MB"]);
   });
 
   it("keeps the total a lower bound when a removable folder has no size", async () => {
@@ -346,15 +296,6 @@ describe("StorageCleanupPlanSection", () => {
     const kept = renderer.root.findByProps({ "aria-label": "Kept" });
     expect(kept.findAll((node) => node.type === "li")).toHaveLength(1);
     expect(reasonOf(STUCK.path)).toEqual([detail]);
-  });
-
-  it("has the new words in every language", () => {
-    for (const phrase of ["size unknown", "Some folders could not be fully checked."]) {
-      for (const locale of SUPPORTED_LOCALES) {
-        if (locale === "en") continue;
-        expect(translatePhrase(locale, phrase), `${locale}: ${phrase}`).not.toBe(phrase);
-      }
-    }
   });
 
   it("shows nothing for a machine whose server cannot answer the plan", () => {

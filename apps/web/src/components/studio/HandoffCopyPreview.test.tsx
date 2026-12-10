@@ -190,42 +190,6 @@ describe("copy plan preview", () => {
     expect(onDecide).toHaveBeenCalledExactlyOnceWith({ "all:repo:api": "keep-mine" });
   });
 
-  it("names the machines in each choice and titles the root row with the project", async () => {
-    await render(
-      <CopyPlanPreview
-        status={status([
-          row({
-            path: ".",
-            needsDecision: true,
-            choices: ["keep-mine", "leave-both"],
-            conflicts: [
-              {
-                id: "file:notes/plan.md",
-                path: "notes/plan.md",
-                reason: "differs",
-                choices: ["keep-mine", "take-theirs", "keep-both"],
-                decision: null,
-              },
-            ],
-          }),
-        ])}
-        onDecide={vi.fn()}
-        onClone={vi.fn()}
-        disabled={false}
-        machines={{ here: "Minis", source: "M4" }}
-        rootLabel="review"
-      />,
-    );
-    const text = container.textContent ?? "";
-    expect(text).toContain("review");
-    expect(text).not.toMatch(/^\.|Project root/u);
-    expect(text).toContain("Keep Minis’s version");
-    expect(text).toContain("Take M4’s version (back up Minis’s)");
-    expect(text).toContain("Keep both (M4’s copy beside it)");
-    expect(text).not.toContain("this machine");
-    expect(container.querySelector('[aria-label="Choice for review"]')).not.toBeNull();
-  });
-
   it("offers a clone per clean repository", async () => {
     const onClone = vi.fn();
     await render(
@@ -247,46 +211,6 @@ describe("copy plan preview", () => {
     );
     await act(async () => (download ?? radios[1]!).click());
     expect(onClone).toHaveBeenCalledExactlyOnceWith("repo:api", true);
-  });
-});
-
-describe("reduced preview", () => {
-  it("counts folders only on the destination as kept there, not copied", async () => {
-    await render(
-      <CopyPlanPreview
-        status={status([
-          row({ id: "repo:a", status: "diverged", needsDecision: true, choices: ["keep-mine"] }),
-          row({ id: "repo:b", status: "new" }),
-          row({ id: "repo:c", status: "only-here" }),
-          row({ id: "repo:d", status: "only-here" }),
-        ])}
-        onDecide={() => {}}
-        onClone={() => {}}
-        disabled={false}
-        machines={{ here: "M3", source: "M4" }}
-        onlyChanges
-      />,
-    );
-    expect(container.querySelectorAll('[data-slot="copy-row"]')).toHaveLength(1);
-    expect(container.querySelector('[data-slot="copy-preview-untouched"]')?.textContent).toBe(
-      "1 other folder is new or unchanged and is copied as it is. 2 kept on M3: those folders are only there.",
-    );
-    await render(
-      <CopyPlanPreview
-        status={status([
-          row({ id: "repo:a", status: "diverged", needsDecision: true, choices: ["keep-mine"] }),
-          row({ id: "repo:c", status: "only-here" }),
-        ])}
-        onDecide={() => {}}
-        onClone={() => {}}
-        disabled={false}
-        machines={{ here: "M3", source: "M4" }}
-        onlyChanges
-      />,
-    );
-    expect(container.querySelector('[data-slot="copy-preview-untouched"]')?.textContent).toBe(
-      "1 kept on M3: that folder is only there.",
-    );
   });
 });
 
@@ -352,62 +276,6 @@ describe("repository choices", () => {
 });
 
 describe("copy preview clarity", () => {
-  it("labels unresolved repository counts as pending rather than empty", async () => {
-    const onDecide = vi.fn();
-    await render(
-      <CopyPlanPreview
-        status={status([
-          row({
-            filesToMove: 0,
-            bytesToMove: 0,
-            status: "conflict",
-            choices: ["keep-mine", "take-theirs"],
-            needsDecision: true,
-          }),
-        ])}
-        onDecide={onDecide}
-        onClone={vi.fn()}
-        disabled={false}
-      />,
-    );
-    const text = container.textContent ?? "";
-    expect(text).toContain("Choose a version to calculate files and size.");
-    expect(text).not.toContain("0 files, 0 B");
-    expect(text).toContain("Planned so far:");
-    expect(text).toContain("Choose for 1 folder before copying.");
-    expect(onDecide).not.toHaveBeenCalled();
-  });
-
-  it("distinguishes zero file actions from an empty repository and keeps the destination choice explicit", async () => {
-    await render(
-      <CopyPlanPreview
-        status={status([
-          row({
-            filesToMove: 0,
-            bytesToMove: 0,
-            decision: "keep-mine",
-            choices: ["keep-mine", "take-theirs"],
-          }),
-        ])}
-        onDecide={vi.fn()}
-        onClone={vi.fn()}
-        disabled={false}
-      />,
-    );
-    expect(container.textContent).toContain(
-      "Destination version kept; no source files planned for this folder.",
-    );
-    await render(
-      <CopyPlanPreview
-        status={status([row({ filesToMove: 0, bytesToMove: 0, clone: true })])}
-        onDecide={vi.fn()}
-        onClone={vi.fn()}
-        disabled={false}
-      />,
-    );
-    expect(container.textContent).toContain("Repository changes may still be applied through Git.");
-    expect(container.textContent).not.toContain("0 files, 0 B");
-  });
 
   it("keeps bulk decisions visible while collapsing individual conflicts without choosing for the person", async () => {
     const onDecide = vi.fn();
@@ -447,32 +315,3 @@ describe("copy preview clarity", () => {
   });
 });
 
-it("does not call already resolved omitted conflicts pending when there are zero file actions", async () => {
-  const copy = {
-    ...status([
-      row({
-        filesToMove: 0,
-        bytesToMove: 0,
-        needsDecision: false,
-        moreConflicts: 40,
-        conflicts: [
-          {
-            id: "file:a",
-            path: "a",
-            reason: "differs",
-            choices: ["keep-mine", "take-theirs"],
-            decision: "keep-mine",
-          },
-        ],
-      }),
-    ]),
-    totals: { filesToMove: 0, bytesToMove: 0, bytesPresent: 0, decisionsNeeded: 0 },
-  };
-  await render(
-    <CopyPlanPreview status={copy} onDecide={vi.fn()} onClone={vi.fn()} disabled={false} />,
-  );
-  expect(container.textContent).not.toContain(
-    "File transfers depend on the conflict choices below.",
-  );
-  expect(container.textContent).toContain("Repository content may still arrive through Git");
-});

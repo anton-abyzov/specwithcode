@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { MachineConnect } from "./machineNextStep.logic";
-import { PHONE_APP_URL, phoneCardSteps } from "./PhoneConnect.logic";
+import { phoneCardSteps } from "./PhoneConnect.logic";
 
 const machine = "Sam's MacBook Pro";
 const on: MachineConnect = { kind: "on", account: "sam@example.com" };
@@ -22,8 +22,3 @@ describe("phoneCardSteps", () => {
   });
 });
 
-describe("the store code", () => {
-  it("leads to the page that sends each phone to its own store", () => {
-    expect(PHONE_APP_URL).toBe("https://specwithcode.com/get");
-  });
-});

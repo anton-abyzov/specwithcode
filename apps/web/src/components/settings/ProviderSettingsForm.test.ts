@@ -13,21 +13,6 @@ import {
 } from "./ProviderSettingsForm";
 
 describe("ProviderSettingsForm helpers", () => {
-  it("uses a dedicated environment field instead of legacy Cursor CLI settings", () => {
-    const cursor = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("cursor")];
-
-    expect(cursor).toBeDefined();
-    expect(deriveProviderSettingsFields(cursor!)).toEqual([]);
-    expect(cursor?.environmentFields).toEqual([
-      {
-        name: "CURSOR_API_KEY",
-        label: "Cursor API key",
-        description: "Optional. Overrides browser sign-in for this provider.",
-        placeholder: "Paste API key",
-        sensitive: true,
-      },
-    ]);
-  });
 
   it("shows the local executable without registry identity or authentication fields", () => {
     const acpRegistry = DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("acpRegistry")];

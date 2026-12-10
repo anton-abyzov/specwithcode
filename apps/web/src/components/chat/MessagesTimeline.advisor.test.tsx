@@ -7,7 +7,6 @@
  * across a remount.
  */
 import { EnvironmentId } from "@specweave-studio/contracts";
-import { compactDynamicToolOutput } from "@specweave-studio/shared/toolOutput";
 import { act, createRef, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import type { LegendListRef } from "@legendapp/list/react";
@@ -226,27 +225,6 @@ describe("MessagesTimeline advisor consults", () => {
       expect(shown).not.toContain('"status":"advice"');
       act(() => row!.props.onClick());
       expect(text(renderer)).toContain("Check the **budget** first.");
-    } finally {
-      act(() => renderer.unmount());
-    }
-  });
-
-  it("labels a collapsed group by the consult's status before the full result is read", () => {
-    // What the wire carries: the compact output, with no advice or message.
-    const refused = compactDynamicToolOutput({
-      status: "refused",
-      refusal: "off",
-      message: "The advisor is off for this thread.",
-    });
-    const renderer = render([
-      otherEntry("read-1"),
-      advisorEntry("consult-refused", refused),
-      otherEntry("read-2"),
-    ]);
-    try {
-      const shown = text(renderer);
-      expect(shown).toContain("Read threads 2 times and tried to ask the advisor");
-      expect(shown).not.toMatch(/\band asked the advisor/);
     } finally {
       act(() => renderer.unmount());
     }

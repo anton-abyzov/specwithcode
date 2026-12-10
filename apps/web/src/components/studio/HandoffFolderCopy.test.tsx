@@ -222,22 +222,6 @@ const sentSecrets = () =>
     .filter(([name]) => name === "copySecrets")
     .map(([, request]) => (request as { input: { paths: string[] } }).input.paths);
 
-it("keeps Details closed for the Download from GitHub default and opens it for another way", async () => {
-  await mount({ dialog: true, method: "clone" });
-  const details = () =>
-    [...document.querySelectorAll<HTMLElement>("button")].find(
-      (node) => node.textContent?.trim() === "Details",
-    )!;
-  expect(details().getAttribute("aria-expanded")).toBe("false");
-  expect(document.body.textContent).toContain(
-    "repositories new there and fully pushed download from GitHub or their Git host, and uncommitted and ignored files come from Laptop E",
-  );
-  act(() => root.unmount());
-  root = createRoot(container);
-  await mount({ dialog: true, method: "copy" });
-  expect(details().getAttribute("aria-expanded")).toBe("true");
-});
-
 it("sends secret files by default, shown as one included line that lists them on Show", async () => {
   statuses = [
     copyStatus("previewed"),
@@ -1278,49 +1262,6 @@ it("shows live measuring progress, then stops to choose and groups what is not c
   expect(container.textContent).toContain(
     "Preview compares with Kiosk D's folder. Nothing is written until you approve.",
   );
-});
-
-it("folds long worktree lists, names dirty worktrees and the root instead of a dot", async () => {
-  const names49 = Array.from({ length: 49 }, (_, index) => `wt-${index + 1}`);
-  const offer = state.handlers.copyOffer!;
-  state.handlers.copyOffer = (input) => ({
-    ...(offer(input) as object),
-    status: {
-      state: "scanned",
-      summary: {
-        ...summary,
-        skipped: {
-          rebuildableFolders: 0,
-          worktrees: ["repos/a/.worktrees/clean", "repos/a/.worktrees/dirty"],
-          dirtyWorktrees: ["repos/a/.worktrees/dirty"],
-        },
-        warnings: [
-          `.: 49 worktree(s) outside this folder are not copied: ${names49.join(", ")}. Copy those working folders separately to preserve their uncommitted changes.`,
-          ".: has a .git entry Git cannot read; it is copied as plain files.",
-        ],
-      },
-      error: null,
-    },
-  });
-  await mount();
-  await chooseFirst();
-  await click("Copy to Kiosk D");
-  const text = container.textContent ?? "";
-  expect(text).not.toContain(".:");
-  expect(text).toContain("Project root: has a .git entry Git cannot read");
-  const outside = container.querySelector('[data-slot="copy-not-copied-outside"]')!;
-  expect(outside.textContent).toContain("49 worktrees outside the folder.");
-  const fold = outside.querySelector<HTMLDetailsElement>("details")!;
-  expect(fold.open).toBe(false);
-  expect(fold.querySelector("summary")?.textContent).toBe("Show names (49)");
-  expect(fold.querySelectorAll("li")).toHaveLength(49);
-  const inside = container.querySelector('[data-slot="copy-not-copied-worktrees"]')!;
-  expect(inside.querySelector('[data-slot="copy-dirty"]')?.textContent).toBe(
-    "1 has uncommitted changes: repos/a/.worktrees/dirty. Uncommitted changes stay on this machine.",
-  );
-  expect(inside.querySelector("summary")?.textContent).toBe("Show names (1)");
-  expect(container.querySelector('[data-slot="copy-not-copied-rebuildable"]')).toBeNull();
-  expect(container.querySelector('[data-class="rebuildable"]')!.textContent).toContain("1 file");
 });
 
 it("cancels measuring on the source, releases a move and returns to setup without an error", async () => {

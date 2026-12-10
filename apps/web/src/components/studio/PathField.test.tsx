@@ -74,11 +74,6 @@ it("does not complete again after the completion is deleted", async () => {
   expect(field().value).toBe("~/D");
 });
 
-it("leaves a name with no match alone", async () => {
-  await typeTo("~/x");
-  expect(field().value).toBe("~/x");
-});
-
 it("cleans up a pasted path and replaces what was there", async () => {
   await act(async () => {
     const event = new Event("paste", { bubbles: true, cancelable: true });

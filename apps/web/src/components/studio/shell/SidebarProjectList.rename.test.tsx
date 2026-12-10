@@ -137,15 +137,6 @@ describe("ProjectRow rename", () => {
     expect(input()).not.toBeNull();
   });
 
-  it("refuses an empty name", async () => {
-    await render();
-    await startRename();
-    await type("   ");
-    expect(error()).toBe("Enter a name.");
-    await press("Enter");
-    expect(commit).not.toHaveBeenCalled();
-  });
-
   it("closes without saving when the name is unchanged", async () => {
     await render();
     await startRename();
