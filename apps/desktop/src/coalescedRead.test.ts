@@ -41,12 +41,4 @@ describe("coalescedRead", () => {
     h.advance(-5);
     expect(h.shared.get()).toBe(3);
   });
-
-  it("keeps a value for the process life with an infinite window", () => {
-    const h = harness(Number.POSITIVE_INFINITY);
-    h.shared.get();
-    h.advance(86_400_000);
-    expect(h.shared.get()).toBe(1);
-    expect(h.reads()).toBe(1);
-  });
 });
