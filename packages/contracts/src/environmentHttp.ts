@@ -67,6 +67,7 @@ import {
 } from "./deviceSignIn.ts";
 import {
   ConnectDevicesApproveInput,
+  ConnectDevicesApproveOnFleetMachineInput,
   ConnectDevicesApproveResult,
   ConnectDevicesDenyInput,
   ConnectDevicesDenyResult,
@@ -1244,6 +1245,20 @@ class EnvironmentStudioFleetHttpApi extends HttpApiGroup.make("studioFleet")
       headers: OptionalBearerHeaders,
       payload: StudioFleetWorkersAllowInput,
       success: StudioFleetWorkersResult,
+      error: [
+        ...EnvironmentScopedOperationErrors,
+        EnvironmentHttpBadRequestError,
+        EnvironmentHttpForbiddenError,
+        EnvironmentHttpInternalServerError,
+      ],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    /** The owner's app approves its own device code on a headless fleet machine (1724). */
+    HttpApiEndpoint.post("approveDeviceOnFleetMachine", "/api/studio/fleet/devices/approve", {
+      headers: OptionalBearerHeaders,
+      payload: ConnectDevicesApproveOnFleetMachineInput,
+      success: ConnectDevicesApproveResult,
       error: [
         ...EnvironmentScopedOperationErrors,
         EnvironmentHttpBadRequestError,

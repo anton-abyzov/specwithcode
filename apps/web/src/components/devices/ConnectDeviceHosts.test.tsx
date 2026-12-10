@@ -49,6 +49,8 @@ const world = vi.hoisted(() => {
   };
 });
 
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("./ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
 vi.mock("@clerk/react", () => ({ useUser: () => ({ user: null }) }));
 vi.mock("../../cloud/publicConfig", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../cloud/publicConfig")>()),

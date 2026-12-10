@@ -36,6 +36,7 @@ import {
   inlineCodesVersion,
   subscribeInlineCodes,
 } from "./inlineApprovalCode";
+import { ApproveFromFleetMachine } from "./ApproveFromFleetMachine";
 import { readOwnDeviceForJoinCodes } from "./closedJoinCodes";
 import { makeLaterStore } from "./laterStore";
 import { hideWaitingCodes, useWaitingCodeHidden, useWaitingCodes } from "./waitingCodes";
@@ -422,7 +423,18 @@ function FloatingWaitingCard({
   return (
     <div className={FLOATING_CODE_LAYER_CLASS} data-device-waiting-layer>
       <div ref={card} className="pointer-events-auto">
-        <DeviceWaitingList waiting={waiting} deviceId={deviceId} onClose={onClose} />
+        <DeviceWaitingList
+          waiting={waiting}
+          deviceId={deviceId}
+          renderApprove={(entry) => (
+            <ApproveFromFleetMachine
+              environmentId={entry.id as EnvironmentId}
+              machine={entry.machine}
+              code={entry.code}
+            />
+          )}
+          onClose={onClose}
+        />
       </div>
     </div>
   );

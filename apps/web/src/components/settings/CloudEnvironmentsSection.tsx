@@ -29,6 +29,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { CloudMachineSignIn } from "./CloudMachineSignIn";
 import { LinuxApiKeyStep } from "./LinuxApiKeyStep";
 import { SshBootstrapSheet } from "./SshBootstrapSheet";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -477,6 +478,15 @@ function CloudEnvironmentCard({
       </p>
       {environment.state === "running" && environment.fleetMachineId !== null ? (
         <LinuxApiKeyStep machineLabel={environment.label} destination={null} />
+      ) : null}
+      {/* 1724: a subscription sign-in, under the datacenter warning just above. */}
+      {environment.state === "running" &&
+      environment.fleetMachineId !== null &&
+      environment.environmentId !== null ? (
+        <CloudMachineSignIn
+          environmentId={environment.environmentId as EnvironmentId}
+          label={environment.label}
+        />
       ) : null}
       {cloudCostLines(environment).map((line) => (
         <p key={line} className="text-muted-foreground" data-cloud-cost="">

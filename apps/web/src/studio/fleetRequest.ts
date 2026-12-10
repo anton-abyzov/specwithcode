@@ -159,6 +159,31 @@ export function requestFleetWorkersAllow(
   });
 }
 /**
+ * Approves a device code on a fleet machine with no screen (1724): this server
+ * forwards the code there with its own fleet key.
+ */
+export function requestApproveDeviceOnFleetMachine(
+  prepared: PreparedConnection,
+  input: { readonly machineId: string; readonly code: string },
+) {
+  return Effect.gen(function* () {
+    const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
+    const remoteAuthorization = yield* Effect.serviceOption(RemoteEnvironmentAuthorization);
+    return yield* executeAuthenticatedEnvironmentHttpRequest({
+      prepared,
+      signer,
+      remoteAuthorization,
+      group: "studioFleet",
+      method: "POST",
+      url: (base) => environmentEndpointUrl(base, "/api/studio/fleet/devices/approve"),
+      // The server allows that machine 15 seconds.
+      timeoutMs: 25000,
+      request: ({ client, headers }) =>
+        client.approveDeviceOnFleetMachine({ headers, payload: input }),
+    });
+  });
+}
+/**
  * Lets a fleet machine run workers on this server: this server invites it and
  * asks it to add and allow this one, with the management token it holds there.
  */

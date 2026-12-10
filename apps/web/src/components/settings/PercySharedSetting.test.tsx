@@ -60,7 +60,9 @@ vi.mock("../../studio/personalShareCommands", () => ({
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: { name: "set" | "status" | "undo" | "preview" }) => mocks[command.name],
 }));
-vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
+// The rest of the module stays real: the join card's machine list now reaches the connection catalog.
+vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   squashAtomCommandFailure: (result: { error: unknown }) => result.error,
 }));
 const fleet = vi.hoisted(() => ({

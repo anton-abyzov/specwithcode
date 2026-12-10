@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import { CheckIcon, LaptopIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
+import { useManagedMachineIds } from "../../cloud/managedMachines";
 import { usePrimaryCloudLinkState } from "../../cloud/primaryCloudLinkState";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { environmentCatalog } from "../../connection/catalog";
@@ -145,7 +146,12 @@ export function AccountJoinCardBody({
   const tx = useTx();
   const firstRun = variant === "first-run";
   const { refresh: refreshGrants } = useMachineWorkGrants(environmentId);
-  const { environments } = useEnvironments();
+  // 1724: cloud environments and SSH hosts this machine set up have their own
+  // fleet row with Allow workers, so the card does not offer them.
+  const managed = useManagedMachineIds(environmentId);
+  const environments = useEnvironments().environments.filter(
+    (environment) => !managed.has(environment.environmentId),
+  );
   const discovery = useRelayEnvironmentDiscovery();
   const openEnvironment = useAtomCommand(environmentCatalog.register, { reportFailure: false });
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
@@ -200,7 +206,9 @@ export function AccountJoinCardBody({
     (environment) =>
       environment.environmentId !== environmentId && !granted(environment.environmentId),
   );
-  const discovered = [...discovery.environments.values()];
+  const discovered = [...discovery.environments.values()].filter(
+    (entry) => !managed.has(entry.environment.environmentId),
+  );
   // Machines of this Persi Connect account that this app has not opened yet.
   const accountOnly = accountMachinesToOffer({
     discovered: discovered.map((entry) => entry.environment),

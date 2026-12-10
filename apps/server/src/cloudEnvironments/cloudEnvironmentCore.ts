@@ -30,6 +30,13 @@ import { makeSshHostRecords } from "./sshHostRecords.ts";
  * so the relay's own atomic reserve counts the VM under the inviting user.
  */
 export const ENROLMENT_TTL_MS = 30 * 60_000;
+/**
+ * Smallest memory a VM may have. On 1 GB the install ran out of memory and the VM
+ * linked only at minute 28 of its 30-minute window, too late to join the fleet (1724).
+ */
+export const MIN_MEMORY_GB = 2;
+const tooSmall = (catalog: CloudCatalog | null, sizeId: string) =>
+  (catalog?.sizes.find((size) => size.id === sizeId)?.memoryGb ?? MIN_MEMORY_GB) < MIN_MEMORY_GB;
 /** How long a Connect token handed over by a window is used for broker calls. */
 export const HELD_BEARER_TTL_MS = 50_000;
 /** How long a waiting VM's challenge request waits for a window's token. */
@@ -147,6 +154,8 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       name: _name,
       enrolmentHash: _hash,
       enrolmentExpiresAt: _expires,
+      workersPending: _workersPending,
+      workersPendingSince: _workersPendingSince,
       ...rest
     } = environment;
     return rest;
@@ -329,7 +338,8 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
 
   const catalog = Effect.gen(function* () {
     const provider = yield* requireProvider;
-    return yield* run("Sizes", provider.listSizes());
+    const listed = yield* run("Sizes", provider.listSizes());
+    return { ...listed, sizes: listed.sizes.filter((size) => size.memoryGb >= MIN_MEMORY_GB) };
   });
 
   const create = (input: {
@@ -357,6 +367,12 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         }
       }
       const prices = yield* provider.listSizes().pipe(Effect.orElseSucceed(() => null));
+      if (tooSmall(prices, input.sizeId)) {
+        return yield* fail(
+          "invalid_state",
+          `Pick a size with at least ${String(MIN_MEMORY_GB)} GB of memory: Persi does not finish installing on less.`,
+        );
+      }
       const key = yield* ports.randomKey;
       const enrolment = yield* openEnrolment;
       const name = `swc-${key}`;
@@ -903,9 +919,64 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         detail: null,
         enrolmentHash: null,
         enrolmentExpiresAt: null,
+        workersPending: true,
+        workersPendingSince: iso(),
         lastActiveAt: iso(),
       }));
+      // After the answer: minting the grant makes several calls to the VM, and the
+      // VM's curl would resend a slow POST (which its spent code now refuses).
+      yield* inBackground(allowPending(environment.id));
       return { status: 200, body: { id: added.success } } satisfies RelayAnswer;
+    });
+
+  /**
+   * Allows this machine's workers on a VM it created and that just joined (1724).
+   * Without it every new VM sat in needs_grant, and the only on-screen way out was a
+   * device code nobody can type on a headless server. A failure keeps the VM running
+   * and in the fleet; the idle sweep retries every minute.
+   */
+  const allowing = new Set<string>();
+  const ALLOW_RETRY_MS = 10 * 60_000;
+  const allowPending = (id: string) =>
+    Effect.gen(function* () {
+      // Claimed before any read, so the join and the sweep never allow at once.
+      if (allowing.has(id)) return;
+      allowing.add(id);
+      yield* Effect.gen(function* () {
+        const environment = (yield* ports.store.read).environments.find(
+          (entry) => entry.id === id,
+        );
+        if (
+          environment === undefined ||
+          environment.workersPending !== true ||
+          environment.fleetMachineId === null ||
+          environment.state !== "running"
+        )
+          return;
+        const since = Date.parse(environment.workersPendingSince ?? environment.updatedAt);
+        if (now() - since > ALLOW_RETRY_MS) {
+          yield* updateEnvironment(id, () => ({
+            workersPending: false,
+            detail:
+              "Its workers were not allowed automatically. Choose Allow workers on its row in Settings > Machines.",
+          }));
+          return;
+        }
+        const allowed = yield* ports.fleet
+          .allowWorkers(environment.fleetMachineId)
+          .pipe(Effect.result);
+        if (allowed._tag === "Success" && allowed.success === "later") return;
+        // A VM that went to sleep or away meanwhile keeps the detail its new state set.
+        yield* updateEnvironment(id, (current) =>
+          current.state !== "running"
+            ? {}
+            : allowed._tag === "Success"
+              ? { workersPending: false, detail: null }
+              : {
+                  detail: `Joined your fleet, but allowing its workers failed: ${allowed.failure} It retries every minute, or choose Allow workers on its row in Settings > Machines.`,
+                },
+        );
+      }).pipe(Effect.ensuring(Effect.sync(() => allowing.delete(id))));
     });
 
   // --- Idle sleep and wake on launch ---------------------------------------------------
@@ -998,6 +1069,10 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       )
         continue;
       yield* expireEnrolment(environment.id);
+    }
+    for (const environment of (yield* ports.store.read).environments) {
+      if (environment.workersPending === true && environment.state === "running")
+        yield* allowPending(environment.id);
     }
     const file = yield* ports.store.read;
     const slept: string[] = [];

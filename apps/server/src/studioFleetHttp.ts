@@ -16,6 +16,7 @@ import {
   StudioFleetUpdateError,
 } from "@specweave-studio/contracts";
 import type { TeamRulesRefusal } from "@specweave-studio/contracts";
+import { ConnectDevicesApproveResult } from "@specweave-studio/contracts/connectDevices";
 import {
   type StudioFleetInviteInput,
   type StudioFleetWorkerAccess,
@@ -780,6 +781,61 @@ export const layer = HttpApiBuilder.group(
                 (error) => new StudioFleetInviteError(fleetTailscaleSignInProblem(error)),
               ),
             );
+          }),
+        )
+        .handle("approveDeviceOnFleetMachine", ({ payload }) =>
+          Effect.gen(function* () {
+            // The code lets a device in there: never cached, never logged.
+            yield* noStore;
+            yield* requireGrantManager;
+            const fleetConfig = yield* attempt(() => readFleetConfig(config.baseDir));
+            const target = fleetConfig?.machines.find(
+              (machine) => machine.id === payload.machineId,
+            );
+            if (target === undefined)
+              return yield* new EnvironmentHttpBadRequestError({
+                message: new FleetError("unknown-machine").message,
+              });
+            const token = target.managementToken;
+            if (token === undefined)
+              return yield* new EnvironmentHttpBadRequestError({
+                message: `No management key for ${target.label} is saved here, so it cannot be approved from here.`,
+              });
+            const answer = yield* attempt(async () => {
+              const { response } = await fleetRequest(
+                fleetLink,
+                target,
+                "/api/auth/connect-devices/approve",
+                {
+                  method: "POST",
+                  token,
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ code: payload.code }),
+                  timeoutMs: 15_000,
+                },
+              );
+              return {
+                status: response.status,
+                body: await readBoundedJson(response, 16_384).catch(() => null),
+              };
+            });
+            if (answer.status === 403)
+              return yield* new EnvironmentHttpForbiddenError({
+                message: `${target.label} does not take approval from here: it has a desktop app (approve there), or it runs an older Persi (update it from Settings > Machines first).`,
+              });
+            const decoded = Schema.decodeUnknownOption(ConnectDevicesApproveResult)(answer.body);
+            if (answer.status !== 200 || Option.isNone(decoded))
+              return yield* new EnvironmentHttpInternalServerError({
+                message: `${target.label} did not approve the code (HTTP ${String(answer.status)}). Try again.`,
+              });
+            yield* Effect.logInfo(
+              "Approved this app's device on a fleet machine with its fleet key.",
+              {
+                machineId: target.id,
+                status: decoded.value.status,
+              },
+            );
+            return decoded.value;
           }),
         )
         .handle("allowFleetWorkers", ({ payload }) =>
