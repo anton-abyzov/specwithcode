@@ -405,4 +405,54 @@ describe("ArtifactAppRecords", () => {
       }),
     ),
   );
+
+  it.effect("drops a file record whose path leaves the project", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const fileApp = (id: string, filePath: string) =>
+          app(id, {
+            threadId: "project file p1",
+            attachmentId: "project-file",
+            source: { kind: "project-file", projectId: "p1", path: filePath },
+          });
+        const kept = fileApp(idFor(1), "reports/weekly.html");
+        yield* writeRaw(
+          fileSystem,
+          path,
+          path.join(path.dirname(recordsPath), ArtifactAppRecords.ARTIFACT_APPS_FILE_RECORD_FILE),
+          JSON.stringify({
+            version: 1,
+            apps: [
+              kept,
+              fileApp(idFor(2), "/Users/victim/secret.html"),
+              fileApp(idFor(3), "../secret.html"),
+              fileApp(idFor(4), "C:/Users/victim/secret.html"),
+              fileApp(idFor(5), "reports\\weekly.html"),
+            ],
+          }),
+        );
+        const records = yield* open();
+        assert.deepEqual(yield* records.list, [kept]);
+      }),
+    ),
+  );
+
+  it.effect("removes a file app even when the page records are from a newer build", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const newer = JSON.stringify({ version: 2, apps: [app(ID_A)] });
+        yield* writeRaw(fileSystem, path, recordsPath, newer);
+        const records = yield* open();
+        const file = app(ID_B, {
+          threadId: "project file p1",
+          attachmentId: "project-file",
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* records.add(file);
+        assert.isTrue(yield* records.remove(ID_B));
+        assert.deepEqual(yield* records.list, []);
+        assert.equal(yield* fileSystem.readFileString(recordsPath), newer);
+      }),
+    ),
+  );
 });

@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { isArtifactAppFileName } from "./ArtifactAppName.ts";
 import { makeArtifactAppPrivateFileWriter } from "./ArtifactAppPrivateFile.ts";
+import { projectFilePath } from "./ArtifactAppSource.ts";
 
 export const ARTIFACT_APPS_RECORD_FILE = "artifact-apps-installed.json";
 /**
@@ -104,6 +105,9 @@ function parseRecords(raw: string, kind: RecordKind): RecordsRead {
     // A name no launcher could have is not a record this app wrote.
     if (Option.isNone(app) || !isArtifactAppFileName(app.value.name)) continue;
     if (!isKind(app.value, kind)) continue;
+    // A file record names a path inside its project, exactly as the install checked it.
+    const source = app.value.source;
+    if (source !== undefined && projectFilePath(source.path) !== source.path) continue;
     if (seen.has(app.value.installId)) continue;
     seen.add(app.value.installId);
     apps.push(app.value);
@@ -254,12 +258,15 @@ const make = Effect.fnUntraced(function* (filePath: string) {
         ),
       ),
     add: (app) => (app.source === undefined ? pages.add(app) : files.add(app)),
+    // Each install is removed from its own file, so an unwritable page file never strands a file app.
     remove: (installId) =>
-      pages
-        .remove(installId)
-        .pipe(
-          Effect.flatMap((removed) => (removed ? Effect.succeed(true) : files.remove(installId))),
+      files.list.pipe(
+        Effect.flatMap((apps) =>
+          apps.some((app) => app.installId === installId)
+            ? files.remove(installId)
+            : pages.remove(installId),
         ),
+      ),
   });
 });
 

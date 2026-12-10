@@ -59,6 +59,8 @@ export function ProjectFileAppWindow(props: {
     });
     return () => {
       cancelled = true;
+      // The shell forgets the address on close, so the frame waits for the next open's answer.
+      setOpened(null);
       void callArtifactAppPermissions({ action: "close" });
     };
   }, [src]);

@@ -42,6 +42,10 @@ describe("projectFilePath", () => {
       "/etc/passwd.html",
       "C:\\Users\\me\\x.html",
       "c:x.html",
+      "./C:/Users/victim/secret.html",
+      ".\\C:\\Users\\victim\\secret.html",
+      "./c:secret.html",
+      "reports/x.html:stream.html",
       "\\\\host\\share\\x.html",
       "//host/share/x.html",
       "reports/../../x.html",
@@ -105,23 +109,27 @@ describe("isSameArtifactAppInstall", () => {
     expect(isSameArtifactAppInstall(record({}), { ...page, environmentId: "m4" })).toBe(false);
   });
 
-  it("matches a file by project and path, ignoring case where the folders do", () => {
-    expect(isSameArtifactAppInstall(fileRecord, fileInput, "darwin")).toBe(true);
-    expect(isSameArtifactAppInstall(fileRecord, fileInput, "win32")).toBe(true);
-    expect(isSameArtifactAppInstall(fileRecord, fileInput, "linux")).toBe(false);
+  it("matches a file by project and exact path, on any machine", () => {
     expect(
-      isSameArtifactAppInstall(
-        fileRecord,
-        { ...fileInput, source: { ...fileInput.source, projectId: "p2" } },
-        "darwin",
-      ),
+      isSameArtifactAppInstall(fileRecord, {
+        ...fileInput,
+        source: { ...fileInput.source, path: "reports/weekly.html" },
+      }),
+    ).toBe(true);
+    // The file may sit on a machine whose folders keep case: a second app, never the wrong file.
+    expect(isSameArtifactAppInstall(fileRecord, fileInput)).toBe(false);
+    expect(
+      isSameArtifactAppInstall(fileRecord, {
+        ...fileInput,
+        source: { ...fileInput.source, path: "reports/weekly.html", projectId: "p2" },
+      }),
     ).toBe(false);
   });
 
   it("never matches a page with a file", () => {
-    expect(isSameArtifactAppInstall(record({}), fileInput, "darwin")).toBe(false);
+    expect(isSameArtifactAppInstall(record({}), fileInput)).toBe(false);
     expect(
-      isSameArtifactAppInstall(fileRecord, { ...page, threadId: fileRecord.threadId }, "darwin"),
+      isSameArtifactAppInstall(fileRecord, { ...page, threadId: fileRecord.threadId }),
     ).toBe(false);
   });
 });

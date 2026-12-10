@@ -17,9 +17,13 @@ export function installableProjectFilePath(artifact: ProjectArtifact): string | 
   const { path } = artifact;
   if (path === null || artifact.root !== null || artifact.missing) return null;
   if (artifact.app !== null || artifact.report !== null || artifact.design !== null) return null;
-  if (!/\.html?$/i.test(path)) return null;
-  if (path.startsWith("/") || path.startsWith("\\") || /^[A-Za-z]:/.test(path)) return null;
-  if (path.split(/[\\/]/).includes("..")) return null;
+  if (!/\.html?$/i.test(path) || path.length > 1024) return null;
+  // The same rules the desktop applies: no control characters, nothing absolute, no `..`,
+  // and no colon in any segment, so `./C:/x` is no drive path once `.` is dropped.
+  if (/[\u0000-\u001f\u007f]/.test(path)) return null;
+  if (path.startsWith("/") || path.startsWith("\\")) return null;
+  const segments = path.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
+  if (segments.some((segment) => segment === ".." || segment.includes(":"))) return null;
   return path;
 }
 

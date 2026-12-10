@@ -31,9 +31,13 @@ export function projectFilePath(path: string): string | null {
     if (code < 0x20 || code === 0x7f) return null;
   }
   const slashed = path.replaceAll("\\", "/");
-  if (slashed.startsWith("/") || /^[A-Za-z]:/.test(slashed)) return null;
+  if (slashed.startsWith("/")) return null;
   const segments = slashed.split("/").filter((segment) => segment !== "" && segment !== ".");
-  if (segments.length === 0 || segments.some((segment) => segment === "..")) return null;
+  // Checked on the segments themselves: `./C:/x` is a drive path once `.` is dropped. No
+  // colon at all, so no drive letter anywhere and no Windows alternate data stream.
+  if (segments.length === 0 || segments.some((segment) => segment === ".." || segment.includes(":"))) {
+    return null;
+  }
   const relative = segments.join("/");
   return /\.html?$/i.test(relative) ? relative : null;
 }
@@ -75,19 +79,15 @@ export function artifactAppInstallRequest(
   };
 }
 
-/** How a path compares: Windows and macOS folders ignore case, Linux's do not. */
-function pathKey(path: string, platform: NodeJS.Platform): string {
-  return platform === "linux" ? path : path.toLowerCase();
-}
-
 /**
  * Whether a record is this install: a page by machine, thread and title (the
  * newest page with the title is shown), a file by machine, project and path.
+ * Paths compare exactly: the file may live on another machine whose folders
+ * do keep case, and a second app for one file beats reopening the wrong one.
  */
 export function isSameArtifactAppInstall(
   app: DesktopArtifactApp,
   input: DesktopArtifactAppInstallInput,
-  platform: NodeJS.Platform = process.platform,
 ): boolean {
   if (app.environmentId !== input.environmentId) return false;
   if (app.source === undefined || input.source === undefined) {
@@ -100,6 +100,6 @@ export function isSameArtifactAppInstall(
   }
   return (
     app.source.projectId === input.source.projectId &&
-    pathKey(app.source.path, platform) === pathKey(input.source.path, platform)
+    app.source.path === input.source.path
   );
 }

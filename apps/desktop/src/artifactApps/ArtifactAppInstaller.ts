@@ -949,7 +949,7 @@ const make = Effect.gen(function* () {
   });
 
   const sameInstall = (app: DesktopArtifactApp, input: DesktopArtifactAppInstallInput) =>
-    isSameArtifactAppInstall(app, input, host.platform);
+    isSameArtifactAppInstall(app, input);
 
   // Titles compare as their app names do: sanitized, then folded for case and look-alikes.
   const titleKey = (title: string) => foldArtifactAppName(sanitizeArtifactAppName(title));
