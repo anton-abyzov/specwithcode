@@ -1,7 +1,14 @@
 import { ThreadId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { openDecisionOf, withOpenDecisionNote } from "./openDecisionNote.ts";
+import { formatStudioThreadLink } from "@specweave-studio/shared/studioThreadLinks";
+
+import {
+  linkedTopicsOf,
+  openDecisionOf,
+  topicShowsNothingOpen,
+  withOpenDecisionNote,
+} from "./openDecisionNote.ts";
 
 const ask =
   "two decisions are yours. Hero: Glass, Molten or Metal? App icon: refine D, or stay with A?";
@@ -52,5 +59,59 @@ describe("withOpenDecisionNote", () => {
     for (const text of ["/compact", "  /review the diff", "$deploy now"]) {
       expect(withOpenDecisionNote({ text, openDecision: ask, sentByPerson: true })).toBe(text);
     }
+  });
+});
+
+// A coordinator passed on a worker's card; the worker's card was answered and
+// its report said "Blockers: none", yet each later turn restated it (1772).
+const worker = "thread:delegated-task:command%3Amcp%3Aw1%3Adelegate-task%3Acpu-check";
+const relay = `The question from ${formatStudioThreadLink(worker, "CPU check")} is still open: should it stop the helper process?`;
+
+describe("linkedTopicsOf", () => {
+  it("reads each topic the decision links on this machine, once", () => {
+    const topics = linkedTopicsOf(`${relay} See ${formatStudioThreadLink(worker, "CPU check")}.`);
+    expect(topics).toEqual([{ label: "CPU check", candidates: [worker, expect.any(String)] }]);
+  });
+
+  it("leaves out other machines' threads and other links", () => {
+    expect(
+      linkedTopicsOf(
+        `Merge [#12](https://github.com/o/r/pull/12) and ${formatStudioThreadLink(worker, "CPU check", "env-2")}.`,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("topicShowsNothingOpen", () => {
+  const quiet = { activeRunId: null, pendingRuntimeRequest: null, reportedBlocker: null };
+  it("is true only for a readable topic with no card, no Blockers and no running turn", () => {
+    expect(topicShowsNothingOpen(quiet)).toBe(true);
+    expect(topicShowsNothingOpen(null)).toBe(false);
+    expect(topicShowsNothingOpen({ ...quiet, reportedBlocker: "Stop the helper?" })).toBe(false);
+    expect(topicShowsNothingOpen({ ...quiet, reportedBlocker: "Waiting for CI." })).toBe(false);
+    expect(topicShowsNothingOpen({ ...quiet, activeRunId: "run:1" as never })).toBe(false);
+    expect(
+      topicShowsNothingOpen({ ...quiet, pendingRuntimeRequest: { id: "ask:1" } as never }),
+    ).toBe(false);
+  });
+});
+
+describe("withOpenDecisionNote settled topics", () => {
+  it("tells the agent a passed-on question was settled in its topic", () => {
+    const note = withOpenDecisionNote({
+      text: "Retry once.",
+      openDecision: relay,
+      sentByPerson: true,
+      settledTopics: ["CPU check"],
+    });
+    expect(note).toContain('nothing open in "CPU check" now');
+    expect(note).toContain("do not ask it again");
+    expect(note.endsWith("\n\nRetry once.")).toBe(true);
+  });
+
+  it("says nothing of topics when none is settled", () => {
+    const note = withOpenDecisionNote({ text: "Hi", openDecision: relay, sentByPerson: true });
+    expect(note).not.toContain("nothing open in");
+    expect(note).toContain("End your reply with a **Blockers:** paragraph");
   });
 });

@@ -1,5 +1,6 @@
 import type { OrchestrationV2ThreadShell } from "@specweave-studio/contracts";
 import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
+import { parseStudioThreadHref } from "@specweave-studio/shared/studioThreadLinks";
 
 type ReportingThread = Pick<OrchestrationV2ThreadShell, "lineage"> & {
   readonly creationSource?: OrchestrationV2ThreadShell["creationSource"] | undefined;
@@ -60,16 +61,74 @@ export function canCarryOpenDecisionNote(thread: ReportingThread, text: string):
   return !reportGoesToParentAgent(thread) && !COMMAND_LINE.test(text);
 }
 
+/** A topic an open decision links, as the decision names it. */
+export interface LinkedTopic {
+  readonly label: string;
+  /** Thread IDs the link may name, most likely first (see parseStudioThreadHref). */
+  readonly candidates: readonly string[];
+}
+
+const TOPIC_LINK = /\[([^\]\n]{1,200})\]\((studio:\/\/thread\/[^)\s]+)\)/gu;
+
+/**
+ * The topics on this machine an open decision links. A coordinator that
+ * passes on a worker's question links the worker, so its decision is only as
+ * open as that worker's. A link to another machine's thread is left out: its
+ * state cannot be read here.
+ */
+export function linkedTopicsOf(openDecision: string): LinkedTopic[] {
+  const topics: LinkedTopic[] = [];
+  for (const match of openDecision.matchAll(TOPIC_LINK)) {
+    const candidates = parseStudioThreadHref(match[2]!);
+    if (candidates === null) continue;
+    if (topics.some((topic) => topic.candidates[0] === candidates[0])) continue;
+    topics.push({ label: match[1]!.trim(), candidates });
+  }
+  return topics;
+}
+
+/**
+ * Whether a linked topic shows the person nothing now: no card, no Blockers
+ * part (not even a wait) and no turn running that could ask one. A topic
+ * that cannot be read is never settled.
+ */
+export function topicShowsNothingOpen(
+  shell:
+    | (Pick<OrchestrationV2ThreadShell, "activeRunId" | "pendingRuntimeRequest"> & {
+        readonly reportedBlocker?: string | null | undefined;
+      })
+    | null
+    | undefined,
+): boolean {
+  return (
+    shell != null &&
+    shell.activeRunId === null &&
+    shell.pendingRuntimeRequest === null &&
+    !shell.reportedBlocker?.trim()
+  );
+}
+
 export function withOpenDecisionNote(input: {
   readonly text: string;
   readonly openDecision: string | null;
   /** Whether the person typed the message that starts this turn. */
   readonly sentByPerson: boolean;
+  /**
+   * Labels of topics the decision links that show the person nothing open
+   * now. An agent that passed on a topic's question restates it otherwise,
+   * turn after turn, long after the topic was answered (1772).
+   */
+  readonly settledTopics?: readonly string[];
 }): string {
   if (input.openDecision === null || COMMAND_LINE.test(input.text)) return input.text;
   const sender = input.sentByPerson
     ? "The user's message below may answer it, part of it, or something else."
     : "The message below is not from the user, so it is not their answer unless it quotes one.";
-  const note = `[Persi: this thread still shows the user a decision your earlier report asked for: ${JSON.stringify(input.openDecision)}. It stays open until a report of yours says otherwise. ${sender} End your reply with a **Blockers:** paragraph that restates whatever is still unanswered, or "**Blockers:** none" once the user's answer settles all of it.]`;
+  const settled = input.settledTopics ?? [];
+  const settledNote =
+    settled.length === 0
+      ? ""
+      : ` Persi shows the user nothing open in ${settled.map((label) => JSON.stringify(label)).join(", ")} now: no open card, no Blockers and no running turn. A question you passed on from ${settled.length === 1 ? "that topic" : "those topics"} is settled: do not ask it again.`;
+  const note = `[Persi: this thread still shows the user a decision your earlier report asked for: ${JSON.stringify(input.openDecision)}. It stays open until a report of yours says otherwise.${settledNote} ${sender} End your reply with a **Blockers:** paragraph that restates whatever is still unanswered, or "**Blockers:** none" once the user's answer settles all of it.]`;
   return input.text.length === 0 ? note : `${note}\n\n${input.text}`;
 }

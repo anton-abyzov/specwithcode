@@ -53,7 +53,11 @@ import {
   setNotificationBadge,
   unlockNotificationAudio,
 } from "../threadNotifications";
-import { useActiveNotificationThread } from "../hooks/useActiveNotificationThread";
+import {
+  useActiveNotificationThread,
+  useOnScreenProjects,
+} from "../hooks/useActiveNotificationThread";
+import { alertQuestion, alertThreadLabel, alertThreadName } from "./threadAlertText";
 import { resolveThreadAlertStatus } from "./Sidebar.logic";
 import { notificationsConnected, useNotificationsConnected } from "../notificationConnection";
 import { deliverNotificationOnce } from "../notificationHistory";
@@ -76,6 +80,7 @@ import { CoordinatorStepNotifications } from "./CoordinatorStepNotifications";
 import { isAccessWait } from "../studio/accessWait";
 import { paneWords } from "../studio/assistantTerms";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
+import { projectDisplayTitle } from "@specweave-studio/contracts";
 import { currentRemoteWorkerLaunchers } from "../studio/remoteWorkerLaunchers";
 import { useMachineIdentities } from "../studio/machineIdentity";
 import { ActionMachineName, actionMachineAt, onMachineText } from "../studio/actionMachine";
@@ -309,6 +314,8 @@ function EnvironmentNotifications({
   const assistantIds = useRef(new Set<ProjectId>());
   // A coordinator under a custom id still has workers that ask the person.
   const coordinatorIds = useRef(new Map<ProjectId, string>());
+  // Alerts name a project, and a coordinator, by its current display name.
+  const projectTitles = useRef(new Map<ProjectId, string>());
   useLayoutEffect(() => {
     const here = projects.filter((project) => project.environmentId === environmentId);
     coordinatorIds.current = new Map(
@@ -323,6 +330,9 @@ function EnvironmentNotifications({
     );
     assistantIds.current = new Set(
       here.filter((project) => isPersonalAssistantProject(project)).map((project) => project.id),
+    );
+    projectTitles.current = new Map(
+      here.map((project) => [project.id, projectDisplayTitle(project)]),
     );
   }, [projects, environmentId]);
   const latest = useRef({ threads, mode, inAppNotificationsEnabled, inputNeededAlertsEnabled });
@@ -344,6 +354,11 @@ function EnvironmentNotifications({
   useLayoutEffect(() => {
     latestActiveThread.current = activeThread;
   }, [activeThread]);
+  const onScreenProjects = useOnScreenProjects();
+  const latestOnScreenProjects = useRef(onScreenProjects);
+  useLayoutEffect(() => {
+    latestOnScreenProjects.current = onScreenProjects;
+  }, [onScreenProjects]);
   // The person is looking at the thread now, so its question needs no card.
   useEffect(() => {
     if (activeEnvironmentId === environmentId && activeThreadId)
@@ -621,6 +636,27 @@ function EnvironmentNotifications({
                       id === environmentId ? identityOfRef.current.environmentLabel : undefined,
                   });
             const onActionMachine = (text: string) => onMachineText(text, actionMachine?.name);
+            // Which thread asks, by its current name, with its project when the
+            // person is looking at another one, and what it asks (1772).
+            const projectTitle =
+              thread.projectId == null
+                ? null
+                : (projectTitles.current.get(thread.projectId) ?? null);
+            const threadName = alertThreadName({
+              threadId: thread.id,
+              title: thread.title,
+              projectTitle,
+            });
+            const onScreen = latestOnScreenProjects.current;
+            const activeNow = latestActiveThread.current;
+            const projectOnScreen =
+              onScreen !== null
+                ? onScreen.has(`${environmentId}:${thread.projectId}`)
+                : activeNow?.environmentId === environmentId &&
+                  latest.current.threads?.find((candidate) => candidate.id === activeNow.threadId)
+                    ?.projectId === thread.projectId;
+            const threadLabel = alertThreadLabel({ threadName, projectTitle, projectOnScreen });
+            const question = kind === "action" ? alertQuestion(currentRaw) : null;
             const baseTitle = say(
               kind === "stalled"
                 ? "No activity in thread"
@@ -743,7 +779,15 @@ function EnvironmentNotifications({
                       ? "error"
                       : "warning",
                 title: toastTitle,
-                description: thread.title,
+                description:
+                  question === null ? (
+                    threadLabel
+                  ) : (
+                    <>
+                      <span className="block">{threadLabel}</span>
+                      <span className="block text-muted-foreground">{question}</span>
+                    </>
+                  ),
                 // A question stays on screen until it is answered, opened or
                 // dismissed: the thread is blocked until then (1552).
                 ...(kind === "action" ? { timeout: 0 } : {}),
@@ -789,13 +833,12 @@ function EnvironmentNotifications({
               return false;
             const tag = `${environmentId}:${thread.id}`;
             // Like other macOS apps: the thread's name on top, what happened below.
-            const threadName = thread.title.trim();
             const systemTitle =
-              threadName.length === 0
+              threadLabel.length === 0
                 ? title
-                : threadName.length > SYSTEM_TITLE_MAX_LENGTH
-                  ? `${threadName.slice(0, SYSTEM_TITLE_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
-                  : threadName;
+                : threadLabel.length > SYSTEM_TITLE_MAX_LENGTH
+                  ? `${threadLabel.slice(0, SYSTEM_TITLE_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
+                  : threadLabel;
             const systemBody = onActionMachine(
               kind === "stalled" && health !== null
                 ? `No activity for ${Math.floor(health.idleMs / 60_000)} min. Stop or continue it.`
@@ -813,7 +856,7 @@ function EnvironmentNotifications({
                             ? "Usage limit reached"
                             : status === "failed"
                               ? "Stopped with an error"
-                              : "Waiting for your answer",
+                              : (question ?? "Waiting for your answer"),
             );
             const bridge = window.desktopBridge;
             if (bridge?.showThreadNotification) {

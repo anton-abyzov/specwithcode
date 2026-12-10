@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   settled: false,
   deleted: false,
   present: true,
+  blocker: null as string | null,
 
   active: { environmentId: "env-1", threadId: "other-thread" },
   focused: true,
@@ -120,6 +121,7 @@ function mockThreadShell() {
           : null,
     latestVisibleMessage: null,
     latestUserMessageAt: null,
+    reportedBlocker: state.blocker,
     hasActionableProposedPlan: state.plan,
     heldQueuedCount: state.held,
     pendingBackgroundTasks: state.background,
@@ -170,6 +172,7 @@ vi.mock("../state/entities", () => ({
     {
       environmentId: "env-1",
       id: "project-1",
+      title: "Persi",
       workspaceSettings: state.level === undefined ? undefined : { notifications: state.level },
     },
   ],
@@ -281,6 +284,7 @@ beforeEach(() => {
     settled: false,
     deleted: false,
     present: true,
+    blocker: null,
     active: { environmentId: "env-1", threadId: "other-thread" },
     focused: true,
     visible: "visible",
@@ -384,5 +388,50 @@ describe("needs-you toasts stay until answered or opened (1552)", () => {
     await complete();
     expect(state.add).toHaveBeenCalledTimes(1);
     expect(state.add.mock.calls[0]?.[0]).not.toHaveProperty("timeout");
+  });
+});
+
+describe("an input-needed card says which thread asks what (1772)", () => {
+  const relay = "Should [CPU check](studio://thread/t2) stop the **helper** process?";
+
+  beforeEach(() => {
+    state.inputAlerts = true;
+    state.idle = true;
+  });
+
+  const description = () => {
+    const shown = state.add.mock.calls.at(-1)?.[0] as { description: unknown } | undefined;
+    return JSON.stringify(shown?.description);
+  };
+
+  it("names the project and quotes the report's open Blockers", async () => {
+    await render();
+    state.blocker = relay;
+    await render();
+    expect(state.add).toHaveBeenCalledTimes(1);
+    expect(description()).toContain("Persi · Fix the login form");
+    expect(description()).toContain("Should CPU check stop the helper process?");
+  });
+
+  it("leaves the project out while its page is on screen", async () => {
+    state.active = { projectKey: "persi" } as never;
+    state.groups = [
+      { projectKey: "persi", memberProjects: [{ environmentId: "env-1", id: "project-1" }] },
+    ];
+    await render();
+    state.blocker = relay;
+    await render();
+    expect(description()).toContain('"Fix the login form"');
+    expect(description()).not.toContain("Persi ·");
+  });
+
+  it("closes the card once the next report says Blockers: none", async () => {
+    await render();
+    state.blocker = relay;
+    await render();
+    expect(state.close).not.toHaveBeenCalled();
+    state.blocker = null;
+    await render();
+    expect(state.close).toHaveBeenCalledWith("toast-1");
   });
 });
