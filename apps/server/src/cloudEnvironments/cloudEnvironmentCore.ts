@@ -30,6 +30,13 @@ import { makeSshHostRecords } from "./sshHostRecords.ts";
  * so the relay's own atomic reserve counts the VM under the inviting user.
  */
 export const ENROLMENT_TTL_MS = 30 * 60_000;
+/**
+ * Smallest memory a VM may have. On 1 GB the install ran out of memory and the VM
+ * linked only at minute 28 of its 30-minute window, too late to join the fleet (1724).
+ */
+export const MIN_MEMORY_GB = 2;
+const tooSmall = (catalog: CloudCatalog | null, sizeId: string) =>
+  (catalog?.sizes.find((size) => size.id === sizeId)?.memoryGb ?? MIN_MEMORY_GB) < MIN_MEMORY_GB;
 /** How long a Connect token handed over by a window is used for broker calls. */
 export const HELD_BEARER_TTL_MS = 50_000;
 /** How long a waiting VM's challenge request waits for a window's token. */
@@ -329,7 +336,8 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
 
   const catalog = Effect.gen(function* () {
     const provider = yield* requireProvider;
-    return yield* run("Sizes", provider.listSizes());
+    const listed = yield* run("Sizes", provider.listSizes());
+    return { ...listed, sizes: listed.sizes.filter((size) => size.memoryGb >= MIN_MEMORY_GB) };
   });
 
   const create = (input: {
@@ -357,6 +365,12 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         }
       }
       const prices = yield* provider.listSizes().pipe(Effect.orElseSucceed(() => null));
+      if (tooSmall(prices, input.sizeId)) {
+        return yield* fail(
+          "invalid_state",
+          `Pick a size with at least ${String(MIN_MEMORY_GB)} GB of memory: Persi does not finish installing on less.`,
+        );
+      }
       const key = yield* ports.randomKey;
       const enrolment = yield* openEnrolment;
       const name = `swc-${key}`;

@@ -326,6 +326,45 @@ describe("cloud environment lifecycle (mocked Hetzner)", () => {
     }),
   );
 
+  it.live("a size under 2 GB is hidden and refused before any server exists", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      const catalog = yield* t.core.catalog;
+      expect(catalog.sizes.map((size) => size.id)).toEqual(["cpx22"]);
+      const error = yield* Effect.flip(
+        t.core.create({ label: "Tiny", sizeId: "cpx02", location: "hel1" }),
+      );
+      expect(error.reason).toContain("at least 2 GB");
+      expect(t.hetzner.billable()).toEqual({ servers: 0, snapshots: 0, primaryIps: 0 });
+    }),
+  );
+
+  it.live("a VM woken before it ever joined the fleet still joins", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t, { fleet: false });
+      t.advance(31 * 60_000);
+      yield* t.core.idleSweep;
+      const stuck = (yield* t.core.snapshot).environments[0]!;
+      expect(stuck).toMatchObject({ state: "failed", fleetMachineId: null });
+      yield* t.core.sleep("env-abc123");
+      yield* t.core.settle;
+      yield* t.core.wake("env-abc123");
+      const script = t.userData.at(-1)!;
+      expect(script.wake).toBe(true);
+      // The fleet step is guarded by the marker alone, not by WAKE=0.
+      expect(script.text).toContain('if [ ! -f "$MARKER" ]; then');
+      expect(script.text).toContain("fleet invite");
+      yield* enrolVm(t);
+      expect((yield* t.core.snapshot).environments[0]).toMatchObject({
+        state: "running",
+        fleetMachineId: "vm-1",
+      });
+      expect(t.fleet).toEqual(["swc-machine-line"]);
+    }),
+  );
+
   it.live("wake at a full limit says why and offers the own route", () =>
     Effect.gen(function* () {
       const t = yield* setup({ maxTunnels: 2 });
