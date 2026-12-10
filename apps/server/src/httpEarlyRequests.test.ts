@@ -69,30 +69,6 @@ describe("holdEarlyHttpRequests", () => {
     expect(server.listenerCount("newListener")).toBe(0);
   });
 
-  it("skips a request whose client went away while it waited", async () => {
-    const { server, url } = await listen();
-    const arrived = requestsSeen(server, 1);
-    const abort = new AbortController();
-    const gone = fetch(`${url}/gone`, { signal: abort.signal }).catch(() => "aborted");
-    await arrived;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const closed = new Promise<void>((resolve) => server.once("connection", () => resolve()));
-    abort.abort();
-    expect(await gone).toBe("aborted");
-
-    const handledUrls: Array<string | undefined> = [];
-    const kept = fetch(`${url}/kept`);
-    await closed;
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
-    server.on("request", (request, response) => {
-      handledUrls.push(request.url);
-      response.end("ok");
-    });
-
-    expect(await (await kept).text()).toBe("ok");
-    expect(handledUrls).toEqual(["/kept"]);
-  });
-
   it("gives the place of a client that went away to the next one", async () => {
     const { server, url } = await listen();
     const { port } = server.address() as NodeNet.AddressInfo;

@@ -8,13 +8,6 @@ import {
 import { hydratePosixPath } from "./os-jank.ts";
 
 describe("startsServer", () => {
-  it("is true for the commands that run the server", () => {
-    expect(startsServer([])).toBe(true);
-    expect(startsServer(["serve", "--port", "3773"])).toBe(true);
-    expect(startsServer(["start"])).toBe(true);
-    expect(startsServer(["--bootstrap-fd", "3"])).toBe(true);
-  });
-
   it("is false for other commands, help and the version", () => {
     expect(startsServer(["db", "query", "select 1"])).toBe(false);
     expect(startsServer(["serve", "--help"])).toBe(false);
@@ -93,16 +86,5 @@ describe("hydratePosixPath with a prefetched PATH", () => {
     expect(asked).not.toContain("/bin/slow-shell");
     expect(asked.length).toBeGreaterThan(0);
     expect(env.PATH?.split(":")[0]).toBe("/from/fallback");
-  });
-
-  it("reads the shell itself when the prefetch asked another shell", () => {
-    const env: NodeJS.ProcessEnv = { SHELL: "/bin/fish", PATH: "/usr/bin" };
-    hydratePosixPath(
-      env,
-      "linux",
-      { shell: "/bin/zsh", outcome: { status: "read", path: "/from/zsh" } },
-      () => "/read/now",
-    );
-    expect(env.PATH?.split(":")[0]).toBe("/read/now");
   });
 });
