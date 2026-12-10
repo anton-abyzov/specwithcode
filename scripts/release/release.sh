@@ -517,6 +517,11 @@ prefetch_test_objects() {
         continue
       fi
     fi
+    # No branch reaches most of these, and git's own gc drops such commits two weeks on (it runs
+    # after a fetch). Some exist in no other place, so a ref of their own keeps them.
+    if ! t pinned-kept -C "$TEST" -- git rev-parse -q --verify "refs/release-baselines/$sha^{commit}" > /dev/null; then
+      x keep-pinned -C "$TEST" -- git update-ref "refs/release-baselines/$sha" "$sha"
+    fi
     tips+=(--negotiation-tip="$sha")
   done
   if [ ${#absent[@]} -gt 0 ]; then say "stage1: not on $PRIVATE_REPO, so stage-1 tests cannot read: ${absent[*]}"; fi

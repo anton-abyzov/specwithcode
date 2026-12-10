@@ -757,6 +757,21 @@ ci_pinned_fetched() {
 }
 check 'a --ci release fetches the commits the stage-1 audits pin, with full history, before the tests' ci_pinned_fetched
 rm -rf "$STAGE"
+stub_set "RELEASE_STUB_OUTPUT=pinned-objects=$PROBE" RELEASE_STUB_STATUS=pinned-kept=1
+ci_pinned_kept() {
+  run 0 1.6.0 --ci --stop-after stage1 || return 1
+  ci_jobs_after keep-pinned && [ -z "$(stage_line stage1 fetch-pinned)" ] &&
+    stage_line stage1 keep-pinned | grep -qxF "git update-ref refs/release-baselines/$PROBE $PROBE"
+}
+check '... and gives a pinned commit a ref of its own, so git gc does not drop it' ci_pinned_kept
+rm -rf "$STAGE"
+stub_set "RELEASE_STUB_OUTPUT=pinned-objects=$PROBE" RELEASE_STUB_STATUS=
+ci_pinned_already_kept() {
+  run 0 1.6.0 --ci --stop-after stage1 || return 1
+  [ -z "$(stage_line stage1 keep-pinned)" ]
+}
+check '... once: a commit that has its ref is left alone' ci_pinned_already_kept
+rm -rf "$STAGE"
 stub_set RELEASE_STUB_STATUS=candidate-complete=1
 ci_backfill_refused() {
   run 1 1.6.0 --ci --stop-after stage1 || return 1
