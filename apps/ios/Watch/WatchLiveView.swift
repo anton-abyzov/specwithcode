@@ -101,7 +101,9 @@ private final class WatchLiveRun {
         if let problem = error as? LiveUnavailable {
           if problem == .unsupported, let system = turn?.microphoneError {
             // The Watch's own microphone or audio engine refused, not the Mac.
-            finish(.unsupported, "The Watch’s microphone could not start: \(system.localizedDescription)")
+            // Our own refusal (no input route, no converter) has no system text worth showing.
+            let detail = system is LiveUnavailable ? ". Start again." : ": \(system.localizedDescription)"
+            finish(.unsupported, "The Watch’s microphone could not start\(detail)")
           } else {
             finish(LiveEndCause(ended: problem), Self.message(problem, stall: channel?.stall))
           }
