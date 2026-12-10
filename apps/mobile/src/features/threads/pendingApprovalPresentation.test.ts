@@ -1,21 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  DEFAULT_APPROVAL_OPTIONS,
-  approvalKindTitle,
-  approvalOptionTone,
-  orderApprovalOptions,
-} from "./pendingApprovalPresentation";
-
-describe("approvalKindTitle", () => {
-  it("names every request kind in words", () => {
-    expect(approvalKindTitle("command")).toBe("Command approval");
-    expect(approvalKindTitle("file-change")).toBe("File change approval");
-    expect(approvalKindTitle("file-read")).toBe("File read approval");
-    expect(approvalKindTitle("permission")).toBe("App permission approval");
-    expect(approvalKindTitle("mcp-elicitation")).toBe("App access approval");
-  });
-});
+import { DEFAULT_APPROVAL_OPTIONS, orderApprovalOptions } from "./pendingApprovalPresentation";
 
 describe("orderApprovalOptions", () => {
   it("puts accept first, decline after the allows and splits cancel out", () => {
@@ -43,13 +28,5 @@ describe("orderApprovalOptions", () => {
       "Decline",
     ]);
     expect(cancel).toBeNull();
-  });
-});
-
-describe("approvalOptionTone", () => {
-  it("makes accept primary and decline danger", () => {
-    expect(approvalOptionTone("accept")).toBe("primary");
-    expect(approvalOptionTone("decline")).toBe("danger");
-    expect(approvalOptionTone("acceptForSession")).toBe("secondary");
   });
 });

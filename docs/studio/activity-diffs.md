@@ -38,8 +38,3 @@ A thread's activity shows what each tool did without making the reader open a pa
 | Paths, counts, states, paging loop   | `packages/client-runtime/src/work-log/presentation.ts`, `packages/client-runtime/src/work-log/itemDetail.ts`                                                                 |
 | Links and DiffPanel                  | `apps/web/src/diffPanelStore.ts`, `apps/web/src/components/DiffPanel.tsx`, `apps/web/src/components/ChatView.tsx`                                                            |
 | Rows, inspector and card             | `apps/web/src/components/chat/MessagesTimeline.tsx`, `V2ItemInspector.tsx`, `toolOutputPresentation.tsx`, `ChangedFilesTree.tsx`                                             |
-| Headless fixture                     | `apps/web/tests/activity-diffs/`                                                                                                                                             |
-| Pre-merge gate                       | `scripts/studio-verify/activity-diffs-verify.sh`                                                                                                                             |
-| Installed capture harness            | `scripts/studio-verify/activity-diffs-capture.mjs`                                                                                                                           |
-
-Run the gate with `bash scripts/studio-verify/activity-diffs-verify.sh [--out DIR] [--fixture-out DIR]`. It runs every focused test, the headless fixture, the web and server production builds and the typecheck gate for the five packages, and names each failed step.

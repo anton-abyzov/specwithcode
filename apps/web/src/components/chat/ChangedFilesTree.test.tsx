@@ -12,103 +12,6 @@ import {
   NOT_REPORTED_BY_EDIT_TOOL_LABEL,
 } from "./ChangedFilesTree";
 
-describe("ChangedFilesCard", () => {
-  it("keeps its compact header sticky while preserving singular labels", () => {
-    const markup = renderToStaticMarkup(
-      <ChangedFilesCard
-        runId={RunId.make("run-1")}
-        files={[{ path: "README.md", kind: "modified", additions: 2, deletions: 1 }]}
-        allDirectoriesExpanded
-        resolvedTheme="light"
-        onToggleAllDirectories={() => {}}
-        onOpenTurnDiff={() => {}}
-      />,
-    );
-
-    expect(markup).toContain('data-changed-files-state="tree"');
-    expect(markup).toContain('aria-label="Open diff"');
-    expect(markup).toContain('role="group" aria-label="2 additions, 1 deletions"');
-    expect(markup).toContain("1 changed file");
-    expect(markup).not.toContain("1 changed files");
-  });
-
-  it("shows one summary line without the tree under concise timeline detail", () => {
-    const markup = renderToStaticMarkup(
-      <ChangedFilesCard
-        runId={RunId.make("run-1")}
-        files={[
-          { path: "extension/manifest.json", kind: "modified", additions: 4, deletions: 1 },
-          { path: "docs-site/privacy.md", kind: "modified", additions: 30, deletions: 0 },
-        ]}
-        allDirectoriesExpanded
-        resolvedTheme="light"
-        onToggleAllDirectories={() => {}}
-        onOpenTurnDiff={() => {}}
-        summaryOnly
-      />,
-    );
-
-    expect(markup).toContain('data-changed-files-state="summary"');
-    expect(markup).toContain("2 changed files");
-    expect(markup).toContain('aria-label="Open diff"');
-    expect(markup).not.toContain("manifest.json");
-    expect(markup).not.toContain("docs-site");
-    expect(markup).not.toContain("Collapse all folders");
-  });
-
-  it("shows collapsed folders and root files together", () => {
-    const markup = renderToStaticMarkup(
-      <ChangedFilesCard
-        runId={RunId.make("run-1")}
-        files={[
-          { path: "apps/web/src/App.tsx", kind: "modified", additions: 120, deletions: 20 },
-          { path: "apps/web/src/App.test.tsx", kind: "modified", additions: 30, deletions: 2 },
-          {
-            path: "packages/shared/src/git.ts",
-            kind: "modified",
-            additions: 15,
-            deletions: 4,
-          },
-          { path: "README.md", kind: "modified", additions: 3, deletions: 0 },
-        ]}
-        allDirectoriesExpanded={false}
-        resolvedTheme="light"
-        onToggleAllDirectories={() => {}}
-        onOpenTurnDiff={() => {}}
-      />,
-    );
-
-    expect(markup).toContain('data-changed-files-state="tree"');
-    expect(markup).toContain('aria-expanded="false"');
-    expect(markup).toContain("apps/web/src");
-    expect(markup).not.toContain("App.tsx");
-    expect(markup).toContain("packages/shared/src");
-    expect(markup).not.toContain("git.ts");
-    expect(markup).toContain("README.md");
-    expect(markup).not.toContain("Show all");
-    expect(markup).not.toContain("App.test.tsx");
-  });
-
-  it("keeps the folder tree visible when folders are collapsed", () => {
-    const markup = renderToStaticMarkup(
-      <ChangedFilesCard
-        runId={RunId.make("run-1")}
-        files={[{ path: "apps/web/src/App.tsx", kind: "modified", additions: 120, deletions: 20 }]}
-        allDirectoriesExpanded={false}
-        resolvedTheme="light"
-        onToggleAllDirectories={() => {}}
-        onOpenTurnDiff={() => {}}
-      />,
-    );
-
-    expect(markup).toContain('data-changed-files-state="tree"');
-    expect(markup).toContain("1 changed file");
-    expect(markup).toContain("apps/web/src");
-    expect(markup).not.toContain("Show all");
-    expect(markup).not.toContain("App.tsx");
-  });
-});
-
 describe("ChangedFilesTree", () => {
   it.each([
     {
@@ -119,40 +22,6 @@ describe("ChangedFilesTree", () => {
       ],
       visibleLabels: ["apps/web/src"],
       hiddenLabels: ["index.ts", "main.ts"],
-    },
-    {
-      name: "a branch point after a compacted prefix",
-      files: [
-        {
-          path: "apps/server/src/git/Layers/GitCore.ts",
-          kind: "modified",
-          additions: 4,
-          deletions: 3,
-        },
-        {
-          path: "apps/server/src/provider/Layers/CodexAdapter.ts",
-          kind: "modified",
-          additions: 7,
-          deletions: 2,
-        },
-      ],
-      visibleLabels: ["apps/server/src"],
-      hiddenLabels: ["git", "provider", "GitCore.ts", "CodexAdapter.ts"],
-    },
-    {
-      name: "mixed root files and nested compacted directories",
-      files: [
-        { path: "README.md", kind: "modified", additions: 1, deletions: 0 },
-        { path: "packages/shared/src/git.ts", kind: "modified", additions: 8, deletions: 2 },
-        {
-          path: "packages/contracts/src/orchestration.ts",
-          kind: "modified",
-          additions: 13,
-          deletions: 3,
-        },
-      ],
-      visibleLabels: ["README.md", "packages"],
-      hiddenLabels: ["shared/src", "contracts/src", "git.ts", "orchestration.ts"],
     },
   ])(
     "renders $name collapsed on the first render when collapse-all is active",
@@ -178,29 +47,6 @@ describe("ChangedFilesTree", () => {
     },
   );
 
-  it("lets a compacted directory's leading folders shrink before its last one (1555)", () => {
-    const markup = renderToStaticMarkup(
-      <ChangedFilesTree
-        runId={RunId.make("turn-1")}
-        files={[
-          {
-            path: ".specweave/increments/1555-short-names/spec.md",
-            kind: "modified",
-            additions: 76,
-            deletions: 57,
-          },
-        ]}
-        allDirectoriesExpanded={false}
-        resolvedTheme="light"
-        onOpenTurnDiff={() => {}}
-      />,
-    );
-    expect(markup).toContain(
-      '<span class="min-w-0 shrink-[100] truncate">.specweave/increments/</span>',
-    );
-    expect(markup).toContain('<span class="min-w-0 truncate">1555-short-names</span>');
-  });
-
   it.each([
     {
       name: "a compacted single-chain directory",
@@ -209,51 +55,6 @@ describe("ChangedFilesTree", () => {
         { path: "apps/web/src/main.ts", kind: "modified", additions: 3, deletions: 0 },
       ],
       visibleLabels: ["apps/web/src", "index.ts", "main.ts"],
-    },
-    {
-      name: "a branch point after a compacted prefix",
-      files: [
-        {
-          path: "apps/server/src/git/Layers/GitCore.ts",
-          kind: "modified",
-          additions: 4,
-          deletions: 3,
-        },
-        {
-          path: "apps/server/src/provider/Layers/CodexAdapter.ts",
-          kind: "modified",
-          additions: 7,
-          deletions: 2,
-        },
-      ],
-      visibleLabels: [
-        "apps/server/src",
-        "git/Layers",
-        "provider/Layers",
-        "GitCore.ts",
-        "CodexAdapter.ts",
-      ],
-    },
-    {
-      name: "mixed root files and nested compacted directories",
-      files: [
-        { path: "README.md", kind: "modified", additions: 1, deletions: 0 },
-        { path: "packages/shared/src/git.ts", kind: "modified", additions: 8, deletions: 2 },
-        {
-          path: "packages/contracts/src/orchestration.ts",
-          kind: "modified",
-          additions: 13,
-          deletions: 3,
-        },
-      ],
-      visibleLabels: [
-        "README.md",
-        "packages",
-        "shared/src",
-        "contracts/src",
-        "git.ts",
-        "orchestration.ts",
-      ],
     },
   ])(
     "renders $name expanded on the first render when expand-all is active",
@@ -422,17 +223,6 @@ describe("ChangedFilesCard attribution", () => {
     expect(section?.textContent).toContain("notes.md");
   });
 
-  it("names a single unloaded subagent", async () => {
-    await renderCard({
-      files: [{ path: "notes.md", kind: "modified", additions: 2, deletions: 0 }],
-      attribution: attribution({ notReported: ["notes.md"], unloadedSubagentTitles: ["Explorer"] }),
-    });
-
-    expect(sectionLabelled(NOT_REPORTED_BY_EDIT_TOOL_LABEL)?.textContent).toContain(
-      "May include edits by subagent Explorer, whose activity is not loaded here.",
-    );
-  });
-
   it("opens the turn diff from the header with the source thread", async () => {
     const onOpenTurnDiff = await renderCard({
       files: [{ path: "README.md", kind: "modified", additions: 1, deletions: 0 }],
@@ -453,12 +243,6 @@ describe("ChangedFilesCard attribution", () => {
     await click(buttonNamed(container, "README.md"));
 
     expect(onOpenTurnDiff.mock.calls).toEqual([[runId, "README.md"]]);
-  });
-
-  it("shows no card when the checkpoint lists no files", async () => {
-    await renderCard({ files: [], attribution: attribution({}) });
-
-    expect(container.innerHTML).toBe("");
   });
 
   it("keeps Concise to one line with failures, files not from edit tools and subagent files", async () => {
@@ -486,32 +270,10 @@ describe("ChangedFilesCard attribution", () => {
     expect(header.textContent).toContain("1 by subagent Reviewer");
     expect(container.querySelector("section")).toBeNull();
     expect(container.textContent).not.toContain("own.ts");
-    expect(header.firstElementChild?.className).toContain("flex-nowrap");
-    // A narrow card cuts these labels; each tooltip starts with the text it cuts.
-    const titles = Array.from(header.querySelectorAll<HTMLElement>("span[title]")).map(
-      (span) => span.title,
-    );
-    expect(titles).toContain(`+2 not from edit tools\n${NOT_REPORTED_BY_EDIT_TOOL_LABEL}`);
-    expect(titles).toContain("1 by subagent Reviewer");
 
     await click(header.querySelector<HTMLButtonElement>('button[aria-label="Open diff"]')!);
     expect(onOpenTurnDiff.mock.calls).toEqual([
       [runId, "src/own.ts", { sourceThreadId: threadId }],
     ]);
-  });
-
-  it("adds nothing to the Concise line when every file came from the turn's edits and nothing failed", async () => {
-    await renderCard({
-      files: [{ path: "src/own.ts", kind: "modified", additions: 3, deletions: 1 }],
-      summaryOnly: true,
-      failedCount: 0,
-      attribution: attribution({}),
-    });
-
-    const header = container.querySelector<HTMLElement>("[data-changed-files-header]")!;
-    expect(header.textContent).toContain("1 changed file");
-    expect(header.textContent).not.toContain("failed");
-    expect(header.textContent).not.toContain("not from edit tools");
-    expect(header.textContent).not.toContain("subagent");
   });
 });

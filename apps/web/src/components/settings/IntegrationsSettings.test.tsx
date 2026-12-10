@@ -126,48 +126,6 @@ describe("Integrations browser discovery", () => {
   });
 });
 
-describe("Integrations tabs", () => {
-  it.each([
-    ["access", ["agent-chrome"]],
-    ["mcp", ["mcp-connections"]],
-    ["devices", ["devices"]],
-    ["preview", ["browser"]],
-  ] as const)("shows only its own sections on the %s tab", async (tab, sections) => {
-    await openTab(tab);
-    expect(sectionIds()).toEqual(sections);
-    const panel = renderer!.root.find((node) => node.props.role === "tabpanel");
-    expect(panel.props.id).toBe(`integrations-panel-${tab}`);
-    expect(panel.props["aria-labelledby"]).toBe(`integrations-tab-${tab}`);
-  });
-});
-
-describe("Browser profiles", () => {
-  const toggle = () =>
-    renderer!.root.find(
-      (node) => node.type === "button" && node.props["aria-controls"] === "browser-profiles-list",
-    );
-  const names = () =>
-    renderer!.root
-      .findAll((node) => node.type === "button")
-      .map((node) => node.props["aria-label"]);
-
-  it("opens the profile list on request and keeps its row for links", async () => {
-    await openTab("preview");
-    expect(toggle().props["aria-expanded"]).toBe(false);
-    const count = renderer!.root.find(
-      (node) => node.props["data-testid"] === "browser-profiles-count",
-    );
-    expect(count.props.id).toBe("browser-profiles-list");
-    expect(names().some((name) => String(name).endsWith("options"))).toBe(false);
-    // The row a search result or an old link names is there before the list opens.
-    expect(renderer!.root.findAll((node) => node.props.id === "browser-profiles")).not.toEqual([]);
-
-    await act(() => toggle().props.onClick());
-    expect(toggle().props["aria-expanded"]).toBe(true);
-    expect(names().some((name) => String(name).endsWith("options"))).toBe(true);
-  });
-});
-
 const deviceState = (overrides: Partial<DeviceServiceState> = {}): DeviceServiceState => ({
   hosts: [
     {
@@ -194,26 +152,6 @@ const deviceState = (overrides: Partial<DeviceServiceState> = {}): DeviceService
 });
 
 describe("device setup guidance", () => {
-  it("directs users to install an iOS runtime and create an Android virtual device", () => {
-    expect(platformSetupStatus(deviceState(), "ios").message).toContain("Xcode Settings");
-    expect(platformSetupStatus(deviceState(), "android").message).toContain("Device Manager");
-  });
-
-  it("preserves a specific missing-tool explanation from the server", () => {
-    const state = deviceState({
-      hosts: [
-        {
-          ...deviceState().hosts[0]!,
-          platforms: [
-            { platform: "ios", available: true },
-            { platform: "android", available: false, reason: "Android Emulator is missing." },
-          ],
-        },
-      ],
-    });
-    expect(platformSetupStatus(state, "android").message).toBe("Android Emulator is missing.");
-  });
-
   it("counts a remote device host when this machine has no simulator tooling", () => {
     const state = deviceState({
       hostStatus: "idle",

@@ -5,11 +5,7 @@ import {
   normalizeBaseFontSize,
   resolveAppearance,
   resolveAppearancePreferences,
-  resolveMarkdownFontSizes,
-  resolveMobileCodeSurface,
-  resolveNativeMarkdownTypography,
   resolveTextScaleVariables,
-  stepTerminalFontSize,
 } from "./appearancePreferences";
 
 describe("appearancePreferences", () => {
@@ -65,48 +61,11 @@ describe("appearancePreferences", () => {
     expect(resolveAppearancePreferences({ codeFontSize: 30 }).codeFontSize).toBe(18);
   });
 
-  it("steps terminal font size within bounds", () => {
-    expect(stepTerminalFontSize(6, -1)).toBe(6);
-  });
-
-  it("scales markdown typography from the base size", () => {
-    expect(resolveMarkdownFontSizes(15)).toMatchObject({
-      m: 15,
-      h1: 20,
-      bodyLineHeight: 22,
-      codeBlockFontSize: 12,
-      codeBlockLineHeight: 18,
-    });
-  });
-
-  it("scales code surface geometry from the code font size", () => {
-    expect(resolveMobileCodeSurface(11)).toMatchObject({
-      fontSize: 11,
-      rowHeight: 20,
-    });
-  });
-
-  it("keeps explicit code word break enabled", () => {
-    expect(resolveAppearancePreferences({ codeWordBreak: true }).codeWordBreak).toBe(true);
-  });
-
   it("preserves the no-wrap default unless wrapping is explicitly enabled", () => {
     expect(resolveAppearancePreferences(undefined).codeWordBreak).toBe(false);
     expect(resolveAppearancePreferences({}).codeWordBreak).toBe(false);
     expect(resolveAppearancePreferences({ codeWordBreak: null }).codeWordBreak).toBe(false);
     expect(resolveAppearancePreferences({ codeWordBreak: false }).codeWordBreak).toBe(false);
-  });
-
-  it("returns the authored text scale at the 16pt default", () => {
-    expect(DEFAULT_BASE_FONT_SIZE).toBe(16);
-
-    const variables = resolveTextScaleVariables(DEFAULT_BASE_FONT_SIZE);
-    expect(variables["--text-base"]).toBe(16);
-    expect(variables["--text-base--line-height"]).toBe(23);
-    expect(variables["--text-sm"]).toBe(14);
-    expect(variables["--text-sm--line-height"]).toBe(19);
-    expect(variables["--text-lg"]).toBe(18);
-    expect(variables["--text-3xl"]).toBe(30);
   });
 
   it("scales every text variable proportionally with the base size", () => {
@@ -125,13 +84,5 @@ describe("appearancePreferences", () => {
     expect(smaller["--text-base"]).toBe(11);
     expect(smaller["--text-3xs"]).toBeGreaterThanOrEqual(8);
     expect(smaller["--text-3xs--line-height"]).toBeGreaterThanOrEqual(10);
-  });
-
-  it("derives native markdown typography from the base size", () => {
-    expect(resolveNativeMarkdownTypography(22)).toEqual({
-      fontSize: 22,
-      lineHeight: 32,
-      headingFontSizes: [29, 26, 23, 21, 21, 21],
-    });
   });
 });

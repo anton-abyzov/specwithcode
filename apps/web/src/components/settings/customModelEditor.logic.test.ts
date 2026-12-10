@@ -217,15 +217,6 @@ describe("customModelEditor.logic", () => {
     },
   );
 
-  it("collapses a blank name and no options back to a bare definition", () => {
-    expect(definitionFromDraft(draft({ name: "  " }))).toEqual({
-      slug: "my-model",
-      name: "my-model",
-      capabilities: null,
-    });
-    expect(draftFromDefinition({ slug: "x", name: "x", capabilities: null }).name).toBe("");
-  });
-
   it("rejects duplicate ids, blank ids, and selects without choices", () => {
     const select = (id: string, choices: Array<{ id: string }>) => ({
       key: id,

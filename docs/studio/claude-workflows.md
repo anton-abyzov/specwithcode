@@ -47,14 +47,3 @@ The native path uses Claude Code authentication. Anthropic Managed Agents beta w
 `specweave-studio-workflows` starts a separate local candidate and prints its loopback URL. Open that URL, then Settings → Agents. The command does not open a browser automatically. Its default profile is `~/.local/share/specweave-studio-workflow-candidate`; projects and settings in the regular Persi profile are separate.
 
 The installed candidate is retained under `~/.local/share/specweave-studio-workflows/releases/`, including its web client and runtime dependencies. Its launcher does not depend on a development worktree. The regular `specweave-studio` command continues to select the regular installation.
-
-## Bounded native verification
-
-Run with Node 22.20, the installed Persi SDK and an authenticated private Claude executable:
-
-```sh
-node scripts/studio-verify/claude-workflows.mjs --help
-node scripts/studio-verify/claude-workflows.mjs --run --output-dir /absolute/new/scratch-directory
-```
-
-The runner uses the production workflow policy compiler, one saved two-worker workflow, restricted tools, disabled fixture hooks and a maximum $0.25 estimated query budget. It verifies actual native worker journal results against the runtime result file for environment, project, project-file and mandatory browser instructions. Existing authentication is read by Claude and never copied; no live Persi store is opened. The receipt proves this bounded native run, not Persi UI acceptance, capacity or Managed Agents API access.

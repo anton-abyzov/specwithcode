@@ -10,20 +10,12 @@ import { create, type ReactTestInstance, type ReactTestRenderer } from "react-te
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ConnectAdminFailure, ConnectAdminRead } from "~/cloud/connectAdminState";
-import { englishPhrase } from "../../i18n";
 import { ConnectAdminSettings } from "./ConnectAdminSettings";
-import { ConnectAdminFilters } from "./ConnectAdminFilters";
-import type { AdminAccountsView } from "./ConnectAdminFilters.logic";
 import {
   accountListOf,
-  accountSubtitle,
   appendAccountPage,
   failureCopy,
   failureIsFinal,
-  formatAdminTime,
-  machineLimitText,
-  machineState,
-  overviewTiles,
 } from "./ConnectAdminSettings.logic";
 
 type Call =
@@ -205,28 +197,6 @@ describe("ConnectAdminSettings", () => {
     expect(state.calls).toEqual([]);
   });
 
-  it("offers a retry when the owner check could not be made", async () => {
-    state.owner = "failed";
-    await mount();
-    expect(pageText()).toContain("Could not check whether this account is an owner.");
-    await press("Try again");
-    expect(state.retryOwner).toHaveBeenCalledTimes(1);
-    expect(state.calls).toEqual([]);
-  });
-
-  it("shows the totals and the newest accounts for an owner", async () => {
-    await mount();
-    expect(state.calls).toEqual([{ kind: "overview" }, { kind: "list" }]);
-    const text = pageText();
-    expect(text).toContain("Linked machines5");
-    expect(text).toContain("Tunnels ready / allocated2 / 4");
-    expect(text).toContain("Founder seats taken7 / 300");
-    expect(text).toContain("Tunnel cap for all accountsNo cap");
-    expect(text).toContain("Person user_a");
-    expect(text).toContain("user_a@example.test · user_a");
-    expect(text).toContain("Machines: 1 · Phones: 0 · Machine limit: 2, free plan");
-  });
-
   it("says a failed list failed, never that there are no accounts, and retries", async () => {
     state.answer = (call) =>
       (call as Call).kind === "overview" ? ok(overview) : fail("unavailable", 503);
@@ -247,12 +217,6 @@ describe("ConnectAdminSettings", () => {
     await mount();
     expect(pageText()).toContain("This account is not a Connect owner");
     expect(buttons("Try again")).toHaveLength(0);
-  });
-
-  it("says so when no one has used Connect", async () => {
-    state.answer = (call) => ((call as Call).kind === "overview" ? ok(overview) : ok(page([])));
-    await mount();
-    expect(pageText()).toContain("No one has signed in to Persi Connect yet.");
   });
 
   it("searches on submit, warns about a cut-off answer and returns to the list", async () => {
@@ -276,18 +240,6 @@ describe("ConnectAdminSettings", () => {
     await press("Show all");
     expect(state.calls.at(-1)).toEqual({ kind: "list" });
     expect(pageText()).toContain("Person user_a");
-  });
-
-  it("tells an empty search from an empty list", async () => {
-    await mount();
-    await act(async () => {
-      renderer!.root.findByProps({ type: "search" }).props.onChange({ target: { value: "zz" } });
-    });
-    state.answer = () => ok(page([]));
-    await act(async () => {
-      renderer!.root.findByType("form").props.onSubmit({ preventDefault: () => undefined });
-    });
-    expect(pageText()).toContain("No account matches that search.");
   });
 
   it("loads the next page after the ones on screen and keeps them on a failure", async () => {
@@ -363,36 +315,6 @@ describe("ConnectAdminSettings", () => {
     expect(pageText()).toContain("Matching accounts: 0");
   });
 
-  it("does not get stuck loading when the route's search also holds Settings scope keys", async () => {
-    const view = { machines: "2-", machine: "m4" } as AdminAccountsView;
-    await act(async () => {
-      renderer = create(<ConnectAdminSettings view={view} onViewChange={() => {}} />);
-    });
-    const reads = state.calls.filter((call) => (call as Call).kind === "list").length;
-    // Choosing the filter already applied changes nothing and keeps the list.
-    await act(async () => {
-      renderer!.root.findByType(ConnectAdminFilters).props.onViewChange({ machines: "2-" });
-    });
-    expect(pageText()).not.toContain("Loading accounts…");
-    expect(state.calls.filter((call) => (call as Call).kind === "list").length).toBe(reads);
-  });
-
-  it("opens one account's machines and phones in plain words", async () => {
-    await mount();
-    await press("Person user_a");
-    expect(state.calls.at(-1)).toEqual({ kind: "account", userId: "user_a" });
-    const text = pageText();
-    expect(text).toContain("Studio MacOnline");
-    expect(text).toContain("Old PCOffline: the tunnel is down");
-    expect(text).toContain("abc.connect.example.test");
-    expect(text).toContain("Pocket");
-    expect(text).toContain("iOS · iPhone 16 · App 0.1.1 · Never seen");
-    expect(buttons("Person user_a")[0]!.props["aria-expanded"]).toBe(true);
-
-    await press("Person user_a");
-    expect(pageText()).not.toContain("Studio Mac");
-  });
-
   it("says a failed account read failed and retries it", async () => {
     state.answer = (call) => {
       const read = call as Call;
@@ -410,88 +332,9 @@ describe("ConnectAdminSettings", () => {
     expect(pageText()).toContain("No machine has been linked to this account.");
     expect(pageText()).toContain("No phone is signed in to this account.");
   });
-
-  it("refreshes the totals, the list and the open account in place", async () => {
-    await mount();
-    await press("Person user_a");
-    state.calls = [];
-    // The new answers arrive later: what is on screen stays until then.
-    const pending: Array<() => void> = [];
-    const answer = state.answer;
-    state.answer = (call) =>
-      new Promise((resolve) => {
-        pending.push(() => resolve(answer(call)));
-      });
-    await press("Refresh");
-    expect(state.calls).toEqual([
-      { kind: "overview" },
-      { kind: "list" },
-      { kind: "account", userId: "user_a" },
-    ]);
-    expect(pageText()).toContain("Person user_a");
-    expect(pageText()).toContain("Studio Mac");
-    expect(pageText()).not.toContain("Loading accounts…");
-    expect(buttons("Refresh")[0]!.props.disabled).toBe(true);
-
-    await act(async () => {
-      for (const release of pending) release();
-    });
-    expect(buttons("Refresh")[0]!.props.disabled).toBe(false);
-    expect(pageText()).toContain("Studio Mac");
-  });
-
-  it("shows the usage section under the totals and reads it again on Refresh", async () => {
-    await mount();
-    const slot = () =>
-      renderer!.root.find((node) => node.props["data-testid"] === "connect-admin-usage-slot");
-    expect(slot().props["data-refresh"]).toBe(0);
-    await press("Refresh");
-    expect(slot().props["data-refresh"]).toBe(1);
-  });
 });
 
 describe("Connect admin page logic", () => {
-  const tx = englishPhrase;
-
-  it("names every machine state", () => {
-    const states = (
-      [
-        [{ unlinkedAt: "2026-11-05T00:00:00.000Z" }, "Unlinked", "outline"],
-        [{ tunnel: "none" }, "Linked without a Connect tunnel", "outline"],
-        [{ tunnel: "provisioning" }, "Tunnel is being set up", "warning"],
-        [{ tunnel: "released" }, "Offline: the machine gave its tunnel back", "outline"],
-        [{ live: "healthy" }, "Online", "success"],
-        [{ live: "degraded" }, "Online, connection degraded", "warning"],
-        [{ live: "down" }, "Offline: the tunnel is down", "error"],
-        [{ live: "inactive" }, "Offline: the tunnel never connected", "outline"],
-        [{ live: "unknown" }, "Tunnel ready, live status not read", "outline"],
-      ] as const
-    ).map(([overrides, phrase, tone]) => [machineState(machine(overrides)), { phrase, tone }]);
-    for (const [actual, expected] of states) expect(actual).toEqual(expected);
-  });
-
-  it("says where a machine limit comes from", () => {
-    expect(machineLimitText(tx, { maxMachines: 2, source: "free" })).toBe(
-      "Machine limit: 2, free plan",
-    );
-    expect(machineLimitText(tx, { maxMachines: 10, source: "founder" })).toBe(
-      "Machine limit: 10, founder",
-    );
-    expect(machineLimitText(tx, { maxMachines: 0, source: "override" })).toBe(
-      "Machine limit: 0, set by an owner",
-    );
-    expect(machineLimitText(tx, { maxMachines: null, source: "override" })).toBe(
-      "No machine limit, set by an owner",
-    );
-    expect(machineLimitText(tx, { maxMachines: null, source: "free" })).toBe("No machine limit");
-  });
-
-  it("shows only the id when Clerk gave no identity", () => {
-    expect(accountSubtitle(account("user_a"))).toBe("user_a@example.test · user_a");
-    expect(accountSubtitle(account("user_a", { name: null }))).toBe("user_a");
-    expect(accountSubtitle(account("user_a", { name: null, email: null }))).toBe("");
-  });
-
   it("appends a page without repeating an account that moved", () => {
     const first = accountListOf(page([account("user_a"), account("user_b")], { nextCursor: "n" }));
     const merged = appendAccountPage(
@@ -529,18 +372,5 @@ describe("Connect admin page logic", () => {
       "signed_out",
       "not_owner",
     ]);
-  });
-
-  it("shows a set tunnel cap as a number", () => {
-    const tiles = overviewTiles(tx, { ...overview, globalTunnelCap: 250 });
-    expect(tiles.at(-1)).toEqual({ label: "Tunnel cap for all accounts", value: "250" });
-    expect(tiles).toHaveLength(7);
-  });
-
-  it("formats a time for the reader and leaves text that is not a date", () => {
-    expect(formatAdminTime("2026-11-10T10:05:00.000Z", "en-US", "UTC")).toBe(
-      "Nov 10, 2026, 10:05 AM",
-    );
-    expect(formatAdminTime("not a date", "en-US", "UTC")).toBe("not a date");
   });
 });

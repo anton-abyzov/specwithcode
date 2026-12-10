@@ -33,13 +33,4 @@ Missing, malformed, empty or truncated thread evidence produces a nonzero exit. 
 
 Persi archives only the exact agents and session it created; it preserves the configured environment. On early exit it interrupts active work, asks the lead to stop open workflows, then waits for idle before archiving. At the budget limit, it attempts an eligible idle archive without increasing the budget. The beta API can refuse archive while a run is open; the exact failed resource remains visible in progress and receipts and produces a nonzero exit. It never claims successful cleanup after a refusal.
 
-The paid smoke harness is opt-in and requires a new output directory:
-
-```sh
-node scripts/studio-verify/managed-agents-workflows.mjs
-node scripts/studio-verify/managed-agents-workflows.mjs --beta-smoke --output /tmp/studio-managed-smoke
-```
-
-The first command is offline preflight. `--beta-smoke` creates one ephemeral cloud environment with no allowed network hosts, runs a $1-budget arithmetic workflow with two independent workers and sequential reporting, checks global/project/headless markers in worker answers, and archives its own resources. It runs within a 180-second wall-clock target and saves receipts rather than printing credentials.
-
 References: [Managed Agents overview](https://platform.claude.com/docs/en/managed-agents/overview), [multiagent orchestration](https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration), [workflow runs](https://platform.claude.com/docs/en/managed-agents/workflow-runs), [agent systems](https://platform.claude.com/docs/en/managed-agents/agent-setup), [budgets](https://platform.claude.com/docs/en/managed-agents/budgets), [cloud environments](https://platform.claude.com/docs/en/managed-agents/environments).

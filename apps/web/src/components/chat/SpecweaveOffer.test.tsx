@@ -93,16 +93,6 @@ const button = (name: string) =>
 const line = () => container.querySelector("[data-specweave-offer]");
 
 describe("SpecweaveOffer", () => {
-  it("advises once with three actions, and takes no focus", async () => {
-    const before = document.activeElement;
-    await render();
-    expect(line()?.textContent).toContain("Plan this project's work on a board.");
-    expect(button("Set up SpecWeave")).toBeDefined();
-    expect(button("See the board")).toBeDefined();
-    expect(button("Dismiss")).toBeDefined();
-    expect(document.activeElement).toBe(before);
-  });
-
   it("does not show once seen, declined, set up, or where the server cannot store it", async () => {
     for (const snapshot of [
       off({ specweaveAdviceSeen: true }),

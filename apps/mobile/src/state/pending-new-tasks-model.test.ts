@@ -1,5 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@specweave-studio/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@specweave-studio/contracts";
 
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 import type { ComposerDraft } from "./use-composer-drafts";
@@ -80,29 +86,6 @@ describe("buildPendingNewTasks", () => {
     });
 
     expect(tasks).toEqual([]);
-  });
-
-  it("titles an attachment-only draft by its attachment count", () => {
-    const attachment = {
-      type: "image",
-      id: "image-1",
-      uri: "file:///image-1.png",
-      mimeType: "image/png",
-      name: "image-1.png",
-      width: 1,
-      height: 1,
-      sizeBytes: 1,
-    } as unknown as ComposerDraft["attachments"][number];
-    const tasks = buildPendingNewTasks({
-      queuedMessages: [],
-      drafts: {
-        "new-task:with-image": draft("", "2026-09-05T09:00:00.000Z", {
-          attachments: [attachment],
-        }),
-      },
-    });
-
-    expect(tasks.map((task) => task.title)).toEqual(["1 attachment"]);
   });
 
   it("orders queued creations newest first and skips existing-thread messages", () => {

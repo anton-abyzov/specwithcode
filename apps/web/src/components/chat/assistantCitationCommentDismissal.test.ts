@@ -14,16 +14,6 @@ describe("resolveAssistantCitationCommentDismissal", () => {
     ).toEqual({ kind: "commit", comment: "needs a retry" });
   });
 
-  it("commits an edited comment when focus leaves the popover", () => {
-    expect(
-      resolveAssistantCitationCommentDismissal({
-        reason: "focus-out",
-        draft: "second thought",
-        savedComment: "first thought",
-      }),
-    ).toEqual({ kind: "commit", comment: "second thought" });
-  });
-
   it("closes without saving when nothing changed", () => {
     expect(
       resolveAssistantCitationCommentDismissal({

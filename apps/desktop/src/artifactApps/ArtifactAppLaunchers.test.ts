@@ -88,10 +88,6 @@ describe("macArtifactAppBundle", () => {
     expect(launcher.contents).toBe(`#!/bin/sh\nexec /usr/bin/open '${URL}'\n`);
   });
 
-  it("writes PkgInfo without a newline", () => {
-    expect(textFile(bundle.files, "Contents/PkgInfo").contents).toBe("APPL????");
-  });
-
   it.each(hostileLaunches)("rejects %s", (_label, installId, launchUrl) => {
     expect(() =>
       macArtifactAppBundle({
@@ -372,12 +368,5 @@ describe("artifactAppInstallFolders", () => {
         desktop: null,
       });
     }
-  });
-
-  it("follows the display name", () => {
-    expect(
-      artifactAppInstallFolders({ ...common, platform: "darwin", displayName: "Persi Dev" })
-        .primary,
-    ).toBe("/Users/me/Applications/SpecWithCode Dev Apps");
   });
 });

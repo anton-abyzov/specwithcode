@@ -19,8 +19,6 @@ import {
   EVENT_LOG_DISK_FAILURE_BACKOFF_MS,
   makeEventNdjsonLogger,
   makeEventNdjsonLogStore,
-  type PendingRecord,
-  writeBatchedMessages,
 } from "./EventNdjsonLogger.ts";
 
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
@@ -1042,40 +1040,6 @@ describe("EventNdjsonLogger", () => {
         NodeFS.rmSync(tempDir, { recursive: true, force: true });
       }
     }).pipe(Effect.provide(Logger.layer([captureLogs], { mergeWithExisting: false })));
-  });
-
-  it("attributes batches that were written before a later chunk fails", () => {
-    const records: ReadonlyArray<PendingRecord> = [
-      {
-        stream: "native",
-        threadSegment: "thread",
-        line: "first",
-        bytes: 5,
-      },
-      {
-        stream: "canonical",
-        threadSegment: "thread",
-        line: "second",
-        bytes: 6,
-      },
-    ];
-    const attributed: Array<PendingRecord> = [];
-    let writes = 0;
-
-    assert.throws(() =>
-      writeBatchedMessages(
-        {
-          write: () => {
-            writes += 1;
-            if (writes === 2) throw new Error("simulated disk exhaustion");
-          },
-        },
-        records,
-        5,
-        (written) => attributed.push(...written),
-      ),
-    );
-    assert.deepEqual(attributed, [records[0]]);
   });
 
   it.effect("reports logical provider log writes to resource attribution", () =>

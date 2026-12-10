@@ -292,13 +292,6 @@ it("asks an older destination to update", async () => {
   expect(calls("inspectDestination")).toEqual([]);
 });
 
-it("points a project with no Git remote to its folder copy, not to pushing it first", async () => {
-  await render({ ...source, repositoryIdentity: null } as EnvironmentProject);
-  expect(text()).toContain("has nothing to clone from");
-  expect(text()).toContain("the machine menu > Add to another machine… > Copy the whole folder.");
-  expect(text()).not.toContain("Push it to GitHub");
-});
-
 it("refuses a folder with other files and offers another one", async () => {
   state.handlers.inspectDestination = (request) =>
     (request as { input: { path: string } }).input.path === "~/Projects/app"

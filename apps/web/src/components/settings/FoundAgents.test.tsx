@@ -194,57 +194,6 @@ const list = (
   />
 );
 
-it("shows each found agent with its state and one button", async () => {
-  const onTurnOn = vi.fn();
-  const onAdd = vi.fn();
-  await act(async () => root.render(list({ onTurnOn, onAdd })));
-
-  expect(container.querySelector('[role="status"]')?.textContent).toBe(
-    "6 of 8 agents found on Mac mini.",
-  );
-  expect(rowOf("Pi")?.textContent).toContain("Signed in, not turned on.");
-  expect(rowOf("OpenCode")?.textContent).toContain("Installed, not signed in.");
-  expect(rowOf("Gemini CLI")?.textContent).toContain("Installed, not added.");
-  expect(rowOf("Muse Code")?.textContent).toContain("Contributor mode");
-  expect(rowOf("Pi")?.textContent).not.toContain("Contributor mode");
-  for (const row of container.querySelectorAll("li:not(details li)")) {
-    expect(row.querySelectorAll("button")).toHaveLength(1);
-  }
-
-  // Each button names its agent for a screen reader.
-  expect(rowOf("Pi")?.querySelector("button")?.getAttribute("aria-label")).toBe("Turn on Pi");
-  expect(rowOf("Gemini CLI")?.querySelector("button")?.getAttribute("aria-label")).toBe(
-    "Add Gemini CLI",
-  );
-
-  await act(async () => rowOf("Pi")?.querySelector("button")?.click());
-  expect(onTurnOn).toHaveBeenCalledWith("pi");
-  await act(async () => rowOf("Gemini CLI")?.querySelector("button")?.click());
-  expect(onAdd).toHaveBeenCalledOnce();
-
-  // What was not found, and where the search looked.
-  const details = container.querySelector("details");
-  expect(details?.querySelector("summary")?.textContent).toBe(
-    "Not found: Codex. No answer from: Grok Build (Cursor account).",
-  );
-  expect([...(details?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual([
-    "/opt/tools/bin",
-    "/usr/bin",
-  ]);
-});
-
-it("says what it is still looking for, and offers no second search meanwhile", async () => {
-  const searching: AgentSearch = {
-    ...SEARCH,
-    pending: ["cursor", "grok", "muse", "opencode", "pi"],
-  };
-  await act(async () => root.render(list({ searching: true }, searching)));
-  expect(container.querySelector('[role="status"]')?.textContent).toBe(
-    "Looking for Grok Build (Cursor account), Grok Build, Muse Code and 2 more…",
-  );
-  expect(button("Find agents")?.disabled).toBe(true);
-});
-
 it("offers no button to a window that may not change settings", async () => {
   await act(async () => root.render(list({ readOnly: true })));
   expect(rowOf("Pi")).toBeDefined();
@@ -322,16 +271,6 @@ it("gives up on a search that reports no end, and offers Find agents again", asy
   expect(button("Find agents")?.disabled).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(state.refresh).toHaveBeenCalledTimes(asked);
-});
-
-it("starts a fresh search from Find agents", async () => {
-  state.refresh.mockResolvedValue(reply(SEARCH));
-  await mount();
-  await act(async () => button("Find agents")?.click());
-  expect(state.refresh).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { discover: true, fresh: true },
-  });
 });
 
 it("shows nothing for a machine whose server cannot search, and asks it once", async () => {

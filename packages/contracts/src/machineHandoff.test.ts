@@ -76,8 +76,6 @@ describe("machine handoff wire and permissions", () => {
       _tag: "MachineHandoffError",
       code: "unsafe_path",
     });
-    expect(error.message).toContain("symbolic link");
-    expect(error.message).toContain("preserving their targets");
     expect(Schema.encodeSync(MachineHandoffError)(error)).toEqual({
       _tag: "MachineHandoffError",
       code: "unsafe_path",

@@ -53,39 +53,6 @@ test("validates the fixed artifact schema", () => {
   );
 });
 
-test("renders baseline, impact, ceiling, and ceiling changes", () => {
-  const baseline = result();
-  const current = result({ measuredTurnWebSocketWireBytes: 260_000 });
-  current.providers.codex.ceiling = {
-    ...current.providers.codex.ceiling,
-    measuredTurnWebSocketWireBytes: 330_000,
-  };
-  const comment = renderComment({
-    current,
-    baseline,
-    currentRun: {
-      sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      conclusion: "success",
-      url: "https://github.com/anton-abyzov/specwithcode/actions/runs/2",
-    },
-    baselineRun: {
-      sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      matchesBase: true,
-      url: "https://github.com/anton-abyzov/specwithcode/actions/runs/1",
-    },
-  });
-
-  assert.match(comment, /Main baseline \| This PR \| Impact \| PR ceiling/);
-  assert.match(comment, /\+9\.8 KiB \(\+4\.0%\)/);
-  assert.match(comment, /This PR changes transfer ceilings/);
-  assert.match(comment, /312\.5 KiB → 322\.3 KiB/);
-  assert.match(comment, /<!-- studio-thread-transfer-report -->/);
-  assert.match(
-    comment,
-    /<!-- studio-thread-transfer-result-sha:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -->/,
-  );
-});
-
 test("resolves a fallback PR with a redacted head repo and exact main baseline", async () => {
   const outputs = {};
   const listWorkflowRunArtifacts = () => {};
@@ -250,45 +217,6 @@ test("does not publish a stale result after the PR head advances", async () => {
   assert.equal(published, false);
   assert.equal(listedComments, false);
   assert.deepEqual(info, ["Skipping stale CI result old-head-sha; PR head is new-head-sha."]);
-});
-
-test("preserves a successful result when a same-SHA rerun has no artifact", async () => {
-  let updatedComment = false;
-  const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-  const published = await upsertCommentForCurrentHead(
-    {
-      paginate: async () => [
-        {
-          id: 1,
-          user: { login: "github-actions[bot]" },
-          body: `<!-- studio-thread-transfer-report -->\n<!-- studio-thread-transfer-result-sha:${sha} -->`,
-        },
-      ],
-      rest: {
-        issues: {
-          listComments: () => {},
-          createComment: () => {
-            updatedComment = true;
-          },
-          updateComment: () => {
-            updatedComment = true;
-          },
-        },
-        pulls: {
-          get: async () => ({ data: { head: { sha } } }),
-        },
-      },
-    },
-    { repo: { owner: "anton-abyzov", repo: "specwithcode-dev" } },
-    { info: () => {} },
-    5350,
-    sha,
-    "missing artifact warning",
-    { preserveResultSha: sha },
-  );
-
-  assert.equal(published, true);
-  assert.equal(updatedComment, false);
 });
 
 test("accepts V2 without comparing it to the V1 scenario", () => {

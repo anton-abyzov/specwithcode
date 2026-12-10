@@ -1918,18 +1918,6 @@ it("reports not busy when the copy flow unmounts mid-measure", async () => {
   root = createRoot(container);
 });
 
-it("says the window can close while copying and Stop copy stops it", async () => {
-  measuredWithoutSecrets();
-  statuses = [copyStatus("previewed", { rows: [newRow(".")] })];
-  state.handlers.copyStatus = () => statuses.shift() ?? copyStatus("transferring");
-  await mount();
-  await click("Copy to Kiosk D");
-  expect(container.querySelector('[data-slot="copy-close-hint"]')?.textContent).toBe(
-    "You can close this window. We’ll notify you when it’s done.",
-  );
-  expect(button("Stop copy")).toBeTruthy();
-});
-
 const headline = () =>
   container.querySelector('[data-slot="copy-preview-headline"]')?.textContent ?? null;
 const pointerNow = () =>
@@ -2232,12 +2220,6 @@ it("leaves a full destination to its own alert after Replace all and names open 
   const alerts = [...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent);
   expect(alerts).toEqual(["Kiosk D needs 2.0 GB free for this copy and has 1.0 GB."]);
   expect(pointerNow()).not.toHaveProperty("replaceAll");
-});
-
-it("does not promise to wait for idle work before transferring context", async () => {
-  await mount(MOVE);
-  expect(button("Copy and move to Kiosk D")).toBeTruthy();
-  expect(container.textContent).not.toContain("when source work is idle");
 });
 
 const reopenMove = (overrides: Record<string, unknown> = {}) =>

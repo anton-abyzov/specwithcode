@@ -239,7 +239,7 @@ export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>)
  * else the binary the installer manages, never the installer (npm, brew) or
  * the bundled Node that runs a staged update.
  */
-export function checkedProviderBinary(
+function checkedProviderBinary(
   action:
     | Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable">
     | null
@@ -257,7 +257,7 @@ function updaterLabel(
 }
 
 /** Every update result names the binary Persi checked afterwards. */
-export function withCheckedBinary(message: string, binaryPath: string): string {
+function withCheckedBinary(message: string, binaryPath: string): string {
   return binaryPath.trim() ? `${message} Checked ${binaryPath}.` : message;
 }
 
@@ -270,7 +270,7 @@ function isOutdatedProvider(provider: ServerProvider | undefined): boolean {
  * and still reads behind. Say which version it read, the latest, and that the
  * updater may have written another copy than the one this machine runs.
  */
-export function stillOutdatedMessage(
+function stillOutdatedMessage(
   verifiedProviders: ReadonlyArray<ServerProvider>,
   updater: string,
 ): string {

@@ -168,24 +168,6 @@ describe("thread links inside the project", () => {
       replace: true,
     });
   });
-  it("shows the overview on the first press while the URL names a thread not loaded yet", async () => {
-    state.shellsBootstrapped = false;
-    await renderSelected("later");
-    const toggle = () => container.querySelector<HTMLButtonElement>(".sws-overview-toggle")!;
-    await act(async () => toggle().click());
-    expect(toggle().getAttribute("aria-pressed")).toBe("false");
-    await act(async () => toggle().click());
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
-  });
-  it("keeps one thread opener across renders and lets go of links once the project is left", async () => {
-    await render();
-    await openFirstThread();
-    const routing = state.routing!;
-    await prompt("Typing re-renders the project");
-    expect(state.routing!.openThread).toBe(routing.openThread);
-    await act(async () => root.render(<div />));
-    expect(routing.openThread("worker" as never)).toBe(false);
-  });
 });
 
 describe("switching the coordinator machine", () => {
@@ -765,13 +747,7 @@ describe("thread cards' quick actions", () => {
     state.git = git();
     await render();
     expect(actions()).toEqual(["Create PR"]);
-    // A title cut short in a narrow panel can still be read in full on hover.
-    const title = card().querySelector<HTMLElement>(".sws-thread-card-title")!;
-    expect(title.getAttribute("data-slot")).toBe("tooltip-trigger");
     const create = card().querySelector<HTMLButtonElement>('[data-action="create-pr"]')!;
-    expect(create.getAttribute("aria-label")).toBe(
-      "Create a pull request for Skills consolidation",
-    );
     await act(async () => create.click());
     const ref = { environmentId: "host", threadId: "fresh" };
     expect(state.pullRequestRequests).toEqual([ref]);

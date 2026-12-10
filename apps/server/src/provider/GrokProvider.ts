@@ -71,7 +71,7 @@ const GROK_API_KEY_ENV = "XAI_API_KEY";
  * now called Grok Build a thread would read "Grok Build · Grok Build". It is
  * shown as "Default" wherever the list comes from; the slug never changes.
  */
-export function grokModelDisplayName(slug: string, reported: string): string {
+function grokModelDisplayName(slug: string, reported: string): string {
   const sameAsProvider = (value: string) =>
     value
       .trim()

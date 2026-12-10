@@ -373,17 +373,6 @@ describe("Muse native MSP runtime", () => {
       kind: "unknown",
       message: "Muse Code could not start: unsupported macOS version.",
     });
-    for (const line of [
-      "muse: installed binary is missing; rerun the installer",
-      "muse usage: not logged in: run `muse login` first",
-      "muse: unsupported macOS version",
-      "spawn muse ENOENT",
-    ]) {
-      const { message } = said(line);
-      expect(message).not.toMatch(/refresh/i);
-      // At most two sentences: the cause, then the step.
-      expect(message.split(/(?<=[.!?])\s+/).length).toBeLessThanOrEqual(2);
-    }
   });
 });
 

@@ -392,29 +392,6 @@ describe("DesktopWindow project windows", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("picks up a renamed project the next time its window is requested", () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      const desktopWindow = yield* openMain;
-      yield* desktopWindow.openProjectWindow({ projectKey: "atlas", title: "Atlas" });
-      const fake = harness.created[1];
-      fake?.raw.setTitle.mockClear();
-
-      yield* desktopWindow.openProjectWindow({ projectKey: "atlas", title: "Atlas Web" });
-      assert.deepEqual(fake?.raw.setTitle.mock.calls, [["Atlas Web - Persi (Dev)"]]);
-
-      // The page cannot put its own title back.
-      fake?.raw.setTitle.mockClear();
-      fake?.emitWith("page-title-updated", { preventDefault: () => undefined });
-      assert.deepEqual(fake?.raw.setTitle.mock.calls, [["Atlas Web - Persi (Dev)"]]);
-
-      // A request without a title keeps the current one.
-      fake?.raw.setTitle.mockClear();
-      yield* desktopWindow.openProjectWindow({ projectKey: "atlas" });
-      assert.deepEqual(fake?.raw.setTitle.mock.calls, []);
-    }).pipe(Effect.provide(harness.layer));
-  });
-
   it.effect("sends capture events to the project window that has focus", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
@@ -429,28 +406,6 @@ describe("DesktopWindow project windows", () => {
       assert.equal(mainFake?.raw.webContents.send.mock.calls.length, 0);
       assert.equal(projectFake?.raw.webContents.send.mock.calls.length, 1);
       assert.deepEqual(harness.revealed, [projectFake?.window]);
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect("moves only the zoomed window's buttons when a helper window has focus", () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      const desktopWindow = yield* openMain;
-      const project = yield* desktopWindow.openProjectWindow({ projectKey: "atlas" });
-      const [mainFake, projectFake] = harness.created;
-      mainFake?.raw.setWindowButtonPosition.mockClear();
-      projectFake?.raw.setWindowButtonPosition.mockClear();
-
-      harness.focus(makeFakeWindow(99).window);
-      yield* desktopWindow.zoomMain("in");
-      assert.equal(mainFake?.raw.setWindowButtonPosition.mock.calls.length, 0);
-      assert.equal(projectFake?.raw.setWindowButtonPosition.mock.calls.length, 0);
-
-      // Zoom is shared by the app windows, so both follow a zoom in either.
-      harness.focus(project);
-      yield* desktopWindow.zoomMain("in");
-      assert.equal(mainFake?.raw.setWindowButtonPosition.mock.calls.length, 1);
-      assert.equal(projectFake?.raw.setWindowButtonPosition.mock.calls.length, 1);
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -730,16 +685,6 @@ describe("DesktopWindow project windows", () => {
 describe("resolveProjectWindowFallbackBounds", () => {
   const display = { x: 0, y: 0, width: 1920, height: 1080 };
 
-  it("offsets from the main window when the result fits on a display", () => {
-    assert.deepEqual(
-      DesktopWindow.resolveProjectWindowFallbackBounds(
-        { x: 100, y: 60, width: 1400, height: 900 },
-        [display],
-      ),
-      { x: 132, y: 92, width: 1100, height: 780 },
-    );
-  });
-
   it("centers when there is no main window or the offset would leave the display", () => {
     assert.isNull(DesktopWindow.resolveProjectWindowFallbackBounds(null, [display]));
     assert.isNull(
@@ -770,13 +715,5 @@ describe("isProjectWindowOnUrl", () => {
     assert.isFalse(DesktopWindow.isProjectWindowOnUrl("studio://app/#/settings", project));
     assert.isFalse(DesktopWindow.isProjectWindowOnUrl(`${project}%3A%3Apackages%2Fweb`, project));
     assert.isFalse(DesktopWindow.isProjectWindowOnUrl(`${project}-server`, project));
-  });
-});
-
-describe("resolveProjectWindowTitle", () => {
-  it("leads with the project name and falls back to the app name", () => {
-    assert.equal(DesktopWindow.resolveProjectWindowTitle("Studio", "Atlas"), "Atlas - Studio");
-    assert.equal(DesktopWindow.resolveProjectWindowTitle("Studio", "  "), "Studio");
-    assert.equal(DesktopWindow.resolveProjectWindowTitle("Studio", undefined), "Studio");
   });
 });

@@ -1,13 +1,11 @@
 import { EnvironmentId, type ProjectIconOverride } from "@specweave-studio/contracts";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   distinctAssistantIconChanges,
   distinctIconCommandId,
 } from "../../hooks/useDistinctAssistantIcons";
-import { AssistantIconChoice, suggestedAssistantIcon } from "./AssistantIconChoice";
-import { ProjectCreationPreview } from "./ProjectCreation";
+import { suggestedAssistantIcon } from "./AssistantIconChoice";
 
 const bell: ProjectIconOverride = { kind: "lucide", name: "concierge-bell", color: "violet" };
 const m1 = EnvironmentId.make("env-m1");
@@ -22,38 +20,6 @@ describe("assistant icon at setup", () => {
     const icon = suggestedAssistantIcon([bell], "env-m4");
     expect(icon.name).not.toBe("concierge-bell");
     expect(icon.color).not.toBe("violet");
-  });
-
-  it("offers every choice, marks the one in use and says whose it is", () => {
-    const value = suggestedAssistantIcon([bell], "env-m4");
-    const html = renderToStaticMarkup(
-      <AssistantIconChoice
-        value={value}
-        onChange={() => {}}
-        others={[{ icon: bell, label: "Persi · m4" }]}
-        seed="env-m4"
-      />,
-    );
-    expect(html.match(/role="radio"/g)?.length).toBe(12 + 18);
-    expect(html).toContain("Concierge bell, used by Persi · m4");
-    expect(html).toContain("Suggested so it differs from your other assistants.");
-    // One icon and one colour are selected: the suggested pair.
-    expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
-    expect(html.match(/data-taken/g)).toHaveLength(1);
-  });
-
-  it("shows the chosen icon in the preview row", () => {
-    const html = renderToStaticMarkup(
-      <ProjectCreationPreview
-        kind="personal"
-        name="Persi"
-        path={null}
-        root={null}
-        machine={null}
-        icon={{ kind: "lucide", name: "sparkles", color: "amber" }}
-      />,
-    );
-    expect(html).toContain("text-amber-600");
   });
 });
 

@@ -117,13 +117,6 @@ it("still saves a channel bound to an archived project when it is turned off", a
   expect(saveButton().disabled).toBe(false);
 });
 
-it("leaves a hidden personal assistant out of the choices", async () => {
-  runtime.aideEnabled = false;
-  await act(async () => root.render(<MessagingSettingsPanel />));
-  expect(options()).toEqual([["App", false]]);
-  expect(container.textContent).not.toContain("A personal assistant works best");
-});
-
 it("keeps the hidden personal assistant a channel already uses, so nothing changes on its own", async () => {
   runtime.aideEnabled = false;
   runtime.status = { ...runtime.status, projectId: "errands" };

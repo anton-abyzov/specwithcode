@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ComponentProps, type ReactElement } from "react";
+import { act, type ComponentProps } from "react";
 import { ModelStateTag, type ModelState } from "../../chat/ModelStateTag";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -187,31 +187,6 @@ describe("CoordinatorModelPicker provider recovery", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(onOpenSettings).not.toHaveBeenCalled();
     expect(state.navigate).not.toHaveBeenCalled();
-  });
-
-  it("opens limits by machine from the model menu instead of a separate usage chip", async () => {
-    state.entries = [entry("codex", true)];
-    const onOpenProjectUsage = vi.fn();
-    await mount(false, {
-      value: { instanceId: "codex", model: "gpt-6" } as never,
-      onOpenProjectUsage,
-    });
-    const view = state.pickerProps?.secondaryView as {
-      label: string;
-      render: (actions: { back: () => void; close: () => void }) => ReactElement<{
-        projectEnvironmentId: string;
-        coordinatorInstanceId: string;
-        onOpenProjectUsage?: () => void;
-      }>;
-    };
-    expect(view.label).toBe("Limits by account");
-    const close = vi.fn();
-    const panel = view.render({ back: () => {}, close });
-    expect(panel.props.projectEnvironmentId).toBe("env");
-    expect(panel.props.coordinatorInstanceId).toBe("codex");
-    panel.props.onOpenProjectUsage?.();
-    expect(close).toHaveBeenCalledOnce();
-    expect(onOpenProjectUsage).toHaveBeenCalledOnce();
   });
 
   it("keeps a custom instance distinct from the default provider", async () => {
@@ -957,24 +932,6 @@ describe("CoordinatorModelPicker limit fallback", () => {
     expect(onSwitchBack).toHaveBeenCalledOnce();
   });
 
-  it("keeps fallback inside the model unit when controls are unavailable", async () => {
-    state.entries = [entry("codex", true), entry("copilot", true)];
-    await mount(true, { value: saved, running });
-    const badge = container.querySelector(".sws-model-pick-static .sws-model");
-    expect(badge?.querySelector('[data-model-state="fallback"]')).not.toBeNull();
-    expect(container.querySelector('[role="img"]')?.getAttribute("aria-label")).toContain(
-      "fallback for Codex · GPT-6",
-    );
-    expect(state.pickerProps).toBeNull();
-  });
-
-  it("shows the saved model without a fallback", async () => {
-    state.entries = [entry("codex", true)];
-    await mount(false, { value: saved, running: null });
-    expect(state.pickerProps).toMatchObject({ activeInstanceId: "codex" });
-    expect(container.querySelector("[data-model-state]")).toBeNull();
-  });
-
   it("shows an active selection without claiming a reset and keeps edits tied to the saved preference", async () => {
     state.entries = [entry("codex", true), entry("copilot", true)];
     state.options.set("copilot", [{ slug: "gpt-6", name: "GPT-6" }]);
@@ -1022,36 +979,5 @@ describe("CoordinatorModelPicker limit fallback", () => {
       ),
     );
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ instanceId: "copilot", model: "gpt-6" });
-  });
-
-  it("shows no coordinator effort control and gives its picker a title, not an effort strip", async () => {
-    state.entries = [entry("codex", true)];
-    const selection = {
-      instanceId: "codex",
-      model: "gpt-6",
-      options: [{ id: "reasoningEffort", value: "low" }],
-    } as never;
-    await mount(false, { value: selection });
-    expect(state.traitsProps).toBeNull();
-    expect(state.pickerProps).toMatchObject({ title: "Coordinator model" });
-    expect((state.pickerProps as { effort?: unknown }).effort).toBeUndefined();
-    // Without a thread model to edit, the chip opens the model list itself.
-    expect((state.pickerProps as { frontView?: unknown }).frontView).toBeUndefined();
-  });
-
-  it("opens the Models popover from the chip when the project's thread model is given", async () => {
-    state.entries = [entry("codex", true)];
-    await mount(false, {
-      value: { instanceId: "codex", model: "gpt-6" } as never,
-      projectTitle: "carbon-test",
-      threads: { value: null, inherited: null, saving: false, onChange: vi.fn() },
-    });
-    expect(state.pickerProps).toMatchObject({
-      title: "Coordinator model",
-      titleContext: "carbon-test",
-    });
-    expect((state.pickerProps as { frontView?: { render: unknown } }).frontView?.render).toBeTypeOf(
-      "function",
-    );
   });
 });

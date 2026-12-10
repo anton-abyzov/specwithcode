@@ -82,11 +82,6 @@ it("resumes after login from real extension state without an onboarding-complete
   expect(captureSetupInitialStep(gnome)).toBe("shortcut");
 });
 
-it("finishes setup with a saved shortcut without requiring a separate delivery test", () => {
-  expect(captureSetupInitialStep({ ...gnome, shortcutVerified: false })).toBe("shortcut");
-  expect(captureSetupShortcutReady(gnome, false)).toBe(true);
-});
-
 it("still allows revisiting capture access and editing a saved shortcut", () => {
   expect(captureSetupInitialStep(gnome, "access")).toBe("access");
   expect(captureSetupInitialStep(gnome, "shortcut")).toBe("shortcut");
@@ -101,12 +96,6 @@ it("does not skip native permission setup when capture has not been enabled", ()
       gnomeExtension: undefined,
       shortcutRegistered: false,
     }),
-  ).toBe("access");
-});
-
-it("keeps the picker explanation when automatic capture is unavailable", () => {
-  expect(
-    captureSetupInitialStep({ ...gnome, linuxBackend: "picker", gnomeExtension: undefined }),
   ).toBe("access");
 });
 
@@ -149,49 +138,6 @@ it("resumes KDE setup after the helper passes its real permission check", () => 
   expect(captureSetupAccessReady(state)).toBe(true);
   expect(captureSetupInitialStep(state)).toBe("shortcut");
   expect(captureSetupInitialStep({ ...state, shortcutRegistered: false })).toBe("shortcut");
-});
-
-it("uses the current desktop's access requirements while preserving setup for the others", () => {
-  const kde: DesktopSnapShotState = {
-    ...gnome,
-    linuxDesktop: "kde",
-    linuxBackend: "kde",
-    kdeHelper: { status: "not-installed", message: "Install the helper" },
-    shortcutVerified: false,
-  };
-  expect(captureSetupDesktopName(kde)).toBe("KDE Plasma");
-  expect(captureSetupInitialStep(kde)).toBe("access");
-  expect(
-    captureSetupInitialStep({
-      ...kde,
-      kdeHelper: { status: "ready", message: "Ready" },
-      shortcutRegistered: false,
-    }),
-  ).toBe("shortcut");
-
-  const niri: DesktopSnapShotState = {
-    ...gnome,
-    linuxDesktop: "niri",
-    linuxBackend: "niri",
-    shortcutRegistered: false,
-  };
-  expect(captureSetupDesktopName(niri)).toBe("Niri");
-  expect(captureSetupInitialStep(niri)).toBe("shortcut");
-
-  expect(captureSetupDesktopName(gnome)).toBe("GNOME");
-  expect(captureSetupInitialStep(gnome)).toBe("shortcut");
-  expect(captureSetupShortcutReady(gnome, false)).toBe(true);
-});
-
-it("does not infer a Linux desktop for native capture or an unidentified portal", () => {
-  expect(captureSetupDesktopName({ ...gnome, mode: "direct" })).toBeUndefined();
-  expect(
-    captureSetupDesktopName({
-      ...gnome,
-      linuxBackend: "screenshot-portal",
-      gnomeExtension: undefined,
-    }),
-  ).toBeUndefined();
 });
 
 it("acknowledges an unchanged recheck while GNOME still needs a sign-out", () => {

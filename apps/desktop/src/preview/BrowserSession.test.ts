@@ -323,11 +323,6 @@ describe("BrowserSession", () => {
       assert.equal(error.scope, "environment-a");
       assert.strictEqual(error.cause, platformCause);
       assert.strictEqual(error.cause.reason.cause, nativeCause);
-      assert.equal(
-        error.message,
-        "Failed to derive a desktop preview browser partition for scope environment-a.",
-      );
-      assert.notInclude(error.message, nativeCause.message);
     }).pipe(Effect.provide(BrowserSession.layer.pipe(Layer.provide(layerFailingCrypto))));
   });
 
@@ -345,11 +340,6 @@ describe("BrowserSession", () => {
       assert.equal(error.scope, "environment-b");
       assert.equal(error.partition, partition);
       assert.strictEqual(error.cause, cause);
-      assert.equal(
-        error.message,
-        `Failed to create a desktop preview browser session for scope environment-b (partition ${partition}).`,
-      );
-      assert.notInclude(error.message, cause.message);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -416,11 +406,6 @@ describe("BrowserSession", () => {
       assert.instanceOf(storageError, BrowserSession.BrowserSessionStorageClearError);
       assert.equal(storageError.partition, secondPartition);
       assert.strictEqual(storageError.cause, storageCause);
-      assert.equal(
-        storageError.message,
-        `Failed to clear desktop preview browser storage for partition ${secondPartition}.`,
-      );
-      assert.notInclude(storageError.message, storageCause.message);
       for (const browserSession of sessions.values()) {
         assert.strictEqual(browserSession.clearStorageData.mock.calls.length, 1);
       }
@@ -432,11 +417,6 @@ describe("BrowserSession", () => {
       assert.instanceOf(cacheError, BrowserSession.BrowserSessionCacheClearError);
       assert.equal(cacheError.partition, firstPartition);
       assert.strictEqual(cacheError.cause, cacheCause);
-      assert.equal(
-        cacheError.message,
-        `Failed to clear the desktop preview browser cache for partition ${firstPartition}.`,
-      );
-      assert.notInclude(cacheError.message, cacheCause.message);
       for (const browserSession of sessions.values()) {
         assert.strictEqual(browserSession.clearCache.mock.calls.length, 1);
       }

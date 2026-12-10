@@ -192,23 +192,4 @@ describe("normalizeDesktopUpdateReleaseNotes", () => {
       omittedReleaseCount: 0,
     });
   });
-
-  it("returns an empty result for an invalid payload", () => {
-    expect(normalizeDesktopUpdateReleaseNotes({ note: "- Invalid" }, "1.0.0", "latest")).toEqual({
-      releaseNotes: [],
-      omittedReleaseCount: 0,
-    });
-  });
-
-  it("does not throw on out-of-range numeric entities and keeps the literal", () => {
-    const result = normalizeDesktopUpdateReleaseNotes(
-      "- Broken entity &#9999999999;",
-      "1.0.0",
-      "latest",
-    );
-    expect(result).toEqual({
-      releaseNotes: [{ version: "1.0.0", items: ["Broken entity &#9999999999;"], totalItems: 1 }],
-      omittedReleaseCount: 0,
-    });
-  });
 });

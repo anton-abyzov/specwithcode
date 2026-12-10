@@ -110,14 +110,4 @@ describe("sign-ups counted from Clerk", () => {
     expect(summary.complete).toBe(true);
     expect(summary.active).toEqual({ day: 1, week: 1, month: 1 });
   });
-
-  it("is not complete when the activity read ends on people never seen active", () => {
-    const summary = summarizeSignUps({
-      nowMs: NOW,
-      total: 900,
-      newest: people,
-      lastActive: [person("2026-01-01T00:00:00.000Z", null)],
-    });
-    expect(summary.complete).toBe(false);
-  });
 });

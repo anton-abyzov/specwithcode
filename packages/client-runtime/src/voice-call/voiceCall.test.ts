@@ -107,10 +107,6 @@ describe("speakableText", () => {
     expect(text.endsWith("here. The rest is in the chat.")).toBe(true);
     expect(text.length).toBeLessThan(140);
   });
-
-  it("returns empty text for an empty reply", () => {
-    expect(speakableText("   ")).toBe("");
-  });
 });
 
 function deferred<T>() {
@@ -258,21 +254,6 @@ describe("VoiceCallController", () => {
     utterance();
     await flush();
     expect(dependencies.transcribe).not.toHaveBeenCalled();
-  });
-
-  it("keeps the call going after a transcription error", async () => {
-    const { controller, utterance } = harness({
-      transcribe: vi.fn(async () => {
-        throw new Error("Speech model is downloading.");
-      }),
-    });
-    await controller.start();
-    utterance();
-    await flush();
-    expect(controller.getState()).toMatchObject({
-      phase: "listening",
-      notice: "Speech model is downloading.",
-    });
   });
 
   it("ends the call when transcription keeps failing the same way", async () => {

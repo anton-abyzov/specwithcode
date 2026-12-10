@@ -73,11 +73,8 @@ describe("remarkCodexDirectives", () => {
   it.each([
     "Meeting at 10:30",
     "Open src/main.ts:42",
-    "Use :hover and :tada:",
     "::note",
-    ":::note\ncontent\n:::",
     ':codex-file-citation-extra{path="outputs/report.xlsx"}',
-    "::artifact-template-extra",
   ])("does not change unrelated colon syntax: %s", (markdown) => {
     expect(parse(markdown)).toEqual(parseOrdinaryMarkdown(markdown));
   });

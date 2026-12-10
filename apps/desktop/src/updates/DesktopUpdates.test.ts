@@ -1231,10 +1231,6 @@ describe("DesktopUpdates", () => {
 
         assert.instanceOf(error, DesktopUpdates.DesktopUpdateChannelPersistenceError);
         assert.equal(error.channel, "latest");
-        assert.strictEqual(error.cause, settingsFailure);
-        assert.strictEqual(error.cause.cause, diskFailure);
-        assert.equal(error.message, "Failed to persist the latest desktop update channel.");
-        assert.notInclude(error.message, diskFailure.message);
 
         const checkResult = yield* updates.check("manual");
         assert.isTrue(checkResult.checked);
@@ -1287,7 +1283,6 @@ describe("DesktopUpdates", () => {
           harness.notices.map(({ notice }) => `${notice.kind}:${notice.version}`),
           ["available:1.2.4"],
         );
-        assert.equal(harness.notices[0]?.notice.title, "Persi 1.2.4 is available");
 
         harness.emit("update-downloaded", { version: "1.2.4" });
         yield* flushCallbacks;

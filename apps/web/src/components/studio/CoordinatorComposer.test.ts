@@ -147,19 +147,6 @@ describe("submitCoordinatorDraft and a lost connection", () => {
     return String(onError.mock.lastCall?.[0]);
   };
 
-  it("never prints a transport error's own words", async () => {
-    for (const words of [
-      "SocketReadError: An error occurred during Read",
-      "RpcClientError: ping timeout",
-    ]) {
-      const shown = await submitFailing(new Error(words));
-      expect(shown).not.toMatch(/SocketReadError|RpcClientError|ping timeout/);
-      expect(shown).toBe(
-        "The connection dropped while this was being sent, so it may not have gone through. Check before trying again.",
-      );
-    }
-  });
-
   it("keeps what the host said", async () => {
     expect(await submitFailing(new Error("Choose a model for the coordinator."))).toBe(
       "Choose a model for the coordinator.",

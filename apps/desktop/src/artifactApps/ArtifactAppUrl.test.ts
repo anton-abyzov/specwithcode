@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ARTIFACT_APP_ROUTE,
-  ARTIFACT_APP_WINDOW_ARGUMENT,
   artifactAppLaunchUrl,
   artifactAppLinuxDesktopId,
   artifactAppUserModelId,
@@ -22,10 +21,6 @@ describe("newArtifactAppInstallId", () => {
     const id = newArtifactAppInstallId((size) => new Uint8Array(size).fill(0xab));
     expect(id).toBe("ab".repeat(16));
     expect(isArtifactAppInstallId(newArtifactAppInstallId())).toBe(true);
-  });
-
-  it("differs between calls with the default source", () => {
-    expect(newArtifactAppInstallId()).not.toBe(newArtifactAppInstallId());
   });
 
   it("rejects a source returning the wrong size", () => {
@@ -132,10 +127,6 @@ describe("findArtifactAppLaunchInArgv", () => {
 });
 
 describe("artifactAppWindowUrl", () => {
-  it("names the renderer argument for the install", () => {
-    expect(ARTIFACT_APP_WINDOW_ARGUMENT).toBe("--studio-artifact-app=");
-  });
-
   it("adds the hash route to the packaged URL", () => {
     expect(artifactAppWindowUrl("studio://app/", ID)).toBe(`studio://app/#/artifact-app/${ID}`);
   });

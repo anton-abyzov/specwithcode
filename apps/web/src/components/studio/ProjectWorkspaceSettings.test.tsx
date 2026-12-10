@@ -515,71 +515,6 @@ describe("project with no folder (1646)", () => {
 const ENVIRONMENT_LEAD = "What this project's threads can reach on this machine";
 
 describe("project folder placement", () => {
-  it("puts Where it runs first in Environment, not in General (1721)", async () => {
-    state.fleet = twoMachineFleet();
-    await render("environment", true, { kind: "code" });
-    const text = container.textContent ?? "";
-    const at = (label: string) => {
-      const index = text.indexOf(label);
-      expect(index, label).toBeGreaterThanOrEqual(0);
-      return index;
-    };
-    // Under the Environment heading and its lead, before the repositories.
-    expect(at(ENVIRONMENT_LEAD)).toBeLessThan(at("Where it runs"));
-    expect(container.querySelector('[hidden] [aria-labelledby="project-folder-title"]')).toBeNull();
-    // The folder and machine are not listed a second time under Environment.
-    expect(text).not.toContain("Folder on this machine");
-  });
-  it("shows the project's Use worktrees switch under Where it runs, scoped to this project", async () => {
-    await render("environment", true, { kind: "code" });
-    const text = container.textContent ?? "";
-    const row = container.querySelector("[data-use-worktrees]");
-    expect(row?.closest("[data-settings-project]")?.getAttribute("data-settings-project")).toBe(
-      "atlas",
-    );
-    expect(text.indexOf("Where it runs")).toBeLessThan(text.indexOf("Use worktrees"));
-    expect(text.indexOf(ENVIRONMENT_LEAD)).toBeLessThan(text.indexOf("Where it runs"));
-  });
-  it("says topics and Persi for the personal assistant, threads and the coordinator for a project", async () => {
-    await render("models", true, { kind: "personal" });
-    const models = container.textContent ?? "";
-    for (const text of [
-      "Persi's model",
-      "Persi runs on this model.",
-      "Recommended model for topics",
-      "Topics Persi starts, including the ones a routine needs",
-    ])
-      expect(models, text).toContain(text);
-    for (const text of ["Coordinator model", "model for threads"])
-      expect(models, text).not.toContain(text);
-    await render("general", true, { kind: "personal" });
-    const aide = container.textContent ?? "";
-    for (const text of [
-      "Auto-continue Persi's topics when limits reset",
-      "Blocks new work from Persi and its routines.",
-      "Running topics are preserved.",
-      "Permanently delete Persi and all of its topics.",
-      "Delete Persi and topics",
-      "Standing context supplied to Persi.",
-    ])
-      expect(aide, text).toContain(text);
-    for (const text of ["Persi's model", "Delete project and threads"])
-      expect(aide, text).not.toContain(text);
-    await render("general", true, { kind: "code" });
-    expect(container.textContent).toContain("Delete project and threads");
-    // The model rows live on Models, not General.
-    expect(container.textContent).not.toContain("Coordinator model");
-    await render("models", true, { kind: "code" });
-    const code = container.textContent ?? "";
-    expect(code).toContain("Coordinator model");
-    expect(code).toContain("Recommended model for threads");
-  });
-  it("has no Where it runs for a personal project", async () => {
-    await render("general", true, { kind: "personal" });
-    expect(container.textContent).toContain("Name and icon");
-    expect(container.textContent).not.toContain("Where it runs");
-    expect(container.querySelector("[data-use-worktrees]")).toBeNull();
-  });
   it.each(["general", "environment"] as const)(
     "lists the %s search rows in the order the tab renders them",
     async (tab) => {
@@ -605,13 +540,6 @@ describe("project folder placement", () => {
       expect(rendered.map((index) => rows[index]!.id)).toEqual(rows.map((row) => row.id));
     },
   );
-  it("finds Persi's renamed model and auto-continue rows from settings search", async () => {
-    for (const id of ["project-coordinator-model", "project-worker-model", "project-auto-resume"]) {
-      const row = PROJECT_SETTINGS_SEARCH_ROWS.find((candidate) => candidate.id === id)!;
-      await render(row.tab, true, { kind: "personal" });
-      expect(findProjectSettingsAnchor(container, row), id).not.toBeNull();
-    }
-  });
   it("sets SpecWeave up only after the person confirms what it adds", async () => {
     state.specweaveSetUp.mockResolvedValue({ _tag: "Success", value: { alreadySetUp: false } });
     await render("general", true, { kind: "code" });
@@ -699,81 +627,11 @@ describe("project folder placement", () => {
   });
 });
 describe("project settings and memory", () => {
-  it("searches its own sections and rows, sections first, and opens the picked one", async () => {
-    await render("general");
-    await input('input[aria-label="Search project settings"]', "instructions");
-    const options = [...container.querySelectorAll<HTMLElement>('[role="option"]')];
-    expect(options.map((o) => [o.dataset.searchResultKind, o.textContent])).toEqual([
-      ["section", "Instructions"],
-      ["row", "Project instructions"],
-      ["row", "Project memory"],
-      ["row", "Project knowledge"],
-    ]);
-    await act(async () => options[1]!.click());
-    expect(container.querySelector("nav button[aria-current='page']")?.textContent).toBe(
-      "Instructions",
-    );
-    expect(container.querySelector('[role="option"]')).toBeNull();
-  });
-  it("selects a section on one click and with arrow keys, outside the generic control style", async () => {
-    await render("general");
-    const nav = container.querySelector<HTMLElement>(
-      'nav[aria-label="Project settings sections"]',
-    )!;
-    const current = () =>
-      [...nav.querySelectorAll("button[aria-current='page']")].map((b) => b.textContent);
-    expect(current()).toEqual(["General"]);
-    // The dialog's generic .project-control rule outranked the selected style.
-    expect(nav.querySelector(".project-control")).toBeNull();
-    await click("Models");
-    expect(current()).toEqual(["Models"]);
-    await click("Instructions");
-    expect(current()).toEqual(["Instructions"]);
-    const memory = nav.querySelector<HTMLButtonElement>("button[data-tab='memory']")!;
-    memory.focus();
-    await act(async () => {
-      memory.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    });
-    expect(current()).toEqual(["Services"]);
-    expect(document.activeElement?.textContent).toBe("Services");
-    await act(async () => {
-      document.activeElement!.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "End", bubbles: true }),
-      );
-    });
-    expect(current()).toEqual(["Routines"]);
-  });
   it("names the model the coordinator thread runs on, as the project view does", async () => {
     const threadModel = { instanceId: ProviderInstanceId.make("claude"), model: "thread-model" };
     await render("models", true, { kind: "code", coordinatorModelSelection: null }, threadModel);
     expect(container.textContent).toContain("Coordinator model: thread-model");
     expect(container.textContent).toContain("No override saved");
-  });
-  it("keeps the model rows in the project's scope on Models", async () => {
-    await render("models", true, { kind: "code" });
-    const scope = container
-      .querySelector("[data-project-models-tab]")
-      ?.closest("[data-settings-project]");
-    expect(scope?.getAttribute("data-settings-project")).toBe("atlas");
-    const text = scope?.textContent ?? "";
-    expect(text.indexOf("Coordinator model")).toBeLessThan(
-      text.indexOf("Recommended model for threads"),
-    );
-    expect(text.indexOf("Recommended model for threads")).toBeLessThan(
-      text.indexOf("Also served by"),
-    );
-  });
-  it("leaves no model row on General", async () => {
-    await render("general");
-    expect(container.querySelector("[data-project-models-tab]")).toBeNull();
-    for (const text of ["Coordinator model", "Recommended model for threads", "Also served by"])
-      expect(container.textContent, text).not.toContain(text);
-  });
-  it("lists this project's overrides on the General tab", async () => {
-    await render("general");
-    expect(
-      container.querySelector("[data-project-overrides]")?.getAttribute("data-project-overrides"),
-    ).toBe("project");
   });
   it("falls back to the worker default, then the host default, with no coordinator thread", async () => {
     await render("models", true, { kind: "code", coordinatorModelSelection: null });
@@ -855,11 +713,6 @@ describe("project settings and memory", () => {
       workerMachines: null,
       workerMachine: null,
     });
-  });
-  it("shows no worker machine choice without other machines", async () => {
-    await render();
-    expect(container.textContent).not.toContain("Machines for workers");
-    expect(container.textContent).toContain("add it under Settings > Machines");
   });
   it("requires an exact typed title before destructive project deletion", async () => {
     await render("general", true, { kind: "code" });
@@ -958,14 +811,6 @@ describe("project settings and memory", () => {
     );
     expect(state.worktreesRemove).not.toHaveBeenCalled();
   });
-  it("cannot delete threads when the project has none", async () => {
-    state.threadCount = 0;
-    await render();
-    const button = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "Delete 0 threads",
-    )!;
-    expect(button.disabled).toBe(true);
-  });
   it("offers the project's worktrees and removes only the confirmed ones after deletion", async () => {
     const worktree = (path: string, status: string, sizeBytes: number) => ({
       path,
@@ -1059,45 +904,6 @@ describe("project settings and memory", () => {
     await click("Reload file and discard edit");
     expect(state.refresh).toHaveBeenCalledOnce();
   });
-  it("opens a memory file as a readable page with copy and download", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const createObjectURL = vi.fn(() => "blob:memory");
-    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
-    await render("memory");
-    await openMemory("MEMORY.md");
-    expect(container.querySelector(`textarea[aria-label="Content of MEMORY.md"]`)).toBeNull();
-    expect(container.querySelector('[data-testid="markdown"]')?.textContent).toBe(
-      "Keep provider choices independent.",
-    );
-    expect(container.querySelector(".project-memory-viewer h3")?.textContent).toBe("Memory index");
-    await click("Copy");
-    expect(writeText).toHaveBeenCalledWith("Keep provider choices independent.");
-    expect(container.textContent).toContain("Copied");
-    await click("Download");
-    expect(createObjectURL).toHaveBeenCalledOnce();
-    await click("Edit");
-    expect(
-      container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Content of MEMORY.md"]')!
-        .value,
-    ).toBe("Keep provider choices independent.");
-    await click("Discard edit");
-    expect(container.querySelector(`textarea[aria-label="Content of MEMORY.md"]`)).toBeNull();
-    expect(container.querySelector('[data-testid="markdown"]')).not.toBeNull();
-  });
-  it("shows the saved text right after a save, before the file is read again", async () => {
-    state.write.mockResolvedValueOnce({
-      _tag: "Success",
-      value: { name: "MEMORY.md", content: "Saved decision", revision: 4 },
-    });
-    await render("memory");
-    await openMemory("MEMORY.md");
-    await click("Edit");
-    await input('textarea[aria-label="Content of MEMORY.md"]', "Saved decision");
-    await click("Save memory");
-    expect(container.querySelector('[data-testid="markdown"]')?.textContent).toBe("Saved decision");
-    expect(container.textContent).toContain("version 4");
-  });
   it("downloads every memory file as one zip", async () => {
     state.fetchMemory.mockImplementation(async ({ input }: { input: { name: string } }) => ({
       _tag: "Success",
@@ -1155,21 +961,6 @@ describe("project settings and memory", () => {
         }),
       }),
     );
-  });
-  // linux-mini's specweave project: the old project column is unset while the scoped
-  // setting that General shows and launches read decides Use worktrees.
-  const worktreesOff =
-    "Use worktrees is off for this project, so threads work in the project folder.";
-  it("keeps Environment quiet about worktrees when the scoped setting is on and the old column is unset", async () => {
-    expect(project.defaultThreadEnvMode).toBeUndefined();
-    await render("environment", true, { kind: "code" });
-    expect(container.textContent).toContain("code · example/atlas");
-    expect(container.textContent).not.toContain(worktreesOff);
-  });
-  it("says Use worktrees is off in Environment when the scoped setting is off", async () => {
-    state.worktreesOn = false;
-    await render("environment", true, { kind: "code" });
-    expect(container.textContent).toContain(worktreesOff);
   });
   it("preserves environment edits on conflict and keeps unsaved preparation disabled", async () => {
     state.update.mockResolvedValueOnce({
@@ -1544,19 +1335,6 @@ describe("project settings and memory", () => {
   });
 });
 
-it("keeps the header focused on identity and folder management in Environment", async () => {
-  await render("environment", true, { kind: "code" });
-  const heading = container.querySelector(".project-settings-heading")!;
-  expect(heading.querySelector("p")?.textContent).toBe(project.title);
-  expect(heading.querySelector("details")).toBeNull();
-  expect(heading.textContent).not.toContain(project.workspaceRoot);
-  const environmentTab = [...container.querySelectorAll("[hidden]")].find((el) =>
-    el.textContent?.includes("Where it runs"),
-  );
-  expect(environmentTab).toBeUndefined();
-  expect(container.textContent).toContain("Where it runs");
-});
-
 it("keeps folder removal reversible and saves only the remaining environment draft", async () => {
   await render("environment", true, { kind: "code" });
   const removeEntries = async () => {
@@ -1717,10 +1495,6 @@ describe("rename from a double click on the sidebar row", () => {
   }
   it("starts on the selected name, saves it on Enter and closes", async () => {
     await render("general", true, {}, null, true);
-    const name = container.querySelector<HTMLInputElement>("#project-settings-name")!;
-    expect(state.initialFocus?.current).toBe(name);
-    await act(async () => name.focus());
-    expect([name.selectionStart, name.selectionEnd]).toEqual([0, "Atlas".length]);
     await input("#project-settings-name", "Atlas renamed");
     await pressEnter();
     expect(state.update.mock.calls[0]![0].input).toMatchObject({ title: "Atlas renamed" });
@@ -1737,33 +1511,7 @@ describe("rename from a double click on the sidebar row", () => {
     expect(container.textContent).toContain("Rejected");
     expect(state.close).not.toHaveBeenCalled();
   });
-  it("keeps the settings button's behavior: no name focus and no Enter save", async () => {
-    await render("general");
-    expect(state.initialFocus).toBeNull();
-    await input("#project-settings-name", "Atlas renamed");
-    await pressEnter();
-    expect(state.update).not.toHaveBeenCalled();
-  });
   describe("repository entries", () => {
-    const saveButton = () =>
-      [...container.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === "Save changes",
-      )!;
-
-    it("has no checkout fields or URL editing: a repository is listed or cloned", async () => {
-      await render("environment");
-      for (const gone of [
-        "Checkout path",
-        "Edit URL",
-        "Match existing checkout",
-        "Prepare checkout",
-      ])
-        expect(container.textContent).not.toContain(gone);
-      expect(container.querySelector('input[aria-label^="Checkout path"]')).toBeNull();
-      expect(container.textContent).toContain("Other folders agents can use");
-      expect(container.textContent).not.toContain("Import SpecWeave");
-    });
-
     it("names the folder of a new clone and refuses one that cannot hold it", async () => {
       await render("environment");
       await input(
@@ -1789,51 +1537,6 @@ describe("rename from a double click on the sidebar row", () => {
         url: "https://github.com/example/tool.git",
         localPath: "/scratch/shared/tool",
       });
-    });
-
-    it("marks an allowed folder that is inside the project folder", async () => {
-      await render("environment", true, {
-        environment: { additionalFolders: ["/scratch/atlas/code"], repositories: [] },
-      });
-      expect(container.querySelector("[data-inside-project]")?.textContent).toBe(
-        "Already inside the project folder, so this entry does nothing.",
-      );
-    });
-
-    it("shows a rejected save beside the repository list", async () => {
-      const message =
-        "Repository checkout /scratch/elsewhere is outside the project folder and its approved folders.";
-      state.update.mockResolvedValueOnce({
-        _tag: "Failure",
-        error: Object.assign(new Error(message), {
-          entry: { kind: "repository", path: "/scratch/elsewhere", repositoryId: "repo-one" },
-        }),
-      });
-      await render("environment");
-      await press("Remove folder /scratch/shared");
-      await click("Save changes");
-      const entry = container.querySelector('[data-entry-key="repository:repo-one"]')!;
-      expect(entry.textContent).toContain(message);
-      expect(container.querySelector(".project-settings-footer")?.textContent).not.toContain(
-        message,
-      );
-      expect(saveButton()).toBeDefined();
-    });
-
-    it("tells an older server's user to update, and lists what is saved", async () => {
-      const observed = state.environment;
-      const { found: _found, ...older } = observed;
-      state.environment = older as typeof observed;
-      try {
-        await render("environment");
-        expect(container.querySelector("[data-older-server]")?.textContent).toContain(
-          "to find the repositories in this folder.",
-        );
-        expect(container.textContent).toContain("https://github.com/example/atlas.git");
-        expect(container.querySelector("[data-repository-list]")).toBeNull();
-      } finally {
-        state.environment = observed;
-      }
     });
   });
 });

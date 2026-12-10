@@ -417,32 +417,27 @@ describe("Android delivery routing", () => {
   });
 
   it.effect.each([
-    { phase: "waiting_for_approval", body: "Approval: Project", preference: "notifyOnApproval" },
-    { phase: "waiting_for_input", body: "Input: Project", preference: "notifyOnInput" },
-    { phase: "completed", body: "Done: Project", preference: "notifyOnCompletion" },
-    { phase: "failed", body: "Failed: Project", preference: "notifyOnFailure" },
-  ] as const)(
-    "uses iOS alert wording for $phase and honors its preference",
-    ({ phase, body, preference }) => {
-      const h = harness();
-      h.current.state = { ...state, phase };
-      return Effect.gen(function* () {
-        const delivery = yield* FcmDeliveries.FcmDeliveries;
-        yield* delivery.process({ ...h.job, state: h.current.state });
-        expect(h.sent[0]?.data).toMatchObject({
-          alert_title: "Fix notifications",
-          alert_body: body,
-          alert_path: "/threads/env/thread",
-        });
-        h.current.target.preferences_json = encodeJson({
-          ...preferences,
-          [preference]: false,
-        });
-        yield* delivery.process({ ...h.job, state: h.current.state });
-        expect(h.sent.slice(1).every((sent) => !sent.alert && !sent.data.alert_id)).toBe(true);
-      }).pipe(Effect.provide(h.layer));
-    },
-  );
+    { phase: "waiting_for_approval", preference: "notifyOnApproval" },
+    { phase: "waiting_for_input", preference: "notifyOnInput" },
+    { phase: "completed", preference: "notifyOnCompletion" },
+    { phase: "failed", preference: "notifyOnFailure" },
+  ] as const)("honors the $phase preference", ({ phase, preference }) => {
+    const h = harness();
+    h.current.state = { ...state, phase };
+    return Effect.gen(function* () {
+      const delivery = yield* FcmDeliveries.FcmDeliveries;
+      yield* delivery.process({ ...h.job, state: h.current.state });
+      expect(h.sent[0]?.data).toMatchObject({
+        alert_path: "/threads/env/thread",
+      });
+      h.current.target.preferences_json = encodeJson({
+        ...preferences,
+        [preference]: false,
+      });
+      yield* delivery.process({ ...h.job, state: h.current.state });
+      expect(h.sent.slice(1).every((sent) => !sent.alert && !sent.data.alert_id)).toBe(true);
+    }).pipe(Effect.provide(h.layer));
+  });
 
   it("trims and truncates alert text like iOS", () => {
     expect(

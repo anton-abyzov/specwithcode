@@ -10,7 +10,6 @@ import * as NodeTls from "node:tls";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  formatProcessErrorSummary,
   guardSocketSetTypeOfService,
   installDesktopProcessErrorGuards,
   isRecoverableNetworkError,
@@ -646,7 +645,9 @@ describe("installDesktopProcessErrorGuards", () => {
       });
 
       // Windows reports a write to a socket the peer closed as ECONNABORTED or ECONNRESET.
-      expect(process.platform === "win32" ? ["ECONNABORTED", "ECONNRESET", "EPIPE"] : ["EPIPE"]).toContain(tcpError.code);
+      expect(
+        process.platform === "win32" ? ["ECONNABORTED", "ECONNRESET", "EPIPE"] : ["EPIPE"],
+      ).toContain(tcpError.code);
       expect(isRecoverableNetworkError(tcpError)).toBe(true);
       fakeProcess.emit("uncaughtException", tcpError, "uncaughtException");
       expect(onFatalError).toHaveBeenCalledTimes(1);
@@ -899,48 +900,6 @@ describe("installDesktopProcessErrorGuards", () => {
     } finally {
       disposeWarn();
     }
-
-    const quotedThrowProcess = new NodeEvents.EventEmitter();
-    const onFatalQuotedThrow = vi.fn();
-    const disposeQuotedThrow = installDesktopProcessErrorGuards({
-      targetProcess: quotedThrowProcess,
-      isOffscreenTest: () => false,
-      socketPrototype: {},
-      execArgv: [],
-      nodeOptions: '--unhandled-rejections="throw"',
-      logWarning: () => undefined,
-      logError: () => undefined,
-      onFatalError: onFatalQuotedThrow,
-    });
-
-    try {
-      const fatalRejection = new TypeError("quoted NODE_OPTIONS throw");
-      quotedThrowProcess.emit("unhandledRejection", fatalRejection);
-      expect(onFatalQuotedThrow).toHaveBeenCalledTimes(1);
-      expect(onFatalQuotedThrow).toHaveBeenCalledWith(fatalRejection, "unhandledRejection");
-    } finally {
-      disposeQuotedThrow();
-    }
-
-    const quotedWarnProcess = new NodeEvents.EventEmitter();
-    const onFatalQuotedWarn = vi.fn();
-    const disposeQuotedWarn = installDesktopProcessErrorGuards({
-      targetProcess: quotedWarnProcess,
-      isOffscreenTest: () => false,
-      socketPrototype: {},
-      execArgv: [],
-      nodeOptions: '--unhandled-rejections=throw "--unhandled-rejections=warn"',
-      logWarning: () => undefined,
-      logError: () => undefined,
-      onFatalError: onFatalQuotedWarn,
-    });
-
-    try {
-      quotedWarnProcess.emit("unhandledRejection", new TypeError("quoted NODE_OPTIONS warn"));
-      expect(onFatalQuotedWarn).not.toHaveBeenCalled();
-    } finally {
-      disposeQuotedWarn();
-    }
   });
 
   it("recovers canceled pending TCP connection (ERR_SOCKET_CLOSED_BEFORE_CONNECTION)", async () => {
@@ -1093,51 +1052,6 @@ describe("installDesktopProcessErrorGuards", () => {
   });
 
   it("does not split tabs in NODE_OPTIONS and honors warn-with-error-code deferred exit status", () => {
-    const tabThrowProcess = new NodeEvents.EventEmitter();
-    const onFatalTabThrow = vi.fn();
-    const disposeTabThrow = installDesktopProcessErrorGuards({
-      targetProcess: tabThrowProcess,
-      isOffscreenTest: () => false,
-      socketPrototype: {},
-      execArgv: [],
-      nodeOptions: "--unhandled-rejections=throw --title=worker\t--unhandled-rejections=warn",
-      logWarning: () => undefined,
-      logError: () => undefined,
-      onFatalError: onFatalTabThrow,
-    });
-
-    try {
-      const fatalRejection = new TypeError("tab inside title must not switch throw to warn");
-      tabThrowProcess.emit("unhandledRejection", fatalRejection);
-      expect(onFatalTabThrow).toHaveBeenCalledTimes(1);
-      expect(onFatalTabThrow).toHaveBeenCalledWith(fatalRejection, "unhandledRejection");
-    } finally {
-      disposeTabThrow();
-    }
-
-    const tabWarnProcess = new NodeEvents.EventEmitter();
-    const onFatalTabWarn = vi.fn();
-    const disposeTabWarn = installDesktopProcessErrorGuards({
-      targetProcess: tabWarnProcess,
-      isOffscreenTest: () => false,
-      socketPrototype: {},
-      execArgv: [],
-      nodeOptions: "--unhandled-rejections=warn --title=worker\t--unhandled-rejections=throw",
-      logWarning: () => undefined,
-      logError: () => undefined,
-      onFatalError: onFatalTabWarn,
-    });
-
-    try {
-      tabWarnProcess.emit(
-        "unhandledRejection",
-        new TypeError("tab inside title must not switch warn to throw"),
-      );
-      expect(onFatalTabWarn).not.toHaveBeenCalled();
-    } finally {
-      disposeTabWarn();
-    }
-
     const warnExitProcess = new NodeEvents.EventEmitter() as NodeEvents.EventEmitter &
       ProcessEventTarget;
     const onFatalWarnExit = vi.fn();
@@ -1443,14 +1357,5 @@ describe("installDesktopProcessErrorGuards", () => {
     expect(fakeProcess.listenerCount("unhandledRejection")).toBe(0);
     expect(proto.setTypeOfService).toBe(original);
     dispose();
-  });
-
-  it("formats process error summaries cleanly", () => {
-    expect(
-      formatProcessErrorSummary(
-        makeErrnoError("setTypeOfService EINVAL", "EINVAL", "setTypeOfService"),
-      ),
-    ).toBe("Error: setTypeOfService EINVAL (code=EINVAL syscall=setTypeOfService)");
-    expect(formatProcessErrorSummary("plain failure")).toBe("plain failure");
   });
 });

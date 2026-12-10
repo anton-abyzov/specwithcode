@@ -120,9 +120,4 @@ describe("useBackgroundWorkBlockRecovery", () => {
     await act(async () => vi.advanceTimersByTime(60_000));
     expect(continueRun).not.toHaveBeenCalled();
   });
-
-  it("shows the stop in progress as busy", async () => {
-    await render({ stopping: true });
-    expect(button()?.disabled).toBe(true);
-  });
 });

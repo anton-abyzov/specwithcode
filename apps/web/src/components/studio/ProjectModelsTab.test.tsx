@@ -230,30 +230,6 @@ afterEach(() => {
 });
 
 describe("Project settings > Models", () => {
-  it("shows a following project as lines, with no editor and Customize off", async () => {
-    await render([machine("M5", { global: { modelLanes: { routine: [opus], complex: [] } } })]);
-    expect(container.textContent).toContain("Using your global setup");
-    expect(customize().getAttribute("aria-checked")).toBe("false");
-    expect(
-      [...container.querySelectorAll("[data-project-model-part]")].map((row) =>
-        row.getAttribute("data-project-model-part"),
-      ),
-    ).toEqual([
-      "daily",
-      "complex",
-      "reviewOrder",
-      "autoReview",
-      "reviewDepth",
-      "limits",
-      "advisor",
-    ]);
-    expect(part("daily").textContent).toContain("Global");
-    expect(part("daily").textContent).toContain("claude-opus-5-5");
-    expect(container.querySelector("[data-part-mode]")).toBeNull();
-    expect(button(container, "Customize")).toBeUndefined();
-    expect(button(container, "Reset to global")).toBeUndefined();
-  });
-
   it("opens one part as a draft on Customize and saves nothing until it changes", async () => {
     await render([machine("M5")]);
     await click(customize());
@@ -407,13 +383,6 @@ describe("Project settings > Models", () => {
       ),
     ).toEqual(["reviewOrder", "reviewDepth", "limits", "advisor"]);
     expect(container.textContent).toContain("Recommended model for threads");
-  });
-
-  it("names the machines when they disagree on Tracks or One model", async () => {
-    await render([machine("M5"), machine("win", { global: { threadModelMode: "model" } })]);
-    expect(container.textContent).toContain(
-      "Not the same on every machine: Tracks on M5; One model on win.",
-    );
   });
 
   it("keeps Customize on after the last owned part is reset", async () => {

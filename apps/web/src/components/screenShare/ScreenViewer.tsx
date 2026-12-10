@@ -3,8 +3,7 @@
  * machine offers control and this device asked for it and was allowed (1519):
  * then the pointer, wheel and keys over the picture reach that machine.
  *
- * `ScreenViewerView` takes plain props, so the app and the fixture under
- * tests/screen-share render the same thing. `ViewScreenButton.tsx` adds the
+ * `ScreenViewerView` takes plain props. `ViewScreenButton.tsx` adds the
  * session and the overlay.
  */
 import type {

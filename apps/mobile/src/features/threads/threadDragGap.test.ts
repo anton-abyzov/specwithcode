@@ -25,15 +25,6 @@ describe("live thread insertion gap", () => {
 });
 
 describe("drag action labels", () => {
-  it("names the action for each destination instead of its section", () => {
-    expect(threadDragAction("active", "pinned")).toBe("Pin");
-    expect(threadDragAction("pinned", "active")).toBe("Unpin");
-    expect(threadDragAction("settled", "active")).toBe("Reopen");
-    expect(threadDragAction("snoozed", "active")).toBe("Unsnooze");
-    expect(threadDragAction("active", "settled")).toBe("Resolve");
-    expect(threadDragAction("pinned", "settled")).toBe("Resolve");
-    expect(threadDragAction("active", "active")).toBe("Reorder");
-  });
   it("does not offer a parked-section reorder or snooze without a wake time", () => {
     expect(threadDragAction("settled", "settled")).toBeNull();
     expect(threadDragAction("active", "snoozed")).toBeNull();

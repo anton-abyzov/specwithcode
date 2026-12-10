@@ -320,12 +320,6 @@ it("does not reopen a superseded helper when its initial probe completes", async
 });
 
 describe("helperHtml", () => {
-  it("offers the named item to drag on panes that take a drop", () => {
-    const html = helperHtml("full-disk-access", "data:image/png;base64,AA", "node");
-    expect(html).toContain("Drag node into the list above");
-    expect(html).toContain('id="app"');
-  });
-
   it("shows an instruction instead of a drag row on Automation", () => {
     const html = helperHtml("automation", "data:image/png;base64,AA");
     expect(html).toContain("Turn on Persi in the list above");

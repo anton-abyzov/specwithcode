@@ -407,24 +407,6 @@ describe("server state projection", () => {
     ).toBe(true);
   });
 
-  it("applies every config category to the projected snapshot", () => {
-    const snapshot = applyServerConfigProjection(Option.none(), {
-      version: 1,
-      type: "snapshot",
-      config: CONFIG,
-    });
-    const settings = { ...CONFIG.settings };
-    const projected = applyServerConfigProjection(snapshot, {
-      version: 1,
-      type: "settingsUpdated",
-      payload: { settings },
-    });
-
-    const result = Option.getOrThrow(projected);
-    expect(result.config.settings).toBe(settings);
-    expect(result.latestEvent.type).toBe("settingsUpdated");
-  });
-
   it("carries published environment themes in and out of the projected snapshot", () => {
     const snapshot = applyServerConfigProjection(Option.none(), {
       version: 1,

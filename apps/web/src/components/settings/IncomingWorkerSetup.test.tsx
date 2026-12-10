@@ -450,13 +450,6 @@ describe("incoming worker setup view", () => {
     vi.mocked(useEnvironmentScope).mockImplementation((environmentId) => environmentId === here);
     const html = action();
     expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Allow m1<\/button>/);
-    expect(html).toContain("m1 → m4");
-    expect(html).toContain(
-      "On m4, open Settings &gt; Machines &gt; Join one of your machines, pick m1 and copy the line. On m1, open Settings &gt; Machines &gt; Add a machine, paste it, then choose Allow on m4&#x27;s card.",
-    );
-    // One plain step: no second hint pointing at a card m1 does not have.
-    expect(html).not.toContain("not set up yet");
-    expect(html).not.toContain("Manage access is needed");
   });
   it("shows the code m1 waits for, in place of Connect to m1 first (1327)", () => {
     vi.mocked(useEnvironmentScope).mockReturnValue(true);

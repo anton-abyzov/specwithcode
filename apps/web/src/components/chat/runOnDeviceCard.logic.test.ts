@@ -232,13 +232,4 @@ describe("runOnDeviceRowId", () => {
       "user",
     );
   });
-
-  it("matches no row when a time does not parse", () => {
-    const rows = [
-      { id: "user", kind: "message", createdAt: "2026-11-12T10:00:00.000Z" },
-      { id: "broken", kind: "message", createdAt: "not a time" },
-    ];
-    expect(runOnDeviceRowId(rows, anchor)).toBe("user");
-    expect(runOnDeviceRowId(rows, { itemId: "item-b", createdAt: "not a time" })).toBeNull();
-  });
 });

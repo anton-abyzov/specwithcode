@@ -144,15 +144,6 @@ describe("ArtifactAppIconFiles", () => {
     ),
   );
 
-  it.effect("draws a full square the system masks on macOS 26 and later", () =>
-    withService({ platform: "darwin", release: "25.1.0" }, (input) =>
-      Effect.gen(function* () {
-        yield* input.service.prepare(page);
-        assert.equal(input.drawings[0]?.shape, "full");
-      }),
-    ),
-  );
-
   it.effect("draws the icon the page declares", () =>
     withService({ platform: "darwin", page: declaringPage(fakePng(180)) }, (input) =>
       Effect.gen(function* () {

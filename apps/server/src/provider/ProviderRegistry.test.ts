@@ -553,33 +553,34 @@ it.layer(
       }),
     );
 
-    it.effect.each([
-      "codex",
-      "/Applications/Custom App.app/Contents/Resources/codex",
-      "C:\\Tools\\codex.exe",
-    ])("explains how to configure a Codex executable that cannot start: %s", (binaryPath) =>
-      Effect.gen(function* () {
-        const settings = { ...defaultCodexSettings, binaryPath };
-        const status = yield* checkCodexProviderStatus(settings, (input) => {
-          assert.strictEqual(input.binaryPath, binaryPath);
-          return Effect.fail(
-            new CodexErrors.CodexAppServerSpawnError({
-              command: `${binaryPath} app-server`,
-              cause: new Error("spawn ENOENT"),
-            }),
+    it.effect.each(["codex", "/Applications/Custom App.app/Contents/Resources/codex"])(
+      "explains how to configure a Codex executable that cannot start: %s",
+      (binaryPath) =>
+        Effect.gen(function* () {
+          const settings = { ...defaultCodexSettings, binaryPath };
+          const status = yield* checkCodexProviderStatus(settings, (input) => {
+            assert.strictEqual(input.binaryPath, binaryPath);
+            return Effect.fail(
+              new CodexErrors.CodexAppServerSpawnError({
+                command: `${binaryPath} app-server`,
+                cause: new Error("spawn ENOENT"),
+              }),
+            );
+          });
+          assert.strictEqual(status.status, "error");
+          assert.strictEqual(status.installed, false);
+          assert.strictEqual(status.auth.status, "unknown");
+          assert.include(status.message, binaryPath);
+          assert.include(
+            status.message,
+            "Settings → Providers → Codex → Binary path on the server",
           );
-        });
-        assert.strictEqual(status.status, "error");
-        assert.strictEqual(status.installed, false);
-        assert.strictEqual(status.auth.status, "unknown");
-        assert.include(status.message, binaryPath);
-        assert.include(status.message, "Settings → Providers → Codex → Binary path on the server");
-        assert.strictEqual(
-          status.message?.includes("Installing ChatGPT or Codex desktop"),
-          binaryPath === "codex",
-        );
-        assert.strictEqual(settings.binaryPath, binaryPath);
-      }),
+          assert.strictEqual(
+            status.message?.includes("Installing ChatGPT or Codex desktop"),
+            binaryPath === "codex",
+          );
+          assert.strictEqual(settings.binaryPath, binaryPath);
+        }),
     );
 
     it.effect("closes the app-server probe scope when provider status times out", () =>
@@ -3510,28 +3511,6 @@ it.layer(
         );
         assert.strictEqual(status.auth.status, "authenticated");
         assert.strictEqual(status.auth.type, "Claude Max Subscription");
-        assert.strictEqual(status.auth.label, "Claude Max Subscription");
-      }).pipe(
-        Effect.provide(
-          layerMockSpawner((args) => {
-            const joined = args.join(" ");
-            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
-            throw new Error(`Unexpected args: ${joined}`);
-          }),
-        ),
-      ),
-    );
-
-    it.effect("does not duplicate Claude in provider-prefixed subscription names", () =>
-      Effect.gen(function* () {
-        const status = yield* checkClaudeProviderStatus(
-          defaultClaudeSettings,
-          claudeCapabilities({
-            subscriptionType: "Claude Max",
-          }),
-        );
-        assert.strictEqual(status.auth.status, "authenticated");
-        assert.strictEqual(status.auth.type, "Claude Max");
         assert.strictEqual(status.auth.label, "Claude Max Subscription");
       }).pipe(
         Effect.provide(

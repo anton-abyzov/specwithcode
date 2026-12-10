@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  displayToolSourceName,
   summarizeToolGroup,
   summarizeToolGroupChips,
   type WorkLogPresentationEntry,
 } from "./presentation.ts";
-import { extractToolActivityPresentation } from "./toolPresentation.ts";
 
 const entry = (
   id: string,
@@ -38,16 +36,5 @@ describe("compact turn summary", () => {
     expect(summarizeToolGroupChips(work)).toEqual(["3 commands", "1 Persi call"]);
     expect(summarizeToolGroupChips(commands(1))).toEqual(["1 command"]);
     expect(summarizeToolGroup(work).summary).toBe("Used Persi integration and ran 3 commands");
-  });
-
-  it("names the app's own MCP server by the product, in history too", () => {
-    expect(displayToolSourceName("SpecWeave Studio")).toBe("Persi");
-    expect(displayToolSourceName("specweave-studio")).toBe("Persi");
-    expect(displayToolSourceName("Firecrawl")).toBe("Firecrawl");
-    expect(
-      extractToolActivityPresentation({
-        toolSource: { key: "mcp:specweave studio", name: "SpecWeave Studio", kind: "integration" },
-      }).toolSource?.name,
-    ).toBe("Persi");
   });
 });

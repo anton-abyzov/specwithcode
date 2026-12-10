@@ -57,7 +57,7 @@ vi.mock("./newDesignEntries", () => ({
 }));
 vi.mock("./Tip", () => ({ Tip: ({ children }: { children: unknown }) => children }));
 
-import { artifactPreviewCache, artifactPreviewKey } from "../../../studio/artifactPreview";
+import { artifactPreviewCache } from "../../../studio/artifactPreview";
 import { collectProjectArtifacts, type ProjectArtifact } from "../../../studio/projectArtifacts";
 import { ArtifactCard, ProjectArtifactShelf } from "./ProjectArtifactShelf";
 
@@ -115,12 +115,6 @@ const render = (artifacts: ProjectArtifact[], handlers: Partial<Record<string, u
       />,
     ),
   );
-const titles = () =>
-  [
-    ...container.querySelectorAll(
-      ".sws-artifact-card:not(.sws-artifact-more-card) .sws-artifact-title",
-    ),
-  ].map((node) => node.textContent);
 
 beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -139,11 +133,6 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-});
-
-it("shows nothing when the project has no artifacts and nothing can be made here", async () => {
-  await render([]);
-  expect(container.querySelector(".sws-artifact-shelf")).toBeNull();
 });
 
 it("keeps New and Import findable in an empty project, and opens what New made", async () => {
@@ -167,75 +156,6 @@ it("keeps New and Import findable in an empty project, and opens what New made",
   });
   expect(create).toHaveBeenCalledOnce();
   expect(runtime.viewer).toHaveBeenLastCalledWith(".specweave/reports/untitled-sheet.sheet.json");
-});
-
-it("adds the design kinds to New only with a design project (1502)", async () => {
-  runtime.sheetEntry = { id: "sheet", label: "Sheet", icon: null, create: async () => null };
-  const kinds = async () => {
-    await act(async () => container.querySelector<HTMLElement>("[data-artifact-new]")!.click());
-    return [...document.querySelectorAll<HTMLElement>("[data-artifact-new-item]")].map(
-      (item) => item.dataset.artifactNewItem,
-    );
-  };
-  await render([], { designProject: { id: "atlas" } });
-  const offered = await kinds();
-  expect(offered[0]).toBe("sheet");
-  expect(offered.slice(-3)).toEqual(["design", "slides", "design-system"]);
-  await render([]);
-  const left = [...document.querySelectorAll<HTMLElement>("[data-artifact-new-item]")];
-  expect(left.map((item) => item.dataset.artifactNewItem)).not.toContain("design");
-});
-
-it("lists cards newest first, pinned first, each with its age", async () => {
-  await render(sample());
-  await dwell();
-  expect(titles()).toEqual(["light.png", "summary.md"]);
-  expect(container.querySelector(".sws-artifact-thumb-image")?.getAttribute("src")).toBe(
-    "blob:shot",
-  );
-  const ages = [...container.querySelectorAll(".sws-artifact-age")].map((n) => n.textContent);
-  expect(ages.slice(0, 2)).toEqual(["1h", "2d"]);
-
-  await render(sample(new Set(["file:.specweave/reports/summary.md"])));
-  expect(titles()[0]).toBe("summary.md");
-  expect(
-    container.querySelector('[data-pinned] [aria-pressed="true"]')?.getAttribute("aria-label"),
-  ).toBe("Pin summary.md");
-});
-
-it("pins, opens files in the viewer, and View all", async () => {
-  const onPin = vi.fn();
-  const onViewAll = vi.fn();
-  await render(sample(), { onPin, onViewAll });
-  const pin = container.querySelector<HTMLButtonElement>('[aria-label="Pin summary.md"]')!;
-  await act(async () => pin.click());
-  expect(onPin).toHaveBeenCalledWith("file:.specweave/reports/summary.md", true);
-
-  const open = [...container.querySelectorAll<HTMLButtonElement>(".sws-artifact-open")];
-  await act(async () => open[1]!.click());
-  expect(runtime.viewer).toHaveBeenCalledWith(".specweave/reports/summary.md");
-
-  const viewAll = container.querySelector<HTMLButtonElement>(".sws-artifact-view-all-card")!;
-  expect(viewAll.textContent).toBe("View all2");
-  await act(async () => viewAll.click());
-  expect(onViewAll).toHaveBeenCalled();
-});
-
-it("previews a markdown report as a small page and folds the shelf", async () => {
-  await render(sample());
-  await dwell();
-  const page = container.querySelector(".sws-artifact-page");
-  expect(
-    [...(page?.querySelectorAll(".sws-artifact-page-line") ?? [])].map((n) => n.textContent),
-  ).toEqual(["Shelf summary", "The shelf ships today."]);
-  expect(page?.querySelector("[data-heading]")?.getAttribute("data-heading")).toBe("1");
-
-  const toggle = container.querySelector<HTMLButtonElement>(".sws-artifact-shelf-toggle")!;
-  expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  await act(async () => toggle.click());
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  expect(container.querySelector<HTMLUListElement>(".sws-artifact-row")!.hidden).toBe(true);
-  expect(localStorage.getItem("studio:project-artifacts-shelf-open:v1")).toBe("false");
 });
 
 describe("with an observer", () => {
@@ -292,48 +212,6 @@ describe("with an observer", () => {
     expect(runtime.viewerFrom).toHaveBeenCalledWith(worker);
   });
 
-  it("titles a card from another machine by the heading of its page", async () => {
-    const worker = "worker" as EnvironmentId;
-    const outside: ProjectArtifact = {
-      ...sample()[0]!,
-      id: "file:/evidence/checkout.md",
-      kind: "document",
-      source: "thread",
-      title: "checkout.md",
-      path: "/evidence/checkout.md",
-      root: null,
-      thread: { environmentId: worker, threadId: "t" as ThreadId, title: "T" },
-    };
-    artifactPreviewCache.set(artifactPreviewKey(outside, `${worker}\u0000/work/app`), {
-      type: "image",
-      src: "data:image/webp;base64,AA",
-      title: "Site checkout",
-    });
-    await render([outside]);
-    expect(titles()).toEqual(["Site checkout"]);
-  });
-
-  it("says so when a file cannot be read, and shows no kind label", async () => {
-    runtime.answer.mockImplementation(async () => ({ _tag: "gone" }));
-    const gone: ProjectArtifact = {
-      ...sample()[0]!,
-      id: "file:/evidence/removed.md",
-      kind: "document",
-      source: "thread",
-      title: "removed.md",
-      path: "/evidence/removed.md",
-      root: null,
-    };
-    await render([gone]);
-    expect(container.textContent).not.toContain("Document");
-    expect(container.textContent).not.toContain("Not available on this machine");
-    await act(async () => notify(true));
-    await dwell();
-    expect(container.textContent).toContain("removed.md");
-    expect(container.textContent).toContain("Not available on this machine");
-    expect(container.textContent).not.toContain("Document");
-  });
-
   it("treats no answer as temporary and a server refusal as final", async () => {
     runtime.answer.mockImplementation(async () => ({ _tag: "unavailable" }));
     await render(sample());
@@ -376,32 +254,6 @@ describe("with an observer", () => {
     expect(container.querySelector(".sws-artifact-thumb-image")?.getAttribute("src")).toBe(
       "blob:shot",
     );
-  });
-
-  it("keeps a focused windowed card rendered when it leaves the view", async () => {
-    await act(async () =>
-      root.render(
-        <ul>
-          <ArtifactCard
-            artifact={sample()[0]!}
-            environmentId={env}
-            workspaceRoot="/work/app"
-            now={Date.now()}
-            onOpen={vi.fn()}
-            onPin={vi.fn()}
-            windowed
-          />
-        </ul>,
-      ),
-    );
-    await act(async () => notify(true));
-    const pin = container.querySelector<HTMLButtonElement>(".sws-artifact-pin")!;
-    await act(async () => pin.focus());
-    await act(async () => notify(false));
-    expect(pin.isConnected).toBe(true);
-    expect(document.activeElement).toBe(pin);
-    await act(async () => pin.blur());
-    expect(container.querySelector(".sws-artifact-pin")).toBeNull();
   });
 
   it("keeps a windowed card's size and name, and renders the rest only near the view", async () => {

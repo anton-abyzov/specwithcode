@@ -18,11 +18,16 @@ describe("a coordinator message sent during an update", () => {
     });
     await render();
     await prompt("Sent while the app updates");
-    await click("Send");
-    // The retry waits one second before sending again.
-    await act(async () => {
-      await new Promise((done) => setTimeout(done, 1_100));
-    });
+    vi.useFakeTimers();
+    try {
+      await click("Send");
+      // The retry waits one second before sending again.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_100);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(state.send).toHaveBeenCalledTimes(2);
     const [first, second] = state.send.mock.calls;
     expect(second![0].input.commandId).toBe(first![0].input.commandId);

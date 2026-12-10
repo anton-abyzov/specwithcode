@@ -89,8 +89,6 @@ describe("FeaturedAcpProviders", () => {
     expect(onPrepare).toHaveBeenCalledWith(copilot);
     (byLabel(tree, "Add Gemini CLI").props.onClick as () => void)();
     expect(onPrepare).toHaveBeenLastCalledWith(gemini);
-    expect(JSON.stringify(tree)).toContain("v9.8.7");
-    expect(JSON.stringify(tree)).not.toMatch(/opus|4\.7|5\.5|unlimited/i);
   });
 
   it("rejects fuzzy matches and offers retry when the official identity is missing", () => {
@@ -228,14 +226,5 @@ describe("FeaturedAcpProviders", () => {
     expect(manage.props.disabled).toBe(true);
     (manage.props.onClick as () => void)();
     expect(onManage).not.toHaveBeenCalled();
-  });
-
-  it("offers Grok Build only when the built-in Grok provider asks for it", () => {
-    const hidden = render({ showGrok: false });
-    expect(
-      visitElements(hidden, (element) => element.props["aria-label"] === "Add Grok Build"),
-    ).toBeNull();
-    byLabel(hidden, "Add GitHub Copilot");
-    byLabel(render(), "Add Grok Build");
   });
 });

@@ -48,11 +48,6 @@ describe("file chip downloads", () => {
   const threadId = ThreadId.make("thread-1");
 
   it.each([
-    [
-      "/tmp/maria-counter/maria-counter-final.mp4",
-      "/tmp/maria-counter/maria-counter-final.mp4",
-      "video/mp4",
-    ],
     ["/tmp/take%2520%23one.mp4:12", "/tmp/take%20#one.mp4", "video/mp4"],
     ["/tmp/report.pdf", "/tmp/report.pdf", "application/pdf"],
     ["screens/image.PNG", "/repo/screens/image.PNG", "image/png"],

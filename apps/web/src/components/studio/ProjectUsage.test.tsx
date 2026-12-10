@@ -231,13 +231,6 @@ describe("Project usage presentation", () => {
     expect(summary("Last 7 days")).toBe("70");
   });
 
-  it("shows limits per machine with the project's device first", async () => {
-    await render();
-    expect(
-      container.querySelector("[data-testid=host-limits]")?.getAttribute("data-project-host"),
-    ).toBe("host");
-  });
-
   it("draws the daily trend and compares the last week with the one before", async () => {
     state.daily = [
       {

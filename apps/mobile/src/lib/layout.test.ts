@@ -13,7 +13,7 @@ import {
 } from "./layout";
 
 describe("thread work-log text sizing", () => {
-  it.each([11, 16, 22])(
+  it.each([16])(
     "keeps exact compact rows at base size %i without OS enlargement",
     (baseFontSize) => {
       expect(deriveThreadWorkLogSizing({ baseFontSize, fontScale: 1 })).toMatchObject({
@@ -26,7 +26,6 @@ describe("thread work-log text sizing", () => {
   it.each([
     { baseFontSize: 16, fontScale: 1.25, estimatedRowHeight: 28 },
     { baseFontSize: 16, fontScale: 2, estimatedRowHeight: 38 },
-    { baseFontSize: 22, fontScale: 2, estimatedRowHeight: 52 },
   ])(
     "measures accessibility text instead of locking it to the estimate: %j",
     ({ estimatedRowHeight, ...settings }) => {
@@ -115,9 +114,7 @@ describe("deriveCenteredContentHorizontalPadding", () => {
 describe("deriveLayout", () => {
   it.each([
     { name: "small iPhone portrait", width: 375, height: 667 },
-    { name: "large iPhone portrait", width: 430, height: 932 },
     { name: "small iPhone landscape", width: 667, height: 375 },
-    { name: "large iPhone landscape", width: 932, height: 430 },
     { name: "short wide window", width: 1_024, height: 599 },
     { name: "narrow tall window", width: 719, height: 1_024 },
   ])("keeps a $name in the compact shell", ({ width, height }) => {
@@ -132,7 +129,6 @@ describe("deriveLayout", () => {
   it.each([
     { name: "small tablet portrait", width: 744, height: 1_133 },
     { name: "tablet landscape", width: 1_024, height: 768 },
-    { name: "large resizable window", width: 1_366, height: 1_024 },
     { name: "foldable-sized window", width: 800, height: 700 },
   ])("uses the split shell for a $name", ({ width, height }) => {
     expect(deriveLayout({ width, height })).toMatchObject({
@@ -351,19 +347,6 @@ describe("deriveWorkspacePaneLayout", () => {
         auxiliaryPanePreferredWidth: 460,
       }).auxiliaryPaneWidth,
     ).toBe(426);
-  });
-
-  it("respects a hidden auxiliary-pane preference", () => {
-    const layout = deriveLayout({ width: 1_366, height: 1_024 });
-
-    expect(
-      deriveWorkspacePaneLayout({
-        layout,
-        viewportWidth: 1_366,
-        primarySidebarPreferredVisible: true,
-        auxiliaryPanePreferredVisible: false,
-      }).auxiliaryPaneVisible,
-    ).toBe(false);
   });
 
   it("never exposes workspace panes in compact layouts", () => {

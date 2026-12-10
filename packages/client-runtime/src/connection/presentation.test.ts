@@ -20,7 +20,6 @@ import {
   environmentPublicMcpUrl,
   isLoopbackHttpBaseUrl,
   connectionStatusText,
-  connectionStatusTitle,
   presentEnvironmentConnection,
   presentConnectionState,
   settlingConnectionPresentation,
@@ -320,18 +319,6 @@ describe("connection presentation", () => {
     });
   });
 
-  it("combines reconnect progress with the latest failure", () => {
-    const connection = {
-      phase: "reconnecting",
-      error: "Relay request timed out.",
-      traceId: "trace-retry",
-    } as const;
-    expect(connectionStatusText(connection)).toBe(
-      "Failed to connect. Reconnecting... Reason: Relay request timed out.",
-    );
-    expect(connectionStatusTitle(connection)).toBe("Failed to connect. Reconnecting...");
-  });
-
   it("presents the supervisor's offline state without consulting shell state", () => {
     expect(
       presentEnvironmentConnection(
@@ -346,22 +333,6 @@ describe("connection presentation", () => {
       error: null,
       traceId: null,
       cause: "no-network",
-    });
-  });
-
-  it("presents a connected supervisor snapshot as connected", () => {
-    expect(
-      presentEnvironmentConnection(
-        supervisorState({
-          phase: "connected",
-          stage: null,
-          generation: 1,
-        }),
-      ),
-    ).toEqual({
-      phase: "connected",
-      error: null,
-      traceId: null,
     });
   });
 

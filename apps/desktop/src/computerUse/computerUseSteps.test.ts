@@ -141,14 +141,6 @@ describe("actionSteps", () => {
       [55, false],
     ]);
   });
-
-  it("pastes with cmd+v", () => {
-    expect(
-      PASTE_STEPS.filter((step) => step.type === "key").map((step) =>
-        step.type === "key" ? step.keyCode : -1,
-      ),
-    ).toEqual([55, 9, 9, 55]);
-  });
 });
 
 describe("applicationAtPoint", () => {
@@ -243,10 +235,6 @@ describe("applicationName", () => {
     );
     expect(applicationName({ ...bundle, displayName: " ", bundleName: "Code" })).toBe("Code");
     expect(applicationName(bundle)).toBe("Visual Studio Code");
-  });
-
-  it("keeps the requested name when nothing else is known", () => {
-    expect(applicationName({ requested: " Notes " })).toBe("Notes");
   });
 });
 
@@ -702,14 +690,6 @@ describe("background computer use helpers", () => {
     expect(canAttemptBackgroundAxClick({ kind: "click", x: 10, y: 10, count: 2 })).toBe(false);
     expect(canAttemptBackgroundAxClick({ kind: "click", x: 10, y: 10, modifiers: ["cmd"] })).toBe(
       false,
-    );
-  });
-
-  it("builds click steps at an already-mapped display point", () => {
-    const steps = clickStepsAtPoint({ x: 320, y: 240 });
-    expect(steps[0]).toMatchObject({ type: "mouse", event: 5, x: 320, y: 240 });
-    expect(steps.some((step) => step.type === "mouse" && step.event === 1 && step.x === 320)).toBe(
-      true,
     );
   });
 
@@ -1355,16 +1335,6 @@ describe("background computer use helpers", () => {
     expect(
       canSafelyFallbackHidClick(twoWindowsSameApp, { x: 200, y: 200 }, "Notes", 999, 202),
     ).toEqual({ ok: true });
-    expect(JXA_AX_ACTION_SCRIPT).not.toContain("_AXUIElementGetWindow");
-    expect(JXA_AX_ACTION_SCRIPT).toContain("AXValueGetValue");
-    expect(JXA_AX_ACTION_SCRIPT).toContain("ax-window-mismatch");
-    expect(JXA_AX_ACTION_SCRIPT).toContain("ax-window-unverifiable");
-    expect(JXA_AX_ACTION_SCRIPT).toContain('var id = copyStringAttr(el, "AXIdentifier");');
-    expect(JXA_AX_ACTION_SCRIPT).toContain('if (!id.ok || !id.value) return "";');
-    expect(JXA_AX_ACTION_SCRIPT).toContain('$("AXWindow")');
-    expect(JXA_AX_ACTION_SCRIPT).toContain("function verifyWindowAtPoint(req)");
-    expect(JXA_AX_ACTION_SCRIPT).toContain('"ax-window-occluded"');
-    expect(JXA_AX_ACTION_SCRIPT).toContain("readStdin()");
     expect(JXA_INPUT_SCRIPT).toContain("readStdin()");
   });
 

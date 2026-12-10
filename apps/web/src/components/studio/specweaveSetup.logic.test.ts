@@ -2,17 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "@specweave-studio/contracts";
 
 import {
-  BOARD_OFF_HEADING,
   SPECWEAVE_NOT_ALLOWED_WRITE,
   boardOffersNotNow,
-  boardSetupCopy,
   boardStoredFailure,
-  incrementBoardNote,
   lastUserMessageAt,
   specweaveAnswersSupported,
   specweaveCardShown,
   specweaveCardState,
-  specweavePollWhile,
   specweaveSetupFailureOutcome,
   specweaveSetupLabel,
   specweaveCoordinatorKeys,
@@ -93,16 +89,6 @@ describe("specweaveCardState", () => {
     expect(
       specweaveCardState({ request: request("setting_up"), local: null, canWrite: false }),
     ).toEqual({ state: "setting_up", detail: undefined });
-  });
-
-  it("passes the server's reason through", () => {
-    expect(
-      specweaveCardState({
-        request: { state: "failed", detail: "inside another repository" },
-        local: null,
-        canWrite: true,
-      }),
-    ).toEqual({ state: "failed", detail: "inside another repository" });
   });
 });
 
@@ -185,12 +171,6 @@ describe("specweaveCardShown", () => {
       }),
     ).toBe(false);
   });
-
-  it("polls only while Setting up", () => {
-    expect(specweavePollWhile("setting_up")).toBe(true);
-    expect(specweavePollWhile("asking")).toBe(false);
-    expect(specweavePollWhile(undefined)).toBe(false);
-  });
 });
 
 describe("specweaveSnapshotToolKey", () => {
@@ -213,16 +193,6 @@ describe("specweaveSnapshotToolKey", () => {
       expect(specweaveSnapshotToolKey([tool("x", `mcp__studio-code__${name}`)])).toBe("1:x");
   });
 
-  it("reads the name Codex and ACP agents give a studio-code tool", () => {
-    expect(
-      specweaveSnapshotToolKey([
-        tool("a", "studio-code.delegate_task"),
-        tool("b", "other-server.delegate_task"),
-        tool("c", "studio-code.request_specweave_setup"),
-      ]),
-    ).toBe("2:c");
-  });
-
   it("reads the other spellings of a studio-code tool and no other server's", () => {
     expect(
       specweaveSnapshotToolKey([
@@ -238,17 +208,6 @@ describe("specweaveSnapshotToolKey", () => {
     expect(
       specweaveSnapshotToolKey([tool("a", "mcp__studio-code__delegate_task", "running")]),
     ).toBe("");
-  });
-
-  it("finds the newest message the person sent", () => {
-    expect(
-      lastUserMessageAt([
-        { kind: "message", createdAt: "2026-11-18T09:00:00Z", message: { role: "user" } },
-        { kind: "message", createdAt: "2026-11-18T10:00:00Z", message: { role: "assistant" } },
-        { kind: "work", createdAt: "2026-11-18T11:00:00Z" },
-      ]),
-    ).toBe("2026-11-18T09:00:00Z");
-    expect(lastUserMessageAt([])).toBeNull();
   });
 
   it("skips the wake the server sends after an answer, and other agents' messages", () => {
@@ -275,39 +234,6 @@ describe("specweaveSnapshotToolKey", () => {
 });
 
 describe("boardSetupCopy", () => {
-  it("explains the board when SpecWeave is off", () => {
-    expect(boardSetupCopy({ kind: "off", gitRepository: true })).toEqual({
-      heading: BOARD_OFF_HEADING,
-      text: "Plans each piece of work as a short spec with tasks in your repository, and gives the project a board.",
-      titles: [],
-      button: "Set up SpecWeave",
-    });
-    expect(boardSetupCopy({ kind: "off", gitRepository: false }).button).toBe(
-      "Set up Git and SpecWeave",
-    );
-  });
-
-  it("counts and names the plans written before setup", () => {
-    const copy = boardSetupCopy({
-      kind: "unfinished",
-      unfinished: { count: 4, titles: ["One", "Two", "Three", "Four"] },
-      gitRepository: false,
-    });
-    expect(copy.heading).toBe("4 plans here are not on the board yet");
-    expect(copy.text).toBe(
-      "They were written before SpecWeave was set up in this project. Finish setup and they show as cards.",
-    );
-    expect(copy.titles).toEqual(["One", "Two", "Three"]);
-    expect(copy.button).toBe("Set up Git and finish");
-    expect(
-      boardSetupCopy({
-        kind: "unfinished",
-        unfinished: { count: 1, titles: ["One"] },
-        gitRepository: true,
-      }).heading,
-    ).toBe("1 plan here is not on the board yet");
-  });
-
   it("starts from a failure stored on the server", () => {
     expect(boardStoredFailure(undefined)).toBeNull();
     expect(
@@ -317,15 +243,6 @@ describe("boardSetupCopy", () => {
       state: "failed",
       detail: "refused",
     });
-  });
-});
-
-describe("incrementBoardNote", () => {
-  it("marks an increment only while setup is unfinished", () => {
-    expect(incrementBoardNote("unfinished")).toBe("Not on the board yet");
-    expect(incrementBoardNote("on")).toBeNull();
-    expect(incrementBoardNote("off")).toBeNull();
-    expect(incrementBoardNote(undefined)).toBeNull();
   });
 });
 

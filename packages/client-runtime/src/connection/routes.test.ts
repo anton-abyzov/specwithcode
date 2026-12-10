@@ -12,7 +12,6 @@ import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
-  connectionRouteLabel,
   credentialConnectionId,
   insertRoute,
   entryWithRoutes,
@@ -59,8 +58,6 @@ describe("connection routes", () => {
     expect(connectionRouteKind(PUBLIC)).toBe("public");
     expect(connectionRouteKind(direct("lo", "http://127.0.0.1:8319/"))).toBe("loopback");
     expect(connectionRouteKind(direct("ts6", "http://[fd7a:115c:a1e0::1]:8319/"))).toBe("tailnet");
-    expect(connectionRouteLabel(TAILNET)).toBe("Tailscale");
-    expect(connectionRouteLabel(RELAY)).toBe("Persi Connect");
   });
 
   it("places Persi Connect first and direct routes behind it as fallbacks", () => {

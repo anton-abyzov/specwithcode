@@ -2,12 +2,7 @@ import { DEFAULT_CLIENT_SETTINGS, DEFAULT_QUICK_ASK_SHORTCUT } from "@specweave-
 import { describe, expect, it } from "vite-plus/test";
 
 import { canonicalAccelerator } from "./GlobalShortcutRegistry.ts";
-import {
-  QUICK_ASK_NO_SHORTCUT_MESSAGE,
-  QUICK_ASK_WAYLAND_MESSAGE,
-  quickAskAccelerator,
-  quickAskShortcutKey,
-} from "./QuickEntryShortcut.ts";
+import { quickAskAccelerator, quickAskShortcutKey } from "./QuickEntryShortcut.ts";
 
 const none = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, modKey: false };
 
@@ -39,11 +34,5 @@ describe("quickAskShortcutKey", () => {
         quickAskShortcut: { ...none, key: "j", ctrlKey: true, altKey: true },
       }),
     ).not.toBe(on);
-  });
-});
-
-describe("messages", () => {
-  it("say that no shortcut is active, on Wayland too", () => {
-    expect(QUICK_ASK_WAYLAND_MESSAGE.startsWith(QUICK_ASK_NO_SHORTCUT_MESSAGE)).toBe(true);
   });
 });

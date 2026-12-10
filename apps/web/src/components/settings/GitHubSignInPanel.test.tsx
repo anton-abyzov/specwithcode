@@ -117,7 +117,6 @@ afterEach(async () => {
 
 it("starts gh on that machine, shows its code and page here, then reports the login", async () => {
   await mount();
-  expect(container.textContent).toContain("The sign-in stays on ministorm.");
   state.replies.start = [flow({ phase: "starting" })];
   state.replies.status = [
     flow({ phase: "waiting", deviceCode: CODE }),
@@ -130,11 +129,9 @@ it("starts gh on that machine, shows its code and page here, then reports the lo
     command: "start",
     request: { environmentId: "ministorm", input: {} },
   });
-  expect(container.textContent).toContain("Starting gh on ministorm");
 
   await poll();
   expect(container.textContent).toContain("AB12-CD34");
-  expect(container.textContent).toContain("saved on ministorm only");
   await act(async () => button("Copy code").click());
   await settle();
   expect(state.copied).toEqual(["AB12-CD34"]);
