@@ -74,6 +74,10 @@ export function callBrowserMcp(
         }),
       timeoutMs,
     );
+    // A server that closes its stdin or exits before reading turns the next
+    // write into EPIPE. Without a listener Node throws that from the stream and
+    // the whole Persi server exits; the exit handler below reports it instead.
+    child.stdin.on("error", () => undefined);
     const send = (message: unknown) => {
       if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(message)}\n`);
     };
