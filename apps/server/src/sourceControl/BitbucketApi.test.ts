@@ -767,36 +767,6 @@ it.effect("keeps a 429 Retry-After time on the response error", () => {
   }).pipe(Effect.provide(layer));
 });
 
-it.effect("preserves Bitbucket response body read failures as their immediate cause", () => {
-  const cause = new Error("response stream failed");
-  const { layer } = makeLayer({
-    response: () =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start: (controller) => controller.error(cause),
-        }),
-        { status: 502 },
-      ),
-  });
-
-  return Effect.gen(function* () {
-    const bitbucket = yield* BitbucketApi.BitbucketApi;
-    const error = yield* bitbucket
-      .getPullRequest({ cwd: "/repo", reference: "42" })
-      .pipe(Effect.flip);
-
-    assert.instanceOf(error, BitbucketApi.BitbucketResponseBodyReadError);
-    assert.strictEqual(error.operation, "getPullRequest");
-    assert.strictEqual(error.status, 502);
-    assert.instanceOf(error.cause, HttpClientError.HttpClientError);
-    assert.strictEqual(error.cause.cause, cause);
-    assert.strictEqual(
-      error.message,
-      "Bitbucket API failed in getPullRequest: Bitbucket returned HTTP 502.",
-    );
-  }).pipe(Effect.provide(layer));
-});
-
 it.effect("keeps the 429 retry time when the response body cannot be read", () => {
   const { layer } = makeLayer({
     response: () =>

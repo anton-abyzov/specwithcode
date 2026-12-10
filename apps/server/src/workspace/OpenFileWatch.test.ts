@@ -10,7 +10,6 @@ import {
   type FileSignature,
   type OpenFileWatchDeps,
   makeConnectionFileWatches,
-  openFilePath,
 } from "./OpenFileWatch.ts";
 
 const root = NodePath.resolve("/work/project");
@@ -236,15 +235,6 @@ describe("a watch on an open file", () => {
     expect(watches.size()).toBe(0);
     // The freed places can be taken again.
     expect((await watches.watch(board, onChange)).ok).toBe(true);
-  });
-});
-
-describe("openFilePath", () => {
-  it("takes a full path as written and a relative one under its folder", () => {
-    expect(openFilePath(root, "diagrams/plan.excalidraw")).toBe(
-      NodePath.join(root, "diagrams", "plan.excalidraw"),
-    );
-    expect(openFilePath(root, board)).toBe(board);
   });
 });
 
