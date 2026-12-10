@@ -30,6 +30,18 @@ const InstalledAt = Schema.String.check(
   ),
 );
 
+/**
+ * A project file installed as an app (1776) instead of a thread's page: the
+ * project and the file's path in its folder, with `/` separators. The shell
+ * checks the path and keeps it; the launcher still names only the install id.
+ */
+export const DesktopArtifactAppSourceSchema = Schema.Struct({
+  kind: Schema.Literal("project-file"),
+  projectId: BoundedId,
+  path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1024)),
+});
+export type DesktopArtifactAppSource = typeof DesktopArtifactAppSourceSchema.Type;
+
 /** What the client asks the shell to install. */
 export const DesktopArtifactAppInstallInputSchema = Schema.Struct({
   environmentId: BoundedId,
@@ -38,6 +50,8 @@ export const DesktopArtifactAppInstallInputSchema = Schema.Struct({
   attachmentId: BoundedId,
   /** The page title; the app is named after it and follows the newest page with it. */
   title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  /** A project file instead of a page; the shell then sets the thread and attachment ids. */
+  source: Schema.optional(DesktopArtifactAppSourceSchema),
 });
 export type DesktopArtifactAppInstallInput = typeof DesktopArtifactAppInstallInputSchema.Type;
 
@@ -52,6 +66,8 @@ export const DesktopArtifactAppSchema = Schema.Struct({
   title: Schema.String.check(Schema.isMinLength(1)),
   /** ISO time of the install, in UTC. */
   installedAt: InstalledAt,
+  /** Set for a project file; its thread and attachment ids are placeholders then. */
+  source: Schema.optional(DesktopArtifactAppSourceSchema),
 });
 export type DesktopArtifactApp = typeof DesktopArtifactAppSchema.Type;
 

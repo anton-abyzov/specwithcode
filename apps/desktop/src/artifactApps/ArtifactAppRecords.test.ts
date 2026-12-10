@@ -344,4 +344,60 @@ describe("ArtifactAppRecords", () => {
       }),
     ),
   );
+
+  it.effect("keeps project file apps in their own file, so the page records stay as they were", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const records = yield* open();
+        const file = app(ID_B, {
+          name: "Weekly",
+          title: "Weekly",
+          threadId: "project file p1",
+          attachmentId: "project-file",
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* records.add(app(ID_A));
+        yield* records.add(file);
+        assert.deepEqual(yield* records.list, [app(ID_A), file]);
+        assert.deepEqual(yield* records.get(ID_B), Option.some(file));
+        // The page file reads exactly as a build without file apps wrote it.
+        assert.deepEqual(yield* readDocument(fileSystem, recordsPath), {
+          version: 1,
+          apps: [app(ID_A)],
+        });
+        const filesPath = path.join(
+          path.dirname(recordsPath),
+          ArtifactAppRecords.ARTIFACT_APPS_FILE_RECORD_FILE,
+        );
+        assert.deepEqual(yield* readDocument(fileSystem, filesPath), { version: 1, apps: [file] });
+        assert.isTrue(yield* records.remove(ID_B));
+        assert.isFalse(yield* records.remove(ID_B));
+        assert.deepEqual(yield* records.list, [app(ID_A)]);
+      }),
+    ),
+  );
+
+  it.effect("drops a file app found among the page records, and a page among the file apps", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const stray = app(ID_B, {
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* writeRaw(
+          fileSystem,
+          path,
+          recordsPath,
+          JSON.stringify({ version: 1, apps: [app(ID_A), stray] }),
+        );
+        yield* writeRaw(
+          fileSystem,
+          path,
+          path.join(path.dirname(recordsPath), ArtifactAppRecords.ARTIFACT_APPS_FILE_RECORD_FILE),
+          JSON.stringify({ version: 1, apps: [app(idFor(3))] }),
+        );
+        const records = yield* open();
+        assert.deepEqual(yield* records.list, [app(ID_A)]);
+      }),
+    ),
+  );
 });
