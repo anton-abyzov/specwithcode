@@ -4,11 +4,11 @@
 
 The production icons are the Persi E-rise icon, copied from its icon kit (increment 1751): the macOS, iOS and universal 1024 PNGs, the Windows and web icons in `prod/`, the Icon Composer projects `prod/app-icon.icon` and `apps/ios/App/AppIcon.icon` (one `emblem.png` layer), `prod/persi-linux/` (every Linux size, with the pixel-fitted 16 to 64 px cuts; the production desktop build copies these instead of resizing the 1024 PNG), the web and marketing public icons, the Chrome extension icons, the iOS logo image set, native Android launcher layers and Expo's Android artwork. `brand/persi-mark-silhouette.svg` is the one-colour master. The kit is drawn from vector sources by its own generator; to change the icon, copy a new kit drop over the repository.
 
-The generators below still draw the old SpecWithCode mark from `brand/`, so `generatorLock` in `brand/brand.json` makes `brand:rollout`, `icons:export` and `icons:export:android` refuse to run (`icons:check` still compares). Remove the lock only after they draw the Persi masters. The icons in `nightly/` and `dev/` stay on the SpecWithCode artwork until then; Expo's Android foreground, monochrome and notification layers are shared by every variant, so those already show Persi.
+The generators below still draw the earlier mark from `brand/`, so `generatorLock` in `brand/brand.json` makes `brand:rollout`, `icons:export` and `icons:export:android` refuse to run (`icons:check` still compares). Remove the lock only after they draw the Persi masters. The icons in `nightly/` and `dev/` stay on the earlier artwork until then; Expo's Android foreground, monochrome and notification layers are shared by every variant, so those already show Persi.
 
-## SpecWithCode generators (locked)
+## Earlier generators (locked)
 
-Every SpecWithCode icon and mark comes from four files in `brand/`. To change the icon, replace them and run one command:
+Every earlier icon and mark comes from four files in `brand/`. To change the icon, replace them and run one command:
 
 ```sh
 vp run brand:rollout
