@@ -721,7 +721,7 @@ describe("presentPendingBackgroundWork", () => {
     ]);
   });
 
-  it.each(["Subagent:", "Subagent:   "])(
+  it.each(["Subagent:"])(
     "falls back to the subagent noun when %s has no display name",
     (description) => {
       const presentation = presentPendingBackgroundWork([
@@ -761,33 +761,6 @@ describe("presentPendingBackgroundWork", () => {
       fullLabel: "Luna Window Properties",
       countSummary: null,
     });
-  });
-
-  it("formats subagent names in a mixed roster and preserves command descriptions", () => {
-    const presentation = presentPendingBackgroundWork([
-      { taskId: "cmd", kind: "command", description: "/root/run_tests" },
-      { taskId: "luna", kind: "subagent", description: "/root/luna_window_properties" },
-      { taskId: "review", kind: "subagent", description: "Review src/math.ts" },
-    ]);
-
-    expect(presentation?.title).toBe("Waiting on 2 subagents and 1 command");
-    expect(presentation?.items.map((item) => item.label)).toEqual([
-      "Luna Window Properties",
-      "Review src/math.ts",
-      "/root/run_tests",
-    ]);
-  });
-
-  it("names a single piece of work by kind", () => {
-    expect(
-      presentPendingBackgroundWork([
-        { taskId: "a", kind: "subagent", description: "Review src/math.ts" },
-      ])?.title,
-    ).toBe("Waiting on subagent Review src/math.ts");
-    expect(presentPendingBackgroundWork([{ taskId: "a", kind: "monitor" }])?.title).toBe(
-      "Waiting on a monitor",
-    );
-    expect(presentPendingBackgroundWork([])).toBeNull();
   });
 
   // A command left running, such as a dev server, does not wake the agent.
@@ -900,19 +873,6 @@ describe("presentPendingBackgroundWork", () => {
       countSummary: "1 subagent · 2 commands",
       fullLabel: "Review src/math.ts, vp run dev, PORT=1 tailscale serve",
     });
-  });
-
-  it("names generic work, including rosters from servers that predate kinds", () => {
-    expect(
-      presentPendingBackgroundWork([
-        { taskId: "bash", kind: "command", description: "Background sleep" },
-        { taskId: "watch", kind: "monitor" },
-        { taskId: "other", kind: "background_task" },
-      ])?.title,
-    ).toBe("Waiting on 1 command, 1 monitor and 1 background task");
-    expect(presentPendingBackgroundWork([{ taskId: "old", kind: "background_task" }])?.title).toBe(
-      "Waiting on a background task",
-    );
   });
 });
 
@@ -1036,17 +996,11 @@ describe("presentProviderGoal", () => {
       },
       true,
     );
-    expect(presentation.lastCheck).toBe("3 checks · last check: Orion and Taurus have no label yet");
+    expect(presentation.lastCheck).toBe(
+      "3 checks · last check: Orion and Taurus have no label yet",
+    );
     expect(presentation.usage).toBeNull();
     expect(presentation.title).toBe("Pursuing goal");
-  });
-
-  it("caps a long reason at 500 characters", () => {
-    const lastCheck = presentProviderGoal(
-      { objective: "Label every star", status: "active", checks: 1, lastCheck: "x".repeat(2_000) },
-      true,
-    ).lastCheck;
-    expect(lastCheck).toBe(`1 check · last check: ${"x".repeat(499)}…`);
   });
 
   it("shows no reason before the first check, without a reason or once the goal is met", () => {

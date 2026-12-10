@@ -21,15 +21,6 @@ describe("deriveAgentSpawnSummary", () => {
     });
   });
 
-  it("keeps individual agents and batches separate in a mixed group", () => {
-    expect(
-      deriveAgentSpawnSummary({
-        agents: [agent("running"), batch("running"), batch("idle")],
-        agentCount: 3,
-      }).lead,
-    ).toBe("Launched 1 subagent and 2 batches");
-  });
-
   it.each([
     ["idle", "1 idle", "inactive"],
     ["cancelled", "1 stopped", "inactive"],

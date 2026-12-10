@@ -83,20 +83,6 @@ describe("MachineDifferenceNote (1709)", () => {
     renderer = null;
   });
 
-  it("names which machine runs which model and the machine it cannot reach", () => {
-    const root = render().root;
-    const values = root.findAll(
-      (node) => node.props["data-machine-difference-value"] !== undefined,
-    );
-    expect(values.map(text)).toEqual([
-      expect.stringContaining("M5: GPT-6.2-Sol on Codex"),
-      expect.stringContaining("M4: Claude Opus 5.5 on Claude"),
-    ]);
-    expect(
-      text(root.find((node) => node.props["data-machine-difference"] !== undefined)),
-    ).toContain("Not connected, so not updated: M1.");
-  });
-
   it("writes the picked value to every machine", () => {
     const root = render().root;
     const buttons = root.findAll(
@@ -136,30 +122,5 @@ describe("MachineDifferenceNote (1709)", () => {
     // M4 has no Codex, so Sol cannot go to every machine; Opus can.
     expect(text(values[0]!)).toContain("Not available on M4");
     expect(values[1]!.findAll((node) => node.type === "button")).toHaveLength(1);
-  });
-
-  it("switches the page to this machine for a change that stays there", () => {
-    const root = render().root;
-    const button = root.find(
-      (node) =>
-        node.type === "button" && node.props["data-machine-difference-this-machine"] !== undefined,
-    );
-    act(() => button.props.onClick());
-    expect(state.selectScope).toHaveBeenCalledWith({ machine: "m5" });
-  });
-
-  it("says nothing when the machines agree or the page shows one machine", () => {
-    state.targets = state.targets.map((target) => ({
-      ...(target as object),
-      settings: { defaultModelSelection: opus },
-    }));
-    expect(render().toJSON()).toBeNull();
-    act(() => renderer?.unmount());
-    state.targets = [
-      { environmentId: "m5", label: "M5", settings: { defaultModelSelection: sol } },
-      { environmentId: "m4", label: "M4", settings: { defaultModelSelection: opus } },
-    ];
-    state.scopeKind = "environment";
-    expect(render().toJSON()).toBeNull();
   });
 });

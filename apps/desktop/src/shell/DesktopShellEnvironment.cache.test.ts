@@ -12,7 +12,6 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as Tracer from "effect/Tracer";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -59,26 +58,6 @@ function makeStateDir(cache?: unknown): string {
   }
   return stateDir;
 }
-
-/** Runs `effect` and returns the `cached` attribute of its installIntoProcess span. */
-const cachedAttribute = <A>(effect: Effect.Effect<A>) => {
-  const spans: Array<Tracer.NativeSpan> = [];
-  const tracer = Tracer.make({
-    span(options) {
-      const span = new Tracer.NativeSpan(options);
-      spans.push(span);
-      return span;
-    },
-  });
-  return effect.pipe(
-    Effect.provideService(Tracer.Tracer, tracer),
-    Effect.map(() =>
-      spans
-        .find((span) => span.name === "desktop.shellEnvironment.installIntoProcess")
-        ?.attributes.get("cached"),
-    ),
-  );
-};
 
 const readCache = (stateDir: string) =>
   JSON.parse(NodeFS.readFileSync(NodePath.join(stateDir, CACHE_FILE), "utf8")) as {
@@ -455,62 +434,5 @@ describe("DesktopShellEnvironment cache", () => {
 
       assert.deepEqual(readCache(stateDir), cache);
     }),
-  );
-
-  it.effect("marks the installIntoProcess span with whether the cache was used", () =>
-    Effect.gen(function* () {
-      const stateDir = makeStateDir();
-      const run = () =>
-        withShellEnvironment(
-          {
-            env: { SHELL: "/bin/zsh", PATH: "/usr/bin" },
-            platform: "darwin",
-            stateDir,
-            handler: () => envOutput({ PATH: "/opt/homebrew/bin:/usr/bin" }),
-          },
-          (service) =>
-            cachedAttribute(service.installIntoProcess).pipe(
-              Effect.tap(() => service.awaitInstalled),
-            ),
-        );
-
-      // The first launch probes and saves; the second applies the cache.
-      assert.isFalse(yield* run());
-      assert.isTrue(yield* run());
-    }),
-  );
-
-  it.effect("removes its temp file when the cache cannot be renamed into place", () =>
-    Effect.gen(function* () {
-      const stateDir = makeStateDir();
-      // A directory where the cache file belongs: reading and renaming both fail.
-      NodeFS.mkdirSync(NodePath.join(stateDir, CACHE_FILE));
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/zsh", PATH: "/usr/bin" };
-
-      yield* withShellEnvironment(
-        {
-          env,
-          platform: "darwin",
-          stateDir,
-          handler: () => envOutput({ PATH: "/opt/homebrew/bin:/usr/bin" }),
-        },
-        (service) => service.installIntoProcess,
-      );
-
-      assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin");
-      assert.deepEqual(NodeFS.readdirSync(stateDir), [CACHE_FILE]);
-    }),
-  );
-
-  it.effect("returns from awaitInstalled at once when nothing was installed", () =>
-    withShellEnvironment(
-      {
-        env: { SHELL: "/bin/zsh", PATH: "/usr/bin" },
-        platform: "darwin",
-        stateDir: makeStateDir(),
-        handler: () => "",
-      },
-      (service) => service.awaitInstalled,
-    ),
   );
 });

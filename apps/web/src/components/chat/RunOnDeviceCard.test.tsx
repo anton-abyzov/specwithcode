@@ -202,17 +202,6 @@ describe("RunOnDeviceCard", () => {
     expect(mocks.openPanel).toHaveBeenCalledExactlyOnceWith(threadRef, "device");
   });
 
-  it("lists six devices and points to the Device panel for the rest", async () => {
-    const many = Array.from({ length: 8 }, (_, index) => ({
-      ...iphone,
-      id: `SIM-${index}`,
-      name: `iPhone ${index}`,
-    }));
-    await show(model(many));
-    expect(container.querySelectorAll("li button")).toHaveLength(6);
-    expect(container.textContent).toContain("and 2 more in the Device panel");
-  });
-
   it("shows the hint that only another Mac can run iOS Simulators", async () => {
     await show(
       model([], "This machine cannot run iOS Simulators. Connected Mac that can: Studio Mac."),

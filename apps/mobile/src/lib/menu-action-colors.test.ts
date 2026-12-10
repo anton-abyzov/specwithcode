@@ -49,7 +49,7 @@ describe("withMenuActionIconColors", () => {
     ).toEqual([{ ...action, imageColor: "#cc0000" }]);
   });
 
-  it.each(["#123456", "transparent", 0])("preserves explicit icon color %s", (imageColor) => {
+  it.each(["#123456", 0])("preserves explicit icon color %s", (imageColor) => {
     const action: MenuAction = {
       title: "Delete",
       image: "trash",

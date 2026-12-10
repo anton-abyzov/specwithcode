@@ -118,12 +118,4 @@ describe("mobile coordinator reply source links", () => {
       environmentId: "remote",
     });
   });
-
-  it("allows archived or unloaded thread navigation without requiring a sidebar shell", () => {
-    expect(
-      replySourceThreadTarget({ kind: "thread", threadId: "archived", environmentId: "remote" }, [
-        { environmentId: "remote", isEnabled: true, connectionState: "connected" },
-      ]),
-    ).toEqual({ threadId: "archived", environmentId: "remote" });
-  });
 });

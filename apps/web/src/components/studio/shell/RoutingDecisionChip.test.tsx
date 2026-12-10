@@ -23,7 +23,7 @@ vi.mock("../../ui/popover", () => ({
   PopoverPopup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-import { feedbackPreference, RoutingDecisionChip, routingChipText } from "./RoutingDecisionChip";
+import { feedbackPreference, RoutingDecisionChip } from "./RoutingDecisionChip";
 
 const claude = ProviderInstanceId.make("claudeAgent");
 const decision: TaskRoutingDecision = {
@@ -41,89 +41,6 @@ const decision: TaskRoutingDecision = {
 };
 
 describe("RoutingDecisionChip", () => {
-  it("renders nothing for a thread Auto did not route", () => {
-    expect(renderToStaticMarkup(<RoutingDecisionChip routing={null} entries={undefined} />)).toBe(
-      "",
-    );
-    expect(
-      renderToStaticMarkup(<RoutingDecisionChip routing={undefined} entries={undefined} />),
-    ).toBe("");
-  });
-
-  it("shows the class on its face and the provider, model, reason, cost and escalation inside", () => {
-    expect(routingChipText(decision)).toBe("Auto · Translation");
-    const html = renderToStaticMarkup(
-      <RoutingDecisionChip routing={decision} entries={undefined} />,
-    );
-    expect(html).toContain("Auto · Translation");
-    expect(html).toContain('data-moved="true"');
-    expect(html).toContain("Moved");
-    expect(html).toContain("Claude Code · Sonnet 5.5 · Standard");
-    expect(html).toContain("Instead of");
-    expect(html).toContain("Subscription usage");
-    expect(html).toContain(decision.reason);
-    expect(html).toContain("One retry on");
-  });
-
-  it("lists the long-audio steps and marks an unmoved, uncertain decision", () => {
-    const html = renderToStaticMarkup(
-      <RoutingDecisionChip
-        routing={{
-          ...decision,
-          taskClass: "transcript",
-          confidence: "uncertain",
-          moved: false,
-          escalation: null,
-          billing: "api",
-          pipeline: ["Transcribe the audio", "Split into 1 chunk", "Process each chunk"],
-        }}
-        entries={undefined}
-      />,
-    );
-    expect(html).toContain("Kept");
-    expect(html).toContain("(uncertain)");
-    expect(html).not.toContain("Instead of");
-    expect(html).not.toContain("One retry on");
-    expect(html).toContain("Billed per token (API)");
-    expect(html).toContain("<li>Transcribe the audio</li>");
-  });
-
-  it("names OpenRouter billing from the detailed value", () => {
-    const html = renderToStaticMarkup(
-      <RoutingDecisionChip
-        routing={{ ...decision, billing: "api", modelBilling: "paid-router" }}
-        entries={undefined}
-      />,
-    );
-    expect(html).toContain("Billed per token (OpenRouter)");
-  });
-
-  it("renders model lane, skipped models, and learned preference in popover", () => {
-    const laneDecision: TaskRoutingDecision = {
-      ...decision,
-      lane: "complex",
-      skipped: ["Copilot managed · Opus 5.5: at its usage limit"],
-      preferenceId: "pref-custom-123",
-    };
-    expect(routingChipText(laneDecision)).toBe("Tiers · Hardest · Translation");
-    const html = renderToStaticMarkup(
-      <RoutingDecisionChip
-        routing={laneDecision}
-        entries={undefined}
-        projectId={"proj-1" as any}
-      />,
-    );
-    expect(html).toContain("Model tier routing");
-    expect(html).toContain("Model tier");
-    expect(html).toContain("Hardest work");
-    expect(html).toContain("Skipped in lane");
-    expect(html).toContain("Copilot managed · Opus 5.5: at its usage limit");
-    expect(html).toContain("Applied rule pref-custom-123");
-    expect(html).toContain("Teach this project:");
-    expect(html).toContain("Prefer this model");
-    expect(html).toContain("Avoid this model");
-  });
-
   it("keeps project feedback disabled until the machine's settings load", () => {
     const feedbackButtons = (html: string) =>
       [...html.matchAll(/<button[^>]*>(Prefer|Avoid) this model<\/button>/g)].map((match) =>

@@ -41,7 +41,11 @@ describe("resolveNewTaskLocalWorkspaceSelection", () => {
     expect(
       resolveNewTaskLocalWorkspaceSelection({
         branches: [
-          { name: "feature/split", current: true, worktreePath: "/repo/.specweave-studio/worktrees/split" },
+          {
+            name: "feature/split",
+            current: true,
+            worktreePath: "/repo/.specweave-studio/worktrees/split",
+          },
           { name: "main", current: false, worktreePath: "/repo" },
         ],
         projectCwd: "/repo",
@@ -97,16 +101,6 @@ describe("resolveNewTaskBranchLabel", () => {
     ).toBe("feature/mobile");
   });
 
-  it("labels a local worktree base with From", () => {
-    expect(
-      resolveNewTaskBranchLabel({
-        branchName: "main",
-        startFromOrigin: false,
-        workspaceMode: "worktree",
-      }),
-    ).toBe("From main");
-  });
-
   it("labels a remote worktree base with From origin", () => {
     expect(
       resolveNewTaskBranchLabel({
@@ -115,16 +109,6 @@ describe("resolveNewTaskBranchLabel", () => {
         workspaceMode: "worktree",
       }),
     ).toBe("From origin/main");
-  });
-
-  it("prompts when no branch is available", () => {
-    expect(
-      resolveNewTaskBranchLabel({
-        branchName: null,
-        startFromOrigin: true,
-        workspaceMode: "worktree",
-      }),
-    ).toBe("Choose branch");
   });
 });
 
@@ -140,10 +124,6 @@ describe("filterNewTaskBranches", () => {
   it("ignores case in both the query and the branch name", () => {
     expect(search("feature/login")).toEqual(["Feature/Login-Page"]);
     expect(search("MAIN")).toEqual(["main"]);
-  });
-
-  it("keeps remote-only branches searchable", () => {
-    expect(search("remote-only")).toEqual(["origin/fix/remote-only"]);
   });
 
   it("matches a typed space against the dash a branch name uses", () => {

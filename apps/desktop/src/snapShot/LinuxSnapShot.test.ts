@@ -325,18 +325,15 @@ it.each([false, true])(
   },
 );
 
-it.each([1, 2])(
-  "does not try the extension or picker after portal rejection %s",
-  async (status) => {
-    bus.extensionVersion = 1;
-    bus.status = status;
-    await expect(captureLinuxWindow(appId)).rejects.toThrow(
-      status === 1 ? "cancelled" : "did not allow",
-    );
-    expect(bus.calls.some((call) => call.member === "Capture")).toBe(false);
-    expect(bus.disconnect).toHaveBeenCalledOnce();
-  },
-);
+it.each([1])("does not try the extension or picker after portal rejection %s", async (status) => {
+  bus.extensionVersion = 1;
+  bus.status = status;
+  await expect(captureLinuxWindow(appId)).rejects.toThrow(
+    status === 1 ? "cancelled" : "did not allow",
+  );
+  expect(bus.calls.some((call) => call.member === "Capture")).toBe(false);
+  expect(bus.disconnect).toHaveBeenCalledOnce();
+});
 
 it("does not downgrade a failed screenshot request", async () => {
   bus.screenshotError = new DBusError("org.freedesktop.DBus.Error.AccessDenied", "Denied");

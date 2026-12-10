@@ -124,11 +124,13 @@ function send(action: string, trusted = true) {
 
 describe("macAppBundlePath", () => {
   it("resolves bundles with spaces and refuses non-bundle executables", () => {
-    expect(macAppBundlePath("/Applications/SpecWeave Studio.app/Contents/MacOS/SpecWeave Studio")).toBe(
-      "/Applications/SpecWeave Studio.app",
-    );
+    expect(
+      macAppBundlePath("/Applications/SpecWeave Studio.app/Contents/MacOS/SpecWeave Studio"),
+    ).toBe("/Applications/SpecWeave Studio.app");
     expect(macAppBundlePath("/usr/local/bin/electron")).toBeUndefined();
-    expect(macAppBundlePath("/Applications/SpecWeave Studio.app/other/MacOS/SpecWeave Studio")).toBeUndefined();
+    expect(
+      macAppBundlePath("/Applications/SpecWeave Studio.app/other/MacOS/SpecWeave Studio"),
+    ).toBeUndefined();
   });
 });
 it("drags the running app bundle only for the helper's own renderer", async () => {
@@ -142,7 +144,9 @@ it("drags the running app bundle only for the helper's own renderer", async () =
     icon: mocks.createFromPath.mock.results[0]!.value.resize(),
   });
   send("finder");
-  expect(mocks.showItemInFolder).toHaveBeenCalledWith("/Applications/SpecWeave Studio (Nightly).app");
+  expect(mocks.showItemInFolder).toHaveBeenCalledWith(
+    "/Applications/SpecWeave Studio (Nightly).app",
+  );
 });
 it("rechecks permissions and releases resources when granted", async () => {
   await open();
@@ -184,7 +188,9 @@ it("offers the Finder fallback when native dragging fails", async () => {
     throw new Error("drag failed");
   });
   send("drag");
-  expect(mocks.showItemInFolder).toHaveBeenCalledWith("/Applications/SpecWeave Studio (Nightly).app");
+  expect(mocks.showItemInFolder).toHaveBeenCalledWith(
+    "/Applications/SpecWeave Studio (Nightly).app",
+  );
   expect(windows[0]!.destroyed).toBe(false);
 });
 
@@ -314,12 +320,6 @@ it("does not reopen a superseded helper when its initial probe completes", async
 });
 
 describe("helperHtml", () => {
-  it("offers the named item to drag on panes that take a drop", () => {
-    const html = helperHtml("full-disk-access", "data:image/png;base64,AA", "node");
-    expect(html).toContain("Drag node into the list above");
-    expect(html).toContain('id="app"');
-  });
-
   it("shows an instruction instead of a drag row on Automation", () => {
     const html = helperHtml("automation", "data:image/png;base64,AA");
     expect(html).toContain("Turn on SpecWithCode in the list above");

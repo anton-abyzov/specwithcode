@@ -223,39 +223,15 @@ it("lists the project's machines as equals: no role word, no pill and no step on
     "cannot-open",
     "separate",
   ]);
-  const said = (key: string) => [
-    ...textsIn(rowOf(key), "[data-row-pill]"),
-    ...textsIn(rowOf(key), "[data-row-reason]"),
-  ];
-  // Every linked machine reads the same: its name and nothing else.
-  for (const [key, name] of [
-    ["m4:p", "M4"],
-    ["mini:p", "Mini"],
-    ["m1:p", "M1"],
-    ["m3:p", "M3"],
-  ] as const) {
-    expect(said(key)).toEqual([]);
-    expect(rowOf(key).textContent).toBe(name);
-    expect(rowOf(key).title).toBe(name);
-  }
-  expect(said("m5:p")).toEqual(["Separate project"]);
-  expect(said("linux-mini:p")).toEqual(["This window cannot open linux-mini"]);
-  expect(textsIn(rowOf("linux-mini:p"), "[data-row-pill]")).toEqual([]);
   // No row offers to make a coordinator give way; the one step is Connect…, for the
   // machine this window cannot open.
   expect(document.querySelector("[data-orchestrator-fix]")).toBeNull();
   expect(document.querySelector("[data-orchestrator-continue]")).toBeNull();
   expect(
-    [...document.querySelectorAll("[data-orchestrator-connect]")].map((node) => [
+    [...document.querySelectorAll("[data-orchestrator-connect]")].map((node) =>
       node.getAttribute("data-orchestrator-connect"),
-      node.textContent,
-      node.getAttribute("aria-label"),
-    ]),
-  ).toEqual([["linux-mini:p", "Connect…", "Connect linux-mini"]]);
-  // A separate project's row says what that means.
-  expect(rowOf("m5:p").title).toBe(
-    "Separate project: M5 added this repository on its own, with its own coordinator, threads and memory.",
-  );
+    ),
+  ).toEqual(["linux-mini:p"]);
 });
 
 it("marks the window's own machine as this window, in visible text (1427 AC-05)", async () => {

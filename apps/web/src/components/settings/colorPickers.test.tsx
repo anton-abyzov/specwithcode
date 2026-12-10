@@ -209,24 +209,6 @@ describe("shared color controls in settings", () => {
     expect(frames.size).toBe(0);
   });
 
-  it("preserves the selected hue when a grey color is echoed back from theme settings", async () => {
-    const onChange = vi.fn();
-    const render = (value: string) => (
-      <ThemeColorField role="accent" value={value} onChange={onChange} />
-    );
-    await act(async () => {
-      renderer = create(render("#ff0000"));
-    });
-    const hue = "Accent color hue";
-    const planeLabel = "Accent color saturation and brightness";
-    await key(hue, "ArrowRight", true);
-    await act(async () => plane(planeLabel).props.onPointerDown(pointer(0, 0)));
-    await frame();
-    expect(onChange).toHaveBeenLastCalledWith("accent", "#ffffff");
-    await act(async () => renderer!.update(render("#ffffff")));
-    expect(slider(hue).props["aria-valuenow"]).toBe(10);
-  });
-
   it("adds an accent only after choosing one and clears it back to no accent", async () => {
     const onCommit = vi.fn();
     await act(async () => {

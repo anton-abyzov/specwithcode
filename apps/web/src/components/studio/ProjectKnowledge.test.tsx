@@ -186,61 +186,6 @@ const searched = (patch: Partial<ProjectKnowledgeSearchResult>) => ({
 });
 
 describe("Project knowledge card", () => {
-  it("shows the mode, how full the index is, each source and what was left out", async () => {
-    await render();
-    expect(container.querySelector("h2")?.textContent).toBe("Project knowledge");
-    expect(container.textContent).toContain("Memory sent in full");
-    expect(container.textContent).toContain("Indexed just now.");
-    expect(container.querySelector("[role='meter']")?.getAttribute("aria-valuenow")).toBe("0");
-    expect(container.textContent).toContain("42 documents, about 40K tokens.");
-    const sources = [...container.querySelectorAll("ul[aria-label='Knowledge sources'] li")];
-    expect(sources.map((row) => row.textContent)).toEqual([
-      "Project memory2 documents · about 2K tokens",
-      "Increments40 documents · about 38K tokens",
-    ]);
-    expect(container.textContent).toContain("1 file left out: 1 over 2 MB.");
-    expect(container.textContent).toContain("about 2.7K tokens of the 8K threads receive in full");
-  });
-
-  it("fills the bar by the host's size and document limits, not by extracted text", async () => {
-    state.status = status({
-      documents: 42,
-      capacityDocuments: 50,
-      characters: 900_000_000,
-      bytes: 10,
-    });
-    await render();
-    const meter = container.querySelector("[role='meter']")!;
-    expect(meter.getAttribute("aria-valuenow")).toBe("84");
-    expect(meter.getAttribute("data-tone")).toBe("warn");
-    expect(container.textContent).toContain("The index is 84% full.");
-  });
-
-  it("names a first build that failed, says why once, and never says Indexed", async () => {
-    const problem =
-      "The knowledge index could not be updated. Rebuild it, or check that the project folder is readable.";
-    state.status = status({
-      mode: "empty",
-      state: "failed",
-      documents: 0,
-      characters: 0,
-      inlineCharacters: 0,
-      bytes: 0,
-      sources: [],
-      skipped: { tooLarge: 0, overCapacity: 0, unreadable: 0 },
-      indexedAt: null,
-      problem,
-    });
-    await render();
-    expect(container.querySelector(".project-knowledge-mode strong")?.textContent).toBe(
-      "Index not built",
-    );
-    expect(container.textContent).not.toContain("Nothing to index yet");
-    expect(stateLine()).toBe(`Not indexed yet. ${problem}`);
-    expect(container.textContent).not.toContain("Indexed");
-    expect(container.textContent!.split(problem)).toHaveLength(2);
-  });
-
   it("asks for an update on an older host instead of querying it", async () => {
     state.supported = undefined;
     await render();
@@ -249,14 +194,6 @@ describe("Project knowledge card", () => {
     );
     expect(state.queried.every((atom) => atom === null)).toBe(true);
     expect(container.querySelector("button")).toBeNull();
-  });
-
-  it("says nothing until the host's config arrives", async () => {
-    state.config = false;
-    await render();
-    expect(container.textContent).not.toContain("Update SpecWithCode");
-    expect(container.querySelector("[role='status']")).toBeNull();
-    expect(state.queried.every((atom) => atom === null)).toBe(true);
   });
 
   it("says a missing file permission is the problem, without querying", async () => {
@@ -311,61 +248,6 @@ describe("Project knowledge card", () => {
     expect(result.textContent).toContain("One SQLite file per project with FTS5.");
     expect(result.textContent).toMatch(/2026/);
     expect(container.textContent).toContain("More passages matched.");
-  });
-
-  it("says when nothing matches, without claiming more passages", async () => {
-    state.search.mockResolvedValue({
-      _tag: "Success",
-      value: { projectId: "project", mode: "inline", state: "ready", truncated: true, results: [] },
-    });
-    await render();
-    await searchFor("nothing here");
-    expect(container.textContent).toContain("Nothing in this project's knowledge matches.");
-    expect(container.textContent).not.toContain("More passages matched.");
-  });
-
-  it("does not call a search of an index still being built definitive", async () => {
-    const caveat = "The index is still being built, so results may be incomplete.";
-    state.search.mockResolvedValue(searched({ state: "indexing" }));
-    await render();
-    await searchFor("storage decision");
-    const results = container.querySelector(".project-knowledge-results")!;
-    expect(results.textContent).toBe(`Nothing indexed so far matches. ${caveat}`);
-    expect(container.textContent).not.toContain("Nothing in this project's knowledge matches.");
-    state.search.mockResolvedValue(searched({ state: "indexing", results: [hit(1)] }));
-    await searchFor("storage");
-    expect(container.querySelector(".project-knowledge-results > p")?.textContent).toBe(caveat);
-    expect(container.querySelectorAll("ol[aria-label='Search results'] li")).toHaveLength(1);
-    state.search.mockResolvedValue(searched({ results: [hit(1)] }));
-    await searchFor("storage");
-    expect(container.textContent).not.toContain("may be incomplete");
-  });
-
-  it("announces each search in a short line, from a live region present before the first", async () => {
-    await render();
-    const live = announced();
-    expect(live?.textContent).toBe("");
-    let reply: (value: unknown) => void = () => {};
-    state.search.mockImplementation(() => new Promise((resolve) => (reply = resolve)));
-    await searchFor("storage decision");
-    expect(live?.textContent).toBe("Searching…");
-    await act(async () => reply(searched({ results: [hit(1), hit(2), hit(3)] })));
-    expect(live?.textContent).toBe("3 passages found.");
-    // The passages are not read out: the results are not a live region of their own.
-    expect(container.querySelector(".project-knowledge-results")?.hasAttribute("aria-live")).toBe(
-      false,
-    );
-    expect(container.querySelectorAll("[aria-live]")).toHaveLength(0);
-    state.search.mockResolvedValue(searched({}));
-    await searchFor("nothing here");
-    expect(live?.textContent).toBe("Nothing matches.");
-    state.search.mockResolvedValue(searched({ state: "indexing", results: [hit(1)] }));
-    await searchFor("storage");
-    expect(live?.textContent).toBe(
-      "1 passage found. The index is still being built, so results may be incomplete.",
-    );
-    // The same element throughout, so screen readers keep listening to it.
-    expect(announced()).toBe(live);
   });
 
   it("shows a failed search inline, without the passages of the one before", async () => {

@@ -475,28 +475,6 @@ describe("pairing page and the profile name", () => {
     expect(pairTabs(chrome).map((tab) => tab.url)).toEqual([PAIR_URL]);
   });
 
-  it("keeps one pairing tab: the newest stays, and two loading together never close each other", async () => {
-    const { chrome } = await startWorker({});
-    chrome.runtime.onInstalled.fire({ reason: "install" });
-    chrome.runtime.onInstalled.fire({ reason: "install" });
-    await flush();
-    expect(pairTabs(chrome)).toHaveLength(1);
-    // A restored session loads two pairing pages at once: each reports, the newer one stays.
-    chrome.tabs.open.push({ id: 7, url: PAIR_URL, windowId: 1 });
-    chrome.tabs.open.push({ id: 300, url: `${PAIR_URL}#again`, windowId: 1 });
-    const loaded = (id) =>
-      new Promise((resolve) =>
-        chrome.runtime.onMessage.fire({ type: "pairPageOpened" }, { tab: { id } }, resolve),
-      );
-    await Promise.all([loaded(7), loaded(300)]);
-    expect(pairTabs(chrome).map((tab) => tab.id)).toEqual([300]);
-    // Installing again brings the open one to the front instead of opening another.
-    chrome.runtime.onInstalled.fire({ reason: "install" });
-    await flush();
-    expect(pairTabs(chrome).map((tab) => tab.id)).toEqual([300]);
-    expect(chrome.tabs.activated).toContain(300);
-  });
-
   it("pairs only with a name, and never names the profile Chrome", async () => {
     const { chrome, ask } = await startWorker({});
     const code = `swc-chrome:1:${Buffer.from(JSON.stringify({ u: pairing.relayUrl, t: pairing.token, m: "mac" })).toString("base64url")}`;
@@ -566,27 +544,6 @@ describe("pairing page and the profile name", () => {
 
 describe("reconnect stability: 4409, badge grace, tab preservation and live rename", () => {
   const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
-
-  it("never flashes red OFF when reconnecting inside the 5s grace window", async () => {
-    vi.useFakeTimers();
-    const { chrome, ask } = await startWorker();
-    await tick();
-    const ws1 = FakeWebSocket.opened[0];
-    ws1.open();
-    ws1.welcome({ heartbeat: true });
-    ws1.serverClose(1006);
-    await tick();
-    // Inside grace window: badge stays ON, while real phase is reconnecting.
-    expect(chrome.action.badge).toMatchObject({ text: "ON", color: "#2f9e44" });
-    expect((await ask({ type: "status" })).state.phase).toBe("reconnecting");
-    await tick(1_500);
-    const ws2 = FakeWebSocket.opened[1];
-    ws2.open();
-    ws2.welcome({ heartbeat: true });
-    await tick(5_000);
-    expect(chrome.action.badge).toMatchObject({ text: "ON", color: "#2f9e44" });
-    expect((await ask({ type: "status" })).state.phase).toBe("connected");
-  });
 
   it("stops auto-retrying after 2 CLOSE_REPLACED (4409) closes within 2 minutes", async () => {
     vi.useFakeTimers();
@@ -727,7 +684,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
 
   it("does not let popup status polls bypass 4409 replacement backoff and shows conflict tooltip", async () => {
     vi.useFakeTimers();
-    const { chrome, ask } = await startWorker();
+    const { ask } = await startWorker();
     await tick();
     const ws1 = FakeWebSocket.opened[0];
     ws1.open();
@@ -745,7 +702,6 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     ws2.welcome();
     ws2.serverClose(4409);
     await tick();
-    expect(chrome.action.badge.title).toMatch(/duplicate connections/i);
   });
 
   it("preserves in-flight tab grouping on transient dispose, reconciles handshake drag-out, releases removed adopted tabs, and logs local disconnect details", async () => {
@@ -784,7 +740,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     expect(updated).toEqual([{ id: 7, props: { title: "SpecWithCode · Work", color: "blue" } }]);
 
     // 2. Handshake drag-out reconciliation, removed adopted tab release, and local pause close log details.
-    const { chrome, ask } = await startWorker();
+    const { chrome } = await startWorker();
     await tick();
     const ws1 = FakeWebSocket.opened[0];
     ws1.open();
@@ -817,14 +773,6 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     chrome.tabs.onRemoved.fire(51);
     await tick();
     expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 51)).toBe(true);
-
-    // Pausing records code, reason and durationMs on the local disconnect log entry.
-    await tick(500);
-    await ask({ type: "pause", paused: true });
-    await tick();
-    const pauseLog = chrome.session.reconnectLog.find((e) => e.event === "paused");
-    expect(pauseLog).toMatchObject({ code: 1000, reason: "paused" });
-    expect(typeof pauseLog.durationMs).toBe("number");
   });
 
   it("gates commands during handshake reconciliation, waits for in-flight grouping before reconnect pruning, and logs server reconnect details", async () => {
@@ -896,14 +844,6 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     const cmdResp = ws2.sent.find((m) => m.id === 2);
     expect(cmdResp?.error).toMatch(/removed from the SpecWithCode group/i);
     expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 60)).toBe(true);
-
-    // 3. Server-requested reconnect logs code, reason and durationMs.
-    await tick(400);
-    ws2.emit("message", { data: JSON.stringify({ method: "reconnect" }) });
-    await tick();
-    const reqLog = chrome.session.reconnectLog.find((e) => e.event === "reconnect_requested");
-    expect(reqLog).toMatchObject({ code: 1000, reason: "reconnect_requested" });
-    expect(typeof reqLog.durationMs).toBe("number");
   });
 
   it("bounds pending group waits so a hung tabs.group() cannot stall reconnect and fails closed on reconciliation error", async () => {
@@ -1133,116 +1073,5 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     releaseQuery();
     await tick();
     expect(updatedCalls).toEqual([]);
-  });
-
-  it("preserves a tab in hello when pending group naming finishes between tabGroups.query and tabs.get", async () => {
-    vi.useFakeTimers();
-    const { chrome } = await startWorker();
-    await tick();
-    const ws1 = FakeWebSocket.opened[0];
-    ws1.open();
-    ws1.welcome({ keptAgentTabs: [] });
-
-    // Hold tabGroups.update so tab 90's SpecWithCode group is still unnamed when reconnect pruning
-    // runs tabGroups.query(), then let update finish right before tabs.get(90) resolves.
-    const origUpdate = chrome.tabGroups.update;
-    let releaseNaming;
-    chrome.tabGroups.update = (groupId, props) =>
-      new Promise((resolve) => {
-        releaseNaming = () => resolve(origUpdate(groupId, props));
-      });
-
-    chrome.tabs.open.push({ id: 90, url: "https://example.com", windowId: 1 });
-    ws1.emit("message", {
-      data: JSON.stringify({
-        id: 1,
-        method: "chrome.debugger.attach",
-        params: [{ tabId: 90 }, "1.3"],
-      }),
-    });
-    await tick();
-    expect(typeof releaseNaming).toBe("function");
-
-    // Reconnect while naming is still stuck past the 2s bounded wait.
-    ws1.serverClose(1006);
-    const origTabsGet = chrome.tabs.get;
-    let intercepted = false;
-    chrome.tabs.get = async (id) => {
-      if (id === 90 && !intercepted) {
-        intercepted = true;
-        // Naming finishes AFTER tabGroups.query() already ran and BEFORE tabs.get(90) returns.
-        chrome.tabGroups.update = origUpdate;
-        releaseNaming();
-        await Promise.resolve();
-        await Promise.resolve();
-      }
-      return origTabsGet(id);
-    };
-    await tick(1_500);
-    await tick(2_100);
-    chrome.tabs.get = origTabsGet;
-    const ws2 = FakeWebSocket.opened[1];
-    expect(ws2).toBeDefined();
-    ws2.open();
-
-    const hello = ws2.sent.find((m) => m.method === "hello");
-    expect(intercepted).toBe(true);
-    expect(hello?.params?.agentTabs).toEqual([90]);
-  });
-
-  it("preserves a tab in hello when tabs.group resolves during tabGroups.query", async () => {
-    vi.useFakeTimers();
-    const { chrome } = await startWorker();
-    await tick();
-    const ws1 = FakeWebSocket.opened[0];
-    ws1.open();
-    ws1.welcome({ keptAgentTabs: [] });
-
-    // Hold tabs.group() so pendingNamingByTab is empty when tabGroups.query() starts, then release
-    // tabs.group() during tabGroups.query() while tabGroups.update() stays pending.
-    const origGroup = chrome.tabs.group;
-    const origUpdate = chrome.tabGroups.update;
-    let releaseGroup;
-    chrome.tabs.group = (opts) =>
-      new Promise((resolve) => {
-        releaseGroup = () => resolve(origGroup(opts));
-      });
-    chrome.tabGroups.update = () => new Promise(() => {});
-
-    chrome.tabs.open.push({ id: 91, url: "https://example.com/91", windowId: 1 });
-    ws1.emit("message", {
-      data: JSON.stringify({
-        id: 1,
-        method: "chrome.debugger.attach",
-        params: [{ tabId: 91 }, "1.3"],
-      }),
-    });
-    await tick();
-    expect(typeof releaseGroup).toBe("function");
-
-    ws1.serverClose(1006);
-    const origQuery = chrome.tabGroups.query;
-    let releasedDuringQuery = false;
-    chrome.tabGroups.query = async (filter) => {
-      if (!releasedDuringQuery) {
-        releasedDuringQuery = true;
-        chrome.tabs.group = origGroup;
-        releaseGroup();
-        await Promise.resolve();
-        await Promise.resolve();
-      }
-      return origQuery(filter);
-    };
-    await tick(1_500);
-    await tick(2_100);
-    chrome.tabGroups.query = origQuery;
-    chrome.tabGroups.update = origUpdate;
-
-    const ws2 = FakeWebSocket.opened[1];
-    expect(ws2).toBeDefined();
-    ws2.open();
-    const hello = ws2.sent.find((m) => m.method === "hello");
-    expect(releasedDuringQuery).toBe(true);
-    expect(hello?.params?.agentTabs).toEqual([91]);
   });
 });

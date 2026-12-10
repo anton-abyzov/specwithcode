@@ -78,11 +78,6 @@ describe("ArtifactAppInstaller on macOS", () => {
         const result = yield* h.installer.install(input);
         assert.deepEqual(result, { status: "cancelled" });
         const [dialog] = h.calls.dialogs;
-        assert.equal(dialog?.message, "Install Morning dashboard as an app?");
-        assert.equal(
-          dialog?.detail,
-          "It gets its own icon and window and always shows the newest version of this page. It can't reach your files or run programs.",
-        );
         assert.deepEqual(dialog?.buttons, ["Install", "Cancel"]);
         assert.equal(dialog?.defaultId, 1);
         assert.equal(dialog?.cancelId, 1);

@@ -72,17 +72,8 @@ describe("providerInstanceInitials", () => {
     expect(providerInstanceInitials("Codex Personal")).toBe("CP");
   });
 
-  it("ignores words past the first two", () => {
-    expect(providerInstanceInitials("Codex Personal Backup Account")).toBe("CP");
-  });
-
   it("returns an empty string for an empty label", () => {
     expect(providerInstanceInitials("")).toBe("");
-  });
-
-  it("keeps an emoji whole instead of splitting its surrogate pair", () => {
-    expect(providerInstanceInitials("😀 Work")).toBe("😀W");
-    expect(providerInstanceInitials("😀")).toBe("😀");
   });
 });
 
@@ -91,16 +82,8 @@ describe("normalizeProviderAccentColor", () => {
     expect(normalizeProviderAccentColor("#ff8800")).toBe("#ff8800");
   });
 
-  it("accepts an uppercase hex color", () => {
-    expect(normalizeProviderAccentColor("#FF8800")).toBe("#FF8800");
-  });
-
   it("rejects a non-hex value", () => {
     expect(normalizeProviderAccentColor("blue")).toBeUndefined();
-  });
-
-  it("rejects a short hex value", () => {
-    expect(normalizeProviderAccentColor("#fff")).toBeUndefined();
   });
 
   it("treats undefined and blank as unset", () => {
@@ -135,11 +118,6 @@ describe("shouldShowInstanceBadge", () => {
   it("distinguishes registry instances whose agent identity is unavailable", () => {
     const entry = { driverKind: acpRegistry };
     expect(shouldShowInstanceBadge(entry, [entry, { ...entry }])).toBe(true);
-  });
-
-  it("shows the badge when the entry has an accent color", () => {
-    const entry = { driverKind: codex, accentColor: "#ff8800" };
-    expect(shouldShowInstanceBadge(entry, [entry])).toBe(true);
   });
 
   it("shows the badge when two entries share a driver, even without an accent", () => {

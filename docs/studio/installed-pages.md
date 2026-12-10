@@ -125,7 +125,7 @@ A report page in a chat also has **Pin to side panel**, beside **Install as app*
 - A tab holds only this thread's own page: an id of the form `<thread segment>-<uuid>-html`. Saved tabs and closed-tab history are checked on every load; a damaged or edited entry is dropped and its unknown fields are not kept.
 - The tab scrolls the whole page: as in the focused reader, the frame takes the page's measured height.
 
-Code: `apps/web/src/pinnedPages.ts` (the `page` surface, its validation when read back from storage), `apps/web/src/components/chat/PinnedPageTab.tsx` (the tab body), the button in `apps/web/src/components/chat/HtmlRenderFrame.tsx`. Headless check: start `node node_modules/vite-plus/bin/vp dev --config apps/web/tests/pinned-page/vite.config.ts`, then run `node apps/web/tests/pinned-page/shoot.mjs <new output folder>`.
+Code: `apps/web/src/pinnedPages.ts` (the `page` surface, its validation when read back from storage), `apps/web/src/components/chat/PinnedPageTab.tsx` (the tab body), the button in `apps/web/src/components/chat/HtmlRenderFrame.tsx`.
 
 ## Code
 

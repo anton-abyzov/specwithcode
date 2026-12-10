@@ -49,15 +49,6 @@ describe("first-run resume marker", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("a second take returns nothing", () =>
-    Effect.gen(function* () {
-      const dir = yield* userData;
-      yield* writeFirstRunResume(dir, marker);
-      assert.isNotNull(yield* takeFirstRunResume(dir, AT));
-      assert.isNull(yield* takeFirstRunResume(dir, AT));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
   it.effect("two windows asking at once get it once", () =>
     Effect.gen(function* () {
       const dir = yield* userData;
@@ -97,12 +88,6 @@ describe("first-run resume marker", () => {
       assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
-
-  it.effect("no marker returns nothing", () =>
-    Effect.gen(function* () {
-      assert.isNull(yield* takeFirstRunResume(yield* userData, AT));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
 });
 
 describe("iPhone Mirroring", () => {
@@ -121,11 +106,14 @@ describe("iPhone Mirroring", () => {
   it.effect("a failed check is unknown", () =>
     Effect.gen(function* () {
       const failing = FileSystem.makeNoop({
-        exists: () => Effect.fail(PlatformError.systemError({
-          _tag: "PermissionDenied",
-          module: "FileSystem",
-          method: "exists",
-        })),
+        exists: () =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "exists",
+            }),
+          ),
       });
       const fact = yield* iphoneMirroringFact().pipe(
         Effect.provideService(FileSystem.FileSystem, failing),

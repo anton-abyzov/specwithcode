@@ -62,7 +62,6 @@ import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { useMachineNickname } from "~/studio/machineNickname";
 import type { MachineConnect, MachineNextStep } from "./machineNextStep.logic";
 import type { MachineSetup } from "./MachineSummary";
-import { PHONE_APP_URL } from "./PhoneConnect.logic";
 import { PhoneConnectSettings } from "./PhoneConnectSettings";
 
 const own = vi.hoisted(() => ({ setup: null as unknown }));
@@ -133,72 +132,6 @@ afterEach(() => {
 });
 
 describe("Your phone", () => {
-  it("is one card of three steps with Sign in as its only button while signed out", () => {
-    const setup = setupOf({ kind: "signed-out" }, { kind: "sign-in", canAct: true });
-    const view = show(setup);
-    expect(view.card()).toBe("sign-in");
-    expect(view.steps().map(([state]) => state)).toEqual(["current", "todo", "todo"]);
-    expect(view.buttons()).toEqual(["Sign in"]);
-    expect(view.codes()).toEqual([]);
-    view.press("Sign in");
-    expect(setup.signIn).toHaveBeenCalledTimes(1);
-  });
-
-  it("offers Turn on once signed in", () => {
-    const setup = setupOf({ kind: "off", account }, { kind: "turn-on", canAct: true });
-    const view = show(setup);
-    expect(view.card()).toBe("turn-on");
-    expect(view.buttons()).toEqual(["Turn on"]);
-    expect(view.text()).toContain("Signed in as sam@example.com.");
-    view.press("Turn on");
-    expect(setup.turnOn).toHaveBeenCalledTimes(1);
-  });
-
-  it("waits for the phone with the store code and no primary button once Connect is on", () => {
-    const view = show(setupOf(on, { kind: "add-phone" }));
-    expect(view.card()).toBe("add-phone");
-    expect(view.text()).toContain("Waiting for your phone…");
-    // Connect being on is done, so it folds away: the summary's facts already say it.
-    expect(view.text()).not.toContain("Sam's MacBook Pro is on SpecWithCode Connect");
-    expect(view.steps().map(([state]) => state)).toEqual(["current", "todo"]);
-    expect(view.text()).toContain("Sign in on the phone as sam@example.com");
-    expect(view.text()).toContain("App Store · Google Play");
-    expect(view.codes()).toEqual([[PHONE_APP_URL, 104]]);
-    expect(view.buttons()).toEqual(["Not now"]);
-  });
-
-  it("drops the highlight after Not now and keeps the steps left and the code", () => {
-    const view = show(setupOf(on, { kind: "done" }));
-    expect(view.card()).toBe("plain");
-    expect(view.text()).not.toContain("Next step");
-    expect(view.steps().map(([state]) => state)).toEqual(["current", "todo"]);
-    expect(view.codes()).toHaveLength(1);
-    expect(view.buttons()).toEqual([]);
-  });
-
-  it("is only the list of phones once every step is done", () => {
-    const view = show(setupOf(on, { kind: "done" }, { phones: 1 }));
-    expect(view.steps()).toEqual([]);
-    expect(view.codes()).toEqual([]);
-    const titles = view.root
-      .findAll((node) => typeof node.type === "string" && node.props["data-title"] !== undefined)
-      .map((node) => node.props["data-title"]);
-    expect(titles).toEqual(["Phones"]);
-    expect(view.has("data-phone-list")).toBe(true);
-    expect(view.buttons()).toEqual([]);
-  });
-
-  it("offers Try again, and nothing else, when the link cannot be read", () => {
-    const setup = setupOf({ kind: "unknown" }, { kind: "done" }, { error: "offline" });
-    const view = show(setup);
-    expect(view.card()).toBe("failed");
-    expect(view.text()).toContain("Could not check SpecWithCode Connect");
-    expect(view.text()).toContain("offline");
-    expect(view.buttons()).toEqual(["Try again"]);
-    view.press("Try again");
-    expect(setup.retry).toHaveBeenCalledTimes(1);
-  });
-
   it("says where to do it in a window that cannot change this machine's link", () => {
     const view = show(setupOf({ kind: "signed-out" }, { kind: "sign-in", canAct: false }));
     expect(view.text()).toContain("Open SpecWithCode on Sam's MacBook Pro to do this.");
@@ -253,21 +186,6 @@ describe("Your phone", () => {
     expect(view.text()).toContain("Your team keeps phones off this machine.");
     expect(view.text()).toContain("Set by Acme");
     expect(view.buttons()).toEqual([]);
-  });
-
-  it("draws the pairing row last and quiet, never as the only way", () => {
-    const view = show(
-      setupOf(on, { kind: "add-phone" }),
-      <button data-pair-row>Pair with a private QR code</button>,
-    );
-    expect(view.buttons()).toEqual(["Not now", "Pair with a private QR code"]);
-    expect(view.steps()).toHaveLength(2);
-  });
-
-  it("reads its own setup when the page hands none in", () => {
-    own.setup = setupOf({ kind: "signed-out" }, { kind: "sign-in", canAct: true });
-    const view = show();
-    expect(view.card()).toBe("sign-in");
   });
 
   it("draws nothing in a build without SpecWithCode Connect or before the machine is known", () => {

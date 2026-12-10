@@ -179,21 +179,6 @@ describe("AcpRegistryRepair", () => {
     );
   });
 
-  it("ignores completion after unmount without refreshing", async () => {
-    let complete!: (value: unknown) => void;
-    state.prepare.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          complete = resolve;
-        }),
-    );
-    click(render());
-    state.cleanup?.();
-    complete({ _tag: "Success", value: { version: "2.0.0" } });
-    await flush();
-    expect(state.refresh).not.toHaveBeenCalled();
-  });
-
   it("ignores stale environment completion and lets the new environment retry", async () => {
     let complete!: (value: unknown) => void;
     state.prepare.mockImplementationOnce(

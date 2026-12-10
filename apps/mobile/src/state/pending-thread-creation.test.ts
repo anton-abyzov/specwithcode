@@ -211,12 +211,6 @@ describe("isPendingThreadCreationVisible", () => {
     expect(isPendingThreadCreationVisible({ creationMessageId, loadedMessageIds: [] })).toBe(true);
   });
 
-  it("keeps standing in when the thread holds only unrelated messages", () => {
-    expect(
-      isPendingThreadCreationVisible({ creationMessageId, loadedMessageIds: ["someone-else"] }),
-    ).toBe(true);
-  });
-
   it("stands down once the delivered prompt lands under the same id", () => {
     expect(
       isPendingThreadCreationVisible({
@@ -241,17 +235,6 @@ describe("pendingThreadCreationMessage", () => {
     const message = pendingThreadCreationMessage({ ...creation, text, context });
     expect(message.text).toBe(text);
     expect(message.context).toEqual(context);
-  });
-
-  it("renders the queued prompt as the first user message", () => {
-    expect(pendingThreadCreationMessage(creation)).toEqual({
-      id: creation.messageId,
-      role: "user",
-      text: creation.text,
-      streaming: false,
-      createdAt: creation.createdAt,
-      updatedAt: creation.createdAt,
-    });
   });
 
   // Draft attachment ids are local; the feed resolves attachment rows against

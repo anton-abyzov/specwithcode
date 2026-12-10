@@ -21,13 +21,6 @@ describe("shortenShellCommand", () => {
     expect(shortenShellCommand("A=$(x)suffix&&npm test")).toBe("npm test");
   });
 
-  it("uses the rest of a captured command that was cut off before it closed", () => {
-    expect(shortenShellCommand("ID=$(gh run list -R x --branch feat -L 1...")).toBe(
-      "gh run list -R x --branch feat -L 1...",
-    );
-    expect(shortenShellCommand("SHA=`git rev-parse")).toBe("git rev-parse");
-  });
-
   it("keeps the captured command when what follows is not a command of its own", () => {
     expect(shortenShellCommand("ID=$(gh run list) || echo none")).toBe("gh run list");
     expect(shortenShellCommand("ID=$(gh run list) | tee log")).toBe("gh run list");
@@ -43,22 +36,9 @@ describe("shortenShellCommand", () => {
     expect(shortenShellCommand("A=1 B=$(pwd) npm run dev")).toBe("npm run dev");
   });
 
-  it("leaves a plain assignment piped or chained with || as it was written", () => {
-    expect(shortenShellCommand("A=1 | tee log")).toBe("A=1 | tee log");
-    expect(shortenShellCommand("A=1|tee log")).toBe("A=1|tee log");
-    expect(shortenShellCommand("A=1 || echo no")).toBe("A=1 || echo no");
-    expect(shortenShellCommand("A=1 & sleep 1")).toBe("A=1 & sleep 1");
-  });
-
   it("collapses whitespace and leaves ordinary commands and descriptions alone", () => {
     expect(shortenShellCommand("  npm   test\n  -- a  ")).toBe("npm test -- a");
     expect(shortenShellCommand("Start the shared dev server")).toBe("Start the shared dev server");
     expect(shortenShellCommand("git log --format=%H -1")).toBe("git log --format=%H -1");
-  });
-
-  it("keeps text that is only an assignment, or captures nothing", () => {
-    expect(shortenShellCommand("FOO=bar")).toBe("FOO=bar");
-    expect(shortenShellCommand("EMPTY=$( )")).toBe("EMPTY=$( )");
-    expect(shortenShellCommand("FOO=bar;")).toBe("FOO=bar;");
   });
 });

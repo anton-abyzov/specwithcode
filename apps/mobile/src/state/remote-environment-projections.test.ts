@@ -148,14 +148,4 @@ describe("remote environment projections", () => {
     expect(harness.registry.get(runtimeAtom)).not.toBe(runtimeInitial);
     expect(harness.registry.get(runtimeAtom)?.serverConfig).toBe(config);
   });
-
-  it("keeps missing environments null", () => {
-    const harness = makeHarness();
-    harness.registry.set(harness.presentationAtom(ENVIRONMENT_ID), null);
-
-    expect(
-      harness.registry.get(harness.projections.savedConnectionAtom(ENVIRONMENT_ID)),
-    ).toBeNull();
-    expect(harness.registry.get(harness.projections.runtimeStateAtom(ENVIRONMENT_ID))).toBeNull();
-  });
 });

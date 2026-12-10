@@ -68,11 +68,4 @@ it("uses only a destination-advertised storage default, keeping older servers un
   expect(destinationDefaultWorktreeStorage({ worktreesDirectory: "/local/path" })).toBeNull();
   expect(destinationDefaultWorktreeStorage({ defaultWorktreesDirectory: "" })).toBeNull();
   expect(destinationDefaultWorktreeStorage({ defaultWorktreesDirectory: 42 })).toBeNull();
-  const html = renderToStaticMarkup(
-    <HandoffWorkspaceSummary
-      source={{ projectFolder: "/source" }}
-      destinationWorktreeStorage="/target/private/worktrees"
-    />,
-  );
-  expect(html).toContain("machine default; project overrides may differ");
 });

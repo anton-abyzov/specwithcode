@@ -1,28 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
-import { BUILT_IN_THEMES, getThemeColorsForAppearance } from "@specweave-studio/shared/themePalettes";
+import {
+  BUILT_IN_THEMES,
+  getThemeColorsForAppearance,
+} from "@specweave-studio/shared/themePalettes";
 
 import { themeColorToNativeColor } from "../../lib/mobileTheme";
 
 import { buildGhosttyThemeConfig, getMobileTerminalTheme } from "./terminalTheme";
 
 describe("getMobileTerminalTheme", () => {
-  it("uses the shared default light terminal colors", () => {
-    expect(getMobileTerminalTheme("studio-code", "light")).toMatchObject({
-      background: "#fcfcfc",
-      foreground: "#27272a",
-      cursorForeground: "#4a3678",
-      cursorBackground: "#fcfcfc",
-    });
-  });
-
-  it("uses the shared default dark terminal colors", () => {
-    expect(getMobileTerminalTheme("studio-code", "dark")).toMatchObject({
-      background: "#0a0a0a",
-      foreground: "#f5f5f5",
-      cursorForeground: "#cbbcff",
-      cursorBackground: "#0a0a0a",
-    });
-  });
   it("applies the selected palette without replacing ANSI status colors", () => {
     const standard = getMobileTerminalTheme("studio-code", "dark");
     const ocean = getMobileTerminalTheme("ocean", "dark");

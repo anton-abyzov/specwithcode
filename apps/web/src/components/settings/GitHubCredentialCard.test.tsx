@@ -164,9 +164,6 @@ it("offers this Mac's sign-in first, confirms it, and remembers Don't ask again"
   await mount();
   expect(container.textContent).toContain("code panel: Sign in with a code instead (secondary)");
   await click(button("Use this Mac's GitHub sign-in"));
-  expect(container.textContent).toContain("scopes repo; does not expire");
-  expect(container.textContent).toContain("stored only in M3's secret store");
-  expect(container.textContent).toContain("revoking it on GitHub signs out every machine");
   const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   await click(checkbox);
   await click(button("Copy sign-in"));

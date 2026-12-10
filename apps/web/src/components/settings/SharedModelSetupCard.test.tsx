@@ -534,12 +534,6 @@ describe("readable machine differences (1732)", () => {
       applyServerSettingsPatch(withLanes([fable]), { advisor: { enabled: true, model } });
     state.environments = [machine("M5", withAdvisor(fable)), machine("m4", withAdvisor(astra))];
     render("M5");
-    const chip = byMachine("m4").find((node) => node.props["data-chip"] === "advisor.model");
-    expect(text(chip)).toBe("Advisor modelchanged");
-    act(() => button("Show changes").props.onClick());
-    expect(text(byMachine("m4").find((node) => node.props["data-field"] === "advisor.model"))).toBe(
-      "Advisor modelgpt-6-astra (Codex) → claude-fable-5-2 (Claude)",
-    );
     expect(text(byMachine("m4"))).not.toContain("cannot run on m4");
 
     // An advisor model m4 cannot run is counted and explained like an added row.

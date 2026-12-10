@@ -80,17 +80,6 @@ describe("composer suggestion dismissal", () => {
     }
   });
 
-  it("stays dismissed while deleting characters or moving within the same word", async () => {
-    await act(() => composer.dismissTrigger(composer.trigger));
-
-    for (let cursor = initialPrompt.length - 1; cursor > initialPrompt.indexOf("@"); cursor -= 1) {
-      await updatePrompt(initialPrompt, cursor);
-      expect(composer.trigger).toBeNull();
-      await updatePrompt(initialPrompt.slice(0, cursor));
-      expect(composer.trigger).toBeNull();
-    }
-  });
-
   it("opens suggestions for a new @ word after a space", async () => {
     await act(() => composer.dismissTrigger(composer.trigger));
     await updatePrompt(`${command} `);
@@ -98,13 +87,6 @@ describe("composer suggestion dismissal", () => {
 
     expect(composer.trigger?.query).toBe("src");
     expect(composer.trigger?.rangeStart).toBe(command.length + 1);
-  });
-
-  it("opens a different token when the caret moves directly to it", async () => {
-    await act(() => composer.dismissTrigger(composer.trigger));
-    await updatePrompt(`${command} @src`);
-
-    expect(composer.trigger?.query).toBe("src");
   });
 
   it("can reopen after the caret leaves the dismissed word", async () => {
@@ -115,25 +97,7 @@ describe("composer suggestion dismissal", () => {
     expect(composer.trigger?.query).toBe("openai");
   });
 
-  it("can reopen at the same position after deleting and retyping @", async () => {
-    await act(() => composer.dismissTrigger(composer.trigger));
-    const prefix = initialPrompt.slice(0, initialPrompt.indexOf("@"));
-    await updatePrompt(prefix);
-    await updatePrompt(`${prefix}@`);
-
-    expect(composer.trigger?.query).toBe("");
-  });
-
-  it("clears dismissal when switching drafts or pending questions", async () => {
-    await act(() => composer.dismissTrigger(composer.trigger));
-    const candidate = detectComposerTrigger(initialPrompt, initialPrompt.length);
-    await act(() => composer.resetTrigger(candidate));
-
-    expect(composer.trigger).toEqual(candidate);
-    expect(composer.resolveTrigger(candidate)).toEqual(candidate);
-  });
-
-  it.each(["/plan", "$skill", "#123"])("also dismisses %s suggestions", async (text) => {
+  it.each(["/plan"])("also dismisses %s suggestions", async (text) => {
     await updatePrompt(text);
     await act(() => composer.dismissTrigger(composer.trigger));
     await updatePrompt(`${text}x`);

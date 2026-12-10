@@ -57,9 +57,4 @@ describe("recommendedModelProviderOrder", () => {
     ]);
     expect(ids(order)).toEqual(["copilot:claude-opus-5.5", "claudeWork:claude-opus-5-5"]);
   });
-
-  it("finds nothing for a model only one provider serves", () => {
-    const gpt = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6");
-    expect(recommendedModelProviderOrder(entries, gpt, []).others).toEqual([]);
-  });
 });

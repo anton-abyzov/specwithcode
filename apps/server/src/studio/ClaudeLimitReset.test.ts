@@ -19,6 +19,7 @@ import {
 import {
   applyUsageLimitsUpdate,
   resolveUsageLimitsAfterProbe,
+  scopedDenial,
 } from "../provider/providerUsageLimits.ts";
 import * as Capacity from "./Capacity.ts";
 import * as NativeRoute from "./NativeRoute.ts";
@@ -425,7 +426,7 @@ describe("a model-scoped Claude rejection", () => {
       nativeDenialResetsAt: WEEKLY_RESET,
     });
     expect(nativeQuotaDenied(legacy, beforeReset, "claude-opus-5.5")).toBe(true);
-    // A plan without a 5-hour limit never gives a complete read; a valid one is enough.
+    // A plan without a 5-hour limit reads complete on its weekly alone.
     const spent = claudeUsageResponseToLimits({
       checkedAt: iso(beforeReset),
       response: {
@@ -438,7 +439,7 @@ describe("a model-scoped Claude rejection", () => {
         },
       },
     }).limits;
-    expect(spent.nativeAllowanceObservedAt).toBeUndefined();
+    expect(spent.nativeAllowanceObservedAt).toBe(iso(beforeReset));
     const healed = resolve(spent);
     expect(healed).toBe(spent);
     expect(nativeQuotaDenied(healed, beforeReset, "claude-opus-5.5")).toBe(false);
@@ -507,6 +508,90 @@ describe("a model-scoped Claude rejection", () => {
     expect(again.unavailable).toEqual({ reason: "unsupported" });
     expect(nativeQuotaDenied(again, beforeReset, "claude-fable-5")).toBe(true);
     expect(nativeQuotaDenied(again, beforeReset, "claude-opus-5.5")).toBe(false);
+  });
+
+  // December 9 2026 on an Ultra account (no 5-hour limit): an older build
+  // recorded a Fable rejection as an account denial until the weekly reset.
+  // Its Fable row resets 328 ms before that second, and the person then used
+  // a banked reset (weekly 16%, Fable 9%). Every model must start again.
+  it.effect("clears an Ultra account denial on the first read after a banked reset", () =>
+    Effect.gen(function* () {
+      const ultraRead = (weekly: number, fable: number, checkedAt: number) =>
+        claudeUsageResponseToLimits({
+          checkedAt: iso(checkedAt),
+          response: {
+            rate_limits_available: true,
+            rate_limits: {
+              seven_day: { utilization: weekly, resets_at: "2026-10-26T07:33:19.672Z" },
+              ...({
+                model_scoped: [
+                  {
+                    display_name: "Fable",
+                    utilization: fable,
+                    resets_at: "2026-10-26T07:33:19.672Z",
+                  },
+                ],
+              } as object),
+            },
+          },
+        }).limits;
+      const stuck = applyUsageLimitsUpdate({
+        previous: ultraRead(66, 100, probedAt),
+        update: {
+          windows: [],
+          ordinaryUsageAllowed: false,
+          nativeDenialRequiresFullRead: true,
+          rateLimitReachedType: "rate_limit_reached",
+          nativeDenialResetsAt: WEEKLY_RESET,
+        },
+        checkedAt: iso(deniedAt),
+      })!;
+      expect(nativeQuotaDenied(stuck, beforeReset, "claude-opus-5.5")).toBe(true);
+      // Still spent Fable: the read clears the account, Fable alone stays refused.
+      const spent = resolveUsageLimitsAfterProbe({
+        driver: claudeDriver,
+        published: stuck,
+        probed: ultraRead(66, 100, beforeReset),
+      })!;
+      expect(nativeQuotaDenied(spent, beforeReset, "claude-opus-5.5")).toBe(false);
+      expect(nativeQuotaDenied(spent, beforeReset, "claude-fable-5")).toBe(true);
+      // After the banked reset: everything runs.
+      const reset = resolveUsageLimitsAfterProbe({
+        driver: claudeDriver,
+        published: stuck,
+        probed: ultraRead(16, 9, beforeReset),
+      })!;
+      const native = claude(beforeReset, stuck);
+      for (const model of ["claude-opus-5.5", "claude-fable-5"]) {
+        expect(nativeQuotaDenied(reset, beforeReset, model)).toBe(false);
+        yield* start({ native, now: beforeReset, model, refreshed: claude(beforeReset, reset) });
+      }
+    }),
+  );
+
+  it("names a model weekly whose read reset is a fraction of a second off the rejection's", () => {
+    const offBy = applyUsageLimitsUpdate({
+      previous: probe(probedAt, 99),
+      update: {
+        windows: [
+          {
+            id: "seven_day_fable",
+            kind: "weekly",
+            label: "Weekly · Fable",
+            modelScope: "Fable",
+            usedPercent: 100,
+            windowDurationMins: 10080,
+            resetsAt: "2026-10-26T07:33:19.672Z",
+          },
+        ],
+        ordinaryUsageAllowed: false,
+        nativeDenialRequiresFullRead: true,
+        rateLimitReachedType: "rate_limit_reached",
+        nativeDenialResetsAt: WEEKLY_RESET,
+      },
+      checkedAt: iso(deniedAt),
+    })!;
+    expect(scopedDenial(offBy, beforeReset)).toBe(true);
   });
 
   it("keeps an account denial that did not come from a model weekly", () => {

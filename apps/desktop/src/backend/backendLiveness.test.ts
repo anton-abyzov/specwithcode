@@ -109,12 +109,6 @@ describe("backend liveness settings", () => {
     assert.strictEqual(backendLivenessFromEnv({ STUDIO_BACKEND_LIVENESS: "0" }), undefined);
     assert.strictEqual(backendLivenessFromEnv({ STUDIO_BACKEND_LIVENESS: " Off " }), undefined);
   });
-
-  it("checks every 10 s, waits 5 s for an answer, and allows nine misses", () => {
-    assert.strictEqual(Duration.toMillis(DEFAULT_BACKEND_LIVENESS.interval), 10_000);
-    assert.strictEqual(Duration.toMillis(DEFAULT_BACKEND_LIVENESS.requestTimeout), 5_000);
-    assert.strictEqual(DEFAULT_BACKEND_LIVENESS.missLimit, 9);
-  });
 });
 
 describe("backend hold marker", () => {

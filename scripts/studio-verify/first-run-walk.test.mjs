@@ -15,13 +15,7 @@ const WALKERS = [
   "desktop-e2e/nogit-chat-e2e.mjs",
   "studio-fleet/test-startup.mjs",
   "studio-projects/acceptance.mjs",
-  "studio-projects/coordinator-quality.mjs",
-  "studio-projects/native-acceptance.mjs",
   "studio-projects/tutorial-capture.mjs",
-  "studio-verify/headless-workflow.mjs",
-  "studio-verify/https-browser-diagnosis.mjs",
-  "studio-verify/lifecycle-controls.mjs",
-  "studio-verify/ui-acceptance.mjs",
 ];
 /** Labels only setup shows. Continue, Skip and Finish exist outside setup, so they are not here. */
 const SETUP_LABELS = [

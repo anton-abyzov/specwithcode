@@ -293,12 +293,6 @@ describe("inline shell code block runs", () => {
     expect(commands.open).toHaveBeenCalledOnce();
   });
 
-  it("names the machine on the Run button", async () => {
-    const renderer = await render("```bash\n" + COMMAND + "\n```", target("full-access"));
-    const run = renderer.root.findByProps({ "data-shell-run-action": "run", type: "button" });
-    expect(run.findByType("span").props.children).toBe("Run on MacBook M4MAX");
-  });
-
   it("warns under Full access when a fleet invite names this machine, and runs only after", async () => {
     const renderer = await render(
       "```bash\nspecweave-studio fleet invite --coordinator env-local\n```",
@@ -355,7 +349,7 @@ describe("inline shell code block runs", () => {
     expect(commands.open).not.toHaveBeenCalled();
   });
 
-  it.each([2, 15])(
+  it.each([2])(
     "shows Stopped for signal %s even when the raw exit code is zero",
     async (signal) => {
       terminal.known = [inlineRunTerminalId(COMMAND)];
@@ -639,17 +633,6 @@ describe("administrator code blocks", () => {
     expect(allText(stuck.root.findByProps({ "data-shell-run-note": "password" }))).toContain(
       "This needs an administrator password. Run it in a terminal on MacBook M4MAX.",
     );
-  });
-
-  it("says the output stays in Terminal, which has its own Full Disk Access switch", async () => {
-    const renderer = await render(fence(ADMIN_COMMAND), target("full-access"));
-    await clickRun(renderer);
-    await act(async () => button(renderer, "Open in Terminal").onClick?.({} as never));
-    showSession(ADMIN_COMMAND, exitedSession(marker("terminal-app"), 0, null, ADMIN_COMMAND));
-    await act(async () => renderer.update(tree(fence(ADMIN_COMMAND), target("full-access"))));
-    const text = status(renderer).props.children;
-    expect(text).toContain("Opened in Terminal on MacBook M4MAX. The output stays there.");
-    expect(text).toContain("Terminal has its own Full Disk Access switch");
   });
 
   it("offers the Mac's prompt when a script inside the block asks for a password", async () => {

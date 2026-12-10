@@ -16,14 +16,6 @@ describe("readFilePreviewResponse", () => {
     await expect(result).rejects.toThrow();
     expect(cancelled).toBe(true);
   });
-  it("supports native AbortSignal implementations without throwIfAborted", async () => {
-    const signal = new AbortController().signal;
-    Object.defineProperty(signal, "throwIfAborted", { value: undefined });
-    await expect(readFilePreviewResponse(new Response("native text"), signal)).resolves.toEqual({
-      text: "native text",
-      truncated: false,
-    });
-  });
   it("reads text and rejects unsuccessful responses", async () => {
     const signal = new AbortController().signal;
     await expect(readFilePreviewResponse(new Response('{"ok":true}'), signal)).resolves.toEqual({

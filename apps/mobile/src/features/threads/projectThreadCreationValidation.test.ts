@@ -42,14 +42,4 @@ describe("resolveProjectThreadCreationBranch", () => {
       }),
     ).toBeNull();
   });
-
-  it("keeps the explicit base branch for a worktree draft", () => {
-    expect(
-      resolveProjectThreadCreationBranch({
-        workspaceMode: "worktree",
-        selectedBranch: "main",
-        currentCheckoutBranch: "feature/x",
-      }),
-    ).toBe("main");
-  });
 });

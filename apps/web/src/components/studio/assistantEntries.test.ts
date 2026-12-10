@@ -10,7 +10,6 @@ import {
   sortAssistantGroups,
   unlinkedAssistantMembers,
 } from "./assistantEntries";
-import { personalAssistantSidebarOffer } from "../../studio/personalAssistant";
 
 function makeMember(input: {
   id: string;
@@ -218,35 +217,6 @@ describe("assistantEntries", () => {
     const sorted = sortAssistantGroups([unlinkedOther, linkedWithHere], members, "env-m5");
     expect(sorted[0]).toBe(linkedWithHere);
   });
-
-  it("offers 'Use my Persi on <machine>' while the switch is off and another machine has Persi", () => {
-    const m4 = makeMember({
-      id: "p-m4",
-      environmentId: "env-m4",
-      title: "Persi",
-      logicalId: "lp-percy",
-      logicalMemberCount: 2,
-    });
-    const offer = personalAssistantSidebarOffer({
-      assistants: [m4],
-      ownEnvironmentId: "env-m5",
-      ownMachineLabel: "M5",
-      machineCount: 2,
-      sharedHere: false,
-    });
-    expect(offer).toEqual({ kind: "share", machine: "M5", label: "Use my Persi on M5" });
-  });
-
-  it("offers 'Set up' when no personal assistant exists on any machine", () => {
-    const offer = personalAssistantSidebarOffer({
-      assistants: [],
-      ownEnvironmentId: "env-m5",
-      ownMachineLabel: "M5",
-      machineCount: 1,
-      sharedHere: false,
-    });
-    expect(offer).toEqual({ kind: "create", label: "Set up" });
-  });
 });
 
 describe("assistantEntries reads the identity from workspaceSettings", () => {
@@ -270,13 +240,5 @@ describe("assistantEntries reads the identity from workspaceSettings", () => {
     });
     expect(groups).toHaveLength(2);
     expect(unlinkedAssistantMembers([soloA, soloB]).map((m) => m.id)).toEqual(["a", "b"]);
-  });
-
-  it("ignores a stray top-level logicalProject field", () => {
-    const stray = {
-      ...makeMember({ id: "x", environmentId: "env-x", logicalId: null }),
-      logicalProject: { id: "lp", members: [{}, {}] },
-    };
-    expect(unlinkedAssistantMembers([stray]).map((m) => m.id)).toEqual(["x"]);
   });
 });

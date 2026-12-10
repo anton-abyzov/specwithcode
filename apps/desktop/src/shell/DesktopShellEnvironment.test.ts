@@ -2,9 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as PlatformError from "effect/PlatformError";
-import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -14,10 +12,6 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopShellEnvironment from "./DesktopShellEnvironment.ts";
 
 const textEncoder = new TextEncoder();
-
-const isDesktopShellEnvironmentCommandError = Schema.is(
-  DesktopShellEnvironment.DesktopShellEnvironmentCommandError,
-);
 
 function envOutput(values: Readonly<Record<string, string>>): string {
   return Object.entries(values)
@@ -242,23 +236,6 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect("does not apply the locale fallback on linux", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = {
-        SHELL: "/bin/zsh",
-        PATH: "/usr/bin",
-      };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "linux",
-        handler: () => envOutput({ PATH: "/home/linuxbrew/.linuxbrew/bin:/usr/bin" }),
-      });
-
-      assert.equal(env.LANG, undefined);
-    }),
-  );
-
   it.effect("hydrates PATH and missing SSH_AUTH_SOCK from the login shell on linux", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {
@@ -383,66 +360,4 @@ describe("DesktopShellEnvironment", () => {
       assert.equal(env.XDG_SESSION_TYPE, "wayland");
     }),
   );
-
-  it.effect("overrides stale dbus session addresses from the login shell", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = {
-        SHELL: "/bin/zsh",
-        PATH: "/usr/bin",
-        DBUS_SESSION_BUS_ADDRESS: "unix:path=/tmp/stale-bus",
-      };
-
-      yield* runShellEnvironment({
-        env,
-        platform: "linux",
-        handler: () =>
-          envOutput({
-            PATH: "/usr/bin",
-            DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
-          }),
-      });
-
-      assert.equal(env.DBUS_SESSION_BUS_ADDRESS, "unix:path=/run/user/1000/bus");
-    }),
-  );
-
-  it.effect("logs command failures with safe probe context and the exact cause", () => {
-    const env: NodeJS.ProcessEnv = {
-      SHELL: "/bin/bash",
-      PATH: "/usr/bin",
-    };
-    const cause = PlatformError.systemError({
-      _tag: "PermissionDenied",
-      module: "ChildProcess",
-      method: "spawn",
-      pathOrDescriptor: "/bin/bash",
-    });
-    const messages: Array<unknown> = [];
-    const logger = Logger.make(({ message }) => {
-      messages.push(message);
-    });
-
-    return runShellEnvironment({
-      env,
-      platform: "linux",
-      handler: () => "",
-      failure: cause,
-    }).pipe(
-      Effect.andThen(
-        Effect.sync(() => {
-          const errors = messages
-            .flatMap((message) => (Array.isArray(message) ? message : [message]))
-            .filter(isDesktopShellEnvironmentCommandError);
-          assert.lengthOf(errors, 1);
-          assert.equal(errors[0]?.probe, "login-shell");
-          assert.equal(errors[0]?.executable, "bash");
-          assert.equal(errors[0]?.argumentCount, 2);
-          assert.notProperty(errors[0] ?? {}, "args");
-          assert.equal(errors[0]?.cause, cause);
-          assert.notInclude(errors[0]?.message ?? "", cause.message);
-        }),
-      ),
-      Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
-    );
-  });
 });

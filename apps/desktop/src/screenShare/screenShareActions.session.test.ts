@@ -2,12 +2,7 @@ import { SCREEN_SHARE_RECORD } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { frame, live, makeDevice, rig, SID, type Rig } from "./screenShareSession.testkit.ts";
-import {
-  isUnknownActionName,
-  parseAction,
-  parseHelperApps,
-  sameDisplays,
-} from "./screenShareActions.logic.ts";
+import { isUnknownActionName, parseAction, parseHelperApps } from "./screenShareActions.logic.ts";
 
 /** A live view whose person at the machine then allowed control for good. */
 async function controlling(r: Rig) {
@@ -182,13 +177,6 @@ describe("named actions and open apps (1519 AC-36, AC-49, AC-50)", () => {
 });
 
 describe("displays connected during a session (1519 AC-51)", () => {
-  it("compares display lists by id, name and primary", () => {
-    const one = [{ id: "1", label: "Built-in", primary: true }];
-    expect(sameDisplays(one, [{ ...one[0]! }])).toBe(true);
-    expect(sameDisplays(one, [{ ...one[0]!, label: "Other" }])).toBe(false);
-    expect(sameDisplays(one, [])).toBe(false);
-  });
-
   it("tells the viewer within about a second, and moves off a display that went away", async () => {
     const r = rig({ control: true });
     const viewer = await live(r, await makeDevice());

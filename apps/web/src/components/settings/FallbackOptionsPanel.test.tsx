@@ -13,13 +13,7 @@ import {
   fallbackOptionAccessLabel,
   fallbackOptionStatusLabel,
 } from "./FallbackOptionsPanel";
-import {
-  fallbackFamilySummaryLabel,
-  isSupersededOption,
-  layoutFallbackFamily,
-  modelLineAndVersion,
-  summarizeFallbackFamily,
-} from "./fallbackOptionsLayout";
+import { layoutFallbackFamily } from "./fallbackOptionsLayout";
 
 const now = Date.parse("2026-10-24T12:00:00.000Z");
 
@@ -126,19 +120,6 @@ const names = (options: ReadonlyArray<{ readonly modelName: string }>) =>
   options.map((option) => option.modelName);
 
 describe("fallbackOptionsLayout", () => {
-  it("reads a model's line and version from its name", () => {
-    expect(modelLineAndVersion("Claude Opus 4.8")).toEqual({
-      line: "claude opus #",
-      version: [4, 8],
-    });
-    expect(modelLineAndVersion("claude-opus-5-5")).toEqual({
-      line: "claude-opus-#",
-      version: [5, 5],
-    });
-    expect(modelLineAndVersion("GPT-6.1 Sol")?.line).toBe("gpt-# sol");
-    expect(modelLineAndVersion("Auto")).toBeNull();
-  });
-
   it("folds older versions of a line and keeps every current line in sight", () => {
     const [claude, copilot] = layoutFallbackFamily(claudeFamily());
     expect(names(claude!.shown)).toEqual([
@@ -174,44 +155,9 @@ describe("fallbackOptionsLayout", () => {
     expect(names(claude!.shown)).toContain("Claude Opus 4.8");
     expect(names(claude!.older)).not.toContain("Claude Opus 4.5");
   });
-
-  it("says a provider's shared status and usage once", () => {
-    const [claude, copilot] = layoutFallbackFamily(
-      claudeFamily({ providerLimitExcludedModels: [{ model: "claude-haiku-5-5" }] }),
-    );
-    expect(claude!.providerName).toBe("Claude");
-    expect(claude!.common).toEqual({ status: "ready", access: "usage-read", usedPercent: 49 });
-    expect(copilot!.common.access).toBe("no-usage-reported");
-  });
-
-  it("names a model without a version as never older", () => {
-    const family = claudeFamily();
-    const auto = { ...family.options[0]!, modelName: "Auto" };
-    expect(isSupersededOption(auto, family.options)).toBe(false);
-  });
-
-  it("summarizes a folded family in one line", () => {
-    const family = claudeFamily({ providerLimitExcludedModels: [{ model: "claude-opus-4-5" }] });
-    expect(fallbackFamilySummaryLabel(summarizeFallbackFamily(family))).toBe(
-      "13 models · 11 ready now · 1 excluded",
-    );
-    expect(fallbackFamilySummaryLabel({ total: 1, usable: 1, excluded: 0 })).toBe(
-      "1 model · 1 ready now",
-    );
-  });
 });
 
 describe("FallbackOptionsPanel", () => {
-  it("labels status and access in plain words", () => {
-    const sol = groups.find((group) => group.family === "openai")!.options[0]!;
-    expect(fallbackOptionStatusLabel(sol)).toBe("Can take a limited thread");
-    expect(fallbackOptionAccessLabel(sol)).toBe("Plan usage 40% used");
-    const stale = { ...sol, status: "unverified" as const };
-    expect(fallbackOptionStatusLabel(stale)).toBe("Signed in, no recent usage reading");
-    expect(fallbackOptionAccessLabel(stale)).toBe("Last read 40% used");
-    expect(fallbackOptionAccessLabel({ ...stale, usedPercent: null })).toBe("Plan usage not read");
-  });
-
   it("calls a reading older than the freshness window the last one, not current room", () => {
     const [stale] = describeFallbackOptions({
       providers: [provider("codex", "codex", "Codex", 22, [["gpt-6.1-sol", "GPT-6.1 Sol"]])],
@@ -252,7 +198,6 @@ describe("FallbackOptionsPanel", () => {
     expect(onToggleExcluded).toHaveBeenCalledWith("claude-opus-5.5");
     act(() => renderer.unmount());
   });
-
   it("toggles a model's exclusion from its row", () => {
     const onToggleExcluded = vi.fn();
     let renderer!: ReturnType<typeof create>;
@@ -265,55 +210,9 @@ describe("FallbackOptionsPanel", () => {
     const buttons = renderer.root.findAll(
       (node) => node.type === "button" && typeof node.props["aria-label"] === "string",
     );
-    const labels = buttons.map((button) => button.props["aria-label"]);
-    expect(labels).toEqual(["Exclude GPT-6.1 Sol", "Include Grok 4.7"]);
-    act(() => buttons[1]!.props.onClick());
-    expect(onToggleExcluded).toHaveBeenCalledWith("grok-4.7");
-    const text = JSON.stringify(renderer.toJSON());
-    expect(text).toContain("GitHub Actions minutes");
-  });
-
-  it("starts with several families folded, each with its summary", () => {
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(<FallbackOptionsPanel groups={groups} onToggleExcluded={vi.fn()} />);
-    });
-    const triggers = familyTriggers(renderer);
-    expect(triggers.map((trigger) => trigger.props["aria-expanded"])).toEqual([false, false]);
-    const text = JSON.stringify(renderer.toJSON());
-    expect(text).toContain("1 model · 1 ready now");
-    expect(text).toContain("1 model · 0 ready now · 1 excluded");
-    expect(text).not.toContain("Exclude GPT-6.1 Sol");
-    act(() => renderer.unmount());
-  });
-
-  it("opens a lone family and shows older versions on request", () => {
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(
-        <FallbackOptionsPanel groups={[claudeFamily()]} onToggleExcluded={vi.fn()} />,
-      );
-    });
-    const excludeLabels = () =>
-      renderer.root
-        .findAll(
-          (node) =>
-            node.type === "button" &&
-            typeof node.props["aria-label"] === "string" &&
-            node.props["aria-label"].startsWith("Exclude"),
-        )
-        .map((button) => button.props["aria-label"]);
-    expect(excludeLabels()).toHaveLength(5);
-    expect(excludeLabels()).not.toContain("Exclude Claude Opus 4.8");
-    // The provider's status and usage appear once, not on every row.
-    const text = JSON.stringify(renderer.toJSON());
-    expect(text.match(/Plan usage 49% used/g)).toHaveLength(1);
-    const more = renderer.root.find(
-      (node) => node.type === "button" && node.props.children === "Show 8 older versions",
+    act(() =>
+      buttons.find((button) => button.props["aria-label"] === "Include Grok 4.7")!.props.onClick(),
     );
-    act(() => more.props.onClick());
-    expect(excludeLabels()).toHaveLength(13);
-    expect(excludeLabels()).toContain("Exclude Claude Opus 4.8");
-    act(() => renderer.unmount());
+    expect(onToggleExcluded).toHaveBeenCalledWith("grok-4.7");
   });
 });

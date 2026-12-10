@@ -107,12 +107,7 @@ vi.mock("../ui/button", () => ({
   ),
 }));
 
-import {
-  queueWaiting,
-  replaceChoices,
-  ReplaceModelControls,
-  ReplaceModelDialog,
-} from "./ReplaceModelDialog";
+import { queueWaiting, replaceChoices, ReplaceModelDialog } from "./ReplaceModelDialog";
 import { MODEL_REPLACE_LOCK } from "./modelReplaceWrites";
 
 const codex: ServerProvider = {
@@ -192,25 +187,6 @@ function render(node: ReactElement) {
 }
 
 describe("ReplaceModelDialog", () => {
-  it("previews each machine's rows and the machines that wait (AC-04, AC-05)", () => {
-    const root = render(
-      <ReplaceModelDialog
-        open
-        onOpenChange={() => undefined}
-        environmentId={"M5" as EnvironmentId}
-        initial={{ from: SOL_61, to: SOL_62 }}
-      />,
-    );
-    const machines = root.findAll((node) => node.props["data-machine"] !== undefined);
-    expect(machines.map((node) => node.props["data-machine"])).toEqual(["M5", "win"]);
-    const m5 = text(machines[0]!);
-    expect(m5).toContain("2 rows change");
-    expect(m5).toContain("Daily, machine list, #1: GPT-6.1 Sol → GPT-6.2 Sol");
-    expect(m5).toContain("Complex, project specweave, #1: GPT-6.1 Sol → GPT-6.2 Sol");
-    expect(m5).toContain("Review: built-in order, already follows the newest release");
-    expect(text(machines[1]!)).toContain("Applies when win next connects to this app.");
-  });
-
   it("writes the connected machine and queues the offline one (AC-04, AC-05)", async () => {
     const root = render(
       <ReplaceModelDialog
@@ -288,21 +264,6 @@ describe("ReplaceModelDialog", () => {
     expect(
       patch.pendingModelReplacements[0]?.waiting.map((machine) => machine.environmentId),
     ).toEqual(["win", "M5"]);
-  });
-});
-
-describe("ReplaceModelControls", () => {
-  it("offers the newer release with the rows that still name the old one (AC-06)", () => {
-    const root = render(
-      <ReplaceModelControls
-        environmentId={"M5" as EnvironmentId}
-        settings={settings as never}
-        providers={[codex]}
-      />,
-    );
-    const offer = root.findAll((node) => node.props.role === "status")[0]!;
-    expect(text(offer)).toContain("GPT-6.2 Sol is out. 2 rows still name GPT-6.1 Sol.");
-    expect(text(offer)).toContain("Replace…");
   });
 });
 

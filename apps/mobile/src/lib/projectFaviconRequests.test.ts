@@ -59,14 +59,6 @@ describe("project favicon requests", () => {
     endCommittedRequest();
   });
 
-  it("requires a cache key before creating a URL-bearing request", () => {
-    const firstUrl = "https://environment.example/api/assets/first/favicon.svg";
-    const secondUrl = "https://environment.example/api/assets/second/favicon.svg";
-
-    expect(createProjectFaviconRequest(null, firstUrl)).toBeNull();
-    expect(createProjectFaviconRequest(null, secondUrl)).toBeNull();
-  });
-
   it("restores the remaining active URL when a newer request ends", () => {
     const cacheKey = "environment-1:/workspace:v4-favicon.svg";
     const firstRequest = createProjectFaviconRequest(

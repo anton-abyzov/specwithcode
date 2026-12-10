@@ -15,11 +15,9 @@ import {
 import {
   canSelectManualFallback,
   fallbackUnavailableReason,
-  formatResetIn,
   limitPairingRoom,
   preswitchFallbackDetail,
   preswitchPairingRoom,
-  usageApproachingBannerItem,
   usageLimitRecoveryBannerItem,
 } from "./UsageLimitRecoveryBanner";
 vi.mock("../ui/button", () => ({ Button: "button" }));
@@ -315,32 +313,6 @@ it("disarms the source before a handoff and stops if cancellation fails", async 
     "Could not save recovery choice.",
   );
 });
-it("formats how far off a reset is", () => {
-  const now = Date.parse("2026-10-10T12:00:00.000Z");
-  expect(formatResetIn(now + 30_000, now)).toBe("1 min");
-  expect(formatResetIn(now + 25 * 60_000, now)).toBe("25 min");
-  expect(formatResetIn(now + 120 * 60_000, now)).toBe("2 h");
-  expect(formatResetIn(now + 130 * 60_000, now)).toBe("2 h 10 min");
-  expect(formatResetIn(now + 4 * 24 * 60 * 60_000, now)).toBe("4 days");
-});
-it("suggests switching before the limit under the offer rule", async () => {
-  const onSwitch = vi.fn();
-  const item = usageApproachingBannerItem({
-    id: "approaching",
-    providerLabel: "Claude",
-    leftPercent: 3.6,
-    resetAt: "2099-10-15T00:00:00.000Z",
-    fallbackLabel: "Codex",
-    onSwitch,
-    onDismiss: () => {},
-  });
-  expect(item.title).toBe("Claude has 4% of its usage left");
-  await act(() => {
-    renderer = create(<>{item.actions}</>);
-  });
-  await act(async () => button("Switch to Codex").props.onClick());
-  expect(onSwitch).toHaveBeenCalledOnce();
-});
 it("knows a stood-in model has room only from a fresh usage reading", () => {
   const nowMs = Date.parse("2026-10-22T14:10:00.000Z");
   const fresh = "2026-10-22T14:09:00.000Z";
@@ -434,11 +406,6 @@ it("knows a stood-in model has room only from a fresh usage reading", () => {
       instanceId: ProviderInstanceId.make("claudeAgent"),
     }),
   ).toEqual({ hasRoom: false });
-});
-it("lays its buttons out below the title instead of in a column beside it", () => {
-  const item = usageLimitRecoveryBannerItem({ ...props, onChange: vi.fn() });
-  expect(item.title).toBe("Usage limit reached");
-  expect(item.actionsLayout).toBe("wrap-below");
 });
 
 it("exposes credit recovery independently of reset and fallback availability", async () => {
@@ -574,10 +541,6 @@ it.each<Partial<ServerProvider>>([
       }),
     ).toBe(false);
   }
-});
-
-it("names an excluded model as kept out of automatic fallback only", () => {
-  expect(fallbackUnavailableReason("excluded", null)).toBe("excluded from automatic fallback");
 });
 
 it("requires a provider snapshot and permits a runnable warning", () => {

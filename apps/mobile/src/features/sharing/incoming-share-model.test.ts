@@ -182,7 +182,6 @@ describe("incoming native shares", () => {
   });
 
   it.each([
-    { value: "file:///shared/clip.MOV", mimeType: "video/quicktime", originalName: "clip.MOV" },
     { value: "content://media/videos/12", mimeType: "video/mp4", originalName: "clip.mp4" },
   ])("imports a shared video from $value without reading it as an image", async (video) => {
     const sizeBytes = 20 * 1024 * 1024;

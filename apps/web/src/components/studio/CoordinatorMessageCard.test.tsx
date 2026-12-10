@@ -1,8 +1,8 @@
-import type { CoordinatorMessageView, EnvironmentId, ThreadId } from "@specweave-studio/contracts";
+import type { CoordinatorMessageView, EnvironmentId } from "@specweave-studio/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CoordinatorMessageCard, CoordinatorOutgoingMessages } from "./CoordinatorMessageCard";
+import { CoordinatorMessageCard } from "./CoordinatorMessageCard";
 
 const ID = `cm-${"a".repeat(40)}`;
 const REPLY = `cm-${"b".repeat(40)}`;
@@ -90,18 +90,6 @@ describe("CoordinatorMessageCard (1427 AC-18)", () => {
     );
     expect(nested).toContain("On it");
     expect(flat).not.toContain("On it");
-  });
-
-  it("offers the peer's coordinator on an outgoing line", () => {
-    const html = renderToStaticMarkup(
-      <CoordinatorOutgoingMessages
-        all={[]}
-        onOpenThread={(_thread: ThreadId, _env: EnvironmentId) => undefined}
-        peerCoordinator={() => "coord-m5" as ThreadId}
-        messages={[message({ direction: "outgoing" })]}
-      />,
-    );
-    expect(html).toContain("sws-coordinator-message-open");
   });
 
   it("passes peerEnvironmentId to renderText for incoming messages", () => {

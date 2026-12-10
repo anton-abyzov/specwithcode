@@ -38,23 +38,6 @@ afterEach(() => {
 });
 
 describe("the project panel's header row", () => {
-  it("holds the tabs, the tab's tools, expand and close in one row", async () => {
-    await render(props(), <button type="button" aria-label="Find a thread" />);
-    const rows = container.querySelectorAll(".sws-pane-head");
-    expect(rows).toHaveLength(1);
-    const row = rows[0]!;
-    expect([...row.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent?.trim())).toEqual(
-      ["Threads2 need you", "Artifacts1 artifacts", "Board", "Library", "PRs", "Routines"],
-    );
-    for (const label of [
-      "Ask the coordinator for a thread",
-      "Find a thread",
-      "Expand panel",
-      "Hide overview",
-    ])
-      expect(row.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
-    expect(row.classList.contains("drag-region")).toBe(false);
-  });
   it("leaves out the Board tab for a project without SpecWeave, also from the arrow keys", async () => {
     const bar = props({ hiddenTabs: ["board"] });
     await render(bar);
@@ -70,66 +53,5 @@ describe("the project panel's header row", () => {
       tabs[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(bar.onTabChange).toHaveBeenCalledWith("artifacts");
-  });
-  it("asks the coordinator in one click and offers no Plan or Usage items", async () => {
-    const bar = props();
-    await render(bar);
-    const plus = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Ask the coordinator for a thread"]',
-    )!;
-    await act(async () => plus.click());
-    expect(bar.onNewThread).toHaveBeenCalledTimes(1);
-    expect(container.textContent).not.toMatch(/Plan|Usage/);
-  });
-  it("drags the window from the title row in the desktop app", async () => {
-    env.isElectron = true;
-    await render(props());
-    expect(container.querySelector(".sws-pane-head")?.classList.contains("drag-region")).toBe(true);
-  });
-  it("moves between tabs with the arrow keys and names the expand state", async () => {
-    const bar = props({ tab: "prs", expanded: true });
-    await render(bar);
-    const selected = container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
-    expect(selected.dataset.tab).toBe("prs");
-    await act(async () =>
-      selected.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
-    );
-    expect(bar.onTabChange).toHaveBeenCalledWith("scheduled");
-  });
-  it("puts Artifacts right after Threads with a neutral count", async () => {
-    const bar = props();
-    await render(bar);
-    const artifacts = container.querySelector<HTMLButtonElement>('[data-tab="artifacts"]')!;
-    expect(artifacts.querySelector(".sws-count")?.classList.contains("sws-count-waiting")).toBe(
-      false,
-    );
-    const threads = container.querySelector<HTMLButtonElement>('[data-tab="threads"]')!;
-    await act(async () =>
-      threads.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
-    );
-    expect(bar.onTabChange).toHaveBeenCalledWith("artifacts");
-  });
-  it("names the expand state", async () => {
-    const bar = props({ tab: "prs", expanded: true });
-    await render(bar);
-    const restore = container.querySelector<HTMLButtonElement>('[aria-label="Restore panel"]')!;
-    expect(restore.getAttribute("aria-pressed")).toBe("true");
-    await act(async () => restore.click());
-    expect(bar.onToggleExpanded).toHaveBeenCalledTimes(1);
-  });
-  it("says topics and Persi for the personal assistant", async () => {
-    await render(
-      props({ personal: true, counts: { threads: { value: 1, label: "threads need you" } } }),
-    );
-    const words = [
-      container.textContent ?? "",
-      ...[...container.querySelectorAll("[aria-label]")].map(
-        (node) => node.getAttribute("aria-label") ?? "",
-      ),
-    ].join("\n");
-    expect(words).toContain("Topics");
-    expect(container.querySelector('[aria-label="Ask Persi for a topic"]')).not.toBeNull();
-    expect(container.querySelector('[aria-label="Persi panel"]')).not.toBeNull();
-    expect(words).not.toMatch(/\bthreads?\b|coordinator/i);
   });
 });

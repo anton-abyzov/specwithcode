@@ -64,6 +64,6 @@ Claude Code also gets MCP servers from the claude.ai account it is signed in to.
 
 ## Verification
 
-Focused tests exercise filesystem parsing, project isolation, precedence, redaction, bounds, missing and malformed sources, service routing, RPC permission rejection and matrix states. The headless fixture mounts the actual settings library, panel and matrix with synthetic machine/query state; it verifies switching machines and projects, errors, narrow layout and production CSS. It is not proof of a native session or installed-app acceptance.
+Focused tests exercise filesystem parsing, project isolation, precedence, redaction, bounds, missing and malformed sources, service routing, RPC permission rejection and matrix states.
 
-Use Node 22.20.0. Build the fixture with `node node_modules/vite-plus/bin/vp build --config apps/web/tests/connections-library/vite.config.ts`, then run `node scripts/studio-verify/connections-library.mjs`. Evidence is written to `reports/connections-library/`. Production builds remain required for web and server.
+Use Node 22.20.0. Production builds remain required for web and server.

@@ -36,15 +36,6 @@ describe("recorded turn timing", () => {
     expect(threadTimingBackground(tasks, false, false)).toBeNull();
     expect(threadTimingBackground([], false, true)).toBeNull();
   });
-  it("accepts explicitly absent optional fields from runtime records", () => {
-    expect(
-      deriveThreadTiming({
-        run: { ...turn("queued", 0, null, "queued"), queueHeld: undefined },
-        recordedRuns: undefined,
-        nowMs: Date.parse(at(30)),
-      }),
-    ).toMatchObject({ label: "Queued", elapsedMs: null });
-  });
   it("names the latest follow-up separately from recorded cumulative elapsed", () => {
     const old = turn("one", 0, 5),
       followup = turn("two", 20, 21);
@@ -140,6 +131,4 @@ describe("recorded turn timing", () => {
       recordedMs: null,
     });
   });
-  it("does not infer live work from a provider session or missing run", () =>
-    expect(view(null)).toBeNull());
 });

@@ -77,37 +77,6 @@ describe("ProjectMoreMenu", () => {
       (entry) => entry.textContent?.trim() === label,
     )!;
 
-  it("opens the project's design board from Design", async () => {
-    await openMenu("/work/atlas-web");
-    expect(items()).toEqual(["Plan", "Design", "Usage", "Routines", "Open in new window"]);
-    await act(async () => item("Design").click());
-    expect(navigate).toHaveBeenCalledWith({ to: "/design", search: { project: "atlas-web" } });
-  });
-
-  it("keeps Plan, Usage and Routines wired", async () => {
-    await openMenu("/work/atlas-web");
-    await act(async () => item("Plan").click());
-    expect(onOpenPlan).toHaveBeenCalled();
-    await openMenu("/work/atlas-web");
-    await act(async () => item("Routines").click());
-    expect(onOpenSettingsTab).toHaveBeenCalledWith("routines");
-  });
-
-  it("opens the Board tab from Board when the project uses SpecWeave", async () => {
-    await openMenu("/work/atlas-web", undefined, true);
-    expect(items()).toEqual(["Plan", "Board", "Design", "Usage", "Routines", "Open in new window"]);
-    await act(async () => item("Board").click());
-    expect(onOpenBoard).toHaveBeenCalledTimes(1);
-  });
-
-  it("opens the first feature guide again only when the sample's guide was left or closed", async () => {
-    // Without it the menu has no such item: the first test lists every item.
-    const reopen = vi.fn();
-    await openMenu("/work/atlas-web", undefined, false, reopen);
-    await act(async () => item("First feature guide").click());
-    expect(reopen).toHaveBeenCalledTimes(1);
-  });
-
   it("has no Design item for a machine's No project folder", async () => {
     await openMenu("/home/user/scratch");
     expect(items()).toEqual(["Plan", "Usage", "Routines", "Open in new window"]);

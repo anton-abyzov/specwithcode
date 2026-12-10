@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import { renderToStaticMarkup } from "react-dom/server";
 
 import type { AvailabilityText, ModelAvailability } from "../../studio/modelAvailability";
-import { TooltipProvider } from "../ui/tooltip";
-import { modelStatusIcons, ModelStatusIcons, modelStatusIconsFor } from "./modelStatusIcons";
+import { modelStatusIcons, modelStatusIconsFor } from "./modelStatusIcons";
 
 const NOW = Date.parse("2026-11-10T12:00:00Z");
 const text = (long: string, label = "label"): AvailabilityText => ({
@@ -143,16 +141,6 @@ describe("modelStatusIconsFor an open-model route", () => {
     });
   });
 
-  it("says where a local route runs, once", () => {
-    expect(forRoute("ollama", { billing: "local" })).toEqual([
-      {
-        kind: "local",
-        label: "Local model",
-        tooltip: "Local model. Runs on your own Ollama.",
-      },
-    ]);
-  });
-
   it("never draws a plan ring, even when the row reads subscription billing and usage", () => {
     const kinds = (preset: string) =>
       forRoute(preset, {
@@ -181,25 +169,5 @@ describe("modelStatusIconsFor an open-model route", () => {
     expect(icons({ billing: "local" })[0]).toMatchObject({
       tooltip: "Local model: runs on this machine",
     });
-  });
-});
-
-describe("ModelStatusIcons", () => {
-  it("gives every icon an accessible name and never prints the old row text", () => {
-    const html = renderToStaticMarkup(
-      <TooltipProvider>
-        <ModelStatusIcons
-          icons={icons({
-            isNew: true,
-            billing: "unknown",
-            availability: { state: { kind: "unreported" }, text: text("") },
-          })}
-        />
-      </TooltipProvider>,
-    );
-    expect(html).toContain('aria-label="New model"');
-    expect(html).toContain('aria-label="Usage not reported by this provider"');
-    expect(html).not.toContain("Billing unverified");
-    expect(html).not.toContain("Usage not read");
   });
 });

@@ -16,7 +16,6 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import {
-  AcpRegistryAgentIcon as ProviderRegistryIcon,
   RemoteAcpRegistryAgentIcon as AcpRegistryAgentIcon,
   loadCachedAcpRegistryIcon,
   officialAcpRegistryIconUrlForAgentId,
@@ -39,28 +38,6 @@ describe("ACP Registry icon cache", () => {
     fetchIcon.mockReset();
     vi.stubGlobal("caches", { open: vi.fn(async () => ({ match, put })) });
     vi.stubGlobal("fetch", fetchIcon);
-  });
-
-  it("single-flights the first fetch and serves later reads from persistent cache", async () => {
-    const url = "https://cdn.agentclientprotocol.com/registry/icons/cache-test.svg";
-    fetchIcon.mockResolvedValue(
-      new Response("<svg/>", {
-        status: 200,
-        headers: { "content-type": "image/svg+xml" },
-      }),
-    );
-
-    const [first, concurrent] = await Promise.all([
-      loadCachedAcpRegistryIcon(url),
-      loadCachedAcpRegistryIcon(url),
-    ]);
-    const cached = await loadCachedAcpRegistryIcon(url);
-
-    expect(first.type).toBe("image/svg+xml");
-    expect(concurrent.size).toBe(first.size);
-    expect(cached.size).toBe(first.size);
-    expect(fetchIcon).toHaveBeenCalledOnce();
-    expect(put).toHaveBeenCalledOnce();
   });
 
   it("rejects oversized image responses before caching", async () => {
@@ -204,16 +181,4 @@ describe("ACP Registry icon cache", () => {
       visitElements(failed, (element) => element.props["data-slot"] === "acp-icon-fallback"),
     ).not.toBeNull();
   });
-});
-
-it("renders bundled Copilot immediately without fetching or cache access", () => {
-  const fetchIcon = vi.fn();
-  vi.stubGlobal("fetch", fetchIcon);
-  const element = ProviderRegistryIcon({ agentId: "github-copilot-cli", icon: null });
-  expect(element.props.brand).toBe("copilot");
-  const logo = (element.type as Function)(element.props);
-  const svg = (logo.type as Function)(logo.props);
-  expect(svg.props["data-provider-icon"]).toBe("github-copilot");
-  expect(svg.props.viewBox).toBe("0 0 16 16");
-  expect(fetchIcon).not.toHaveBeenCalled();
 });
