@@ -255,6 +255,7 @@ import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as AgentMemoryLimit from "./resourceTelemetry/AgentMemoryLimit.ts";
 import * as AgentMemoryNotice from "./resourceTelemetry/AgentMemoryNotice.ts";
+import * as LeftoverProcesses from "./resourceTelemetry/LeftoverProcesses.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as MemoryGuard from "./resourceTelemetry/MemoryGuard.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
@@ -841,6 +842,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(LaunchedWorkerWake.start),
   // Tells a thread when its command was ended for passing the agent memory limit.
   Layer.effectDiscard(AgentMemoryNotice.start),
+  // Stops programs that idle or finished threads' agents left running (1764).
+  Layer.effectDiscard(LeftoverProcesses.start),
   // Starts the background checks of whether iOS Simulators and Xcode builds run here, which machines report to each other.
   Layer.effectDiscard(
     Effect.map(HostProcessPlatform, (platform) => {
