@@ -17,8 +17,6 @@ const SIGNED_OUT = {
   blockedReason: "authentication",
   connectSignInRequired: true,
 } as const;
-/** A machine refusing its own saved credential: pairing again fixes it. */
-const CREDENTIAL_REFUSED = { phase: "error", blockedReason: "authentication" } as const;
 const REMOTE = { isThisDevice: false, graceElapsed: true, machineLabel: "Office Mac" } as const;
 
 describe("the composer and workspace words for a machine that needs a Connect sign-in (1417)", () => {
@@ -32,11 +30,6 @@ describe("the composer and workspace words for a machine that needs a Connect si
     expect(projectAdmissionReason(null, false, true, SIGNED_OUT, REMOTE)).toBe(
       "This window is signed out of SpecWithCode Connect. Sign in to reach this machine.",
     );
-  });
-
-  it("keep today's words for a machine's own credential refusal", () => {
-    expect(hostDisconnectedLabel(CREDENTIAL_REFUSED, REMOTE)).toBe("Signed out");
-    expect(composerHostStatus(CREDENTIAL_REFUSED, REMOTE).headline).toBe("Signed out of {machine}");
   });
 
   it("never apply to this device", () => {

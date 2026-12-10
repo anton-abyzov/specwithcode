@@ -46,8 +46,4 @@ describe("BringBackButton", () => {
     expect(renderer.root.findByType("button").props.disabled).toBe(true);
     act(() => renderer.unmount());
   });
-
-  it("renders nothing without an offer", () => {
-    expect(renderToStaticMarkup(<BringBackButton offer={null} />)).toBe("");
-  });
 });

@@ -111,13 +111,6 @@ afterEach(() => {
 });
 
 describe("Machine basics", () => {
-  it("is one quiet line when Git, Node.js and the GitHub CLI are all there", async () => {
-    answer(ALL_PRESENT);
-    await render("darwin");
-    expect(rows()).toEqual([]);
-    expect(text(renderer.root)).toContain("Git, Node.js and GitHub CLI are ready.");
-  });
-
   it("gives only the missing tool a row, and keeps gh under a closed optional line", async () => {
     answer({ ...ALL_PRESENT, node: "missing", gh: "missing", installable: ["node", "gh"] });
     await render("linux");

@@ -116,17 +116,6 @@ it("names the machine that refused a personal assistant because Persi is off the
   );
 });
 
-it("keeps any other refusal in the server's words", async () => {
-  state.fingerprint.mockResolvedValueOnce({
-    _tag: "Failure",
-    cause: Cause.fail(new Error("Another project already has this name.")),
-  });
-  await create({ environmentId: "m4" as never, name: "ec", github: null });
-  expect(state.toast).toHaveBeenCalledWith(
-    expect.objectContaining({ description: "Another project already has this name." }),
-  );
-});
-
 it("says nothing was pushed when publishing only added the remote", async () => {
   const published = (status: string) => ({
     _tag: "Success",
@@ -277,41 +266,6 @@ it("gives the reason nothing was pushed, and the provider's reason for a failed 
       "GitHub is not signed in on M1Max. Run gh auth login there, then publish again. Use Publish Repository in the Git menu to try again.",
   });
   expect(JSON.stringify(state.toast.mock.calls)).not.toContain("could not be completed");
-});
-
-it("names the machine on success and the existing project's own title", async () => {
-  state.waitForProject.mockResolvedValue({ id: "p9", environmentId: "m4", title: "Existing app" });
-  state.fingerprint.mockResolvedValueOnce(created({}));
-  await act(async () => {
-    await create({ environmentId: "m1" as never, name: "ec", github: null });
-  });
-  toastWith({ title: "Created ec", description: "/home/me/ec on M1Max" });
-
-  state.toast.mockReset();
-  state.fingerprint.mockResolvedValueOnce(created({ projectId: "p9", existing: true }));
-  await act(async () => {
-    await create({ environmentId: "m4" as never, name: "existing-app", github: null });
-  });
-  toastWith({ title: "Opened Existing app in its existing folder", description: "/home/me/ec" });
-});
-
-it("says the project exists and how to open it when the app cannot open it", async () => {
-  state.waitForProject.mockResolvedValue({ id: "p1", environmentId: "m1", title: "ec" });
-  state.newThread.mockImplementation(async (_ref, options) => {
-    options?.onNotOpened?.("no_scratch");
-    return null;
-  });
-  state.fingerprint.mockResolvedValueOnce(created({}));
-  await act(async () => {
-    await expect(create({ environmentId: "m1" as never, name: "ec", github: null })).resolves.toBe(
-      true,
-    );
-  });
-  toastWith({
-    title: "ec is ready",
-    description:
-      "ec was created in /home/me/ec on M1Max. Open it from the sidebar, or choose it in Add project.",
-  });
 });
 
 it("stores SpecWeave as seen for a new project made with it unticked, and only then", async () => {

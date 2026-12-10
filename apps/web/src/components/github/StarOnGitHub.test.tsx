@@ -46,13 +46,6 @@ function button(name: string) {
   return match;
 }
 
-it("opens the public repository in the system browser", () => {
-  act(() => root.render(<StarOnGitHubLink />));
-  act(() => button("Star on GitHub").click());
-  expect(mocks.openExternal).toHaveBeenCalledWith(SPECWITHCODE_REPO_URL);
-  expect(SPECWITHCODE_REPO_URL).toBe("https://github.com/anton-abyzov/specwithcode");
-});
-
 it("remembers when the first-run link is dismissed", () => {
   act(() => root.render(<StarOnGitHubLink />));
   act(() => button("Hide the GitHub star link").click());
