@@ -20,9 +20,13 @@ export interface SettingsMenuIssue {
   readonly reason: string;
 }
 
-const SEPARATOR = String.raw`\s*(?:>|›|→)\s*`;
+// A space before ">" keeps type arguments such as `Promise<ServerSettings>` out.
+const SEPARATOR = String.raw`(?:\s+>|\s*[›→])\s*`;
 const STEP = String.raw`\*{0,2}[A-Z][\w&-]*(?: (?:&|[A-Za-z][\w&-]*))*`;
-const CHAIN = new RegExp(String.raw`Settings${SEPARATOR}(${STEP}(?:${SEPARATOR}${STEP})*)`, "g");
+const CHAIN = new RegExp(
+  String.raw`(?<![\w<])Settings${SEPARATOR}(${STEP}(?:${SEPARATOR}${STEP})*)`,
+  "g",
+);
 
 /**
  * Words that put a "Settings >" chain in another app's settings (macOS System
@@ -136,7 +140,7 @@ export function normalizeSettingsText(text: string): string {
     .replace(/&gt;|&#62;|&#x3e;/gi, ">")
     .replace(/&rsaquo;|&#8250;|&#x203a;/gi, "›")
     .replace(/&rarr;|&#8594;|&#x2192;/gi, "→")
-    .replace(/\*\*Settings\*\*/g, "Settings")
+    .replace(/\*\*/g, "")
     .replace(/<\/?(?:b|strong|em|code|kbd)>/gi, "");
 }
 
@@ -163,7 +167,11 @@ export function findStaleSettingsPathsInFile(text: string): SettingsMenuFileIssu
     const own = findStaleSettingsPaths(line);
     for (const issue of own) found.push({ ...issue, line: index + 1 });
     const next = lines[index + 1];
-    if (next === undefined || !/Settings\W*$|(?:>|›|→|&gt;)\W*$/.test(line.trimEnd())) return;
+    if (
+      next === undefined ||
+      !/(?<![\w<])Settings\**$|\s(?:>|›|→|&gt;|&rsaquo;|&rarr;)\**$/.test(line.trimEnd())
+    )
+      return;
     const nextOwn = new Set(findStaleSettingsPaths(next).map((issue) => issue.text));
     const ownTexts = new Set(own.map((issue) => issue.text));
     for (const issue of findStaleSettingsPaths(`${line.trimEnd()} ${continuation(next)}`)) {

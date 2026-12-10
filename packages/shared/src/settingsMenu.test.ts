@@ -78,7 +78,7 @@ describe("findStaleSettingsPaths", () => {
     expect(findStaleSettingsPaths("or Settings &gt; Chrome.")).toHaveLength(1);
     expect(findStaleSettingsPaths("**Settings** > **SnapShots**")).toHaveLength(1);
     expect(findStaleSettingsPathsInFile("open **Settings >\n   Chrome** to pair")).toEqual([
-      expect.objectContaining({ line: 1, text: "Settings > Chrome" }),
+      expect.objectContaining({ line: 1, reason: expect.stringContaining("Machines > Chrome") }),
     ]);
     expect(
       findStaleSettingsPathsInFile(" * the default of Settings >\n * Defaults for that project"),
@@ -93,5 +93,16 @@ describe("findStaleSettingsPaths", () => {
     );
     expect(findStaleSettingsPaths("Settings → Providers → Usage reporting → Add hub")).toEqual([]);
     expect(findStaleSettingsPaths("Settings > Machines > Persi Connect")).toEqual([]);
+    expect(
+      findStaleSettingsPaths("**Settings** > **Providers** > **Usage** to see limits"),
+    ).toHaveLength(1);
+  });
+
+  it("leaves code that only mentions a settings type alone", () => {
+    expect(findStaleSettingsPathsInFile("Promise<ServerSettings>\n * Returns the value")).toEqual(
+      [],
+    );
+    expect(findStaleSettingsPathsInFile("const a: Readonly<ServerSettings>\n// Foo")).toEqual([]);
+    expect(findStaleSettingsPathsInFile("<span><Settings>Open</Settings></span>")).toEqual([]);
   });
 });
