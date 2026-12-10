@@ -84,7 +84,10 @@ createRoot(document.getElementById("root")!).render(
         instanceEntries={entries}
         modelOptionsByInstance={
           new Map(
-            entries.map((entry) => [entry.instanceId, MODELS.map(({ slug, name }) => ({ slug, name }))]),
+            entries.map((entry) => [
+              entry.instanceId,
+              MODELS.map(({ slug, name }) => ({ slug, name })),
+            ]),
           )
         }
         terminalOpen={false}

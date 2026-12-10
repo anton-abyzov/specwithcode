@@ -7,10 +7,12 @@ const account = (driver: string, instanceId: string, displayName?: string) =>
 
 describe("usage banner account names (1761)", () => {
   it("names a registry agent by its product, never ACP Registry", () => {
-    expect(accountLabel(account("acpRegistry", "copilot", "GitHub Copilot"))).toBe("GitHub Copilot");
-    expect(
-      accountLabel(account("acpRegistry", "copilot_2", "GitHub Copilot Enterprise")),
-    ).toBe("GitHub Copilot Enterprise");
+    expect(accountLabel(account("acpRegistry", "copilot", "GitHub Copilot"))).toBe(
+      "GitHub Copilot",
+    );
+    expect(accountLabel(account("acpRegistry", "copilot_2", "GitHub Copilot Enterprise"))).toBe(
+      "GitHub Copilot Enterprise",
+    );
     expect(accountLabel(account("acpRegistry", "gemini", "Gemini CLI"))).toBe("Gemini CLI");
   });
 

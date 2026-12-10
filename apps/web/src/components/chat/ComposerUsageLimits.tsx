@@ -21,7 +21,10 @@ import type { ComposerBannerStackItem } from "./ComposerBannerStack";
  */
 export function accountLabel(account: UsageLimitsReport["accounts"][number]): string {
   if (!account.instanceId) return account.label;
-  const product = providerDisplayLabel({ driver: account.driver, displayName: account.displayName });
+  const product = providerDisplayLabel({
+    driver: account.driver,
+    displayName: account.displayName,
+  });
   const instance =
     account.displayName?.trim() ||
     (String(account.instanceId) !== String(account.driver) ? account.instanceId : "");

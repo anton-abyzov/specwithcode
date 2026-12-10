@@ -65,7 +65,10 @@ const SIGN_IN_ACCOUNTS: Readonly<Record<string, string>> = {
 };
 
 /** Antigravity's methods that sign in with a Google account; the others use a credential. */
-const ANTIGRAVITY_GOOGLE_METHODS: ReadonlySet<string> = new Set(["oauth-personal", "oauth-business"]);
+const ANTIGRAVITY_GOOGLE_METHODS: ReadonlySet<string> = new Set([
+  "oauth-personal",
+  "oauth-business",
+]);
 
 /**
  * "Google" from "Log in with Google.", "Copilot CLI" from "Log in with Copilot CLI";

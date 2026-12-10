@@ -380,7 +380,6 @@ describe("provider device consent", () => {
       }
     },
   );
-
 });
 
 describe("sign-in states on a remote machine", () => {
