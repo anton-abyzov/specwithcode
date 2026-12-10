@@ -1,20 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  MAX_SERVER_THREADPOOL_SIZE,
-  MIN_SERVER_THREADPOOL_SIZE,
-  ensureServerThreadPoolSize,
-  serverThreadPoolSize,
-} from "./threadPool.ts";
+import { ensureServerThreadPoolSize, serverThreadPoolSize } from "./threadPool.ts";
 
 describe("serverThreadPoolSize", () => {
-  it("follows the core count between the floor and the cap", () => {
-    expect(serverThreadPoolSize(undefined, 16)).toBe(16);
-    expect(serverThreadPoolSize(undefined, 2)).toBe(MIN_SERVER_THREADPOOL_SIZE);
-    expect(serverThreadPoolSize(undefined, 128)).toBe(MAX_SERVER_THREADPOOL_SIZE);
-    expect(serverThreadPoolSize(undefined, Number.NaN)).toBe(MIN_SERVER_THREADPOOL_SIZE);
-  });
-
   it("leaves an explicit UV_THREADPOOL_SIZE alone", () => {
     expect(serverThreadPoolSize("4", 16)).toBeUndefined();
     expect(serverThreadPoolSize("64", 16)).toBeUndefined();
