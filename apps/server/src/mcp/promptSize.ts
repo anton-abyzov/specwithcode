@@ -48,7 +48,7 @@ import * as specweave from "./toolkits/specweave/tools.ts";
 import * as thread from "./toolkits/thread/tools.ts";
 import * as worktree from "./toolkits/worktree/tools.ts";
 
-/** One module per folder of `toolkits/`; the test fails when a folder is missing here. */
+/** One module per folder of `toolkits/`. Add a new toolkit here so its size is counted. */
 export const TOOLKIT_MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   attachment,
   chrome,

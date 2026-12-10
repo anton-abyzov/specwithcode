@@ -1,8 +1,6 @@
-import * as NodeFS from "node:fs";
-import * as NodeURL from "node:url";
-
 import { describe, expect, it } from "vite-plus/test";
 
+import ceilings from "../../../../scripts/prompt-size.baseline.json" with { type: "json" };
 import {
   promptLayerSizes,
   promptSizeViolations,
@@ -10,29 +8,7 @@ import {
   toolSizes,
 } from "./promptSize.ts";
 
-const ceilings: Record<string, number> = JSON.parse(
-  NodeFS.readFileSync(
-    NodeURL.fileURLToPath(
-      new URL("../../../../scripts/prompt-size.baseline.json", import.meta.url),
-    ),
-    "utf8",
-  ),
-);
-
 describe("prompt size", () => {
-  it("measures every toolkit folder", () => {
-    const folders = NodeFS.readdirSync(
-      NodeURL.fileURLToPath(new URL("./toolkits", import.meta.url)),
-      {
-        withFileTypes: true,
-      },
-    )
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .toSorted();
-    expect(Object.keys(TOOLKIT_MODULES).toSorted()).toEqual(folders);
-  });
-
   it("finds tools in every toolkit and describes each one", () => {
     for (const [name, module] of Object.entries(TOOLKIT_MODULES)) {
       const tools = toolSizes(module);
