@@ -355,9 +355,10 @@ class StateBackupPrune(updater_base.ApplyRecovery):
   # A drive macOS will not let the service read, or another user's folder: asking about the
   # database behind the link raised PermissionError and stopped the whole scan again.
   old=self.old_copies(3);new=self.verified_receipt(old)
-  closed=self.home/'closed-volume';closed.mkdir();closed.chmod(0);self.addCleanup(closed.chmod,0o700)
-  self.linked_elsewhere(old[0],closed)
-  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[1].name,old[2].name])
+  closed=self.home/'closed-volume';closed.mkdir();self.linked_elsewhere(old[0],closed);closed.chmod(0)
+  try:removed=state_backup_prune.after_install('m4',self.home,self.output)
+  finally:closed.chmod(0o700)  # The harness removes the temporary home.
+  self.assertEqual(removed,[old[1].name,old[2].name])
   receipt=json.loads(self.output.read_text())
   self.assertEqual(receipt['stateBackupPruneSkipped'],[{'name':old[0].name,'reason':'folder-is-a-link','receipt':'update-old-1.json'}])
   self.assertNotIn('stateBackupPruneError',receipt);self.assertTrue(old[0].is_symlink())
