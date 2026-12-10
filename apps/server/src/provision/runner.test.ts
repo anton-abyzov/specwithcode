@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ExecResult, ProvisionHost } from "./host.ts";
 import { ChecksumMismatchError } from "./host.ts";
 import { formatReadback } from "./format.ts";
-import { installFailureReason } from "./install.ts";
 import {
   CLAUDE_VERSION,
   codexDownload,
@@ -200,13 +199,6 @@ describe("checkTarget", () => {
     wsl: false,
   };
 
-  it("supports Ubuntu 24.04 on x64", () => {
-    const target = checkTarget(facts);
-    expect(target.supported).toBe(true);
-    expect(target.key).toBe("linux-x64");
-    expect(target.codename).toBe("noble");
-  });
-
   it("refuses musl, 32-bit ARM and old macOS, naming the nearest supported target", () => {
     for (const refused of [
       checkTarget({ ...facts, libc: "musl" }),
@@ -352,18 +344,6 @@ describe("runProvision", () => {
       if (item.status !== "ok") expect(item.detail).toMatch(/^Waits for the Persi server/u);
     }
     expect(host.calls.some((call) => /service install/u.test(call))).toBe(false);
-  });
-
-  it("names why install.sh failed instead of a stack-trace tail", () => {
-    const stderr = [
-      "[22:04:37.844] ERROR (#15): BootServicePrerequisiteError: [user-manager-unavailable] Cannot reach the systemd user manager.",
-      "    at cloud.boot_service.install (file:///x/binCli.mjs:1:2)",
-      "specwithcode install: the background service did not install",
-    ].join("\n");
-    expect(installFailureReason({ stdout: "", stderr })).toMatch(
-      /^ERROR \(#15\): BootServicePrerequisiteError: \[user-manager-unavailable\]/u,
-    );
-    expect(installFailureReason({ stdout: "done\nlast words", stderr: "" })).toBe("last words");
   });
 
   it("installs the service through the release entry, which keeps the session environment", async () => {

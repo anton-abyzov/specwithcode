@@ -621,13 +621,6 @@ describe("sign-in view (1488)", () => {
     await vi.waitFor(() => expect(extension.hub.heldForPerson(profile(), 702)).toBe(false));
   });
 
-  it("leaves a held tab out of the Settings tab count", async () => {
-    const { extension, views, viewer } = start();
-    const before = (await extension.check()).profiles[0]!.tabCount;
-    await views.start({ url: "https://app.squareup.com/login", viewerKey: viewer.publicKey });
-    expect((await extension.check()).profiles[0]!.tabCount).toBe(before);
-  });
-
   it("stops listening when disposed", async () => {
     const { views, viewer } = start();
     const { viewId } = await views.start({

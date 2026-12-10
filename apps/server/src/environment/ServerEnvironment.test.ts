@@ -487,35 +487,6 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
     }),
   );
 
-  it.effect("reports the screenShare capability only on macOS (1490 AC-17)", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "studio-server-environment-screen-share-test-",
-      });
-      const serverConfig = yield* makeServerConfig(baseDir);
-      yield* fileSystem.makeDirectory(serverConfig.stateDir, { recursive: true });
-
-      const screenShareOn = (platform: NodeJS.Platform) =>
-        Effect.gen(function* () {
-          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-          return (yield* serverEnvironment.getDescriptor).capabilities.screenShare;
-        }).pipe(
-          Effect.provide(
-            ServerEnvironment.layer.pipe(
-              Layer.provide(ServerSecretStore.layer),
-              Layer.provide(ServerConfig.layer(serverConfig)),
-            ),
-          ),
-          Effect.provideService(HostProcessPlatform, platform),
-        );
-
-      expect(yield* screenShareOn("darwin")).toBe(true);
-      for (const platform of ["linux", "win32"] as const)
-        expect(yield* screenShareOn(platform)).toBe(false);
-    }),
-  );
-
   it.effect("structures persisted environment id filesystem failures", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

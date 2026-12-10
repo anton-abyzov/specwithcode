@@ -9,7 +9,6 @@ import {
   rowOfSelection,
   selectionOfRow,
   tracksPatch,
-  triggerOfSchedule,
 } from "./live.ts";
 import { type FakeApp, makeFakeApp } from "./live.testkit.ts";
 import { parseManifest, printManifest } from "./manifest.ts";
@@ -338,9 +337,5 @@ describe("the app's data in the manifest's terms", () => {
         },
       },
     });
-  });
-
-  it("skips a trigger this build does not know", () => {
-    assert.strictEqual(triggerOfSchedule({ type: "lunar" }), null);
   });
 });

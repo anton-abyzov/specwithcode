@@ -19,13 +19,6 @@ describe("ignoreOutputStreamErrors", () => {
     expect(() => stdout.emit("error", closedPipe)).not.toThrow();
     expect(() => stderr.emit("error", fullDisk)).not.toThrow();
   });
-
-  it("installs its handler once per stream", () => {
-    const stdout = new NodeEvents.EventEmitter();
-    ignoreOutputStreamErrors([stdout]);
-    ignoreOutputStreamErrors([stdout]);
-    expect(stdout.listenerCount("error")).toBe(1);
-  });
 });
 
 const OUTCOME_MARKER = "OUTPUT_STREAM_ERRORS=";

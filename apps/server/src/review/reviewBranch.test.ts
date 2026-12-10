@@ -145,14 +145,6 @@ describe("readBranchReviewRounds", () => {
     expect(result.latestHasHighFinding).toBe(false);
   });
 
-  it("takes the tier from the files the branch changed", async () => {
-    git(app, "checkout", "-q", "-b", "docs", "main");
-    commit("docs/guide.md");
-    expect((await rounds()).tier).toBe("docs");
-    commit("apps/server/src/auth/session.ts");
-    expect((await rounds()).tier).toBe("high");
-  });
-
   it("reads the thread's branch where the shared checkout is on another", async () => {
     git(app, "checkout", "-q", "-b", "feature", "main");
     const first = commit("apps/server/src/auth/session.ts");

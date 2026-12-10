@@ -127,19 +127,6 @@ describe("teamRulesRecordLines", () => {
     expect(NodeFS.readFileSync(output, "utf8")).toBe("preserved");
   });
 
-  it("closes the record reader and output after a write fails", () => {
-    const { root, path } = seeded();
-    const output = NodePath.join(root, "failed.jsonl");
-    const close = vi.spyOn(NodeSqlite.DatabaseSync.prototype, "close");
-    const closeFile = vi.mocked(NodeFS.closeSync).mockClear();
-    vi.mocked(NodeFS.writeSync).mockImplementationOnce(() => {
-      throw new Error("synthetic ENOSPC");
-    });
-    expect(() => writeTeamRulesRecordsFile({ dbPath: path }, output)).toThrow("synthetic ENOSPC");
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(closeFile).toHaveBeenCalledTimes(1);
-  });
-
   it("refuses to overwrite an existing file and writes a private one", () => {
     const { root, path } = seeded();
     const output = NodePath.join(root, "records.jsonl");

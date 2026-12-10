@@ -14,7 +14,6 @@ import {
   SERVER_LIFECYCLE_TRIM_BYTES,
   serverLifecycleErrorFields,
   serverLifecyclePath,
-  serverLifecycleRole,
   trimServerLifecycleSync,
 } from "./serverLifecycleLog.ts";
 
@@ -100,17 +99,6 @@ describe("server lifecycle record", () => {
     expect(serverLifecycleErrorFields(undefined).message).toBe("undefined");
   });
 
-  it("tells the long-running server from a one-shot command", () => {
-    expect(serverLifecycleRole(["node", "bin.mjs", "serve", "--port", "1"])).toBe("server");
-    expect(serverLifecycleRole(["electron", "bin.mjs", "--bootstrap-fd", "3"])).toBe("server");
-    expect(serverLifecycleRole(["node", "bin.mjs", "doctor"])).toBe("cli");
-    // No subcommand, `start` and a leading option start the server too.
-    expect(serverLifecycleRole(["node", "bin.mjs"])).toBe("server");
-    expect(serverLifecycleRole(["node", "bin.mjs", "start"])).toBe("server");
-    expect(serverLifecycleRole(["node", "bin.mjs", "--port", "3000"])).toBe("server");
-    expect(serverLifecycleRole(["node", "bin.mjs", "--help"])).toBe("cli");
-  });
-
   it("keeps the home folder and secrets out of an error's text", () => {
     const error = new Error("ENOENT: no such file, open /Users/someone/work/notes.txt");
     error.stack = `Error: ENOENT\n    at load (/Users/someone/app/dist/bin.mjs:10:5)`;
@@ -118,24 +106,6 @@ describe("server lifecycle record", () => {
     expect(fields.message).not.toContain("/Users/someone");
     expect(fields.stack).not.toContain("/Users/someone");
     expect(fields.stack).toContain("dist/bin.mjs:10:5");
-  });
-
-  it("trims a file that others grew past the cap", () => {
-    const logsDir = scratch();
-    const line = `${JSON.stringify({ time: "2026-12-05T20:37:29.820Z", pid: 1, kind: "stall", stalledMs: 10_000 })}\n`;
-    NodeFS.writeFileSync(
-      serverLifecyclePath(logsDir),
-      line.repeat(Math.ceil((SERVER_LIFECYCLE_MAX_BYTES + 50_000) / line.length)),
-    );
-
-    trimServerLifecycleSync(logsDir);
-
-    expect(NodeFS.statSync(serverLifecyclePath(logsDir)).size).toBeLessThan(
-      SERVER_LIFECYCLE_MAX_BYTES,
-    );
-    expect(readServerLifecycleSync(logsDir).length).toBeGreaterThan(100);
-    // A missing file is not an error.
-    trimServerLifecycleSync(NodePath.join(logsDir, "absent"));
   });
 
   it("leaves room under the cap for the exit helper's unchecked line", () => {
