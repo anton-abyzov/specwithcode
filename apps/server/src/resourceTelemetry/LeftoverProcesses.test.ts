@@ -1,6 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off - spawns a real orphan to list.
 import * as NodeChildProcess from "node:child_process";
-import { once } from "node:events";
 
 import { assert, describe, it } from "@effect/vitest";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -228,7 +227,7 @@ describe("listing this machine's processes", () => {
           },
         );
         yield* Effect.addFinalizer(() => Effect.sync(() => child.kill("SIGKILL")));
-        yield* Effect.promise(() => once(child, "spawn"));
+        yield* Effect.promise(() => new Promise((resolve) => child.once("spawn", resolve)));
         const listed = (yield* listProcesses(HOST))?.find((entry) => entry.pid === child.pid);
         assert.equal(listed?.threadId, "thread:leftover-test");
         assert.notInclude(listed!.command, "SPECWEAVE_STUDIO_THREAD_ID");
