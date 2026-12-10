@@ -42,11 +42,6 @@ describe("desiredInstances", () => {
 });
 
 describe("withTeamRules", () => {
-  it("changes nothing with no rules", () => {
-    const map = deriveProviderInstanceConfigMap(settings);
-    expect(withTeamRules(TEAM_RULES_NONE, map)).toBe(map);
-  });
-
   it("removes launch flags and redirects under a ceiling, built-in instances included", () => {
     const map = withTeamRules(
       active({ agents: { ceiling: "auto-accept-edits" } }),

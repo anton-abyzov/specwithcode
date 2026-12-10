@@ -43,7 +43,7 @@ export interface CopilotExistingSignInsProbe {
 const MAX_ACCOUNTS = 16;
 
 /** Extension folders of VS Code stable and Insiders for this user. */
-export function vscodeExtensionDirectories(
+function vscodeExtensionDirectories(
   environment: NodeJS.ProcessEnv,
   join: (...segments: ReadonlyArray<string>) => string,
 ): ReadonlyArray<string> {

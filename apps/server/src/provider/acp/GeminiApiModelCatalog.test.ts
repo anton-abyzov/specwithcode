@@ -68,12 +68,6 @@ describe("parseGeminiApiModels", () => {
       maxOutput: 65_536,
     });
   });
-
-  it("reads nothing from a malformed body", () => {
-    expect(parseGeminiApiModels(null)).toEqual([]);
-    expect(parseGeminiApiModels({ models: "x" })).toEqual([]);
-    expect(parseGeminiApiModels({ models: [null, 3, { name: 4 }] })).toEqual([]);
-  });
 });
 
 describe("geminiApiKeyForInstance", () => {

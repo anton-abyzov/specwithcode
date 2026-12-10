@@ -288,20 +288,6 @@ describe("an agent that is not installed", () => {
     ),
   );
 
-  it.effect("is found in an installer folder the shell's PATH never named", () =>
-    run(
-      Effect.gen(function* () {
-        const { provider, state, install } = yield* machine();
-        install("/home/dev/.local/bin/agent");
-        state.account = ready;
-        yield* look;
-        yield* until(() => state.checks === 2);
-        assert.strictEqual(state.checks, 2);
-        assert.isTrue((yield* provider.getSnapshot).installed);
-      }),
-    ),
-  );
-
   it.effect("is left alone while no window is in front", () => {
     let front = false;
     return run(

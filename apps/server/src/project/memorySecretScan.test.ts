@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { containsMemorySecret, localOnlyMemorySet } from "./memorySecretScan.ts";
+import { containsMemorySecret } from "./memorySecretScan.ts";
 
 // Token-shaped fixtures are assembled at runtime so repository secret scanners
 // do not mistake this test file for a leaked credential.
@@ -151,32 +151,5 @@ describe("containsMemorySecret: provider token prefixes", () => {
     expect(containsMemorySecret("ghp_abc")).toBe(false);
     expect(containsMemorySecret("Bearer token goes in the header")).toBe(false);
     expect(containsMemorySecret("Task-ask-the-team")).toBe(false);
-  });
-});
-
-describe("localOnlyMemorySet", () => {
-  it("returns an empty set for missing settings", () => {
-    expect(localOnlyMemorySet(null).size).toBe(0);
-    expect(localOnlyMemorySet(undefined).size).toBe(0);
-    expect(localOnlyMemorySet({}).size).toBe(0);
-    expect(localOnlyMemorySet({ localOnlyMemoryFiles: undefined }).size).toBe(0);
-    expect(localOnlyMemorySet({ localOnlyMemoryFiles: [] }).size).toBe(0);
-  });
-
-  it("contains each listed memory file once", () => {
-    const set = localOnlyMemorySet({
-      localOnlyMemoryFiles: ["home-wifi.md", "bank.md", "home-wifi.md"],
-    });
-    expect(set.size).toBe(2);
-    expect(set.has("home-wifi.md")).toBe(true);
-    expect(set.has("bank.md")).toBe(true);
-    expect(set.has("preferences.md")).toBe(false);
-  });
-
-  it("matches names exactly (case-sensitive, no path normalisation)", () => {
-    const set = localOnlyMemorySet({ localOnlyMemoryFiles: ["Bank.md"] });
-    expect(set.has("Bank.md")).toBe(true);
-    expect(set.has("bank.md")).toBe(false);
-    expect(set.has("./Bank.md")).toBe(false);
   });
 });

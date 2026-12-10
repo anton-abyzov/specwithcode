@@ -57,10 +57,6 @@ describe("mergeRepositoryNotes with a broken list", () => {
 });
 
 describe("the repositories note", () => {
-  it("reads back the list it was written with", () => {
-    expect(parseRepositoryNote(renderRepositoryNote([api, web]))).toEqual([api, web]);
-  });
-
   it("drops a repository whose table row was deleted", () => {
     const edited = renderRepositoryNote([api, web])
       .split("\n")

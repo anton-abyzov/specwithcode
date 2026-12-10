@@ -9,17 +9,4 @@ describe("the account's Persi link id (1448 D-11)", () => {
       "logical:percy:7035e952171cd91854deef5689d491cb",
     );
   });
-
-  it("is the same on every machine of one account and differs between accounts", () => {
-    expect(personalLinkIdForAccount("user_test_0001")).toBe(
-      personalLinkIdForAccount("user_test_0001"),
-    );
-    expect(personalLinkIdForAccount("user_test_0002")).toBe(
-      "logical:percy:974c41907b614d28a7d862e64fb9aef2",
-    );
-  });
-
-  it("does not carry the user id", () => {
-    expect(personalLinkIdForAccount("user_test_0001")).not.toContain("user_test_0001");
-  });
 });

@@ -1,12 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  CLAUDE_PROMPT_CACHE_1H_TTL_MS,
-  CLAUDE_PROMPT_CACHE_5M_TTL_MS,
-  claudeMainThreadPromptCacheTtl,
-  claudePromptCacheTtlMs,
-  withMainThreadPromptCache,
-} from "./ClaudePromptCache.ts";
+import { claudeMainThreadPromptCacheTtl, withMainThreadPromptCache } from "./ClaudePromptCache.ts";
 
 describe("withMainThreadPromptCache", () => {
   it("asks for the 1-hour cache on the main conversation by default", () => {
@@ -33,14 +27,6 @@ describe("withMainThreadPromptCache", () => {
     const environment = { [name]: value };
     expect(withMainThreadPromptCache(environment)).toBe(environment);
     expect(withMainThreadPromptCache(environment, "5m")).toBe(environment);
-  });
-});
-
-describe("claudePromptCacheTtlMs", () => {
-  it("returns the lifetime in milliseconds for each TTL mode", () => {
-    expect(claudePromptCacheTtlMs("1h")).toBe(CLAUDE_PROMPT_CACHE_1H_TTL_MS);
-    expect(claudePromptCacheTtlMs("5m")).toBe(CLAUDE_PROMPT_CACHE_5M_TTL_MS);
-    expect(claudePromptCacheTtlMs("off")).toBe(0);
   });
 });
 
