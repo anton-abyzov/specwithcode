@@ -158,6 +158,24 @@ describe("projectThreadAwarenessV2", () => {
     ).toMatchObject({ phase, threadId: "thread-2" });
   });
 
+  it("keeps a delegated worker quiet while it refreshes authentication", () => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          creationSource: "mcp",
+          lineage: delegatedLineage,
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("request-worker-auth"),
+            kind: "auth_refresh",
+            createdAt: updatedAt,
+          },
+        }),
+      }),
+    ).toBeNull();
+  });
+
   it("keeps a delegated worker quiet while the app answers its tool call", () => {
     expect(
       projectThreadAwarenessV2({

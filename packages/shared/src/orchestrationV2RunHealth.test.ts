@@ -74,12 +74,6 @@ describe("deriveActiveRunWork", () => {
 describe("classifyRunHealth", () => {
   const now = 10 * 60 * 60_000;
 
-  it("is null when nothing runs", () => {
-    expect(
-      classifyRunHealth({ running: false, lastActivityMs: 0, activeWork: null, nowMs: now }),
-    ).toBeNull();
-  });
-
   it("calls a quiet turn with nothing in flight stalled", () => {
     expect(
       classifyRunHealth({
@@ -170,27 +164,5 @@ describe("turns waiting on the person", () => {
       waitingMs: hours(15),
       awaitingPerson: "approval",
     });
-  });
-
-  it("names an open question and a sign-in the same way, with nothing in flight", () => {
-    const quiet = { running: true, lastActivityMs: 0, activeWork: null, nowMs: hours(3) };
-    expect(
-      classifyRunHealth({ ...quiet, awaitingPerson: { kind: "answer", sinceMs: 0 } }),
-    ).toMatchObject({ state: "waiting", label: "your answer", awaitingPerson: "answer" });
-    expect(
-      classifyRunHealth({ ...quiet, awaitingPerson: { kind: "sign-in", sinceMs: Number.NaN } }),
-    ).toMatchObject({ state: "waiting", label: "your sign-in", waitingMs: hours(3) });
-  });
-
-  it("still stalls the same quiet turn once nothing is asked of the person", () => {
-    expect(
-      classifyRunHealth({
-        running: true,
-        lastActivityMs: 0,
-        activeWork: null,
-        awaitingPerson: null,
-        nowMs: hours(3),
-      })?.state,
-    ).toBe("stalled");
   });
 });

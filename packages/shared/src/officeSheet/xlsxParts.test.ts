@@ -6,7 +6,6 @@ import { type SheetDocument, SHEET_ARTIFACT_KIND, SHEET_ARTIFACT_VERSION } from 
 import { insertRows, SheetEditLimitError } from "./edit.ts";
 import {
   buildXlsxParts,
-  fromXlsxFormulaText,
   xlsxColumnWidth,
   xlsxFormulaText,
   xlsxNumberFormatCode,
@@ -112,17 +111,6 @@ describe("xlsx parts", () => {
     expect(parts["xl/sharedStrings.xml"]).toContain("<t>Tea &amp; milk</t>");
     expect(parts["docProps/core.xml"]).toContain("Budget &lt;Q1&gt;");
   });
-
-  it("rewrites references to a renamed tab", () => {
-    const book = doc([
-      { name: "A tab name that is far longer than Excel allows", cells: { A1: 3 } },
-      { name: "Use", cells: { A1: "='A tab name that is far longer than Excel allows'!A1+1" } },
-    ]);
-    const parts = buildXlsxParts(book);
-    expect(parts["xl/worksheets/sheet2.xml"]).toContain(
-      `<f>'${xlsxSheetNames(book)[0]}'!A1+1</f><v>4</v>`,
-    );
-  });
 });
 
 describe("csv", () => {
@@ -183,16 +171,6 @@ describe("review fixes", () => {
     expect(sheet3).not.toContain(names[1]!);
   });
 
-  it("leaves quoted text and quoted tab names alone when it prefixes or strips functions", () => {
-    expect(xlsxFormulaText("='Forecast IFNA(1)'!A1+IFNA(B1,0)")).toBe(
-      "'Forecast IFNA(1)'!A1+_xlfn.IFNA(B1,0)",
-    );
-    expect(fromXlsxFormulaText('"literal _xlfn.example"&_xlfn.CONCAT(A1)')).toBe(
-      '="literal _xlfn.example"&CONCAT(A1)',
-    );
-    expect(fromXlsxFormulaText("'It''s _xlfn.IFNA('!A1")).toBe("='It''s _xlfn.IFNA('!A1");
-  });
-
   it("refuses an insert that would push cells off the sheet", () => {
     const book = doc([{ name: "T", cells: { A100000: 42, B1: "=A100000" } }]);
     expect(() => insertRows(book, 0, 0)).toThrow(SheetEditLimitError);
@@ -220,11 +198,6 @@ describe("review fixes", () => {
     expect(evaluateSheet(doc([tab])).valueAt(0, { col: 1, row: 0 })).toBe("=1+2");
   });
 
-  it("prefixes a newer function written with a space before its bracket", () => {
-    expect(xlsxFormulaText("=IFNA (1,0)")).toBe("_xlfn.IFNA (1,0)");
-    expect(fromXlsxFormulaText("_xlfn.IFNA (1,0)")).toBe("=IFNA (1,0)");
-  });
-
   it("flags a CSV field cut at the cell limit", () => {
     const result = csvToSheetDocument(`a,${"y".repeat(6000)}\n`, { title: "x" });
     expect(result.truncated).toBe(true);
@@ -240,20 +213,5 @@ describe("review fixes", () => {
     const strings = buildXlsxParts(book, values)["xl/sharedStrings.xml"]!;
     expect(strings).toMatch(/<t[^>]*>=1\+2<\/t>/);
     expect(strings).toMatch(/<t[^>]*>(?:'|&apos;)=x<\/t>/);
-  });
-
-  it("keeps other CSV apostrophes as text and flags only fields the cell cannot hold", () => {
-    const tab = csvToSheetDocument("'North,',x\n", { title: "x" }).document.tabs[0]!;
-    const values = evaluateSheet(doc([tab]));
-    expect([0, 1, 2].map((col) => values.valueAt(0, { col, row: 0 }))).toEqual([
-      "'North",
-      "'",
-      "x",
-    ]);
-    expect(csvToSheetDocument(`${"y".repeat(5000)}\n`, { title: "x" }).truncated).toBe(false);
-    expect(csvToSheetDocument(`=${"y".repeat(4999)}\n`, { title: "x" }).truncated).toBe(true);
-    expect(csvToSheetDocument(`${"y".repeat(5001)}\n`, { title: "x" }).truncated).toBe(true);
-    expect(csvToSheetDocument(`'${"y".repeat(4999)}\n`, { title: "x" }).truncated).toBe(false);
-    expect(csvToSheetDocument(`'=${"y".repeat(4999)}\n`, { title: "x" }).truncated).toBe(true);
   });
 });

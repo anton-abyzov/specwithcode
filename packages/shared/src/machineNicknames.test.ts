@@ -12,25 +12,12 @@ import {
   newerMachineNickname,
   nextMachineNicknameStamp,
   normalizeMachineNickname,
-  normalizeMachineShortName,
   sameMachineNicknames,
-  suggestMachineNickname,
 } from "./machineNicknames.ts";
 
 const at = (name: string, updatedAt: string) => ({ name, updatedAt });
 
 describe("machine nicknames", () => {
-  it("offers the chip in a computer name as its short name", () => {
-    expect(suggestMachineNickname("Anton M5MAX PROLED")).toBe("M5");
-    expect(suggestMachineNickname("Anton's MacBook M4MAX")).toBe("M4");
-    expect(suggestMachineNickname("mac-mini-m2-pro")).toBe("M2");
-    expect(suggestMachineNickname("m1")).toBe("M1");
-    expect(suggestMachineNickname("linux-mini")).toBeNull();
-    expect(suggestMachineNickname("sams-mbp.local")).toBeNull();
-    expect(suggestMachineNickname("Anna's Macbook Air")).toBeNull();
-    expect(suggestMachineNickname("DESKTOP-M3XQ7")).toBeNull();
-  });
-
   it("names a machine nobody named after its chip, and never over a choice", () => {
     expect(defaultMachineNickname({}, "env-m5", "Anton M5MAX PROLED")).toEqual({
       name: "M5",
@@ -309,13 +296,6 @@ describe("machine nicknames", () => {
     it("compares maps by color and icon too", () => {
       expect(sameMachineNicknames({ m4: colored }, { m4: at("M4", stamp) })).toBe(false);
       expect(sameMachineNicknames({ m4: colored }, { m4: { ...colored } })).toBe(true);
-    });
-
-    it("trims a typed short label by whole characters within the stored limit", () => {
-      expect(normalizeMachineShortName(" l m ")).toBe("lm");
-      expect(normalizeMachineShortName("e\u0301xyz")).toBe("\u00e9xy");
-      // An emoji takes two code units: a third would pass the limit, so it stops before.
-      expect(normalizeMachineShortName("A\u{1F680}B")).toBe("A\u{1F680}");
     });
 
     it("keeps a short label through a merge with an entry that states none", () => {

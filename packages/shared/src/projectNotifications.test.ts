@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isDelegatedThread,
   projectAlertAllowed,
   projectNotificationLevel,
   type ProjectNotificationLevel,
@@ -67,5 +68,13 @@ describe("projectAlertAllowed", () => {
     ["none", [false, false, false, false]],
   ])("lets %s through as documented", (level, expected) => {
     expect(events.map((event) => projectAlertAllowed(level, event))).toEqual(expected);
+  });
+});
+
+describe("isDelegatedThread", () => {
+  it("treats delegated workers as replies and forks as main threads", () => {
+    expect(isDelegatedThread({ lineage: { relationshipToParent: "subagent" } })).toBe(true);
+    expect(isDelegatedThread({ lineage: { relationshipToParent: "fork" } })).toBe(false);
+    expect(isDelegatedThread({ lineage: { relationshipToParent: null } })).toBe(false);
   });
 });

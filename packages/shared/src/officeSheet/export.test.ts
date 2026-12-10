@@ -87,6 +87,77 @@ describe("sheet exporters and organization metadata", () => {
     expect(html.length).toBeLessThan(10_000);
   });
 
+  it("renders signed negative column bars below the zero axis in HTML export", () => {
+    const checked = validateSheetDocument({
+      title: "PnL",
+      tabs: [
+        {
+          name: "Summary",
+          cells: {
+            A1: "Gain",
+            B1: 100,
+            A2: "Flat",
+            B2: 0,
+            A3: "Loss",
+            B3: -50,
+          },
+          charts: [
+            {
+              id: "pnl",
+              type: "column",
+              title: "Profit and Loss",
+              labels: "A1:A3",
+              values: "B1:B3",
+            },
+          ],
+        },
+      ],
+    });
+    if (!checked.ok) throw new Error(checked.error);
+    const html = exportSheetToStandaloneHtml(checked.document);
+    const rects = [
+      ...html.matchAll(/<rect class="svg-bar[^"]*"[^>]*y="([^"]+)"[^>]*height="([^"]+)"/g),
+    ];
+    expect(rects).toHaveLength(3);
+    const [, flatRect, lossRect] = rects;
+    expect(Number(lossRect![2])).toBeGreaterThan(Number(flatRect![2]) * 5);
+  });
+
+  it("gives a donut slice and its legend row the same colour when a value is zero", () => {
+    const checked = validateSheetDocument({
+      title: "Shares",
+      tabs: [
+        {
+          name: "Data",
+          cells: {
+            A1: "Bikes",
+            B1: 50,
+            A2: "Parts",
+            B2: 0,
+            A3: "Service",
+            B3: 30,
+            A4: "Rentals",
+            B4: 20,
+          },
+          charts: [{ id: "mix", type: "donut", title: "Mix", labels: "A1:A4", values: "B1:B4" }],
+        },
+      ],
+    });
+    if (!checked.ok) throw new Error(checked.error);
+    const html = exportSheetToStandaloneHtml(checked.document);
+    const ring = [
+      ...html.matchAll(/<circle cx="80" cy="80" r="58" fill="none" stroke="([^"]+)"/g),
+    ].map((match) => match[1]);
+    const legend = [
+      ...html.matchAll(
+        /<span class="swatch" style="background:([^"]+)"><\/span>\s*<span class="legend-label">([^<]+)</g,
+      ),
+    ];
+    expect(ring).toHaveLength(3);
+    expect(legend.map((match) => match[2])).toEqual(["Bikes", "Service", "Rentals"]);
+    expect(legend.map((match) => match[1])).toEqual(ring);
+  });
+
   it("escapes Markdown link, image, and inline formatting syntax in cells", () => {
     const checked = validateSheetDocument({
       title: "Escaping",

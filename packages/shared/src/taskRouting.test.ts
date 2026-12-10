@@ -498,6 +498,12 @@ describe("resolveTaskRouting", () => {
     });
   });
 
+  it("records no escalation when the policy turns it off", () => {
+    expect(
+      route("Translate the emails", { policy: { ...auto, escalate: false } }).escalation,
+    ).toBeNull();
+  });
+
   it("plans long audio as ASR, then chunks sized to the routed model, then processing", () => {
     const decision = route("Process an hour of speech from the keynote into chapter notes");
     expect(decision).toMatchObject({

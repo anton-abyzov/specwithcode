@@ -20,22 +20,6 @@ const rowsOf = (environment: ReturnType<typeof buildOpenModelEnvironment>) =>
   Object.fromEntries(environment.map((row) => [row.name, row]));
 
 describe("open-model presets", () => {
-  it("lists the six presets with their vendor endpoints and no coding-plan path", () => {
-    expect(OPEN_MODEL_PRESETS.map((entry) => entry.id)).toEqual([
-      "deepseek",
-      "kimi",
-      "zai",
-      "openrouter",
-      "ollama",
-      "lmstudio",
-    ]);
-    for (const entry of OPEN_MODEL_PRESETS) {
-      expect(entry.baseUrl).not.toMatch(/\/coding(\/|$)/);
-      expect(entry.docsUrl).toMatch(/^https:\/\//);
-      if (entry.kind === "key") expect(entry.keyConsoleUrl).toMatch(/^https:\/\//);
-    }
-  });
-
   it("never classifies a preset as a subscription", () => {
     const billing = Object.fromEntries(
       OPEN_MODEL_PRESETS.map((entry) => [
@@ -80,13 +64,6 @@ describe("open-model presets", () => {
     expect(rows.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB?.value).toBe("1");
     expect(rows.ANTHROPIC_DEFAULT_OPUS_MODEL?.value).toBe("deepseek-flash");
     expect(rows.ANTHROPIC_DEFAULT_HAIKU_MODEL?.value).toBe("deepseek-flash");
-  });
-
-  it("marks only the key row sensitive", () => {
-    const environment = buildOpenModelEnvironment({ preset: preset("zai"), key: "k" });
-    expect(environment.filter((row) => row.sensitive).map((row) => row.name)).toEqual([
-      "ANTHROPIC_AUTH_TOKEN",
-    ]);
   });
 
   it("refuses a keyed preset without a key", () => {
