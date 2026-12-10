@@ -455,6 +455,18 @@ function hasDisqualifyingAggregateCause(
     return !isRecoverableNetworkErrorNode(cause, depth + 1, visiting);
   }
 
+  // A network-looking wrapper must not hide a programming error underneath it
+  // ("socket hang up" caused by a TypeError). undici's TypeError("fetch failed")
+  // over a socket error is itself recoverable and stays allowed.
+  const causeName = safeStringProp(causeErr, "name");
+  if (
+    causeName !== undefined &&
+    (causeName === "TypeError" || PROGRAMMING_ERROR_NAMES.has(causeName)) &&
+    !isRecoverableNetworkErrorNode(cause, depth + 1, visiting)
+  ) {
+    return true;
+  }
+
   if (depth >= MAX_CAUSE_DEPTH) return false;
 
   visiting.add(cause);
