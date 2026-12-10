@@ -1,6 +1,10 @@
 /* Routines the fixture host returns. `?personal&routines` is a personal
    assistant with reusable routines for a fictional household: no real person,
-   account or folder. Without it, a code project's single daily review. */
+   account or folder. Without it, a code project's single daily review.
+   Its dates are relative to now, so the Agenda groups them the same way on any day:
+   the monthly routine runs in three days (This week), the hand-run one last ran a
+   month ago (Later and repeats). */
+const DAY_MS = 24 * 3_600_000;
 const daily = { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 2, 3, 4, 5] };
 
 const household = [
@@ -12,7 +16,7 @@ const household = [
     schedule: { type: "manual" },
     ownThread: true,
     threadId: "idle",
-    lastRunAt: "2026-10-02T09:00:00Z",
+    lastRunAt: new Date(Date.now() - 30 * DAY_MS).toISOString(),
     lastRunStatus: "succeeded",
     nextRunAt: null,
     brief: {
@@ -32,7 +36,7 @@ const household = [
     schedule: { type: "monthly", dayOfMonth: 3, timeOfDay: "09:00" },
     ownThread: true,
     threadId: null,
-    nextRunAt: "2026-11-03T09:00:00Z",
+    nextRunAt: new Date(Date.now() + 3 * DAY_MS).toISOString(),
     brief: {
       inputs: [{ label: "Sales", location: "~/Example Studio/invoices" }],
       output: "~/Example Studio/reports/pnl-{period}.md",
@@ -45,7 +49,10 @@ const household = [
    and a failed run, the way a busy project's Routines tab looks. As the host reports
    them, each has a thread of its own (started or not yet), except one that continues
    the worker thread it was set up from; none runs in the coordinator. */
-const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
+// Three hours ahead, but never past the end of today here, so the row reads "Next Today"
+// at any hour the check runs.
+const endOfToday = new Date().setHours(23, 59, 0, 0);
+const soon = new Date(Math.min(Date.now() + 3 * 3_600_000, endOfToday)).toISOString();
 const watch = { type: "interval", everyMs: 30 * 60_000 };
 const coordinatorRoutines = [
   {

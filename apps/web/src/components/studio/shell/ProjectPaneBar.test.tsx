@@ -132,4 +132,18 @@ describe("the project panel's header row", () => {
     expect(container.querySelector('[aria-label="Persi panel"]')).not.toBeNull();
     expect(words).not.toMatch(/\bthreads?\b|coordinator/i);
   });
+  it("names the routines tab Agenda for the personal assistant only (1682 AC-03)", async () => {
+    await render(props({ personal: true }));
+    const agenda = container.querySelector<HTMLButtonElement>('[data-tab="scheduled"]')!;
+    expect(agenda.querySelector(".sws-pane-tab-label")?.textContent).toBe("Agenda");
+    expect(agenda.id).toBe("sws-pane-tab-scheduled");
+    expect(agenda.getAttribute("aria-controls")).toBe("sws-pane-scheduled");
+    act(() => root.unmount());
+    root = createRoot(container);
+    await render(props());
+    const routines = container.querySelector<HTMLButtonElement>('[data-tab="scheduled"]')!;
+    expect(routines.querySelector(".sws-pane-tab-label")?.textContent).toBe("Routines");
+    expect(routines.id).toBe("sws-pane-tab-scheduled");
+    expect(container.textContent).not.toContain("Agenda");
+  });
 });
