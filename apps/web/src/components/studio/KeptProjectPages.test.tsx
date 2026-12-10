@@ -116,4 +116,28 @@ describe("kept project pages", () => {
     expect(container.querySelector<HTMLElement>("[data-page='a']")?.style.display).toBe("none");
     expect(container.querySelector<HTMLElement>("[data-page='b']")?.style.display).not.toBe("none");
   });
+
+  it("drops hidden kept pages when the document becomes hidden", async () => {
+    await show("a", "host", vi.fn());
+    await show("b", "host", vi.fn());
+    expect(container.querySelector("[data-page='a']")).not.toBeNull();
+    const descriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    try {
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(container.querySelector("[data-page='a']")).toBeNull();
+      expect(container.querySelector("[data-page='b']")).not.toBeNull();
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(document, "visibilityState", descriptor);
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
+      }
+    }
+  });
 });

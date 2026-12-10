@@ -1,10 +1,10 @@
-import { Activity, type ReactElement, useLayoutEffect, useRef, useState } from "react";
+import { Activity, type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { PageHiddenContext } from "../../state/shownPage";
 import { createPagePopups, type PagePopups, PagePopupsContext } from "../ui/pagePopups";
 
 /** Recently visited project pages stay mounted, hidden, so switching back only shows them. */
-export const KEPT_PROJECT_PAGES = 3;
+export const KEPT_PROJECT_PAGES = 2;
 type KeptPage = { key: string; page: ReactElement };
 
 /**
@@ -66,6 +66,17 @@ export function KeptProjectPages({
   useLayoutEffect(() => {
     lastShown.current = shown;
   });
+  // Drop hidden project pages when the window hides so backgrounded windows
+  // release detached DOM and fiber trees without disturbing the shown page.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "hidden") return;
+      setKept((current) => (current.length <= 1 ? current : current.slice(0, 1)));
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
   const hidden = kept.filter((entry) => entry.key !== shown.key && isLive(entry.key));
   const popupsOf = (key: string) => {
     let popups = pagePopups.get(key);

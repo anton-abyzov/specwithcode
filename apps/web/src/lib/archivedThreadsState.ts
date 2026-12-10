@@ -4,11 +4,35 @@ import {
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "@specweave-studio/client-runtime/state/threads";
-import type { EnvironmentId } from "@specweave-studio/contracts";
+import {
+  type EnvironmentThreadShell,
+  presentThreadShell,
+} from "@specweave-studio/client-runtime/state/shell";
+import type {
+  EnvironmentId,
+  OrchestrationV2ArchivedShellSnapshot,
+} from "@specweave-studio/contracts";
 import { useCallback, useMemo } from "react";
 
 import { orchestrationEnvironment } from "../state/orchestration";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+
+const presentedArchivedSnapshots = new WeakMap<
+  OrchestrationV2ArchivedShellSnapshot,
+  ReadonlyArray<EnvironmentThreadShell>
+>();
+
+/** Share one presented shell list per archived snapshot across mounted project views. */
+export function presentArchivedSnapshot(
+  environmentId: EnvironmentId,
+  snapshot: OrchestrationV2ArchivedShellSnapshot,
+): ReadonlyArray<EnvironmentThreadShell> {
+  const cached = presentedArchivedSnapshots.get(snapshot);
+  if (cached !== undefined) return cached;
+  const presented = snapshot.threads.map((thread) => presentThreadShell(environmentId, thread));
+  presentedArchivedSnapshots.set(snapshot, presented);
+  return presented;
+}
 
 function archivedSnapshotAtom(environmentId: EnvironmentId) {
   return orchestrationEnvironment.archivedShellSnapshot({

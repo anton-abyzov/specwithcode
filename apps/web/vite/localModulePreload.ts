@@ -11,14 +11,13 @@ export interface PreloadChunk {
 
 /**
  * Source files whose chunks the first screen always needs but only asks for
- * after its first render: the chat layout, the chat view and the first-run
- * welcome page.
+ * after its first render: the chat layout and index route. Heavy conversation
+ * and onboarding chunks (ChatView, welcome) load on demand when navigated to,
+ * avoiding speculative download/compile of ~10 MB JS in every cold window.
  */
 export const FIRST_SCREEN_SOURCES = [
-  "/src/components/ChatView.tsx",
   "/src/routes/_chat.tsx",
   "/src/routes/_chat.index.tsx",
-  "/src/routes/welcome.tsx",
 ] as const;
 
 /**

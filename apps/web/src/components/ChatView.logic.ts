@@ -336,11 +336,21 @@ export type HeldThreadTimeline<T extends readonly unknown[]> = {
   workspaceRoot?: string | null;
 };
 
-const MAX_REMEMBERED_THREAD_TIMELINES = 16;
+const MAX_REMEMBERED_THREAD_TIMELINES = 2;
 
 let rememberedThreadTimelines = new Map<string, HeldThreadTimeline<readonly unknown[]>>();
 let rememberedThreadTimelineOrder: string[] = [];
 let lastReadyThreadKey: string | null = null;
+
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      rememberedThreadTimelines.clear();
+      rememberedThreadTimelineOrder = [];
+      lastReadyThreadKey = null;
+    }
+  });
+}
 
 function rememberThreadTimelineEntries(held: HeldThreadTimeline<readonly unknown[]>): void {
   if (held.threadKey === null) {

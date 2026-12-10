@@ -33,6 +33,7 @@ import {
   VcsListRefsResult,
 } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -876,11 +877,44 @@ function withCrossContextLock<A, E>(effect: Effect.Effect<A, E>): Effect.Effect<
   });
 }
 
+const CATALOG_READ_CACHE_TTL_MS = 5_000;
+const CATALOG_CHANGED_CHANNEL = "studio:connection-catalog-changed";
+let catalogWriteGeneration = 0;
+let catalogBroadcastChannel: BroadcastChannel | null | undefined;
+
+function getCatalogBroadcastChannel(): BroadcastChannel | null {
+  if (catalogBroadcastChannel !== undefined) return catalogBroadcastChannel;
+  if (typeof BroadcastChannel === "undefined") {
+    catalogBroadcastChannel = null;
+    return null;
+  }
+  try {
+    const channel = new BroadcastChannel(CATALOG_CHANGED_CHANNEL);
+    channel.addEventListener("message", () => {
+      catalogWriteGeneration += 1;
+    });
+    catalogBroadcastChannel = channel;
+    return channel;
+  } catch {
+    catalogBroadcastChannel = null;
+    return null;
+  }
+}
+
+function notifyCatalogUpdated(): void {
+  catalogWriteGeneration += 1;
+  try {
+    getCatalogBroadcastChannel()?.postMessage(catalogWriteGeneration);
+  } catch {
+    /* best-effort cross-renderer cache invalidation */
+  }
+}
+
 /**
- * Every renderer and tab shares one stored catalog, so nothing is cached:
- * each read and each read-modify-write loads the stored document inside the
- * lock. A cached copy written back whole would erase what another renderer
- * saved, such as its Connect token, and that renderer would sign in again.
+ * Every renderer and tab shares one stored catalog. Reads are cached briefly
+ * with cross-renderer invalidation to avoid repeated IPC and schema decoding,
+ * while every read-modify-write (`update`) still loads the stored document
+ * inside the lock so one renderer can never erase what another saved.
  */
 export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStore")(function* (
   backend: CatalogBackend,
@@ -889,13 +923,27 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
   const locked = <A, E>(effect: Effect.Effect<A, E>) =>
     localLock.withPermits(1)(withCrossContextLock(effect));
 
+  // Ensure this renderer subscribes to cross-window catalog invalidations.
+  getCatalogBroadcastChannel();
+
+  let cachedDocument: ConnectionCatalogDocument | undefined;
+  let cachedAt = 0;
+  let cachedGeneration = -1;
+  let lastRaw: string | null | undefined;
+  let lastDecoded: ConnectionCatalogDocument | undefined;
+
   const loadUnlocked = Effect.fn("web.connectionStorage.loadCatalog")(function* () {
     const raw = yield* backend.read;
+    if (lastRaw !== undefined && raw === lastRaw && lastDecoded !== undefined) {
+      return lastDecoded;
+    }
     let catalog = EMPTY_CONNECTION_CATALOG_DOCUMENT;
+    let validRaw: string | null | undefined = raw;
     if (raw !== null && raw.trim() !== "") {
       catalog = yield* decodeCatalog(raw).pipe(
         Effect.catch((error) =>
           Effect.gen(function* () {
+            validRaw = undefined;
             yield* Effect.logWarning("Discarding a corrupt web connection catalog.", {
               error: error.message,
             });
@@ -916,21 +964,53 @@ export const makeCatalogStore = Effect.fn("web.connectionStorage.makeCatalogStor
                 }),
               ),
             );
+            validRaw = encoded;
             return EMPTY_CONNECTION_CATALOG_DOCUMENT;
           }),
         ),
       );
     }
+    if (validRaw !== undefined) {
+      lastRaw = validRaw;
+      lastDecoded = catalog;
+    }
     return catalog;
   });
 
-  const read = locked(loadUnlocked());
+  const read = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    if (
+      cachedDocument !== undefined &&
+      cachedGeneration === catalogWriteGeneration &&
+      now - cachedAt < CATALOG_READ_CACHE_TTL_MS
+    ) {
+      return cachedDocument;
+    }
+    return yield* locked(
+      Effect.gen(function* () {
+        const generation = catalogWriteGeneration;
+        const catalog = yield* loadUnlocked();
+        cachedDocument = catalog;
+        cachedAt = yield* Clock.currentTimeMillis;
+        cachedGeneration = generation;
+        return catalog;
+      }),
+    );
+  });
+
   const update: CatalogStore["update"] = Effect.fn("web.connectionStorage.updateCatalog")(
     function* (transform) {
       yield* locked(
         Effect.gen(function* () {
           const next = transform(yield* loadUnlocked());
-          yield* backend.write(yield* encodeCatalog(next));
+          const encoded = yield* encodeCatalog(next);
+          yield* backend.write(encoded);
+          notifyCatalogUpdated();
+          lastRaw = encoded;
+          lastDecoded = next;
+          cachedDocument = next;
+          cachedAt = yield* Clock.currentTimeMillis;
+          cachedGeneration = catalogWriteGeneration;
         }),
       );
     },

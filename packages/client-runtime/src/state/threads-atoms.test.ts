@@ -3,6 +3,7 @@ import {
   EventId,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
   TurnItemId,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
@@ -34,7 +35,7 @@ import * as Persistence from "../platform/persistence.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
-import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { MAX_RETAINED_THREAD_SNAPSHOTS, THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { createEnvironmentThreadStateAtoms, type EnvironmentThreadState } from "./threads.ts";
@@ -413,6 +414,42 @@ describe("createEnvironmentThreadStateAtoms", () => {
       remount();
       yield* Deferred.await(next.closed);
     }),
+  );
+
+  it.effect(
+    "evicts the oldest idle thread snapshot once the per-registry retention cap is exceeded",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const total = MAX_RETAINED_THREAD_SNAPSHOTS + 1;
+        const threadIds = Array.from({ length: total }, (_, index) =>
+          ThreadId.make(`thread-cap-${index}`),
+        );
+
+        for (const threadId of threadIds) {
+          const atom = h.rawAtoms.stateAtom(TARGET.environmentId, threadId);
+          const unmount = h.registry.mount(atom);
+          const sub = yield* Queue.take(h.subscriptions);
+          unmount();
+          yield* Deferred.await(sub.closed);
+        }
+
+        // Opening thread #0 again must reload because it was evicted once cap+1 threads ran.
+        const evictedAtom = h.rawAtoms.stateAtom(TARGET.environmentId, threadIds[0]!);
+        const remountEvicted = h.registry.mount(evictedAtom);
+        const evictedSub = yield* Queue.take(h.subscriptions);
+        expect(h.counts().httpLoads).toBe(total + 1);
+        remountEvicted();
+        yield* Deferred.await(evictedSub.closed);
+
+        // The most recently visited thread stays warm and skips an HTTP reload.
+        const recentAtom = h.rawAtoms.stateAtom(TARGET.environmentId, threadIds[total - 1]!);
+        const remountRecent = h.registry.mount(recentAtom);
+        const recentSub = yield* Queue.take(h.subscriptions);
+        expect(h.counts().httpLoads).toBe(total + 1);
+        remountRecent();
+        yield* Deferred.await(recentSub.closed);
+      }),
   );
 
   it.effect("cancels older-page work on unmount and permits it again on a warm return", () =>

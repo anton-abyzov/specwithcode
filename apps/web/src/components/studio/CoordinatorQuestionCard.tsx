@@ -27,8 +27,8 @@ import {
 } from "./shell/CoordinatorAttachments";
 import type { CoordinatorQuestion } from "./useCoordinatorQuestion";
 
-/** Where the coordinator's message box lives; the card's "reply in chat" lands there. */
-export const COORDINATOR_PROMPT_ID = "project-prompt";
+import { COORDINATOR_PROMPT_ID } from "./coordinatorPromptId";
+export { COORDINATOR_PROMPT_ID };
 
 export function focusCoordinatorPrompt(): boolean {
   const prompt = document.getElementById(COORDINATOR_PROMPT_ID);

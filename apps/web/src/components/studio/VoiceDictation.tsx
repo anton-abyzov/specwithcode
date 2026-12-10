@@ -14,7 +14,7 @@ import type { DesktopBridge } from "@specweave-studio/contracts";
 import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
 import { openCallMicrophone } from "../../studio/voiceCallAudio";
 import { canHostVoiceCall } from "../../studio/voiceCallSupport";
-import { COORDINATOR_PROMPT_ID } from "./CoordinatorQuestionCard";
+import { COORDINATOR_PROMPT_ID } from "./coordinatorPromptId";
 import { isVoiceCallLive, stopOtherDictation } from "./dictationShortcut";
 import { Tip } from "./shell/Tip";
 import { useVoiceSetupPercent, VoiceConsentDialog } from "./VoiceCall";

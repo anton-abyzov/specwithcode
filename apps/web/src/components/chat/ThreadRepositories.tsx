@@ -55,10 +55,16 @@ export function useThreadRepositories(shell: ThreadRepositoriesShell | null) {
   );
   const active = enabled && shell.activeRunId != null;
   const { refresh } = query;
+  const wasActiveRef = useRef(active);
   useEffect(() => {
+    const wasActive = wasActiveRef.current;
+    wasActiveRef.current = active;
     if (!enabled) return;
     // Once more as the run ends, so the last add or install shows.
-    if (!active) return refresh();
+    if (!active) {
+      if (wasActive) refresh();
+      return;
+    }
     const timer = setInterval(refresh, ACTIVE_REFRESH_MS);
     return () => clearInterval(timer);
   }, [active, enabled, refresh]);

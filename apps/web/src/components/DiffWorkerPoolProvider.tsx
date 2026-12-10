@@ -24,7 +24,7 @@ export class DiffWorkerError extends Schema.TaggedError<DiffWorkerError>()("Diff
   }
 }
 
-const DIFF_WORKER_IDLE_TTL_MS = 30_000;
+const DIFF_WORKER_IDLE_TTL_MS = 10_000;
 let sharedWorkerPool:
   | {
       readonly pool: WorkerPoolManager;
@@ -46,7 +46,7 @@ function acquireDiffWorkerPool(themeName: DiffThemeName, poolSize: number) {
           }
         },
         poolSize,
-        totalASTLRUCacheSize: 240,
+        totalASTLRUCacheSize: 64,
       },
       {
         theme: themeName,
@@ -134,7 +134,7 @@ export function DiffWorkerPoolProvider({ children }: { children?: ReactNode }) {
   const workerPoolSize = useMemo(() => {
     const cores =
       typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
-    return Math.max(2, Math.min(6, Math.floor(cores / 2)));
+    return Math.max(1, Math.min(2, Math.floor(cores / 4)));
   }, []);
   const workerPool = useSyncExternalStore(
     useCallback(
