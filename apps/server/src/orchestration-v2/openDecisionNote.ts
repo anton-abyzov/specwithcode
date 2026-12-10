@@ -81,22 +81,32 @@ export function linkedTopicsOf(openDecision: string): LinkedTopic[] {
   for (const match of openDecision.matchAll(TOPIC_LINK)) {
     const candidates = parseStudioThreadHref(match[2]!);
     if (candidates === null) continue;
+    const label = match[1]!.trim();
+    if (label.length === 0) continue;
     if (topics.some((topic) => topic.candidates[0] === candidates[0])) continue;
-    topics.push({ label: match[1]!.trim(), candidates });
+    topics.push({ label, candidates });
   }
   return topics;
 }
 
 /**
- * Whether a linked topic shows the person nothing now: no card, no Blockers
- * part (not even a wait) and no turn running that could ask one. A topic
- * that cannot be read is never settled.
+ * Whether a linked topic shows the person nothing now: no card, no plan to
+ * review, no Blockers part (not even a wait) and no turn running that could
+ * ask one. A topic that cannot be read, or whose live copy is elsewhere
+ * (handed off to another machine, or moved to another project), is never
+ * settled: its stub here says nothing of what the live copy asks.
  */
 export function topicShowsNothingOpen(
   shell:
-    | (Pick<OrchestrationV2ThreadShell, "activeRunId" | "pendingRuntimeRequest"> & {
-        readonly reportedBlocker?: string | null | undefined;
-      })
+    | (Pick<OrchestrationV2ThreadShell, "activeRunId" | "pendingRuntimeRequest"> &
+        Partial<
+          Pick<
+            OrchestrationV2ThreadShell,
+            "hasActionableProposedPlan" | "movedTo" | "executionState"
+          >
+        > & {
+          readonly reportedBlocker?: string | null | undefined;
+        })
     | null
     | undefined,
 ): boolean {
@@ -104,6 +114,9 @@ export function topicShowsNothingOpen(
     shell != null &&
     shell.activeRunId === null &&
     shell.pendingRuntimeRequest === null &&
+    shell.hasActionableProposedPlan !== true &&
+    shell.movedTo == null &&
+    shell.executionState !== "fenced" &&
     !shell.reportedBlocker?.trim()
   );
 }

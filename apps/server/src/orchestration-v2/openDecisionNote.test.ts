@@ -1,6 +1,7 @@
 import { ThreadId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { reportBlockerVerdict } from "@specweave-studio/shared/reportDocument";
 import { formatStudioThreadLink } from "@specweave-studio/shared/studioThreadLinks";
 
 import {
@@ -73,6 +74,17 @@ describe("linkedTopicsOf", () => {
     expect(topics).toEqual([{ label: "CPU check", candidates: [worker, expect.any(String)] }]);
   });
 
+  it("keeps a thread ID with underscores through the stored blocker", () => {
+    const id = "thread:delegated-task:command%3Amcp%3Aw1%3Adelegate-task%3Acpu_check_2";
+    const stored = reportBlockerVerdict(
+      `Done.\n\n**Blockers:** Should ${formatStudioThreadLink(id, "CPU check")} stop the _helper_?`,
+    );
+    expect(stored?.kind).toBe("open");
+    const text = stored?.kind === "open" ? stored.text : "";
+    expect(text).toContain("stop the helper?");
+    expect(linkedTopicsOf(text)[0]?.candidates[0]).toBe(id);
+  });
+
   it("leaves out other machines' threads and other links", () => {
     expect(
       linkedTopicsOf(
@@ -93,6 +105,10 @@ describe("topicShowsNothingOpen", () => {
     expect(
       topicShowsNothingOpen({ ...quiet, pendingRuntimeRequest: { id: "ask:1" } as never }),
     ).toBe(false);
+    // A plan to review, or a copy whose live thread is elsewhere, is not settled here.
+    expect(topicShowsNothingOpen({ ...quiet, hasActionableProposedPlan: true })).toBe(false);
+    expect(topicShowsNothingOpen({ ...quiet, executionState: "fenced" })).toBe(false);
+    expect(topicShowsNothingOpen({ ...quiet, movedTo: { projectId: "p2" } as never })).toBe(false);
   });
 });
 

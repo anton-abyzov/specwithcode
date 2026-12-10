@@ -11,7 +11,7 @@ describe("alertThreadName", () => {
   it("names a coordinator by its project's current name, not its stored title", () => {
     expect(
       alertThreadName({
-        threadId: "project-coordinator:p1",
+        isCoordinator: true,
         title: "Percy coordinator",
         projectTitle: "Persi",
       }),
@@ -20,11 +20,11 @@ describe("alertThreadName", () => {
 
   it("keeps any other thread's own title", () => {
     expect(
-      alertThreadName({ threadId: "thread:t1", title: " CPU check ", projectTitle: "Persi" }),
+      alertThreadName({ isCoordinator: false, title: " CPU check ", projectTitle: "Persi" }),
     ).toBe("CPU check");
     expect(
       alertThreadName({
-        threadId: "project-coordinator:p1",
+        isCoordinator: true,
         title: "Old coordinator",
         projectTitle: null,
       }),

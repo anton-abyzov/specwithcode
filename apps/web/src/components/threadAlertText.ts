@@ -1,7 +1,5 @@
 import { reportWaitReason } from "@specweave-studio/shared/reportDocument";
 
-/** How a project's coordinator thread is named when the host starts one. */
-const COORDINATOR_THREAD_PREFIX = "project-coordinator:";
 /** A question past this length is cut, as a row cuts a card's prompt. */
 export const ALERT_QUESTION_MAX_LENGTH = 160;
 
@@ -11,12 +9,12 @@ export const ALERT_QUESTION_MAX_LENGTH = 160;
  * the alert names it by the project's current display name instead (1772).
  */
 export function alertThreadName(input: {
-  readonly threadId: string;
+  /** Whether the thread is its project's coordinator (isProjectCoordinatorThread). */
+  readonly isCoordinator: boolean;
   readonly title: string;
   readonly projectTitle: string | null;
 }): string {
-  if (input.threadId.startsWith(COORDINATOR_THREAD_PREFIX) && input.projectTitle?.trim())
-    return input.projectTitle.trim();
+  if (input.isCoordinator && input.projectTitle?.trim()) return input.projectTitle.trim();
   return input.title.trim();
 }
 

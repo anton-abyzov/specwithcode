@@ -439,8 +439,12 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
     if (part !== null) value = part.join(" ");
   }
   if (value === null) return null;
+  // Emphasis marks go, but never inside a link's destination: a thread ID
+  // in `studio://thread/...` may carry `_`, and losing it breaks the link (1772).
   const plain = value
-    .replace(/[*_`]/g, "")
+    .split(/(\]\([^)\s]*\))/)
+    .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/[*_`]/g, "")))
+    .join("")
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();

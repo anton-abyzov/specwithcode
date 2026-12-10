@@ -58,6 +58,7 @@ import {
   useOnScreenProjects,
 } from "../hooks/useActiveNotificationThread";
 import { alertQuestion, alertThreadLabel, alertThreadName } from "./threadAlertText";
+import { isProjectCoordinatorThread } from "../studio/projectCoordinatorThreads";
 import { resolveThreadAlertStatus } from "./Sidebar.logic";
 import { notificationsConnected, useNotificationsConnected } from "../notificationConnection";
 import { deliverNotificationOnce } from "../notificationHistory";
@@ -643,7 +644,12 @@ function EnvironmentNotifications({
                 ? null
                 : (projectTitles.current.get(thread.projectId) ?? null);
             const threadName = alertThreadName({
-              threadId: thread.id,
+              isCoordinator:
+                thread.projectId != null &&
+                isProjectCoordinatorThread(thread.id, {
+                  projectId: thread.projectId,
+                  coordinatorThreadId: coordinatorIds.current.get(thread.projectId) ?? null,
+                }),
               title: thread.title,
               projectTitle,
             });
@@ -656,7 +662,19 @@ function EnvironmentNotifications({
                   latest.current.threads?.find((candidate) => candidate.id === activeNow.threadId)
                     ?.projectId === thread.projectId;
             const threadLabel = alertThreadLabel({ threadName, projectTitle, projectOnScreen });
-            const question = kind === "action" ? alertQuestion(currentRaw) : null;
+            // Only a question or a report's decision is quoted: a plan, a sign-in or
+            // an approval says what it needs in the title.
+            const question =
+              action?.reason === "input" || action?.reason === "message"
+                ? alertQuestion(currentRaw)
+                : null;
+            // The system notification posts while the window is not in front,
+            // so whatever it shows is not on screen: it always names the project.
+            const systemLabel = alertThreadLabel({
+              threadName,
+              projectTitle,
+              projectOnScreen: false,
+            });
             const baseTitle = say(
               kind === "stalled"
                 ? "No activity in thread"
@@ -834,11 +852,11 @@ function EnvironmentNotifications({
             const tag = `${environmentId}:${thread.id}`;
             // Like other macOS apps: the thread's name on top, what happened below.
             const systemTitle =
-              threadLabel.length === 0
+              systemLabel.length === 0
                 ? title
-                : threadLabel.length > SYSTEM_TITLE_MAX_LENGTH
-                  ? `${threadLabel.slice(0, SYSTEM_TITLE_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
-                  : threadLabel;
+                : systemLabel.length > SYSTEM_TITLE_MAX_LENGTH
+                  ? `${systemLabel.slice(0, SYSTEM_TITLE_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
+                  : systemLabel;
             const systemBody = onActionMachine(
               kind === "stalled" && health !== null
                 ? `No activity for ${Math.floor(health.idleMs / 60_000)} min. Stop or continue it.`
