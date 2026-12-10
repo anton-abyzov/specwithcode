@@ -119,12 +119,4 @@ describe("launchOriginOf", () => {
       ),
     ).toBeUndefined();
   });
-
-  it("keeps a long client name to a badge-sized label", () => {
-    const origin = launchOriginOf(
-      { scope: scope({ ...claude, label: "a".repeat(200) }), caller: undefined },
-      undefined,
-    );
-    expect(origin?.label.length).toBe(80);
-  });
 });

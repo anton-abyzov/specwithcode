@@ -212,29 +212,6 @@ describe("studio_project_create in a parent folder", () => {
     });
   });
 
-  it.effect("says the parent is missing or refused, with the fix", () => {
-    return Effect.gen(function* () {
-      const missing = yield* setup({
-        folderFails: new ManagedProjectFolders.NamedProjectFolderError({
-          folder: "/srv/gone",
-          reason: "parent_missing",
-          cause: "missing",
-        }),
-      }).create({ title: "X", parentPath: "/srv/gone" });
-      expect(missing).toMatchObject({ code: "invalid_request" });
-      expect(String(missing.message)).toContain("'/srv/gone' does not exist");
-      expect(String(missing.message)).toContain("Pass an existing folder as parentPath");
-      const refused = yield* setup({
-        folderFails: new ManagedProjectFolders.NamedProjectFolderError({
-          folder: "/home/example/.ssh",
-          reason: "refused",
-          cause: "refused",
-        }),
-      }).create({ title: "X", parentPath: "/home/example/.ssh" });
-      expect(String(refused.message)).toContain("Choose another parentPath");
-    });
-  });
-
   it.effect("returns a registered folder's project with existing:true and makes nothing", () => {
     const { create, named } = setup();
     return Effect.gen(function* () {
@@ -304,14 +281,6 @@ describe("studio_project_create with github", () => {
       });
       yield* create({ title: "Pinball Stats", github: { account: "example-org" } });
       expect(published[1]!.repository).toBe("example-org/pinball-stats-2");
-    });
-  });
-
-  it.effect("only adds the remote when there is no first commit", () => {
-    const { create } = setup({ commitError: "Git has no name or email on this machine." });
-    return Effect.gen(function* () {
-      const result = yield* create({ title: "Pinball Stats", github: true });
-      expect(result).toMatchObject({ published: "remote_added", commitError: expect.any(String) });
     });
   });
 

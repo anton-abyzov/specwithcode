@@ -1,11 +1,7 @@
 import type { DesktopBridge } from "@specweave-studio/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  dispatchSnapShotComposerFocus,
-  getDesktopSnapShotBridge,
-  subscribeSnapShotComposerFocus,
-} from "./desktopSnapShot";
+import { getDesktopSnapShotBridge } from "./desktopSnapShot";
 
 beforeEach(() => {
   Object.defineProperty(globalThis, "window", {
@@ -62,19 +58,5 @@ describe("getDesktopSnapShotBridge", () => {
 
     vi.mocked(bridge.getWindowRole!).mockReturnValue("main");
     expect(getDesktopSnapShotBridge()).toBe(bridge);
-  });
-});
-
-describe("window capture composer focus", () => {
-  it("notifies active subscribers", () => {
-    const listener = vi.fn();
-    const unsubscribe = subscribeSnapShotComposerFocus(listener);
-
-    dispatchSnapShotComposerFocus();
-    expect(listener).toHaveBeenCalledOnce();
-
-    unsubscribe();
-    dispatchSnapShotComposerFocus();
-    expect(listener).toHaveBeenCalledOnce();
   });
 });

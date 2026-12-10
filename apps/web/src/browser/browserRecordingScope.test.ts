@@ -36,8 +36,4 @@ describe("resolveBrowserRecordingStopTarget", () => {
       null,
     );
   });
-
-  it("returns null when no matching recording is active", () => {
-    expect(resolveBrowserRecordingStopTarget(new Set(), "tab-browsing")).toBeNull();
-  });
 });

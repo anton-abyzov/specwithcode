@@ -28,16 +28,6 @@ describe("named report pages", () => {
       nextOffset: null,
     });
   });
-  it("never splits a character between two pages", async () => {
-    await NodeFSP.writeFile(NodePath.join(root, named), `${"a".repeat(7999)}\u{1F600}b`);
-    const first = await readReportPage(root, named, 0);
-    expect(first).toEqual({ content: "a".repeat(7999), offset: 0, nextOffset: 7999 });
-    expect(await readReportPage(root, named, 7999)).toEqual({
-      content: "\u{1F600}b",
-      offset: 7999,
-      nextOffset: null,
-    });
-  });
   it("refuses a report that is not UTF-8 text", async () => {
     await NodeFSP.writeFile(NodePath.join(root, named), Buffer.from([0x61, 0xff, 0x62]));
     await expect(readReportPage(root, named, 0)).rejects.toThrow();

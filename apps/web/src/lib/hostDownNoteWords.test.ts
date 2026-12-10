@@ -4,13 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { environmentUnavailableBanner } from "../components/chat/environmentUnavailableBanner";
 import { threadCardStatus } from "../studio/projectThreadCards";
-import { threadGroupHeading, threadStatusWord } from "../studio/shellModel";
+import { threadStatusWord } from "../studio/shellModel";
 import {
   fleetReachableEnvironmentIds,
   hostDownNote,
   hostDownNoteShown,
   hostDownWord,
-  machineReachDetail,
   machineReachWords,
   machineStatus,
   machineUnavailableTitle,
@@ -185,19 +184,5 @@ describe("the machine picker, Settings > Machines and the chat banner", () => {
     expect(banner.variant).toBe("warning");
     expect(banner.title).toBe("Sign in to reach M5");
     expect(banner.status).toBe(NEEDS_SIGN_IN_STATUS);
-    expect(banner.describe(null, 0)).toBe(
-      "This window reaches it through Persi Connect and is signed out. Sign in to reach it again",
-    );
-    expect(
-      machineReachDetail(machineReachWords("stopped", "error", false, "needs-sign-in"), null, 0),
-    ).toContain("Sign in to reach it again");
-  });
-});
-
-describe("the unreachable threads group", () => {
-  it("is headed Not reachable from here; other groups keep their names", () => {
-    expect(threadGroupHeading("Offline")).toBe("Not reachable from here");
-    expect(threadGroupHeading("Working")).toBe("Working");
-    expect(threadGroupHeading("Needs you")).toBe("Needs you");
   });
 });

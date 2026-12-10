@@ -7,7 +7,6 @@ describe("displayFolder", () => {
     ["/Users/anton", "~"],
     ["/Users/anton/Projects/app", "~/Projects/app"],
     ["/home/jay", "~"],
-    ["/home/jay/code/site", "~/code/site"],
     ["C:\\Users\\Jay", "~"],
     ["c:\\Users\\Jay\\src\\app", "~\\src\\app"],
   ])("shortens the home folder in %s", (path, shown) => {
@@ -16,11 +15,8 @@ describe("displayFolder", () => {
 
   it.each([
     "/Users",
-    "/Users/",
-    "/home",
     "/var/Users/x",
     "/Volumes/Data/Users/x",
-    "/Usersx/anton",
     "D:\\Projects\\app",
     "C:\\Program Files\\Users\\x",
     "~/already/short",

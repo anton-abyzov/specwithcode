@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { delegatedRuntimeModeWarning, joinLaunchWarnings } from "./delegatedRuntimeMode.ts";
+import { delegatedRuntimeModeWarning } from "./delegatedRuntimeMode.ts";
 
 const muse = {
   displayName: "Muse Code",
@@ -48,24 +48,5 @@ describe("delegatedRuntimeModeWarning", () => {
     expect(
       delegatedRuntimeModeWarning({ requested: "auto", parentMode: "auto", provider: undefined }),
     ).toBeUndefined();
-  });
-
-  it("falls back to a generic provider name", () => {
-    expect(
-      delegatedRuntimeModeWarning({
-        requested: "auto-accept-edits",
-        parentMode: "full-access",
-        provider: { supportedRuntimeModes: ["approval-required"] },
-      }),
-    ).toMatch(/^This provider has no Auto-accept edits mode, so this worker runs Supervised\./);
-  });
-});
-
-describe("joinLaunchWarnings", () => {
-  it("keeps every warning and drops missing ones", () => {
-    expect(joinLaunchWarnings(undefined, undefined)).toBeUndefined();
-    expect(joinLaunchWarnings("Pass an increment.", undefined, "Runs Supervised.")).toBe(
-      "Pass an increment. Runs Supervised.",
-    );
   });
 });

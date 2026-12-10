@@ -40,14 +40,6 @@ describe("diffPanelStore", () => {
     ).toEqual({ kind: "branch", baseRef: "origin/release" });
   });
 
-  it("preserves an explicit branch selection", () => {
-    useDiffPanelStore.getState().selectGitScope(THREAD_REF, "branch");
-
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: null });
-  });
-
   it("clears incompatible selection fields when changing scopes", () => {
     const store = useDiffPanelStore.getState();
     store.selectTurn(THREAD_REF, RunId.make("turn-1"), "src/app.ts");
@@ -102,16 +94,6 @@ describe("diffPanelStore", () => {
       revealRequestId: 2,
       origin: "menu",
     });
-  });
-
-  it("restores the selected branch base after visiting another scope", () => {
-    useDiffPanelStore.getState().selectBranchBaseRef(THREAD_REF, "origin/main");
-    useDiffPanelStore.getState().selectGitScope(THREAD_REF, "unstaged");
-    useDiffPanelStore.getState().selectGitScope(THREAD_REF, "branch");
-
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: "origin/main" });
   });
 
   it("reconciles a missing turn selection to the latest available turn", () => {

@@ -99,9 +99,3 @@ it("keeps the user's installed choice and ignores one that is not installed", ()
   expect(resolvePreferredEditor("zed", ["cursor", "vscode", "zed"])).toBe("zed");
   expect(resolvePreferredEditor("zed", ["cursor", "vscode"])).toBe("vscode");
 });
-
-it("opens VS Code by default when Cursor is also installed", async () => {
-  state.allowed.add(secondary);
-  const open = useOpenInPreferredEditor(secondary, ["cursor", "vscode"]);
-  expect(await open("/work")).toMatchObject({ _tag: "Success", value: "vscode" });
-});

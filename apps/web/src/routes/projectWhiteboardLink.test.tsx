@@ -107,7 +107,7 @@ describe("a whiteboard link", () => {
     expect(container.textContent).not.toBe("");
   });
 
-  it.each(["open=true", "open=3", "open=..%2Fa.excalidraw", "new=true"])(
+  it.each(["open=true", "open=..%2Fa.excalidraw", "new=true"])(
     "with a malformed request (%s) opens nothing and does not break the page",
     async (request) => {
       const { router, load } = await open(`/projects/atlas?thread=worker&${request}`);

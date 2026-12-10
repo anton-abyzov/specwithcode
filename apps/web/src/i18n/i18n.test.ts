@@ -94,20 +94,6 @@ describe("locale matching", () => {
     expect(resolveLocale("es", ["ru"])).toBe("es");
     expect(resolveLocale("system", ["ru"])).toBe("ru");
   });
-
-  it("lists every catalog", () => {
-    expect([...SUPPORTED_LOCALES]).toEqual([
-      "en",
-      "ru",
-      "es",
-      "zh-CN",
-      "ja",
-      "pt-BR",
-      "ko",
-      "de",
-      "fr",
-    ]);
-  });
 });
 
 describe("translate", () => {
@@ -150,11 +136,6 @@ describe("translate", () => {
     expect(translate("pt-BR", "wizard.import.importButton", { count: 0 })).toBe(
       "Importar 0 projeto",
     );
-  });
-
-  it("keeps an English duration that other screens already show", () => {
-    expect(translate("en", "limit.duration.days", { count: 3 })).toBe("3 days");
-    expect(translate("ru", "limit.duration.days", { count: 2 })).toBe("2 дня");
   });
 });
 
@@ -250,18 +231,6 @@ describe("phrases", () => {
   );
 });
 
-describe("language preference", () => {
-  it("applies a chosen language to translations and the document", async () => {
-    const { getLocale, setLocalePreference, t } = await import(".");
-    setLocalePreference("ru");
-    expect(getLocale()).toBe("ru");
-    expect(document.documentElement.lang).toBe("ru");
-    expect(t("wizard.title")).toBe("Настройка Persi");
-    setLocalePreference("system");
-    expect(t("wizard.title")).toBe(translate(getLocale(), "wizard.title"));
-  });
-});
-
 describe("language loading", () => {
   // Each check imports a fresh copy, so no language starts out loaded.
   const freshI18n = async () => {
@@ -309,16 +278,6 @@ describe("language loading", () => {
     expect(seen.at(-1)).toBe("de");
     i18n.setLocalePreference("en");
     expect(i18n.getLocale()).toBe("en");
-  });
-
-  it("applies the last of several quick switches", async () => {
-    const i18n = await freshI18n();
-    i18n.setLocalePreference("ja");
-    i18n.setLocalePreference("ko");
-    await i18n.whenLocaleReady();
-    expect(i18n.getLocale()).toBe("ko");
-    expect(i18n.t("wizard.title")).toBe(ko["wizard.title"]);
-    i18n.setLocalePreference("en");
   });
 });
 

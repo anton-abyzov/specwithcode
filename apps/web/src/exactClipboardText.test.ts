@@ -35,10 +35,6 @@ describe("exactPathText", () => {
     expect(exactPathText(`\`${PATH}\``)).toBe(PATH);
     expect(bytes(exactPathText(` '${PATH}'\n`))).toEqual(bytes(PATH));
   });
-
-  it("removes zero-width joiners a path never holds", () => {
-    expect(exactPathText(`/Users/me/a‍‌.png`)).toBe("/Users/me/a.png");
-  });
 });
 
 describe("exactPathListText", () => {

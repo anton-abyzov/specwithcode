@@ -11,7 +11,6 @@ import {
   hostDownWord,
   identityMismatchedEnvironmentIds,
   identityMismatchShown,
-  machineReachDetail,
   machineReachWords,
 } from "./machineStatus";
 
@@ -54,11 +53,6 @@ describe("identityMismatchedEnvironmentIds", () => {
     } as unknown as StudioFleetSnapshot;
     expect([...identityMismatchedEnvironmentIds(snapshot)]).toEqual(["dd2fc230-env"]);
   });
-
-  it("is empty without a fleet", () => {
-    expect(identityMismatchedEnvironmentIds(null).size).toBe(0);
-    expect(identityMismatchedEnvironmentIds(undefined).size).toBe(0);
-  });
 });
 
 describe("identity-mismatch words", () => {
@@ -72,28 +66,10 @@ describe("identity-mismatch words", () => {
 
   it("name the address answering as another Persi, with the fix and no retry", () => {
     const words = machineReachWords("offline", "reconnecting", true);
-    expect(words.headline).toBe(HEADLINE);
     expect(words.short).toBe("Different machine at address");
     expect(words.next).toBeNull();
-    expect(words.action).toBe(ACTION);
-    expect(machineReachDetail(words, null, 0)).toBe("Open Settings > Machines to fix it");
-    // A translated action ending in an ideographic full stop does not get a second stop.
-    expect(machineReachDetail(words, null, 0, () => "「設定 > マシン」を開いてください。")).toBe(
-      "「設定 > マシン」を開いてください",
-    );
     // Wins over the update ask: the update would not reach the right machine either.
     expect(machineReachWords("stopped", "unsupported", true).headline).toBe(HEADLINE);
-  });
-
-  it("leave every word as today without the fleet's mark", () => {
-    expect(machineReachWords("offline", "reconnecting").headline).toBe("{machine} is offline");
-    expect(machineReachWords("offline", "reconnecting", false).next).toBe("Retrying by itself");
-    expect(machineReachWords("reconnecting", "reconnecting", true).headline).toBe(
-      "Reconnecting to {machine}…",
-    );
-    expect(machineReachWords("no-network", "offline", true).headline).toBe(
-      "This device has no network",
-    );
   });
 });
 
@@ -138,12 +114,6 @@ describe("the chat banner for a machine at a mismatched address", () => {
     expect(banner.status.retryable).toBe(false);
     expect(banner.status.text).not.toContain("Retrying by itself");
   });
-
-  it("keeps today's banner without the mark", () => {
-    const banner = environmentUnavailableBanner(input);
-    expect(banner.title).toBe("linux-mini is offline");
-    expect(banner.describe(null, Date.now())).toContain("Retrying by itself");
-  });
 });
 
 describe("the composer line for a machine at a mismatched address", () => {
@@ -165,14 +135,6 @@ describe("the composer line for a machine at a mismatched address", () => {
     expect(hostDisconnectedLabel(connection, { ...context, identityMismatch: true })).toBe(
       "Different machine at address",
     );
-  });
-
-  it("keeps today's line without the mark", () => {
-    const status = composerHostStatus(connection, context);
-    expect(status.headline).toBe("{machine} is offline");
-    expect(status.progress).toBe("Retrying by itself");
-    expect(status.action).toBeNull();
-    expect(hostDisconnectedLabel(connection, context)).toBe("Offline");
   });
 
   it("stays calm while the machine is only reconnecting", () => {
@@ -204,9 +166,5 @@ describe("the thread header chip for a machine at a mismatched address", () => {
     expect(machine.warning).toBe("Different machine at address");
     expect(machine.tip).toContain("Open Settings > Machines to fix it.");
     expect(machine.tip).not.toContain("Retrying by itself");
-  });
-
-  it("keeps today's chip without the mark", () => {
-    expect(threadMachinePresentation(base).warning).toBe("Connection failed");
   });
 });

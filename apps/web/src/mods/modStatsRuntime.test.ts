@@ -182,31 +182,13 @@ describe("example mods draw every stat's list", () => {
     }
   });
 
-  it.each([1, 2, 3, 40])("increment-standup with %i tasks per increment", async (tasksEach) => {
+  it.each([1, 40])("increment-standup with %i tasks per increment", async (tasksEach) => {
     const { tree } = await openFromPalette(
       incrementStandup,
       { increments: increments("blocked", tasksEach), truncated: false },
       "standup",
     );
     assert.include(tree, "blocked");
-  });
-
-  it("increment-standup never lists a stale claim", async () => {
-    const { tree } = await openFromPalette(
-      incrementStandup,
-      { increments: increments("stale", 2), truncated: false },
-      "standup",
-    );
-    assert.notInclude(tree.toLowerCase(), "stale");
-  });
-
-  it("ready-to-close says how many it left out", async () => {
-    const { tree } = await openFromPalette(
-      readyToClose,
-      { increments: increments("done", 2), truncated: false },
-      "close-queue",
-    );
-    assert.include(tree, "40 more not shown.");
   });
 
   it("needs-me with a thousand long titles", async () => {

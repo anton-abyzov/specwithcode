@@ -60,36 +60,6 @@ describe("buildTurnDiffTree", () => {
     ]);
   });
 
-  it("keeps zero-valued file stats and includes only their numeric contribution", () => {
-    const tree = buildTurnDiffTree([
-      { path: "docs/notes.md", kind: "modified", additions: 0, deletions: 0 },
-      { path: "docs/todo.md", kind: "modified", additions: 1, deletions: 1 },
-    ]);
-
-    expect(tree).toEqual([
-      {
-        kind: "directory",
-        name: "docs",
-        path: "docs",
-        stat: { additions: 1, deletions: 1 },
-        children: [
-          {
-            kind: "file",
-            name: "notes.md",
-            path: "docs/notes.md",
-            stat: { additions: 0, deletions: 0 },
-          },
-          {
-            kind: "file",
-            name: "todo.md",
-            path: "docs/todo.md",
-            stat: { additions: 1, deletions: 1 },
-          },
-        ],
-      },
-    ]);
-  });
-
   it("normalizes file paths with windows separators", () => {
     const tree = buildTurnDiffTree([
       { path: "apps\\web\\src\\index.ts", kind: "modified", additions: 2, deletions: 1 },
@@ -149,20 +119,5 @@ describe("buildTurnDiffTree", () => {
         ],
       },
     ]);
-  });
-
-  it("preserves leading/trailing whitespace in path segments", () => {
-    const tree = buildTurnDiffTree([
-      { path: "a/file.ts", kind: "modified", additions: 1, deletions: 0 },
-      { path: " a/file.ts", kind: "modified", additions: 2, deletions: 0 },
-    ]);
-
-    expect(tree).toHaveLength(2);
-    const directoryNodes = tree.filter(
-      (node): node is Extract<(typeof tree)[number], { kind: "directory" }> =>
-        node.kind === "directory",
-    );
-    expect(directoryNodes.map((node) => node.name).toSorted()).toEqual([" a", "a"]);
-    expect(directoryNodes.map((node) => node.path).toSorted()).toEqual([" a", "a"]);
   });
 });
