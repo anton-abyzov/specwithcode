@@ -66,10 +66,11 @@ describe("cloud-init user data (1648)", () => {
     expect(script).toContain("WAKE=0");
   });
 
-  it("relinks on wake without a new fleet invitation", () => {
+  it("on wake invites again only when it never joined (no paired marker)", () => {
     const script = buildCloudInit({ ...base, wake: true });
     expect(script).toContain("WAKE=1");
-    expect(script).toContain('if [ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]');
+    expect(script).toContain('if [ ! -f "$MARKER" ]; then');
+    expect(script).not.toContain('[ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]');
   });
 
   it("keeps a label with quotes or $ out of the inner shell", () => {
