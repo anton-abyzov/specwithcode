@@ -135,16 +135,16 @@ function androidVector(master, night) {
 }
 
 const IOS_IMAGESET = `{
-  "images" : [
-    { "filename" : "persi-wordmark-light.svg", "idiom" : "universal" },
+  "images": [
+    { "filename": "persi-wordmark-light.svg", "idiom": "universal" },
     {
-      "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ],
-      "filename" : "persi-wordmark-dark.svg",
-      "idiom" : "universal"
+      "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+      "filename": "persi-wordmark-dark.svg",
+      "idiom": "universal"
     }
   ],
-  "info" : { "author" : "xcode", "version" : 1 },
-  "properties" : { "preserves-vector-representation" : true }
+  "info": { "author": "xcode", "version": 1 },
+  "properties": { "preserves-vector-representation": true }
 }
 `;
 
