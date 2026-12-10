@@ -5,5 +5,5 @@ export const serverListJa: PhraseCatalog = {
   "Added by you": "自分で追加",
   "From plugins": "プラグインから",
   "Only in other folders": "ほかのフォルダーのみ",
-  "Show servers": "表示するサーバー",
+  "No server matches this filter.": "このフィルターに一致するサーバーはありません。",
 };

@@ -5,5 +5,5 @@ export const serverListRu: PhraseCatalog = {
   "Added by you": "Добавлены вами",
   "From plugins": "Из плагинов",
   "Only in other folders": "Только в других папках",
-  "Show servers": "Показать серверы",
+  "No server matches this filter.": "Нет серверов под этот фильтр.",
 };

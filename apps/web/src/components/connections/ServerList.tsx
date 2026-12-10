@@ -174,8 +174,8 @@ export function ServerList({
   const tx = useTx();
   const [query, setQuery] = useState("");
   const [state, setState] = useState<ServerStateFilter>("all");
-  // Groups the person opened or closed; the rest follow collapsedServerGroups.
-  const [toggled, setToggled] = useState<ReadonlySet<ServerRowGroup>>(new Set());
+  // Groups the person opened (true) or closed (false); the rest follow collapsedServerGroups.
+  const [chosen, setChosen] = useState<ReadonlyMap<ServerRowGroup, boolean>>(new Map());
   if (rows.length === 0)
     return (
       <div
@@ -190,7 +190,8 @@ export function ServerList({
         ) : null}
       </div>
     );
-  const narrowed = query !== "" || state !== "all";
+  const searching = query.trim() !== "";
+  const narrowed = searching || state !== "all";
   const shown = filterServerRowsByState(filterServerRows(rows, query, toolLabel), state);
   const offCount = rows.filter((row) => row.off).length;
   const counts: Record<ServerStateFilter, number> = {
@@ -205,16 +206,12 @@ export function ServerList({
   })).filter((entry) => entry.rows.length > 0);
   // Headers only when the full list has more than one source.
   const headed = new Set(rows.map(serverRowGroup)).size > 1;
+  // A search or filter shows every match, so headers do not collapse while one is on.
   const isOpen = (group: ServerRowGroup) =>
-    !headed || narrowed || startCollapsed.has(group) === toggled.has(group);
+    !headed || narrowed || (chosen.get(group) ?? !startCollapsed.has(group));
   const toggle = (group: ServerRowGroup) =>
-    setToggled((current) => {
-      const next = new Set(current);
-      if (next.has(group)) next.delete(group);
-      else next.add(group);
-      return next;
-    });
-  const toolbar = rows.length > SERVER_LIST_SEARCH_ABOVE || narrowed;
+    setChosen((current) => new Map(current).set(group, !isOpen(group)));
+  const toolbar = rows.length > SERVER_LIST_SEARCH_ABOVE || query !== "" || state !== "all";
   return (
     <div className="space-y-2" data-testid="server-list">
       {toolbar ? (
@@ -249,7 +246,7 @@ export function ServerList({
       ) : null}
       {shown.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {tx("No server matches the search.")}
+          {searching ? tx("No server matches the search.") : tx("No server matches this filter.")}
         </p>
       ) : (
         <div className="divide-y divide-border/60 rounded-lg border border-border/60">
@@ -257,7 +254,12 @@ export function ServerList({
             const open = isOpen(group);
             return (
               <section key={group} data-testid="server-group" data-group={group}>
-                {headed ? (
+                {headed && narrowed ? (
+                  <h4 className="flex min-w-0 items-center gap-2 bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                    <span className="shrink-0 text-foreground">{tx(GROUP_TITLE[group])}</span>
+                    <span className="shrink-0 tabular-nums">{groupRows.length}</span>
+                  </h4>
+                ) : headed ? (
                   <button
                     type="button"
                     className="flex w-full min-w-0 items-center gap-2 bg-muted/40 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"

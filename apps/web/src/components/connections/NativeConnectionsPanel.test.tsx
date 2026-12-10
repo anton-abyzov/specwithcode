@@ -501,14 +501,86 @@ it("collapses plugin servers on a long list and opens them for a search or a fil
   expect(filter("Off").props["aria-pressed"]).toBe(true);
   expect(byTestId("server-row")).toHaveLength(1);
   expect(text()).toContain("plugin-3");
+  // While a filter is on, group headers are titles, not toggles.
+  expect(
+    byTestId("server-group").flatMap((g) =>
+      g.findAll((n) => n.props["aria-expanded"] !== undefined),
+    ),
+  ).toEqual([]);
   await act(() => filter("Added").props.onClick());
   expect(byTestId("server-row")).toHaveLength(9);
   await act(() => filter("All").props.onClick());
+  // The group stays as the person left it once the filter is off.
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
+  // A space is not a search.
+  await act(() =>
+    renderer.root.find((n) => n.type === "input").props.onChange({ target: { value: " " } }),
+  );
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
   // A search reaches into the collapsed group too.
   const search = renderer.root.find((n) => n.type === "input");
   await act(() => search.props.onChange({ target: { value: "plugin-7" } }));
   expect(byTestId("server-row")).toHaveLength(1);
   expect(text()).toContain("plugin-7");
+});
+it("keeps a group the person opened open when the list gets shorter", async () => {
+  const plugins = (count: number) =>
+    Array.from({ length: count }, (_, index) => entry("codex", `plugin-${index}`, { plugin: "P" }));
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [entry("codex", "linear"), ...plugins(8)],
+  };
+  await renderTab();
+  const header = () =>
+    byTestId("server-group")
+      .find((node) => node.props["data-group"] === "plugin")!
+      .find((n) => n.type === "button");
+  expect(header().props["aria-expanded"]).toBe(false);
+  await act(() => header().props.onClick());
+  expect(header().props["aria-expanded"]).toBe(true);
+  // Down to 8 servers, where nothing starts collapsed: the group stays open.
+  state.query = {
+    ...state.query,
+    data: { ...snapshot, plugins: [], connections: [entry("codex", "linear"), ...plugins(7)] },
+  };
+  await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
+  expect(header().props["aria-expanded"]).toBe(true);
+  expect(byTestId("server-row")).toHaveLength(8);
+});
+it("says a filter, not the search, left nothing to show", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [
+      entry("codex", "linear", { state: "disabled" }),
+      ...Array.from({ length: 9 }, (_, index) => entry("codex", `s-${index}`)),
+    ],
+  };
+  await renderTab();
+  const filter = (label: string) =>
+    renderer.root.find(
+      (n) =>
+        n.type === "button" && n.props["aria-pressed"] !== undefined && n.children.includes(label),
+    );
+  await act(() => filter("Off").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  state.query = {
+    ...state.query,
+    data: {
+      ...snapshot,
+      plugins: [],
+      connections: [
+        entry("codex", "linear"),
+        ...Array.from({ length: 9 }, (_, index) => entry("codex", `s-${index}`)),
+      ],
+    },
+  };
+  await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
+  expect(text()).toContain("No server matches this filter.");
+  // The filter stays, so the person can go back to All.
+  await act(() => filter("All").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(10);
 });
 it("shows no group headers or Off filter when every server has one source and is on", async () => {
   state.query.data = {

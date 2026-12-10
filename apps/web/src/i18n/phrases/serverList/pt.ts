@@ -5,5 +5,5 @@ export const serverListPt: PhraseCatalog = {
   "Added by you": "Adicionados por você",
   "From plugins": "De plugins",
   "Only in other folders": "Só em outras pastas",
-  "Show servers": "Mostrar servidores",
+  "No server matches this filter.": "Nenhum servidor corresponde a este filtro.",
 };
