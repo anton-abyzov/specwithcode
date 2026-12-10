@@ -81,7 +81,11 @@ export function getProviderStatusMessage(
   }
   if (status.auth.status === "unauthenticated") {
     if (hasProviderSetup(status)) {
-      return status.driver === "antigravity"
+      // Only Antigravity's Google methods sign in with Google; the others take a credential.
+      return status.driver === "antigravity" &&
+        (status.auth.type === undefined ||
+          status.auth.type === "oauth-personal" ||
+          status.auth.type === "oauth-business")
         ? "Open provider setup to sign in with Google."
         : "Open provider setup to sign in.";
     }

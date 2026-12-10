@@ -128,7 +128,8 @@ export function antigravityAuthLabel(authMethod: AntigravityAuthMethod): string 
     case "gemini-api-key":
       return "Gemini API key";
     case "agent-platform":
-      return "Agent Platform";
+      // The method list's own words (ANTIGRAVITY_AUTH_METHODS), so Settings says one name.
+      return "Agent Platform (Vertex AI)";
   }
 }
 

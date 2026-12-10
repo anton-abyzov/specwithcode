@@ -5,7 +5,7 @@ import { GaugeIcon } from "lucide-react";
 
 import { ensureLocalApi } from "../../localApi";
 import { Button } from "../ui/button";
-import { getDriverOption } from "../settings/providerDriverMeta";
+import { providerDisplayLabel } from "../usage/subscriptions/providerGroups";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { LimitWindows, ResetCredits } from "../usage/UsageLimits";
 import { RunOutNotice, runOutWindowsOf } from "../usage/RunOutNotice";
@@ -15,17 +15,24 @@ import { providerUsageLink } from "@specweave-studio/shared/providerUsageLinks";
 import { UsagePageLink } from "../usage/AccountHeader";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
-/** Driver name, then the instance when there could be more than one of that driver. */
-function accountLabel(account: UsageLimitsReport["accounts"][number]): string {
+/**
+ * The product, then the instance when there could be more than one of it. A registry
+ * agent is named by the agent ("GitHub Copilot"), never "ACP Registry" (1571, 1761).
+ */
+export function accountLabel(account: UsageLimitsReport["accounts"][number]): string {
   if (!account.instanceId) return account.label;
-  const driver = getDriverOption(account.driver)?.label ?? String(account.driver);
+  const product = providerDisplayLabel({
+    driver: account.driver,
+    displayName: account.displayName ?? account.label,
+  });
   const instance =
     account.displayName?.trim() ||
     (String(account.instanceId) !== String(account.driver) ? account.instanceId : "");
-  // The default instance is often named after its driver; saying it twice adds nothing.
-  return instance && instance.toLowerCase() !== driver.toLowerCase()
-    ? `${driver} · ${instance}`
-    : driver;
+  // An instance named after its product says it once ("GitHub Copilot Enterprise").
+  if (!instance || instance.toLowerCase() === product.toLowerCase()) return product;
+  return instance.toLowerCase().startsWith(`${product.toLowerCase()} `)
+    ? instance
+    : `${product} · ${instance}`;
 }
 
 /** The provider's own logo, so the notice says whose limits these are at a glance. */
