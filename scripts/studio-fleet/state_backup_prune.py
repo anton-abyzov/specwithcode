@@ -308,7 +308,7 @@ def main(argv=None):
             background_disk_io()  # Deleting 15 GB copies must not compete with the running service.
         print(json.dumps(prune_now(pathlib.Path.home().resolve(), args.identity, plan=args.plan)))
         return
-    stamp = mark_read(pathlib.Path.home(), args.mark_read)
+    stamp = mark_read(pathlib.Path.home().resolve(), args.mark_read)
     print(json.dumps({'receipt': str(args.mark_read), FAILURE_COPY_READ_KEY: stamp}))
 
 

@@ -351,6 +351,16 @@ class StateBackupPrune(updater_base.ApplyRecovery):
   self.assertNotIn('stateBackupPruneError',receipt)
   held,finished=release_retention.state_backup_references(self.home)
   self.assertIn(old[0].name,held);self.assertNotIn(old[0].name,finished)
+ def test_a_link_to_a_folder_that_cannot_be_read_is_held_without_going_through_it(self):
+  # A drive macOS will not let the service read, or another user's folder: asking about the
+  # database behind the link raised PermissionError and stopped the whole scan again.
+  old=self.old_copies(3);new=self.verified_receipt(old)
+  closed=self.home/'closed-volume';closed.mkdir();closed.chmod(0);self.addCleanup(closed.chmod,0o700)
+  self.linked_elsewhere(old[0],closed)
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[1].name,old[2].name])
+  receipt=json.loads(self.output.read_text())
+  self.assertEqual(receipt['stateBackupPruneSkipped'],[{'name':old[0].name,'reason':'folder-is-a-link','receipt':'update-old-1.json'}])
+  self.assertNotIn('stateBackupPruneError',receipt);self.assertTrue(old[0].is_symlink())
  def test_archive_link_with_different_backup_name_is_held_and_never_followed(self):
   old=self.old_copies(2);new=self.verified_receipt(old)
   self.linked_elsewhere(old[0],'/Volumes/Archive/Archive/specwithcode/db-backups-20261028/'+old[1].name)

@@ -269,9 +269,12 @@ def state_backup_references(home, report=None):
                         if unknown:
                             held.add(target.parent.name)  # Never followed, never removed.
                             # A link to another local copy: that copy is the one it needs.
-                            for link in (target.parent, target):
-                                if link.is_symlink():
-                                    held.update(_copy_names(pathlib.Path(os.readlink(link))))
+                            # Only the entry already known to be the link is read: asking about
+                            # the database inside a linked folder would go through the link.
+                            link = (target.parent if unknown == 'folder-is-a-link'
+                                    else target if unknown == 'database-is-a-link' else None)
+                            if link is not None:
+                                held.update(_copy_names(pathlib.Path(os.readlink(link))))
                             _skip(report, target.parent.name, unknown, path)
                             continue
                         retired = path != unread and (_finished(value) or path in superseded)
