@@ -1,16 +1,17 @@
 <p align="center">
-  <img src="assets/readme/persi-icon.png" width="96" height="96" alt="Persi app icon: a metal &gt;_ prompt with a ring rising behind it, a gold body and a lavender body on the ring" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-lockup-dark.png" />
+    <img src="assets/readme/persi-lockup-light.png" width="340" alt="Persi" />
+  </picture>
 </p>
-
-<h1 align="center">Persi</h1>
 
 <p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
 
-<h3 align="center">Your personal assistant and software factory.</h3>
+<h3 align="center">One SI for all your work.</h3>
 
 <p align="center">Persi runs the coding agents you already use, Claude Code, Codex and Copilot, as one team on your own machines. Every project gets a coordinator: it hands out the work, can have a different model family review the result, and, with SpecWeave set up in the project, keeps the plan and the proof of done as files in your repository. The same app briefs you each morning on the mail that needs a reply and on your day, and sends only the replies you approve.</p>
 
-<p align="center"><sub>Persi, from the makers of <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a>.</sub></p>
+<p align="center"><sub>From the makers of <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a>.</sub></p>
 
 <p align="center">
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>
