@@ -990,7 +990,7 @@ jobs:
           set -euo pipefail
           gh api -H "Accept: application/vnd.github.raw" \
             "repos/$GITHUB_REPOSITORY/contents/scripts/install.ps1?ref=$COMMIT" > "$ASSETS/install.ps1"
-          head -1 "$ASSETS/install.ps1" | grep -q '^# Installs the SpecWithCode CLI' ||
+          head -1 "$ASSETS/install.ps1" | grep -Eq '^# Installs the (Persi|SpecWithCode) CLI' ||
             { echo "::error::scripts/install.ps1 at $COMMIT is not the CLI installer"; exit 1; }
 
       # Detached signatures of the Linux packages first, so the checksum file lists them and the
