@@ -220,6 +220,27 @@ function classifiedFailureCode(error: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Claude Code refuses Full access (bypassPermissions) when its environment or
+ * settings forbid it, for example when Persi was opened from inside another
+ * Claude session that holds its child sessions to Auto mode
+ * (CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO), or a managed setting disables the
+ * mode. That is not a usage limit or a broken provider, so say what it is.
+ */
+const BYPASS_DISABLED_TEXT =
+  /Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration/u;
+export const BYPASS_DISABLED_FAILURE_MESSAGE =
+  "Claude refused Full access for this turn: the Claude settings or the environment Persi was started in do not allow it. If Persi was opened from a terminal or from inside another Claude session, quit Persi and open it from the Dock or Start menu. Otherwise check for a managed setting that disables bypass permissions, or switch this thread to Auto.";
+
+function isBypassDisabledCause(cause: unknown): boolean {
+  if (typeof cause === "string") return BYPASS_DISABLED_TEXT.test(cause);
+  if (typeof cause !== "object" || cause === null) return false;
+  return (
+    stringField(cause, "error_code") === "bypass_disabled" ||
+    BYPASS_DISABLED_TEXT.test(stringField(cause, "message") ?? "")
+  );
+}
+
 /** Translate known categories without exposing arbitrary provider defect text. */
 function causeMessage(cause: unknown): string | undefined {
   const seen = new Set<unknown>();
@@ -231,6 +252,7 @@ function causeMessage(cause: unknown): string | undefined {
         cause = Cause.squash(cause);
         continue;
       }
+      if (isBypassDisabledCause(cause)) return BYPASS_DISABLED_FAILURE_MESSAGE;
       if (typeof cause !== "object") break;
       switch ((cause as Record<string, unknown>)._tag) {
         case "ProjectEnvironmentError":

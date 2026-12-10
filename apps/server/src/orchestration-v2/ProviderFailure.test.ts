@@ -55,6 +55,7 @@ it("keeps explicit nested context failures separate from usage limits", () => {
 });
 
 import {
+  BYPASS_DISABLED_FAILURE_MESSAGE,
   innermostCauseMessage,
   makeProviderFailure,
   providerFailureDiagnostics,
@@ -642,4 +643,31 @@ it("holds the queue after a failure the next message would repeat", () => {
   };
   assert.isTrue(hold(folderMissing));
   assert.isTrue(hold(folderMissing, "claudeAgent"));
+});
+
+it("says Claude refused Full access instead of a generic start failure", () => {
+  const sdkError = new Error(
+    "Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration",
+  );
+  const cause = new ProviderAdapterTurnStartError({
+    driver: ProviderDriverKind.make("claudeAgent"),
+    threadId: ThreadId.make("thread:bypass"),
+    providerThreadId: ProviderThreadId.make("provider-thread:bypass"),
+    runId: RunId.make("run:bypass"),
+    cause: {
+      _tag: "ClaudeAgentSdkQueryRunnerError",
+      message: "Claude Agent SDK query failed.",
+      cause: sdkError,
+    },
+  });
+  for (const wrapped of [cause, Cause.fail(cause)]) {
+    const failure = makeProviderFailure({ cause: wrapped });
+    assert.equal(failure.message, BYPASS_DISABLED_FAILURE_MESSAGE);
+    assert.notInclude(failure.message, "could not start this turn");
+    assert.notInclude(failure.message, "usage limit");
+  }
+  assert.equal(
+    makeProviderFailure({ cause: { error_code: "bypass_disabled", message: "x" } }).message,
+    BYPASS_DISABLED_FAILURE_MESSAGE,
+  );
 });
