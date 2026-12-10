@@ -196,7 +196,9 @@ describe("startDesignFromCode", () => {
     expect(server.document().title).toBe("Pricing page");
     expect(designTitleFromBrief("   ")).toBe("Untitled design");
     const titled = fakeServer(0);
-    await startDesignFromCode(titled.deps, input(null, "Pricing page\nThree plans"));
+    const long =
+      "A settings page for notifications where coaches choose which match alerts reach parents";
+    await startDesignFromCode(titled.deps, input(null, long));
     expect(titled.prompts[0]).toContain("Give it a short title with set_title.");
   });
 
