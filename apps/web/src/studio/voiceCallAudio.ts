@@ -31,8 +31,8 @@ export async function openCallMicrophone(
     if (name === "NotAllowedError" || name === "SecurityError") {
       throw new Error(
         isLinuxVoiceHost()
-          ? "Your desktop refused SpecWithCode the microphone. Check the input in Sound settings, then try again."
-          : "Microphone access is off for SpecWithCode. Turn it on in System Settings › Privacy & Security › Microphone.",
+          ? "Your desktop refused Persi the microphone. Check the input in Sound settings, then try again."
+          : "Microphone access is off for Persi. Turn it on in System Settings › Privacy & Security › Microphone.",
         { cause: error },
       );
     }

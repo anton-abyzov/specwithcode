@@ -11,5 +11,5 @@ export function anotherRouteTitle(machine: string): string {
 // A Connect route is saved ahead of LAN, Tailscale and SSH routes
 // (`insertRoute`), so it is never described as a backup.
 export function connectRouteDescription(machine: string): string {
-  return `This app can now also open ${machine} through SpecWithCode Connect. ${ROUTES_LEAVE_AGENTS_ALONE}`;
+  return `This app can now also open ${machine} through Persi Connect. ${ROUTES_LEAVE_AGENTS_ALONE}`;
 }

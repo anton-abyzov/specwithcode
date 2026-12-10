@@ -1,6 +1,6 @@
 # Product usage data
 
-Product usage data is off by default. A SpecWithCode server records and sends no usage events
+Product usage data is off by default. A Persi server records and sends no usage events
 unless you turn collection on, and no PostHog project is built in. Automatic crash and error
 reports are separate and on by default; see [Crash and error reports](#crash-and-error-reports).
 
@@ -27,7 +27,7 @@ Windows, set all three as user environment variables.
 
 ## Crash and error reports
 
-When the app, the server or the mobile app crashes, or a turn fails, SpecWithCode sends a short
+When the app, the server or the mobile app crashes, or a turn fails, Persi sends a short
 crash report automatically. This is on by default so failures can be found and fixed without you
 having to file them.
 
@@ -56,7 +56,7 @@ project ids, or raw paths. Removing names and secrets from error text works by r
 best effort: an unusual error message can still carry a name or value the rules do not
 recognise. Turn reports off if that is not acceptable for your work. A report is capped at 16 KiB.
 
-Reports go to the SpecWithCode relay on Cloudflare at `relay.spec-weave.com`. The relay checks
+Reports go to the Persi relay on Cloudflare at `relay.spec-weave.com`. The relay checks
 each report again and writes it as one log line in Cloudflare Workers Logs. Reports are kept only
 as long as Workers Logs keeps them and are then deleted. Nothing else stores them.
 

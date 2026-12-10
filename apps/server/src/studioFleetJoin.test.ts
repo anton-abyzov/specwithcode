@@ -194,7 +194,7 @@ describe("adding machines to the fleet file", () => {
     expect(await NodeFSP.readdir(baseDir)).toEqual(["studio-fleet.json"]);
   });
 
-  describe("a v2 line with a SpecWithCode Connect address", () => {
+  describe("a v2 line with a Persi Connect address", () => {
     const tailnet = "https://m1.fixture.ts.net";
     const connect = "https://prod-0123456789abcdef.spec-weave.com";
     const v2 = (overrides: Record<string, unknown> = {}) =>

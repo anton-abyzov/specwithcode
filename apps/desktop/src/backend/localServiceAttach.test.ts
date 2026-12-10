@@ -147,7 +147,7 @@ describe("embeddedBackendRefusal", () => {
         port: 8319,
         defaultHome: false,
       }),
-    ).toContain("port 8319 belongs to the installed SpecWithCode service");
+    ).toContain("port 8319 belongs to the installed Persi service");
   });
 
   it("never runs a second writer on the service's own home", () => {
@@ -315,7 +315,7 @@ describe("parsePairToken", () => {
     expect(parsePairToken('{"token":"tok_json","origin":"http://127.0.0.1:8319"}')).toBe(
       "tok_json",
     );
-    expect(parsePairToken("No running SpecWithCode server found.")).toBeNull();
+    expect(parsePairToken("No running Persi server found.")).toBeNull();
     expect(parsePairToken('{"token":""}')).toBeNull();
   });
 });

@@ -6126,8 +6126,8 @@ export function makeAcpAdapterV2(
               Effect.fail(
                 EffectAcpErrors.AcpRequestError.internalError(
                   disposition === "ask"
-                    ? `The active SpecWithCode runtime policy requires approval for ${operation}. Request permission with session/request_permission before retrying.`
-                    : `The active SpecWithCode runtime policy does not allow ${operation}.`,
+                    ? `The active Persi runtime policy requires approval for ${operation}. Request permission with session/request_permission before retrying.`
+                    : `The active Persi runtime policy does not allow ${operation}.`,
                 ),
               ),
             ),

@@ -51,11 +51,11 @@ export const formatOpenedRunningServer = (input: {
   readonly opened: boolean;
 }): string =>
   input.opened
-    ? `SpecWithCode is already running on this machine (${input.origin}). Opened it in your browser.`
-    : `SpecWithCode is already running on this machine (${input.origin}). Open the SpecWithCode app, or run \`specwithcode pair\` for a sign-in link.`;
+    ? `Persi is already running on this machine (${input.origin}). Opened it in your browser.`
+    : `Persi is already running on this machine (${input.origin}). Open the Persi app, or run \`specwithcode pair\` for a sign-in link.`;
 
 /**
- * `specwithcode` on a machine where SpecWithCode already runs (the desktop app,
+ * `specwithcode` on a machine where Persi already runs (the desktop app,
  * the service or another terminal): open that server rather than failing.
  * Starting a second server on the same state directory stays refused.
  */
@@ -128,13 +128,13 @@ export const runDefaultServerCommand = (flags: CliServerFlags) =>
   });
 
 export const startCommand = Command.make("start", { ...sharedServerCommandFlags }).pipe(
-  Command.withDescription("Run the SpecWithCode server."),
+  Command.withDescription("Run the Persi server."),
   Command.withHandler(runInteractiveServerCommand),
 );
 
 export const serveCommand = Command.make("serve", { ...sharedServerCommandFlags }).pipe(
   Command.withDescription(
-    "Run the SpecWithCode server without opening a browser and print headless pairing details.",
+    "Run the Persi server without opening a browser and print headless pairing details.",
   ),
   Command.withHandler((flags) =>
     runServerCommand(flags, {

@@ -4,14 +4,16 @@ import { captureDestinationFrame, findCaptureDestination } from "./feedbackGeome
 const window = (pid, title) => ({ get_pid: () => pid, get_title: () => title });
 
 it("activates only a window of the process authenticated by D-Bus", () => {
-  const target = window(42, "SpecWithCode");
-  expect(findCaptureDestination([window(99, "SpecWithCode"), target], 42, "SpecWithCode")).toBe(target);
-  expect(findCaptureDestination([window(99, "SpecWithCode")], 42, "SpecWithCode")).toBeUndefined();
+  const target = window(42, "Persi");
+  expect(findCaptureDestination([window(99, "Persi"), target], 42, "Persi")).toBe(target);
+  expect(findCaptureDestination([window(99, "Persi")], 42, "Persi")).toBeUndefined();
   expect(findCaptureDestination([target], 42, "Title before navigation")).toBe(target);
 });
 
 it("does not guess between ambiguous windows from the same process", () => {
-  expect(findCaptureDestination([window(42, "Studio"), window(42, "Studio")], 42, "Studio")).toBeUndefined();
+  expect(
+    findCaptureDestination([window(42, "Studio"), window(42, "Studio")], 42, "Studio"),
+  ).toBeUndefined();
   expect(findCaptureDestination([window(42, "A"), window(42, "B")], 42, "C")).toBeUndefined();
 });
 

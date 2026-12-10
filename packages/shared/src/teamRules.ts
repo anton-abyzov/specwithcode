@@ -822,7 +822,7 @@ export type TeamRulesTool = "chrome" | "computerUse" | "google" | "telegram";
 
 const REACH_LABELS: Record<TeamRulesReachPath, string> = {
   phones: "phones",
-  connect: "SpecWithCode Connect",
+  connect: "Persi Connect",
   webhooks: "webhooks",
 };
 

@@ -115,7 +115,7 @@ describe("file-save React lifecycle", () => {
     expect(addToast.mock.calls[0]![0]).toMatchObject({
       type: "error",
       description:
-        "This file is protected from edits inside SpecWithCode. Use another editor to change it.",
+        "This file is protected from edits inside Persi. Use another editor to change it.",
       id: expect.stringContaining("file.txt"),
     });
     expect(renderer!.root.findByType(ReadOnlyProbe).props.readOnly).toBe(true);

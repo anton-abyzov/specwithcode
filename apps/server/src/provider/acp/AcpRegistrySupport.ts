@@ -2107,7 +2107,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     });
 
   // A prepared package command lives in a versioned tools folder that only
-  // SpecWithCode terminals have on PATH. Link it into the user's own command
+  // Persi terminals have on PATH. Link it into the user's own command
   // folder so a system terminal or SSH session on this machine runs it by name
   // too. A command the user put there themselves is never replaced.
   const SHIM_MARKER = "@rem SpecWithCode managed command";

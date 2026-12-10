@@ -558,7 +558,7 @@ it.effect.each([
         const settledSubagent = events.find((event) => event.type === "subagent.updated");
         assert.equal(
           settledSubagent?.payload.progress,
-          `Stopped when SpecWithCode ${trigger === "startup" ? "restarted" : "shut down"}`,
+          `Stopped when Persi ${trigger === "startup" ? "restarted" : "shut down"}`,
         );
         const note = events.find((event) => event.type === "run.background-work-cancelled");
         assert.equal(note?.runId, runId);
@@ -1171,7 +1171,7 @@ it.effect("tells the agent to ask again a question the update closed", () =>
     assert.deepEqual(asked, [[threadId, runId]]);
     const continuation = commands[0]!;
     const text = continuation.type === "message.dispatch" ? continuation.text : "";
-    assert.include(text, "the SpecWithCode update closed your question");
+    assert.include(text, "the Persi update closed your question");
     assert.include(text, "> Which database should I use?");
     assert.include(text, "Ask it again");
     assert.notInclude(text, "Which region?");

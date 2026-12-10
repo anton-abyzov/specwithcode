@@ -136,11 +136,11 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
     // An 18 px tile centred on the name. The name keeps its full 20 px line box, so
     // `truncate`'s overflow clip leaves descenders such as the "p" whole.
     <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
-      <StudioWordmark aria-label="SpecWithCode" className="size-[18px] shrink-0" />
+      <StudioWordmark aria-label="Persi" className="size-[18px] shrink-0" />
       <span
         className={cn("truncate leading-5", onBackdrop ? "text-white/70" : "text-muted-foreground")}
       >
-        SpecWithCode
+        Persi
       </span>
     </span>
   );

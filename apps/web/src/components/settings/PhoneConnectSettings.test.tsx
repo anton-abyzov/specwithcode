@@ -134,7 +134,7 @@ afterEach(() => {
 describe("Your phone", () => {
   it("says where to do it in a window that cannot change this machine's link", () => {
     const view = show(setupOf({ kind: "signed-out" }, { kind: "sign-in", canAct: false }));
-    expect(view.text()).toContain("Open SpecWithCode on Sam's MacBook Pro to do this.");
+    expect(view.text()).toContain("Open Persi on Sam's MacBook Pro to do this.");
     expect(view.buttons()).toEqual([]);
   });
 
@@ -188,7 +188,7 @@ describe("Your phone", () => {
     expect(view.buttons()).toEqual([]);
   });
 
-  it("draws nothing in a build without SpecWithCode Connect or before the machine is known", () => {
+  it("draws nothing in a build without Persi Connect or before the machine is known", () => {
     vi.mocked(hasCloudPublicConfig).mockReturnValue(false);
     expect(show(setupOf(on, { kind: "add-phone" })).empty()).toBe(true);
     act(() => renderer?.unmount());

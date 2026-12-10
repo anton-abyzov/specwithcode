@@ -293,7 +293,7 @@ describe("AppImage runtime environment", () => {
   const appImageBase = () => ({
     APPIMAGE: "/home/a/SpecWithCode.AppImage",
     APPDIR: "/tmp/.mount_Spec1/",
-    ARGV0: "SpecWithCode",
+    ARGV0: "Persi",
     OWD: "/home/a",
     PATH: "/tmp/.mount_Spec1/usr/bin:/usr/local/bin:/usr/bin",
     LD_LIBRARY_PATH: "/tmp/.mount_Spec1/usr/lib:/usr/lib",

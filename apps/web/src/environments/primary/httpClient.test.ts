@@ -29,7 +29,7 @@ function installDesktopWindow() {
     history: { state: null, replaceState: () => {} },
     desktopBridge: bridge,
   });
-  vi.stubGlobal("document", { title: "SpecWithCode" });
+  vi.stubGlobal("document", { title: "Persi" });
 }
 
 function requestedUrls(fetch: ReturnType<typeof vi.fn>): string[] {

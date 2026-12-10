@@ -2,12 +2,12 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Sync between machines: the Sync dialog, its results and the sync fact on machine rows. */
 export const syncRu: PhraseCatalog = {
-  'Update SpecWithCode on {machine} to sync with Git. "Compare all files…" works now.':
-    "Обновите SpecWithCode на {machine}, чтобы синхронизировать через Git. «Сравнить все файлы…» работает уже сейчас.",
+  'Update Persi on {machine} to sync with Git. "Compare all files…" works now.':
+    "Обновите Persi на {machine}, чтобы синхронизировать через Git. «Сравнить все файлы…» работает уже сейчас.",
   "{machine} is offline. Sync needs both machines connected.":
     "{machine} не в сети. Для синхронизации обе машины должны быть подключены.",
-  "This window can only read {machine}, so it cannot sync it. Open SpecWithCode on {machine}, or connect to it with full access.":
-    "Это окно может только читать {machine}, поэтому не может его синхронизировать. Откройте SpecWithCode на {machine} или подключитесь к нему с полным доступом.",
+  "This window can only read {machine}, so it cannot sync it. Open Persi on {machine}, or connect to it with full access.":
+    "Это окно может только читать {machine}, поэтому не может его синхронизировать. Откройте Persi на {machine} или подключитесь к нему с полным доступом.",
   "{machine} does not have this project.": "На {machine} нет этого проекта.",
   "A personal project is not synced between machines.":
     "Личный проект не синхронизируется между машинами.",
@@ -95,8 +95,8 @@ export const syncRu: PhraseCatalog = {
     "Остаётся на {source}: {reason}. «Сравнить все файлы…» может это перенести.",
   'Stays on {source}: it is over a size limit. "Compare all files…" can bring it.':
     "Остаётся на {source}: превышен лимит размера. «Сравнить все файлы…» может это перенести.",
-  "Stays on {source}: update SpecWithCode on {target} first.":
-    "Остаётся на {source}: сначала обновите SpecWithCode на {target}.",
+  "Stays on {source}: update Persi on {target} first.":
+    "Остаётся на {source}: сначала обновите Persi на {target}.",
   "Stays on {source}: {reason}.": "Остаётся на {source}: {reason}.",
   "Stays on {source}: it could not be sent.": "Остаётся на {source}: не удалось отправить.",
   "Needs update · {version}": "Нужно обновление · {version}",
@@ -208,8 +208,8 @@ export const syncRu: PhraseCatalog = {
     "Синхронизация завершена, но не всё продвинуто или отправлено. Причина указана у каждого репозитория.",
   'No answer came for this repository, and it may have moved. "Check again" shows where it stands':
     "По этому репозиторию ответ не пришёл, и он мог продвинуться. «Проверить снова» покажет, в каком он состоянии",
-  "{machine} answered in a way this version does not read. Update SpecWithCode on this machine, then check again.":
-    "{machine} ответила так, что эта версия не может прочитать ответ. Обновите SpecWithCode на этой машине и проверьте снова.",
+  "{machine} answered in a way this version does not read. Update Persi on this machine, then check again.":
+    "{machine} ответила так, что эта версия не может прочитать ответ. Обновите Persi на этой машине и проверьте снова.",
   "Nothing was moved or sent.": "Ничего не продвинуто и не отправлено.",
   "The rest of the extras from {machine} were not sent.":
     "Остальные дополнения с {machine} не отправлены.",
@@ -310,9 +310,9 @@ export const syncRu: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "Не удалось сравнить: репозиторий не удалось прочитать",
   "Over your local network": "По локальной сети",
-  "Over SpecWithCode Connect": "Через SpecWithCode Connect",
-  "Partly over your local network, the rest over SpecWithCode Connect":
-    "Частично по локальной сети, остальное через SpecWithCode Connect",
+  "Over Persi Connect": "Через Persi Connect",
+  "Partly over your local network, the rest over Persi Connect":
+    "Частично по локальной сети, остальное через Persi Connect",
   "{machine}: fetching…": "{machine}: получение…",
   "{machine}: still fetching after {seconds} s…":
     "{machine}: всё ещё получает, прошло {seconds} с…",

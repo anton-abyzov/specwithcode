@@ -194,7 +194,7 @@ export function MessagingSettingsPanel() {
           </p>
           <p className="text-xs">
             {tx(
-              "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in SpecWithCode. Answers arrive while this machine is awake.",
+              "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in Persi. Answers arrive while this machine is awake.",
             )}
           </p>
           {teamRulesLock ? <TeamRulesLockNote lock={teamRulesLock} /> : null}
@@ -204,7 +204,7 @@ export function MessagingSettingsPanel() {
           <p className="px-3 py-3 text-muted-foreground text-sm sm:px-4">
             {renderRich(
               tx(
-                "The SpecWithCode service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.",
+                "The Persi service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.",
               ),
               { serverVersion: config.environment.serverVersion },
             )}

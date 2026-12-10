@@ -142,7 +142,7 @@ const STORAGE_ERROR_TEXT =
   /\bSQLITE\(\d+\)|\bSQLITE_(?:FULL|CANTOPEN|IOERR)|\bENOSPC\b|no space left on device/iu;
 
 /**
- * Whether a cause chain says SpecWithCode could not write its own state: a
+ * Whether a cause chain says Persi could not write its own state: a
  * SQL or event store failure, a full disk, or a database SQLite could not
  * open. Such a turn failed locally, not in the provider.
  */
@@ -212,7 +212,7 @@ function isBackgroundWorkBlocksChangeFailure(error: unknown): boolean {
   return found;
 }
 
-/** The stable code of a failure SpecWithCode recognizes in the cause chain itself. */
+/** The stable code of a failure Persi recognizes in the cause chain itself. */
 function classifiedFailureCode(error: unknown): string | undefined {
   if (isPreviousTurnActiveFailure(error)) return PREVIOUS_TURN_ACTIVE_FAILURE_CODE;
   if (isLocalStorageFailure(error)) return LOCAL_STORAGE_FAILURE_CODE;
@@ -259,7 +259,7 @@ function causeMessage(cause: unknown): string | undefined {
           if (isPreviousTurnActiveFailure(cause)) return PREVIOUS_TURN_ACTIVE_FAILURE_MESSAGE;
           break;
         case "ContextHandoffDeliveryUncertainError":
-          return "SpecWithCode could not confirm whether conversation history reached the provider. Retry the turn to recover the session.";
+          return "Persi could not confirm whether conversation history reached the provider. Retry the turn to recover the session.";
         case "ProviderAdapterTurnStartError":
           message =
             "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";

@@ -100,7 +100,7 @@ export const SCREEN_SHARE_CONTROLLED_REFUSAL =
   "Someone is controlling this Mac's screen from another of your devices right now, so computer use is paused here. It resumes when they stop.";
 
 export const SCREEN_SHARE_VIEWING_REFUSAL =
-  "SpecWithCode is showing another machine's screen on this Mac right now, so computer use is paused here. It resumes when that view is closed.";
+  "Persi is showing another machine's screen on this Mac right now, so computer use is paused here. It resumes when that view is closed.";
 
 const NOT_HERE: ScreenShareLocalState = {
   supported: false,

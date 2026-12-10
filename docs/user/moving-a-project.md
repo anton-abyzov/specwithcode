@@ -17,7 +17,7 @@ in the sidebar. To run the coordinator on the other machine afterwards, choose
 **Continue the coordinator here** in that machine's menu.
 
 Git keeps the copies current afterwards. When a thread starts, or a coordinator
-moves to a machine, SpecWithCode fetches every repository of the project. It leaves
+moves to a machine, Persi fetches every repository of the project. It leaves
 checked-out branches and files alone, and reports when a checkout has updates to pull
 or when it couldn't reach origin. An SSH origin that fails is retried over HTTPS with
 the machine's GitHub login, without changing the remote.
@@ -41,7 +41,7 @@ Sync is Git first. Each machine fetches from its own remote and moves its checke
 out branch forward where that is a plain fast-forward. Nothing is fetched from the
 other machine, nothing is pushed, and no branch is checked out or merged for you.
 A machine moves a branch only to the commit its own fetch for this Sync brought.
-A machine on an older SpecWithCode only fetches, and its rows say **Needs update**.
+A machine on an older Persi only fetches, and its rows say **Needs update**.
 A folder or checkout a machine could not read is never moved and reads **Could not
 be read**, with the machine's reason. When Git was asked to move a checkout and the
 result could not be read back, the row says it may have moved and to check it
@@ -98,7 +98,7 @@ update**; **Compare all files…** works with it meanwhile.
 2. Open the machine menu in the message box and choose **Add to another
    machine…**, then pick the other machine (the **destination**).
    The list holds the machines this app is connected to. A machine on your
-   SpecWithCode Connect account joins it on its own once it allows this one
+   Persi Connect account joins it on its own once it allows this one
    (on that machine: Settings > Machines > **Let another of your machines run
    work here**), with **Connect automatically** on. Tailscale is not needed.
    If that connection fails, the machine is shown under the list with the
@@ -235,7 +235,7 @@ path are listed apart. You then choose one of three things:
 After the move, the done screen names the paths that differ on the source from
 the copy.
 When it can, it splits them into the ones you chose to leave and the ones that
-changed after the handoff, for example a file that a program outside SpecWithCode
+changed after the handoff, for example a file that a program outside Persi
 wrote after the pause. Copy those paths yourself if the coordinator needs them.
 
 Moving without the listed paths needs a captured copy. On network, unknown or
@@ -333,7 +333,7 @@ coordinator moves: running work on the source holds the move until it
 finishes.
 
 Only an up-to-date destination can read this summary. When the destination
-runs an older SpecWithCode, a large project's move stops with _Update the
+runs an older Persi, a large project's move stops with _Update the
 other machine to move the coordinator of a project this large_. Nothing moves
 and the coordinator stays on the source. A small project still moves to an
 older destination. Update both machines and the app you drive the move from.
@@ -356,7 +356,7 @@ branch when their main repository is also copied. A link that points outside
 the project folder is shown in the preview.
 
 The destination pulls the files from the source's private Tailscale address
-first, and falls back to its SpecWithCode Connect address, so either route is
+first, and falls back to its Persi Connect address, so either route is
 enough. It uses the Connect address only after it answers as the source
 machine. The source
 only answers requests that carry a grant for this one copy, and the grant ends
@@ -441,7 +441,7 @@ checklist: whether the project folder is there, whether Git and each enabled
 provider work, and whether each provider is signed in. **Sign in on <machine>**
 opens the provider sign-in for that machine. You can open the same checklist any
 time from **Settings > Machines**, with **Check readiness** on a machine card.
-A machine that runs an older SpecWithCode shows as not checkable; update it
+A machine that runs an older Persi shows as not checkable; update it
 first.
 
 ## Interruptions and refusals
@@ -465,8 +465,8 @@ first.
 - **Add while a coordinator move is unfinished.** Add is refused with **Finish
   handoff**, which reopens the move. A move that already completed does not
   hold Add back.
-- **An older SpecWithCode on the source.** The copy stops with _The source
-  machine runs an older SpecWithCode without folder copy. Update it first._
+- **An older Persi on the source.** The copy stops with _The source
+  machine runs an older Persi without folder copy. Update it first._
   Update the source, or use **Use the folder as it is**.
 - **File names that differ only by case.** macOS folders usually treat
   `Readme.md` and `README.md` as the same file. The preview warns about each

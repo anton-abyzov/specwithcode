@@ -156,7 +156,7 @@ export interface ReclaimResult {
 
 export interface ReclaimOptions {
   readonly dbPath: string;
-  /** The SpecWithCode home: `updates/` and the runtime state live under it. */
+  /** The Persi home: `updates/` and the runtime state live under it. */
   readonly baseDir: string;
   readonly serverRuntimeStatePath: string;
   /** Where VACUUM INTO writes the copy; beside the database by default. */
@@ -235,7 +235,7 @@ export const serviceOrUpdateBlocker = (options: {
       const path = yield* Path.Path;
       const force = options.forceStalePid === true;
       const stalePidHint = (file: string, pid: number) =>
-        ` If no SpecWithCode process has pid ${pid}, ${file} is stale: pass --force-stale-pid.`;
+        ` If no Persi process has pid ${pid}, ${file} is stale: pass --force-stale-pid.`;
       const runtime = yield* readPersistedServerRuntimeState(options.serverRuntimeStatePath).pipe(
         Effect.orElseSucceed(() => Option.none()),
       );
@@ -245,7 +245,7 @@ export const serviceOrUpdateBlocker = (options: {
           return {
             reason: "service-running" as const,
             detail:
-              `SpecWithCode is running (pid ${runtime.value.pid}). Stop the service and the desktop app first.` +
+              `Persi is running (pid ${runtime.value.pid}). Stop the service and the desktop app first.` +
               stalePidHint(options.serverRuntimeStatePath, runtime.value.pid),
           };
         }
@@ -301,7 +301,7 @@ const lockExclusively = Effect.gen(function* () {
   yield* sql`BEGIN EXCLUSIVE`.pipe(
     Effect.catch((cause) =>
       isSqlError(cause)
-        ? fail("in-use", "Another process has the database open. Stop SpecWithCode first.")
+        ? fail("in-use", "Another process has the database open. Stop Persi first.")
         : Effect.fail(cause),
     ),
   );
@@ -423,7 +423,7 @@ export const reclaim = Effect.fn("DatabaseReclaim.reclaim")(function* (options: 
   const log = options.log ?? (() => Effect.void);
   const dbPath = path.resolve(options.dbPath);
   if (!(yield* fs.exists(dbPath))) {
-    return yield* fail("missing", `No SpecWithCode database at ${dbPath}.`);
+    return yield* fail("missing", `No Persi database at ${dbPath}.`);
   }
 
   if (options.dryRun === true) {
@@ -457,7 +457,7 @@ export const reclaim = Effect.fn("DatabaseReclaim.reclaim")(function* (options: 
   if ((yield* HostProcessPlatform) === "win32") {
     return yield* fail(
       "unsupported",
-      "db reclaim cannot replace the database on Windows; nothing was changed. SpecWithCode still deletes superseded events in the background, and new writes reuse the freed space.",
+      "db reclaim cannot replace the database on Windows; nothing was changed. Persi still deletes superseded events in the background, and new writes reuse the freed space.",
     );
   }
 
@@ -498,7 +498,7 @@ export const compactDryRun = Effect.fn("DatabaseReclaim.compactDryRun")(function
   const path = yield* Path.Path;
   const dbPath = path.resolve(options.dbPath);
   if (!(yield* fs.exists(dbPath))) {
-    return yield* fail("missing", `No SpecWithCode database at ${dbPath}.`);
+    return yield* fail("missing", `No Persi database at ${dbPath}.`);
   }
   const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
   return yield* Effect.gen(function* () {
@@ -577,7 +577,7 @@ const rewrite = Effect.fn("DatabaseReclaim.rewrite")(function* (
   const restorePreCompact = (why: string) =>
     Effect.gen(function* () {
       if (!preCompactSaved) return;
-      const moveBack = `Move ${preCompactPath} to ${dbPath} (and delete ${dbPath}-wal and -shm) before starting SpecWithCode`;
+      const moveBack = `Move ${preCompactPath} to ${dbPath} (and delete ${dbPath}-wal and -shm) before starting Persi`;
       const restored = yield* Effect.gen(function* () {
         yield* Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -625,7 +625,7 @@ const rewrite = Effect.fn("DatabaseReclaim.rewrite")(function* (
     if (!(yield* maintenance.verify).valid) {
       return yield* fail(
         "projections-invalid",
-        "The projections need repair first: start SpecWithCode once so it rebuilds them. If this CLI is older than the service that wrote the database, update it first.",
+        "The projections need repair first: start Persi once so it rebuilds them. If this CLI is older than the service that wrote the database, update it first.",
       );
     }
     let retention: ThreadHistoryRetention.ThreadHistoryRetentionResult | null = null;
@@ -633,7 +633,7 @@ const rewrite = Effect.fn("DatabaseReclaim.rewrite")(function* (
       if (!(yield* ThreadHistoryRetention.markerTableExists)) {
         return yield* fail(
           "projections-invalid",
-          "This database predates thread history retention: start the updated SpecWithCode once so it migrates the database, stop it, then run this again.",
+          "This database predates thread history retention: start the updated Persi once so it migrates the database, stop it, then run this again.",
         );
       }
       // The retention deletes in place: save the database first, so any
@@ -790,7 +790,7 @@ const rewrite = Effect.fn("DatabaseReclaim.rewrite")(function* (
                 onFailure: () =>
                   fail(
                     "failed",
-                    `Could not move the copy into place (${Cause.pretty(cause)}) nor the original back. Move ${backupPath} to ${dbPath} before starting SpecWithCode (the checked copy is ${staged}).`,
+                    `Could not move the copy into place (${Cause.pretty(cause)}) nor the original back. Move ${backupPath} to ${dbPath} before starting Persi (the checked copy is ${staged}).`,
                   ),
               }),
             ),

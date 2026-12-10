@@ -24,7 +24,7 @@ describe("resolveStudioMcpToolPresentation", () => {
     }
   });
 
-  it("recognizes every SpecWithCode tool across provider prefixes and completion suffixes", () => {
+  it("recognizes every Persi tool across provider prefixes and completion suffixes", () => {
     for (const tool of STUDIO_MCP_TOOL_NAMES) {
       const presentation = resolveStudioMcpToolPresentation(tool);
       for (const prefix of [

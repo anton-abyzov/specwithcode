@@ -57,7 +57,7 @@ describe("composerHostStatus", () => {
   });
   it("keeps this machine busy, never offline, and quiet inside the grace", () => {
     expect(composerHostStatus({ phase: "reconnecting" }, here).headline).toBe(
-      "SpecWithCode on this machine is busy",
+      "Persi on this machine is busy",
     );
     expect(
       composerHostStatus({ phase: "reconnecting" }, { ...here, graceElapsed: false }),

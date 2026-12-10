@@ -99,9 +99,7 @@ describe("FirstFeatureGuideView", () => {
     button("Remove the sample project")!.click();
     expect(handlers.onRemove).toHaveBeenCalledOnce();
     await show(end, { finishedStored: true, removing: "confirm", reviewAll: "done" });
-    expect(text()).toContain(
-      "Remove First feature from SpecWithCode? Its folder and files stay on disk.",
-    );
+    expect(text()).toContain("Remove First feature from Persi? Its folder and files stay on disk.");
     expect(text()).toContain("On for all projects on this Mac.");
     button("Remove")!.click();
     expect(handlers.onRemoveConfirm).toHaveBeenCalledOnce();

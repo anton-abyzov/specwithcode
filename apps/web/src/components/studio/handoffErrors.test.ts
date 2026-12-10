@@ -11,12 +11,12 @@ describe("plainHandoffError", () => {
         destination: "m5",
       }),
     ).toBe(
-      "Only SpecWithCode on m4 can send secrets. Untick Secrets to copy without them, or start this copy in the SpecWithCode window on m4.",
+      "Only Persi on m4 can send secrets. Untick Secrets to copy without them, or start this copy in the Persi window on m4.",
     );
     expect(
       plainHandoffError("This connection requires settings:write.", "copy", { source: "m4" }),
     ).toBe(
-      "This window's sign-in on m4 doesn't allow this step (settings:write). Start this copy in the SpecWithCode window on m4.",
+      "This window's sign-in on m4 doesn't allow this step (settings:write). Start this copy in the Persi window on m4.",
     );
   });
 

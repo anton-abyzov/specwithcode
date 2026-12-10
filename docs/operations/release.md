@@ -1,12 +1,12 @@
 # Release Checklist
 
-> For maintainers. Using SpecWithCode? See [docs/user](../user/).
+> For maintainers. Using Persi? See [docs/user](../user/).
 
 Releases are cut by `scripts/release/release.sh` (on the M4, or through `release-macos.yml`), which
 publishes the signed macOS app, the fleet assets and the npm package, and by
 `.github/workflows/release-windows-linux.yml`, which adds the Windows and Linux desktop apps to the
 same release. The runbook for both, including Windows code signing and the Linux glibc floor, is
-[Releasing SpecWithCode](../studio/releasing.md). This page keeps the pieces that sit beside it.
+[Releasing Persi](../studio/releasing.md). This page keeps the pieces that sit beside it.
 
 The upstream six-target pipeline (`.github/workflows/release.yml` with `release-desktop.yml`:
 nightly and preview channels every 30 minutes, npm OIDC publishing, the Vercel hosted web app and
@@ -19,7 +19,7 @@ There is no per-PR signed preview. For a Mac build of a branch, run
 `gh workflow run desktop-macos-unsigned.yml -f ref=<branch>`; signed builds come only from
 `release-macos.yml` through `scripts/release/release.sh`.
 
-## SpecWithCode Connect relay deployment
+## Persi Connect relay deployment
 
 The relay is a shared control plane versioned separately from client releases. Every client build
 must point at the same relay so users see the same linked environments on every device and
@@ -119,7 +119,7 @@ A deleted legacy tunnel keeps its allocation, so its hostname is kept. When the 
 - On a build with recovery, the connector is rejected and the host requests a replacement tunnel at
   the same hostname.
 - On an older build with a CLI link, startup provisions a new tunnel.
-- On an older build linked from web or mobile, the host stays offline until SpecWithCode on that computer
+- On an older build linked from web or mobile, the host stays offline until Persi on that computer
   is updated.
 
 Ship the web and mobile builds that show the offline reason before enabling legacy cleanup, so a
@@ -136,7 +136,7 @@ column in its first deploy with this change; the legacy switch stays `off` until
    They include ones the reaper skips, so they are an upper bound on the backlog. The share of `wouldDeleteLegacy` in each sweep's `scanned` estimates how
    much of that total is eligible.
 3. Run the legacy steps of the disposable-host canary below.
-4. Before enabling, confirm the web and mobile builds that show the "update SpecWithCode on that computer"
+4. Before enabling, confirm the web and mobile builds that show the "update Persi on that computer"
    message are live. Without them, a user whose older host lost its tunnel only sees it as offline.
 5. Set the legacy mode to `enabled`. One sweep deletes at most 200 tunnels, four at a time, and
    stops starting new deletions after 90 seconds. A backlog of 20,000 takes about 8 hours if each
@@ -151,7 +151,7 @@ fields across sweeps.
 Set the legacy mode back to `off` and deploy if any of these happen:
 
 - `failed` stays above a few per sweep. Read the warning log for the Cloudflare error.
-- Users report an environment that is offline with the update message after they have updated SpecWithCode
+- Users report an environment that is offline with the update message after they have updated Persi
   Code on that computer and restarted it.
 - Relay request errors rise while sweeps run. Deletions share the D1 database with request
   handlers.
@@ -163,12 +163,12 @@ recover as described above.
 ### Disposable-host canary
 
 This test has not been run against a real Cloudflare account. Run it against a disposable relay
-stage, test Cloudflare account, disposable host, and disposable SpecWithCode home. Keep production cleanup at
-`off` or `dry-run` until it passes. Do not stop a daily-use SpecWithCode server.
+stage, test Cloudflare account, disposable host, and disposable Persi home. Keep production cleanup at
+`off` or `dry-run` until it passes. Do not stop a daily-use Persi server.
 
 1. Deploy the disposable stage with cleanup `dry-run`. Link a first disposable environment through
    web or mobile settings and confirm its tunnel is healthy and recovery is registered.
-2. Stop that host and restart the same SpecWithCode home on a different local port. Confirm the public
+2. Stop that host and restart the same Persi home on a different local port. Confirm the public
    hostname reaches the new port and sends nothing to the old one.
 3. Link a second disposable environment with a server build that predates recovery registration.
    Capture its managed `cloudflared` child PID, confirm it belongs to that host, and pause only that
@@ -286,6 +286,6 @@ blockmaps, with a 60 MB maximum for a representative sidecar-to-sidecar update.
   [desktop app](../studio/desktop-app.md#signing-and-notarization).
 - Windows: Azure Trusted Signing in `release-windows-linux.yml`, on when all seven `AZURE_*`
   secrets exist; setup and secret names in
-  [Releasing SpecWithCode](../studio/releasing.md#windows-code-signing).
+  [Releasing Persi](../studio/releasing.md#windows-code-signing).
 - Linux: AppImage and `.deb` are not signed; `SHA256SUMS-windows-linux` on the release lists their
   digests.

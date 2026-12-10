@@ -1,6 +1,6 @@
 # Design guidelines
 
-SpecWithCode has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
+Persi has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
 
 `apps/web/src/designTokens.guard.test.ts` fails when a stylesheet or component goes around the tokens. Run it with `node ../../node_modules/vite-plus/bin/vp test run src/designTokens.guard.test.ts` from `apps/web`.
 

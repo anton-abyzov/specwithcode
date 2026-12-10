@@ -1,7 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2";
 
 /**
- * Managed SpecWithCode Connect endpoints. The relay names each tunnel host
+ * Managed Persi Connect endpoints. The relay names each tunnel host
  * `<slug(namespace)>-<sha256(namespace:userId:environmentId)[0..16]>.<baseDomain>`
  * (infra/relay/src/deploymentConfig.ts). The relay's own host (`relay.<base>`)
  * lives in the same zone, so a plain suffix match is not enough: a managed host
@@ -87,7 +87,7 @@ const SHARED_HOSTING_SUFFIXES = new Set([
  * Whether `name` may serve as a managed base domain: a valid DNS name of at
  * least two labels that is not a public suffix anyone can register under
  * (`co.uk`, `github.io`), since every single label directly above it then
- * counts as a SpecWithCode Connect address.
+ * counts as a Persi Connect address.
  */
 export function isAcceptableManagedBaseDomain(name: string): boolean {
   if (!isDnsName(name)) return false;

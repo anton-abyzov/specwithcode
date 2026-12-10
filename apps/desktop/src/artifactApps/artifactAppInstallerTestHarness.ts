@@ -142,7 +142,7 @@ export const hostLayer = (input: {
     ArtifactAppInstaller.ArtifactAppInstallerHost,
     ArtifactAppInstaller.ArtifactAppInstallerHost.of({
       platform: input.platform,
-      displayName: "SpecWithCode",
+      displayName: "Persi",
       scheme: "studio",
       bundleIdPrefix: "com.specweave.studio",
       appUserModelId: "com.specweave.studio",

@@ -189,7 +189,7 @@ it.effect("checkpoint capture skips untracked nested repositories without a comm
     // Checkpoint commits are attributable to nobody: the address cannot belong to an account.
     assert.strictEqual(
       (yield* git(["log", "-1", "--format=%an <%ae> / %cn <%ce>", checkpointRef])).stdout,
-      "SpecWithCode <noreply@specweave-studio.invalid> / SpecWithCode <noreply@specweave-studio.invalid>\n",
+      "Persi <noreply@specweave-studio.invalid> / Persi <noreply@specweave-studio.invalid>\n",
     );
     assert.strictEqual((yield* git(["ls-tree", "-r", checkpointRef, "--", nested])).stdout, "");
     assert.strictEqual((yield* git(["ls-tree", checkpointRef, "--", "another empty"])).stdout, "");

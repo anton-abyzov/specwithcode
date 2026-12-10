@@ -486,7 +486,7 @@ describe.skipIf(soffice === null)("docx writer in LibreOffice", () => {
       const edited: OfficeDocument = {
         blocks: [
           ...opened.document.blocks,
-          { type: "heading", level: 2, runs: [{ text: "Added in SpecWithCode" }] },
+          { type: "heading", level: 2, runs: [{ text: "Added in Persi" }] },
           { type: "list", ordered: true, items: [{ level: 0, runs: [{ text: "New step" }] }] },
         ],
       };
@@ -498,7 +498,7 @@ describe.skipIf(soffice === null)("docx writer in LibreOffice", () => {
         "Quarterly plan",
         "First bullet",
         "Revenue",
-        "Added in SpecWithCode",
+        "Added in Persi",
         "New step",
       ]) {
         expect(text).toContain(expected);
@@ -507,7 +507,7 @@ describe.skipIf(soffice === null)("docx writer in LibreOffice", () => {
       expect(reopened.document.blocks.at(-2)).toEqual({
         type: "heading",
         level: 2,
-        runs: [{ text: "Added in SpecWithCode" }],
+        runs: [{ text: "Added in Persi" }],
       });
     } finally {
       NodeFS.rmSync(scratch, { recursive: true, force: true });

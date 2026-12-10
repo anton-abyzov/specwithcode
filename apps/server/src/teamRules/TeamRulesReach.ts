@@ -26,7 +26,7 @@ export const isPhoneSession = (session: Pick<RuledSession, "subject" | "deviceTy
   session.subject.startsWith(PHONE_LINK_SUBJECT) ||
   (session.deviceType !== undefined && PHONE_DEVICE_TYPES.has(session.deviceType));
 
-/** A session SpecWithCode Connect renews. A hold must not cut it off (see D-02). */
+/** A session Persi Connect renews. A hold must not cut it off (see D-02). */
 export const isConnectSubject = (subject: string | undefined) => subject === CONNECT_SUBJECT;
 
 /** Whether any reach rule could ever end this session, so only those sockets need to watch. */

@@ -291,7 +291,7 @@ export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
 /**
  * What the agent tool studio_project_create takes beyond a plain create, as
  * the New project dialog does: the machine, the parent folder and GitHub.
- * All optional; a machine on an older SpecWithCode ignores them, so the
+ * All optional; a machine on an older Persi ignores them, so the
  * caller checks its `projectCreateOptions` feature first.
  */
 export const ProjectCreateToolOptions = Schema.Struct({
@@ -1235,7 +1235,7 @@ export const ProjectCreateFailureReason = Schema.Literals([
   "git_init_failed",
   /** Every numbered folder name for the project was taken. */
   "name_exhausted",
-  /** The parent is one of the folders SpecWithCode never makes folders in. */
+  /** The parent is one of the folders Persi never makes folders in. */
   "refused",
 ]);
 export type ProjectCreateFailureReason = typeof ProjectCreateFailureReason.Type;

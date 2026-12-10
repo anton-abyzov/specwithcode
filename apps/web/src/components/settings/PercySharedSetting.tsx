@@ -1,7 +1,7 @@
 /**
  * "Use my Persi on <machine>" (1448 D-12, AC-22): the owner's switch for the
  * window's own machine, the account's machines with each one's state, and
- * "Undo the merge". Persi belongs to the SpecWithCode Connect account; each
+ * "Undo the merge". Persi belongs to the Persi Connect account; each
  * machine joins once its own switch is on, and the servers link themselves.
  *
  * The switch is saved by `personalLink.setShared` on the machine it changes,
@@ -421,10 +421,11 @@ export function PercySharedSetting() {
           seconds,
         });
       case "account":
-        return tx(
-          "Handing {machine} access to {here} through SpecWithCode Connect (up to {seconds} s)…",
-          { here, machine, seconds },
-        );
+        return tx("Handing {machine} access to {here} through Persi Connect (up to {seconds} s)…", {
+          here,
+          machine,
+          seconds,
+        });
     }
   };
 

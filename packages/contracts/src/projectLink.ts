@@ -655,7 +655,7 @@ export class ProjectLinkError extends Schema.TaggedError<ProjectLinkError>()("Pr
       standby_unreachable:
         "The Mac that takes over automatically did not answer. Choose Change anyway to go ahead without it.",
       needs_update:
-        "One of the two machines is on a version from before every machine ran its own coordinator. Update SpecWithCode on both, then link again.",
+        "One of the two machines is on a version from before every machine ran its own coordinator. Update Persi on both, then link again.",
     };
     // A needs_update detail names its own update; the default speaks of equal coordinators.
     if (this.code === "needs_update" && this.detail) return this.detail;

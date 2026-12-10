@@ -342,7 +342,7 @@ export const make = Effect.gen(function* () {
     });
     created.on("blur", () => {
       if (now() < heldUntil) return;
-      // A window of this app taking the focus on purpose (Open in SpecWithCode) hides too.
+      // A window of this app taking the focus on purpose (Open in Persi) hides too.
       conceal();
     });
     created.on("focus", () => {

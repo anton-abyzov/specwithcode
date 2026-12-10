@@ -51,7 +51,7 @@ export function getProviderSummary(
       headline: tx("Disabled"),
       detail:
         provider.message ??
-        tx("This provider is installed but disabled for new sessions in SpecWithCode."),
+        tx("This provider is installed but disabled for new sessions in Persi."),
     };
   }
   if (!provider.installed) {

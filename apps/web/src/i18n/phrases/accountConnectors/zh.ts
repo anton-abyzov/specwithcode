@@ -10,8 +10,8 @@ export const accountConnectorsZh: PhraseCatalog = {
   "Claude Code on {machine} did not answer.": "{machine} 上的 Claude Code 没有响应。",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "{machine} 上的 Claude Code 未登录 claude.ai。",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "请更新 {machine} 上的 SpecWithCode 以查看其 claude.ai 连接器。",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "请更新 {machine} 上的 Persi 以查看其 claude.ai 连接器。",
   "This claude.ai account has no connectors.": "此 claude.ai 账户没有连接器。",
   "As reported by Claude Code on {machine}, {time}": "由 {machine} 上的 Claude Code 报告，{time}",
   "Sign in once": "登录一次",

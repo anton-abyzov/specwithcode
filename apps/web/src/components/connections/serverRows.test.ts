@@ -106,7 +106,7 @@ describe("serverRowSteps", () => {
       { tool: "codex", input: { action: "disable", connectionId: "codex:a" } },
     ]);
   });
-  it("turns on only what SpecWithCode can turn back on", () => {
+  it("turns on only what Persi can turn back on", () => {
     expect(serverRowSteps(row!, "enable").map((step) => step.tool)).toEqual(["opencode"]);
   });
   it("removes it from every tool that has it", () => {

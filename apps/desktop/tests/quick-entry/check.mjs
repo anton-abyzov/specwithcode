@@ -7,7 +7,7 @@
 //   1. opens the pop-up the way the app menu and the tray do, and checks its window role,
 //      its size and that it started a draft in a plain chat (a new home has no Persi);
 //   2. sends a message with Enter and waits for the reply in the pop-up, which grows;
-//   3. hands the conversation to the main window with "Open in SpecWithCode";
+//   3. hands the conversation to the main window with "Open in Persi";
 //   4. checks the shortcut rules: a free chord is accepted, a system chord is refused;
 //   5. opens Settings > Quick ask;
 //   6. reopens the pop-up and checks it was on screen within 200 ms.
@@ -320,7 +320,7 @@ try {
   await shot(quick, "04-reply-dark");
   await quick.emulateMedia({ colorScheme: "light" });
 
-  // 3. Open in SpecWithCode: the main window shows the same conversation.
+  // 3. Open in Persi: the main window shows the same conversation.
   await quick.locator("[data-quick-ask-open]").click();
   await main.getByText(`E2E fake agent reply ${TOKEN}`).first().waitFor({ timeout: 30_000 });
   result.checks.openedInApp = main.url();

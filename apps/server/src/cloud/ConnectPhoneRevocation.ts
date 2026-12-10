@@ -1,5 +1,5 @@
 /**
- * Ending a removed SpecWithCode Connect phone's access to this environment. A
+ * Ending a removed Persi Connect phone's access to this environment. A
  * phone is known here only by the DPoP key its `cloud-connect` sessions are
  * bound to. The relay orders this environment to end those sessions when the
  * owner removes a phone elsewhere; revoking a phone here tells the relay, so
@@ -413,10 +413,9 @@ const make = Effect.gen(function* () {
             yield* changePending((entries) => withoutEntry(entries, entry));
           }
           if (pending.length > left) {
-            yield* Effect.logInfo(
-              "Sent pending phone removals to the SpecWithCode Connect account",
-              { sent: pending.length - left },
-            );
+            yield* Effect.logInfo("Sent pending phone removals to the Persi Connect account", {
+              sent: pending.length - left,
+            });
           }
           return left;
         }),
@@ -489,7 +488,7 @@ const make = Effect.gen(function* () {
           : Effect.void,
       ),
       Effect.catchCause((cause) =>
-        Effect.logWarning("Could not check SpecWithCode Connect for removed phones", {
+        Effect.logWarning("Could not check Persi Connect for removed phones", {
           cause,
         }).pipe(Effect.as(0)),
       ),
@@ -518,7 +517,7 @@ export const removeClientKeyAtRelay = Effect.fn("environment.cloud.removeClientK
     const connection = yield* readRelayConnectionStrictly;
     if (connection === null) {
       yield* Effect.logWarning(
-        "Not linked to SpecWithCode Connect; the phone was revoked on this computer only",
+        "Not linked to Persi Connect; the phone was revoked on this computer only",
       );
       return "not-linked" as RelayPhoneRemoval;
     }
@@ -545,14 +544,14 @@ export const removeClientKeyAtRelay = Effect.fn("environment.cloud.removeClientK
     }
     if (!result.removed) {
       // Expected for a browser or another non-phone Connect client.
-      yield* Effect.logDebug("SpecWithCode Connect has no phone with this key to remove");
+      yield* Effect.logDebug("Persi Connect has no phone with this key to remove");
       return "not-a-phone" as RelayPhoneRemoval;
     }
     return "removed" as RelayPhoneRemoval;
   },
   Effect.catchCause((cause) =>
     Effect.logWarning(
-      "Could not remove the phone from the SpecWithCode Connect account yet; it was revoked on this computer",
+      "Could not remove the phone from the Persi Connect account yet; it was revoked on this computer",
       { cause },
     ).pipe(Effect.as("failed" as RelayPhoneRemoval)),
   ),

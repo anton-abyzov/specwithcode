@@ -206,7 +206,7 @@ describe("buildRuntimeInstructions", () => {
 
   it("saves documents as reports and never links provider-hosted pages", () => {
     const reports = STUDIO_REPORTS_INSTRUCTIONS;
-    expect(reports).toContain("live in SpecWithCode");
+    expect(reports).toContain("live in Persi");
     expect(reports).toContain("studio_report_save");
     expect(reports).toContain("the increment's reports/ folder");
     expect(reports).toContain("link the saved file");

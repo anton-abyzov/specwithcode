@@ -375,7 +375,7 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
       status: "requires-auth",
       auth: currentSession.auth,
       ...(currentSession.reapprovalRequired
-        ? { errorMessage: currentSession.message ?? "Approve this device again in SpecWithCode." }
+        ? { errorMessage: currentSession.message ?? "Approve this device again in Persi." }
         : {}),
     };
   }

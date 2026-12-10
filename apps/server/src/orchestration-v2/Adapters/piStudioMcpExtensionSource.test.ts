@@ -57,7 +57,7 @@ async function systemPromptFor(env: Record<string, string> = {}): Promise<string
 }
 
 describe("Pi response style", () => {
-  it("carries the cloud-resources rule with and without the SpecWithCode tools (1679)", async () => {
+  it("carries the cloud-resources rule with and without the Persi tools (1679)", async () => {
     const { STUDIO_CLOUD_RESOURCES_INSTRUCTIONS } =
       await import("../../provider/RuntimeInstructions.ts");
     assert.include(await systemPromptFor(), STUDIO_CLOUD_RESOURCES_INSTRUCTIONS);

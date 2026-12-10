@@ -185,13 +185,13 @@ const render = () =>
   });
 
 describe("BrowserExtensionCard", () => {
-  it("turns the SpecWithCode Browser preference for Claude threads on and off", async () => {
+  it("turns the Persi Browser preference for Claude threads on and off", async () => {
     await render();
     const toggle = () =>
       renderer.root.find(
         (node) =>
           typeof node.type !== "string" &&
-          node.props["aria-label"] === "Use SpecWithCode Browser in Claude threads" &&
+          node.props["aria-label"] === "Use Persi Browser in Claude threads" &&
           node.props.onCheckedChange !== undefined,
       );
     expect(text()).toContain("Claude threads there start without");

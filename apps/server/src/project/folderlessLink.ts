@@ -28,11 +28,11 @@ export const folderlessLinkRoot = (projectId: string): string =>
 
 /** Added to `needs_update` when the other machine predates links of copies with no folder. */
 export const FOLDERLESS_LINK_NEEDS_UPDATE =
-  "This project has no folder, and the other machine cannot link one yet. Update SpecWithCode there, then link again.";
+  "This project has no folder, and the other machine cannot link one yet. Update Persi there, then link again.";
 
 /** The upgrade message for a named machine, said before anything is created or written. */
 export const folderlessLinkUpdateMessage = (machineLabel: string): string =>
-  `This project has no folder, and ${machineLabel} runs an older SpecWithCode that cannot link one. Update SpecWithCode on ${machineLabel}, then add the project there again.`;
+  `This project has no folder, and ${machineLabel} runs an older Persi that cannot link one. Update Persi on ${machineLabel}, then add the project there again.`;
 
 /** Why a copy with no folder and a folder-backed copy are not linked. */
 export const folderlessMismatchDetail = (ownFolderless: boolean): string =>

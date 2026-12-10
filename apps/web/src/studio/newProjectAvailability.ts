@@ -20,7 +20,7 @@ export function projectMachineUnavailableReason(input: {
 }): string | null {
   if (!input.canOperate) return "Read-only access: this device may not create projects there.";
   if (!input.online) return `${input.status.replace(/[.…\s]*$/, "")}: it cannot be used right now.`;
-  if (!input.supportsCreate) return "Needs a newer SpecWithCode to create projects.";
+  if (!input.supportsCreate) return "Needs a newer Persi to create projects.";
   return null;
 }
 

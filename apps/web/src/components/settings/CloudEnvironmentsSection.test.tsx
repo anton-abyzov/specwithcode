@@ -151,8 +151,8 @@ describe("CloudEnvironmentsSection", () => {
     expect(text(byData("data-cloud-token-closed"))).toMatch(/No Hetzner token/);
     await act(async () => byData("data-cloud-set-up").props.onClick());
     const form = byData("data-cloud-token-form");
-    expect(text(form)).toMatch(/project only for SpecWithCode/);
-    expect(text(form)).toMatch(/never sent to SpecWithCode servers/);
+    expect(text(form)).toMatch(/project only for Persi/);
+    expect(text(form)).toMatch(/never sent to Persi servers/);
     expect(form.findByType("input").props.type).toBe("password");
     expect(queryData("data-cloud-create")).toHaveLength(0);
   });

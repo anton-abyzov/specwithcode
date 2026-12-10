@@ -319,7 +319,7 @@ export function useVoiceCall(
     };
   }, [bridge]);
   const unavailableReason = !bridge
-    ? "Voice needs the SpecWithCode app on macOS or Linux."
+    ? "Voice needs the Persi app on macOS or Linux."
     : (coordinatorProblem ??
       (!settingsLoaded
         ? "Voice settings are still loading…"
@@ -383,7 +383,7 @@ export function useVoiceCall(
         phase: "error",
         error:
           status?.reason ??
-          "Microphone access is off for SpecWithCode. Turn it on in System Settings, then call again.",
+          "Microphone access is off for Persi. Turn it on in System Settings, then call again.",
       });
       return;
     }

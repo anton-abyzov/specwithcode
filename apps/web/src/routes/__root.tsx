@@ -224,7 +224,7 @@ function RootRouteView() {
         <StandalonePageHeader
           eyebrow={APP_DISPLAY_NAME}
           title="This window shows one installed page"
-          description="Open SpecWithCode to use the rest of the app."
+          description="Open Persi to use the rest of the app."
         />
       </StandalonePage>
     );
@@ -237,7 +237,7 @@ function RootRouteView() {
         <StandalonePageHeader
           eyebrow={APP_DISPLAY_NAME}
           title="This window shows one machine's screen"
-          description="Open SpecWithCode to use the rest of the app."
+          description="Open Persi to use the rest of the app."
         />
       </StandalonePage>
     );
@@ -424,8 +424,8 @@ function ArtifactAppLayout({ authenticated }: { readonly authenticated: boolean 
       <StandalonePage tone="brand">
         <StandalonePageHeader
           eyebrow={APP_DISPLAY_NAME}
-          title="This app needs SpecWithCode"
-          description="Open SpecWithCode and finish signing in, then open this app again."
+          title="This app needs Persi"
+          description="Open Persi and finish signing in, then open this app again."
         />
       </StandalonePage>
     );
@@ -456,8 +456,8 @@ function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boole
       <StandalonePage tone="brand">
         <StandalonePageHeader
           eyebrow={APP_DISPLAY_NAME}
-          title="Quick ask needs SpecWithCode"
-          description="Open SpecWithCode and finish signing in, then press the shortcut again."
+          title="Quick ask needs Persi"
+          description="Open Persi and finish signing in, then press the shortcut again."
         />
       </StandalonePage>
     );

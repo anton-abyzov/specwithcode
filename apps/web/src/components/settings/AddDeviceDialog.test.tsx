@@ -143,6 +143,6 @@ describe("Add a device or machine", () => {
     });
     expect(view.has("data-next-step")).toBe(true);
     expect(view.qr()).toEqual([]);
-    expect(view.text()).toContain("once M4 is on SpecWithCode Connect");
+    expect(view.text()).toContain("once M4 is on Persi Connect");
   });
 });

@@ -466,7 +466,7 @@ function ConnectAdminView(props: ConnectAdminViewProps) {
                   ? tx("No account matches that search.")
                   : viewFilters(props.view)
                     ? tx("No account matches these filters.")
-                    : tx("No one has signed in to SpecWithCode Connect yet.")}
+                    : tx("No one has signed in to Persi Connect yet.")}
               </Notice>
             ) : (
               list.value.accounts.map((account) => (
@@ -774,7 +774,7 @@ function ConnectAdminPage({
 }
 
 /**
- * Settings > Connect admin: who uses SpecWithCode Connect, with each account's
+ * Settings > Connect admin: who uses Persi Connect, with each account's
  * machines and phones, and what an owner can change: an account's machine
  * limit, a machine's link, a phone. The relay answers only for an owner, so
  * for anyone else this page has nothing to show.
@@ -810,7 +810,7 @@ export function ConnectAdminSettings(props: {
               </Button>
             </div>
           ) : (
-            <Notice>{tx("This page is only for the owners of SpecWithCode Connect.")}</Notice>
+            <Notice>{tx("This page is only for the owners of Persi Connect.")}</Notice>
           )}
         </SettingsSection>
       )}

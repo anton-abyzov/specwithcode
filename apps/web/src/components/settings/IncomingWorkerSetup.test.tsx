@@ -249,7 +249,7 @@ describe("incoming worker setup view", () => {
         onGranted={vi.fn()}
       />,
     );
-  /** This app manages access here and holds only a SpecWithCode Connect sign-in on m1. */
+  /** This app manages access here and holds only a Persi Connect sign-in on m1. */
   const connectSignInThere = (environmentId: EnvironmentId, scope: string) =>
     environmentId === here || scope === AuthOrchestrationOperateScope;
   it("enables Allow through the shared Connect account when m1 takes its line that way", () => {
@@ -401,12 +401,12 @@ describe("incoming worker setup view", () => {
     );
     await act(async () => renderer!.unmount());
   });
-  it("names the SpecWithCode Connect switch when this machine has no Connect address to hand over", async () => {
+  it("names the Persi Connect switch when this machine has no Connect address to hand over", async () => {
     vi.mocked(useEnvironmentScope).mockImplementation(connectSignInThere as never);
     vi.mocked(requestConfirmDialog).mockResolvedValue(true);
     // What the join line's maker reports when this machine is not linked to Connect.
     vi.mocked(joinAccountMachineForWorkers).mockRejectedValue(
-      Object.assign(new Error("This machine is not linked to SpecWithCode Connect."), {
+      Object.assign(new Error("This machine is not linked to Persi Connect."), {
         reason: "connect_not_linked",
       }),
     );
@@ -428,7 +428,7 @@ describe("incoming worker setup view", () => {
     await act(async () => renderer!.root.findByType("button").props.onClick());
     expect(onGranted).not.toHaveBeenCalled();
     expect(renderer!.root.findByProps({ role: "alert" }).props.children).toBe(
-      "SpecWithCode Connect is off on m4, so m1 has no address to reach it. On m4, turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow again.",
+      "Persi Connect is off on m4, so m1 has no address to reach it. On m4, turn on the Persi Connect switch in Settings > Machines, then choose Allow again.",
     );
     await act(async () => renderer!.unmount());
   });
@@ -451,7 +451,7 @@ describe("incoming worker setup view", () => {
         onGranted={vi.fn()}
       />,
     );
-    expect(waiting).toContain("Open SpecWithCode on m1 and type this code:");
+    expect(waiting).toContain("Open Persi on m1 and type this code:");
     expect(waiting).toMatch(/data-device-waiting-code[^>]*>K7QX2M</);
     expect(waiting).not.toContain("Connect to m1 first.");
     expect(waiting).toMatch(/<button[^>]* disabled=""[^>]*>Allow m1<\/button>/);

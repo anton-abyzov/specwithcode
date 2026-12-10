@@ -228,7 +228,7 @@ export async function confirmAppRestartForUpdate(
   const question =
     listed && checked !== null
       ? describeListedRestart({
-          title: `Restart to install SpecWithCode ${options.version ?? "the update"}?`,
+          title: `Restart to install Persi ${options.version ?? "the update"}?`,
           continues: working.every((blocker) => blocker.continuesAfterRestart === true),
           folderCopies: checked.folderCopies ?? 0,
         })

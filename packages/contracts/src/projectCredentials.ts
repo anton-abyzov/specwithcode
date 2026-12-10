@@ -143,7 +143,7 @@ export function parseProjectCredentialsManifest(value: unknown): ProjectCredenti
     for (const key of Object.keys(raw))
       if (!ENTRY_KEYS.has(key)) return fail(`${at} has a key that is not id, skip or note.`);
     if (typeof raw.id !== "string" || !ID_SET.has(raw.id))
-      return fail(`${at}: id is not a credential SpecWithCode knows.`);
+      return fail(`${at}: id is not a credential Persi knows.`);
     if (seen.has(raw.id)) return fail(`${at}: id is listed twice.`);
     seen.add(raw.id);
     if (raw.skip !== undefined && typeof raw.skip !== "boolean")
@@ -343,7 +343,7 @@ const command = bounded(4700);
 
 /**
  * Where this machine has the credential's command-line tool. `terminal`: a new Terminal
- * window finds it. `app`: only SpecWithCode's own folders hold it, so its commands name the
+ * window finds it. `app`: only Persi's own folders hold it, so its commands name the
  * full path. `project`: the project's own copy, run through npx in `folder`. `missing`.
  */
 export const ProjectCredentialToolState = Schema.Literals([

@@ -95,7 +95,7 @@ export const addRepositoryToThread = Effect.fn("ThreadRepositories.add")(functio
   if (!input.usesWorktrees)
     return yield* refuse(
       worktreePath === null ? "not_in_worktree" : "invalid_request",
-      "Use worktrees is off for this project, so a thread cannot add worktrees and works in the project folder. The user can turn on Use worktrees in the project's settings (in SpecWithCode, with the one-click button the thread shows).",
+      "Use worktrees is off for this project, so a thread cannot add worktrees and works in the project folder. The user can turn on Use worktrees in the project's settings (in Persi, with the one-click button the thread shows).",
     );
   if (worktreePath === null || branch === null)
     return yield* refuse(

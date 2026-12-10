@@ -255,7 +255,7 @@ export function AddServerFlow({
         change,
         refusal: unbound
           ? {
-              text: "Update SpecWithCode on {machine} to add servers from here.",
+              text: "Update Persi on {machine} to add servers from here.",
               values: { machine: target.label },
             }
           : change !== null
@@ -539,7 +539,7 @@ export function AddServerFlow({
                       toolLabels[choice.tool]
                     ) : (
                       <span className="text-muted-foreground">
-                        {tx("SpecWithCode cannot add web addresses to {tool}", {
+                        {tx("Persi cannot add web addresses to {tool}", {
                           tool: toolLabels[choice.tool],
                         })}
                       </span>

@@ -16,7 +16,7 @@ export const McpServerName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_][A-Za-z0-9_.:@-]{0,127}$/u),
 );
 
-/** Tools SpecWithCode can ask about their sign-in, and start one for. */
+/** Tools Persi can ask about their sign-in, and start one for. */
 export const McpSignInTool = Schema.Literals(["codex", "claude"]);
 export type McpSignInTool = typeof McpSignInTool.Type;
 

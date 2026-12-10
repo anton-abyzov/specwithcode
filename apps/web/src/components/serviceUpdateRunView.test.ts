@@ -112,7 +112,7 @@ describe("describeAutomaticInstallWait", () => {
     expect(describeAutomaticInstallWait([], { pauseAt, nowMs, formatTime })).toEqual({
       line: "Installs at 2:41 PM. Running turns pause then and continue after the update.",
       detail:
-        "The update has waited for running work to finish. Then SpecWithCode pauses the running turns, installs and restarts its background service, and the paused turns continue where they left off. Install now does it right away; Later waits another hour.",
+        "The update has waited for running work to finish. Then Persi pauses the running turns, installs and restarts its background service, and the paused turns continue where they left off. Install now does it right away; Later waits another hour.",
       pauseAt,
     });
     // Due already: the agent's next pass pauses the work, minutes away.
@@ -209,7 +209,7 @@ describe("describeServiceUpdateRun", () => {
     );
     expect(view).toMatchObject({
       tone: "loading",
-      title: "Installing SpecWithCode 1.0.70",
+      title: "Installing Persi 1.0.70",
       warning: null,
       action: null,
       label: "Installing, 0:28 left…",
@@ -266,7 +266,7 @@ describe("describeServiceUpdateRun", () => {
     const view = describeServiceUpdateRun(run({ step }), T0 + 190_000);
     expect(view).toMatchObject({
       tone: "loading",
-      title: "Putting SpecWithCode back to the running version",
+      title: "Putting Persi back to the running version",
       action: null,
     });
     expect(view.lines).toEqual([RUN_ROLLBACK_LINE, "3:10 elapsed."]);
@@ -277,7 +277,7 @@ describe("describeServiceUpdateRun", () => {
         run({ step: { ...step, label: "readiness", result } }),
         T0 + 200_000,
       );
-      expect(ended.title).toBe("SpecWithCode 1.0.70 was not installed");
+      expect(ended.title).toBe("Persi 1.0.70 was not installed");
       expect(ended.lines).toEqual([RUN_NOT_APPLIED_LINE, "3:20 elapsed."]);
     }
     // A verified result keeps the install's own words.
@@ -297,7 +297,7 @@ describe("describeServiceUpdateRun", () => {
   it("follows the app half once the service is verified", () => {
     const verified = run({ phase: "verified", appTargetVersion: "1.0.70" });
     expect(describeServiceUpdateRun(verified, T0)).toMatchObject({
-      title: "Installing the SpecWithCode app 1.0.70",
+      title: "Installing the Persi app 1.0.70",
       label: "Installing app update…",
       action: null,
     });

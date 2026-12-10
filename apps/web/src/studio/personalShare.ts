@@ -57,7 +57,7 @@ export function shareRefusalText(
   switch (refusal) {
     case "not_connected":
       return {
-        text: "Sign in to SpecWithCode Connect on {machine} first: Persi belongs to your Connect account.",
+        text: "Sign in to Persi Connect on {machine} first: Persi belongs to your Connect account.",
         values: { machine },
       };
     case "assistant_off":
@@ -92,7 +92,7 @@ export function shareAccessBlockedText(
       };
     case "no-machine":
       return {
-        text: "This window has no machine of its own. Open SpecWithCode on a machine and turn it on in Settings > Persi there.",
+        text: "This window has no machine of its own. Open Persi on a machine and turn it on in Settings > Persi there.",
       };
   }
 }

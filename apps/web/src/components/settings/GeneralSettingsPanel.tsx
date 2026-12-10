@@ -13,7 +13,7 @@ import {
   SidebarProjectSortOrder,
 } from "@specweave-studio/contracts/settings";
 import * as Schema from "effect/Schema";
-import { HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import { FORMERLY_NOTE, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import {
   canCheckForUpdate,
   describeDesktopUpdateStatus,
@@ -1047,7 +1047,7 @@ export function GeneralSettingsPanel() {
           )}
           <SettingsRow
             {...searchableSetting("star-on-github")}
-            description="SpecWithCode is open source under the MIT License. A star helps other developers find it."
+            description={`Persi (${FORMERLY_NOTE}) is open source under the MIT License. A star helps other developers find it.`}
             control={<StarOnGitHubButton />}
           />
           <SettingsRow
@@ -1061,7 +1061,7 @@ export function GeneralSettingsPanel() {
           />
           <SettingsRow
             {...searchableSetting("open-source-licenses")}
-            description="Notices for dependencies, assets, and optional tools used by SpecWithCode."
+            description="Notices for dependencies, assets, and optional tools used by Persi."
             control={
               <Button
                 render={<Link to="/settings/open-source-licenses" />}

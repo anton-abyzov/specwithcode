@@ -84,7 +84,7 @@ it("says why a machine cannot be ticked", () => {
   );
   const { plugins: _plugins, ...legacy } = snapshot();
   expect(machineRefusal({ ...facts, snapshot: legacy })?.text).toBe(
-    "Update SpecWithCode on {machine} to add servers from here.",
+    "Update Persi on {machine} to add servers from here.",
   );
 });
 

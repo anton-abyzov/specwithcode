@@ -27,9 +27,9 @@ export interface ServerListEntry {
   readonly id: string;
   readonly state: NativeConnection["state"];
   readonly origin: ServerOrigin;
-  /** In a user file SpecWithCode edits. */
+  /** In a user file Persi edits. */
   readonly editable: boolean;
-  /** A turned-off entry SpecWithCode can turn back on. */
+  /** A turned-off entry Persi can turn back on. */
   readonly canTurnOn: boolean;
 }
 

@@ -61,7 +61,7 @@ export async function receiveCodexAuthCallback(
         response
           .writeHead(200, { "content-type": "text/html; charset=utf-8" })
           .end(
-            '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>SpecWithCode</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to SpecWithCode</h1><p>Your sign-in response has been received. SpecWithCode is finishing the connection. You can close this tab.</p></main></body></html>',
+            '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Persi</title><style>body{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0}main{max-width:360px;padding:32px}h1{font-size:24px}p{line-height:1.6;opacity:.7}</style></head><body><main><h1>Return to Persi</h1><p>Your sign-in response has been received. Persi is finishing the connection. You can close this tab.</p></main></body></html>',
           );
       }
       callback.resolve(url);
@@ -82,7 +82,7 @@ export async function receiveCodexAuthCallback(
       server.once("error", () =>
         reject(
           new Error(
-            "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in SpecWithCode.",
+            "The ChatGPT callback port is in use on this computer. Close the other sign-in and try again, or paste the redirect URL in Persi.",
           ),
         ),
       );

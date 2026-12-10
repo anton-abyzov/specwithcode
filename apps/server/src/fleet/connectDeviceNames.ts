@@ -52,18 +52,17 @@ export const isOwnDeviceName = (label: string | undefined): label is string => {
   );
 };
 
-const APP_VERSION = /(?:SpecWithCode|SpecWeaveStudio(?:\(Alpha\))?)\/(\d+\.\d+\.\d+)/;
+const APP_VERSION = /(?:Persi|SpecWithCode|SpecWeaveStudio(?:\(Alpha\))?)\/(\d+\.\d+\.\d+)/;
 
-/** The app and its version when the client told: "SpecWithCode 1.0.337", "Chrome". */
+/** The app and its version when the client told: "Persi 1.0.337", "Chrome". */
 export const deviceApp = (facts: DeviceClientFacts): string | undefined => {
   const version = facts.userAgent === undefined ? null : APP_VERSION.exec(facts.userAgent);
-  if (version?.[1] !== undefined) return `SpecWithCode ${version[1]}`;
+  if (version?.[1] !== undefined) return `Persi ${version[1]}`;
   const browser = facts.browser?.trim();
   if (browser !== undefined && browser.length > 0 && browser !== "Electron") return browser;
-  if (browser === "Electron" || facts.label?.trim() === "SpecWithCode Desktop")
-    return "SpecWithCode";
+  if (browser === "Electron" || facts.label?.trim() === "SpecWithCode Desktop") return "Persi";
   if (facts.deviceType === "mobile" || facts.deviceType === "tablet")
-    return /^SpecWithCode\//.test(facts.userAgent ?? "") ? "SpecWithCode" : undefined;
+    return /^(?:Persi|SpecWithCode)\//.test(facts.userAgent ?? "") ? "Persi" : undefined;
   return undefined;
 };
 

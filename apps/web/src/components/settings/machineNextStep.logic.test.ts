@@ -71,7 +71,7 @@ describe("machineConnect", () => {
     );
   });
 
-  it("has nothing to say in a build without SpecWithCode Connect", () => {
+  it("has nothing to say in a build without Persi Connect", () => {
     expect(machineConnect({ ...read, configured: false })).toEqual({ kind: "unavailable" });
   });
 

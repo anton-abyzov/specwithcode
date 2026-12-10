@@ -21,8 +21,7 @@ export const guidedAddEs: PhraseCatalog = {
   "This is a program. It will run on each machine you tick, with your account's rights.":
     "Esto es un programa. Se ejecutará en cada equipo que marques, con los permisos de tu cuenta.",
   "Which AI tools get it": "Qué herramientas de IA lo reciben",
-  "SpecWithCode cannot add web addresses to {tool}":
-    "SpecWithCode no puede añadir direcciones web a {tool}",
+  "Persi cannot add web addresses to {tool}": "Persi no puede añadir direcciones web a {tool}",
   "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
     "Cada herramienta mantiene su propia lista. Un hilo ve este servidor cuando la herramienta en la que se ejecuta está marcada. Los hilos de Grok Build leen la lista de Claude Code.",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
@@ -40,15 +39,15 @@ export const guidedAddEs: PhraseCatalog = {
   "Where it was added": "Dónde se añadió",
   "One step left: sign in once in each tool":
     "Falta un paso: inicia sesión una vez en cada herramienta",
-  "If {server} asks for sign-in, do it once in each tool. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "Si {server} pide iniciar sesión, hazlo una vez en cada herramienta. SpecWithCode no puede ver si has iniciado sesión, así que no lo supone.",
+  "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
+    "Si {server} pide iniciar sesión, hazlo una vez en cada herramienta. Persi no puede ver si has iniciado sesión, así que no lo supone.",
   "In a terminal on {machine}, run": "En una terminal de {machine}, ejecuta",
   "Tools pick the change up when they next start.":
     "Las herramientas aplican el cambio la próxima vez que se inicien.",
   "This sign-in cannot change files on {machine}":
     "Este inicio de sesión no puede cambiar archivos en {machine}",
-  "Update SpecWithCode on {machine} to add servers from here.":
-    "Actualiza SpecWithCode en {machine} para añadir servidores desde aquí.",
+  "Update Persi on {machine} to add servers from here.":
+    "Actualiza Persi en {machine} para añadir servidores desde aquí.",
   "None of the ticked AI tools is installed on {machine}.":
     "Ninguna de las herramientas de IA marcadas está instalada en {machine}.",
   "A tool on {machine} already has a server named {name}. {machine} will be skipped. Rename this one or remove that one to include it.":
@@ -73,18 +72,18 @@ export const guidedAddEs: PhraseCatalog = {
   "Save on {machines}": "Guardar en {machines}",
   "This is not a web address, a command or a settings block.":
     "Esto no es una dirección web, un comando ni un bloque de configuración.",
-  "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.":
-    "Este es un servidor SSE. SpecWithCode añade direcciones web que usan streamable HTTP; pide esa dirección al proveedor.",
+  "This is an SSE server. Persi adds web addresses that use streamable HTTP; ask the vendor for that address.":
+    "Este es un servidor SSE. Persi añade direcciones web que usan streamable HTTP; pide esa dirección al proveedor.",
   "The program path {command} is relative, so it would not be the same file for every tool. Use the full path.":
     "La ruta del programa {command} es relativa, así que no sería el mismo archivo para todas las herramientas. Usa la ruta completa.",
-  "SpecWithCode cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
-    "SpecWithCode no puede trasladar la opción {flag} de {cli} a otras herramientas. Quítala o usa «Introducir los datos a mano».",
+  "Persi cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
+    "Persi no puede trasladar la opción {flag} de {cli} a otras herramientas. Quítala o usa «Introducir los datos a mano».",
   "This command uses {feature}, which a settings file cannot hold. Paste the plain command that starts the server.":
     "Este comando usa {feature}, algo que un archivo de configuración no puede contener. Pega el comando simple que inicia el servidor.",
-  "SpecWithCode reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
-    "SpecWithCode lee líneas «{cli} mcp add …». Esta es «{cli} mcp {verb}».",
-  "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.":
-    "El ajuste «{key}» solo funciona en la herramienta para la que se escribió este bloque, así que SpecWithCode no puede añadirlo a las demás. Quítalo o usa «Introducir los datos a mano».",
+  "Persi reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
+    "Persi lee líneas «{cli} mcp add …». Esta es «{cli} mcp {verb}».",
+  "The setting “{key}” only works in the tool this block was written for, so Persi cannot add it to the others. Remove it, or use “Enter details by hand”.":
+    "El ajuste «{key}» solo funciona en la herramienta para la que se escribió este bloque, así que Persi no puede añadirlo a las demás. Quítalo o usa «Introducir los datos a mano».",
   "This block has {count} servers. Paste one at a time.":
     "Este bloque tiene {count} servidores. Pégalos de uno en uno.",
   "Images and video. Browser sign-in, uses your Higgsfield credits.":
@@ -120,8 +119,8 @@ export const guidedAddEs: PhraseCatalog = {
     "{machine} ejecuta una versión que no puede mostrarte un cambio antes de escribirlo. Tras la actualización, esta página muestra el cuadro para añadir.",
   "Pick one below, or paste what the server's setup page gives you.":
     "Elige uno abajo o pega lo que te da la página de instalación del servidor.",
-  "{server} opens a browser window to sign in. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server} abre una ventana del navegador para iniciar sesión. SpecWithCode no puede ver si has iniciado sesión, así que no lo supone.",
+  "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server} abre una ventana del navegador para iniciar sesión. Persi no puede ver si has iniciado sesión, así que no lo supone.",
   "{machine} did not answer": "{machine} no respondió",
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "Inicio de sesión",

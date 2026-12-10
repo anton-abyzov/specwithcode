@@ -1,6 +1,6 @@
 /**
  * This machine's fleet proof key: the P-256 key every management token it
- * holds over SpecWithCode Connect is bound to (DPoP, RFC 9449). The key lives
+ * holds over Persi Connect is bound to (DPoP, RFC 9449). The key lives
  * in `<baseDir>/studio-fleet-key.json` beside the fleet file, so the CLI and
  * the server share it, and it is read with the same care as the fleet file:
  * no symlink, owner only, mode 0600.

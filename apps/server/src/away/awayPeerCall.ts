@@ -129,7 +129,7 @@ export const makeAwayPeerPost = Effect.gen(function* () {
         const said = errorText(answer.json);
         if (said === undefined && answer.status === 404)
           return yield* new AwayPeerError({
-            message: `${target.label} runs an older SpecWithCode. Update it, then try again.`,
+            message: `${target.label} runs an older Persi. Update it, then try again.`,
             refused: true,
             uncertain: false,
             status: 404,

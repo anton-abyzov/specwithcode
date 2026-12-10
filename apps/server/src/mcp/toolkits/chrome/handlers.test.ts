@@ -429,7 +429,7 @@ describe("Chrome on another machine", () => {
       yield* a.call("t2", "chrome_open", { url: "https://b.example/" });
       const stolen = yield* a.exit("t2", "chrome_snapshot", { tabId: first.tabId });
       expect(Exit.isFailure(stolen)).toBe(true);
-      expect(JSON.stringify(stolen)).toContain("belongs to another SpecWithCode thread");
+      expect(JSON.stringify(stolen)).toContain("belongs to another Persi thread");
       // A thread on B with the same id is still another thread.
       const tabs = yield* a.call("t1", "chrome_tabs");
       expect(tabs.tabs.find((tab) => tab.tabId === first.tabId)?.thisThread).toBe(true);
@@ -582,7 +582,7 @@ describe("chrome_peer", () => {
         yield* call(peerScope(workerClientName(ENV_A)), "env-c"),
       ]) {
         expect(Exit.isFailure(exit)).toBe(true);
-        expect(JSON.stringify(exit)).toContain("chrome_peer is for other SpecWithCode machines");
+        expect(JSON.stringify(exit)).toContain("chrome_peer is for other Persi machines");
       }
     }),
   );

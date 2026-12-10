@@ -295,7 +295,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       return executable;
     },
     Effect.mapError(
-      wrapFailure("resolve", "Codex is not installed in SpecWithCode. Install it to continue."),
+      wrapFailure("resolve", "Codex is not installed in Persi. Install it to continue."),
     ),
   );
   const acquire = Effect.fn("CodexInstallation.acquire")(function* () {
@@ -733,7 +733,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     ),
   );
 
-  // A new SpecWithCode release can pin a newer Codex, and a signed-in account shows no
+  // A new Persi release can pin a newer Codex, and a signed-in account shows no
   // Update button. Install it in the background: the current runtime stays active until
   // the new one verifies, and running sessions keep the binary they started with.
   // A failed move (offline, a bad download) is retried with backoff while the app runs;

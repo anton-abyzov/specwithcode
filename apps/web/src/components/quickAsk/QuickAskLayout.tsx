@@ -346,7 +346,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
           onClick={openInApp}
           data-quick-ask-open="true"
         >
-          <span>{tx("Open in SpecWithCode")}</span>
+          <span>{tx("Open in Persi")}</span>
           <ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
         </button>
       </div>

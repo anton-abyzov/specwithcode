@@ -2315,7 +2315,7 @@ describe("EnvironmentSupervisor routes", () => {
               ? Effect.fail(
                   new ConnectionBlockedError({
                     reason: "authentication",
-                    detail: "Approve this device again in SpecWithCode.",
+                    detail: "Approve this device again in Persi.",
                     reapprovalRequired: true,
                   }),
                 )

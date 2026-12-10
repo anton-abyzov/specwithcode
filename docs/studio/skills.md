@@ -1,6 +1,6 @@
 # Create and manage skills
 
-In SpecWithCode, open **Settings → Skills**, choose the machine and project (or the machine’s user scope), then select **New skill**. You can also open **Skills** beside the conversation composer and select **New skill**.
+In Persi, open **Settings → Skills**, choose the machine and project (or the machine’s user scope), then select **New skill**. You can also open **Skills** beside the conversation composer and select **New skill**.
 
 ## Create a skill
 

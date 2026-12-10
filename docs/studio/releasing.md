@@ -1,4 +1,4 @@
-# Releasing SpecWithCode
+# Releasing Persi
 
 The runbook for a desktop and service release, plus how releases are versioned, named and published
 and how rollback copies are kept. The update mechanics are in [updates](./updates.md); the kept
@@ -166,7 +166,7 @@ agent stops at `downloaded` and the release waits for the app's Update now or a 
 A run that ends green therefore says nothing about any machine: after `--released <commit>`
 names the version, confirm delivery by reading the installed version back on the machine
 (`specweave-studio --version`, or `installedVersion` in its `updates/state.json`).
-`fleet_rollout.py --version <v>` on the M4 asks the Macs at once over SpecWithCode Connect
+`fleet_rollout.py --version <v>` on the M4 asks the Macs at once over Persi Connect
 (add `--ssh-fallback` to also update the M1 and M3 apps, [desktop apps on M1 and M3](#desktop-apps-on-m1-and-m3)); `linux_rollout.py
 --version <v>` does the same for Linux workers, which have no update agent. The workflow writes
 release.env, the certificate, the notarization key, the Google pair and the mirror rules from
@@ -205,30 +205,30 @@ marker per finished stage, `logs/<stage>.log` (appended, with a header per run, 
 overwritten), `timings/stages.json` and the assets. release.sh refuses a staging folder it did not
 make, and refuses to start a second run of a version without `--resume`.
 
-| Stage           | What it does                                                                                                                                                                                                                                                                                                                                                       | Runs again              |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| preflight       | version policy, release.env and the files it names, toolchain, `gh auth`; free disk for the update on M4 (plus 10 GiB build headroom, `RELEASE_BUILD_HEADROOM_GIB`), M1 and M3 (`preflight_fleet.py`: M4's `update.py room`, the workers' `fleet room` over SpecWithCode Connect; a host that cannot be asked fails); drops anaconda from PATH; warns on high load | every run               |
-| trees           | makes or checks the build, test and public trees                                                                                                                                                                                                                                                                                                                   | every run               |
-| prev            | downloads the previous release's plan, helpers manifest and `SHA256SUMS`; checks them (sums or GitHub's digest)                                                                                                                                                                                                                                                    | once                    |
-| bump            | `release/<version>` from `main`, the version bump commit                                                                                                                                                                                                                                                                                                           | once                    |
-| candidate       | pushes HEAD to `release/<version>`, checks it out in the test tree, cleans and installs both, checks Electron                                                                                                                                                                                                                                                      | per candidate           |
-| stage1          | contrast tests first, then each package's tests, the typecheck gate and fleet tests, longest first, four at a time                                                                                                                                                                                                                                                 | per candidate           |
-| server          | `test-sharded.mjs --shards 4` in the background, alongside build to drafts                                                                                                                                                                                                                                                                                         | per candidate           |
-| build           | the Electron check, the Google pair only, then `APP_VERSION=<version> vp run build:desktop`                                                                                                                                                                                                                                                                        | per candidate           |
-| bundle          | `bundle.mjs`, `verify-bundle.mjs` on the archive, the Google sign-in check, all before signing                                                                                                                                                                                                                                                                     | per candidate           |
-| sign            | `build-desktop-artifact.ts --signed --skip-build` on the verified build, `mac-signature.mjs`                                                                                                                                                                                                                                                                       | per candidate           |
-| helpers         | `make_helpers.py`, compared with the previous manifest                                                                                                                                                                                                                                                                                                             | per candidate           |
-| plan            | copies `scripts/install.sh`, `SHA256SUMS`, `make_update_plan.py --previous-plan`, the plan added, every asset checked                                                                                                                                                                                                                                              | per candidate           |
-| drafts          | `notes.md`, both draft releases with every asset, a `publish.mjs` check without `--tag`/`--push`                                                                                                                                                                                                                                                                   | per candidate           |
-| server-wait     | waits for the server suite; when it failed, deletes both drafts                                                                                                                                                                                                                                                                                                    | per candidate           |
-| quit-desktop    | quits `/Applications/SpecWithCode.app` (TERM to its own pid)                                                                                                                                                                                                                                                                                                       | until the desktop stage |
-| publish-private | checks the draft's `SHA256SUMS`, publishes the private release, checks the tag is the candidate                                                                                                                                                                                                                                                                    | once                    |
-| publish-public  | `publish.mjs --tag --push`, checks the draft's `SHA256SUMS`, then the public release                                                                                                                                                                                                                                                                               | once                    |
-| fleet-m4        | `fleet_rollout.py --only m4`: with M4's pause setting on, drains and holds M4 as Update now does, then a forced 15-minute request; off, holds M4 only when idle                                                                                                                                                                                                    | once                    |
-| desktop         | record grants, rollback copy, swap the app in `/Applications`, check its signature, grants and version, open it                                                                                                                                                                                                                                                    | once                    |
-| fleet-workers   | `fleet_rollout.py --only workers`: M1 and M3 together over SpecWithCode Connect, polled the same way; their desktop apps only with `RELEASE_FLEET_SSH=1`                                                                                                                                                                                                           | once                    |
-| merge           | the `release/<version>` pull request into `main`                                                                                                                                                                                                                                                                                                                   | once                    |
-| fleet-linux     | `linux_rollout.py`: Linux workers, best effort; a skipped or failed worker only warns                                                                                                                                                                                                                                                                              | once                    |
+| Stage           | What it does                                                                                                                                                                                                                                                                                                                                                | Runs again              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| preflight       | version policy, release.env and the files it names, toolchain, `gh auth`; free disk for the update on M4 (plus 10 GiB build headroom, `RELEASE_BUILD_HEADROOM_GIB`), M1 and M3 (`preflight_fleet.py`: M4's `update.py room`, the workers' `fleet room` over Persi Connect; a host that cannot be asked fails); drops anaconda from PATH; warns on high load | every run               |
+| trees           | makes or checks the build, test and public trees                                                                                                                                                                                                                                                                                                            | every run               |
+| prev            | downloads the previous release's plan, helpers manifest and `SHA256SUMS`; checks them (sums or GitHub's digest)                                                                                                                                                                                                                                             | once                    |
+| bump            | `release/<version>` from `main`, the version bump commit                                                                                                                                                                                                                                                                                                    | once                    |
+| candidate       | pushes HEAD to `release/<version>`, checks it out in the test tree, cleans and installs both, checks Electron                                                                                                                                                                                                                                               | per candidate           |
+| stage1          | contrast tests first, then each package's tests, the typecheck gate and fleet tests, longest first, four at a time                                                                                                                                                                                                                                          | per candidate           |
+| server          | `test-sharded.mjs --shards 4` in the background, alongside build to drafts                                                                                                                                                                                                                                                                                  | per candidate           |
+| build           | the Electron check, the Google pair only, then `APP_VERSION=<version> vp run build:desktop`                                                                                                                                                                                                                                                                 | per candidate           |
+| bundle          | `bundle.mjs`, `verify-bundle.mjs` on the archive, the Google sign-in check, all before signing                                                                                                                                                                                                                                                              | per candidate           |
+| sign            | `build-desktop-artifact.ts --signed --skip-build` on the verified build, `mac-signature.mjs`                                                                                                                                                                                                                                                                | per candidate           |
+| helpers         | `make_helpers.py`, compared with the previous manifest                                                                                                                                                                                                                                                                                                      | per candidate           |
+| plan            | copies `scripts/install.sh`, `SHA256SUMS`, `make_update_plan.py --previous-plan`, the plan added, every asset checked                                                                                                                                                                                                                                       | per candidate           |
+| drafts          | `notes.md`, both draft releases with every asset, a `publish.mjs` check without `--tag`/`--push`                                                                                                                                                                                                                                                            | per candidate           |
+| server-wait     | waits for the server suite; when it failed, deletes both drafts                                                                                                                                                                                                                                                                                             | per candidate           |
+| quit-desktop    | quits `/Applications/SpecWithCode.app` (TERM to its own pid)                                                                                                                                                                                                                                                                                                | until the desktop stage |
+| publish-private | checks the draft's `SHA256SUMS`, publishes the private release, checks the tag is the candidate                                                                                                                                                                                                                                                             | once                    |
+| publish-public  | `publish.mjs --tag --push`, checks the draft's `SHA256SUMS`, then the public release                                                                                                                                                                                                                                                                        | once                    |
+| fleet-m4        | `fleet_rollout.py --only m4`: with M4's pause setting on, drains and holds M4 as Update now does, then a forced 15-minute request; off, holds M4 only when idle                                                                                                                                                                                             | once                    |
+| desktop         | record grants, rollback copy, swap the app in `/Applications`, check its signature, grants and version, open it                                                                                                                                                                                                                                             | once                    |
+| fleet-workers   | `fleet_rollout.py --only workers`: M1 and M3 together over Persi Connect, polled the same way; their desktop apps only with `RELEASE_FLEET_SSH=1`                                                                                                                                                                                                           | once                    |
+| merge           | the `release/<version>` pull request into `main`                                                                                                                                                                                                                                                                                                            | once                    |
+| fleet-linux     | `linux_rollout.py`: Linux workers, best effort; a skipped or failed worker only warns                                                                                                                                                                                                                                                                       | once                    |
 
 Preflight checks each file and value exists without printing any. The candidate stage fails when
 `pnpm install --frozen-lockfile` would change `pnpm-lock.yaml`; stage 1 runs every workspace
@@ -397,7 +397,7 @@ version, never as a blocker or a question.
 
 ### Connect first, SSH on request
 
-The disk preflight and the worker stage ask M1 and M3 over SpecWithCode Connect, through M4's own
+The disk preflight and the worker stage ask M1 and M3 over Persi Connect, through M4's own
 installed CLI (the `cliWrapper` and `studioHome` of its `installation.json`), so a stale address in
 `~/.local/share/specweave/fleet/hosts.json` no longer stops a release. Each worker is matched to M4's
 `studio-fleet.json` by machine id or label. `preflight_fleet.py` runs `fleet room <machine> --version
@@ -405,7 +405,7 @@ installed CLI (the `cliWrapper` and `studioHome` of its `installation.json`), so
 `fleet_rollout.py` sends each status read and request as `fleet update ... --connect-only --json`.
 A worker missing there, without a Connect address or a proof-bound management token, or one Connect
 cannot ask (unreachable, unauthorized, unsupported) fails with the machine and the reason, for example
-`m3: FAILED, could not be asked over SpecWithCode Connect (machine <id>): unsupported: <error>`.
+`m3: FAILED, could not be asked over Persi Connect (machine <id>): unsupported: <error>`.
 A worker Connect leaves unanswered (`unreachable`) is first asked again with backoff (5, 10, 20, then
 every 30 seconds) for up to three minutes, since its relay takes about two minutes to come back after
 its service restarts (M1 in 1.0.192, updated by a reconcile run just before the worker stage); the
@@ -415,7 +415,7 @@ read; a request or check, which may have been delivered, is never sent again thi
 
 `RELEASE_FLEET_SSH=1` makes release.sh pass `--ssh-fallback` to both: a worker Connect could not
 ask is then asked over the pinned fleet SSH from `hosts.json` (the preflight says
-`m3: SpecWithCode Connect could not ask (<reason>); using pinned fleet SSH`), the rollout falls back
+`m3: Persi Connect could not ask (<reason>); using pinned fleet SSH`), the rollout falls back
 the same way after a failed initial status read, and the desktop app step runs. Without it the step
 is skipped on each confirmed worker, `desktop app skipped: needs pinned fleet SSH (pass
 --ssh-fallback); its own updater installs <v> on quit`, which fails nothing.
@@ -467,7 +467,7 @@ command that refreshes the recorded shard weights from its reports.
 
 `fleet_rollout.py --version <v> --dry-run` prints the rollout order and commands, with the
 `service prepare-update` command that drains and holds M4 first (`--no-hold` skips it), each
-host's route under `routes` (SpecWithCode Connect, or `skipped` with the reason), and under
+host's route under `routes` (Persi Connect, or `skipped` with the reason), and under
 `desktopApps` the reason the app step is skipped; with `--ssh-fallback`, the ssh command for each
 worker's app and where the zip's sha256 will come from instead (`null` with `--no-desktop-apps`). It
 fetches nothing and contacts no host. `preflight_fleet.py --version <v>` runs the disk check alone
@@ -480,7 +480,7 @@ answer, refuses or does not hold stops the rollout before the request. This appl
 and hold, which M4 gets when its **Pause running work for updates** setting is on or its service is
 older than the setting; with it off, or when the service does not answer, M4 is held only when
 idle (see below). Then choose **Update now** in
-the SpecWithCode app on M4, which drains and holds through the same `prepareServiceUpdate` call and
+the Persi app on M4, which drains and holds through the same `prepareServiceUpdate` call and
 writes the forced request, wait until `fleet_rollout.py --version <v> --only m4` reports M4
 installed (it joins an install of that version already under way, and one Update now asks for while it
 waits: it neither holds nor asks again while that held request stands), and run `--only workers`;
@@ -588,8 +588,8 @@ published. It never uploads or replaces a name `release.sh` uses and checks afte
 `latest-mac.yml` and `SHA256SUMS` are unchanged.
 
 Each installer is also attached under a name without the version, a byte copy made by the helper's
-`collect` step: `SpecWithCode-x64.exe`, `SpecWithCode-arm64.exe`, `SpecWithCode-x86_64.AppImage`,
-`SpecWithCode-arm64.AppImage`, `SpecWithCode-amd64.deb` and `SpecWithCode-arm64.deb`, so
+`collect` step: `SpecWithCode-x64.exe`, `SpecWithCode-arm64.exe`, `Persi-x86_64.AppImage`,
+`SpecWithCode-arm64.AppImage`, `Persi-amd64.deb` and `SpecWithCode-arm64.deb`, so
 `releases/latest/download/<name>` links reach the newest one as `SpecWithCode-arm64.dmg` does on the
 Mac. `SHA256SUMS-windows-linux` lists them; no feed names them, so updaters never read them. The
 run also attaches `scripts/install.ps1` from the release's commit as `install.ps1`. A new attach
@@ -901,7 +901,7 @@ ssh <worker> 'r=~/.specwithcode/backups/desktop-app-updates/.lock/pid; p=$(sed -
 ## Rollback copies
 
 Never leave a copy of the desktop app as a loose `.app`, anywhere. Spotlight lists it as another
-SpecWithCode, Launch Services registers it, and because every copy has the bundle id
+Persi, Launch Services registers it, and because every copy has the bundle id
 `com.specweave.studio`, `open -b` or a notification click can start an old copy that then pairs
 with the running service.
 
@@ -955,7 +955,7 @@ The service updater's `pre-*` database backups are separate and stay where they 
 
 Official release builds must receive both `STUDIO_GOOGLE_OAUTH_CLIENT_ID` and `STUDIO_GOOGLE_OAUTH_CLIENT_SECRET`. Isolated worktrees do not inherit another checkout's ignored `.env`. Inject only this pair into the build environment from the approved release configuration (release.sh reads only those two names from `GOOGLE_OAUTH_ENV_FILE`); never copy the full `.env`, print its contents or put it in an artifact. The server build embeds the Desktop-app OAuth client; no Google account refresh token belongs in the build.
 
-After building, run `STUDIO_TEST_REQUIRE_BUILTIN_GOOGLE=1 node scripts/studio-google/verify.mjs <fresh-evidence-directory>` (the bundle stage does, before signing). The private test server has no runtime Google client variables and must report its compiled SpecWithCode client as configured. The headless check also verifies the optional own-client override and that removing it restores the compiled client. An official release without this receipt must not be published. Real account access additionally requires the user's Google consent and per-project grants.
+After building, run `STUDIO_TEST_REQUIRE_BUILTIN_GOOGLE=1 node scripts/studio-google/verify.mjs <fresh-evidence-directory>` (the bundle stage does, before signing). The private test server has no runtime Google client variables and must report its compiled Persi client as configured. The headless check also verifies the optional own-client override and that removing it restores the compiled client. An official release without this receipt must not be published. Real account access additionally requires the user's Google consent and per-project grants.
 
 ## Idle-only fleet rollout
 

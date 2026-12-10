@@ -54,9 +54,9 @@ import { requestRestartToUpdate } from "./restartToUpdateRequests";
 import { SidebarRestartToUpdate } from "./SidebarRestartToUpdate";
 
 const LOG_DELETED =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update";
-const RECOVERING = "Restarting SpecWithCode to recover its database";
-const NOT_AVAILABLE = "SpecWithCode 0.2.5 is not available to the service on this machine yet.";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Restart Persi, then update";
+const RECOVERING = "Restarting Persi to recover its database";
+const NOT_AVAILABLE = "Persi 0.2.5 is not available to the service on this machine yet.";
 const STOP_AND_INSTALL = ["prepare:false", "prepare:true+hold", "installServiceUpdate:force"];
 const IDLE: ServerPrepareServiceUpdateResult = { idle: true, stoppedThreads: 0, blockers: [] };
 
@@ -281,7 +281,7 @@ describe("Update now beside a failed service update pass", () => {
     // The agent has not run for the request yet: its failure was written before it.
     await advance(3 * 60_000);
     expect(lastToast().type).toBe("loading");
-    expect(lastToast().title).toMatch(/^Updating to SpecWithCode 0\.2\.5/);
+    expect(lastToast().title).toMatch(/^Updating to Persi 0\.2\.5/);
     expect(label()).toBe("Updating…");
     // It restarts the service for its database, then installs.
     agent = agentNow(pressedAt, { status: "waiting-for-quiet", message: RECOVERING });
@@ -308,13 +308,13 @@ describe("Update now beside a failed service update pass", () => {
       lastInstall: { version: "0.2.5", at: iso(Date.now()), result: "failed" },
     });
     await advance(2_000);
-    // An older agent's "Restart SpecWithCode, then update" reads as what Update now does.
+    // An older agent's "Restart Persi, then update" reads as what Update now does.
     expect(lastToast()).toMatchObject({
       type: "error",
       description:
-        "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Press Update now: SpecWithCode saves that log, restarts its background service and then updates",
+        "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Press Update now: Persi saves that log, restarts its background service and then updates",
     });
-    expect(lastToast().description).not.toContain("Restart SpecWithCode");
+    expect(lastToast().description).not.toContain("Restart Persi");
     expect(label()).toBe("Retry update");
     // A later state of the agent does not take the failed attempt up again.
     calls.length = 0;

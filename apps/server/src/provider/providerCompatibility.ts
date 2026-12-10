@@ -83,11 +83,11 @@ export function resolveProviderCompatibility(
       : "unknown";
   const message =
     status === "broken"
-      ? "This provider version is known to be incompatible with this SpecWithCode release."
+      ? "This provider version is known to be incompatible with this Persi release."
       : status === "unsupported"
-        ? "This provider version is outside the supported range for this SpecWithCode release."
+        ? "This provider version is outside the supported range for this Persi release."
         : status === "graceful"
-          ? "This provider version has limited compatibility with this SpecWithCode release."
+          ? "This provider version has limited compatibility with this Persi release."
           : null;
   const recommendedVersion = policy.recommendedVersion ?? null;
   const recommendedRange = policy.recommendedRange ?? null;

@@ -440,7 +440,7 @@ async function withInstallLock<A>(ctx: MachineToolsContext, run: () => Promise<A
   if (release === null)
     throw new MachineToolInstallError(
       "busy",
-      "SpecWithCode is setting this machine up right now. Try again when that ends.",
+      "Persi is setting this machine up right now. Try again when that ends.",
     );
   try {
     return await run();
@@ -675,7 +675,7 @@ export async function installMachineTool(
     });
     return {
       handedOff: false,
-      detail: `Node.js ${NODE_VERSION} is installed for SpecWithCode.`,
+      detail: `Node.js ${NODE_VERSION} is installed for Persi.`,
       pathDirs: [managedNodeDir(ctx.home, key)],
     };
   }

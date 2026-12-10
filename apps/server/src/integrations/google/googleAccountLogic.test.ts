@@ -356,7 +356,7 @@ describe("shared client scopes", () => {
   });
 });
 
-describe("messages drafted in SpecWithCode", () => {
+describe("messages drafted in Persi", () => {
   it("accepts bare addresses only", () => {
     expect(parseRecipientList("a@example.com, b@example.org")).toEqual([
       "a@example.com",

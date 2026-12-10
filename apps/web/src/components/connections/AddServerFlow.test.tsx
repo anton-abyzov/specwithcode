@@ -175,7 +175,7 @@ it("adds a pasted address on two machines, each with its own files, result and U
   // Every other machine starts unticked; the ones that cannot be asked say why.
   expect(box("Studio").props.checked).toBe(false);
   expect(box("Old").props.disabled).toBe(true);
-  expect(text()).toContain("Update SpecWithCode on Old to add servers from here.");
+  expect(text()).toContain("Update Persi on Old to add servers from here.");
   expect(text()).toContain("This sign-in cannot change files on Guest");
   expect(text()).toContain("Away is offline");
   await act(() => box("Studio").props.onCheckedChange(true));
@@ -300,7 +300,7 @@ it("does not save on a machine whose review carries no receipt", async () => {
   await paste("https://mcp.higgsfield.ai/mcp");
   await act(() => box("Studio").props.onCheckedChange(true));
   await act(() => button("Review").props.onClick());
-  expect(text()).toContain("Update SpecWithCode on Studio to add servers from here.");
+  expect(text()).toContain("Update Persi on Studio to add servers from here.");
   await act(() => button("Save on Laptop").props.onClick());
   expect(calls().filter((call) => call.startsWith("studio:"))).toEqual(["studio:add:preview"]);
 });

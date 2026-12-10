@@ -207,7 +207,7 @@ describe("linuxArtifactAppDesktopEntry", () => {
       "[Desktop Entry]",
       "Type=Application",
       "Name=Morning dashboard",
-      "Comment=A page installed from SpecWithCode",
+      "Comment=A page installed from Persi",
       `Exec=xdg-open "${URL}"`,
       "Icon=/home/me/.local/share/icons/specwithcode.png",
       "Terminal=false",
@@ -273,7 +273,7 @@ describe("windowsArtifactAppShortcut", () => {
   const appUserModelId = artifactAppUserModelId("com.specweave.studio", ID);
   const executablePath = "C:\\Users\\me\\AppData\\Local\\Programs\\SpecWithCode\\SpecWithCode.exe";
 
-  it("starts SpecWithCode with the launch URL and a per-install identity", () => {
+  it("starts Persi with the launch URL and a per-install identity", () => {
     const shortcut = windowsArtifactAppShortcut({
       installId: ID,
       name: "Morning dashboard",
@@ -287,7 +287,7 @@ describe("windowsArtifactAppShortcut", () => {
       options: {
         target: executablePath,
         args: `"${URL}"`,
-        description: "Morning dashboard, a page installed from SpecWithCode",
+        description: "Morning dashboard, a page installed from Persi",
         icon: "C:\\icons\\specwithcode.ico",
         iconIndex: 0,
         appUserModelId: `com.specweave.studio.artifactapp.${ID}`,
@@ -342,7 +342,7 @@ describe("artifactAppInstallFolders", () => {
     homeDir: "/Users/me",
     appDataDir: "C:\\Users\\me\\AppData\\Roaming",
     desktopDir: "C:\\Users\\me\\Desktop",
-    displayName: "SpecWithCode",
+    displayName: "Persi",
   };
 
   it("uses ~/Applications/<name> Apps on macOS", () => {

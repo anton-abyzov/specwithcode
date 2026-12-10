@@ -255,7 +255,7 @@ export function adoptNegotiation(input: {
   ) {
     throw new BundleError(
       "invalid",
-      `${input.destinationLabel} holds none of this repository's commits where its project expects ${input.origin}. The folder there may be a different repository, and its SpecWithCode is from before repositories were matched by origin. Update SpecWithCode on ${input.destinationLabel}, then hand off again. Nothing was sent.`,
+      `${input.destinationLabel} holds none of this repository's commits where its project expects ${input.origin}. The folder there may be a different repository, and its Persi is from before repositories were matched by origin. Update Persi on ${input.destinationLabel}, then hand off again. Nothing was sent.`,
     );
   }
   return {
@@ -302,7 +302,7 @@ export async function createBundle(input: {
   readonly commit: string;
   readonly exclude: ReadonlyArray<string>;
   readonly maxBytes?: number;
-  /** What lifts the limit, said after the refusal ("Update SpecWithCode on M5 ..."). */
+  /** What lifts the limit, said after the refusal ("Update Persi on M5 ..."). */
   readonly overLimitHint?: string;
   /** The environment that opens the repository `ref` is in, when not the one `root` opens. */
   readonly env?: Readonly<Record<string, string | undefined>>;

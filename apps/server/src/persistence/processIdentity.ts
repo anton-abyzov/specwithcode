@@ -41,7 +41,7 @@ export type RecordedProcess = "running" | "stale" | "gone";
  * Windows, a BusyBox `ps`, a timeout) or the record has no readable time, the
  * answer is `unknownStart`: `running` (the default) for checks that would
  * otherwise rewrite under a live process, `stale` for checks whose refusal
- * would only keep SpecWithCode from starting.
+ * would only keep Persi from starting.
  */
 export const recordedProcess = (
   pid: number,

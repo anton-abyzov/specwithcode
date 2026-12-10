@@ -273,7 +273,7 @@ it("removes only the copied sign-in and can hand back to gh's own login", async 
   expect(container.textContent).toContain("Signed in as octo (copied from M4).");
   expect(container.textContent).toContain("gh on M3: work (active)");
   expect(container.textContent).toContain("the agents, terminals and git it starts there");
-  button("Use gh's work for SpecWithCode instead");
+  button("Use gh's work for Persi instead");
   await click(button("Remove copied sign-in"));
   expect(state.calls.at(-1)).toEqual({
     command: "removeCopied",

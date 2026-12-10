@@ -184,7 +184,7 @@ export function requestFleetWorkersIncoming(
   });
 }
 /**
- * Hands another machine of the same SpecWithCode Connect account this
+ * Hands another machine of the same Persi Connect account this
  * machine's line: it adds this machine and lets its own agents work here.
  */
 export function requestFleetWorkersAccountJoin(

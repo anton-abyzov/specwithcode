@@ -193,7 +193,7 @@ export function resetBannerModel(input: {
       title: exact ? `Use reset ${first.ordinal} now?` : "Use 1 reset now?",
       spends:
         input.exact === false
-          ? `Spends 1 reset, and Codex picks which, usually the one that expires first (${first.when}). SpecWithCode on this account's machine cannot choose it; update it to choose exactly.`
+          ? `Spends 1 reset, and Codex picks which, usually the one that expires first (${first.when}). Persi on this account's machine cannot choose it; update it to choose exactly.`
           : `Spends 1 reset: reset ${first.ordinal}, which expires ${first.when}.`,
       limit:
         input.weekly === null

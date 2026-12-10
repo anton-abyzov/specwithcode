@@ -1,7 +1,7 @@
 # Installing from the disk image on macOS
 
-When someone opens SpecWithCode straight from the downloaded disk image, or macOS runs it from an
-App Translocation copy, the app shows one native "Install SpecWithCode" alert before it starts
+When someone opens Persi straight from the downloaded disk image, or macOS runs it from an
+App Translocation copy, the app shows one native "Install Persi" alert before it starts
 anything else: before the backend, the bundle rename and the update check. Code:
 `apps/desktop/src/install/macSelfInstall.ts`, strings in nine languages in
 `apps/desktop/src/install/macSelfInstallCopy.ts`, called from `apps/desktop/src/app/DesktopApp.ts`

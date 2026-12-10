@@ -1,7 +1,7 @@
 {
   "name": "Weave",
   "version": 1,
-  "meta": { "source": "Iris theme of the SpecWithCode app (packages/shared/src/themePalettes.ts), tuned for long-form web pages" },
+  "meta": { "source": "Iris theme of the Persi app (packages/shared/src/themePalettes.ts), tuned for long-form web pages" },
   "color": {
     "themes": [
       { "id": "light", "name": "Light" },
@@ -25,7 +25,7 @@
       { "name": "wv-warn-tint", "value": { "light": "#f7ecd9", "dark": "#33270f" }, "usage": "Ground of a warn chip." },
       { "name": "wv-fail", "value": { "light": "#b4232c", "dark": "#ff8080" }, "usage": "A check that failed or a blocked skill. Always paired with a word and an icon." },
       { "name": "wv-fail-tint", "value": { "light": "#f9e3e4", "dark": "#3a1a1d" }, "usage": "Ground of a fail chip." },
-      { "name": "wv-brand-tile", "value": "#5b6cff", "usage": "The SpecWithCode app icon tile only. Not a UI color." }
+      { "name": "wv-brand-tile", "value": "#5b6cff", "usage": "The Persi app icon tile only. Not a UI color." }
     ]
   },
   "type": {

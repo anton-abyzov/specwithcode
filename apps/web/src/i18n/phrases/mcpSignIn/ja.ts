@@ -42,8 +42,8 @@ export const mcpSignInJa: PhraseCatalog = {
     "ツールはサインインの代わりに設定のキーを送信します。",
   "This address may imitate another site. Check {host} before you sign in.":
     "このアドレスは別のサイトを装っている可能性があります。サインインする前に {host} を確認してください。",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "ここからサインインを確認するには、{machine} の SpecWithCode を更新してください。",
+  "Update Persi on {machine} to check sign-in from here.":
+    "ここからサインインを確認するには、{machine} の Persi を更新してください。",
   "Uses a key": "キーを使用",
   "{tool} on {machine} is signed in to {name}.":
     "{machine} の {tool} は {name} にサインインしました。",

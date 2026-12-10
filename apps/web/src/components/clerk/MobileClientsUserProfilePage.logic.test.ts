@@ -30,7 +30,7 @@ describe("mobile client presentation", () => {
   it("describes the client platform and enabled notification events", () => {
     const client = device();
 
-    expect(mobileClientPlatformLabel(client)).toBe("iOS 18 · SpecWithCode 1.2.3");
+    expect(mobileClientPlatformLabel(client)).toBe("iOS 18 · Persi 1.2.3");
     expect(mobileClientNotificationDetail(client)).toBe(
       "Alerts enabled for approvals, completions.",
     );

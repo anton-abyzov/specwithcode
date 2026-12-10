@@ -147,7 +147,7 @@ export function withPreviewRefusals(
       return {
         ...machine,
         disabled: {
-          text: "{machine} needs a newer SpecWithCode to preview this",
+          text: "{machine} needs a newer Persi to preview this",
           values: { machine: machine.label },
         },
       };

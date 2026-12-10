@@ -200,8 +200,7 @@ export function linkMachineState(input: {
 }
 
 /** Said when a machine cannot link a project with no folder yet (1647). */
-export const FOLDERLESS_LINK_UPDATE =
-  "Update SpecWithCode on {machine} to link a project with no folder.";
+export const FOLDERLESS_LINK_UPDATE = "Update Persi on {machine} to link a project with no folder.";
 
 /**
  * Why `machine` cannot link this project, beyond its general link state: a project with
@@ -258,7 +257,7 @@ export function linkMachineProblem(state: LinkMachineState, machine: string): st
     case "offline":
       return `Connect ${machine} first.`;
     case "update":
-      return `Update SpecWithCode on ${machine} to link projects.`;
+      return `Update Persi on ${machine} to link projects.`;
     case "permission":
       return `This app's connection to ${machine} needs permission to change settings and run work.`;
   }
@@ -832,7 +831,7 @@ export async function linkCopyAsWorkers(
     [joining, input.joiningLabel],
   ] as const)
     if (side.equalCoordinators !== true)
-      return refused("Update SpecWithCode on {machine} to link projects.", { machine: label });
+      return refused("Update Persi on {machine} to link projects.", { machine: label });
   if (kept.keepRefusal)
     return refused(LINK_REFUSAL_WORDS[kept.keepRefusal], { machine: input.keptLabel });
   if (joining.joinRefusal && !resuming)

@@ -167,18 +167,18 @@ describe("PreviewAutomationStatus", () => {
 });
 
 describe("DiscoveredLocalServer", () => {
-  it("decodes the optional page title and SpecWithCode marker", () => {
+  it("decodes the optional page title and Persi marker", () => {
     const server = decodeServer({
       host: "localhost",
       port: 8318,
       url: "http://localhost:8318",
       processName: "node",
-      pageTitle: "SpecWithCode",
+      pageTitle: "Persi",
       specWithCode: true,
       pid: 4321,
       terminal: null,
     });
-    expect(server.pageTitle).toBe("SpecWithCode");
+    expect(server.pageTitle).toBe("Persi");
     expect(server.specWithCode).toBe(true);
     const legacy = decodeServer({
       host: "localhost",

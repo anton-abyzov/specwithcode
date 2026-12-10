@@ -556,7 +556,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isTrue(Object.hasOwn(optedOut.extraArgs ?? {}, "no-chrome"));
   });
 
-  it("starts without Claude in Chrome while SpecWithCode Browser is paired and preferred", () => {
+  it("starts without Claude in Chrome while Persi Browser is paired and preferred", () => {
     const base = {
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       nativeThreadId: "chrome-thread",
@@ -1309,7 +1309,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     }
   });
 
-  it.effect("reconnects SpecWithCode's MCP server only when the process gave up on it", () =>
+  it.effect("reconnects Persi's MCP server only when the process gave up on it", () =>
     Effect.gen(function* () {
       const reconnect = (status: "connected" | "failed" | "needs-auth" | "pending") =>
         Effect.promise(async () => {
@@ -3254,7 +3254,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       hidden: false,
     },
     { name: "no pairing file", paired: null, prefer: true, browser: true, hidden: false },
-    // Without SpecWithCode's chrome_* tools the thread keeps Claude in Chrome.
+    // Without Persi's chrome_* tools the thread keeps Claude in Chrome.
     {
       name: "paired, browser access off",
       paired: true,
@@ -3263,7 +3263,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       hidden: false,
     },
     { name: "paired, no studio MCP", paired: true, prefer: true, browser: null, hidden: false },
-  ] as const)("hides Claude in Chrome only when SpecWithCode Browser is paired ($name)", (c) =>
+  ] as const)("hides Claude in Chrome only when Persi Browser is paired ($name)", (c) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

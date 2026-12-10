@@ -96,6 +96,12 @@ describe("retryTransientSend", () => {
   it("finds a transient failure wrapped in a cause", () => {
     expect(isTransientSendFailure({ cause: tagged("RpcClientError") })).toBe(true);
     expect(isTransientSendFailure(new Error("Model not available"))).toBe(false);
+    // A server from before the Persi name words its update hold with the earlier name.
+    expect(
+      isTransientSendFailure(
+        new Error("SpecWithCode is finishing an update. Send this again in a minute."), // persi-rename-keep
+      ),
+    ).toBe(true);
   });
 
   it("never sends again a message send that already gave up waiting for the host", () => {

@@ -3,14 +3,14 @@
   <id>com.specweave.studio</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>SpecWithCode</name>
+  <name>Persi</name>
   <summary>Desktop GUI for coding agents</summary>
   <developer id="com.specweave">
     <name>Studio Tools Inc.</name>
   </developer>
   <description>
     <p>
-      SpecWithCode is a desktop app for coding agents. Work with your
+      Persi is a desktop app for coding agents. Work with your
       existing agent subscriptions, review code changes, and run commands in
       your projects.
     </p>

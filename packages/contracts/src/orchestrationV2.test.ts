@@ -1249,10 +1249,10 @@ describe("runInterruptResultDetail", () => {
     expect(runInterruptResultDetail({ message: "Run interrupted by user" })).toBeNull();
     expect(
       runInterruptResultDetail({
-        message: "Stopped for the SpecWithCode update",
+        message: "Stopped for the Persi update",
         cause: "service_update",
       }),
-    ).toBe("Stopped for the SpecWithCode update");
+    ).toBe("Stopped for the Persi update");
     expect(runInterruptResultDetail({ message: "Stopped by the user", cause: "user" })).toBe(
       "Stopped by the user",
     );

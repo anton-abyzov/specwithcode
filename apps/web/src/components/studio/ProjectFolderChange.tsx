@@ -557,7 +557,7 @@ export function ProjectFolderChange({
       reasons.push(
         cause instanceof Error && cause.message.length > 0
           ? `Stop failed: ${cause.message.replace(/\.?$/u, ".")}`
-          : "Stop failed. If this machine runs an older SpecWithCode, update it or stop the thread there.",
+          : "Stop failed. If this machine runs an older Persi, update it or stop the thread there.",
       );
     });
     let latest: ProjectFolderCheck | null = null;

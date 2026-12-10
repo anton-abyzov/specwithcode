@@ -204,8 +204,8 @@ export async function resetPermission(
 
 // Each reason opens with the contract's phrase, which threads use to show the permission card.
 const PERMISSION_REASON: Record<ComputerUsePermission, string> = {
-  "screen-recording": `${COMPUTER_USE_PERMISSION_ERROR_PHRASES["screen-recording"]} to see the screen, and macOS still refused it after two minutes. SpecWithCode shows a card in this thread with live status. If the user already turned SpecWithCode on in the list, macOS may need the app reopened (Quit & Reopen on the card), or it is holding that switch for another build of SpecWithCode: Reset on the card clears it so the user can turn it on again. Tell the user which step the card shows, then try again when they say it is done.`,
-  accessibility: `${COMPUTER_USE_PERMISSION_ERROR_PHRASES.accessibility} to click and type, and macOS still refused it after two minutes. SpecWithCode shows a card in this thread with live status. If the user already turned SpecWithCode on in the list, macOS is holding that switch for another build of SpecWithCode: Reset on the card clears it so the user can turn it on again. Tell the user, then try again when they say it is done.`,
+  "screen-recording": `${COMPUTER_USE_PERMISSION_ERROR_PHRASES["screen-recording"]} to see the screen, and macOS still refused it after two minutes. Persi shows a card in this thread with live status. If the user already turned Persi on in the list, macOS may need the app reopened (Quit & Reopen on the card), or it is holding that switch for another build of Persi: Reset on the card clears it so the user can turn it on again. Tell the user which step the card shows, then try again when they say it is done.`,
+  accessibility: `${COMPUTER_USE_PERMISSION_ERROR_PHRASES.accessibility} to click and type, and macOS still refused it after two minutes. Persi shows a card in this thread with live status. If the user already turned Persi on in the list, macOS is holding that switch for another build of Persi: Reset on the card clears it so the user can turn it on again. Tell the user, then try again when they say it is done.`,
 };
 
 async function captureScreen(display: DisplayGeometry) {
@@ -329,7 +329,7 @@ async function captureWindow(application: string, sessionKey: string) {
     );
   }
   if (win.pid === process.pid) {
-    throw new ComputerUseInputError("Cannot target SpecWithCode itself.");
+    throw new ComputerUseInputError("Cannot target Persi itself.");
   }
   const bounds: ScreenArea = {
     x: Math.round(win.x),
@@ -600,7 +600,7 @@ async function typeText(
         throw new ComputerUseInputError(
           guard?.expectedFrontmost !== undefined
             ? `Cannot type into "${guard.expectedFrontmost}" in the background: frontmost app changed before input could be sent. Bring "${guard.expectedFrontmost}" to the front with computer_open and try again.`
-            : "Cannot type while SpecWithCode is in front. Bring the target app forward with computer_open and try again.",
+            : "Cannot type while Persi is in front. Bring the target app forward with computer_open and try again.",
         );
       }
     }
@@ -1018,7 +1018,7 @@ export async function runComputerUseAction(
             throw new ComputerUseInputError(
               action.application !== undefined
                 ? `Cannot click "${action.application}" in the background: the window at the target point changed before input could be sent. Bring "${action.application}" forward with computer_open and try again.`
-                : "Cannot click while SpecWithCode is in front. Bring the target app forward with computer_open and try again.",
+                : "Cannot click while Persi is in front. Bring the target app forward with computer_open and try again.",
             );
           }
         }
@@ -1205,7 +1205,7 @@ export async function runComputerUseAction(
               throw new ComputerUseInputError(
                 action.application !== undefined
                   ? `Cannot scroll "${action.application}" in the background: the window at the target point changed before input could be sent. Bring "${action.application}" forward with computer_open and try again.`
-                  : "Cannot scroll while SpecWithCode is in front. Bring the target app forward with computer_open and try again.",
+                  : "Cannot scroll while Persi is in front. Bring the target app forward with computer_open and try again.",
               );
             }
           }
@@ -1372,7 +1372,7 @@ export async function runComputerUseAction(
             throw new ComputerUseInputError(
               fromApplication !== undefined
                 ? `Cannot drag in "${fromApplication}" in the background: the window at the start or drop point changed before input could complete. Bring "${fromApplication}" forward with computer_open and try again.`
-                : "Cannot drag while SpecWithCode is in front. Bring the target app forward with computer_open and try again.",
+                : "Cannot drag while Persi is in front. Bring the target app forward with computer_open and try again.",
             );
           }
         }
@@ -1406,7 +1406,7 @@ export async function runComputerUseAction(
             throw new ComputerUseInputError(
               action.application !== undefined
                 ? `Cannot send keys to "${action.application}": the frontmost app changed before input could be sent. Bring "${action.application}" forward with computer_open and try again.`
-                : "Cannot send keys while SpecWithCode is in front. Bring the target app forward with computer_open and try again.",
+                : "Cannot send keys while Persi is in front. Bring the target app forward with computer_open and try again.",
             );
           }
           throw error;

@@ -1,4 +1,4 @@
-# Installs the SpecWithCode CLI from a GitHub Release archive on Windows. Needs
+# Installs the Persi CLI from a GitHub Release archive on Windows. Needs
 # only PowerShell 5.1+; no Node, npm, or compiler.
 #
 #   irm https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.ps1 | iex
@@ -127,7 +127,7 @@ try {
   }
   if ($interactive) {
     [Console]::Error.WriteLine()
-    [Console]::Error.WriteLine("  ${bold}SpecWithCode$reset")
+    [Console]::Error.WriteLine("  ${bold}Persi$reset")
     [Console]::Error.WriteLine("  ${muted}CLI installer$reset")
     [Console]::Error.WriteLine()
   }
@@ -202,7 +202,7 @@ try {
     New-Item -ItemType Directory -Path $staging | Out-Null
     try {
       if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
-      [Console]::Error.WriteLine("  ${muted}Installing$reset SpecWithCode $bold$version$reset`n")
+      [Console]::Error.WriteLine("  ${muted}Installing$reset Persi $bold$version$reset`n")
       Step "Downloading..."
       # SHA256SUMS-windows-linux lists the Windows and Linux desktop assets and this archive; the
       # release's own SHA256SUMS belongs to the macOS release and lists it only in older releases.
@@ -235,7 +235,7 @@ try {
       $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $staging $archive)).Hash.ToLowerInvariant()
       if ($actual -ne $expected) { Fail "checksum mismatch for $archive" }
 
-      Step "Extracting SpecWithCode..."
+      Step "Extracting Persi..."
       # The archive module reads the global preference, not the caller's local scope.
       $savedProgress = $global:ProgressPreference
       try {
@@ -266,7 +266,7 @@ try {
   # non-ASCII characters in the user's home path.
   [System.IO.File]::WriteAllText($shim, "@echo off`r`n`"$(Join-Path $targetDir 'specweave-studio.exe')`" %*", (New-Object System.Text.UTF8Encoding $false))
   if ($interactive) { [Console]::Error.Write("`r$esc[2K") }
-  [Console]::Error.WriteLine("  ${green}Installed SpecWithCode $version$reset`n")
+  [Console]::Error.WriteLine("  ${green}Installed Persi $version$reset`n")
   if (($env:PATH -split ";") -notcontains $binDir) {
     Write-Host "  Add $binDir to your PATH, then run ${bold}specweave-studio$reset.`n"
   } else {

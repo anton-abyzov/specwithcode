@@ -205,7 +205,7 @@ export function closedQuestionNote(entry: ClosedQuestion, by: ReopenedBy): strin
         ? "The agent continues and asks for it again when it needs it."
         : "The agent continues and asks it again."
       : "It is asked again below.";
-  return `The SpecWithCode update closed ${what}:\n\n${quote(entry.text)}\n\n${then}`;
+  return `The Persi update closed ${what}:\n\n${quote(entry.text)}\n\n${then}`;
 }
 
 /**
@@ -307,7 +307,7 @@ export function closedQuestionsPrompt(entries: ReadonlyArray<ClosedQuestion>): s
   const parts: Array<string> = [];
   if (questions.length > 0) {
     parts.push(
-      `While you waited for an answer, the SpecWithCode update closed your ${questions.length === 1 ? "question" : "questions"} before the person answered:\n\n${questions.map((entry) => quote(entry.text)).join("\n\n")}\n\nAsk ${questions.length === 1 ? "it" : "them"} again the way you asked before, and wait for the answer.`,
+      `While you waited for an answer, the Persi update closed your ${questions.length === 1 ? "question" : "questions"} before the person answered:\n\n${questions.map((entry) => quote(entry.text)).join("\n\n")}\n\nAsk ${questions.length === 1 ? "it" : "them"} again the way you asked before, and wait for the answer.`,
     );
   }
   if (approvals.length > 0) {

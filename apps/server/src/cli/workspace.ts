@@ -5,7 +5,7 @@
  * checked-in file.
  *
  * `.specwithcode/workspace.yaml` describes projects, model tracks, routines,
- * connections and skills in SpecWithCode's own terms. `plan` shows how the
+ * connections and skills in Persi's own terms. `plan` shows how the
  * running app differs from it, `apply` makes the app match, and `export`
  * writes the file from a machine set up by hand.
  *
@@ -213,7 +213,7 @@ const withRunningApp = <A>(
     if (Option.isNone(access)) {
       return yield* new LiveWorkspaceError({
         reason:
-          "SpecWithCode is not running on this machine. Open the app or run `specwithcode start`, then try again. A manifest is applied by the machine it names.",
+          "Persi is not running on this machine. Open the app or run `specwithcode start`, then try again. A manifest is applied by the machine it names.",
       });
     }
     // `liveServiceAccess` confirmed the service answering is this home's, by this id.

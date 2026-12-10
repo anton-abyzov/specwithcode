@@ -83,7 +83,7 @@ export function makeSshBootstrap(deps: SshBootstrapDeps) {
     if (broker.address === null)
       return yield* new CloudEnvironmentError({
         code: "no_broker",
-        reason: `The host links through ${broker.machineLabel}, so turn on SpecWithCode Connect here first (Settings > Connect).`,
+        reason: `The host links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Connect).`,
       });
     return {
       version: deps.version,

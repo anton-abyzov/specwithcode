@@ -255,7 +255,7 @@ const forward = <N extends ChromeToolName>(
           error.code === "machine_unsupported"
             ? new OrchestratorMcpFailure({
                 code: "machine_unsupported",
-                message: `${machine.label} runs a SpecWithCode version that cannot lend its Chrome yet. Update SpecWithCode there.`,
+                message: `${machine.label} runs a Persi version that cannot lend its Chrome yet. Update Persi there.`,
               })
             : error,
         ),
@@ -521,7 +521,7 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
 const notForAgents = new BrowserExtensionToolError({
   code: "invalid_request",
   reason:
-    "chrome_peer is for other SpecWithCode machines in the owner's fleet. Agents use the chrome_* tools.",
+    "chrome_peer is for other Persi machines in the owner's fleet. Agents use the chrome_* tools.",
 });
 
 /**

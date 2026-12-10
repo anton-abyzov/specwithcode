@@ -168,11 +168,11 @@ describe("requestAccess", () => {
     }),
   );
 
-  it.effect("refuses to grant SpecWithCode itself, in any of its builds", () =>
+  it.effect("refuses to grant Persi itself, in any of its builds", () =>
     Effect.gen(function* () {
       const asked: Array<AccessRequestCardInput> = [];
-      for (const name of ["SpecWithCode", "specwithcode (Dev)", "Notes"]) {
-        const apps = name === "Notes" ? ["Notes", "SpecWithCode Preview"] : [name];
+      for (const name of ["Persi", "specwithcode (Dev)", "Notes"]) {
+        const apps = name === "Notes" ? ["Notes", "Persi Preview"] : [name];
         const error = yield* requestAccess(scope, { reason: "To answer my card.", apps }).pipe(
           Effect.flip,
           Effect.provide(layer([], asked)),

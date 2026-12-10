@@ -63,7 +63,7 @@ Native subagents:
 - the app observes native child refs/events;
 - the child is modeled as a child execution node and, when useful, as a related app subthread.
 
-Cross-provider SpecWithCode subagents:
+Cross-provider Persi subagents:
 
 - the parent agent calls an app-owned tool;
 - the app creates a child app thread/run with a relationship to the parent;
@@ -79,7 +79,11 @@ Thread relationship describes why a target thread or run exists relative to anot
 
 ```ts
 type ThreadRelationshipKind =
-  "fork" | "provider_handoff" | "merge_back" | "subagent_spawn" | "subagent_result";
+  | "fork"
+  | "provider_handoff"
+  | "merge_back"
+  | "subagent_spawn"
+  | "subagent_result";
 ```
 
 Relationships are product-level and provider-neutral. A fork is not the same thing as a provider-native fork. A provider-native fork is one possible resolution strategy for a fork relationship.
@@ -116,7 +120,12 @@ type ContextTransfer = {
   sourceProvider?: ProviderKind;
   targetProvider?: ProviderKind;
   status:
-    "pending" | "resolved_native" | "resolved_portable" | "failed" | "consumed" | "superseded";
+    | "pending"
+    | "resolved_native"
+    | "resolved_portable"
+    | "failed"
+    | "consumed"
+    | "superseded";
   resolution?: ContextTransferResolution;
   createdBy: "user" | "agent" | "system";
   createdAt: string;

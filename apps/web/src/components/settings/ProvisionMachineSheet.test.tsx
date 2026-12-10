@@ -119,7 +119,7 @@ it("previews the default set with versions, then provisions on that machine", as
   expect(text).toContain("2.40.0 → 2.102.0");
   expect(text).toContain("Will update");
   expect(text).toContain("Will install");
-  expect(text).toContain("never restarts the SpecWithCode server");
+  expect(text).toContain("never restarts the Persi server");
   await act(async () => button("Provision Ministorm").click());
   expect(state.calls.at(-1)).toEqual({
     command: "run",
@@ -157,7 +157,7 @@ it("shows the readback, the root line and the user's steps, and retries a failed
   expect(state.calls).toEqual([]);
   expect(text).toContain("Waiting for root: linger.");
   expect(text).toContain("sudo sh '/home/me/.specwithcode/provision/root-steps.sh'");
-  expect(text).toContain("SpecWithCode never asks for it");
+  expect(text).toContain("Persi never asks for it");
   expect(text).toContain("Sign in to Claude Code");
   expect(text).toContain("Allow workers in Settings > Machines");
   await act(async () => button("Retry").click());

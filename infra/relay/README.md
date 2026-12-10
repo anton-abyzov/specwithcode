@@ -7,7 +7,7 @@ The relay is the hosted control plane for Studio Connect. It helps clients disco
 remote environments, manages the cloud-side records needed for those connections, and delivers
 optional mobile notifications and Live Activities.
 
-The relay is intentionally not in the hot path for normal SpecWithCode traffic. After a client connects,
+The relay is intentionally not in the hot path for normal Persi traffic. After a client connects,
 regular API and WebSocket traffic goes directly between that client and the selected environment.
 See the [Studio Connect architecture note](../../docs/internals/studio-connect.md) for the larger system
 design.
@@ -16,7 +16,7 @@ design.
 
 The relay currently owns:
 
-- Linking SpecWithCode environments to a cloud account.
+- Linking Persi environments to a cloud account.
 - Provisioning and tracking managed environment endpoints.
 - Issuing short-lived credentials used to connect clients to linked environments.
 - Listing linked environments and registered mobile devices for an account.

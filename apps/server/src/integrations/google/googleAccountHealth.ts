@@ -86,7 +86,7 @@ export function projectGoogleStatus(input: {
   const who = googleCallerName(input.assistant === true);
   const guidance = {
     not_configured: `Open Settings > Google account and configure a Google client, then connect Google and enable services for ${who}.`,
-    disconnected: `Open Settings > Google account, connect Google, then enable the needed services for ${who}. Connections in other apps do not connect this SpecWithCode host.`,
+    disconnected: `Open Settings > Google account, connect Google, then enable the needed services for ${who}. Connections in other apps do not connect this Persi host.`,
     project_access_required: `Open Settings > Google account and enable the needed services for ${who}.`,
     scope_required: `Reconnect in Settings > Google account and approve the services enabled for ${who}.`,
     configured:

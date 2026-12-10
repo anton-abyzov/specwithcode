@@ -72,12 +72,12 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   /** Absent means concise, the default response style. */
   responseStyle: Schema.optional(ResponseStyle),
   /**
-   * Prefer the paired SpecWithCode Browser over a provider's own built-in
+   * Prefer the paired Persi Browser over a provider's own built-in
    * Chrome tools (Claude in Chrome). Absent means the default, on.
    */
   preferSpecWithCodeBrowser: Schema.optional(Schema.Boolean),
   /**
-   * The thread works in the project's own checkout rather than a SpecWithCode
+   * The thread works in the project's own checkout rather than a Persi
    * worktree, so its agents get a git that refuses to add worktrees (see
    * ManualWorktreeGuard.ts). A string is the project folder of a thread that
    * has its own folder: its agents get a git that refuses commits and branch

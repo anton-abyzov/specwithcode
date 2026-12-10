@@ -16,12 +16,12 @@ describe("DesktopApp errors", () => {
 
     assert.equal(
       lowDisk(true),
-      "This Mac is almost out of disk space (412 MB free), which is the likely reason SpecWithCode does not respond. Another SpecWithCode process (pid 4242) owns /Users/a/userdata but does not answer at http://127.0.0.1:8319. Free some space, then open the app again. Starting a second server on the same data could damage it.",
+      "This Mac is almost out of disk space (412 MB free), which is the likely reason Persi does not respond. Another Persi process (pid 4242) owns /Users/a/userdata but does not answer at http://127.0.0.1:8319. Free some space, then open the app again. Starting a second server on the same data could damage it.",
     );
     assert.isTrue(lowDisk(false).startsWith("This computer is almost out of disk space"));
     assert.equal(
       new DesktopLocalServiceUnresponsiveError(owner).message,
-      "Another SpecWithCode process (pid 4242) owns /Users/a/userdata but does not answer at http://127.0.0.1:8319. Wait for it to finish starting or stop it, then open the app again. Starting a second server on the same data could damage it.",
+      "Another Persi process (pid 4242) owns /Users/a/userdata but does not answer at http://127.0.0.1:8319. Wait for it to finish starting or stop it, then open the app again. Starting a second server on the same data could damage it.",
     );
   });
 

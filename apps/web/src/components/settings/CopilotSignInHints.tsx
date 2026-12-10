@@ -227,7 +227,7 @@ export function CopilotSignInHints({
                   { host: enterprise[0]! },
                 )
               : tx(
-                  "Copilot CLI keeps its own sign-in, and SpecWithCode never copies another app's. Sign in once with the same account.",
+                  "Copilot CLI keeps its own sign-in, and Persi never copies another app's. Sign in once with the same account.",
                 )}
           </p>
         </div>

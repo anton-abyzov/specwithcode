@@ -3131,11 +3131,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       category: "public.app-category.developer-tools",
       extendInfo: {
         NSScreenCaptureUsageDescription:
-          "SpecWithCode captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.",
+          "Persi captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.",
         NSMicrophoneUsageDescription:
-          "SpecWithCode listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.",
+          "Persi listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.",
         NSSpeechRecognitionUsageDescription:
-          "SpecWithCode turns what you say during a voice call into text on this Mac.",
+          "Persi turns what you say during a voice call into text on this Mac.",
         // Written here, not through `fileAssociations`: the document type has to
         // name the content type, or Finder keeps showing a plain "Document".
         CFBundleDocumentTypes: [

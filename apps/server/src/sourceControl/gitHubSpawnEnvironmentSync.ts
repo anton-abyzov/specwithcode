@@ -1,5 +1,5 @@
 /**
- * Keeps the GitHub token that SpecWithCode's processes get in step with
+ * Keeps the GitHub token that Persi's processes get in step with
  * Settings: the github.com token saved or copied there, while that host is on.
  * That is the credential GitHubCredentials chooses first, so with it gone (or the
  * host turned off) processes get nothing extra and gh's own login applies.

@@ -3365,13 +3365,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           completedAt: null,
           updatedAt: now,
           type: "access_request",
-          accessTitle: "Use SpecWithCode",
+          accessTitle: "Use Persi",
           reason: "Capture screenshots for the showcase.",
           subjects: [
             {
               kind: "app",
               key: "app:specwithcode",
-              label: "SpecWithCode",
+              label: "Persi",
               detail: "See and control its windows",
               hostLabel: "M4",
               icon: { mimeType: "image/png", data: "iVBORw0KGgo=" },
@@ -3393,10 +3393,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         WHERE run_id = ${runId}
       `;
       const expected: OrchestrationV2PendingAccessRequest = {
-        accessTitle: "Use SpecWithCode",
+        accessTitle: "Use Persi",
         reason: "Capture screenshots for the showcase.",
         subjects: [
-          { kind: "app", label: "SpecWithCode", hostLabel: "M4" },
+          { kind: "app", label: "Persi", hostLabel: "M4" },
           { kind: "device", label: "iPhone 17 Pro" },
         ],
       };

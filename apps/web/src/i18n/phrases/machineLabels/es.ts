@@ -33,15 +33,14 @@ export const machineLabelsEs: PhraseCatalog = {
     "No se pudo conectar con {machine}. Elige «Conectar…» para intentarlo de nuevo.",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "Esperando aprobación: escribe {code} en {machine} o en un dispositivo que {machine} permita",
-  "{machine} is offline on SpecWithCode Connect":
-    "{machine} está desconectado en SpecWithCode Connect",
+  "{machine} is offline on Persi Connect": "{machine} está desconectado en Persi Connect",
   "Choose Connect… to open {machine}": "Elige «Conectar…» para abrir {machine}",
-  "Sign in to SpecWithCode Connect on this device to open {machine}":
-    "Inicia sesión en SpecWithCode Connect en este dispositivo para abrir {machine}",
-  "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.":
-    "¿Lejos de {machine}? Escribe el código en SpecWithCode en un teléfono u ordenador que {machine} ya permita.",
-  "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
-    "¿Lejos de una máquina? Escribe su código en SpecWithCode en un teléfono u ordenador que esa máquina ya permita.",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "Inicia sesión en Persi Connect en este dispositivo para abrir {machine}",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "¿Lejos de {machine}? Escribe el código en Persi en un teléfono u ordenador que {machine} ya permita.",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "¿Lejos de una máquina? Escribe su código en Persi en un teléfono u ordenador que esa máquina ya permita.",
   // Machine hardware specs and live load summary (1610).
   "{cores} cores": "{cores} núcleos",
   "{memory} GB RAM": "{memory} GB de RAM",

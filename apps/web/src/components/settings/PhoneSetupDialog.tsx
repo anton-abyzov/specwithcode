@@ -18,7 +18,7 @@ export type PhoneSetupCode =
   | { readonly status: "expired" | "route-changed" };
 
 /**
- * Pairing a phone over the person's own network, for when SpecWithCode Connect
+ * Pairing a phone over the person's own network, for when Persi Connect
  * cannot be used. It opens straight at the steps: what the phone needs to
  * reach this computer, then a one-time code. While this computer has no
  * address a phone can reach, it names what to turn on and offers the button.
@@ -58,7 +58,7 @@ export function PhoneSetupDialog(props: {
     ) : (
       <p>
         {tx(
-          "This window cannot change how this computer is reached. Open SpecWithCode on this computer and turn on Network access or Tailscale HTTPS there, or sign in to SpecWithCode Connect, which needs neither.",
+          "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.",
         )}
       </p>
     );
@@ -75,7 +75,7 @@ export function PhoneSetupDialog(props: {
             "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.",
           )}
         </li>
-        <li>{tx("Open SpecWithCode on your phone, choose Pair a machine, then Scan QR code.")}</li>
+        <li>{tx("Open Persi on your phone, choose Pair a machine, then Scan QR code.")}</li>
       </ol>
     );
   } else {
@@ -84,7 +84,7 @@ export function PhoneSetupDialog(props: {
         <li>{tx(describePhoneNetworkHint(address.hint))}</li>
         <li>
           {tx(
-            "Open the computer address in the phone's browser. Once it loads, open SpecWithCode and choose Pair a machine, then Scan QR code.",
+            "Open the computer address in the phone's browser. Once it loads, open Persi and choose Pair a machine, then Scan QR code.",
           )}
         </li>
       </ol>
@@ -103,7 +103,7 @@ export function PhoneSetupDialog(props: {
             {code?.status === "ready"
               ? `This code works once and expires at ${code.expiresAt}. Keep this computer awake.`
               : tx(
-                  "For when you cannot use SpecWithCode Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.",
+                  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.",
                 )}
           </DialogDescription>
         </DialogHeader>
@@ -124,7 +124,7 @@ export function PhoneSetupDialog(props: {
             {!props.canPair ? (
               <p role="alert" className="text-sm text-destructive-foreground">
                 {tx(
-                  "This window cannot create pairing codes. Reopen SpecWithCode with access to this computer.",
+                  "This window cannot create pairing codes. Reopen Persi with access to this computer.",
                 )}
               </p>
             ) : null}
@@ -136,7 +136,7 @@ export function PhoneSetupDialog(props: {
                     size={208}
                     level="M"
                     marginSize={1}
-                    title={tx("Pairing code for the SpecWithCode phone app")}
+                    title={tx("Pairing code for the Persi phone app")}
                   />
                 </div>
                 <p className="text-center text-xs text-muted-foreground">

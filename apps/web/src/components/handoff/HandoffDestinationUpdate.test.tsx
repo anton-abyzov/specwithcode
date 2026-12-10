@@ -81,7 +81,7 @@ const result = (failures: HandoffPreflightFailure[]): HandoffPreflightResult =>
 const updateMinis: HandoffPreflightFailure = {
   check: "version",
   message:
-    "Minis runs SpecWithCode 1.0.66 and M4 runs 1.0.70; they cannot hand off between these versions. Update Minis first.",
+    "Minis runs Persi 1.0.66 and M4 runs 1.0.70; they cannot hand off between these versions. Update Minis first.",
 };
 
 function render(results: HandoffPreflightResult[]) {
@@ -139,7 +139,7 @@ describe("HandoffDestinationUpdate", () => {
           {
             check: "version",
             message:
-              "Minis runs SpecWithCode 1.0.70 and M4 runs 1.0.66; they cannot hand off between these versions. Update M4 first.",
+              "Minis runs Persi 1.0.70 and M4 runs 1.0.66; they cannot hand off between these versions. Update M4 first.",
           },
         ]),
       ]),

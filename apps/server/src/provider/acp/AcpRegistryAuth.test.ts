@@ -765,7 +765,7 @@ it.effect.each([
   { unsupported: { version: "1.0.94" }, expected: "Copilot CLI 1.0.94 is too old" },
   {
     unsupported: { version: "2.0.0" },
-    expected: "Copilot CLI 2.0.0 is newer than this SpecWithCode supports",
+    expected: "Copilot CLI 2.0.0 is newer than this Persi supports",
   },
   {
     unsupported: { help: " --web-flow  Web login" },

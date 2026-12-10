@@ -1,6 +1,6 @@
 # Browser
 
-SpecWithCode has its own browser beside every thread. You and your agents
+Persi has its own browser beside every thread. You and your agents
 share it: you watch and steer, the agent clicks and types. This page covers
 what it can do, how agents use it, and how to work with several accounts
 (for example two Google Ads logins) without mixing them up.
@@ -23,14 +23,14 @@ what it can do, how agents use it, and how to work with several accounts
   ("Node server", "SSH tunnel") when the page has no title, else
   "Local server". The second line shows `localhost:PORT · <process>`; hover a
   row to read both lines in full. The
-  SpecWithCode instance you are using is left out; other SpecWithCode
+  Persi instance you are using is left out; other Persi
   instances (another machine's service reached over an SSH tunnel, say) are
-  labelled "SpecWithCode" and listed last.
+  labelled "Persi" and listed last.
 
 ## How agents use it
 
 When agent browser access is on (Settings > Integrations > Agent browser
-access, per project), agents get the `preview_*` tools from the SpecWithCode
+access, per project), agents get the `preview_*` tools from the Persi
 MCP server: `preview_open`, `preview_navigate`, `preview_snapshot`,
 `preview_click`, `preview_type`, `preview_press`, `preview_scroll`,
 `preview_wait_for`, `preview_evaluate`, `preview_upload`,
@@ -46,11 +46,11 @@ profiles > a profile's menu > Use for agents). Agents then share that profile's 
 
 There are two ways to keep accounts apart, and they combine well.
 
-### 1. Signed-in profiles inside SpecWithCode (agents can use these)
+### 1. Signed-in profiles inside Persi (agents can use these)
 
 1. Settings > Integrations > Preview and recording > Browser profiles > Manage
    profiles > Add profile > Import from, then pick the
-   browser and its profile (for example Chrome, "Work"). SpecWithCode copies
+   browser and its profile (for example Chrome, "Work"). Persi copies
    that profile's cookies into a new in-app profile, so you are signed in
    there without typing a password. Only cookies are copied, never saved
    passwords.
@@ -73,7 +73,7 @@ page could not be sent to a chosen profile; their cookies can still be
 imported as above.
 
 - Settings > Integrations > Browser > Open links in: choose
-  "Your default browser", "SpecWithCode", or a specific profile such as
+  "Your default browser", "Persi", or a specific profile such as
   "Chrome — Work". Links in the chat and terminal then open there.
 - In the in-app browser, the more menu (three dots) > Open in sends the
   current page to your default browser or to any detected profile. The list
@@ -89,7 +89,7 @@ On macOS the page opens with
 `open -na <browser app> --args --profile-directory=<profile> <url>`; on
 Windows and Linux the browser executable is started with the same flag. If
 the browser or profile is gone, the link opens in your default browser
-instead. The web version of SpecWithCode cannot see or launch other browsers,
+instead. The web version of Persi cannot see or launch other browsers,
 so these choices only appear in the desktop app.
 
 ## Why agents cannot drive your real Chrome profile
@@ -100,7 +100,7 @@ when they point at its default user-data directory, which is where your
 everyday signed-in profiles live. Google made this change because malware
 used remote debugging to steal cookies from real profiles. Getting around it
 would mean copying your whole profile somewhere else or weakening that
-protection, so SpecWithCode does not do it.
+protection, so Persi does not do it.
 
 What works instead: import the cookies of the profile you need into an in-app
 profile (agents can drive that), and send pages to your real Chrome profile

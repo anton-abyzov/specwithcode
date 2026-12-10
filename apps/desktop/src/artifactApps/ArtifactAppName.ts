@@ -12,6 +12,8 @@ export const ARTIFACT_APP_LOOKALIKE_SUFFIX = " (Page)";
 const ARTIFACT_APP_COUNTER_MAX = 99;
 
 export const ARTIFACT_APP_RESERVED_NAMES: ReadonlyArray<string> = [
+  "Persi",
+  "Persi Dev",
   "SpecWithCode",
   "SpecWithCode Dev",
   "Apple",

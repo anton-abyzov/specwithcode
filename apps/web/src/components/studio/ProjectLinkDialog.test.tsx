@@ -412,7 +412,7 @@ it("keeps the link when the joining machine cannot move routines", async () => {
   const row = document.querySelector('[data-slot="link-routine-result"]');
   expect(row?.getAttribute("data-outcome")).toBe("unreached");
   expect(row?.textContent).toContain("M4 did not answer for this routine; Try again is safe");
-  expect(row?.textContent).toContain("If M4 runs an older SpecWithCode, update it first");
+  expect(row?.textContent).toContain("If M4 runs an older Persi, update it first");
 });
 
 it("links another machine's copy into this project without changing main", async () => {
@@ -544,10 +544,10 @@ it("refuses a copy that is already shared, or folders that do not match at the r
 });
 
 it("names the machine that needs connecting or updating before anything is read", async () => {
-  state.problems = { m4: "Update SpecWithCode on M4 to link projects." };
+  state.problems = { m4: "Update Persi on M4 to link projects." };
   await render();
   await settle();
-  expect(text()).toContain("Update SpecWithCode on M4 to link projects.");
+  expect(text()).toContain("Update Persi on M4 to link projects.");
   expect(state.calls).toEqual([]);
 });
 
@@ -648,9 +648,9 @@ it("runs the link steps again when the read-back itself keeps failing", async ()
 it("names this machine when it cannot link a project with no folder, and links nothing (1647)", async () => {
   const folderless = { ...here, workspaceRoot: null };
   state.projects = [folderless, { ...there, workspaceRoot: null }];
-  state.folderless = { m4: "This project has no folder, and M4 runs an older SpecWithCode." };
+  state.folderless = { m4: "This project has no folder, and M4 runs an older Persi." };
   await render({ project: folderless as never });
   await settle();
-  expect(text()).toContain("M4 runs an older SpecWithCode");
+  expect(text()).toContain("M4 runs an older Persi");
   expect(state.calls.some((call) => call.tag === "projectLink.prepare")).toBe(false);
 });

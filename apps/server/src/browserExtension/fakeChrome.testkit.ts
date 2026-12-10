@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off -- a fake extension for the plain relay hub.
-/** A paired Chrome profile that answers the way the SpecWithCode Browser extension would. */
+/** A paired Chrome profile that answers the way the Persi Browser extension would. */
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

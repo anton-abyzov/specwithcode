@@ -1,6 +1,6 @@
 /**
  * Where development state lives, and how to keep it away from the shared
- * `~/.specwithcode` (legacy `~/.specweave-studio`) that a user's installed SpecWithCode
+ * `~/.specwithcode` (legacy `~/.specweave-studio`) that a user's installed Persi
  * runs against.
  *
  * A linked git worktree gets its own (gitignored) `.specwithcode`: feature work in a

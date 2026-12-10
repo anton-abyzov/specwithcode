@@ -20,7 +20,7 @@ export function getAutoUpdateDisabledReason(args: {
     return "Automatic updates are not available because no update feed is configured.";
   }
   if (args.feedIsUpstream) {
-    return "Automatic updates are off because this build points at a feed SpecWithCode does not own.";
+    return "Automatic updates are off because this build points at a feed Persi does not own.";
   }
   if (args.isDevelopment || !args.isPackaged) {
     return "Automatic updates are only available in packaged production builds.";

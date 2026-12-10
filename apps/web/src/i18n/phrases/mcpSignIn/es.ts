@@ -43,8 +43,8 @@ export const mcpSignInEs: PhraseCatalog = {
     "La herramienta envía una clave de su configuración en lugar de iniciar sesión.",
   "This address may imitate another site. Check {host} before you sign in.":
     "Esta dirección podría imitar otro sitio. Comprueba {host} antes de iniciar sesión.",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "Actualiza SpecWithCode en {machine} para comprobar el inicio de sesión desde aquí.",
+  "Update Persi on {machine} to check sign-in from here.":
+    "Actualiza Persi en {machine} para comprobar el inicio de sesión desde aquí.",
   "Uses a key": "Usa una clave",
   "{tool} on {machine} is signed in to {name}.":
     "{tool} en {machine} ha iniciado sesión en {name}.",

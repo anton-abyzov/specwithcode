@@ -21,8 +21,7 @@ export const guidedAddRu: PhraseCatalog = {
   "This is a program. It will run on each machine you tick, with your account's rights.":
     "Это программа. Она будет запускаться на каждом отмеченном компьютере с правами вашей учётной записи.",
   "Which AI tools get it": "Какие ИИ-инструменты его получат",
-  "SpecWithCode cannot add web addresses to {tool}":
-    "SpecWithCode не может добавлять веб-адреса в {tool}",
+  "Persi cannot add web addresses to {tool}": "Persi не может добавлять веб-адреса в {tool}",
   "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
     "У каждого инструмента свой список. Тред видит этот сервер, если отмечен инструмент, на котором он работает. Треды Grok Build читают список Claude Code.",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
@@ -40,14 +39,14 @@ export const guidedAddRu: PhraseCatalog = {
   "Where it was added": "Куда добавлен",
   "One step left: sign in once in each tool":
     "Остался один шаг: войдите один раз в каждом инструменте",
-  "If {server} asks for sign-in, do it once in each tool. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "Если {server} попросит войти, сделайте это один раз в каждом инструменте. SpecWithCode не видит, выполнен ли вход, поэтому не гадает.",
+  "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
+    "Если {server} попросит войти, сделайте это один раз в каждом инструменте. Persi не видит, выполнен ли вход, поэтому не гадает.",
   "In a terminal on {machine}, run": "В терминале на {machine} выполните",
   "Tools pick the change up when they next start.":
     "Инструменты подхватят изменение при следующем запуске.",
   "This sign-in cannot change files on {machine}": "Этот вход не может изменять файлы на {machine}",
-  "Update SpecWithCode on {machine} to add servers from here.":
-    "Обновите SpecWithCode на {machine}, чтобы добавлять серверы отсюда.",
+  "Update Persi on {machine} to add servers from here.":
+    "Обновите Persi на {machine}, чтобы добавлять серверы отсюда.",
   "None of the ticked AI tools is installed on {machine}.":
     "Ни один из отмеченных ИИ-инструментов не установлен на {machine}.",
   "A tool on {machine} already has a server named {name}. {machine} will be skipped. Rename this one or remove that one to include it.":
@@ -72,18 +71,18 @@ export const guidedAddRu: PhraseCatalog = {
   "Save on {machines}": "Сохранить на {machines}",
   "This is not a web address, a command or a settings block.":
     "Это не веб-адрес, не команда и не блок настроек.",
-  "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.":
-    "Это SSE-сервер. SpecWithCode добавляет веб-адреса, которые работают по streamable HTTP; запросите такой адрес у поставщика.",
+  "This is an SSE server. Persi adds web addresses that use streamable HTTP; ask the vendor for that address.":
+    "Это SSE-сервер. Persi добавляет веб-адреса, которые работают по streamable HTTP; запросите такой адрес у поставщика.",
   "The program path {command} is relative, so it would not be the same file for every tool. Use the full path.":
     "Путь к программе {command} относительный, поэтому для разных инструментов это был бы не один и тот же файл. Укажите полный путь.",
-  "SpecWithCode cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
-    "SpecWithCode не может перенести параметр {flag} из {cli} в другие инструменты. Уберите его или используйте «Ввести данные вручную».",
+  "Persi cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
+    "Persi не может перенести параметр {flag} из {cli} в другие инструменты. Уберите его или используйте «Ввести данные вручную».",
   "This command uses {feature}, which a settings file cannot hold. Paste the plain command that starts the server.":
     "В этой команде используется {feature}, а файл настроек этого не вмещает. Вставьте простую команду, которая запускает сервер.",
-  "SpecWithCode reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
-    "SpecWithCode читает строки вида «{cli} mcp add …». А это «{cli} mcp {verb}».",
-  "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.":
-    "Настройка «{key}» работает только в том инструменте, для которого написан этот блок, поэтому SpecWithCode не может добавить её в остальные. Уберите её или используйте «Ввести данные вручную».",
+  "Persi reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
+    "Persi читает строки вида «{cli} mcp add …». А это «{cli} mcp {verb}».",
+  "The setting “{key}” only works in the tool this block was written for, so Persi cannot add it to the others. Remove it, or use “Enter details by hand”.":
+    "Настройка «{key}» работает только в том инструменте, для которого написан этот блок, поэтому Persi не может добавить её в остальные. Уберите её или используйте «Ввести данные вручную».",
   "This block has {count} servers. Paste one at a time.":
     "В этом блоке серверов: {count}. Вставляйте по одному.",
   "Images and video. Browser sign-in, uses your Higgsfield credits.":
@@ -116,8 +115,8 @@ export const guidedAddRu: PhraseCatalog = {
     "На {machine} работает версия, которая не может показать изменение до записи. После обновления на этой странице появится поле добавления.",
   "Pick one below, or paste what the server's setup page gives you.":
     "Выберите сервер ниже или вставьте то, что даёт страница установки сервера.",
-  "{server} opens a browser window to sign in. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server} открывает окно браузера для входа. SpecWithCode не видит, выполнен ли вход, поэтому не гадает.",
+  "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server} открывает окно браузера для входа. Persi не видит, выполнен ли вход, поэтому не гадает.",
   "{machine} did not answer": "Нет ответа от {machine}",
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "Вход",

@@ -398,7 +398,7 @@ const runHomebrew = Effect.fn("runHomebrew")(function* (
 /**
  * Derive update capabilities from where the executable actually lives. Every
  * package-manager branch has evidence that the named tool owns that path, so
- * SpecWithCode never runs a package manager against an install it did not create.
+ * Persi never runs a package manager against an install it did not create.
  * An unproven install falls back to the provider's own updater, which detects
  * its installer itself, and stays manual-only without one.
  */
@@ -426,7 +426,7 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
         ...manual,
         manualUpdateReason:
           independent === "verified"
-            ? "SpecWithCode can stage an update only for a fleet wrapper it can trace to a release and the fleet's pinned Node/npm toolchain, and this one does not qualify. Update it through the fleet provisioning workflow, then refresh Providers."
+            ? "Persi can stage an update only for a fleet wrapper it can trace to a release and the fleet's pinned Node/npm toolchain, and this one does not qualify. Update it through the fleet provisioning workflow, then refresh Providers."
             : "This pinned fleet wrapper could not be verified for safe staging. Restore its reviewed wrapper and owning Node/npm toolchain, or update it through the fleet provisioning workflow. Refresh Providers afterward.",
       };
     const label = independent.provider === "codex" ? "Codex" : "Claude";
@@ -809,7 +809,7 @@ export function createProviderVersionAdvisory(input: {
     message:
       advisory.status === "behind_latest" && capabilities.update === null
         ? (capabilities.manualUpdateReason ??
-          "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from SpecWithCode.")
+          "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from Persi.")
         : advisory.message,
   };
 }

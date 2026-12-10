@@ -207,7 +207,7 @@ export function makeMacSwapUpdater(
   const startSwap = (relaunch: boolean) => {
     if (pending === null) throw new Error("No downloaded update is ready to install.");
     const current = resolveRunningAppBundle(execPath);
-    if (current === null) throw new Error("SpecWithCode is not running from an app bundle.");
+    if (current === null) throw new Error("Persi is not running from an app bundle.");
     assertReplaceable(current);
     FS.mkdirSync(workDir(), { recursive: true, mode: 0o700 });
     startDetachedSwap({

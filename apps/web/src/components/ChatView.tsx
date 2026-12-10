@@ -9453,7 +9453,7 @@ function useChatViewActions(
       priority: "urgent",
       icon: <MonitorIcon />,
       title: `The agent is waiting for ${title}`,
-      description: `Allow ${title} for SpecWithCode and its action continues by itself.`,
+      description: `Allow ${title} for Persi and its action continues by itself.`,
       children: <ComputerUsePermissionWaitNotice permission={computerUsePermissionWait} />,
     };
   }, [activeThread?.id, computerUsePermissionWait]);
@@ -15711,7 +15711,7 @@ export default function ChatView(props: ChatViewProps) {
     ) : renderedRightPanelSurface?.kind === "pull-request" && !supportsPullRequests ? (
       <PullRequestsUnavailableState
         title={tx("Pull requests unavailable")}
-        error="Update this environment's SpecWithCode server to browse pull requests."
+        error="Update this environment's Persi server to browse pull requests."
       />
     ) : renderedRightPanelSurface?.kind === "pull-request" ? (
       // No onClose: the surface tab's own X owns closing here, and a second X in the header

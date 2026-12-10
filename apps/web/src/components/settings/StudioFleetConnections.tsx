@@ -326,7 +326,7 @@ export interface FleetMachineCardExtras {
 
 /** A Connect-only machine this account's list does not show (yet). */
 export const CONNECT_ONLY_NOT_LISTED =
-  "This machine is reached over SpecWithCode Connect only, and this app's Connect account does not list it yet. Sign in to SpecWithCode Connect here with the same account, wait a moment, then press Connect again.";
+  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.";
 interface Props extends FleetInventoryComposition {
   environmentId: EnvironmentId;
   savedEnvironmentIds: ReadonlyArray<EnvironmentId>;
@@ -636,7 +636,7 @@ export function StudioFleetConnections({
         ? { onRemove: (machine: StudioFleetMachine) => void remove(machine) }
         : {
             removeUnavailable:
-              "Removing a machine from this list needs SpecWithCode 1.0.58 or later on this server. Connecting, workers and everything else here work as is.",
+              "Removing a machine from this list needs Persi 1.0.58 or later on this server. Connecting, workers and everything else here work as is.",
           })}
       invitation={invitation}
       onInvitationChange={setInvitation}
@@ -709,7 +709,7 @@ export function fleetMachineAddress(
   machine: Pick<StudioFleetMachine, "id" | "url" | "connectUrl" | "transport">,
   machines: ReadonlyArray<Pick<StudioFleetMachine, "id" | "label" | "url">>,
 ): string {
-  // The address that answered: its SpecWithCode Connect one when that is it.
+  // The address that answered: its Persi Connect one when that is it.
   if (machine.transport === "connect" && machine.connectUrl)
     return new URL(machine.connectUrl).host;
   const url = new URL(machine.url);
@@ -749,7 +749,7 @@ function originOf(value: string | undefined): string | null {
 
 /**
  * Why a saved machine can't be reached, naming the address this window tried
- * in words: its own Tailscale or SpecWithCode Connect address, or a relay port
+ * in words: its own Tailscale or Persi Connect address, or a relay port
  * on another machine. The fleet card shows the address the main machine's
  * server reached, which can differ from the one saved in this window.
  */
@@ -762,8 +762,7 @@ export function fleetConnectionReason(
 ): string {
   const machine = machines.find((candidate) => candidate.environmentId === environmentId);
   return readableConnectionReason(reason, (url) => {
-    if (machine && url.origin === originOf(machine.connectUrl))
-      return "its SpecWithCode Connect address";
+    if (machine && url.origin === originOf(machine.connectUrl)) return "its Persi Connect address";
     // A relay port on another machine reads as such even when it is the
     // address the fleet lists for this machine.
     const relay = relayHostMachine(url, machine?.id ?? "", machines);
@@ -779,21 +778,21 @@ export function fleetMachineTransport(
   machine: Pick<StudioFleetMachine, "transport">,
 ): string | null {
   return machine.transport === "connect"
-    ? "via SpecWithCode Connect"
+    ? "via Persi Connect"
     : machine.transport === "tailnet"
       ? "via Tailscale"
       : null;
 }
 
 /**
- * A machine that answers only through SpecWithCode Connect while the token
+ * A machine that answers only through Persi Connect while the token
  * saved for it works only over Tailscale needs a new line from it.
  */
 export function fleetMachineNeedsReinvite(
   machine: Pick<StudioFleetMachine, "transport" | "managementBinding">,
 ): string | null {
   return machine.transport === "connect" && machine.managementBinding === "bearer"
-    ? "On that machine, choose Join one of your machines again and add the new line here to use SpecWithCode Connect."
+    ? "On that machine, choose Join one of your machines again and add the new line here to use Persi Connect."
     : null;
 }
 
@@ -1265,7 +1264,7 @@ export function StudioFleetRoster({
       {(onAddMachine && onInvitationChange) || onInvite || deviceCodeRow ? (
         <OtherAccountJoinFold
           // A typed line, a running add and the open dialog all live inside; a build without
-          // SpecWithCode Connect has no other way to join machines.
+          // Persi Connect has no other way to join machines.
           openFor={
             invitation.trim() !== "" ||
             pending === "add-machine" ||
@@ -1314,10 +1313,10 @@ export function StudioFleetRoster({
                 )}
               </p>
               <ol className="list-decimal space-y-2.5 ps-4 marker:text-xs marker:text-muted-foreground">
-                <AddMachineStep title={tx("Link SpecWithCode Connect on the other machine")}>
+                <AddMachineStep title={tx("Link Persi Connect on the other machine")}>
                   <p>
                     {tx(
-                      "Open Settings > Machines > SpecWithCode Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.",
+                      "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.",
                     )}
                   </p>
                   <CopyableCode value="specwithcode connect link" label={tx("Connect command")} />
@@ -1398,7 +1397,7 @@ export function StudioFleetRoster({
                   <span className="block text-sm">{tx("Join one of your machines")}</span>
                   <span className="block text-xs text-muted-foreground">
                     {tx(
-                      "Link SpecWithCode Connect here first, then make a line to paste on your main machine.",
+                      "Link Persi Connect here first, then make a line to paste on your main machine.",
                     )}
                   </span>
                 </span>

@@ -1,7 +1,7 @@
-/*! SpecWithCode motion deck runtime | MIT License | Copyright 2026 SpecWithCode contributors */
+/*! Persi motion deck runtime | MIT License | Copyright 2026 Persi contributors */
 // Runs a presentation made of scenes and beats in one page: hash links, keys, touch, a loading
 // bar, an HDR post pass, a DOM text layer and synthesized sound. Pages load it with
-// a script tag whose src is "specwithcode:motion-deck"; SpecWithCode inlines it when it publishes.
+// a script tag whose src is "specwithcode:motion-deck"; Persi inlines it when it publishes.
 // Plain ES2020 in one IIFE so it runs inline, offline and from a downloaded file.
 (function () {
   "use strict";

@@ -57,9 +57,9 @@ export function toolCodePagingLabel(paging: ToolCodePaging): string {
   return `Showing ${tail ? "last " : ""}${shown} of ${total} characters`;
 }
 
-/** The notice for output SpecWithCode's own ingestion cut to its tail (ACP, Antigravity). */
+/** The notice for output Persi's own ingestion cut to its tail (ACP, Antigravity). */
 export function outputKeptTailNotice(keptChars: number): string {
-  return `SpecWithCode kept only the last ${COUNT_FORMAT.format(keptChars)} characters of this output`;
+  return `Persi kept only the last ${COUNT_FORMAT.format(keptChars)} characters of this output`;
 }
 
 const sizeLabel = (bytes: number) =>
@@ -67,7 +67,7 @@ const sizeLabel = (bytes: number) =>
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-/** The notice for a tool body SpecWithCode cut when it saved it (`bodyCut`). */
+/** The notice for a tool body Persi cut when it saved it (`bodyCut`). */
 export function bodyCutNotice(cut: {
   readonly originalBytes: number;
   readonly keptBytes: number;

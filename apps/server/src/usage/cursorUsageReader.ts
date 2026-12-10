@@ -115,7 +115,7 @@ export async function readCursorAccountUsage(
             typeof credentialSource === "string"
               ? "Cursor credentials could not be read."
               : cause instanceof CursorKeychainTimeoutError
-                ? "Allow Keychain access on the Mac running SpecWithCode, then refresh."
+                ? "Allow Keychain access on the Mac running Persi, then refresh."
                 : "Cursor Keychain credentials could not be read.",
         };
       }

@@ -301,7 +301,7 @@ export class ServerAuthInvalidCredentialError extends Schema.TaggedError<ServerA
   override get message(): string {
     if (this.teamRulesMessage !== undefined) return this.teamRulesMessage;
     return this.diagnostic === "device_reapproval_required"
-      ? "Approve this device again in SpecWithCode."
+      ? "Approve this device again in Persi."
       : "Server authentication credential is invalid.";
   }
 }

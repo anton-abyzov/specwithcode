@@ -142,7 +142,7 @@ export function ScreenViewerActions({
                   ) : null}
                   {!text ? (
                     <MenuHint data-screen-text-unavailable="">
-                      {tx("Update SpecWithCode on {machine} to type characters and text.", {
+                      {tx("Update Persi on {machine} to type characters and text.", {
                         machine,
                       })}
                     </MenuHint>

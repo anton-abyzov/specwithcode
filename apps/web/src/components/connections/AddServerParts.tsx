@@ -247,11 +247,11 @@ export function SignInStep({
         <p className="text-xs text-muted-foreground">
           {browser
             ? tx(
-                "{server} opens a browser window to sign in. SpecWithCode cannot see whether you are signed in, so it does not guess.",
+                "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.",
                 { server },
               )
             : tx(
-                "If {server} asks for sign-in, do it once in each tool. SpecWithCode cannot see whether you are signed in, so it does not guess.",
+                "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.",
                 { server },
               )}
         </p>

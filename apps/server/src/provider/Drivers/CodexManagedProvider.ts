@@ -31,7 +31,7 @@ import { HttpClient } from "effect/http";
 const DRIVER = ProviderDriverKind.make("codex");
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";
 /**
- * The ChatGPT sign-in made in SpecWithCode can run Codex but cannot read the
+ * The ChatGPT sign-in made in Persi can run Codex but cannot read the
  * plan's usage: Codex's usage reads need its own ChatGPT login.
  */
 export const MANAGED_CODEX_USAGE_MESSAGE =

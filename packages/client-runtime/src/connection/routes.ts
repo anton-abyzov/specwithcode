@@ -125,7 +125,7 @@ const ROUTE_KIND_RANK: Record<ConnectionRouteKind, number> = {
 
 /**
  * Where a newly added route goes: after every saved route of the same or a
- * preferred kind. SpecWithCode Connect is the primary way in; LAN and
+ * preferred kind. Persi Connect is the primary way in; LAN and
  * Tailscale routes stay behind it as direct fallbacks. Users can reorder
  * afterwards; this only picks the starting point.
  */
@@ -183,7 +183,7 @@ function routeAddressKey(route: ConnectionRoute): string | null {
 export function connectionRouteLabel(route: ConnectionRoute): string {
   switch (connectionRouteKind(route)) {
     case "relay":
-      return "SpecWithCode Connect";
+      return "Persi Connect";
     case "loopback":
       return "This device";
     case "lan":

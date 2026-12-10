@@ -1,6 +1,6 @@
 # The command line
 
-`specwithcode` is SpecWithCode driven from a terminal. The command that the desktop app installs runs the app's own copy of the tool, so it is always the same version as the app. It talks to the app that is already running. It is not a second copy of SpecWithCode, and it needs no separate sign-in.
+`specwithcode` is Persi driven from a terminal. The command that the desktop app installs runs the app's own copy of the tool, so it is always the same version as the app. It talks to the app that is already running. It is not a second copy of Persi, and it needs no separate sign-in.
 
 You need it to add or join a machine over SSH or on a server with no screen, to link Connect from a terminal, to pair a phone, to check the background service, and in scripts and agents. You do not need it for anything you do in the app's own windows.
 
@@ -30,7 +30,7 @@ macOS does not put `~/.local/bin` on a terminal's `PATH` by default. When a new 
 - Or copy the line and add it yourself:
 
 ```bash
-export PATH="$HOME/.local/bin:$PATH" # Added by SpecWithCode
+export PATH="$HOME/.local/bin:$PATH" # Added by Persi
 ```
 
 The card checks the kind of shell a new terminal window starts: a login shell on macOS, an interactive non-login shell on Linux (which reads `~/.bashrc`). A Linux login shell, such as an SSH session, reads `~/.profile` instead; most distributions' default `~/.profile` already adds `~/.local/bin` when that folder exists.
@@ -41,7 +41,7 @@ On Windows, a new terminal window picks up the user `PATH` change. If the `PATH`
 
 Updates keep the command current: it points at the app's location, not at a version. If the app moves (for example from Downloads into Applications) or an old copy is deleted, the app points the command at itself the next time it opens. The card shows **Repair** for a command that points at a copy of the app that is gone, and **Use this copy** when it runs a different copy that still exists.
 
-The app does not install the command while it runs from a disk image (any read-only volume) or a translocated folder. Move SpecWithCode to Applications first.
+The app does not install the command while it runs from a disk image (any read-only volume) or a translocated folder. Move Persi to Applications first.
 
 Before it replaces or deletes its own command, the app checks the file is still the one it looked at. If something else was put there in the meantime, it stops and changes nothing.
 
@@ -128,7 +128,7 @@ Tools that act on the calling thread (the preview browser, desktop control and d
 
 ### How it signs in
 
-For the app on this machine there is nothing to set up. The first of these commands asks the running app for an MCP client token named **SpecWithCode CLI**, valid for 7 days, and keeps it in the app's own secrets folder, readable only by you. It is replaced when it expires or is refused. `specwithcode auth mcp-token list` shows it and `auth mcp-token revoke` ends it. By default it may do what you can do in the app; `--access read-only` (or another permission mode) makes one call ask for less.
+For the app on this machine there is nothing to set up. The first of these commands asks the running app for an MCP client token named **Persi CLI**, valid for 7 days, and keeps it in the app's own secrets folder, readable only by you. It is replaced when it expires or is refused. `specwithcode auth mcp-token list` shows it and `auth mcp-token revoke` ends it. By default it may do what you can do in the app; `--access read-only` (or another permission mode) makes one call ask for less.
 
 For another machine, mint a token there and pass it with the machine's address:
 

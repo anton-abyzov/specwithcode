@@ -325,7 +325,7 @@ const make = Effect.gen(function* () {
     const lines = [`Project: ${projectDisplayTitle(active.project, active.project.title)}`];
     if (active.project.workspaceSettings?.paused === true) lines.push("The project is paused.");
     if (coordinatorThreadId === null) {
-      lines.push("The coordinator has not started yet. Open the project in SpecWithCode once.");
+      lines.push("The coordinator has not started yet. Open the project in Persi once.");
       return lines.join("\n");
     }
     const records = yield* threads
@@ -345,12 +345,12 @@ const make = Effect.gen(function* () {
   const forward = (chatId: number, text: string, updateId: number) =>
     Effect.gen(function* () {
       const active = yield* activeProject;
-      if (active === null) return yield* send(chatId, "The channel is off in SpecWithCode.");
+      if (active === null) return yield* send(chatId, "The channel is off in Persi.");
       const coordinatorThreadId = active.project.workspaceSettings?.coordinatorThreadId ?? null;
       if (coordinatorThreadId === null) {
         return yield* send(
           chatId,
-          `“${projectDisplayTitle(active.project, active.project.title)}” has no coordinator yet. Open the project in SpecWithCode once so it starts.`,
+          `“${projectDisplayTitle(active.project, active.project.title)}” has no coordinator yet. Open the project in Persi once so it starts.`,
         );
       }
       const token = yield* Ref.get(tokenRef);
@@ -379,7 +379,7 @@ const make = Effect.gen(function* () {
         });
         return yield* send(
           chatId,
-          `SpecWithCode did not take the message: ${error instanceof Error ? error.message : "unknown error"}`,
+          `Persi did not take the message: ${error instanceof Error ? error.message : "unknown error"}`,
         );
       }
       if (result.value.delivery === "queued") {
@@ -544,7 +544,7 @@ const make = Effect.gen(function* () {
       const title = shell.title.trim() === "" ? "A thread" : `“${shell.title.trim()}”`;
       yield* send(
         active.chatId,
-        `${title} in ${projectDisplayTitle(active.project, active.project.title)} is waiting for your approval or answer in SpecWithCode.`,
+        `${title} in ${projectDisplayTitle(active.project, active.project.title)} is waiting for your approval or answer in Persi.`,
       );
     });
 

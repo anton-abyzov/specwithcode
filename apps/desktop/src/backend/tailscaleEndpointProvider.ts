@@ -117,7 +117,7 @@ const resolveTailscaleMagicDnsAdvertisedEndpoint = Effect.fn(
       status: isReachable ? "available" : "unavailable",
       description: outsideRoute
         ? isReachable
-          ? "HTTPS endpoint served by a Tailscale Serve route that SpecWithCode leaves alone."
+          ? "HTTPS endpoint served by a Tailscale Serve route that Persi leaves alone."
           : "A Tailscale Serve route points here, but it is not answering."
         : isReachable
           ? "HTTPS endpoint served by Tailscale Serve."

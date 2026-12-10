@@ -385,7 +385,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * or sign-ins. The work still starts; the agent and user are told.
  */
 export const olderWorkerNotice = (machine: Pick<OrchestratorMcpMachineRef, "label">) =>
-  `${machine.label} runs an older SpecWithCode that does not check delegation loops, project scope or which sign-ins remote work uses. Update SpecWithCode on ${machine.label} to enforce them there.`;
+  `${machine.label} runs an older Persi that does not check delegation loops, project scope or which sign-ins remote work uses. Update Persi on ${machine.label} to enforce them there.`;
 
 interface Probe extends MachineProbeFacts {
   readonly at: number;
@@ -939,12 +939,12 @@ const make = Effect.gen(function* () {
         if (input.delegation.singleHop && !peer?.singleHopWorkers)
           return yield* failure(
             "machine_unsupported",
-            `Update SpecWithCode on ${machine.label} so it can enforce single-hop workers.`,
+            `Update Persi on ${machine.label} so it can enforce single-hop workers.`,
           );
         if (carried !== undefined && peer?.carried !== true)
           return yield* failure(
             "machine_unsupported",
-            `${carried.owner}'s rules travel with this work, and ${machine.label} runs a SpecWithCode too old to enforce them. Update SpecWithCode on ${machine.label}.`,
+            `${carried.owner}'s rules travel with this work, and ${machine.label} runs a Persi too old to enforce them. Update Persi on ${machine.label}.`,
           );
       }
       const ceiling =

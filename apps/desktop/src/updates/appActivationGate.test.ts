@@ -26,7 +26,7 @@ describe("evaluateAppActivation", () => {
       snapshot: service(
         "1.0.62",
         "error",
-        "The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update",
+        "The Persi service is using a database log that was deleted from disk. Restart Persi, then update",
       ),
     });
     expect(activation).toMatchObject({

@@ -251,7 +251,7 @@ export type BundleUploads = ReturnType<typeof makeBundleUploads>;
 
 /** What a refusal for size says lifts it, for a machine that takes one frame only. */
 export const bundlePartsHint = (destinationLabel: string) =>
-  `Update SpecWithCode on ${destinationLabel} to send a larger bundle in parts.`;
+  `Update Persi on ${destinationLabel} to send a larger bundle in parts.`;
 
 /** A refusal or a lost answer from the other machine, as the peer client and a receiver report it. */
 interface PartFailure {

@@ -78,9 +78,9 @@ describe("relayProtectedErrorMessage", () => {
 
   it.each([
     { detail: "links_disabled" as const, expected: "not taking new machines" },
-    { detail: "free_pool_full" as const, expected: "free SpecWithCode Connect links are in use" },
+    { detail: "free_pool_full" as const, expected: "free Persi Connect links are in use" },
     { detail: "email_unverified" as const, expected: "verified email" },
-    { detail: "second_free_account" as const, expected: "under another SpecWithCode account" },
+    { detail: "second_free_account" as const, expected: "under another Persi account" },
   ])("names the $detail refusal", ({ detail, expected }) => {
     const error = new RelayEnvironmentLinkLimitExceededError({
       code: "environment_link_limit_exceeded",
@@ -143,13 +143,13 @@ describe("deregisterFailureMessage", () => {
 
   it("asks to try again when the service could not save or broke", () => {
     expect(deregisterFailureMessage(internal("persistence_failed"))).toBe(
-      "SpecWithCode Connect could not save the change. Try again in a minute.",
+      "Persi Connect could not save the change. Try again in a minute.",
     );
     expect(deregisterFailureMessage(internal("database_unavailable"))).toBe(
-      "SpecWithCode Connect could not save the change. Try again in a minute.",
+      "Persi Connect could not save the change. Try again in a minute.",
     );
     expect(deregisterFailureMessage(internal("internal_error"))).toBe(
-      "SpecWithCode Connect ran into a problem. Try again in a minute.",
+      "Persi Connect ran into a problem. Try again in a minute.",
     );
   });
 
@@ -164,14 +164,12 @@ describe("deregisterFailureMessage", () => {
     );
     expect(
       deregisterFailureMessage(auth("invalid_dpop", { dpopFailureReason: "time_window" })),
-    ).toBe(
-      `SpecWithCode Connect did not accept this device's proof of identity. ${DPOP_CLOCK_HINT}`,
-    );
+    ).toBe(`Persi Connect did not accept this device's proof of identity. ${DPOP_CLOCK_HINT}`);
   });
 
   it("names a connection problem, a slow answer and an answer it cannot read", () => {
     expect(deregisterFailureMessage(failed({ transportFailed: true }))).toBe(
-      "This device could not reach SpecWithCode Connect. Check the connection and try again.",
+      "This device could not reach Persi Connect. Check the connection and try again.",
     );
     expect(
       deregisterFailureMessage({ _tag: "ManagedRelayRequestTimeoutError", timeoutMs: 15_000 }),

@@ -1,5 +1,5 @@
 /**
- * The worker side of fleet over SpecWithCode Connect, against the real auth
+ * The worker side of fleet over Persi Connect, against the real auth
  * service: a v2 invitation's one-time credential buys only a management token
  * bound to the redeeming machine's DPoP key, that token works only with a
  * proof, an unbound management token is refused over the Connect address, a
@@ -71,7 +71,7 @@ const WORKER = "env-worker";
 const COORDINATOR = EnvironmentId.make("env-coordinator");
 /** This worker as the tailnet reaches it through Tailscale Serve. */
 const TAILNET = "https://worker.tail1234.ts.net";
-/** This worker as SpecWithCode Connect reaches it through its Cloudflare tunnel. */
+/** This worker as Persi Connect reaches it through its Cloudflare tunnel. */
 const CONNECT_HOST = "prod-0123456789abcdef.spec-weave.com";
 const CONNECT = `https://${CONNECT_HOST}`;
 

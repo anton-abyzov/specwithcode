@@ -60,14 +60,12 @@ describe("CommandLineToolView", () => {
       expect(html).not.toContain("Install command-line tool");
       expect(html).not.toContain(">Remove<");
     }
-    expect(render({ install: "blocked-managed" })).toContain(
-      "command-line install of SpecWithCode",
-    );
+    expect(render({ install: "blocked-managed" })).toContain("command-line install of Persi");
   });
 
   it("refuses from a disk image with the reason and no button", () => {
     const html = render({ unavailable: "temporary-location" });
-    expect(html).toContain("Move SpecWithCode to Applications");
+    expect(html).toContain("Move Persi to Applications");
     expect(html).not.toContain("Install command-line tool");
   });
 

@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off -- the pairing file and the relay are plain Node, shared with tests.
 /**
- * The SpecWithCode Browser extension on this machine: the pairing code, the
+ * The Persi Browser extension on this machine: the pairing code, the
  * loopback WebSocket route every paired Chrome profile keeps open, the
  * Settings › Chrome RPCs, and the hub the `chrome_*` MCP tools drive.
  */
@@ -339,7 +339,7 @@ export function makeBrowserExtension(options: {
         state: "not_connected",
         profiles: [],
         message:
-          "No Chrome profile is paired and connected. Open Chrome, click the SpecWithCode icon and paste the pairing code.",
+          "No Chrome profile is paired and connected. Open Chrome, click the Persi icon and paste the pairing code.",
         checkedAt,
       };
     const results = await Promise.all(

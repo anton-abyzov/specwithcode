@@ -491,7 +491,7 @@ describe("the source reading a destination's answer", () => {
 
   it("refuses an older destination that has no commit in common", () => {
     expect(() => adoptNegotiation({ ...asked, answer: { known: [] } })).toThrow(
-      /M5 holds none of this repository's commits.*Update SpecWithCode on M5/,
+      /M5 holds none of this repository's commits.*Update Persi on M5/,
     );
   });
 

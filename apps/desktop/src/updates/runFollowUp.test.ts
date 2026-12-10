@@ -119,7 +119,7 @@ describe("makeRunFollowUp", () => {
       yield* settle;
       expect(readRunApp(files)).toMatchObject({
         appPhase: "installing",
-        message: "Downloading SpecWithCode 1.0.70.",
+        message: "Downloading Persi 1.0.70.",
         updatedAt: isoAt(T0 + 1_000),
       });
       // A slow download: the record keeps moving, so no window shows "no progress".

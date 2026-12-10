@@ -26,9 +26,9 @@ import {
 const SKIPPED_LIST_MAX = 200;
 const REQUIRED_SECRET_PATHS_MAX = 200;
 const CHECKPOINT_IDENTITY = {
-  GIT_AUTHOR_NAME: "SpecWithCode",
+  GIT_AUTHOR_NAME: "Persi",
   GIT_AUTHOR_EMAIL: "handoff@specwithcode.invalid",
-  GIT_COMMITTER_NAME: "SpecWithCode",
+  GIT_COMMITTER_NAME: "Persi",
   GIT_COMMITTER_EMAIL: "handoff@specwithcode.invalid",
 };
 
@@ -353,7 +353,7 @@ export async function writeCheckpoint(input: {
           "-p",
           baseCommit,
           "-m",
-          input.message ?? `SpecWithCode handoff checkpoint for ${input.threadId}`,
+          input.message ?? `Persi handoff checkpoint for ${input.threadId}`,
         ],
         { env: { ...CHECKPOINT_IDENTITY, ...objects } },
       )
@@ -419,7 +419,7 @@ export async function keepFencedChanges(input: {
     cwd: input.cwd,
     threadId: input.threadId,
     ref: scratchRef,
-    message: `SpecWithCode: changes on ${input.machineLabel} after another machine continued this thread`,
+    message: `Persi: changes on ${input.machineLabel} after another machine continued this thread`,
   });
   const root = snapshot.root;
   try {

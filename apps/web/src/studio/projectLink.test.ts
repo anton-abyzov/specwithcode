@@ -75,7 +75,7 @@ describe("machine readiness", () => {
     expect(linkMachineProblem(state(false, true, true), "M3")).toBe("Connect M3 first.");
     // A 1.0.55 server reports no capability at all.
     expect(linkMachineProblem(state(true, undefined, true), "M3")).toBe(
-      "Update SpecWithCode on M3 to link projects.",
+      "Update Persi on M3 to link projects.",
     );
     expect(linkMachineProblem(state(true, true, false), "M3")).toContain("needs permission");
   });
@@ -89,7 +89,7 @@ describe("machine readiness", () => {
       canWrite: true,
     });
     expect(old).toBe("update");
-    expect(linkMachineProblem(old, "M3")).toBe("Update SpecWithCode on M3 to link projects.");
+    expect(linkMachineProblem(old, "M3")).toBe("Update Persi on M3 to link projects.");
     expect(
       linkMachineState({
         connected: true,

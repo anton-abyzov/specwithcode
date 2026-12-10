@@ -34,7 +34,7 @@ export const NATIVE_SKILL_HARNESS_LABELS: Readonly<Record<NativeSkillHarness, st
   pi: "Pi",
 };
 
-/** ACP registry agents whose skills SpecWithCode can switch. */
+/** ACP registry agents whose skills Persi can switch. */
 const ACP_AGENT_HARNESSES: Readonly<Record<string, NativeSkillHarness>> = {
   gemini: "gemini",
   "github-copilot-cli": "copilot",

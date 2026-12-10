@@ -1,5 +1,5 @@
 /**
- * Which SpecWithCode tools each thread called, and when, kept in memory. A
+ * Which Persi tools each thread called, and when, kept in memory. A
  * personal assistant's route reads it to tell whether the turn has already
  * brought outside text in (1687): the turn's saved items say the same, but
  * they are written by a separate pipeline and may trail the call that is
