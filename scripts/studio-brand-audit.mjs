@@ -39,7 +39,11 @@ const { createHash } = NodeCrypto;
 const { existsSync, lstatSync, readFileSync, readdirSync } = NodeFS;
 const { dirname, join, resolve } = NodePath;
 const { fileURLToPath } = NodeURL;
-import { scan as scanBrandMentions, scanSpellings } from "./brand/persi-rename.mjs";
+import {
+  scan as scanBrandMentions,
+  scanSiSpellings,
+  scanSpellings,
+} from "./brand/persi-rename.mjs";
 import { staleOutputs as staleWordmarkOutputs } from "./brand/persi-wordmark.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -892,6 +896,11 @@ check("the earlier product name stays out of visible text", () => {
     `${visible.length} visible mention(s) of the earlier name; rename them or add a keep rule`,
   );
   assert.deepEqual(scanSpellings(root).slice(0, 20), [], "another spelling of the earlier name");
+  assert.deepEqual(
+    scanSiSpellings(root).slice(0, 20),
+    [],
+    'SI is spelled out only as the two words "super intelligence"',
+  );
 });
 check("the paired Chrome extension is named Persi", () => {
   // Chrome shows this name in its "started debugging this browser" bar. The extension ID comes

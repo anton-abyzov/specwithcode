@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { classify, OLD_NAME_SPELLINGS, renameLine } from "./persi-rename.mjs";
+import { classify, OLD_NAME_SPELLINGS, renameLine, SI_BLOCKED_SPELLINGS } from "./persi-rename.mjs";
 
 const kind = (file, line) => classify(file, line, line.indexOf("SpecWithCode")).kind;
 
@@ -74,5 +74,24 @@ test("visible copy may not present Persi as a renamed product", () => {
     "__SPECWITHCODE_TERMINAL_ENV__",
   ]) {
     assert.doesNotMatch(line, OLD_NAME_SPELLINGS, line);
+  }
+});
+
+test("SI is spelled out only as two words", () => {
+  for (const line of [
+    "SI is short for super intelligence: the models you already use, working as one.",
+    "Persi is one SI (super intelligence) for all your work",
+    "SI / SUPER INTELLIGENCE",
+  ]) {
+    assert.doesNotMatch(line, SI_BLOCKED_SPELLINGS, line);
+  }
+  for (const line of [
+    "one superintelligence for all your work",
+    "Superintelligent",
+    "super-intelligence",
+    "your personal super intelligence",
+    "Personal Superintelligence",
+  ]) {
+    assert.match(line, SI_BLOCKED_SPELLINGS, line);
   }
 });

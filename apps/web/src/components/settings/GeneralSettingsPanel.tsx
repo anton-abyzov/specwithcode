@@ -13,7 +13,12 @@ import {
   SidebarProjectSortOrder,
 } from "@specweave-studio/contracts/settings";
 import * as Schema from "effect/Schema";
-import { APP_TAGLINE, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import {
+  APP_TAGLINE,
+  HOSTED_APP_CHANNEL,
+  HOSTED_APP_CHANNEL_LABEL,
+  SI_MEANING_LINE,
+} from "../../branding";
 import {
   canCheckForUpdate,
   describeDesktopUpdateStatus,
@@ -27,6 +32,7 @@ import { openDesktopUpdateReleaseNotes } from "../../components/desktopUpdate.to
 import { requestRestartToUpdate } from "../../components/sidebar/restartToUpdateRequests";
 import { isElectron } from "../../env";
 import { PersiWordmark } from "../PersiWordmark";
+import { SiLabel } from "../SiLabel";
 import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
 import {
   useScopedSettings,
@@ -1035,12 +1041,15 @@ export function GeneralSettingsPanel() {
         </SettingsCollapsibleSection>
 
         <SettingsSection id="about" title="About">
-          <div
-            className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3"
-            data-about-brand=""
-          >
-            <PersiWordmark className="h-6 w-auto shrink-0 text-foreground" />
-            <span className="text-sm text-muted-foreground">{APP_TAGLINE}</span>
+          <div className="flex flex-col gap-2 px-4 py-3" data-about-brand="">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <PersiWordmark className="h-6 w-auto shrink-0 text-foreground" />
+              <span className="text-sm text-muted-foreground">{APP_TAGLINE}</span>
+            </div>
+            <div className="flex flex-col gap-1" data-about-si="">
+              <SiLabel />
+              <span className="text-xs text-muted-foreground">{SI_MEANING_LINE}</span>
+            </div>
           </div>
           {isElectron || HOSTED_APP_CHANNEL ? (
             <>

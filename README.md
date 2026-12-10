@@ -9,6 +9,8 @@
 
 <h3 align="center">One SI for all your work.</h3>
 
+<p align="center"><b>Persi</b> is one SI (super intelligence) for all your work: the models you already use, working as one.</p>
+
 <p align="center">Persi runs the coding agents you already use, Claude Code, Codex and Copilot, as one team on your own machines. Every project gets a coordinator: it hands out the work, can have a different model family review the result, and, with SpecWeave set up in the project, keeps the plan and the proof of done as files in your repository. The same app briefs you each morning on the mail that needs a reply and on your day, and sends only the replies you approve.</p>
 
 <p align="center"><sub>From the makers of <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a>.</sub></p>

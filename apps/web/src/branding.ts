@@ -27,3 +27,6 @@ export const APP_DISPLAY_NAME =
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
 /** The line under the name in About, on the first-run screen and in installers. */
 export const APP_TAGLINE = "One SI for all your work.";
+/** What SI stands for. Always two words; it explains the name and claims nothing about the models. */
+export const SI_MEANING = "super intelligence";
+export const SI_MEANING_LINE = `SI is short for ${SI_MEANING}: the models you already use, working as one.`;
