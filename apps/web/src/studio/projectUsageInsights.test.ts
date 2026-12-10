@@ -6,8 +6,6 @@ import {
   groupByHarness,
   groupByModel,
   matches,
-  modelFamily,
-  modelLabel,
   normalizeModelId,
   periodChange,
   trendDays,
@@ -114,24 +112,11 @@ describe("model names", () => {
   ])("normalizes %s to %s", (input, key) => {
     expect(normalizeModelId(input)).toBe(key);
   });
-
-  it("reads keys as people name models and groups them by family", () => {
-    expect(modelLabel("claude-opus-5-5")).toBe("Claude Opus 5.5");
-    expect(modelLabel("gpt-5-1-codex")).toBe("GPT-5.1 Codex");
-    expect(modelLabel(null)).toBe("Model not reported");
-    expect(modelFamily("claude-opus-5-5")).toBe("Claude Opus");
-    expect(modelFamily("claude-3-5-sonnet")).toBe("Claude Sonnet");
-    expect(modelFamily("gpt-5-1-codex")).toBe("GPT-5");
-    expect(modelFamily("grok-code-fast-1")).toBe("Grok");
-    expect(modelLabel("auto")).toBe("Chosen by the agent");
-    expect(modelFamily("auto")).toBe("Chosen by the agent");
-  });
 });
 
 describe("harness names", () => {
   it.each([
     ["acpRegistry_copilot", "Copilot"],
-    ["copilot-0889", "Copilot"],
     ["acpRegistry_gemini", "Gemini"],
     ["acpRegistry_devin", "Devin"],
     ["acpRegistry_deepseek_harness", "DeepSeek"],

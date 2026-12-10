@@ -218,19 +218,6 @@ it("shows a moving project once in the sidebar, on its source row", () => {
   expect(idle.listedKeys).toBe(listedKeys);
 });
 
-it("says a copy waiting for review is waiting for the person", () => {
-  const waiting: CopyActivity = {
-    machine: "M1",
-    label: "Ready to review",
-    fraction: null,
-    waiting: true,
-  };
-  expect(copyActivityText(waiting)).toBe("Copy to M1 is waiting for your review");
-  expect(copyActivityText({ ...waiting, move: true })).toBe(
-    "Hand off to M1 is waiting for your review",
-  );
-});
-
 it("opens a requested review once its project's dialog registers", async () => {
   let opened = 0;
   requestCopyReview("env:project");

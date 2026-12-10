@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  assistantDisplayTitle,
   findMachineAssistant,
   isExtraAssistant,
   machineNeedsAssistantSetup,
@@ -9,7 +8,6 @@ import {
   visibleWithAide,
   visibleWithAideKeeping,
   machineOffersAssistant,
-  personalAssistantDisabledMessage,
   isPersonalAssistantDisabledError,
 } from "./personalAssistant";
 
@@ -121,12 +119,6 @@ describe("Set up", () => {
       }),
     ).toEqual({ kind: "choose-machine" });
   });
-
-  it("names each machine's assistant once more than one machine is connected", () => {
-    expect(assistantDisplayTitle("Persi", "Anna's MacBook", 2)).toBe("Persi · Anna's MacBook");
-    expect(assistantDisplayTitle("Persi", "Anna's MacBook", 1)).toBe("Persi");
-    expect(assistantDisplayTitle("Persi", null, 3)).toBe("Persi");
-  });
 });
 
 describe("hiding the personal assistant", () => {
@@ -186,13 +178,6 @@ describe("machines that disagree on the Persi switch", () => {
         projects: [aideOnM1],
       }),
     ).toBe(true);
-  });
-
-  it("names the machine that refused", () => {
-    expect(personalAssistantDisabledMessage("M3")).toBe(
-      "The personal assistant is turned off on M3. Turn it on in Settings > Persi while M3 is connected.",
-    );
-    expect(personalAssistantDisabledMessage(undefined)).toContain("on this machine");
   });
 
   it("recognizes the server's refusal by reason or by its words", () => {

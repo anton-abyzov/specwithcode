@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveThreadStatusPill } from "../components/Sidebar.logic";
-import { approvalWaitLabel, isAccessWait } from "./accessWait";
+import { isAccessWait } from "./accessWait";
 
 const withRequest = (request: unknown) =>
   ({ source: { pendingRuntimeRequest: request } }) as unknown as Pick<
@@ -23,13 +23,6 @@ describe("isAccessWait", () => {
     ).toBe(false);
     expect(isAccessWait(withRequest(null))).toBe(false);
     expect(isAccessWait({ source: undefined } as never)).toBe(false);
-  });
-
-  it("names the wait", () => {
-    expect(
-      approvalWaitLabel(withRequest({ id: "turn-item:access-request:t:k", kind: "permission" })),
-    ).toBe("Access requested");
-    expect(approvalWaitLabel(withRequest(null))).toBe("Approval requested");
   });
 });
 

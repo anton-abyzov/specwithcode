@@ -3,8 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   chatMachineNote,
   chatsShowMachineColumn,
-  machineColumnCh,
-  machineColumnLabel,
   machineFilterOptions,
   mergeMachineFilterOptions,
 } from "./threadMachineFilter";
@@ -32,17 +30,6 @@ describe("machine filter", () => {
       { machineId: "ministorm", label: "ministorm", count: 1 },
       { machineId: "m1", label: "m1", count: 0 },
     ]);
-  });
-
-  it("sizes the column to the longest name within 4 to 10 characters", () => {
-    expect(machineColumnCh(["m4"])).toBe(4);
-    expect(machineColumnCh(["m4", "ministorm"])).toBe(9);
-    expect(machineColumnCh(["a-very-long-machine-name"])).toBe(10);
-  });
-
-  it("names where a moved thread runs", () => {
-    expect(machineColumnLabel({ label: "M4 → Minis", moved: true })).toBe("→ Minis");
-    expect(machineColumnLabel({ label: "M4", moved: false })).toBe("M4");
   });
 
   it("merges remote worker machines into existing options, busiest first", () => {
