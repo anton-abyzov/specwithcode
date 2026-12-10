@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - Plain guard the icon generator scripts call before any Effect runtime exists.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

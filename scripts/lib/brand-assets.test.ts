@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Tests check the shipped icon files on disk directly.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
