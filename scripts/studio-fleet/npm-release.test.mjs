@@ -175,22 +175,17 @@ test("the wait gives up after an hour with what the release still lacks", async 
   assert.equal(reads, 61);
 });
 
-test("a built tarball must be this version with every command and its own node_modules", () => {
+test("a built tarball must be this version with both commands and its own node_modules", () => {
   const manifest = {
     name: "specwithcode",
     version: "1.0.233",
-    bin: { specwithcode: "bin.mjs", "specweave-studio": "bin.mjs", persi: "bin.mjs" },
+    bin: { specwithcode: "bin.mjs", "specweave-studio": "bin.mjs" },
   };
   const entries = ["package/package.json", "package/bin.mjs", "package/node_modules/zod/index.js"];
   assert.deepEqual(tarballProblems({ manifest, entries, version: "1.0.233" }), []);
   assert.deepEqual(tarballProblems({ manifest, entries, version: "1.0.234" }), [
     "version is 1.0.233, not 1.0.234",
   ]);
-  const { persi: _persi, ...withoutPersi } = manifest.bin;
-  assert.deepEqual(
-    tarballProblems({ manifest: { ...manifest, bin: withoutPersi }, entries, version: "1.0.233" }),
-    ["no persi command"],
-  );
   assert.deepEqual(
     tarballProblems({
       manifest: {
@@ -206,7 +201,6 @@ test("a built tarball must be this version with every command and its own node_m
       "name is specweave-studio",
       "specwithcode has no cli.mjs",
       "no specweave-studio command",
-      "no persi command",
       "unexpected commands: studio",
       "package.json has dependencies or scripts; the tarball must be self-contained",
       "no bundled node_modules",

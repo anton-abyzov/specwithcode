@@ -193,7 +193,6 @@ it.layer(NodeServices.layer)("build-npm-platform-packages", (it) => {
       assert.deepStrictEqual(launcherManifest.bin, {
         "specweave-studio": "./bin/specweave-studio.js",
         specwithcode: "./bin/specwithcode.js",
-        persi: "./bin/persi.js",
       });
       assert.deepStrictEqual(launcherManifest.files, ["bin", "dist"]);
       assert.deepStrictEqual(launcherManifest.optionalDependencies, {
@@ -283,18 +282,6 @@ it.layer(NodeServices.layer)("build-npm-platform-packages", (it) => {
         );
         assert.equal(viaShim.stdout.trim(), `stub ${hostPlatform}-${hostArch} --version`);
         assert.include(viaShim.stderr, "name=specwithcode");
-
-        // persi, linked or through its own bin file, says persi.
-        const persiLink = path.join(fixture.root, "persi");
-        yield* fs.symlink(path.join(launcherDir, "bin/specweave-studio.js"), persiLink);
-        for (const persi of [persiLink, path.join(launcherDir, "bin/persi.js")]) {
-          const viaPersi = yield* run(process.execPath, [persi, "--version"], {
-            cwd: launcherDir,
-            env: { ...env, STUDIO_CLI_NAME: "specweave-studio" },
-          });
-          assert.equal(viaPersi.stdout.trim(), `stub ${hostPlatform}-${hostArch} --version`);
-          assert.include(viaPersi.stderr, "name=persi");
-        }
 
         // Run the entry point used by already-installed service updaters from
         // the published tarball, including their preflight arguments.

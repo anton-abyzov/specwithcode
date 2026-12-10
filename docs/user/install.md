@@ -69,7 +69,7 @@ same one. To check a download, see [Verify a download](#verify-a-download).
 
 Download one of these from the latest release (x64 or arm64, glibc 2.35 or newer). Each link
 always fetches the newest one; the [releases page](https://github.com/anton-abyzov/specwithcode/releases)
-also has them under their versioned names (`SpecWithCode-<version>-amd64.deb`).
+also has them under their versioned names (`Persi-<version>-amd64.deb`; `SpecWithCode-<version>-amd64.deb` before the rename).
 
 - [SpecWithCode-amd64.deb](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-amd64.deb)
   (or [SpecWithCode-arm64.deb](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.deb))
@@ -116,7 +116,7 @@ fingerprint is `B10C BBD0 F489 3ACD 3FF6  F256 563A 3A09 8EE4 C0D7`, then:
 
 ```sh
 gpg --import specwithcode-release-key.asc
-gpg --verify SpecWithCode-<version>-amd64.deb.asc SpecWithCode-<version>-amd64.deb
+gpg --verify Persi-<version>-amd64.deb.asc Persi-<version>-amd64.deb
 gpg --verify SHA256SUMS-windows-linux.asc SHA256SUMS-windows-linux
 sha256sum --check --ignore-missing SHA256SUMS-windows-linux
 ```
@@ -124,7 +124,7 @@ sha256sum --check --ignore-missing SHA256SUMS-windows-linux
 Any platform, with the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify SpecWithCode-<version>-amd64.deb --repo anton-abyzov/specwithcode
+gh attestation verify Persi-<version>-amd64.deb --repo anton-abyzov/specwithcode
 ```
 
 ### What differs on Windows and Linux

@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 export const NPM_PACKAGE_NAME = "specwithcode";
-export const NPM_BINS = ["specwithcode", "specweave-studio", "persi"];
+export const NPM_BINS = ["specwithcode", "specweave-studio"];
 // The server's own range (apps/server/package.json), which its node:sqlite check enforces.
 // The runtime archive carries the workspace's pinned build version instead, which is
 // stricter than what users need: Node 22.19 printed EBADENGINE on install.
@@ -111,8 +111,7 @@ specwithcode fleet invite --coordinator '<main-machine-environment-id>'  # publi
 \`\`\`
 
 On your main machine, paste the line into Settings > Machines > Add a machine, or run
-\`specwithcode fleet add <line>\`. \`persi\` is the same command under its new name, and
-\`specweave-studio\` under its earlier one.
+\`specwithcode fleet add <line>\`. \`specweave-studio\` is the same command under its earlier name.
 
 SpecWithCode is open source under the MIT License. Third-party code keeps its own license; see THIRD_PARTY_NOTICES.md.
 `;

@@ -43,20 +43,26 @@ is_mac_latest_dmg() {  # is_mac_latest_dmg NAME: NAME is a version-free DMG unde
   [ "$1" = "$MAC_ASSET_PREFIX-arm64.dmg" ] || [ "$1" = "$LEGACY_MAC_ASSET_PREFIX-arm64.dmg" ]
 }
 
+# True when BUNDLE is a folder whose Info.plist names this bundle id, or that has no readable bundle
+# id (an install cut short). Persi.app is a name another program may carry.
+desktop_ours() {  # desktop_ours BUNDLE
+  local id
+  [ -d "$1" ] || return 1
+  id="$(q desktop-id --may-fail -- /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist")"
+  case "$id" in "" | "$DESKTOP_APP_ID") return 0 ;; esac
+  return 1
+}
+
 # The installed app in APP_DIR: the first of DESKTOP_APP_NAMES that is a folder whose Info.plist
 # names this bundle id, or that has no readable bundle id (an install cut short). Nothing when none
 # is there; a dry or stub run without one takes the desktop-installed stand-in (SpecWithCode.app).
 desktop_installed() {
-  local name id
+  local name
   for name in "${DESKTOP_APP_NAMES[@]}"; do
-    [ -d "$APP_DIR/$name" ] || continue
-    id="$(q desktop-id --may-fail -- /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_DIR/$name/Contents/Info.plist")"
-    case "$id" in
-      "" | "$DESKTOP_APP_ID")
-        printf '%s\n' "$APP_DIR/$name"
-        return 0
-        ;;
-    esac
+    if desktop_ours "$APP_DIR/$name"; then
+      printf '%s\n' "$APP_DIR/$name"
+      return 0
+    fi
   done
   if [ "$MODE" != real ]; then printf '%s/%s\n' "$APP_DIR" "$(stub_value desktop-installed)"; fi
 }
@@ -87,7 +93,7 @@ desktop_own_command() {  # desktop_own_command COMMAND
   local name exe
   for name in "${DESKTOP_APP_NAMES[@]}"; do
     for exe in "${DESKTOP_EXECUTABLES[@]}"; do
-      if [ "$1" = "$APP_DIR/$name/Contents/MacOS/$exe" ]; then return 0; fi
+      if [ "$1" = "$APP_DIR/$name/Contents/MacOS/$exe" ] && desktop_ours "$APP_DIR/$name"; then return 0; fi
     done
   done
   return 1

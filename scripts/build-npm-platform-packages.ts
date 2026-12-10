@@ -11,7 +11,7 @@
  *
  *   @specweave-studio/studio-<platformKey>/      archive contents flattened + package.json
  *   @specweave-studio/studio-<platformKey>.tgz   the same tree as an npm tarball
- *   studio/                             launcher: package.json, bin/{specweave-studio,specwithcode,persi}.js, README.md
+ *   studio/                             launcher: package.json, bin/{specweave-studio,specwithcode}.js, README.md
  *   specweave-studio.tgz                          the launcher as an npm tarball
  *
  * The tarballs are what gets published. `npm publish <dir>` always drops
@@ -189,7 +189,6 @@ export function npmLauncherPackageManifest(
     bin: {
       "specweave-studio": "./bin/specweave-studio.js",
       specwithcode: "./bin/specwithcode.js",
-      persi: "./bin/persi.js",
     },
     files: ["bin", "dist"],
     optionalDependencies: Object.fromEntries(
@@ -203,7 +202,7 @@ export function npmLauncherPackageManifest(
  * loads on any Node that npm itself runs on; the real work happens in the
  * single-executable it execs.
  */
-/** bin/specwithcode.js and bin/persi.js: their own files, so shims that never pass the typed name still carry it. */
+/** bin/specwithcode.js: its own file, so shims that never pass the typed name still carry it. */
 export const NPM_ALIAS_LAUNCHER_SCRIPT = `#!/usr/bin/env node
 "use strict";
 require("./specweave-studio.js");
@@ -239,7 +238,7 @@ const executable = join(packageDir, process.platform === "win32" ? "specweave-st
 // run the file named in "bin", and a symlinked bin keeps its own name, so argv[1] names it.
 const invokedAs = basename(process.argv[1] || "").replace(/\\.(?:[cm]?js|cmd)$/i, "");
 const env =
-  invokedAs === "specweave-studio" || invokedAs === "specwithcode" || invokedAs === "persi"
+  invokedAs === "specweave-studio" || invokedAs === "specwithcode"
     ? { ...process.env, STUDIO_CLI_NAME: invokedAs }
     : process.env;
 const result = spawnSync(executable, process.argv.slice(2), { stdio: "inherit", env });
@@ -413,11 +412,9 @@ const stageLauncherPackage = Effect.fn("stageLauncherPackage")(function* (input:
   const launcherScript = path.join(stageDir, "bin/specweave-studio.js");
   yield* fs.writeFileString(launcherScript, NPM_LAUNCHER_SCRIPT);
   yield* fs.chmod(launcherScript, 0o755);
-  for (const alias of ["specwithcode", "persi"]) {
-    const aliasScript = path.join(stageDir, `bin/${alias}.js`);
-    yield* fs.writeFileString(aliasScript, NPM_ALIAS_LAUNCHER_SCRIPT);
-    yield* fs.chmod(aliasScript, 0o755);
-  }
+  const aliasScript = path.join(stageDir, "bin/specwithcode.js");
+  yield* fs.writeFileString(aliasScript, NPM_ALIAS_LAUNCHER_SCRIPT);
+  yield* fs.chmod(aliasScript, 0o755);
   // Older service updaters and launchers run this exact path with Node.
   // Keep it in the package so they can preflight and start the new executable.
   yield* fs.makeDirectory(path.join(stageDir, "dist"));
