@@ -681,6 +681,10 @@ describe("getSidebarThreadIdsToPrewarm", () => {
     expect(getSidebarThreadIdsToPrewarm(["t1", "t2"], 10)).toEqual(["t1", "t2"]);
   });
 
+  it("prewarms no sidebar rows by default", () => {
+    expect(getSidebarThreadIdsToPrewarm(["t1", "t2", "t3"])).toEqual([]);
+  });
+
   it("returns no thread ids when the limit is zero", () => {
     expect(getSidebarThreadIdsToPrewarm(["t1", "t2"], 0)).toEqual([]);
   });

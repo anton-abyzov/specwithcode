@@ -25,7 +25,7 @@ import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
-import { subscribeDynamic } from "../rpc/client.ts";
+import { subscribeDynamicWithSession } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import { applyShellStreamEvent, mergeShellSnapshotProjects } from "./shellReducer.ts";
@@ -73,9 +73,13 @@ export function shellServerBuild(config: {
     readonly serverSourceCommit?: string | undefined;
   };
 }): string | null {
+  // A dev checkout or npm install reports no source commit, and every rebuild
+  // of it shares one version string, so it never counts as the same build.
   const version = config.environment?.serverVersion;
+  const commit = config.environment?.serverSourceCommit;
   if (typeof version !== "string" || version === "") return null;
-  return `${version}@${config.environment?.serverSourceCommit ?? ""}`;
+  if (typeof commit !== "string" || commit === "") return null;
+  return `${version}@${commit}`;
 }
 
 export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")(function* () {
@@ -198,6 +202,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   // writes, but each write includes every event in that batch.
   const applyItemsLocked = Effect.fn("EnvironmentShellState.applyItems")(function* (
     items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
+    // The session that produced these items. Only a full snapshot from the
+    // session this window currently subscribes on makes that session (and its
+    // server build) authoritative; an item buffered across a session change
+    // or an enrichment refresh does not.
+    producer: RpcSession | null,
   ) {
     yield* Ref.set(lastStreamActivityAt, yield* Clock.currentTimeMillis);
     const initial = yield* SubscriptionRef.get(state);
@@ -231,7 +240,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
                   : snapshot,
             });
       if (nextSnapshot === null) continue;
-      receivedSnapshot ||= item.kind === "snapshot";
+      receivedSnapshot ||=
+        item.kind === "snapshot" && item.resolvedRepositoryIdentityRoots === undefined;
       next = {
         snapshot: Option.some(nextSnapshot),
         status: waiting ? "synchronizing" : "live",
@@ -244,9 +254,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       yield* Ref.set(latestLiveSnapshot, next.snapshot);
     }
     yield* SubscriptionRef.set(state, next);
-    if (receivedSnapshot) {
+    if (receivedSnapshot && producer !== null) {
       const session = yield* Ref.get(activeSubscriptionSession);
-      if (session !== null) {
+      if (session === producer) {
         yield* Ref.set(lastAuthoritativeSession, session);
         yield* Ref.set(authoritativeServerBuild, sessionServerBuilds.get(session) ?? null);
       }
@@ -255,8 +265,26 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       yield* Queue.offer(persistence, next.snapshot.value);
     }
   });
-  const applyItems = (items: ReadonlyArray<OrchestrationV2ShellStreamItem>) =>
-    applyLock.withPermits(1)(applyItemsLocked(items));
+  const applyItems = (
+    items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
+    producer: RpcSession | null,
+  ) => applyLock.withPermits(1)(applyItemsLocked(items, producer));
+  // Consecutive items from one session apply together, in arrival order.
+  const applySessionItems = Effect.fn("EnvironmentShellState.applySessionItems")(function* (
+    tagged: ReadonlyArray<readonly [RpcSession, OrchestrationV2ShellStreamItem]>,
+  ) {
+    let start = 0;
+    while (start < tagged.length) {
+      const producer = tagged[start]![0];
+      let end = start + 1;
+      while (end < tagged.length && tagged[end]![0] === producer) end += 1;
+      yield* applyItems(
+        tagged.slice(start, end).map(([, item]) => item),
+        producer,
+      );
+      start = end;
+    }
+  });
 
   // Completion watchdog. A subscription that asked for the "synchronized"
   // marker and then goes quiet for the timeout without it, on the same
@@ -306,7 +334,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
 
   yield* setSynchronizing;
   yield* Effect.forkScoped(
-    subscribeDynamic(
+    subscribeDynamicWithSession(
       ORCHESTRATION_V2_WS_METHODS.subscribeShell,
       Effect.fn("EnvironmentShellState.makeSubscribeInput")(function* (session) {
         yield* Ref.set(activeSubscriptionSession, session);
@@ -359,7 +387,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           );
           const httpSnapshot = yield* snapshotLoader.load(prepared);
           if (Option.isSome(httpSnapshot)) {
-            yield* applyItems([{ kind: "snapshot", snapshot: httpSnapshot.value }]);
+            yield* applyItems([{ kind: "snapshot", snapshot: httpSnapshot.value }], session);
             canResume = true;
             current = yield* SubscriptionRef.get(state);
           }
@@ -392,7 +420,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         retryExpectedFailureAfter: "250 millis",
         resubscribe: foregroundResubscriptions,
       },
-    ).pipe(Stream.runForEachArray(applyItems)),
+    ).pipe(Stream.runForEachArray(applySessionItems)),
   );
   yield* SubscriptionRef.changes(supervisor.state).pipe(
     Stream.runForEach((connectionState) => {

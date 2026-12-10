@@ -580,7 +580,7 @@ describe("ConnectionStorage environment cache optimizations", () => {
       objectStoreNames: { contains: () => true },
       transaction: (storeNames: string | ReadonlyArray<string>) => {
         const allowedStores = new Set(Array.isArray(storeNames) ? storeNames : [storeNames]);
-        const tx = Object.assign(new EventTarget(), { error: null });
+        const tx = Object.assign(new EventTarget(), { error: null, abort: () => {} });
         let pendingRequests = 0;
         let completed = false;
         const scheduleComplete = () => {
@@ -764,11 +764,28 @@ describe("ConnectionStorage environment cache optimizations", () => {
     }),
   );
 
+  it.effect("clear removes the fingerprints with the values", () =>
+    Effect.gen(function* () {
+      const { getStoreMap, putCounts } = installInMemoryIndexedDb();
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        expect(getStoreMap("catalog").has(`cache-fingerprint:shell:${envId}`)).toBe(true);
+        yield* cache.clear(envId);
+        expect(getStoreMap("catalog").has(`cache-fingerprint:shell:${envId}`)).toBe(false);
+        expect(getStoreMap("catalog").has(`cache-fingerprint:server-config:${envId}`)).toBe(false);
+        yield* cache.saveShell(envId, makeShellSnapshot(1));
+        expect(putCounts.get("shell")).toBe(2);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
+  );
+
   it.effect("skips shell and thread saves while the heap is near its limit, then saves again", () =>
     Effect.gen(function* () {
       const { putCounts } = installInMemoryIndexedDb();
       const memory = { usedJSHeapSize: 3_500, jsHeapSizeLimit: 4_000 };
       vi.stubGlobal("performance", { memory });
+      const stringify = vi.spyOn(JSON, "stringify");
       yield* Effect.gen(function* () {
         const cache = yield* Persistence.EnvironmentCacheStore;
         const shell = yield* Effect.flip(cache.saveShell(envId, makeShellSnapshot(1)));
@@ -777,7 +794,9 @@ describe("ConnectionStorage environment cache optimizations", () => {
         expect(thread.operation).toBe("save-thread");
         expect(putCounts.get("shell") ?? 0).toBe(0);
         expect(putCounts.get("thread") ?? 0).toBe(0);
+        expect(stringify).not.toHaveBeenCalled();
 
+        stringify.mockRestore();
         memory.usedJSHeapSize = 1_000;
         yield* cache.saveShell(envId, makeShellSnapshot(1));
         yield* cache.saveThread(envId, makeThreadSnapshot("t1"));

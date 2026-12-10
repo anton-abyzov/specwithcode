@@ -498,19 +498,21 @@ describe("environment shell synchronization", () => {
       clearVcsRefs: () => Effect.void,
       clear: () => Effect.void,
     });
+    const loadsFail = yield* Ref.make(false);
     const snapshotLoader = ShellSnapshotLoader.ShellSnapshotLoader.of({
       load: () =>
-        Ref.updateAndGet(loaderCalls, (count) => count + 1).pipe(
-          Effect.map((count) =>
-            Option.some({ ...LIVE_SHELL_SNAPSHOT, snapshotSequence: count * 10 }),
-          ),
-        ),
+        Effect.gen(function* () {
+          const count = yield* Ref.updateAndGet(loaderCalls, (value) => value + 1);
+          if (yield* Ref.get(loadsFail)) return Option.none();
+          return Option.some({ ...LIVE_SHELL_SNAPSHOT, snapshotSequence: count * 10 });
+        }),
     });
     const shellState = yield* makeEnvironmentShellState().pipe(
       Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
       Effect.provideService(Persistence.EnvironmentCacheStore, cache),
       Effect.provideService(ShellSnapshotLoader.ShellSnapshotLoader, snapshotLoader),
     );
+    const failLoads = (value: boolean) => Ref.set(loadsFail, value);
     const subscriptions = (count: number) =>
       Effect.gen(function* () {
         for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -535,7 +537,7 @@ describe("environment shell synchronization", () => {
     const reconnect = (
       next: { readonly serverVersion: string; readonly serverSourceCommit?: string } | undefined,
     ) => SubscriptionRef.set(activeSession, Option.some(session(client, next)));
-    return { loaderCalls, reconnect, subscriptions };
+    return { events, failLoads, loaderCalls, reconnect, subscriptions };
   });
 
   it.effect("a new session against the same server build resumes from the cursor", () =>
@@ -566,17 +568,50 @@ describe("environment shell synchronization", () => {
 
   it.effect("a session that does not name its build reloads the full snapshot", () =>
     Effect.gen(function* () {
-      const { loaderCalls, reconnect, subscriptions } = yield* reconnectHarness(undefined);
-      yield* reconnect(undefined);
+      const { loaderCalls, reconnect, subscriptions } = yield* reconnectHarness({
+        serverVersion: "1.1.66",
+      });
+      yield* reconnect({ serverVersion: "1.1.66" });
       expect(yield* subscriptions(2)).toEqual([10, 20]);
       expect(yield* Ref.get(loaderCalls)).toBe(2);
     }),
   );
 
-  it("names a server build only from a version", () => {
+  it.effect("an enrichment refresh does not make a new build authoritative", () =>
+    Effect.gen(function* () {
+      const { events, failLoads, loaderCalls, reconnect, subscriptions } = yield* reconnectHarness({
+        serverVersion: "1.1.66",
+        serverSourceCommit: "729f4ac",
+      });
+      const next = { serverVersion: "1.1.67", serverSourceCommit: "0000000" };
+      // The new build's full snapshot fails to load, and only an enrichment
+      // refresh (metadata, no thread list) arrives on its stream.
+      yield* failLoads(true);
+      yield* reconnect(next);
+      expect(yield* subscriptions(2)).toEqual([10, undefined]);
+      yield* Queue.offer(events, {
+        kind: "snapshot",
+        snapshot: { ...LIVE_SHELL_SNAPSHOT, snapshotSequence: 41 },
+        resolvedRepositoryIdentityRoots: [],
+      });
+      for (let attempt = 0; attempt < 20; attempt += 1) yield* Effect.yieldNow;
+      // The next session on that build must still load the full snapshot.
+      yield* failLoads(false);
+      yield* reconnect({ ...next });
+      const captured = yield* subscriptions(3);
+      expect(captured.length).toBe(3);
+      expect(yield* Ref.get(loaderCalls)).toBe(3);
+    }),
+  );
+
+  it("names a server build only from a version and a source commit", () => {
     expect(shellServerBuild({})).toBeNull();
     expect(shellServerBuild({ environment: {} })).toBeNull();
-    expect(shellServerBuild({ environment: { serverVersion: "1.1.66" } })).toBe("1.1.66@");
+    // A dev checkout names no commit; its rebuilds share one version.
+    expect(shellServerBuild({ environment: { serverVersion: "1.1.66" } })).toBeNull();
+    expect(
+      shellServerBuild({ environment: { serverVersion: "", serverSourceCommit: "abc" } }),
+    ).toBeNull();
     expect(
       shellServerBuild({ environment: { serverVersion: "1.1.66", serverSourceCommit: "abc" } }),
     ).toBe("1.1.66@abc");

@@ -73,13 +73,14 @@ export function resolveSidebarRowAccessibility(input: {
   };
 }
 
-// Visible sidebar rows are prewarmed into the thread-detail cache so opening a
-// nearby thread usually reuses an already-hot subscription. Each prewarmed
-// thread holds a live, fully hydrated detail subscription (all messages and
-// activities, growing as agents work) for as long as the row stays visible,
-// so this limit is a direct renderer-heap and server-load multiplier — keep
-// it small; cold opens still render instantly from the cached snapshot.
-const SIDEBAR_THREAD_PREWARM_LIMIT = 3;
+// Sidebar rows are not prewarmed (1748). The first rows used to hold a full
+// thread-detail subscription each. With many sessions working the list
+// reorders several times a second, so those subscriptions were dropped and
+// rebuilt hundreds of times an hour, and every rebuild read the thread's
+// cached snapshot (tens of megabytes for a coordinator) back from disk and
+// subscribed again. On a busy machine that filled the window's memory until
+// it crashed and reloaded. A cold open still renders from the cached snapshot.
+export const SIDEBAR_THREAD_PREWARM_LIMIT = 0;
 // A small buffer keeps the next few rows warm without leasing every row that
 // content-visibility leaves mounted below the scroll viewport.
 const SIDEBAR_ROW_SUBSCRIPTION_OVERSCAN_PX = 160;

@@ -1036,7 +1036,9 @@ describe("presentProviderGoal", () => {
       },
       true,
     );
-    expect(presentation.lastCheck).toBe("3 checks · last check: Orion and Taurus have no label yet");
+    expect(presentation.lastCheck).toBe(
+      "3 checks · last check: Orion and Taurus have no label yet",
+    );
     expect(presentation.usage).toBeNull();
     expect(presentation.title).toBe("Pursuing goal");
   });

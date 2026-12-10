@@ -376,6 +376,14 @@ function writeDatabaseValueIfChangedOnConnection(
       const fail = (cause: unknown) => {
         if (settled) return;
         settled = true;
+        // Value and fingerprint are written together or not at all: a value
+        // stored without its fingerprint would make a later save of the old
+        // value look unchanged.
+        try {
+          transaction.abort();
+        } catch {
+          // Already finished or aborted.
+        }
         resume(Effect.fail(catalogError("write", cause)));
       };
       transaction.addEventListener("abort", () => {
@@ -425,6 +433,11 @@ function writeDatabaseValueIfChangedOnConnection(
       resume(Effect.fail(catalogError("write", cause)));
     }
   }).pipe(Effect.withSpan("web.connectionStorage.writeDatabaseValueIfChanged"));
+}
+
+/** Drops a cached value's fingerprint when the value itself is removed. */
+function removeCacheFingerprint(database: DatabaseHandle, storeName: string, key: string) {
+  return removeDatabaseValue(database, CATALOG_STORE_NAME, cacheFingerprintKey(storeName, key));
 }
 
 function writeDatabaseValueIfChanged(
@@ -1169,7 +1182,9 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
                       : Option.none(),
                   ),
                 ),
-                removeDatabaseValue(database, SHELL_STORE_NAME, environmentId),
+                removeDatabaseValue(database, SHELL_STORE_NAME, environmentId).pipe(
+                  Effect.andThen(removeCacheFingerprint(database, SHELL_STORE_NAME, environmentId)),
+                ),
               );
             }),
             Effect.mapError((cause) => persistenceError("load-shell", cause)),
@@ -1349,6 +1364,8 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
                 clearEnvironmentThreadsOnConnection(opened, environmentId),
               ),
               removeDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId),
+              removeCacheFingerprint(database, SHELL_STORE_NAME, environmentId),
+              removeCacheFingerprint(database, SERVER_CONFIG_STORE_NAME, environmentId),
               removeDatabaseValuesInRange(
                 database,
                 VCS_REFS_STORE_NAME,
