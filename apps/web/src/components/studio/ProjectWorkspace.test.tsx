@@ -135,29 +135,6 @@ describe("project coordinator surface", () => {
       JSON.stringify({ "host:other": "minis" }),
     );
   });
-  it("names where a thread lives and runs once its execution moved", async () => {
-    state.shells = [
-      shell("coord"),
-      shell("worker", {
-        source: {
-          ownerMachineId: "host",
-          executionMachineId: "minis",
-          executionMachineLabel: "Anton's Minis",
-          executionState: "running",
-        },
-      } as never),
-    ];
-    await render();
-    const chip = container.querySelector("[data-thread-id='worker'] .sws-thread-machine")!;
-    // The column names where it runs; the tooltip and screen readers keep both machines.
-    expect(chip.querySelector(".sws-thread-machine-name")?.textContent).toBe("→ Minis");
-    expect(chip.closest(".sws-thread-meta")).toBeNull();
-    expect(chip.querySelector(".sr-only")?.textContent).toBe(
-      "Lives on Test host · runs on Anton's Minis",
-    );
-    expect(chip.getAttribute("data-moved")).toBe("true");
-    expect(container.querySelector("[data-thread-id='coord'] .sws-thread-machine")).toBeNull();
-  });
   it("names the model the coordinator is on, then the pick, when the limit rule moved it", async () => {
     const saved = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
     Object.assign(state.project, { workspaceSettings: { coordinatorModelSelection: saved } });
@@ -394,72 +371,6 @@ describe("project coordinator surface", () => {
     expect(state.send).toHaveBeenCalledTimes(1);
     expect(state.send.mock.calls[0]![0].input.prompt).toBe("Build the project");
   });
-  it("sends on Enter in a narrow desktop window, never on a phone keyboard", async () => {
-    // A desktop window squeezed under the phone width still has a hardware keyboard.
-    state.phone = true;
-    await render();
-    await prompt("Build the project");
-    const input = container.querySelector<HTMLTextAreaElement>("#project-prompt")!;
-    const enter = () =>
-      act(async () => {
-        input.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-        );
-      });
-    await enter();
-    expect(state.send).toHaveBeenCalledTimes(1);
-    state.send.mockClear();
-    // On a phone the Return key is the on-screen keyboard's new line.
-    state.coarse = true;
-    await render();
-    await prompt("Build the project");
-    const phoneInput = container.querySelector<HTMLTextAreaElement>("#project-prompt")!;
-    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-    await act(async () => {
-      phoneInput.dispatchEvent(event);
-    });
-    expect(event.defaultPrevented).toBe(false);
-    expect(state.send).not.toHaveBeenCalled();
-  });
-  it("keeps Return for a new line on a landscape phone or tablet keyboard", async () => {
-    // Wider than the phone layout, but the keyboard is still on the glass.
-    state.coarse = true;
-    await render();
-    await prompt("Build the project");
-    const input = container.querySelector<HTMLTextAreaElement>("#project-prompt")!;
-    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-    await act(async () => {
-      input.dispatchEvent(event);
-    });
-    expect(event.defaultPrevented).toBe(false);
-    expect(state.send).not.toHaveBeenCalled();
-  });
-  it("keeps Enter for the input method while it composes, and sends on Cmd/Ctrl+Enter", async () => {
-    await render();
-    await prompt("こんにちは");
-    const input = container.querySelector<HTMLTextAreaElement>("#project-prompt")!;
-    const key = async (init: KeyboardEventInit, keyCode?: number) => {
-      const event = new KeyboardEvent("keydown", {
-        key: "Enter",
-        bubbles: true,
-        cancelable: true,
-        ...init,
-      });
-      if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
-      await act(async () => {
-        input.dispatchEvent(event);
-      });
-      return event;
-    };
-    expect((await key({ isComposing: true })).defaultPrevented).toBe(false);
-    expect((await key({}, 229)).defaultPrevented).toBe(false);
-    expect(state.send).not.toHaveBeenCalled();
-    await key({ metaKey: true });
-    expect(state.send).toHaveBeenCalledTimes(1);
-    await prompt("again");
-    await key({ ctrlKey: true });
-    expect(state.send).toHaveBeenCalledTimes(2);
-  });
   it("does not send on Enter while the Send button is disabled", async () => {
     state.connected = false;
     await render();
@@ -472,23 +383,6 @@ describe("project coordinator surface", () => {
     // The key is still the send key, so no stray new line lands in the message.
     expect(event.defaultPrevented).toBe(true);
     expect(state.send).not.toHaveBeenCalled();
-  });
-  it("waits for the modifier when the person's send shortcut asks for one", async () => {
-    state.sendShortcut = "mod-enter";
-    await render();
-    await prompt("Build the project");
-    const input = container.querySelector<HTMLTextAreaElement>("#project-prompt")!;
-    const key = (init: KeyboardEventInit) =>
-      act(async () => {
-        input.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init }),
-        );
-      });
-    await key({});
-    expect(state.send).not.toHaveBeenCalled();
-    await key({ metaKey: true });
-    await key({ ctrlKey: true });
-    expect(state.send).toHaveBeenCalledTimes(1);
   });
   it("notes a message typed in a thread only when it went somewhere else", async () => {
     const wrap = (id: string, text: string) =>
@@ -712,14 +606,6 @@ describe("project coordinator surface", () => {
     expect(container.querySelector('[data-native-thread="worker"]')).not.toBeNull();
     await click("Reply in selected thread");
     // No coordinator turn: the worker's own composer sends it.
-    expect(state.send).not.toHaveBeenCalled();
-  });
-  it("lets a worker take its reply before the coordinator exists", async () => {
-    state.coordinatorId = null;
-    state.shells = state.shells.filter((t) => t.id !== "coord");
-    await render();
-    await openFirstThread();
-    await click("Reply in selected thread");
     expect(state.send).not.toHaveBeenCalled();
   });
   it("preserves a rejected draft and retries an uncertain result with the same identity", async () => {

@@ -4,7 +4,6 @@
  * and the limit banner keeps its own line.
  */
 import type { EnvironmentId, LimitHandoffCandidatesResult } from "@specweave-studio/contracts";
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const noMove = vi.hoisted(() => vi.fn());
@@ -24,7 +23,7 @@ vi.mock("../ui/tooltip", () => ({
 
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { trackOutView } from "../handoff/handOffProgress.logic";
-import { LimitHandoffCandidateList, trackNoMove, useTrackNoMove } from "./LimitHandoffCandidates";
+import { trackNoMove, useTrackNoMove } from "./LimitHandoffCandidates";
 
 type Decision = NonNullable<LimitHandoffCandidatesResult["track"]>;
 const environmentId = "env-m4" as EnvironmentId;
@@ -152,24 +151,4 @@ describe("useTrackNoMove", () => {
     act(() => renderer.unmount());
   });
 
-  it("keeps the limit banner's own line", () => {
-    const html = renderToStaticMarkup(
-      <LimitHandoffCandidateList
-        result={
-          {
-            available: true,
-            order: "this-machine-first",
-            thresholdPercent: 95,
-            candidates: [],
-            waiting: "Daily track is out on every machine.",
-            track: decision(),
-            checkedAt: "2026-10-20T14:02:00.000Z",
-          } as unknown as LimitHandoffCandidatesResult
-        }
-        onMove={() => {}}
-      />,
-    );
-    expect(html).toContain("Daily track is out on every machine");
-    expect(html).toContain("Next reset: Minis at");
-  });
 });

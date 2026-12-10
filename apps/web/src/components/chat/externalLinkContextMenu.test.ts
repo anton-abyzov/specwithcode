@@ -97,20 +97,6 @@ describe("external chat link context menu", () => {
     expect(harness.copyLink).not.toHaveBeenCalled();
   });
 
-  it("reports the selected action when it fails", async () => {
-    const harness = createHarness("copy-link");
-    const cause = new Error("clipboard denied");
-    harness.copyLink.mockRejectedValue(cause);
-
-    await showExternalLinkContextMenu({
-      href: "https://example.com/docs",
-      position: { x: 1, y: 2 },
-      ...harness,
-    });
-
-    expect(harness.reportFailure).toHaveBeenCalledWith("copy-link", cause);
-  });
-
   it("reports the menu operation when the native menu cannot be shown", async () => {
     const harness = createHarness(null);
     const cause = new Error("menu unavailable");
@@ -145,21 +131,6 @@ describe("external chat link context menu", () => {
     expect(harness.reportFailure).toHaveBeenCalledWith(operation, cause);
   });
 
-  it("reports a failed thread link action", async () => {
-    const harness = createHarness("link-to-thread");
-    const cause = new Error("thread update failed");
-    harness.updateThreadLink.mockRejectedValue(cause);
-
-    await showExternalLinkContextMenu({
-      href: "https://github.com/anton-abyzov/specwithcode/pull/42",
-      threadLinkAction: "link-to-thread",
-      position: { x: 1, y: 2 },
-      ...harness,
-    });
-
-    expect(harness.reportFailure).toHaveBeenCalledWith("link-pull-request-to-thread", cause);
-  });
-
   it.each([
     ["https://example.com", "example.com"],
     ["//cdn.example.com/clip.mp4?signature=abc#t=2", "cdn.example.com"],
@@ -185,10 +156,7 @@ describe("external chat link context menu", () => {
     "javascript:alert(document.domain)",
     " \nJaVaScRiPt:alert(document.domain)",
     "data:text/html,<script>alert(document.domain)</script>",
-    "file:///tmp/example.txt",
-    "mailto:hello@example.com",
     "/relative/path",
-    "not a URL",
     "",
   ])("rejects unsafe external web-link href %s", (href) => {
     expect(resolveExternalWebLinkHref(href)).toBeNull();

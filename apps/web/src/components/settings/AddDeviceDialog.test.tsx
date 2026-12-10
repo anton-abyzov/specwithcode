@@ -111,6 +111,16 @@ describe("Add a device or machine", () => {
     expect(view.text()).not.toContain("phones linked");
   });
 
+  it("offers only the fallback in a build without Connect", () => {
+    const view = show({
+      setup: { ...base, connect: { kind: "unavailable" }, phones: null, step: { kind: "done" } },
+    });
+    expect(view.qr()).toEqual([]);
+    expect(view.text()).toContain("This build pairs phones over your own network.");
+    view.press("A computer");
+    expect(view.text()).toContain("This build adds computers with a join line or a code.");
+  });
+
   it("closes and hands each fallback its place in Settings > Machines", () => {
     let view = show({ setup: done });
     view.press("Pair with a private QR code");

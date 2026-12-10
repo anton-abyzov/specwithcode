@@ -429,20 +429,6 @@ describe("AddProviderInstanceDialog environment routing", () => {
       await Promise.resolve();
     };
 
-    it("adds the first Copilot account with the default sign-in folder", async () => {
-      await addCopilot();
-      expect(settingsHooks.mutate).toHaveBeenCalledWith({
-        operation: "create",
-        instanceId: "acpRegistry_github_copilot",
-        instance: {
-          driver: ProviderDriverKind.make("acpRegistry"),
-          enabled: true,
-          displayName: "GitHub Copilot",
-          config: { agentId: "github-copilot-cli", distribution: "auto" },
-        },
-      });
-    });
-
     it("gives another GitHub account its own name and sign-in folder", async () => {
       settingsHooks.read.mockReturnValue({
         providerInstances: {

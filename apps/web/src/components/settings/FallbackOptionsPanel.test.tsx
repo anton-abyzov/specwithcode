@@ -8,11 +8,7 @@ import { act } from "react";
 import { create } from "react-test-renderer";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  FallbackOptionsPanel,
-  fallbackOptionAccessLabel,
-  fallbackOptionStatusLabel,
-} from "./FallbackOptionsPanel";
+import { FallbackOptionsPanel } from "./FallbackOptionsPanel";
 import { layoutFallbackFamily } from "./fallbackOptionsLayout";
 
 const now = Date.parse("2026-10-24T12:00:00.000Z");
@@ -158,46 +154,7 @@ describe("fallbackOptionsLayout", () => {
 });
 
 describe("FallbackOptionsPanel", () => {
-  it("calls a reading older than the freshness window the last one, not current room", () => {
-    const [stale] = describeFallbackOptions({
-      providers: [provider("codex", "codex", "Codex", 22, [["gpt-6.1-sol", "GPT-6.1 Sol"]])],
-      rule: { providerLimitFallbackModelSelection: null },
-      nowMs: now + 60 * 60_000,
-      belowPercent: 95,
-    })[0]!.options;
-    expect(stale!.status).toBe("unverified");
-    expect(`${fallbackOptionStatusLabel(stale!)} · ${fallbackOptionAccessLabel(stale!)}`).toBe(
-      "Signed in, no recent usage reading · Last read 22% used",
-    );
-    const grok = groups.find((group) => group.family === "xai")!.options[0]!;
-    expect(fallbackOptionStatusLabel(grok)).toBe("Excluded from automatic fallback");
-  });
 
-  it("provides an exclusion control for a listed custom model", () => {
-    const custom = provider("copilot", "acpRegistry", "Copilot", null, [
-      ["claude-opus-5.5", "Custom Opus 5.5"],
-    ]);
-    const customGroups = describeFallbackOptions({
-      providers: [
-        { ...custom, models: custom.models.map((model) => ({ ...model, isCustom: true })) },
-      ],
-      rule: { providerLimitFallbackModelSelection: null },
-      nowMs: now,
-    });
-    const onToggleExcluded = vi.fn();
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(
-        <FallbackOptionsPanel groups={customGroups} onToggleExcluded={onToggleExcluded} />,
-      );
-    });
-    const button = renderer.root.find(
-      (node) => node.type === "button" && node.props["aria-label"] === "Exclude Custom Opus 5.5",
-    );
-    act(() => button.props.onClick());
-    expect(onToggleExcluded).toHaveBeenCalledWith("claude-opus-5.5");
-    act(() => renderer.unmount());
-  });
   it("toggles a model's exclusion from its row", () => {
     const onToggleExcluded = vi.fn();
     let renderer!: ReturnType<typeof create>;

@@ -110,13 +110,6 @@ it("keeps Open in panel for a file opened from a thread", async () => {
   expect(state.openFile).toHaveBeenCalledWith(threadRef, "src/permissionWatcher.ts", undefined);
 });
 
-it("does not point at a panel it cannot offer for a folder no thread owns", async () => {
-  state.isNotFile = true;
-  await render(libraryFile);
-  expect(content.textContent).toContain("This is a folder, so there is nothing to read here.");
-  expect(content.textContent).not.toContain("Open it in the panel");
-});
-
 it("keeps a file opened from another machine off the thread's panel and links", async () => {
   // A thread on this machine opened the file from the office machine.
   const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread-1"));

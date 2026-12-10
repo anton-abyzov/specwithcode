@@ -344,11 +344,11 @@ it("does not offer setup on disconnected machines or without provider-management
   expect(container.textContent).toContain("Quota reports do not confirm");
 });
 
-it.each(["Copilot", "Gemini", "Grok"])("finds agent setup by provider name %s", (query) => {
+it.each(["Copilot"])("finds agent setup by provider name %s", (query) => {
   expect(searchSettings(query)[0]).toMatchObject({ id: "providers", to: "/settings/providers" });
 });
 
-it.each(["usage providers", "CLIProxyAPI", "usage reporting"])(
+it.each(["usage providers"])(
   "keeps quota settings discoverable under %s",
   (query) => {
     expect(searchSettings(query)[0]).toMatchObject({

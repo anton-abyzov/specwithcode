@@ -130,6 +130,27 @@ describe("ConnectAdminUsage", () => {
     expect(rowText("Machines linked")).toBe("3827");
   });
 
+  it("reads again when the page refreshes, keeping the numbers on screen meanwhile", async () => {
+    await mount();
+    let release: () => void = () => {};
+    state.usage = new Promise((resolve) => {
+      release = () =>
+        resolve({
+          ok: true,
+          value: { ...usage, connect: { ...usage.connect, machinesLinked: usage.connect.active } },
+        });
+    });
+    await act(async () => {
+      renderer!.update(<ConnectAdminUsage refreshKey={1} locale="en" />);
+    });
+    expect(state.usageReads).toBe(2);
+    expect(state.downloadReads).toBe(2);
+    expect(pageText()).not.toContain("Loading usage…");
+    expect(rowText("Machines linked")).toBe("3827");
+    await act(async () => release());
+    expect(rowText("Machines linked")).toBe("61519");
+  });
+
   it("offers no retry to an account that is not an owner", async () => {
     state.usage = { ok: false, failure: { kind: "not_owner", status: 404, traceId: null } };
     await mount();

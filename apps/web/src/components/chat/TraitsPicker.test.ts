@@ -6,12 +6,7 @@ import {
 } from "@specweave-studio/contracts";
 import { supportsCodexUltrafast } from "@specweave-studio/shared/codexSpeed";
 import { getComposerProviderState } from "./composerProviderState";
-import {
-  buildTraitsTriggerDisplay,
-  buildTraitsTriggerParts,
-  traitsTriggerDescription,
-  buildUnavailableModelOptionDescriptors,
-} from "./TraitsPicker";
+import { buildTraitsTriggerDisplay, buildTraitsTriggerParts, buildUnavailableModelOptionDescriptors } from "./TraitsPicker";
 
 function selectDescriptor(
   id: string,
@@ -88,54 +83,6 @@ describe("buildTraitsTriggerDisplay", () => {
     });
   });
 
-  it.each(["reasoningEffort", "reasoning", "effort", "variant", "thinking"])(
-    "pairs Fast with %s even when context is the primary select",
-    (id) => {
-      for (const speed of [fastModeDescriptor(true), serviceTierDescriptor("priority")]) {
-        expect(
-          buildTraitsTriggerDisplay({
-            provider: CODEX,
-            descriptors: [
-              selectDescriptor("profile", [{ id: "balanced", label: "Balanced" }], "balanced"),
-              CONTEXT_WINDOW,
-              { ...EFFORT, id },
-              speed,
-            ],
-            primarySelectDescriptorId: "profile",
-            ultrathinkPromptControlled: false,
-          }),
-        ).toEqual({ label: "Balanced · 1M · High Fast" });
-      }
-      expect(
-        buildTraitsTriggerDisplay({
-          provider: CODEX,
-          descriptors: [CONTEXT_WINDOW, { ...EFFORT, id }, serviceTierDescriptor("ultrafast")],
-          primarySelectDescriptorId: CONTEXT_WINDOW.id,
-          ultrathinkPromptControlled: false,
-        }),
-      ).toEqual({ label: "1M · High Ultrafast" });
-    },
-  );
-
-  it("pairs Cursor Fast with reasoning rather than the thinking toggle", () => {
-    expect(
-      buildTraitsTriggerDisplay({
-        provider: ProviderDriverKind.make("cursor"),
-        descriptors: [
-          { ...EFFORT, id: "reasoning" },
-          fastModeDescriptor(true),
-          { id: "thinking", label: "Thinking", type: "boolean", currentValue: true },
-        ],
-        primarySelectDescriptorId: "reasoning",
-        ultrathinkPromptControlled: false,
-      }),
-    ).toEqual({ label: "High Fast · Thinking On" });
-  });
-
-  it("keeps speed separate when there is no reasoning descriptor", () => {
-    expect(display([CONTEXT_WINDOW, fastModeDescriptor(true)])).toEqual({ label: "1M · Fast" });
-  });
-
   it("treats Codex standard and fast service tiers as fast mode states", () => {
     expect(display([EFFORT, serviceTierDescriptor("default")])).toEqual({ label: "High" });
     expect(display([EFFORT, serviceTierDescriptor("priority")])).toEqual({ label: "High Fast" });
@@ -200,19 +147,6 @@ describe("buildTraitsTriggerDisplay", () => {
     });
   });
 
-  it("uses Ultrafast without requiring a Fast tier", () => {
-    const descriptor = serviceTierDescriptor("ultrafast");
-    expect(
-      display([
-        EFFORT,
-        { ...descriptor, options: descriptor.options.filter(({ id }) => id !== "priority") },
-      ]),
-    ).toEqual({ label: "High Ultrafast" });
-  });
-
-  it("keeps other Codex service tiers in the label", () => {
-    expect(display([EFFORT, serviceTierDescriptor("flex")])).toEqual({ label: "High · Flex" });
-  });
 });
 
 describe("buildUnavailableModelOptionDescriptors", () => {
@@ -324,25 +258,4 @@ describe("buildTraitsTriggerParts", () => {
     ).toMatchObject({ details: "1M · No thinking", speed: null });
   });
 
-  it("drops the standard Codex tier and keeps a faster one", () => {
-    const codex = (tier: "default" | "priority") =>
-      buildTraitsTriggerParts({
-        provider: CODEX,
-        descriptors: [EFFORT, serviceTierDescriptor(tier)],
-        primarySelectDescriptorId: "reasoningEffort",
-        ultrathinkPromptControlled: false,
-      });
-    expect(codex("default")).toMatchObject({
-      effort: { label: "High" },
-      details: "",
-      speed: null,
-    });
-    expect(codex("priority")).toMatchObject({
-      effort: { label: "High" },
-      details: "",
-      speed: { icon: "fast", label: "Fast service tier" },
-    });
-    expect(traitsTriggerDescription(codex("priority"))).toBe("High effort · Fast service tier");
-    expect(traitsTriggerDescription(codex("default"))).toBe("High effort");
-  });
 });

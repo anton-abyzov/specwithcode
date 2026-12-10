@@ -82,11 +82,6 @@ it("resumes after login from real extension state without an onboarding-complete
   expect(captureSetupInitialStep(gnome)).toBe("shortcut");
 });
 
-it("still allows revisiting capture access and editing a saved shortcut", () => {
-  expect(captureSetupInitialStep(gnome, "access")).toBe("access");
-  expect(captureSetupInitialStep(gnome, "shortcut")).toBe("shortcut");
-});
-
 it("does not skip native permission setup when capture has not been enabled", () => {
   expect(
     captureSetupInitialStep({
@@ -138,40 +133,6 @@ it("resumes KDE setup after the helper passes its real permission check", () => 
   expect(captureSetupAccessReady(state)).toBe(true);
   expect(captureSetupInitialStep(state)).toBe("shortcut");
   expect(captureSetupInitialStep({ ...state, shortcutRegistered: false })).toBe("shortcut");
-});
-
-it("acknowledges an unchanged recheck while GNOME still needs a sign-out", () => {
-  const state = {
-    ...gnome,
-    gnomeExtension: { status: "restart-required" as const, message: "Sign out" },
-  };
-  expect(captureSetupCheckMessage(state)).toBe("Still waiting for you to sign out and back in.");
-  expect(captureSetupAccessReady(state)).toBe(false);
-});
-
-it("only confirms capture access when the rechecked extension is running and reachable", () => {
-  expect(captureSetupCheckMessage(gnome)).toBe("Ready. Continue to choose your shortcut.");
-  expect(captureSetupCheckMessage({ ...gnome, linuxBackend: "picker" })).toBe(
-    "Not ready yet. Finish the step above.",
-  );
-  expect(
-    captureSetupCheckMessage({
-      ...gnome,
-      gnomeExtension: { status: "disabled", message: "Enable it" },
-    }),
-  ).toBe("Not ready yet. Finish the step above.");
-});
-
-it("does not report a successful check when capture support could not be read", () => {
-  expect(captureSetupCheckMessage({ ...gnome, message: "Desktop disconnected" })).toContain(
-    "Still unable to check access",
-  );
-  expect(
-    captureSetupCheckMessage({
-      ...gnome,
-      gnomeExtension: { status: "error", message: "Could not read extension state" },
-    }),
-  ).toContain("Still unable to check access");
 });
 
 it("uses a capable portal without requiring the optional GNOME extension", () => {

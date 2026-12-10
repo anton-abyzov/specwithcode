@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   ProjectId,
   type ProjectBoardCard,
+  type ProjectBoardIncrementResult,
   type ProjectBoardResult,
 } from "@specweave-studio/contracts";
 import { act, cloneElement, useState, type ReactElement, type ReactNode } from "react";
@@ -112,6 +113,25 @@ class NoResizeObserver {
 }
 
 /** Planned in the DOM first, but stacked Active, In review, Planned, Done. */
+const detailOf = (entry: ProjectBoardCard): ProjectBoardIncrementResult => ({
+  projectId,
+  incrementId: entry.incrementId,
+  increment: {
+    card: entry,
+    problem: "Sign-in breaks on the second device.",
+    readable: true,
+    tasks: [],
+    doneTasks: 0,
+    blockers: [],
+    criteria: [],
+    verify: null,
+    review: null,
+    abandoned: false,
+    abandonedReason: null,
+    closedAt: null,
+    reports: [],
+  },
+});
 const fourCards = () => [
   card("0001-plan", "planned"),
   card("0002-build", "active"),
@@ -227,6 +247,49 @@ describe("BoardPane increment view", () => {
         container.querySelector('article[data-increment="0002-build"]')!.hasAttribute("data-open"),
       ).toBe(true);
       expect(runtime.detailInputs.at(-1)).toEqual({ projectId, incrementId: "0002-build" });
+    });
+
+    it("never opens or changes the card from Enter or Space elsewhere", async () => {
+      runtime.reply = board([
+        ...fourCards(),
+        card("0005-stuck", "active", { blocked: true, blockedTasks: 1 }),
+      ]);
+      runtime.detail = detailOf(card("0002-build", "active"));
+      await render();
+      const search = container.querySelector<HTMLInputElement>('[aria-label="Find an increment"]')!;
+      search.focus();
+      for (const name of ["Enter", " "]) await key(search, name);
+      expect(calls).toEqual([]);
+      expect(view()).toBeNull();
+
+      await act(async () => opener("0002-build").click());
+      calls.length = 0;
+      const spec = byText(view()!, "Open spec file");
+      spec.focus();
+      for (const name of ["Enter", " "]) {
+        const event = await key(spec, name);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      await act(async () => spec.click());
+      expect(calls).toEqual([]);
+      expect(viewTitle()?.textContent).toBe("Title 0002-build");
+      expect(runtime.viewed.at(-1)).toBe("/work/atlas/.specweave/increments/0002-build/spec.md");
+    });
+  });
+
+  describe("closing", () => {
+    it("closes on Escape with replace and gives focus back to the card", async () => {
+      runtime.reply = board(fourCards());
+      await render();
+      await act(async () => opener("0003-build").click());
+      const close = labelled("Close the increment view");
+      close.focus();
+      await key(close, "Escape");
+      expect(calls.at(-1)).toEqual({ id: null, options: { replace: true } });
+      expect(view()).toBeNull();
+      expect(pane().hasAttribute("data-view")).toBe(false);
+      expect(document.activeElement).toBe(opener("0003-build"));
+      expect(opener("0003-build").getAttribute("aria-expanded")).toBe("false");
     });
   });
 

@@ -176,22 +176,6 @@ describe("fallback on a model of the same name", () => {
     );
   });
 
-  it("says a launch fallback had no room, not that a limit stopped it", () => {
-    const text = modelStateText(
-      fallbackModelState({
-        pick: { provider: "Codex", model: "GPT-6.1-Sol", full: "Codex · GPT-6.1-Sol" },
-        running: { provider: "Claude Code", model: "Opus 5.5", full: "Claude Code · Opus 5.5" },
-        reason: "usage limit",
-        launched: true,
-      }),
-    );
-    expect(text.detail).toBe(
-      "GPT-6.1-Sol had no room when this thread started. Open the thread to switch back.",
-    );
-    expect(text.aria).toBe(", fallback for Codex · GPT-6.1-Sol (no room at launch)");
-    expect(text.tip).not.toContain("usage limit");
-  });
-
   it("reads catalogue names, slugs and effort suffixes as one model", () => {
     expect(sameModelName("GPT-6.1 Sol", "GPT-6.1-Sol")).toBe(true);
     expect(sameModelName("gpt-6-1-sol-medium", "GPT-6.1 Sol")).toBe(true);

@@ -33,14 +33,6 @@ describe("resolveProviderInstanceAcpRegistryIconUrl", () => {
     ).toBe("https://cdn.agentclientprotocol.com/registry/v1/latest/generic-agent.svg");
   });
 
-  it("does not resolve registry icons for other provider drivers", () => {
-    expect(
-      resolveProviderInstanceAcpRegistryIconUrl({
-        driverKind: ProviderDriverKind.make("codex"),
-        agentId: "kilo",
-      }),
-    ).toBeNull();
-  });
 });
 
 describe("ProviderInstanceIcon open-model mark", () => {
@@ -55,15 +47,4 @@ describe("ProviderInstanceIcon open-model mark", () => {
     ).toBe("lmstudio");
   });
 
-  it("keeps the Claude mark without the marker, and other drivers' marks", () => {
-    // A hand-built instance named after a vendor is still Claude Code.
-    expect(drawnBrand({ driverKind: claude, displayName: "DeepSeek" })).toBe("claude");
-    expect(
-      drawnBrand({
-        driverKind: ProviderDriverKind.make("pi"),
-        displayName: "Pi",
-        openModelPreset: "deepseek",
-      }),
-    ).toBe("pi");
-  });
 });

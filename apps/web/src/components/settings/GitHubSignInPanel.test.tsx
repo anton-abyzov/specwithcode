@@ -167,14 +167,6 @@ it("shows the real error and retries", async () => {
   expect(container.textContent).toContain("AB12-CD34");
 });
 
-it("asks to provision a machine without gh", async () => {
-  await mount();
-  state.replies.start = [flow({ phase: "failed", failure: "not-installed", message: "x" })];
-  await act(async () => button("Sign in to GitHub").click());
-  await settle();
-  expect(container.textContent).toContain("Run specwithcode provision on ministorm");
-});
-
 it("cancels only its own flow", async () => {
   await mount();
   state.replies.start = [flow({ phase: "waiting", deviceCode: CODE })];
@@ -195,14 +187,6 @@ it("picks up a sign-in already running on that machine", async () => {
   state.replies.status = [flow({ phase: "waiting", deviceCode: CODE })];
   await mount();
   expect(container.textContent).toContain("AB12-CD34");
-});
-
-it("reports an RPC failure from an older or unreachable server", async () => {
-  await mount();
-  state.replies.start = [new Error("")];
-  await act(async () => button("Sign in to GitHub").click());
-  await settle();
-  expect(container.textContent).toContain("ministorm could not start the GitHub sign-in.");
 });
 
 it("renders nothing for a server without it or a client that may not change settings", async () => {

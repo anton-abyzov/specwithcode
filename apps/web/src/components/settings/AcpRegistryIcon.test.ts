@@ -40,6 +40,28 @@ describe("ACP Registry icon cache", () => {
     vi.stubGlobal("fetch", fetchIcon);
   });
 
+  it("single-flights the first fetch and serves later reads from persistent cache", async () => {
+    const url = "https://cdn.agentclientprotocol.com/registry/icons/cache-test.svg";
+    fetchIcon.mockResolvedValue(
+      new Response("<svg/>", {
+        status: 200,
+        headers: { "content-type": "image/svg+xml" },
+      }),
+    );
+
+    const [first, concurrent] = await Promise.all([
+      loadCachedAcpRegistryIcon(url),
+      loadCachedAcpRegistryIcon(url),
+    ]);
+    const cached = await loadCachedAcpRegistryIcon(url);
+
+    expect(first.type).toBe("image/svg+xml");
+    expect(concurrent.size).toBe(first.size);
+    expect(cached.size).toBe(first.size);
+    expect(fetchIcon).toHaveBeenCalledOnce();
+    expect(put).toHaveBeenCalledOnce();
+  });
+
   it("rejects oversized image responses before caching", async () => {
     const url = "https://cdn.agentclientprotocol.com/registry/icons/oversized.svg";
     fetchIcon.mockResolvedValue(

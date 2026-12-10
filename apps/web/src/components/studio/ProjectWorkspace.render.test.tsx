@@ -227,3 +227,43 @@ describe("coordinator conversation rendering", () => {
     });
   });
 });
+
+describe("coordinator reply sources", () => {
+  it("shows sources once for split replies and retains them on the concise visible reply", async () => {
+    state.messages = [
+      {
+        id: "split-trigger",
+        runId: "split-run",
+        role: "user",
+        createdBy: "agent",
+        senderThreadId: "worker",
+        text: "Worker finished",
+        streaming: false,
+        attachments: [],
+      },
+      ...[1, 2, 3].map((number) => ({
+        id: `split-reply-${number}`,
+        runId: "split-run",
+        role: "assistant",
+        createdBy: "agent",
+        text: `Result section ${number}.`,
+        streaming: false,
+        attachments: [],
+      })),
+    ];
+    state.timelineDetail = "normal";
+    await render();
+    const sourceRows = () =>
+      container.querySelectorAll(".project-message-assistant [data-reply-sources]");
+    expect(sourceRows()).toHaveLength(1);
+    expect(sourceRows()[0]!.closest("article")?.getAttribute("data-follow-anchor")).toBe(
+      "split-reply-1",
+    );
+    state.timelineDetail = "concise";
+    await render();
+    expect(sourceRows()).toHaveLength(1);
+    expect(sourceRows()[0]!.closest("article")?.getAttribute("data-follow-anchor")).toBe(
+      "split-reply-3",
+    );
+  });
+});
