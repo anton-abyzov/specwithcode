@@ -71,6 +71,15 @@ export const layer = HttpApiBuilder.group(
         approver: yield* deviceApprover(session, trust.isApproved, auth.startupLinkCounts),
       };
     });
+    /** Approving alone also accepts the managing machine's fleet key on a headless machine. */
+    const requireCodeApprover = Effect.gen(function* () {
+      yield* noStore;
+      const session = yield* EnvironmentAuthenticatedPrincipal;
+      const caller = yield* deviceApprover(session, trust.isApproved, auth.startupLinkCounts, {
+        toApprove: true,
+      });
+      return caller === null ? yield* refused : caller;
+    });
     const requireApprover = approver.pipe(
       Effect.flatMap(({ approver }) =>
         approver === null ? Effect.fail(refused) : Effect.succeed(approver),
@@ -140,7 +149,7 @@ export const layer = HttpApiBuilder.group(
       )
       .handle("approve", ({ payload }) =>
         Effect.gen(function* () {
-          const caller = yield* requireApprover;
+          const caller = yield* requireCodeApprover;
           const outcome = yield* trust
             .approve({ code: payload.code, approvedBy: caller.name, approverKey: caller.key })
             .pipe(Effect.mapError(storageFailure));
