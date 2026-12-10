@@ -158,7 +158,7 @@ def _archived_backup_link(path):
 
     Historical cleanup archives use this layout. The name remains held even when its
     volume is offline; neither the link nor anything behind it is a pruning candidate.
-    Unknown links still make the entire reference set uncertain.
+    Any other link is held too, and reported as skipped (state_backup_references).
     """
     if not path.is_symlink():
         return False
@@ -170,10 +170,31 @@ def _archived_backup_link(path):
             and parts[6] == path.name)
 
 
-def state_backup_references(home):
+def _stop(report, reason, path):
+    """Records why the whole reference scan stopped (nothing is pruned), and returns None."""
+    if report is not None:
+        report['error'] = {'reason': reason, 'path': str(path)}
+    return None
+
+
+def _skip(report, name, reason, receipt):
+    if report is not None:
+        report.setdefault('skipped', []).append({'name': name, 'reason': reason, 'receipt': receipt.name})
+
+
+def _copy_names(path):
+    """Every component of `path` that is a pre-update copy's folder name. Text only: nothing is followed."""
+    return {part for part in pathlib.PurePath(path).parts if STATE_BACKUP_NAME.fullmatch(part)}
+
+
+def state_backup_references(home, report=None):
     """Recovery and completed copies named by every identity, without opening any database.
 
-    An unreadable/symlinked receipt makes the reference set uncertain: prune nothing. A receipt
+    An unreadable/symlinked receipt makes the reference set uncertain: prune nothing, and say why
+    in `report['error']` (M4 pruned nothing for five days and no receipt said so). One receipt
+    whose copy cannot be classified (its folder became a link to another volume, it names a path
+    outside the backups root, its database is a link or gone) no longer stops the scan: that name
+    is held, so nothing of that name is ever removed, and listed in `report['skipped']`. A receipt
     in an unfinished phase or with a failed rollback retains its copy until a later update of the
     same identity is verified (superseded_receipts): two held 21 GB copies from failed 1.0.180
     and 1.0.184 updates otherwise stayed on one Mac for good. Finished
@@ -187,13 +208,13 @@ def state_backup_references(home):
                 and root.resolve() == studio_paths.branded_root(home)):
             continue  # migrate_home's compatibility alias; the real root was checked above.
         if _plain_directory(root, home) is None:
-            return None
+            return _stop(report, 'root-not-a-plain-folder', root)
         try:
             identities = list(root.iterdir())
             for identity in identities:
                 if identity.is_symlink():
                     if os.path.lexists(identity / 'updates'):
-                        return None
+                        return _stop(report, 'identity-is-a-link', identity)
                     continue
                 if not identity.is_dir():
                     continue
@@ -201,14 +222,17 @@ def state_backup_references(home):
                 if not os.path.lexists(receipts):
                     continue
                 if _plain_directory(receipts, home) is None:
-                    return None
+                    return _stop(report, 'receipts-not-a-plain-folder', receipts)
                 parsed = []
                 for path in receipts.glob('update-*.json'):
                     if path.is_symlink() or not path.is_file() or path.stat().st_size > RECEIPT_READ_LIMIT:
-                        return None
-                    value = json.loads(path.read_text())
+                        return _stop(report, 'receipt-not-a-plain-file', path)
+                    try:
+                        value = json.loads(path.read_text())
+                    except ValueError:
+                        return _stop(report, 'receipt-unreadable', path)
                     if not isinstance(value, dict):
-                        return None
+                        return _stop(report, 'receipt-unreadable', path)
                     parsed.append((path, value))
                 superseded = superseded_receipts(parsed)
                 unread = unread_failure_receipt(parsed, failure_read_through(identity))
@@ -223,24 +247,45 @@ def state_backup_references(home):
                         if (not target.is_absolute() or target.name != 'statev2.sqlite'
                                 or target.parent.parent != studio_paths.backups_root(home)
                                 or not STATE_BACKUP_NAME.fullmatch(target.parent.name)):
-                            return None  # Never authorize a local deletion with a foreign basename.
+                            # Never authorize a local deletion with a foreign basename: a local
+                            # folder of any copy name the path holds stays. A reference that names
+                            # no copy at all cannot be held, so it still stops the scan.
+                            named = _copy_names(target)
+                            if not named:
+                                return _stop(report, 'receipt-names-no-copy', path)
+                            held.update(named)
+                            for name in sorted(named):
+                                _skip(report, name, 'outside-backups-root', path)
+                            continue
                         if _archived_backup_link(target.parent):
                             held.add(target.parent.name)
                             continue
                         if not os.path.lexists(target.parent):
                             continue  # An already removed copy is only historical evidence.
-                        if (_plain_directory(target.parent, home) is None or target.is_symlink()
-                                or not target.is_file()):
-                            return None
+                        unknown = ('folder-is-a-link' if target.parent.is_symlink()
+                                   else 'not-a-plain-folder' if _plain_directory(target.parent, home) is None
+                                   else 'database-is-a-link' if target.is_symlink()
+                                   else 'database-missing' if not target.is_file() else None)
+                        if unknown:
+                            held.add(target.parent.name)  # Never followed, never removed.
+                            # A link to another local copy: that copy is the one it needs.
+                            # Only the entry already known to be the link is read: asking about
+                            # the database inside a linked folder would go through the link.
+                            link = (target.parent if unknown == 'folder-is-a-link'
+                                    else target if unknown == 'database-is-a-link' else None)
+                            if link is not None:
+                                held.update(_copy_names(pathlib.Path(os.readlink(link))))
+                            _skip(report, target.parent.name, unknown, path)
+                            continue
                         retired = path != unread and (_finished(value) or path in superseded)
                         (finished if retired else held).add(target.parent.name)
-        except (OSError, ValueError):
-            return None
+        except (OSError, ValueError) as error:
+            return _stop(report, type(error).__name__, root)
     return held, finished
 
 
 def prune_state_backups(home, keep=(), keep_newest=STATE_BACKUPS_KEPT, now=None, recent_seconds=RECENT_SECONDS,
-                        verified_install=False):
+                        verified_install=False, report=None, plan=False):
     """Deletes old pre-update state database copies; returns the folder names removed.
 
     Keeps the `keep_newest` newest copies, any folder in `keep`, anything written in the
@@ -254,19 +299,27 @@ def prune_state_backups(home, keep=(), keep_newest=STATE_BACKUPS_KEPT, now=None,
     installation lock after a verified update, so no update on this Mac is writing a copy, and
     only that update's copy is a rollback target. Every identity's unfinished recovery reference
     still wins. Unknown or unreadable references prevent pruning.
+
+    `report`, a dict, receives what a returned list cannot say: `error` when nothing could be
+    pruned and why, `skipped` for each entry left alone because it could not be classified, and
+    `copies`, every local copy as {name, bytes, action: keep|remove}. With `plan` nothing is
+    deleted and the names that would go are returned.
     """
     try:
+        if not os.path.lexists(studio_paths.backups_root(home)):
+            return []
         root = _plain_directory(studio_paths.backups_root(home), home)
         if root is None:
+            _stop(report, 'backups-not-a-plain-folder', studio_paths.backups_root(home))
             return []
-        references = state_backup_references(home)
+        references = state_backup_references(home, report)
         if references is None:
             return []
         held, finished = references
         protected = {pathlib.Path(str(item)).name for item in keep if item} | held
         protected |= {pathlib.Path(str(item)).parent.name for item in keep if item}
         moment = time.time() if now is None else now
-        backups = []
+        backups, extras = [], []
         for child in root.iterdir():
             if not STATE_BACKUP_NAME.fullmatch(child.name):
                 continue
@@ -282,15 +335,30 @@ def prune_state_backups(home, keep=(), keep_newest=STATE_BACKUPS_KEPT, now=None,
                 continue
             if any(entry.is_symlink() or not entry.is_file() or entry.name not in STATE_BACKUP_FILES | FINDER_FILES
                    for entry in entries):
-                continue  # Not only what backup_state writes (or Finder's view settings): someone put it there by hand.
+                # Not only what backup_state writes (or Finder's view settings): someone put it there by hand.
+                if report is not None:
+                    extras.append((child, entries))
+                    if not any(entry['name'] == child.name for entry in report.get('skipped', [])):
+                        report.setdefault('skipped', []).append({'name': child.name, 'reason': 'holds-other-files'})
+                continue
             backups.append((child.name.split('-')[2], info.st_mtime, child, entries))
-    except OSError:
+    except OSError as error:
+        _stop(report, type(error).__name__, studio_paths.backups_root(home))
         return []
     backups.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
     removed = []
     candidates = [(child, entries) for stamp, mtime, child, entries in backups[max(0, keep_newest):]
                   if child.name not in protected
                   and (moment - mtime >= recent_seconds or verified_install)]
+    if report is not None:
+        going = {child.name for child, _ in candidates}
+        report['copies'] = [{'name': child.name, 'bytes': _allocated(entries),
+                             'action': 'remove' if child.name in going else 'keep'}
+                            for _, _, child, entries in backups]
+        report['copies'] += [{'name': child.name, 'bytes': _allocated(entries), 'action': 'keep'}
+                             for child, entries in extras]
+    if plan:
+        return sorted(child.name for child, _ in candidates)
     for child, entries in candidates:
         try:
             for entry in entries:
@@ -300,6 +368,19 @@ def prune_state_backups(home, keep=(), keep_newest=STATE_BACKUPS_KEPT, now=None,
             continue
         removed.append(child.name)
     return sorted(removed)
+
+
+def _allocated(entries):
+    """Bytes the files hold on disk (an upper bound: APFS clones share blocks)."""
+    total = 0
+    for entry in entries:
+        try:
+            info = os.lstat(str(entry))
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_blocks * 512
+        except OSError:
+            continue
+    return total
 
 
 def held_state_backups(own):
