@@ -257,7 +257,9 @@ const make = Effect.fnUntraced(function* (filePath: string) {
     remove: (installId) =>
       pages
         .remove(installId)
-        .pipe(Effect.flatMap((removed) => (removed ? Effect.succeed(true) : files.remove(installId)))),
+        .pipe(
+          Effect.flatMap((removed) => (removed ? Effect.succeed(true) : files.remove(installId))),
+        ),
   });
 });
 

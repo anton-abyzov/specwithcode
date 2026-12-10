@@ -43,8 +43,6 @@ describe("projectArtifactApps with file apps (1776)", () => {
       ),
     ).toEqual(["mine"]);
     // A file app never rides in on a thread id.
-    expect(projectArtifactApps(apps, [{ environmentId: "env-1", id: "project-file" }])).toEqual(
-      [],
-    );
+    expect(projectArtifactApps(apps, [{ environmentId: "env-1", id: "project-file" }])).toEqual([]);
   });
 });
