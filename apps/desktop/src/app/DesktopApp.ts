@@ -53,6 +53,7 @@ import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as MacBundleName from "../updates/macBundleName.ts";
 import { repairLaunchAgentsAfterRename } from "../updates/macRenameLaunchAgents.ts";
+import { repairDockTilesAfterRename } from "../updates/macRenameDockTiles.ts";
 import { repairPinnedLaunchersAfterRename } from "../updates/macRenamePinnedLaunchers.ts";
 import { refreshMacIconAfterUpdate } from "../updates/macIconRefresh.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
@@ -706,6 +707,27 @@ const startup = Effect.gen(function* () {
   // Launchers first: an agent reloaded below may start the service through one.
   yield* repairLaunchersAfterRename;
   yield* repairAgentsAfterRename;
+  // An update that renamed the bundle left Dock tiles on the deleted old bundle.
+  yield* Effect.forkScoped(
+    Effect.promise(() =>
+      repairDockTilesAfterRename({
+        platform: environment.platform,
+        isPackaged: environment.isPackaged,
+        execPath: process.execPath,
+      }),
+    ).pipe(
+      Effect.flatMap((repaired) =>
+        repaired.length > 0
+          ? logStartupInfo("pointed Dock tiles at the renamed app", { repaired })
+          : Effect.void,
+      ),
+      Effect.catchCause((cause) =>
+        logStartupError("could not update Dock tiles after the rename", {
+          cause: Cause.pretty(cause),
+        }),
+      ),
+    ),
+  );
   // The first launch of each version re-registers the bundle so macOS draws its current icon.
   const iconRefreshContext = yield* Effect.context<never>();
   yield* Effect.forkScoped(
