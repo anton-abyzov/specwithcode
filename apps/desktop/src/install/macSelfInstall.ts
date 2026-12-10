@@ -799,8 +799,7 @@ async function install(
   fill: (text: string, values?: Record<string, string>) => string,
 ): Promise<SelfInstallOutcome> {
   let volume: string | null = null;
-  // Copies the install trashes are gone afterwards too, so their LaunchAgents move as well.
-  const oldPaths = [detection.bundle, ...decision.trash];
+  const oldPaths = [detection.bundle];
   let result: { readonly trashed: ReadonlyArray<string> };
   try {
     if (detection.location === "translocated") {
@@ -844,6 +843,9 @@ async function install(
     return { kind: "continue", reason: "failed" };
   }
 
+  // Copies the install moved to the Trash are gone too, so their LaunchAgents move as well;
+  // one it had to keep (running, or refused by the Trash) stays registered.
+  oldPaths.push(...result.trashed);
   // The app is installed. What follows is best effort: none of it may keep
   // this copy running from the disk image.
   const warnings: string[] = [];
