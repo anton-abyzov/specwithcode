@@ -151,6 +151,24 @@ describe("model and provider names", () => {
     );
     expect(modelLabel(null, "claudeAgent", "claude-opus-5-5").full).toBe("Claude Code · Opus 5.5");
   });
+  it("names Gemini CLI and Antigravity as harnesses, with or without the instance (1761)", () => {
+    const gemini = {
+      driverKind: "acpRegistry",
+      displayName: "Gemini CLI",
+      acpRegistryAgentId: "gemini",
+      models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }],
+    };
+    expect(providerShortLabel(gemini, "acpRegistry_gemini_cli")).toBe("Gemini CLI");
+    expect(modelLabel(gemini, "acpRegistry_gemini_cli", "gemini-4-neon").provider).toBe(
+      "Gemini CLI",
+    );
+    const antigravity = { driverKind: "antigravity", displayName: "Antigravity" };
+    expect(providerShortLabel(antigravity, "antigravity")).toBe("Antigravity");
+    // An instance on another machine, or removed, keeps the same name.
+    expect(providerShortLabel(null, "antigravity")).toBe("Antigravity");
+    expect(providerShortLabel(null, "antigravity_work")).toBe("Antigravity");
+    expect(providerShortLabel(null, "acpRegistry_gemini_cli")).toBe("Gemini CLI");
+  });
 });
 
 describe("chats in the sidebar", () => {

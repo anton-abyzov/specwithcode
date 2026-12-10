@@ -116,8 +116,8 @@ describe("model names", () => {
 
 describe("harness names", () => {
   it.each([
-    ["acpRegistry_copilot", "Copilot"],
-    ["acpRegistry_gemini", "Gemini"],
+    ["acpRegistry_copilot", "GitHub Copilot"],
+    ["acpRegistry_gemini", "Gemini CLI"],
     ["acpRegistry_devin", "Devin"],
     ["acpRegistry_deepseek_harness", "DeepSeek"],
     ["acpRegistry", "ACP agent"],

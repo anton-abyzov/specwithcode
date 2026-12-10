@@ -54,7 +54,7 @@ const agentIds: Record<string, string> = {
 const entries = deriveProviderInstanceEntries([
   provider("antigravity", "antigravity", "Antigravity", {
     status: "authenticated",
-    label: "Agent Platform",
+    label: "Agent Platform (Vertex AI)",
   }),
   provider("acpRegistry_gemini_cli", "acpRegistry", "Gemini CLI", { status: "authenticated" }),
   provider("acpRegistry_github_copilot", "acpRegistry", "GitHub Copilot", {

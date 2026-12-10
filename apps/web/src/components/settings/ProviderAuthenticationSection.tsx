@@ -64,6 +64,9 @@ const SIGN_IN_ACCOUNTS: Readonly<Record<string, string>> = {
   claudeAgent: "Claude",
 };
 
+/** Antigravity's methods that sign in with a Google account; the others use a credential. */
+const ANTIGRAVITY_GOOGLE_METHODS: ReadonlySet<string> = new Set(["oauth-personal", "oauth-business"]);
+
 /**
  * "Google" from "Log in with Google.", "Copilot CLI" from "Log in with Copilot CLI";
  * null when the method names no account ("Browser", "Sign in to continue").
@@ -71,7 +74,12 @@ const SIGN_IN_ACCOUNTS: Readonly<Record<string, string>> = {
 export function signInAccountName(
   driver: string,
   method: { readonly name: string } | undefined,
+  /** The provider's configured method (`auth.type`), when it names one. */
+  authType?: string,
 ): string | null {
+  // An Antigravity API key or Agent Platform account is not a Google sign-in.
+  if (driver === "antigravity" && authType && !ANTIGRAVITY_GOOGLE_METHODS.has(authType))
+    return null;
   if (Object.hasOwn(SIGN_IN_ACCOUNTS, driver)) return SIGN_IN_ACCOUNTS[driver]!;
   const name = method?.name.trim() ?? "";
   return (
@@ -330,7 +338,7 @@ export function ProviderAuthenticationSection({
       ? /^(?:log|sign)\s*in\b/iu.test(pickedShortName ?? "")
         ? null
         : pickedShortName
-      : signInAccountName(provider.driver, auth?.methods?.[0]);
+      : signInAccountName(provider.driver, auth?.methods?.[0], provider.auth.type);
   // The runtime can take a while to start (Antigravity on Windows took about 16 s)
   // and may sign in with no page at all, so the whole wait reads as checking.
   const checkFlowPhase =

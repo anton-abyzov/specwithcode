@@ -610,6 +610,11 @@ describe("sign-in states on a remote machine", () => {
   it("names the account to check from the sign-in method, else says sign-in", () => {
     const named = (name: string) => signInAccountName("acpRegistry", { name });
     expect(signInAccountName("codex", undefined)).toBe("ChatGPT");
+    // Antigravity names Google only for its Google methods (1761).
+    expect(signInAccountName("antigravity", undefined)).toBe("Google");
+    expect(signInAccountName("antigravity", undefined, "oauth-business")).toBe("Google");
+    expect(signInAccountName("antigravity", undefined, "agent-platform")).toBeNull();
+    expect(signInAccountName("antigravity", undefined, "gemini-api-key")).toBeNull();
     expect(named("Sign in with Cursor")).toBe("Cursor");
     expect(named("Log in with Google.")).toBe("Google");
     expect(named("Log in with Copilot CLI")).toBe("Copilot CLI");

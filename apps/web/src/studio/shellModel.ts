@@ -40,7 +40,9 @@ const BRAND_BY_HINT: ReadonlyArray<readonly [RegExp, string]> = [
   [/codex|openai|chatgpt/i, "Codex"],
   // Cursor became Grok Build; either connection is the one harness in a thread label.
   [/grok|xai|cursor/i, GROK_BUILD_PROVIDER_NAME],
-  [/gemini|antigravity/i, "Gemini"],
+  // Antigravity is its own harness; checked first so it is never called "Gemini" (1761).
+  [/antigravity/i, "Antigravity"],
+  [/gemini/i, "Gemini"],
   [/opencode/i, "OpenCode"],
   [/^pi\b/i, "Pi"],
 ];
@@ -68,8 +70,11 @@ function providerBrand(entry: ProviderNameSource | null, instanceId: string): st
   return brandFromHint(instanceId) ?? instanceId;
 }
 
-// "Claude" alone reads as the model's maker; the harness that runs the thread is Claude Code.
-const HARNESS_BY_BRAND: Readonly<Record<string, string>> = { Claude: "Claude Code" };
+// "Claude" or "Gemini" alone reads as the model's maker; the harness is Claude Code or Gemini CLI.
+const HARNESS_BY_BRAND: Readonly<Record<string, string>> = {
+  Claude: "Claude Code",
+  Gemini: "Gemini CLI",
+};
 
 /**
  * The harness that runs a thread, named so it cannot be mistaken for the model:
