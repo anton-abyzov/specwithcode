@@ -135,9 +135,9 @@ The app uses only standard HTTP, HTTPS/TLS and WebSocket connections through App
 
 ## App Review notes
 
-Limit 4000. Count: 2078.
+Limit 4000. Count: 2711.
 
-The VPN paragraph answers App Review's automated VPN check, which rejected 0.1.0 (2) under 2.1.0 on 19 October 2026 because the app recognizes Tailscale addresses. Keep it in the notes for every submission.
+The Widgets paragraph answers App Review's question of December 10, 2026 (Guideline 2.1, information needed: does the app include widgets, and how to view them); keep it too. The VPN paragraph answers App Review's automated VPN check, which rejected 0.1.0 (2) under 2.1.0 on 19 October 2026 because the app recognizes Tailscale addresses. Keep it in the notes for every submission.
 
 ```text
 No account or sign-in is needed. Persi for iPhone is a remote control for Persi, a desktop app people run on their own computers. Real use needs Persi running on a computer the phone can reach; the phone pairs with it once using a one-time code shown as a QR code or link (on the computer: Settings > Machines > Pair a phone).
@@ -155,6 +155,10 @@ The sample data is made up and stays on the device; nothing is sent anywhere in 
 Permissions: the camera is used only to scan the pairing QR code, and local network access only to reach the user's own computers. The app has no ads, analytics, tracking or in-app purchases.
 
 VPN: the app has no VPN functionality. It does not use the NetworkExtension framework, has no VPN or packet tunnel entitlement, and never creates, configures or routes traffic through a VPN. It only opens standard web connections (HTTP, HTTPS and WebSocket) to the Persi desktop app on the user's own computers. Some users reach those computers over a private network they already run with a separate app, such as Tailscale; Persi then connects to the address that network provides, as a browser would. The app collects no user information through a VPN or in any other way, and shares no data with third parties.
+
+Widgets: the iPhone app has no Home Screen or Lock Screen widgets. It has one Live Activity and one Apple Watch complication.
+- Live Activity (Lock Screen and Dynamic Island): shows "Persi" with the microphone state while a voice turn runs. To see it: open Persi, tap "Explore with sample data", then say "Hey Siri, talk to Persi" (or run "Talk to Persi" in the Shortcuts app) and lock the phone or go Home. It ends when the turn ends.
+- Apple Watch complication "Talk": with the Persi Watch app installed, touch and hold the watch face, tap Edit, swipe to Complications, tap a slot, choose Persi, then "Talk". Tapping it opens Persi on the watch to talk.
 ```
 
 ## What to Test (TestFlight)
