@@ -14,16 +14,18 @@ name: Release Windows and Linux
 # (apps/desktop/src/updates/). So the assets go to that release, beside release.sh's copies (and,
 # from another repository, to its release too).
 #
-# Assets (X.Y.Z is the version):
-#   SpecWithCode-X.Y.Z-x64.exe, .exe.blockmap                    NSIS installer (signed, see below)
-#   SpecWithCode-X.Y.Z-arm64.exe, .exe.blockmap                  the same for Windows on ARM
+# Assets (X.Y.Z is the version; tags before the Persi rename build SpecWithCode-X.Y.Z-* instead):
+#   Persi-X.Y.Z-x64.exe, .exe.blockmap                           NSIS installer (signed, see below)
+#   Persi-X.Y.Z-arm64.exe, .exe.blockmap                         the same for Windows on ARM
 #   latest.yml                                                   one feed for both Windows arches
-#   SpecWithCode-X.Y.Z-x86_64.AppImage, -amd64.deb, latest-linux.yml   Linux x64 app, .deb and feed
-#   SpecWithCode-X.Y.Z-arm64.AppImage, -arm64.deb, latest-linux-arm64.yml   the same for arm64
+#   Persi-X.Y.Z-x86_64.AppImage, -amd64.deb, latest-linux.yml    Linux x64 app, .deb and feed
+#   Persi-X.Y.Z-arm64.AppImage, -arm64.deb, latest-linux-arm64.yml   the same for arm64
 #   studio-X.Y.Z-win32-x64.zip, studio-X.Y.Z-win32-arm64.zip     CLI archives scripts/install.ps1 installs
-#   SpecWithCode-x64.exe, SpecWithCode-arm64.exe                 the installers again, without the
-#   SpecWithCode-x86_64.AppImage, SpecWithCode-arm64.AppImage    version, for releases/latest/download
-#   SpecWithCode-amd64.deb, SpecWithCode-arm64.deb               links (no feed names them)
+#   Persi-x64.exe, Persi-arm64.exe                               the installers again, without the
+#   Persi-x86_64.AppImage, Persi-arm64.AppImage                  version, for releases/latest/download
+#   Persi-amd64.deb, Persi-arm64.deb                             links (no feed names them), and once
+#   SpecWithCode-x64.exe ... SpecWithCode-arm64.deb              more under the old name for links
+#                                                                shared before the rename
 #   install.ps1                                                  the Windows CLI installer, from the commit
 #   SHA256SUMS-windows-linux                                     sha256 of the above; install.ps1 reads it
 #   SHA256SUMS.asc                                               detached signature of release.sh's SHA256SUMS
@@ -499,7 +501,10 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/installer"
           rm -rf "$dir" && mkdir -p "$dir/app"
-          7z x -y -bso0 -o"$dir/nsis" "release/SpecWithCode-$VERSION-$ARCH.exe"
+          # Persi-<v>-<arch>.exe from the rename on, SpecWithCode-<v>-<arch>.exe for a tag before it.
+          installer="release/Persi-$VERSION-$ARCH.exe"
+          [ -f "$installer" ] || installer="release/SpecWithCode-$VERSION-$ARCH.exe"
+          7z x -y -bso0 -o"$dir/nsis" "$installer"
           payload="$(find "$dir/nsis" -name '*.7z' | head -n 1)"
           [ -n "$payload" ] || { echo "::error::No app payload inside the installer"; exit 1; }
           7z x -y -bso0 -o"$dir/app" "$payload"
@@ -612,7 +617,9 @@ jobs:
           $cli = Join-Path $env:RUNNER_TEMP "cli-signatures"
           if (Test-Path $cli) { Remove-Item -Recurse -Force $cli }
           Expand-Archive -Path "release-cli/studio-$env:VERSION-win32-$env:ARCH.zip" -DestinationPath $cli
-          $ours = @(Get-Item "release/SpecWithCode-$env:VERSION-$env:ARCH.exe")
+          # Persi-<v>-<arch>.exe from the rename on, SpecWithCode-<v>-<arch>.exe for a tag before it.
+          $ours = @(Get-Item "release/Persi-$env:VERSION-$env:ARCH.exe", "release/SpecWithCode-$env:VERSION-$env:ARCH.exe" -ErrorAction SilentlyContinue)
+          if ($ours.Count -ne 1) { Write-Host "::error::Expected one versioned installer in release/; found $($ours.Count)"; exit 1 }
           $ours += @(Get-ChildItem -File -Filter *.exe $app)
           $ours += @(Get-ChildItem -Recurse -File -Filter studio-resource-monitor.exe (Join-Path $app "resources"))
           $cliOurs = @(Get-ChildItem -Recurse -Depth 1 -File -Filter specweave-studio.exe $cli)
@@ -778,10 +785,13 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/packages"
           rm -rf "$dir" && mkdir -p "$dir/appimage" "$dir/deb"
-          appimage="$PWD/release/SpecWithCode-$VERSION-${{ matrix.appimage }}.AppImage"
+          # Persi-<v>-* from the rename on, SpecWithCode-<v>-* for a tag before it.
+          prefix=Persi
+          [ -f "release/$prefix-$VERSION-${{ matrix.deb }}.deb" ] || prefix=SpecWithCode
+          appimage="$PWD/release/$prefix-$VERSION-${{ matrix.appimage }}.AppImage"
           chmod +x "$appimage"
           (cd "$dir/appimage" && "$appimage" --appimage-extract 'resources/app-update.yml' > /dev/null)
-          dpkg-deb -x "release/SpecWithCode-$VERSION-${{ matrix.deb }}.deb" "$dir/deb"
+          dpkg-deb -x "release/$prefix-$VERSION-${{ matrix.deb }}.deb" "$dir/deb"
           configs=("$dir/appimage/squashfs-root/resources/app-update.yml")
           while IFS= read -r file; do configs+=("$file"); done < <(find "$dir/deb" -path '*resources/app-update.yml')
           [ "${#configs[@]}" -eq 2 ] || { echo "::error::Expected one app-update.yml in the .deb, found $(( ${#configs[@]} - 1 ))"; exit 1; }
@@ -820,7 +830,8 @@ jobs:
             echo "::warning::No LINUX_UPDATE_SIGNING_KEY: this dry run's .deb is unsigned."
             exit 0
           fi
-          deb="release/SpecWithCode-$VERSION-${{ matrix.deb }}.deb"
+          deb="release/Persi-$VERSION-${{ matrix.deb }}.deb"
+          [ -f "$deb" ] || deb="release/SpecWithCode-$VERSION-${{ matrix.deb }}.deb"
           signature="$RUNNER_TEMP/deb.sig"
           GNUPGHOME="$(mktemp -d)"
           export GNUPGHOME

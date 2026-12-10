@@ -353,7 +353,7 @@ describe("the built-app verify on every desktop OS", () => {
     expect(verify?.if).toBe("${{ success() || failure() }}");
     expect(verify?.run).toContain("set -euo pipefail");
     expect(verify?.run).toContain(
-      'node scripts/release/verify-built-app.mjs --mode fresh --no-proofs --archive "$(ls release/SpecWithCode-*-arm64.zip | head -1)"',
+      'node scripts/release/verify-built-app.mjs --mode fresh --no-proofs --archive "$(ls release/*-arm64.zip | head -1)"',
     );
     expect(macos.steps.get("Launch the unpacked app")?.run).toContain("ditto -x -k");
     expect(macos.steps.get("Download the published zip")?.run).toContain(

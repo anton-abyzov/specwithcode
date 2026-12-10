@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { BundleIdentity } from "../updates/macSwapInstall.ts";
 import {
+  candidateBundleNames,
   chooseDestination,
   decideSelfInstall,
   detectSelfInstall,
@@ -102,6 +103,9 @@ describe("detectSelfInstall", () => {
     expect(
       detect({ execPath: "/Volumes/X/SpecWithCode copy.app/Contents/MacOS/SpecWithCode" }),
     ).toMatchObject({ bundleName: "SpecWithCode.app" });
+    expect(
+      detect({ execPath: "/Volumes/Persi 1.2.0/Persi copy.app/Contents/MacOS/Persi" }),
+    ).toMatchObject({ bundleName: "Persi.app" });
   });
 });
 
@@ -119,21 +123,37 @@ describe("chooseDestination", () => {
 });
 
 describe("decideSelfInstall", () => {
-  const target = "/Applications/SpecWithCode.app";
-  const legacy = "/Applications/SpecWeave Studio (Alpha).app";
+  const target = "/Applications/Persi.app";
+  const legacy = "/Applications/SpecWithCode.app";
+  const alpha = "/Applications/SpecWeave Studio (Alpha).app";
 
-  it("installs fresh, replaces an older copy and trashes an older legacy copy", () => {
+  it("lists the legacy names that the product name replaces", () => {
+    expect(candidateBundleNames("Persi.app")).toEqual([
+      "Persi.app",
+      "SpecWeave Studio (Alpha).app",
+      "SpecWithCode.app",
+    ]);
+    expect(candidateBundleNames("Persi (Nightly).app")).toEqual([
+      "Persi (Nightly).app",
+      "SpecWeave Studio (Nightly).app",
+      "SpecWithCode (Nightly).app",
+    ]);
+  });
+
+  it("installs fresh, replaces an older copy and trashes older legacy copies", () => {
     expect(decideSelfInstall({ own, target, copies: [] })).toEqual({
       kind: "install",
       target,
       replace: null,
       trash: [],
     });
-    expect(decideSelfInstall({ own, target, copies: [copyAt(target), copyAt(legacy)] })).toEqual({
+    expect(
+      decideSelfInstall({ own, target, copies: [copyAt(target), copyAt(legacy), copyAt(alpha)] }),
+    ).toEqual({
       kind: "install",
       target,
       replace: target,
-      trash: [legacy],
+      trash: [legacy, alpha],
     });
   });
 
@@ -257,6 +277,31 @@ describe("LaunchAgent re-registration", () => {
         [from],
       ),
     ).toBe(false);
+  });
+
+  it("moves the old bundle's main executable to the renamed one's", () => {
+    const text = plist(
+      "/Applications/SpecWithCode.app/Contents/MacOS/SpecWithCode",
+      "/Applications/SpecWithCode.app/Contents/Resources/cli:/usr/bin",
+    );
+    const next = rewriteBundlePaths(
+      text,
+      ["/Applications/SpecWithCode.app"],
+      "/Applications/Persi.app",
+    );
+    expect(next).toContain("<string>/Applications/Persi.app/Contents/MacOS/Persi</string>");
+    expect(next).toContain(
+      "<string>/Applications/Persi.app/Contents/Resources/cli:/usr/bin</string>",
+    );
+    expect(next).not.toContain("SpecWithCode"); // persi-rename-keep
+    // A copy's executable keeps the product's name, not the copy's.
+    expect(
+      rewriteBundlePaths(
+        plist("/Volumes/P/Persi copy.app/Contents/MacOS/Persi", "/usr/bin"),
+        ["/Volumes/P/Persi copy.app"],
+        "/Applications/Persi.app",
+      ),
+    ).toContain("<string>/Applications/Persi.app/Contents/MacOS/Persi</string>");
   });
 
   it("rewrites matching agents and reloads only those whose program ran from the old bundle", () => {

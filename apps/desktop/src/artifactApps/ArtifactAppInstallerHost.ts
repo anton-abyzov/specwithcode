@@ -127,8 +127,8 @@ export class ArtifactAppInstallerHost extends Context.Service<
   ArtifactAppInstallerHost,
   {
     readonly platform: NodeJS.Platform;
-    /** "Persi", or the development build's name; the folder is named by `artifactAppsFolderName`. */
-    readonly displayName: string;
+    /** "SpecWithCode Apps" or a stage's own folder; never the display name (artifactAppsFolderName). */
+    readonly appsFolderName: string;
     readonly scheme: string;
     readonly bundleIdPrefix: string;
     readonly appUserModelId: string;
@@ -255,7 +255,7 @@ const makeElectronHost = Effect.gen(function* () {
       return [...(yield* namesWithExtension(folder, ".app")), ...nested.flat()];
     });
 
-  const ownAppsFolder = artifactAppsFolderName(environment.displayName);
+  const ownAppsFolder = artifactAppsFolderName(environment.branding.stageLabel);
 
   // Start menu folders hold shortcuts at the top and one folder deep; this app's own folder
   // holds installed pages, which are counted as taken names instead.
@@ -482,7 +482,7 @@ const makeElectronHost = Effect.gen(function* () {
 
   return ArtifactAppInstallerHost.of({
     platform: environment.platform,
-    displayName: environment.displayName,
+    appsFolderName: artifactAppsFolderName(environment.branding.stageLabel),
     scheme: getDesktopScheme(environment.isDevelopment),
     bundleIdPrefix: environment.appUserModelId,
     appUserModelId: environment.appUserModelId,

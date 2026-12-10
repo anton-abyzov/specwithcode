@@ -311,7 +311,7 @@ const make = Effect.gen(function* () {
       homeDir: context.folders.home,
       appDataDir: context.folders.appData,
       desktopDir: context.folders.desktop,
-      displayName: host.displayName,
+      appsFolderName: host.appsFolderName,
     });
 
   // What a new macOS launcher is built for now: the running app's shim, when it has one.
@@ -604,10 +604,7 @@ const make = Effect.gen(function* () {
 
   // A private staging folder beside the apps folder, so Finder never shows a half-written app.
   const stagingFolder = (location: { readonly folder: string }, installId: string) =>
-    rules.join(
-      rules.dirname(location.folder),
-      `.${artifactAppsFolderName(host.displayName)} staging ${installId}`,
-    );
+    rules.join(rules.dirname(location.folder), `.${host.appsFolderName} staging ${installId}`);
 
   /**
    * Builds the bundle in `staging` and signs it. A shim bundle must be signed, and
@@ -1165,7 +1162,7 @@ const make = Effect.gen(function* () {
             }).pipe(
               Effect.as(
                 failed(
-                  `The ${artifactAppsFolderName(host.displayName)} folder is a link or a file, so the page was not installed.`,
+                  `The ${host.appsFolderName} folder is a link or a file, so the page was not installed.`,
                 ),
               ),
             ),

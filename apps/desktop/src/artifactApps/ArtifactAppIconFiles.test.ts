@@ -76,7 +76,7 @@ const withService = <A, E>(
         Layer.mergeAll(
           Layer.mock(ArtifactAppInstallerHost)({
             platform: setup.platform,
-            displayName: "Persi",
+            appsFolderName: "SpecWithCode Apps",
             scheme: "studio",
             bundleIdPrefix: "com.specweave.studio",
             appUserModelId: "com.specweave.studio",

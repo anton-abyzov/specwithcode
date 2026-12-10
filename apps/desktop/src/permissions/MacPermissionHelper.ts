@@ -34,6 +34,14 @@ export function macAppBundlePath(executable: string): string | undefined {
   return /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(executable)?.[1];
 }
 
+/**
+ * The name System Settings lists the running app under: its bundle's file name.
+ * An app updated in place may still sit at SpecWithCode.app until it renames itself.
+ */
+export function macAppBundleName(bundlePath: string): string {
+  return bundlePath.slice(bundlePath.lastIndexOf("/") + 1).replace(/\.app$/u, "") || "Persi";
+}
+
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => {
     switch (character) {
@@ -224,7 +232,7 @@ export class MacPermissionHelper {
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     try {
       await window.loadURL(
-        `data:text/html;charset=utf-8,${encodeURIComponent(helperHtml(permission, icon.toDataURL(), dragItem?.name ?? "Persi"))}`,
+        `data:text/html;charset=utf-8,${encodeURIComponent(helperHtml(permission, icon.toDataURL(), dragItem?.name ?? macAppBundleName(appBundle)))}`,
       );
       if (!window.isDestroyed()) {
         stopTracking = watchMacSettingsWindow(

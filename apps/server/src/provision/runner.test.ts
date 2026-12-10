@@ -510,6 +510,32 @@ describe("runProvision", () => {
     const standalone = await runProvision(host, options({ dryRun: true, standalone: true }));
     expect(byId(standalone.items, "server").status).toBe("planned");
   });
+
+  // An earlier release's own updater installs a Persi release at its own path: SpecWithCode.app then
+  // holds the Persi executable until it next opens and renames itself to Persi.app.
+  it.each([
+    ["Persi.app", "Persi", "com.specweave.studio", "1.0.62"],
+    ["SpecWithCode.app", "Persi", "com.specweave.studio", "1.0.62"],
+    ["Persi.app", "Persi", "com.example.other", null],
+  ])("finds the desktop app as %s running %s (bundle id %s)", async (bundle, executable, id, found) => {
+    const host = fakeHost("darwin");
+    host.answers.set("sw_vers -productVersion", out("15.4"));
+    host.answers.set("xcode-select -p", out("/Library/Developer/CommandLineTools"));
+    program(host, "/usr/bin/git", "2.50.1");
+    host.files.set(`/Applications/${bundle}/Contents/MacOS/${executable}`, { text: "", mode: 0o755 });
+    host.files.set(`/Applications/${bundle}/Contents/Info.plist`, {
+      text: `<dict><key>CFBundleExecutable</key>\n<string>${executable}</string><key>CFBundleIdentifier</key>\n<string>${id}</string><key>CFBundleShortVersionString</key>\n<string>1.0.62</string></dict>`,
+      mode: 0o644,
+    });
+    const server = byId((await runProvision(host, options({ dryRun: true }))).items, "server");
+    if (found === null) {
+      expect(server.status).toBe("planned");
+    } else {
+      expect(server.status).toBe("user-action");
+      expect(server.found).toBe(found);
+      expect(server.detail).toContain(`/Applications/${bundle}`);
+    }
+  });
 });
 
 describe("git credential helper", () => {

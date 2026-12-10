@@ -27,6 +27,18 @@ import serverPackageJson from "../apps/server/package.json" with { type: "json" 
 
 import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
 import {
+  DESKTOP_APP_DESCRIPTION,
+  DESKTOP_ARTIFACT_NAME_TEMPLATE,
+  LINUX_DEB_MAINTAINER,
+  MAC_USAGE_DESCRIPTIONS,
+  resolveDesktopArtifactFileName,
+  resolveDesktopProductNameFor,
+  resolveLinuxDesktopEntryName,
+  resolveStableDmgAssetNames,
+  resolveWindowsExecutableName,
+  type DesktopNamingPlatform,
+} from "./desktop-naming.ts";
+import {
   BRAND_ASSET_PATHS,
   resolveWebAssetBrandForChannel,
   type WebAssetBrand,
@@ -1174,13 +1186,14 @@ export const DESKTOP_EXTRA_RESOURCES = [
     to: "resource-monitor",
   },
 ] as const;
-// The specwithcode command inside the bundle (apps/desktop/resources/cli). Settings > Machines >
-// Command line puts it on PATH; it runs this bundle's own CLI, so updates keep it current.
+// The specwithcode and persi commands inside the bundle (apps/desktop/resources/cli). Settings >
+// Machines > Command line puts them on PATH; they run this bundle's own CLI, so updates keep them
+// current.
 export const POSIX_CLI_SHIM_EXTRA_RESOURCES = [
-  { from: "apps/desktop/prod-resources/cli", to: "cli", filter: ["specwithcode"] },
+  { from: "apps/desktop/prod-resources/cli", to: "cli", filter: ["specwithcode", "persi"] },
 ] as const;
 export const WINDOWS_CLI_SHIM_EXTRA_RESOURCES = [
-  { from: "apps/desktop/prod-resources/cli", to: "cli", filter: ["specwithcode.cmd"] },
+  { from: "apps/desktop/prod-resources/cli", to: "cli", filter: ["specwithcode.cmd", "persi.cmd"] },
 ] as const;
 // On-device speech for voice calls (native/voice/main.swift), macOS only.
 export const MAC_VOICE_EXTRA_RESOURCES = [
@@ -2967,31 +2980,25 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 
 /**
  * Points every product shortcut (desktop, Start menu, taskbar pin) at the
- * installed executable on each install and update. electron-builder names the
- * Windows executable after productName, so a rename, or switching between the
- * nightly and stable channels, which share one install folder, would otherwise
- * leave shortcuts on an executable the update deleted. Relative to
- * buildResources.
+ * installed executable on each install and update, and drops shortcuts left
+ * under an earlier product name. Switching between the nightly and stable
+ * channels, which share one install folder, changes the executable name, and
+ * builds before 1.0 used another one, so shortcuts could otherwise point at an
+ * executable the update deleted. Relative to buildResources.
  */
 export const WINDOWS_NSIS_INCLUDE = "windows/installer.nsh";
 
-export function resolveDesktopProductName(version: string): string {
-  return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "SpecWithCode (Nightly)"
-    : (desktopPackageJson.productName ?? "SpecWithCode");
+/** electron-builder's productName for one platform; see scripts/desktop-naming.ts. */
+export function resolveDesktopProductName(
+  version: string,
+  platform: DesktopNamingPlatform,
+): string {
+  return resolveDesktopProductNameFor(platform, resolveDesktopUpdateChannel(version));
 }
 
-/**
- * A download name without the version, so a link to
- * `releases/latest/download/<name>` always fetches the newest installer.
- * Updaters never read it: they follow the zip named in latest-mac.yml.
- * Only a plain X.Y.Z build gets one; nightly, preview, PR and dev builds are
- * never Latest and their publish steps expect exactly one DMG.
- */
-export function resolveStableDmgAssetName(version: string, arch: string): string | undefined {
-  return /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/.test(version)
-    ? `SpecWithCode-${arch}.dmg`
-    : undefined;
+/** The Windows executable file name, which stays across the Persi rename. */
+export function resolveDesktopWindowsExecutableName(version: string): string {
+  return resolveWindowsExecutableName(resolveDesktopUpdateChannel(version));
 }
 
 export const DESKTOP_COPYRIGHT = "Copyright (c) 2026 Anton Abyzov";
@@ -3049,11 +3056,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 ) {
   const buildConfig: Record<string, unknown> = {
     appId: DESKTOP_APP_ID,
-    productName: resolveDesktopProductName(version),
+    productName: resolveDesktopProductName(version, platform),
     // The app's Info.plist and Windows file properties name the LICENSE holder;
     // electron-builder would otherwise derive "Copyright © <year> Studio Tools".
     copyright: DESKTOP_COPYRIGHT,
-    artifactName: "SpecWithCode-${version}-${arch}.${ext}",
+    artifactName: DESKTOP_ARTIFACT_NAME_TEMPLATE,
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
@@ -3130,12 +3137,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: MAC_ICON_COMPOSER_FILE,
       category: "public.app-category.developer-tools",
       extendInfo: {
-        NSScreenCaptureUsageDescription:
-          "Persi captures the screen for the window capture shortcut, for computer use you allow, and for screen sharing with your own approved devices after you turn it on.",
-        NSMicrophoneUsageDescription:
-          "Persi listens only during a voice call you start with the coordinator. Audio is transcribed on this Mac.",
-        NSSpeechRecognitionUsageDescription:
-          "Persi turns what you say during a voice call into text on this Mac.",
+        ...MAC_USAGE_DESCRIPTIONS,
         // Written here, not through `fileAssociations`: the document type has to
         // name the content type, or Finder keeps showing a plain "Document".
         CFBundleDocumentTypes: [
@@ -3188,7 +3190,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       // Give the themed installer its own Finder volume name. Finder caches
       // DMG window backgrounds by volume name, so reusing a generic name can
       // make a newly built background look unchanged during testing.
-      title: `${resolveDesktopProductName(version)} ${version} Installer`,
+      title: `${resolveDesktopProductName(version, "mac")} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
       window: {
         width: 640,
@@ -3228,7 +3230,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
       // Required by the .deb control file.
-      maintainer: "Studio Tools <hello@studio.invalid>",
+      maintainer: LINUX_DEB_MAINTAINER,
       // electron-builder turns these into MimeType=x-scheme-handler/<scheme>;
       // in the .desktop entry (Exec already gets %U), so browsers can hand
       // studio:// OAuth callbacks to the app.
@@ -3240,6 +3242,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ],
       desktop: {
         entry: {
+          // productName stays SpecWithCode on Linux so /opt/SpecWithCode does
+          // not move; the menu shows Persi through Name= instead.
+          Name: resolveLinuxDesktopEntryName(updateChannel),
           StartupWMClass: "specweave-studio",
         },
       },
@@ -3295,6 +3300,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.nsis = { differentialPackage: true, include: WINDOWS_NSIS_INCLUDE };
     const winConfig: Record<string, unknown> = {
       target: [target],
+      // Shortcuts and Apps and Features follow productName (Persi); the
+      // executable keeps its earlier name, which the CLI shim, installed page
+      // shortcuts and taskbar pins point at.
+      executableName: resolveDesktopWindowsExecutableName(version),
       icon: "icon.ico",
       // Resource editing applies the product metadata and icon independently
       // of code signing. Disabling it for local unsigned builds leaves the
@@ -4263,8 +4272,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     studioBuild: { signed: options.signed },
     private: true,
     packageManager: rootPackageJson.packageManager,
-    description:
-      "SpecWithCode is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+    description: DESKTOP_APP_DESCRIPTION,
     license: "MIT",
     // Required by the .deb control file.
     homepage: "https://studio.invalid",
@@ -4459,7 +4467,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   if (options.platform === "win") {
     yield* validateWindowsPackagedPayload({
       stageDistDir,
-      appExecutableName: `${resolveDesktopProductName(appVersion)}.exe`,
+      appExecutableName: `${resolveDesktopWindowsExecutableName(appVersion)}.exe`,
       targetArch: options.arch,
       appVersion,
       expectWslRuntime: bundlesWslRuntime({
@@ -4482,16 +4490,16 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     const to = path.join(options.outputDir, entry);
     yield* fs.copyFile(from, to);
     copiedArtifacts.push(to);
-    const stableDmgName = resolveStableDmgAssetName(appVersion, options.arch);
     if (
-      stableDmgName !== undefined &&
       options.platform === "mac" &&
       options.target === "dmg" &&
-      entry === `SpecWithCode-${appVersion}-${options.arch}.dmg`
+      entry === resolveDesktopArtifactFileName(appVersion, options.arch, "dmg")
     ) {
-      const stable = path.join(options.outputDir, stableDmgName);
-      yield* fs.copyFile(from, stable);
-      copiedArtifacts.push(stable);
+      for (const stableDmgName of resolveStableDmgAssetNames(appVersion, options.arch)) {
+        const stable = path.join(options.outputDir, stableDmgName);
+        yield* fs.copyFile(from, stable);
+        copiedArtifacts.push(stable);
+      }
     }
   }
 

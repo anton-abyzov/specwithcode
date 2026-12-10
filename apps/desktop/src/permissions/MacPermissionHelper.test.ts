@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as Electron from "electron";
-import { MacPermissionHelper, helperHtml, macAppBundlePath } from "./MacPermissionHelper.ts";
+import {
+  MacPermissionHelper,
+  helperHtml,
+  macAppBundleName,
+  macAppBundlePath,
+} from "./MacPermissionHelper.ts";
 import type { SettingsWindow } from "./MacSettingsWindow.ts";
 import { MAC_PERMISSION_HELPER_CHANNEL } from "../ipc/channels.ts";
 
@@ -324,6 +329,12 @@ describe("helperHtml", () => {
     const html = helperHtml("automation", "data:image/png;base64,AA");
     expect(html).toContain("Turn on Persi in the list above");
     expect(html).not.toContain('id="app"');
+  });
+
+  it("names the running app as its bundle is named, also before it renames itself", () => {
+    expect(macAppBundleName("/Applications/Persi.app")).toBe("Persi");
+    expect(macAppBundleName("/Applications/Persi (Nightly).app")).toBe("Persi (Nightly)");
+    expect(macAppBundleName("/Applications/SpecWithCode.app")).toBe("SpecWithCode");
   });
 
   it("escapes the item name", () => {

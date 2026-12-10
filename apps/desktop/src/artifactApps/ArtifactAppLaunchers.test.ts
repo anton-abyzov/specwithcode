@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { resolveDesktopAppBranding } from "../app/DesktopEnvironment.ts";
 import {
   artifactAppInstallFolders,
+  artifactAppsFolderName,
   linuxArtifactAppDesktopEntry,
   macArtifactAppBundle,
   windowsArtifactAppShortcut,
@@ -342,7 +344,7 @@ describe("artifactAppInstallFolders", () => {
     homeDir: "/Users/me",
     appDataDir: "C:\\Users\\me\\AppData\\Roaming",
     desktopDir: "C:\\Users\\me\\Desktop",
-    displayName: "Persi",
+    appsFolderName: "SpecWithCode Apps",
   };
 
   it("uses ~/Applications/<name> Apps on macOS", () => {
@@ -367,5 +369,31 @@ describe("artifactAppInstallFolders", () => {
         desktop: null,
       });
     }
+  });
+
+  it("keeps the folder pages were installed into before the app was renamed", () => {
+    // Releases up to 1.1.x named the folder "<display name> Apps" with the display
+    // name SpecWithCode; the renamed app must keep finding those pages. (persi-rename-keep)
+    const builds = [
+      { appVersion: "1.2.0", isDevelopment: false, folder: "SpecWithCode Apps" },
+      {
+        appVersion: "1.2.1-nightly.20261210.1",
+        isDevelopment: false,
+        folder: "SpecWithCode (Nightly) Apps", // persi-rename-keep
+      },
+      { appVersion: "1.2.0", isDevelopment: true, folder: "SpecWithCode (Dev) Apps" }, // persi-rename-keep
+    ];
+    for (const build of builds) {
+      const branding = resolveDesktopAppBranding(build);
+      expect(branding.displayName.startsWith("Persi")).toBe(true);
+      expect(artifactAppsFolderName(branding.stageLabel)).toBe(build.folder);
+    }
+    expect(
+      artifactAppInstallFolders({
+        ...common,
+        platform: "darwin",
+        appsFolderName: artifactAppsFolderName("Dev"),
+      }).primary,
+    ).toBe("/Users/me/Applications/SpecWithCode (Dev) Apps");
   });
 });

@@ -52,6 +52,8 @@ import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as MacBundleName from "../updates/macBundleName.ts";
+import { repairLaunchAgentsAfterRename } from "../updates/macRenameLaunchAgents.ts";
+import { repairPinnedLaunchersAfterRename } from "../updates/macRenamePinnedLaunchers.ts";
 import { refreshMacIconAfterUpdate } from "../updates/macIconRefresh.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { runElectronSelfInstall } from "../install/electronSelfInstall.ts";
@@ -662,6 +664,48 @@ const startup = Effect.gen(function* () {
     yield* electronApp.exit(0);
     return yield* Effect.never;
   }
+  // After that rename, background jobs that ran from the old bundle path run from this one.
+  const repairAgentsAfterRename = Effect.sync(() =>
+    repairLaunchAgentsAfterRename({
+      platform: environment.platform,
+      isPackaged: environment.isPackaged,
+      execPath: process.execPath,
+    }),
+  ).pipe(
+    Effect.flatMap((result) =>
+      result.rewritten.length > 0
+        ? logStartupInfo("pointed launch agents at the renamed app", { ...result })
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) =>
+      logStartupError("could not update launch agents after the rename", {
+        cause: Cause.pretty(cause),
+      }),
+    ),
+  );
+  // A service installed from the bundled command starts through a launcher that names the old executable.
+  const repairLaunchersAfterRename = Effect.sync(() =>
+    repairPinnedLaunchersAfterRename({
+      platform: environment.platform,
+      isPackaged: environment.isPackaged,
+      execPath: process.execPath,
+      baseDir: environment.baseDir,
+    }),
+  ).pipe(
+    Effect.flatMap((rewritten) =>
+      rewritten.length > 0
+        ? logStartupInfo("pointed service launchers at the renamed app", { rewritten })
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) =>
+      logStartupError("could not update service launchers after the rename", {
+        cause: Cause.pretty(cause),
+      }),
+    ),
+  );
+  // Launchers first: an agent reloaded below may start the service through one.
+  yield* repairLaunchersAfterRename;
+  yield* repairAgentsAfterRename;
   // The first launch of each version re-registers the bundle so macOS draws its current icon.
   const iconRefreshContext = yield* Effect.context<never>();
   yield* Effect.forkScoped(
@@ -714,7 +758,10 @@ const startup = Effect.gen(function* () {
       Effect.catchCause((cause) =>
         logStartupError("could not remove an earlier app copy", { cause: Cause.pretty(cause) }),
       ),
-      // Again once the earlier copies are gone, for a command that pointed into one of them.
+      // Again once the earlier copies are gone, for a command, a launcher or a background job
+      // that pointed into one of them.
+      Effect.andThen(repairLaunchersAfterRename),
+      Effect.andThen(repairAgentsAfterRename),
       Effect.andThen(repairCommandLineToolAtLaunch()),
       Effect.catchCause((cause) =>
         logStartupError("could not repair the specwithcode command", {

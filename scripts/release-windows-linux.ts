@@ -42,6 +42,36 @@ export const WINDOWS_LINUX_SUMS_SIGNATURE = `${WINDOWS_LINUX_SUMS}.asc`;
 /** The public half of the key that signs the Linux packages and the checksum file. */
 export const RELEASE_KEY = "specwithcode-release-key.asc";
 
+/**
+ * The first word of every installer's name: Persi from the rename on (DESKTOP_ASSET_PREFIX in
+ * scripts/desktop-naming.ts, which this file cannot import), SpecWithCode before it. This file
+ * also runs against older release tags and published releases, so every check takes both; a
+ * build or release is held to the names of the prefix its versioned installers carry.
+ */
+export const ASSET_PREFIX = "Persi";
+/** The prefix before the rename. Its version-free copies stay on every release: links point at them. */
+export const LEGACY_ASSET_PREFIX = "SpecWithCode";
+export type AssetPrefix = typeof ASSET_PREFIX | typeof LEGACY_ASSET_PREFIX;
+const ANY_PREFIX = `(?:${ASSET_PREFIX}|${LEGACY_ASSET_PREFIX})`;
+
+/** A versioned installer of this version: Persi-X.Y.Z-x64.exe and the rest, under either prefix. */
+function versionedInstaller(version: string): RegExp {
+  return new RegExp(
+    `^(${ANY_PREFIX})-${escapeRegExp(version)}-((?:x64|arm64)\\.exe|(?:x86_64|arm64)\\.AppImage|(?:amd64|arm64)\\.deb)$`,
+  );
+}
+
+/**
+ * The prefix of the versioned installers among these names: Persi when any carries it, else
+ * SpecWithCode when any carries that (a release or tag from before the rename), else Persi.
+ */
+export function assetPrefixOf(names: ReadonlyArray<string>, version: string): AssetPrefix {
+  const prefixes = new Set(names.map((name) => versionedInstaller(version).exec(name)?.[1]));
+  return prefixes.has(LEGACY_ASSET_PREFIX) && !prefixes.has(ASSET_PREFIX)
+    ? LEGACY_ASSET_PREFIX
+    : ASSET_PREFIX;
+}
+
 /** Whether a name is one of the two checksum files, which no checksum file lists. */
 function isSumsFile(name: string): boolean {
   return name === WINDOWS_LINUX_SUMS || name === WINDOWS_LINUX_SUMS_SIGNATURE;
@@ -49,13 +79,15 @@ function isSumsFile(name: string): boolean {
 
 /**
  * The Linux packages in a directory that get a detached `.asc` signature beside them: the
- * versioned ones and their version-free copies, so `gpg --verify SpecWithCode-amd64.deb.asc`
- * works for a file downloaded from a latest link.
+ * versioned ones and their version-free copies under either prefix, so
+ * `gpg --verify SpecWithCode-amd64.deb.asc` works for a file downloaded from a latest link.
  */
 export function linuxPackagesToSign(names: ReadonlyArray<string>, version: string): string[] {
   const v = escapeRegExp(version);
-  const versioned = new RegExp(`^SpecWithCode-${v}-(?:x86_64|arm64|amd64)\\.(?:AppImage|deb)$`);
-  const versionFree = /^SpecWithCode-(?:x86_64\.AppImage|arm64\.AppImage|amd64\.deb|arm64\.deb)$/;
+  const versioned = new RegExp(`^${ANY_PREFIX}-${v}-(?:x86_64|arm64|amd64)\\.(?:AppImage|deb)$`);
+  const versionFree = new RegExp(
+    `^${ANY_PREFIX}-(?:x86_64\\.AppImage|arm64\\.AppImage|amd64\\.deb|arm64\\.deb)$`,
+  );
   return names.filter((name) => versioned.test(name) || versionFree.test(name)).sort();
 }
 
@@ -84,26 +116,27 @@ export function windowsCliArchiveName(version: string, arch: Arch = "x64"): stri
 }
 
 /**
- * What each build must produce. electron-builder names files `SpecWithCode-${version}-${arch}`
- * (scripts/build-desktop-artifact.ts), with x64 written as x86_64 for AppImage and amd64 for deb;
- * arm64 keeps its name in both.
+ * What each build must produce. electron-builder names files `Persi-${version}-${arch}`
+ * (artifactName from scripts/desktop-naming.ts; `SpecWithCode-` for a tag before the rename),
+ * with x64 written as x86_64 for AppImage and amd64 for deb; arm64 keeps its name in both.
  */
 export function requiredAssetNames(
   platform: Platform,
   version: string,
   arch: Arch = "x64",
+  prefix: AssetPrefix = ASSET_PREFIX,
 ): string[] {
   if (platform === "win") {
     return [
-      `SpecWithCode-${version}-${arch}.exe`,
-      `SpecWithCode-${version}-${arch}.exe.blockmap`,
+      `${prefix}-${version}-${arch}.exe`,
+      `${prefix}-${version}-${arch}.exe.blockmap`,
       feedManifestName("win"),
       windowsCliArchiveName(version, arch),
     ];
   }
   return [
-    `SpecWithCode-${version}-${arch === "arm64" ? "arm64" : "x86_64"}.AppImage`,
-    `SpecWithCode-${version}-${arch === "arm64" ? "arm64" : "amd64"}.deb`,
+    `${prefix}-${version}-${arch === "arm64" ? "arm64" : "x86_64"}.AppImage`,
+    `${prefix}-${version}-${arch === "arm64" ? "arm64" : "amd64"}.deb`,
     feedManifestName("linux", arch),
   ];
 }
@@ -116,11 +149,17 @@ export function requiredAssetNames(
 export function assetSetProblems(names: ReadonlyArray<string>, version: string): string[] {
   const have = new Set(names);
   const problems: string[] = [];
+  const prefix = assetPrefixOf(names, version);
+  const other = prefix === ASSET_PREFIX ? LEGACY_ASSET_PREFIX : ASSET_PREFIX;
+  for (const name of names) {
+    if (versionedInstaller(version).exec(name)?.[1] === other)
+      problems.push(`${name} does not belong beside ${prefix}-${version}-* installers`);
+  }
   for (const platform of ["win", "linux"] as const) {
-    for (const name of requiredAssetNames(platform, version)) {
+    for (const name of requiredAssetNames(platform, version, "x64", prefix)) {
       if (!have.has(name)) problems.push(`${name} is missing`);
     }
-    const arm64 = requiredAssetNames(platform, version, "arm64").filter(
+    const arm64 = requiredAssetNames(platform, version, "arm64", prefix).filter(
       (name) => name !== feedManifestName("win"),
     );
     const present = arm64.filter((name) => have.has(name));
@@ -139,33 +178,51 @@ function escapeRegExp(value: string): string {
 }
 
 /**
- * The installer under a name without its version (`SpecWithCode-x64.exe`), so a link to
- * `releases/latest/download/<name>` always fetches the newest one, as `SpecWithCode-arm64.dmg`
- * does for the Mac (scripts/build-desktop-artifact.ts resolveStableDmgAssetName). Only the
- * version is dropped; the arch words stay electron-builder's. Updaters never read these: the
- * feeds list the versioned files. Undefined for any other file.
+ * The prefixes a build's version-free copies carry: both for a Persi build, because links
+ * shared before the rename point at `releases/latest/download/SpecWithCode-<arch>.<ext>`; only
+ * SpecWithCode for a tag from before it.
  */
-export function versionFreeAssetName(name: string, version: string): string | undefined {
-  const v = escapeRegExp(version);
-  const match = new RegExp(
-    `^SpecWithCode-${v}-((?:x64|arm64)\\.exe|(?:x86_64|arm64)\\.AppImage|(?:amd64|arm64)\\.deb)$`,
-  ).exec(name);
-  return match ? `SpecWithCode-${match[1]}` : undefined;
+function versionFreePrefixes(prefix: AssetPrefix): AssetPrefix[] {
+  return prefix === ASSET_PREFIX ? [ASSET_PREFIX, LEGACY_ASSET_PREFIX] : [LEGACY_ASSET_PREFIX];
 }
 
-/** The version-free installers of one build, as versionFreeAssetName names them. */
-export function versionFreeAssetNames(platform: Platform, arch: Arch = "x64"): string[] {
-  if (platform === "win") return [`SpecWithCode-${arch}.exe`];
-  return arch === "arm64"
-    ? ["SpecWithCode-arm64.AppImage", "SpecWithCode-arm64.deb"]
-    : ["SpecWithCode-x86_64.AppImage", "SpecWithCode-amd64.deb"];
+/**
+ * The installer under names without its version (`Persi-x64.exe` and `SpecWithCode-x64.exe`),
+ * so a link to `releases/latest/download/<name>` always fetches the newest one, as the version-free
+ * DMGs do for the Mac (scripts/desktop-naming.ts resolveStableDmgAssetNames). Only the version
+ * is dropped; the arch words stay electron-builder's. Updaters never read these: the feeds list
+ * the versioned files. Empty for any other file.
+ */
+export function versionFreeAssetCopies(name: string, version: string): string[] {
+  const match = versionedInstaller(version).exec(name);
+  if (match === null) return [];
+  return versionFreePrefixes(match[1] as AssetPrefix).map((prefix) => `${prefix}-${match[2]}`);
 }
 
-/** Every version-free installer a release carries, both platforms and both arches. */
-export const VERSION_FREE_ASSETS: ReadonlyArray<string> = (["win", "linux"] as const).flatMap(
-  (platform) =>
-    (["x64", "arm64"] as const).flatMap((arch) => versionFreeAssetNames(platform, arch)),
-);
+/** The version-free installers of one build, as versionFreeAssetCopies names them. */
+export function versionFreeAssetNames(
+  platform: Platform,
+  arch: Arch = "x64",
+  prefix: AssetPrefix = ASSET_PREFIX,
+): string[] {
+  const words =
+    platform === "win"
+      ? [`${arch}.exe`]
+      : arch === "arm64"
+        ? ["arm64.AppImage", "arm64.deb"]
+        : ["x86_64.AppImage", "amd64.deb"];
+  return versionFreePrefixes(prefix).flatMap((free) => words.map((word) => `${free}-${word}`));
+}
+
+/** Every version-free installer a release of this prefix carries, both platforms and arches. */
+export function versionFreeAssets(prefix: AssetPrefix = ASSET_PREFIX): string[] {
+  return (["win", "linux"] as const).flatMap((platform) =>
+    (["x64", "arm64"] as const).flatMap((arch) => versionFreeAssetNames(platform, arch, prefix)),
+  );
+}
+
+/** Every version-free installer a release from the rename on carries. */
+export const VERSION_FREE_ASSETS: ReadonlyArray<string> = versionFreeAssets();
 
 /**
  * The Windows CLI installer, attached so `irm .../releases/latest/download/install.ps1 | iex`
@@ -184,13 +241,13 @@ export const MAC_SUMS_SIGNATURE = "SHA256SUMS.asc";
 export function isWindowsLinuxAssetName(name: string, version: string): boolean {
   const v = escapeRegExp(version);
   return [
-    new RegExp(`^SpecWithCode-${v}-(?:x64|arm64)\\.exe(?:\\.blockmap)?$`),
-    new RegExp(`^SpecWithCode-${v}-(?:x86_64|arm64)\\.AppImage(?:\\.blockmap|\\.asc)?$`),
-    new RegExp(`^SpecWithCode-${v}-(?:amd64|arm64)\\.deb(?:\\.asc)?$`),
+    new RegExp(`^${ANY_PREFIX}-${v}-(?:x64|arm64)\\.exe(?:\\.blockmap)?$`),
+    new RegExp(`^${ANY_PREFIX}-${v}-(?:x86_64|arm64)\\.AppImage(?:\\.blockmap|\\.asc)?$`),
+    new RegExp(`^${ANY_PREFIX}-${v}-(?:amd64|arm64)\\.deb(?:\\.asc)?$`),
     new RegExp(`^studio-${v}-win32-(?:x64|arm64)\\.zip$`),
-    /^SpecWithCode-(?:x64|arm64)\.exe$/,
-    /^SpecWithCode-(?:x86_64|arm64)\.AppImage(?:\.asc)?$/,
-    /^SpecWithCode-(?:amd64|arm64)\.deb(?:\.asc)?$/,
+    new RegExp(`^${ANY_PREFIX}-(?:x64|arm64)\\.exe$`),
+    new RegExp(`^${ANY_PREFIX}-(?:x86_64|arm64)\\.AppImage(?:\\.asc)?$`),
+    new RegExp(`^${ANY_PREFIX}-(?:amd64|arm64)\\.deb(?:\\.asc)?$`),
     /^install\.ps1$/,
     /^latest\.yml$/,
     /^latest-linux(?:-arm64)?\.yml$/,
@@ -207,7 +264,7 @@ export function isReleaseShAssetName(name: string): boolean {
   return [
     /-mac\.yml$/,
     /\.dmg(?:\.blockmap)?$/,
-    /^SpecWithCode-.*-arm64\.zip(?:\.blockmap)?$/,
+    new RegExp(`^${ANY_PREFIX}-.*-arm64\\.zip(?:\\.blockmap)?$`),
     /^SHA256SUMS$/,
     /^studio-update\.json$/,
     /^deployment-helpers-manifest\.json$/,
@@ -446,16 +503,17 @@ export function planUpload(input: {
     }
   }
   problems.push(...assetSetProblems(input.localNames, input.version));
+  const prefix = assetPrefixOf(input.localNames, input.version);
   // A new attach always carries arm64: a feed without it moves arm64 installs onto x64 for good.
   for (const platform of ["win", "linux"] as const) {
-    for (const name of requiredAssetNames(platform, input.version, "arm64")) {
+    for (const name of requiredAssetNames(platform, input.version, "arm64", prefix)) {
       if (!input.localNames.includes(name) && !problems.some((p) => p.startsWith(`${name} `)))
         problems.push(`${name} is missing`);
     }
   }
   // New attaches always carry the version-free installers and install.ps1, so the latest links
   // on the download page and in the docs never point at a release without them.
-  for (const name of [...VERSION_FREE_ASSETS, INSTALL_PS1]) {
+  for (const name of [...versionFreeAssets(prefix), INSTALL_PS1]) {
     if (!input.localNames.includes(name)) problems.push(`${name} is missing`);
   }
   if (!input.localNames.includes(WINDOWS_LINUX_SUMS))
@@ -552,10 +610,10 @@ export function attachState(input: {
     // Releases attached before the version-free names existed lack them and stay complete; where
     // one is there it must be the same bytes as the versioned installer it copies.
     for (const [name, sha256] of sums) {
-      const free = versionFreeAssetName(name, input.version);
-      if (free === undefined || !sums.has(free)) continue;
-      if (sums.get(free) !== sha256)
-        problems.push(`${free} is not the same file as ${name} in ${WINDOWS_LINUX_SUMS}`);
+      for (const free of versionFreeAssetCopies(name, input.version)) {
+        if (sums.has(free) && sums.get(free) !== sha256)
+          problems.push(`${free} is not the same file as ${name} in ${WINDOWS_LINUX_SUMS}`);
+      }
     }
   }
   for (const name of [
@@ -710,7 +768,9 @@ function collect(args: ReturnType<typeof parseArgs>): void {
   for (const file of manifest.files) {
     if (locate(`${file.url}.blockmap`) !== undefined) names.add(`${file.url}.blockmap`);
   }
-  for (const name of requiredAssetNames(platform, version, arch)) {
+  // Persi-<v>-* from the rename on; a tag from before it builds SpecWithCode-<v>-*.
+  const prefix = assetPrefixOf([...names], version);
+  for (const name of requiredAssetNames(platform, version, arch, prefix)) {
     if (locate(name) === undefined) problems.push(`the build did not produce ${name}`);
     names.add(name);
   }
@@ -718,10 +778,9 @@ function collect(args: ReturnType<typeof parseArgs>): void {
   // and the feed stay exactly as electron-builder wrote them.
   const copies = new Map<string, string>();
   for (const name of names) {
-    const free = versionFreeAssetName(name, version);
-    if (free !== undefined) copies.set(free, name);
+    for (const free of versionFreeAssetCopies(name, version)) copies.set(free, name);
   }
-  for (const free of versionFreeAssetNames(platform, arch)) {
+  for (const free of versionFreeAssetNames(platform, arch, prefix)) {
     if (!copies.has(free)) problems.push(`the build has no installer to copy to ${free}`);
   }
   for (const name of names) {

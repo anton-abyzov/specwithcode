@@ -446,6 +446,94 @@ describe("stale command repair", () => {
   });
 });
 
+describe("persi follows specwithcode", () => {
+  const PERSI_SHIM = `${MAC_APP}/Contents/Resources/cli/persi`;
+  const PERSI = `${HOME}/.local/bin/persi`;
+  const withPersiShim = (options: FakeOptions = {}) => {
+    const fake = withMacBundle(options);
+    putShim(fake, PERSI_SHIM);
+    return fake;
+  };
+
+  it("Install links persi beside specwithcode, and Remove takes both away", async () => {
+    const { host, nodes } = withPersiShim();
+    const result = await install(host);
+    expect(result.ok).toBe(true);
+    expect(nodes.get(COMMAND)).toEqual({ kind: "symlink", target: MAC_SHIM });
+    expect(nodes.get(PERSI)).toEqual({ kind: "symlink", target: PERSI_SHIM });
+    expect((await classify(host, "persi")).install).toBe("installed");
+    expect((await remove(host)).ok).toBe(true);
+    expect(nodes.has(COMMAND)).toBe(false);
+    expect(nodes.has(PERSI)).toBe(false);
+  });
+
+  it("leaves another program's persi alone and still installs specwithcode", async () => {
+    for (const other of [
+      { kind: "file", text: "#!/bin/sh\necho mine\n", mode: 0o755 } as const,
+      { kind: "symlink", target: "/opt/homebrew/bin/persi-tool" } as const,
+    ]) {
+      const { host, nodes, put } = withPersiShim();
+      put(PERSI, other);
+      const result = await install(host);
+      expect(result.ok).toBe(true);
+      expect(result.state.install).toBe("installed");
+      expect(nodes.get(PERSI)).toEqual(other);
+      expect((await remove(host)).ok).toBe(true);
+      expect(nodes.get(PERSI)).toEqual(other);
+    }
+  });
+
+  it("an install from before persi gains it at launch, and a renamed app repairs both", async () => {
+    const { host, nodes, put } = withPersiShim();
+    put(COMMAND, { kind: "symlink", target: MAC_SHIM });
+    expect(await repairAtLaunch(host)).toBe("unchanged");
+    expect(nodes.get(PERSI)).toEqual({ kind: "symlink", target: PERSI_SHIM });
+
+    // The update renamed SpecWithCode.app: both links point into a bundle that is gone.
+    const gone = "/Applications/Old.app/Contents/Resources/cli";
+    put(COMMAND, { kind: "symlink", target: `${gone}/specwithcode` });
+    put(PERSI, { kind: "symlink", target: `${gone}/persi` });
+    expect(await repairAtLaunch(host)).toBe("repaired");
+    expect(nodes.get(COMMAND)).toEqual({ kind: "symlink", target: MAC_SHIM });
+    expect(nodes.get(PERSI)).toEqual({ kind: "symlink", target: PERSI_SHIM });
+  });
+
+  it("never creates persi at launch without the app's own specwithcode, or from an older bundle", async () => {
+    const fresh = withPersiShim();
+    expect(await repairAtLaunch(fresh.host)).toBe("unchanged");
+    expect(fresh.nodes.has(PERSI)).toBe(false);
+    // A bundle without the persi shim: specwithcode installs as before, persi is not written.
+    const older = withMacBundle();
+    expect((await install(older.host)).ok).toBe(true);
+    expect(older.nodes.has(PERSI)).toBe(false);
+  });
+
+  it("writes persi.cmd beside specwithcode.cmd on Windows, calling the bundle's persi shim", async () => {
+    const ROOT = "C:\\Users\\Ada\\AppData\\Local\\Programs\\studio";
+    const shim = `${ROOT}\\resources\\cli\\persi.cmd`;
+    const fake = makeHost({
+      platform: "win32",
+      bundlePath: ROOT,
+      resourcesPath: `${ROOT}\\resources`,
+      env: { LOCALAPPDATA: "C:\\Users\\Ada\\AppData\\Local" },
+      windowsPath: { raw: "" },
+    });
+    fake.put(`${ROOT}\\resources\\cli\\specwithcode.cmd`, {
+      kind: "file",
+      text: WINDOWS_SHIM_TEXT,
+      mode: 0o644,
+    });
+    fake.put(shim, { kind: "file", text: WINDOWS_SHIM_TEXT, mode: 0o644 });
+    expect((await install(fake.host)).ok).toBe(true);
+    const launcher = "C:\\Users\\Ada\\AppData\\Local\\SpecWithCode\\bin\\persi.cmd";
+    expect(fake.nodes.get(launcher.toLowerCase())).toMatchObject({
+      text: renderWindowsLauncher(shim, "persi"),
+    });
+    expect(renderWindowsLauncher(shim, "persi")).toContain("rem Runs the persi command");
+    expect((await classify(fake.host, "persi")).install).toBe("installed");
+  });
+});
+
 describe("Linux", () => {
   const LINUX_SHIM = "/opt/SpecWithCode/resources/cli/specwithcode";
   const LINUX_COMMAND = "/home/ada/.local/bin/specwithcode";

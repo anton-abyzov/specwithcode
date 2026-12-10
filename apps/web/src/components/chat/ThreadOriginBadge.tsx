@@ -4,7 +4,10 @@
  * · m4-studio"). Threads this machine's user or its own agents started carry
  * no origin and show nothing.
  */
-import type { OrchestrationV2ThreadOrigin } from "@specweave-studio/contracts";
+import {
+  threadOriginDisplayLabel,
+  type OrchestrationV2ThreadOrigin,
+} from "@specweave-studio/contracts";
 import { MonitorIcon, PlugIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
@@ -12,19 +15,21 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 /** The badge face: "From <label> · <machine>", or "From <label>" when the machine is unknown. */
 export function threadOriginText(origin: OrchestrationV2ThreadOrigin): string {
+  const label = threadOriginDisplayLabel(origin);
   const machine = origin.machineLabel?.trim();
-  return machine && machine !== origin.label
-    ? `From ${origin.label} · ${machine}`
-    : `From ${origin.label}`;
+  return machine && machine !== label && machine !== origin.label
+    ? `From ${label} · ${machine}`
+    : `From ${label}`;
 }
 
 /** The tooltip: what started the thread, and where its parent lives when known. */
 export function threadOriginTooltip(origin: OrchestrationV2ThreadOrigin): string {
+  const label = threadOriginDisplayLabel(origin);
   const machine = origin.machineLabel?.trim() || origin.environmentId;
   const started =
     origin.kind === "mcp_client"
-      ? `Started by ${origin.label}, an outside agent connected over MCP${machine ? ` from ${machine}` : ""}.`
-      : `Started by work from ${machine ?? "another machine"} through ${origin.label}.`;
+      ? `Started by ${label}, an outside agent connected over MCP${machine ? ` from ${machine}` : ""}.`
+      : `Started by work from ${machine ?? "another machine"} through ${label}.`;
   const parent = origin.parentThreadRef
     ? ` Its parent thread ${origin.parentThreadRef.threadId} is on ${
         origin.machineLabel?.trim() || origin.parentThreadRef.environmentId || "that machine"
