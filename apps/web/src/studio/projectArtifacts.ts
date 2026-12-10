@@ -21,6 +21,7 @@ import { SHEET_ARTIFACT_SUFFIX } from "@specweave-studio/shared/officeSheet";
 import { isFormPath } from "@specweave-studio/shared/officeForm";
 import { isWhiteboardPath } from "@specweave-studio/shared/officeWhiteboard";
 
+import { isThreadPageId } from "../pinnedPages";
 import { libraryFileExtension, libraryFileType } from "./projectPaneModel";
 
 export type ProjectArtifactKind =
@@ -49,6 +50,14 @@ export interface ProjectArtifactApp {
   readonly attachmentId: string;
   readonly title: string;
   readonly installedAt: string;
+}
+
+/** A page a thread published with `html_render`, as the project's machine lists it (1776). */
+export interface ProjectArtifactReport {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly attachmentId: string;
+  readonly title: string;
 }
 
 export interface ProjectArtifactThread {
@@ -80,6 +89,8 @@ export interface ProjectArtifact {
   readonly design: DesignSummary | null;
   /** An installed page app; opening it opens the app. */
   readonly app: ProjectArtifactApp | null;
+  /** A thread's `html_render` report; it can be installed as an app. */
+  readonly report: ProjectArtifactReport | null;
   /** A registered file that is gone, or a link the hub must not open. */
   readonly missing: boolean;
   readonly pinned: boolean;
@@ -108,6 +119,11 @@ export interface ProjectArtifactsInput {
   readonly pinned: ReadonlySet<string>;
   /** Pages from this project's threads installed as apps on this computer. */
   readonly apps?: ReadonlyArray<ProjectArtifactApp> | undefined;
+  /**
+   * Looks up a live thread on the machine whose Library listed the reports; a
+   * report of any other thread is dropped. Without it no report is listed.
+   */
+  readonly reportThreadOf?: ((threadId: string) => ProjectArtifactThread | null) | undefined;
 }
 
 const SOURCE_RANK: Record<ProjectArtifactSource, number> = {
@@ -224,6 +240,7 @@ const BLANK = {
   increment: null,
   design: null,
   app: null,
+  report: null,
   missing: false,
   root: null,
 } as const;
@@ -251,6 +268,13 @@ function merge(current: Draft, next: Draft): Draft {
     byteLength: lead.byteLength ?? other.byteLength,
     thread: lead.thread ?? other.thread,
     increment: lead.increment ?? other.increment,
+    // The newer version of a page, whichever source named it first.
+    report:
+      lead.report && other.report
+        ? (other.updatedAt ?? -Infinity) > (lead.updatedAt ?? -Infinity)
+          ? other.report
+          : lead.report
+        : (lead.report ?? other.report),
     // The hub's flag is a live check of the disk; only another live listing
     // (an output the server just found) overrides it. A thread's mention is
     // not evidence the file is still there.
@@ -307,6 +331,34 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
       updatedAt: time(app.installedAt),
       app,
       thread: input.threadOf?.(app.threadId) ?? null,
+    });
+  }
+
+  // A report already installed shows once, as its app.
+  const installed = new Set(
+    (input.apps ?? []).map((app) => `${app.environmentId}\u0000${app.threadId}\u0000${app.title}`),
+  );
+  for (const report of input.library?.reports ?? []) {
+    const thread = input.reportThreadOf?.(report.threadId) ?? null;
+    // Only this project's threads, and only a page id that thread could have minted.
+    if (thread === null || !isThreadPageId(report.threadId, report.attachmentId)) continue;
+    if (installed.has(`${thread.environmentId}\u0000${thread.threadId}\u0000${report.title}`)) {
+      continue;
+    }
+    add({
+      ...BLANK,
+      id: `report:${thread.threadId}:${report.title}`,
+      kind: "page",
+      source: "thread",
+      title: report.title,
+      updatedAt: time(report.publishedAt),
+      thread,
+      report: {
+        environmentId: thread.environmentId,
+        threadId: thread.threadId,
+        attachmentId: report.attachmentId,
+        title: report.title,
+      },
     });
   }
 

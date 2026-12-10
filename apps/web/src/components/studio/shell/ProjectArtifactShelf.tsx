@@ -68,6 +68,8 @@ import {
   type ProjectArtifactKind,
 } from "../../../studio/projectArtifacts";
 import { useProjectFileReader } from "../../files/projectFilesQueryState";
+import { useTx } from "../../../i18n";
+import { canInstallPageAsApp, installPageAsApp } from "../../artifactApps/InstallAsAppButton";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
 import { useNewSheetEntry } from "../../office/newSheetEntry";
 import { useNewFormEntry } from "../../office/form/newFormEntry";
@@ -489,6 +491,8 @@ export function canOpenArtifact(artifact: ProjectArtifact): boolean {
   if (artifact.app)
     return typeof window !== "undefined" && Boolean(window.desktopBridge?.installArtifactApp);
   if (artifact.design) return artifact.design.ref.owner.kind === "project";
+  // A report opens beside its thread.
+  if (artifact.report) return true;
   return artifact.path !== null || (artifact.url !== null && isWebUrl(artifact.url));
 }
 
@@ -504,6 +508,7 @@ export function ArtifactMenu(props: {
   readonly className?: string | undefined;
 }) {
   const { artifact } = props;
+  const tx = useTx();
   const { copyToClipboard } = useCopyToClipboard();
   const copyValue =
     artifact.url ??
@@ -536,6 +541,12 @@ export function ArtifactMenu(props: {
         ) : null}
         {props.onShowInLibrary ? (
           <MenuItem onClick={props.onShowInLibrary}>Show in Artifacts</MenuItem>
+        ) : null}
+        {/* Reports only: whiteboards, sheets and designs open in the app's own editors. */}
+        {artifact.report && canInstallPageAsApp() ? (
+          <MenuItem onClick={() => void installPageAsApp(artifact.report!, tx)}>
+            <AppWindowIcon aria-hidden className="size-4" /> {tx("Install as app")}
+          </MenuItem>
         ) : null}
         {props.extraItems}
         {copyValue ? (
@@ -616,6 +627,7 @@ export function ProjectArtifactShelf(props: {
     props.workspaceRoot,
     undefined,
     props.projectId,
+    props.onOpenThread,
   );
   const rowRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useLocalStorage<boolean, boolean>(

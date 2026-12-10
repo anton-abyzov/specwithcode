@@ -79,6 +79,7 @@ export function ArtifactsPane(props: {
     workspaceRoot,
     "Artifacts",
     props.projectId,
+    props.onOpenThread,
   );
   const [query, setQuery] = useState("");
   const [type, setType] = useState<ArtifactTypeFilter>("all");

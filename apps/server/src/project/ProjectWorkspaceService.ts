@@ -75,6 +75,8 @@ import {
   ProjectLibraryProblem,
   readProjectLibrary,
 } from "./ProjectLibrary.ts";
+import { readProjectReports } from "./ProjectReports.ts";
+import type { ProjectLibraryReport } from "@specweave-studio/contracts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectKnowledge from "./knowledge/ProjectKnowledge.ts";
 import { knowledgeSections } from "./knowledge/knowledgeSections.ts";
@@ -1085,6 +1087,20 @@ const make = Effect.gen(function* () {
           : Effect.succeed({ ...project, workspaceRoot: root }),
       ),
     );
+  /** The pages this project's threads published here; none without a server config or on a read error. */
+  const libraryReports = (projectId: ProjectId) =>
+    Option.match(serverConfig, {
+      onNone: () => Effect.succeed<ReadonlyArray<ProjectLibraryReport>>([]),
+      onSome: (config) =>
+        readProjectReports({ projectId, attachmentsDir: config.attachmentsDir }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("project reports could not be read", { projectId, cause }).pipe(
+              Effect.as<ReadonlyArray<ProjectLibraryReport>>([]),
+            ),
+          ),
+        ),
+    });
   const readLibrary = ({ projectId }: { projectId: ProjectId }) =>
     requireProject(projectId).pipe(
       Effect.flatMap(libraryProject),
@@ -1093,6 +1109,11 @@ const make = Effect.gen(function* () {
           try: () => readProjectLibrary(project.workspaceRoot),
           catch: libraryFailure(projectId),
         }),
+      ),
+      Effect.flatMap((snapshot) =>
+        libraryReports(projectId).pipe(
+          Effect.map((reports) => (reports.length > 0 ? { ...snapshot, reports } : snapshot)),
+        ),
       ),
       Effect.mapError(libraryFailure(projectId)),
     );
