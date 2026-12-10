@@ -18,7 +18,8 @@ const fleetKey = {
   principal: { kind: "coordinator" },
   proofKeyThumbprint: "thumb-m5",
   clientLabel: "M5",
-  clientDeviceType: "desktop",
+  // A redeemed fleet key is always recorded as a bot (EnvironmentAuth issueSession).
+  clientDeviceType: "bot",
 };
 
 it("names the same subject as a fleet invitation", () => {
@@ -57,8 +58,7 @@ it.effect("other sessions never approve as the managing machine", () =>
       { ...fleetKey, proofKeyThumbprint: undefined },
       // Without access management.
       { ...fleetKey, scopes: new Set<string>() },
-      // A bot, a session for a device, a phone's voice login.
-      { ...fleetKey, clientDeviceType: "bot" },
+      // A session for a device, a phone's voice login.
       { ...fleetKey, boundDevice: { key: "jkt:phone", approval: "a" } },
       { ...fleetKey, deviceKey: "jkt:phone" },
       { ...fleetKey, scopes: new Set<string>([AuthAccessWriteScope, AuthVoiceConverseScope]) },

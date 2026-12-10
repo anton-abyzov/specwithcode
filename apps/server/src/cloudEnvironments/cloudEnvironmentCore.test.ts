@@ -394,6 +394,21 @@ describe("cloud environment lifecycle (mocked Hetzner)", () => {
     }),
   );
 
+  it.live("the automatic allow gives up 10 minutes after the join and says what to do", () =>
+    Effect.gen(function* () {
+      const t = yield* setup({ allowAnswers: [{ fail: "the machine answered unreachable." }] });
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.settle;
+      t.advance(11 * 60_000);
+      yield* t.core.idleSweep;
+      expect(t.allowed).toEqual(["vm-1"]);
+      const stored = t.file().environments[0]!;
+      expect(stored).toMatchObject({ state: "running", workersPending: false });
+      expect(stored.detail).toContain("Allow workers");
+    }),
+  );
+
   it.live("a record from before 1724 (no marker) is never allowed silently", () =>
     Effect.gen(function* () {
       const t = yield* setup();

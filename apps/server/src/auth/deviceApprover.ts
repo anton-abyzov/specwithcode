@@ -35,7 +35,8 @@ export const FLEET_MANAGER_SUBJECT = "fleet-invitation";
  * desktop app is set up (a headless server, such as a cloud VM): there nobody can
  * type a code here, and the startup link still counts as owner, so this gives no
  * more than a shell already has. Only its own fleet key (a coordinator session from
- * its invitation, bound to its proof key), and only to approve: never deny or remove.
+ * its invitation, bound to its proof key; `auth session issue` mints neither), and only
+ * to approve: never deny or remove.
  */
 const isFleetManager = (session: ApproverSession): boolean =>
   session.principal?.kind === "coordinator" &&
@@ -43,7 +44,8 @@ const isFleetManager = (session: ApproverSession): boolean =>
   session.proofKeyThumbprint !== undefined &&
   session.scopes.has(AuthAccessWriteScope) &&
   !session.scopes.has(AuthVoiceConverseScope) &&
-  session.clientDeviceType !== "bot" &&
+  // Every redeemed fleet key is recorded as a bot (EnvironmentAuth issueSession), so no
+  // device-type check here: the coordinator principal and its proof key carry the rule.
   session.boundDevice === undefined &&
   session.deviceKey === undefined;
 

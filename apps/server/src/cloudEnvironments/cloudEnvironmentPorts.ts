@@ -21,6 +21,8 @@ export interface StoredCloudEnvironment extends CloudEnvironment {
    * missing (false) on records made before 1724, which are never allowed silently.
    */
   readonly workersPending?: boolean;
+  /** When the VM joined; the automatic allow stops retrying 10 minutes later. */
+  readonly workersPendingSince?: string;
 }
 
 /**

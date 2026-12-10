@@ -155,6 +155,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       enrolmentHash: _hash,
       enrolmentExpiresAt: _expires,
       workersPending: _workersPending,
+      workersPendingSince: _workersPendingSince,
       ...rest
     } = environment;
     return rest;
@@ -919,6 +920,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         enrolmentHash: null,
         enrolmentExpiresAt: null,
         workersPending: true,
+        workersPendingSince: iso(),
         lastActiveAt: iso(),
       }));
       // After the answer: minting the grant makes several calls to the VM, and the
@@ -934,29 +936,47 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
    * and in the fleet; the idle sweep retries every minute.
    */
   const allowing = new Set<string>();
+  const ALLOW_RETRY_MS = 10 * 60_000;
   const allowPending = (id: string) =>
     Effect.gen(function* () {
+      // Claimed before any read, so the join and the sweep never allow at once.
       if (allowing.has(id)) return;
-      const environment = (yield* ports.store.read).environments.find((entry) => entry.id === id);
-      if (
-        environment === undefined ||
-        environment.workersPending !== true ||
-        environment.fleetMachineId === null ||
-        environment.state !== "running"
-      )
-        return;
       allowing.add(id);
-      const allowed = yield* ports.fleet
-        .allowWorkers(environment.fleetMachineId)
-        .pipe(Effect.result, Effect.ensuring(Effect.sync(() => allowing.delete(id))));
-      if (allowed._tag === "Success") {
-        if (allowed.success === "allowed")
-          yield* updateEnvironment(id, () => ({ workersPending: false, detail: null }));
-        return;
-      }
-      yield* updateEnvironment(id, () => ({
-        detail: `Joined your fleet, but allowing its workers failed: ${allowed.failure} It retries every minute, or choose Allow workers on its row in Settings > Machines.`,
-      }));
+      yield* Effect.gen(function* () {
+        const environment = (yield* ports.store.read).environments.find(
+          (entry) => entry.id === id,
+        );
+        if (
+          environment === undefined ||
+          environment.workersPending !== true ||
+          environment.fleetMachineId === null ||
+          environment.state !== "running"
+        )
+          return;
+        const since = Date.parse(environment.workersPendingSince ?? environment.updatedAt);
+        if (now() - since > ALLOW_RETRY_MS) {
+          yield* updateEnvironment(id, () => ({
+            workersPending: false,
+            detail:
+              "Its workers were not allowed automatically. Choose Allow workers on its row in Settings > Machines.",
+          }));
+          return;
+        }
+        const allowed = yield* ports.fleet
+          .allowWorkers(environment.fleetMachineId)
+          .pipe(Effect.result);
+        if (allowed._tag === "Success" && allowed.success === "later") return;
+        // A VM that went to sleep or away meanwhile keeps the detail its new state set.
+        yield* updateEnvironment(id, (current) =>
+          current.state !== "running"
+            ? {}
+            : allowed._tag === "Success"
+              ? { workersPending: false, detail: null }
+              : {
+                  detail: `Joined your fleet, but allowing its workers failed: ${allowed.failure} It retries every minute, or choose Allow workers on its row in Settings > Machines.`,
+                },
+        );
+      }).pipe(Effect.ensuring(Effect.sync(() => allowing.delete(id))));
     });
 
   // --- Idle sleep and wake on launch ---------------------------------------------------
