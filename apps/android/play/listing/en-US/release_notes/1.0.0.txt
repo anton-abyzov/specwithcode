@@ -1,5 +1,4 @@
 Persi 1.0 for Android (formerly SpecWithCode), the same app as on iPhone, with a new name and icon.
-- Push notifications for approvals, questions and finished runs, and an ongoing card while agents work.
 - Show earlier messages loads a long thread's older history from your machine.
 - Links to archived threads open them.
 - See and change the model of a project's coordinator and of Persi.

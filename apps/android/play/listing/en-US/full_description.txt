@@ -19,6 +19,6 @@ Try it before you connect
 Tap Explore with sample data on the welcome screen to look around with made-up machines and projects.
 
 Requirements
-Persi running on at least one computer your phone can reach. Push notifications need a Persi Connect account.
+Persi running on at least one computer your phone can reach.
 
 Learn more at persi.dev.
