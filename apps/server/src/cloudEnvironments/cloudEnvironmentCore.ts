@@ -345,7 +345,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       if (broker.address === null) {
         return yield* fail(
           "no_broker",
-          `A new VM links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Connect). Or set the VM up on your own route: docs/user/linux-worker.md.`,
+          `A new VM links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Machines). Or set the VM up on your own route: docs/user/linux-worker.md.`,
         );
       }
       // Count the slot before any VM exists, so a full account costs nothing.

@@ -40,7 +40,7 @@ and other phone-only settings ignore the filter.
 
 ## Worktree branch names
 
-In **Settings → Source Control → Worktree branch naming**, choose a static prefix,
+In **Settings → Projects → Source Control → Worktree branch naming**, choose a static prefix,
 a model-selected semantic prefix such as `feat/` or `fix/`, or custom instructions
 for the complete name. The static prefix defaults to `studio/`; a trailing slash is
 optional, and an empty prefix adds nothing. Invalid characters in a static prefix
@@ -54,7 +54,7 @@ branch name remains.
 
 ## Scheduled tasks on mobile
 
-Open **Settings → Scheduled tasks** to create recurring tasks or manage existing
+Open the mobile app's **Settings → Scheduled tasks** to create recurring tasks or manage existing
 ones across your connected environments. Use the settings filter to narrow the
 list by environment or project. Each task runs on the environment you choose,
 using its project and workspace settings. Fixed-time schedules use that
@@ -74,7 +74,7 @@ Leaving an edited form asks before discarding unsaved changes.
 
 ## Webhook automations
 
-In **Settings → Routines** (on the phone, **Settings → Scheduled tasks**), choose **On webhook**
+In **Settings → Projects → Routines** (on the phone, the mobile app's **Settings → Scheduled tasks**), choose **On webhook**
 as a task's schedule to run it whenever another service calls its URL, such as
 GitHub on a new pull request or a CI job that failed. A public URL needs a
 [Persi Connect](remote-access.md) managed tunnel; after you save the task, copy
@@ -108,7 +108,7 @@ than** on the task.
 
 ### Cross-model PR review
 
-**GitHub PR review**, next to **New routine** in **Settings → Routines**, opens
+**GitHub PR review**, next to **New routine** in **Settings → Projects → Routines**, opens
 a webhook routine that reviews your own pull requests with a model from another
 family than the project's model (the first Review track model outside that
 family, Gemini 4 Neon or GPT-6.2 Sol by default) and posts the findings as one
@@ -117,7 +117,7 @@ subscriptions; nothing is hosted.
 
 1. Fill **Repositories** (`owner/name`) and **Authors** (GitHub logins), enter
    a **Secret**, check the model, and save. Copy the URL from the editor.
-2. In the repository on GitHub, open **Settings → Webhooks → Add webhook**.
+2. On GitHub, open the repository's **Settings → Webhooks → Add webhook**.
    Paste the URL as the **Payload URL**, choose content type
    `application/json`, enter the same secret, pick **Let me select individual
    events**, tick **Pull requests** only, and save.
@@ -165,7 +165,7 @@ built-in default. Leave a setting on **Inherit** to let the next tier decide.
 Browser access changes apply when an agent session next starts.
 
 New worktrees initialize git submodules recursively. If that step is slow because the repository
-declares many nested submodules, set **Submodules** in **Settings → General** (with the project
+declares many nested submodules, set **Submodules** in **Settings → Projects → Threads** (with the project
 selected to override it there) to **Top level only** to stop at the ones the repository declares
 itself, or **Skip** to leave them for a setup script. It resolves in the same order as the
 workspace default: a `"worktreeSubmodules"` value in the `specweave-studio.json` of the branch being checked out
@@ -174,13 +174,13 @@ applies when the project and environment are both on **Inherit**.
 ## Worktree location
 
 New worktrees go in the `worktrees` folder of the Persi home directory. To put them somewhere else,
-such as another drive, set **Settings → Storage → Worktree location** to an absolute path like
+such as another drive, set **Settings → Machines → Storage → Worktree location** to an absolute path like
 `D:\worktrees` or `~/worktrees`. The setting is per machine. Existing worktrees stay where they
 are, and cleanup covers both the default folder and the custom one.
 
 ## Storage cleanup
 
-Open **Settings → Storage** to enable automatic cleanup on one machine or all connected
+Open **Settings → Machines → Storage** to enable automatic cleanup on one machine or all connected
 environments. Policies are off by default and run on the server at startup, when changed, and
 hourly. Offline machines keep their existing policies.
 
@@ -251,4 +251,4 @@ Global settings are kept per machine. When machines differ, the row names them a
 is named after a save and keeps its old value until it is connected again.
 
 The coordinator model and **New threads use** are always the project's own. **Settings >
-Projects > Overrides** lists each changed part on its own row.
+Projects > Project > Overrides** lists each changed part on its own row.

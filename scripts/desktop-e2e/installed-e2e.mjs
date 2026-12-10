@@ -815,7 +815,7 @@ const main = async () => {
     const sidebar = page.getByRole("navigation", { name: "Projects and chats" });
     const projectLink = sidebar.getByRole("link", { name: PROJECT_TITLE }).first();
     // A project in a temporary folder (/tmp on Linux) counts as made by checks, so the
-    // sidebar leaves it out; Settings > Archive lists it. Open it from there, the way a
+    // sidebar leaves it out; Settings > Projects > Archive lists it. Open it from there, the way a
     // person would, when the sidebar does not show it.
     const listed = await projectLink
       .waitFor({ state: "visible", timeout: 30_000 })

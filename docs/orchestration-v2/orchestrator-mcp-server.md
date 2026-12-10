@@ -350,7 +350,7 @@ the first read only the change since the last reviewed commit.
 The instructions every provider receives repeat the rule (`StudioOrchestrationInstructions.ts`):
 an agent never asks the user to approve a review, a re-review, merging a green pull request, a
 retry or planned work, in a card or in chat. Which model reviews is set by the project's Review
-track (Settings > Adversarial review), and whether a finished feature is reviewed by the
+track (Settings > Models > Tracks > Adversarial review), and whether a finished feature is reviewed by the
 project's and the thread's review mode.
 
 Before a reviewer is picked, usage is read again for reviewer-order entries whose reading is

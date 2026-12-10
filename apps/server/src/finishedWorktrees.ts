@@ -1,7 +1,7 @@
 /**
  * Whether a chat's worktree folder is finished and may go, and if not, why it
  * stays. Pure: the sweep gathers the facts, and both the plan Settings >
- * Storage shows and the sweep that removes call this one function, so what a
+ * Machines > Storage shows and the sweep that removes call this one function, so what a
  * person reads is what the sweep then does.
  *
  * A folder holds one worktree, or one per repository of a worktree set; each

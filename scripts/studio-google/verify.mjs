@@ -2,7 +2,7 @@
 //
 // Runs the real server in a new private home with STUDIO_GOOGLE_API_URL
 // pointed at a local fake Google (consent screen, token, revoke). Saves an
-// OAuth client from Settings > Google account, signs in through the fake consent
+// OAuth client from Settings > Persi > Google account, signs in through the fake consent
 // redirect, checks Persi (the personal assistant) is listed apart from projects
 // with its Proactive briefing, turns Gmail on for a regular project, opens the
 // morning briefing template, signs in again by pasting the redirect address, adds a second

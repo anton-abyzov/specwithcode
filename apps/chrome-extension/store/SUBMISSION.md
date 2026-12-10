@@ -15,7 +15,7 @@ Upload the new package on the existing item; the listing, privacy tab and permis
 ### What changed in 1.0.7
 
 - On a first install, and only then, the extension opens its own pairing page in that Chrome profile with the code field focused. An update or a Chrome update opens nothing.
-- The page and the popup say where the code comes from: "Copy the code from SpecWithCode: first-run setup, or Settings > Chrome."
+- The page and the popup say where the code comes from: "Copy the code from SpecWithCode: first-run setup, or Settings > Machines > Chrome."
 - No default profile name. The name field starts empty with one-press suggestions Personal, Work and Agents, and Pair stays off until there is a name. Enter in the code field pairs once there is a name, and moves to the name field when there is none.
 - One pairing tab at a time: opening it again brings the open one to the front, and a second copy closes the older one.
 - A profile already paired says so before pairing again: "This profile is paired with {machine}. Pairing here replaces that."
@@ -67,7 +67,7 @@ Let the coding agents you run in SpecWithCode use this Chrome profile and attach
 ```
 SpecWithCode Browser lets the agents you run in the SpecWithCode desktop app use this Chrome profile: your tabs, your logins and your cookies, on this computer only.
 
-Pair once with a code from SpecWithCode (Settings › Chrome), give the profile a name such as "Personal" or "Work", and your agents can open tabs, read pages, click, type, attach files to pages and take screenshots, signed in as you. It works with any coding agent you run in SpecWithCode, whichever AI provider it uses.
+Pair once with a code from SpecWithCode (Settings › Machines › Chrome), give the profile a name such as "Personal" or "Work", and your agents can open tabs, read pages, click, type, attach files to pages and take screenshots, signed in as you. It works with any coding agent you run in SpecWithCode, whichever AI provider it uses.
 
 WHAT YOU SEE
 • Every tab an agent opens or works in sits in a blue "SpecWithCode · <profile name>" tab group, so you always know which tabs agents are using.
@@ -169,7 +169,7 @@ Tick these categories:
 ```
 Needs the SpecWithCode desktop app on the same computer (https://spec-weave.com/code/). No account or server.
 1. Install the extension. Its pairing page opens.
-2. Open SpecWithCode. In first-run setup or Settings › Chrome press Copy code.
+2. Open SpecWithCode. In first-run setup or Settings › Machines › Chrome press Copy code.
 3. Paste the code there, type the name "Review", press Enter. It shows "Paired"; the badge shows ON.
 4. Ask any agent to open https://example.com. The tab opens in a blue "SpecWithCode · Review" group.
 5. Pause or Unpair in the popup stops access.
@@ -203,7 +203,7 @@ The `debugger` permission usually triggers an in-depth review, so expect more th
 
 ## After approval
 
-Copy the item id (32 letters a–p) from the dashboard URL; the listing is `https://chromewebstore.google.com/detail/<item-id>`. Link it from SpecWithCode Settings › Chrome and spec-weave.com. A store install pairs with a fresh code, like any new profile.
+Copy the item id (32 letters a–p) from the dashboard URL; the listing is `https://chromewebstore.google.com/detail/<item-id>`. Link it from SpecWithCode Settings › Machines › Chrome and spec-weave.com. A store install pairs with a fresh code, like any new profile.
 
 ## Updating
 

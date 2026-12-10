@@ -42,7 +42,7 @@ Work that arrives from another machine, or moves to another sign-in on the same 
 
 A linked Git worktree shares the repository's Git object database. It is not another full clone of Git history. Each worktree still has its own checked-out files, dependencies, build output and caches. Dependencies can be much larger than the source tree. Git branches themselves are small references; deleting a branch usually saves little disk space.
 
-**Settings → Storage** lets you choose another worktree location, including a mounted external drive, and enable cleanup rules. Existing checkouts are not automatically moved. Persi does not currently display a complete per-worktree byte inventory or impose a disk budget.
+**Settings → Machines → Storage** lets you choose another worktree location, including a mounted external drive, and enable cleanup rules. Existing checkouts are not automatically moved. Persi does not currently display a complete per-worktree byte inventory or impose a disk budget.
 
 ## Getting the latest changes
 

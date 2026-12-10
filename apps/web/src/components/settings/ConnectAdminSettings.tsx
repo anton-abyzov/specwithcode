@@ -774,7 +774,7 @@ function ConnectAdminPage({
 }
 
 /**
- * Settings > Connect admin: who uses Persi Connect, with each account's
+ * Settings > Machines > Connect admin: who uses Persi Connect, with each account's
  * machines and phones, and what an owner can change: an account's machine
  * limit, a machine's link, a phone. The relay answers only for an owner, so
  * for anyone else this page has nothing to show.

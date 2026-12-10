@@ -6,7 +6,7 @@
  * Older projects have no settings row at all, or one whose coordinator model
  * is null, and their first coordinator launch never recorded the model it
  * chose. When the project's own coordinator thread, its default worker model
- * or its Settings > Defaults model names one, that model is saved. A project
+ * or its Settings > Models > Defaults model names one, that model is saved. A project
  * that names none is left to the host default: the project view shows the live
  * default and the first coordinator launch saves it. Saving the host default
  * here would freeze whatever provider happened to be ready at this start (a

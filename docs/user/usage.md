@@ -2,7 +2,7 @@
 
 Open **Usage** from the account menu at the bottom of the sidebar or the command palette, or press `mod+u` on web and
 desktop when the terminal is not focused. Customize `usage.open` in
-**Settings → Keybindings**.
+**Settings → App → Keybindings**.
 
 ## Understand your usage
 
@@ -26,7 +26,7 @@ the same account counts once across connected environments. Without an accessibl
 Persi shows a notice instead of incomplete local totals. Signing in to Cursor inside
 Persi, or setting `CURSOR_API_KEY`, runs Cursor but does not feed this history. Persi does not estimate missing tokens from conversation text.
 On macOS, choose **Enable Cursor usage** on Usage to allow Persi to read your existing CLI login
-from Keychain. You can turn it off in **Settings → Providers → Usage providers**. macOS may ask
+from Keychain. You can turn it off in **Settings → Providers → Usage reporting**. macOS may ask
 you to allow access on the server Mac.
 
 Usage includes each configured account's history, including disabled accounts. Custom homes follow
@@ -202,7 +202,7 @@ own checkout is never switched; anything this device had not pushed stays behind
 in to the same full account is not offered, and a Claude instance billed per token never is.
 
 The **When a provider runs out** rows under **Usage limits** in a project's settings (General tab)
-set the rule for that project; the same rows under **Settings → General** set it for every project:
+set the rule for that project; the same rows under **Settings → Models → Tracks** set it for every project:
 
 - **Switch automatically** (default): Persi continues a limited turn on the fallback without asking.
 - **Offer the fallback**: the banner shows the continue action and nothing switches by itself.
@@ -395,7 +395,7 @@ resets in an hour. Use it only in a test home.
 
 ## Connect a CLIProxyAPI hub
 
-To see Codex accounts pooled in a hub, open **Settings → Providers → Usage providers → Add hub**. Choose the
+To see Codex accounts pooled in a hub, open **Settings → Providers → Usage reporting → Add hub**. Choose the
 environment that will connect to the hub and enter its URL and management key.
 
 The Codex accounts appear under **Usage → Limits** with their banked reset credits; select an
@@ -405,7 +405,7 @@ relay Claude.ai sign-ins ([Claude Code legal and compliance](https://code.claude
 
 ### A hub on the same machine
 
-When CLIProxyAPI is installed on the machine an environment runs on, **Usage providers** lists it as
+When CLIProxyAPI is installed on the machine an environment runs on, **Usage reporting** lists it as
 **CLI Proxy found on** that environment, with its loopback address and whether it is running. Persi
 looks in `~/.local/share/specweave/proxy`, `~/.cli-proxy-api` and Homebrew's `etc` folder, and reads
 the port from the hub's own config.
@@ -480,7 +480,7 @@ press `C`, `T`, `L`, or `M` for Cost, Tokens, Limits, or Machines while not typi
 Use `Ctrl+Shift+1/2/3/4` (`Cmd+Shift+1/2/3/4` on macOS) for the past
 24 hours, 7 days, 30 days, or 90 days. Period shortcuts do nothing on Limits or Machines.
 Press `Escape` to return to the previous page. Customize these shortcuts in
-**Settings → Keybindings**.
+**Settings → App → Keybindings**.
 
 ### Included limit reached, but credits remain
 

@@ -105,7 +105,7 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
       if (broker.address === null)
         return yield* fail(
           "no_broker",
-          `The host links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Connect). Or set the host up on your own route: docs/user/linux-worker.md.`,
+          `The host links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Machines). Or set the host up on your own route: docs/user/linux-worker.md.`,
         );
       const bearer = yield* deps.currentBearer;
       if (bearer !== null) {

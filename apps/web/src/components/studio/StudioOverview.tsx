@@ -133,7 +133,7 @@ const DAY_LABELS: Record<DayGroup, string> = {
 
 export function StudioOverview() {
   const tx = useTx();
-  // While the personal assistant is off (Settings → General), Overview shows neither
+  // While the personal assistant is off (Settings → Persi), Overview shows neither
   // its card, its chats nor offers it as a new chat's project.
   const aideEnabled = useAideEnabled();
   const allProjectGroups = useSettingsProjectGroups();

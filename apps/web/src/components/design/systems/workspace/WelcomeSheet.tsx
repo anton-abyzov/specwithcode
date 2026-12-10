@@ -375,8 +375,8 @@ export function WelcomeSheetView({
           <p className="text-foreground">Ask an agent in any thread, for example: “{prompt}”</p>
           <p className="text-muted-foreground">
             Agents use the <code className="font-mono text-xs">design_system_propose</code> tool.
-            Their proposal waits under Pending proposals in Settings &gt; Design systems, and
-            nothing is saved until you review and confirm it.
+            Their proposal waits under Pending proposals in Settings &gt; Projects &gt; Design
+            systems, and nothing is saved until you review and confirm it.
           </p>
         </div>
       ) : null}

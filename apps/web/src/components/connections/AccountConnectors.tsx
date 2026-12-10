@@ -141,7 +141,7 @@ export function AccountConnectors({
           </summary>
           <p className="text-xs text-muted-foreground">
             {tx(
-              "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them at claude.ai > Settings > Connectors. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.",
+              "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them in Claude's Settings > Connectors on claude.ai. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.",
               { machine },
             )}
           </p>

@@ -9,7 +9,7 @@ You set it up in one of three places, and they show the same steps:
 
 - **First-run setup**, in the **Your browser** row of the Access step. This
   row appears only in the desktop app, for the computer it runs on.
-- **Settings > Chrome**, at any time, from the desktop app or a browser tab.
+- **Settings > Machines > Chrome**, at any time, from the desktop app or a browser tab.
 - The **Connect Chrome** card in a thread, when an agent needs Chrome and no
   profile is paired yet.
 
@@ -38,13 +38,13 @@ Work profile"), so give each one a name you can tell apart.
 ## Pair a profile
 
 1. Press **Set up** in the **Your browser** row, or open **Settings >
-   Chrome**. To add a profile when one is already paired, press **Pair
+   Machines > Chrome**. To add a profile when one is already paired, press **Pair
    another profile**.
 2. In first-run setup in the desktop app, pick the Chrome profile from the
    list. Persi reads Chrome's profile names to show this list, and none
    starts picked: **Add to Chrome** waits until you pick one. With one profile
    there is no list. Press **Add to Chrome**: the Chrome Web Store page opens
-   in that profile. In Settings > Chrome, in a browser tab, or when the list
+   in that profile. In Settings > Machines > Chrome, in a browser tab, or when the list
    cannot be read, **Add to Chrome** opens in the Chrome profile you used
    last. To pair another, switch to it in Chrome first.
 3. Add the extension in Chrome. On a first install it opens its own pairing
@@ -62,7 +62,7 @@ The desktop app then clears the code from the clipboard, or after two
 minutes if you did not pair.
 
 Continue in first-run setup is never blocked by this row. You can leave it
-and pair later in Settings > Chrome.
+and pair later in Settings > Machines > Chrome.
 
 ## The pairing code
 
@@ -71,7 +71,7 @@ can pair a browser with this computer, so keep it to yourself.
 
 - **One code pairs every profile.** Each profile you pair on this computer
   uses the same code.
-- **Reset code** in Settings > Chrome makes a new code. Every paired profile
+- **Reset code** in Settings > Machines > Chrome makes a new code. Every paired profile
   disconnects and must be paired again with the new code.
 - **A profile holds one pairing.** A Chrome profile can be paired with one
   computer at a time. Pairing it with another computer replaces the first
@@ -103,7 +103,7 @@ Click the extension's icon in Chrome's toolbar:
   extension than this app expects.
 - **Not from the Chrome Web Store.** The extension was loaded by hand. Only
   the store version connects unless **Developer: allow copies not from the
-  Chrome Web Store** is on in Settings > Chrome.
+  Chrome Web Store** is on in Settings > Machines > Chrome.
 - **Waiting for your approval.** Another of your machines asks to use this
   Chrome for its threads. Answer with **Allow** or **Decline**.
 - **Chrome is not installed**, **_machine_ is offline**, **Turned off by

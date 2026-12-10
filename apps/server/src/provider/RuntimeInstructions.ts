@@ -269,7 +269,7 @@ export function buildRuntimeInstructions(runtime: {
   /** Concise unless the user chose detailed responses; see `responseStyleInstructions`. */
   readonly responseStyle?: ResponseStyle | undefined;
   /**
-   * Settings > Agents instructions, already resolved for the project. Claude
+   * Settings > Instructions rules, already resolved for the project. Claude
    * receives them through its own system-prompt append, so it leaves this out.
    */
   readonly agentInstructions?: string | undefined;

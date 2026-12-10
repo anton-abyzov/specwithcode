@@ -334,7 +334,7 @@ export const make = Effect.gen(function* () {
       const service = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       if (Option.isNone(service)) return;
       const stuck = failure(
-        `New threads in ${name} still start on its older Project settings override, which could not be removed. Remove it in Settings, scoped to the project.`,
+        `New threads in ${name} still start on its older Project settings override, which could not be removed. Remove it in Settings > Projects > Project, scoped to the project.`,
       );
       const settings = yield* service.value.getSettings.pipe(Effect.mapError(() => stuck));
       if (

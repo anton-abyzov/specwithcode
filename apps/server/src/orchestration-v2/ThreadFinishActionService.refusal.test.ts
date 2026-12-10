@@ -45,7 +45,7 @@ describe("explainPullRequestOpenFailure", () => {
     expect(settings?.cause).toBe(
       "The GitHub token saved in Settings cannot write to anton-abyzov/specweave-umb",
     );
-    expect(settings?.fix).toContain("Settings → Source Control");
+    expect(settings?.fix).toContain("Settings → Projects → Source Control");
     const env = explainPullRequestOpenFailure(
       refused(collaboratorRefusal({ account: "GITHUB_TOKEN", credentialSource: "env" })),
     );

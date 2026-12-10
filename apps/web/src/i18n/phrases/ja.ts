@@ -3058,8 +3058,8 @@ export const ja: PhraseCatalog = {
   "New thread in {activeProjectName}": "{activeProjectName} の新しいスレッド",
   "Thread title": "スレッドのタイトル",
   "Chrome is not connected on {machine}": "{machine} で Chrome が接続されていません",
-  "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "設定 › Chrome からペアリングコードをコピーし、エージェントが使う Chrome プロファイルの Persi Browser ポップアップに貼り付けてから、エージェントにもう一度試すよう依頼してください。",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "設定 › マシン › Chrome からペアリングコードをコピーし、エージェントが使う Chrome プロファイルの Persi Browser ポップアップに貼り付けてから、エージェントにもう一度試すよう依頼してください。",
   "Connect Chrome on {machine}": "{machine} で Chrome を接続",
   "More composer controls": "入力欄のその他のコントロール",
   Mode: "モード",
@@ -5633,8 +5633,8 @@ export const ja: PhraseCatalog = {
   "Chrome is not installed on {machine}.": "{machine} に Chrome がインストールされていません。",
   "{asking} asks to use this Chrome for its threads.":
     "{asking} がスレッドでこの Chrome を使う許可を求めています。",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking} がスレッドでこの Chrome を使う許可を求めています。このウィンドウからは応答できません。アクセスを変更できる 設定 > Chrome で応答してください。",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking} がスレッドでこの Chrome を使う許可を求めています。このウィンドウからは応答できません。アクセスを変更できる 設定 > マシン > Chrome で応答してください。",
   "Paired, not answering. Open Chrome, or reconnect.":
     "ペアリング済み、応答なし。Chrome を開くか、再接続してください。",
   "{profiles}: an older extension.": "{profiles}: 古い拡張機能です。",

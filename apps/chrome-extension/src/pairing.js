@@ -1,5 +1,5 @@
 /**
- * Pairing codes SpecWithCode shows in Settings › Chrome:
+ * Pairing codes SpecWithCode shows in Settings › Machines › Chrome:
  * `swc-chrome:1:<base64url JSON {u: relay URL, t: token, m: machine name}>`.
  * The relay URL must be a loopback WebSocket, so a pasted code can never send
  * this browser to another computer.
@@ -26,7 +26,7 @@ export function parsePairingCode(code) {
   const trimmed = String(code ?? "").trim();
   if (!trimmed.startsWith(PAIRING_PREFIX))
     throw new Error(
-      "That is not a SpecWithCode pairing code. Copy it from SpecWithCode: first-run setup, or Settings > Chrome.",
+      "That is not a SpecWithCode pairing code. Copy it from SpecWithCode: first-run setup, or Settings > Machines > Chrome.",
     );
   let data;
   try {

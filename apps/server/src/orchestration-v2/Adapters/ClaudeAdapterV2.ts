@@ -3988,7 +3988,7 @@ export interface ClaudeAdapterV2Options {
   /**
    * Persi Browser's pairing file. While it records a paired Chrome
    * profile, threads start without Claude in Chrome unless the user turned
-   * Settings › Chrome's preference off. Absent keeps Claude in Chrome.
+   * Settings › Machines › Chrome's preference off. Absent keeps Claude in Chrome.
    */
   readonly browserExtensionPairingFile?: string;
   /** Deny rules keeping every turn out of the server's credential stores. */

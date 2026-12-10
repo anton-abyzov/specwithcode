@@ -118,7 +118,7 @@ describe("sign-in view (1488)", () => {
     await expect(tools.click("t2", { ref: "e1", tabId: held })).rejects.toMatchObject({
       code: "tab_in_use",
     });
-    // Settings › Chrome › Stop lets go of the agents' tabs only, and does not count the person's.
+    // Settings › Machines › Chrome › Stop lets go of the agents' tabs only, and does not count the person's.
     await extension.hub.stop(profile().id);
     expect(extension.hub.heldForPerson(profile(), held)).toBe(true);
     expect(extension.hub.profileSummaries()[0]?.attachedTabs).toBe(0);

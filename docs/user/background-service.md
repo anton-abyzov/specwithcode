@@ -28,7 +28,7 @@ re-pins the service to the new package. The CLI's own `specwithcode update` is o
 unless `STUDIO_ENABLE_SELF_UPDATE=true` is set. For other installs, move the service to a newer
 release the way the server was installed:
 
-- **Desktop app on that machine:** open **Settings → About**. The **Persi service**
+- **Desktop app on that machine:** open **Settings → Machines → Updates**. The **Persi service**
   row offers **Check now** or **Install now**.
 - **Service installed without the desktop app:** its update agent, when installed, applies
   reviewed releases on its own. [Updates](../studio/updates.md) covers the agent and

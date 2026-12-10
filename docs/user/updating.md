@@ -10,7 +10,7 @@ notice.
 Server updates restart the connection and can interrupt active agents and
 terminal commands. Saved threads, settings, and project files remain.
 
-**Settings → General → Continue threads after restarts** is on by default.
+**Settings → Machines → Updates → Continue threads after restarts** is on by default.
 It resumes supported active threads after an update, crash, or machine
 restart. A thread that had ended its turn while a background command, subagent
 or Workflow was still running is continued too: that work stops with the
@@ -45,7 +45,7 @@ Nothing asks you about it.
 An open question or approval does not hold an update back, with the setting on or off. It
 is closed after about 2 minutes and asked again after the restart.
 
-Turn the setting on per machine, on that machine's update card in **Settings → General**
+Turn the setting on per machine, on that machine's update card in **Settings → Machines → Updates**
 (this machine) or **Settings → Machines** (any machine you are connected to). Each machine
 keeps its own value. A machine on a Persi version older than the setting shows the
 switch locked and asks you to update that machine first; until then its updates pause
@@ -95,7 +95,7 @@ re-pins the service to the new package. The CLI's own `specwithcode update` is o
 unless `STUDIO_ENABLE_SELF_UPDATE=true` is set. For other installs, on the named host, use the path that matches how
 the server was installed:
 
-- **Desktop app on that machine:** open **Settings → About**. The **Persi service**
+- **Desktop app on that machine:** open **Settings → Machines → Updates**. The **Persi service**
   row offers **Check now** or **Install now**.
 - **Service installed without the desktop app:** its update agent, when installed, applies
   reviewed releases on its own. [Updates](../studio/updates.md) covers the agent and
@@ -122,7 +122,7 @@ offer a manual update command are not included.
 
 ## Mobile updates
 
-To update an environment from your phone, open **Settings → Environments** and
+To update an environment from your phone, open the mobile app's **Settings → Environments** and
 select it. **Check for updates** finds the latest release on that environment's
 current release channel. Keep the app open while the environment updates and
 reconnects. Hosts that cannot update remotely show instructions for updating on
@@ -131,7 +131,7 @@ the machine instead.
 The same page lets you refresh provider status and update supported providers.
 These controls require a connected environment and permission to operate it.
 Provider update checks and restart continuation preferences are in
-**Settings → Maintenance**. If provider update checks are disabled, enable them
+**Settings → Maintenance** in the mobile app. If provider update checks are disabled, enable them
 there before refreshing to find newer versions.
 
 The phone app updates through the App Store and Google Play. A build you make

@@ -290,7 +290,7 @@ export function planItems(ctx: Ctx, p: Probes): ProvisionItem[] {
             manager.version,
             "user-action",
             `${runs} Provisioning never replaces it.`,
-            "Update from Persi > Settings > About.",
+            "Update from Persi > Settings > Machines > Updates.",
           ),
     );
     items.push(item("service", ctx.wantedServer, manager.version, "ok", runs));

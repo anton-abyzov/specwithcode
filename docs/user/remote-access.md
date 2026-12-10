@@ -84,7 +84,7 @@ specwithcode pair
 
 Scan the QR code on your phone or paste the pairing URL into **Add environment**
 in the receiving app. Connection settings are under **Settings → Machines**
-on web and desktop and **Settings → Environments** on mobile. A loopback address
+on web and desktop and **Settings → Environments** in the mobile app. A loopback address
 such as `127.0.0.1` reaches only the device opening the link.
 
 Pairing authorizes that device for future connections. Use a fresh one-time link
@@ -181,7 +181,7 @@ return to the app, and every minute, and moves back as soon as one works.
 
 On web and desktop, select the route count under the machine's name in
 **Settings → Machines** to see its routes. Drag a route to change the order,
-or remove it. On mobile, open the machine under **Settings → Environments** and
+or remove it. On mobile, open the machine under the mobile app's **Settings → Environments** and
 choose **Edit**. Signing out of Persi Connect removes only that route; a machine
 you can still reach another way stays saved.
 

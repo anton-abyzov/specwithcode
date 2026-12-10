@@ -67,7 +67,7 @@ type Check =
   | { readonly status: "ready"; readonly results: ReadonlyArray<ProjectRepositoryPresence> };
 
 /**
- * One copy's line in Settings > Project > Machines: whether it holds the
+ * One copy's line in Settings > Projects > Project > Machines: whether it holds the
  * project's checkouts, compared by remote, and Clone from origin for the
  * missing ones. The clone runs on that machine with its own Git credentials;
  * nothing is copied from here.

@@ -190,7 +190,9 @@ it.effect("refuses another machine's work the owner's mail even in a project wit
         .handle("studio_google_gmail_search", { query: "is:unread" })
         .pipe(Stream.unwrap, Stream.runCollect);
       expect(result.at(-1)?.result).toMatchObject({ code: "capability_denied" });
-      expect(JSON.stringify(result.at(-1)?.result)).toContain("Settings > Google > Other machines");
+      expect(JSON.stringify(result.at(-1)?.result)).toContain(
+        "Settings > Persi > Google account > Other machines",
+      );
       expect(f.calls).toEqual([]);
       expect(other.asked).toEqual(["env-m4:gmail"]);
     }).pipe(Effect.provide(Layer.merge(other.layer, f.layer)));

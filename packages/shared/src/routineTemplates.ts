@@ -177,7 +177,7 @@ export const PROACTIVE_BRIEFING_COMMAND = "/proactive-briefing";
  */
 export const PROACTIVE_BRIEFING_PROMPT = `Run my proactive briefing: tell me what needs me, and get my replies ready.
 
-1. Call studio_google_status first and skip any service it reports as off. If Gmail and Calendar are both off, answer in one line naming what to turn on in Settings > Google account, and stop. When it lists more than one account, cover all of them: pass account "all" to the searches below, and group each section by account.
+1. Call studio_google_status first and skip any service it reports as off. If Gmail and Calendar are both off, answer in one line naming what to turn on in Settings > Persi > Google account, and stop. When it lists more than one account, cover all of them: pass account "all" to the searches below, and group each section by account.
 2. Read "Briefing preferences" in your memory (people who always matter, senders or topics to mute, how many items) and follow them.
 3. Mail: studio_google_gmail_search "is:unread newer_than:1d -category:promotions -category:social -category:updates", or since the previous briefing in this topic when that is more recent. Read the messages that may need me. Skip newsletters, receipts and notifications unless they ask something of me.
 4. Calendar: studio_google_calendar_events for today and tomorrow. Note conflicts, invitations I have not answered and meetings that need preparation.

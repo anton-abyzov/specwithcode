@@ -96,7 +96,7 @@ export function WhatYouCanDoCard({
           {tx("{done} of {total} done", { done, total: items.length })}
         </span>
         <span className="ms-auto text-xs text-muted-foreground max-sm:hidden">
-          Bring it back in Settings &gt; General
+          Bring it back in Settings &gt; App &gt; General
         </span>
         <Button
           className="max-sm:ms-auto"

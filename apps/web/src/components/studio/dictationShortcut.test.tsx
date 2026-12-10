@@ -259,7 +259,7 @@ describe("dictation shortcut", () => {
     expect(sessions.coordinator!.phase).toBe("idle");
   });
 
-  it("follows a rebinding from Settings > Keybindings", async () => {
+  it("follows a rebinding from Settings > App > Keybindings", async () => {
     const rebound = compileResolvedKeybindingsConfig([
       { key: "alt+m", command: "composer.dictation.toggle" },
     ]);

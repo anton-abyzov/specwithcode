@@ -1,6 +1,6 @@
 # Data and privacy
 
-Open **Settings > Data & privacy** to inspect diagnostic export settings and prepare a voluntary support report.
+Open **Settings > App > Data & privacy** to inspect diagnostic export settings and prepare a voluntary support report.
 
 Chat history, uploaded attachments, server settings, provider activity and diagnostic logs are
 stored on the selected environment's host. Drafts, preferences and cached interface data can also
@@ -44,4 +44,4 @@ a new preview resets the review choice. This report never shares raw logs.
 Automatic crash and error reports are separate from this report. They are on by default and send
 a small sanitized report when something crashes or a turn fails. See
 [Crash and error reports](telemetry.md#crash-and-error-reports) for exactly what is sent and how
-to turn them off in **Settings** > **Data & privacy** or with `STUDIO_CRASH_REPORTS=false`.
+to turn them off in **Settings** > **App** > **Data & privacy** or with `STUDIO_CRASH_REPORTS=false`.

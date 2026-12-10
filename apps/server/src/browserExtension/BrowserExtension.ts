@@ -2,7 +2,7 @@
 /**
  * The Persi Browser extension on this machine: the pairing code, the
  * loopback WebSocket route every paired Chrome profile keeps open, the
- * Settings › Chrome RPCs, and the hub the `chrome_*` MCP tools drive.
+ * Settings › Machines › Chrome RPCs, and the hub the `chrome_*` MCP tools drive.
  */
 import { teamRulesToolOff, teamRulesToolRefusal } from "@specweave-studio/shared/teamRules";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -89,7 +89,7 @@ export function relayOriginExtensionId(origin: string | undefined): string | nul
  * open the relay: a loopback peer, exactly the store's origin, and no proxy in
  * between (a tunnel or `tailscale serve` also arrives from loopback but adds
  * forwarding headers). `allowHandLoaded` (the developer switch in Settings ›
- * Chrome) also admits a copy loaded by hand under any extension id.
+ * Machines › Chrome) also admits a copy loaded by hand under any extension id.
  *
  * This is a gate for browsers, not proof of who is calling: a local program
  * can send any `Origin`. The pairing token the hub checks in the first frame
@@ -267,7 +267,7 @@ export interface BrowserExtensionShape {
   readonly check: () => Promise<BrowserExtensionCheck>;
   /**
    * Whether another machine's grant may use this Chrome. The first request
-   * is recorded as pending for the owner to answer in Settings › Chrome.
+   * is recorded as pending for the owner to answer in Settings › Machines › Chrome.
    */
   readonly peerAccess: (input: {
     readonly id: string;
@@ -594,7 +594,7 @@ export const routeLayer = HttpRouter.use((router) =>
   }),
 );
 
-// ── Settings › Chrome RPCs ──────────────────────────────────────────────────
+// ── Settings › Machines › Chrome RPCs ──────────────────────────────────────────────────
 
 /** The sign-in view's answers; its errors never carry what the person typed. */
 export const signInError = (error: unknown): BrowserSignInError => {

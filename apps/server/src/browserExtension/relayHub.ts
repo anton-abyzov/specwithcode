@@ -866,7 +866,7 @@ export class BrowserRelayHub {
     return this.options.machineName();
   }
 
-  /** Tells Settings › Chrome to refresh. */
+  /** Tells Settings › Machines › Chrome to refresh. */
   changed() {
     this.options.onProfilesChanged?.();
     for (const wake of this.waiters) wake();
@@ -898,7 +898,7 @@ export class BrowserRelayHub {
 
   /**
    * Threads on other machines have no record here, so the title and machine
-   * their machine sent are kept for Settings › Chrome.
+   * their machine sent are kept for Settings › Machines › Chrome.
    */
   nameThread(threadId: string, name: RemoteThreadName) {
     this.threadNames.delete(threadId);
@@ -993,7 +993,7 @@ export class BrowserRelayHub {
     if (profiles.length === 0)
       throw new BrowserRelayError(
         "not_connected",
-        `The Persi Browser extension is not connected on this machine. Ask the user to open Chrome, then pair the extension in Settings › Chrome (it shows a Connect Chrome card in this thread). ${OTHER_BROWSERS_LAST}`,
+        `The Persi Browser extension is not connected on this machine. Ask the user to open Chrome, then pair the extension in Settings › Machines › Chrome (it shows a Connect Chrome card in this thread). ${OTHER_BROWSERS_LAST}`,
       );
     const wanted = name?.trim().toLowerCase();
     if (wanted) {
@@ -1158,7 +1158,7 @@ export class BrowserRelayHub {
   }
 
   /**
-   * Settings › Chrome › Stop: let go of the tabs one thread drives, or with no
+   * Settings › Machines › Chrome › Stop: let go of the tabs one thread drives, or with no
    * thread, of every tab in the profile. The tabs stay open for the user.
    */
   async stop(profileId: string, threadId?: string) {

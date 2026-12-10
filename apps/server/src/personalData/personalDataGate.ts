@@ -79,7 +79,7 @@ export const requirePersonalData = Effect.fn("personalData.require")(function* (
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message:
-        "Gmail drafts and approved sends are only allowed on this machine or your own machines. Other machines can only be granted read-only access under Settings > Google > Other machines.",
+        "Gmail drafts and approved sends are only allowed on this machine or your own machines. Other machines can only be granted read-only access under Settings > Persi > Google account > Other machines.",
     });
   }
   if (yield* access.check(machine)) return;

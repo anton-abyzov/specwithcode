@@ -306,7 +306,7 @@ export function ConnectAdminUsageView({
 }
 
 /**
- * Settings > Connect admin > Usage: how many people signed up and were active,
+ * Settings > Machines > Connect admin > Usage: how many people signed up and were active,
  * what Connect itself saw, and public download counts. It reads on its own;
  * `refreshKey` changing reads again and keeps what is on screen meanwhile.
  */

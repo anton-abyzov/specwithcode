@@ -1,10 +1,10 @@
 # Persi's Google OAuth client
 
-Settings > Google account connects Gmail, Calendar and Drive with one click when the Persi build carries a Google OAuth client. This page is for whoever cuts releases.
+Settings > Persi > Google account connects Gmail, Calendar and Drive with one click when the Persi build carries a Google OAuth client. This page is for whoever cuts releases.
 
 ## Two scope sets
 
-The shared client that ships in the app asks only for scopes Google reviews without a CASA security audit. A person's own client (Settings > Google account > **Use your own OAuth client**) gets the full set. `googleAccountLogic.ts` holds both maps.
+The shared client that ships in the app asks only for scopes Google reviews without a CASA security audit. A person's own client (Settings > Persi > Google account > **Use your own OAuth client**) gets the full set. `googleAccountLogic.ts` holds both maps.
 
 | Service (`GoogleService`) | Shared client                                               | Own client                    |
 | ------------------------- | ----------------------------------------------------------- | ----------------------------- |

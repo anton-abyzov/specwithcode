@@ -2424,7 +2424,7 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
 export default function Sidebar() {
   const catalogProjects = useProjects();
   const allProjects = useSidebarProjects(catalogProjects);
-  // A hidden personal assistant (Settings → General) and its chats are left out
+  // A hidden personal assistant (Settings → Persi) and its chats are left out
   // of the lists, including the unscoped inbox.
   const aideEnabled = useAideEnabled();
   const projects = useMemo(

@@ -111,7 +111,7 @@ If OTLP is not configured, metrics still exist in-process, but you will not have
 `apps/server/src/observability/EventLoopMonitor.ts` samples the server's event loop every 10 s. When
 the loop stalled for more than 2 s since the previous sample, it records a root
 `server.eventLoop.stall` span with a warning. The span has trace level `Warn`, so it stays when
-`STUDIO_TRACE_MIN_LEVEL` is `Warn`. The warning shows in Settings > Diagnostics unless OTLP logs are
+`STUDIO_TRACE_MIN_LEVEL` is `Warn`. The warning shows in Settings > Machines > Updates > Diagnostics unless OTLP logs are
 on. The span time is when the sample ran, not when the stall happened.
 
 Some delay is not recorded:
@@ -677,7 +677,7 @@ Local trace file:
   to an update, restart, release, install or provider session are always written. Each minute with
   spans left out ends with one `trace.sampling.summary` record whose `sampling.dropped` maps each
   span name to `[count, total ms]`, so counts read from the file (`trace summary`, Settings >
-  Diagnostics) cover written spans only. OTLP export is not sampled.
+  Machines > Updates > Diagnostics) cover written spans only. OTLP export is not sampled.
 - `STUDIO_TRACE_TIMING_ENABLED`: enable timing metadata, default `true`
 
 OTLP export:

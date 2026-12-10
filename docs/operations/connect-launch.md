@@ -172,7 +172,7 @@ does not answer in 3 seconds the sign-up part is left out and the rest still ans
 counts in that section are read by the page itself from the public GitHub and npm APIs, without a
 credential.
 
-The same owners can change three things from Settings > Connect admin: one account's machine limit,
+The same owners can change three things from Settings > Machines > Connect admin: one account's machine limit,
 one machine's link and one phone (`POST /v1/admin/accounts/:userId/machine-limit`,
 `.../machines/:environmentId/unlink`, `.../phones/:deviceId/remove`). A limit change applies to the
 account's next link and never unlinks a machine that is already linked. Unlink and remove do what
@@ -353,7 +353,7 @@ App Store submission does.
 Each account links 3 machines free; founders keep 10 while the free pool has room. An extra link
 costs $8 a month or $80 a year. Checkout is off until a payment provider is approved, so the app
 offers only the free choices (your own route, unlinking a machine). To grant extra links by hand,
-either set the account's limit in Settings > Connect admin (an override replaces the computed
+either set the account's limit in Settings > Machines > Connect admin (an override replaces the computed
 limit), or add an entitlement row, which adds to it:
 
 ```sh

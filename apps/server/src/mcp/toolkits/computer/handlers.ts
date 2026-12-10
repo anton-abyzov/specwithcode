@@ -22,7 +22,7 @@ const requireComputerAccess = McpInvocationContext.requireThreadMcpCapability("c
     () =>
       new ComputerUseToolError({
         reason:
-          "Computer use is turned off for this project. Ask the user to turn on Agent computer access in Persi Settings, then send another message.",
+          "Computer use is turned off for this project. Ask the user to turn on Agent computer access in Settings > Integrations > Agent access, then send another message.",
       }),
   ),
 );

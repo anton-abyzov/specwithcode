@@ -10,7 +10,7 @@ Persi is built on [SpecWeave](https://spec-weave.com). The open-source CLI and n
 
 What people read says Persi: window titles, menus, the About panel, notifications, settings, CLI
 help and messages, the text agents receive, and the docs. "Formerly SpecWithCode" appears in two
-places only: About (Settings > General and the macOS About panel) and the first-run screen.
+places only: About (Settings > App > General and the macOS About panel) and the first-run screen.
 
 Nothing an install depends on changed. Every identity in the table under "Rename scope" below
 still applies, and these stay SpecWithCode as well:

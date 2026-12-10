@@ -92,7 +92,7 @@ Add the environment as a custom MCP connector in ChatGPT's apps settings:
 
 ## Claude.ai
 
-In Claude.ai, open **Settings → Connectors** and choose **Add custom
+In Claude.ai, open Claude's **Settings → Connectors** and choose **Add custom
 connector**. Paste the public Persi Connect MCP URL and leave the OAuth
 client fields empty: Claude.ai registers itself. Connect it, then approve the
 sign-in page that opens.

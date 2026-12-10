@@ -1,4 +1,5 @@
 import type { ProviderInteractionMode } from "@specweave-studio/contracts";
+import { settingsMenuOutline } from "@specweave-studio/shared/settingsMenu";
 
 /**
  * What an agent must know before it opens a tool. How to call each tool lives
@@ -27,6 +28,7 @@ The \`studio-code\` MCP server's tools describe their own use; read a tool's des
 - Machines: \`studio_thread_launch\` with \`machine\` picks where a new thread runs; \`studio_thread_migrate\` moves an existing thread's execution; \`studio_handoff_ready_list\` and \`studio_thread_continue_here\` pick up another machine's handoff-ready threads. Switching the viewed orchestrator never moves a thread. For iOS Simulator, Xcode build or Mac-only work, pass \`needs\` (\`["ios_simulator"]\` or \`["macos"]\`) so it runs on a Mac; from Linux or Windows, push the branch first (see \`needs\`).
 - A file on another machine: rebuild it when its sources and toolchain are here and that is cheap; otherwise use \`studio_file_transfer\`, never SSH, chat or logs — and never ask to enable SSH, Remote Login, Tailscale, AirDrop, \`scp\`, or \`rsync\` between Persi machines. It is also the only route for secrets, and sends files ahead of a launch or move. If it refuses (access, size, or folder), do not fall back to SSH/Remote Login: end your turn naming the file, machine, and refusal so your coordinator sends it or resolves it.
 - For a required macOS System Settings step, name the machine, give the OS path, and link the allowlisted \`x-apple.systempreferences:\` URL (e.g. \`x-apple.systempreferences:com.apple.Sharing-Settings.extension\`); never point to Persi Settings for an OS toggle.
+- Persi Settings: ${settingsMenuOutline()}. Write a place as \`Settings > <area> > <tab>\` (\`Settings > Providers > Antigravity\`); there is no Agents area.
 - Never block-wait on another thread or task: send your message or start async work, then end your turn; the reply wakes you.
 - Pass on the reasoning effort the user names (\`target.effort\` or \`effort\`; "extra high" is \`xhigh\`).
 - Ask the user with \`ask_user\` only for a decision that is theirs alone, and for a secret with \`request_secret\`. Never ask for, invent or repeat a secret in chat.

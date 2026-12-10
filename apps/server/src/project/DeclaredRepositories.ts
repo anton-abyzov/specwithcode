@@ -239,7 +239,7 @@ export const make = Effect.gen(function* () {
       const status = Option.getOrNull(yield* diskSpace.value.current);
       return status === null || status.level === "ok"
         ? null
-        : `Only ${formatStorageFreeSpace(status.freeBytes)} is free on this machine's disk, under the app's low-space limit, so ${declaration.name} was not cloned. Free space (Settings > Storage, or remove finished thread worktrees), then try again.`;
+        : `Only ${formatStorageFreeSpace(status.freeBytes)} is free on this machine's disk, under the app's low-space limit, so ${declaration.name} was not cloned. Free space (Settings > Machines > Storage, or remove finished thread worktrees), then try again.`;
     });
 
   /** Clones running now, by destination: a second request waits for the first. */

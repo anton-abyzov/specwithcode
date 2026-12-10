@@ -119,7 +119,7 @@ generated title from its task. Agents are asked to rename a thread when its job 
 
 ### Fold working threads (beta)
 
-Turn on **Settings → General → Working section (beta)** on web and desktop, or **Settings →
+Turn on **Settings → App → General → Working section (beta)** on web and desktop, or **Settings →
 Thread behavior → Working section** on iOS and Android, to move threads that are working or
 monitoring into a collapsed **Working** section below the active list. A thread returns to the top
 of the active list when it finishes, fails, or needs an approval or answer. The Working section
@@ -157,7 +157,7 @@ choose **Auto-settle behavior**, and pick **Disabled**. The current option is ch
 **Enabled** to return to the usual rules. Manual settle, snooze, and archive still work while it
 is disabled.
 
-Change these rules in **Settings → General** on web and desktop, or **Settings → Thread behavior** on mobile.
+Change these rules in **Settings → Projects → Threads** on web and desktop, or **Settings → Thread behavior** in the mobile app.
 They continue to run when your apps are closed. On web and desktop, choose an environment at the
 top to change only its rules, or **All environments** to update connected environments together.
 Mixed values show where the selected environments disagree. Mobile applies these
@@ -187,7 +187,7 @@ then the projects with the newest thread activity, then the rest in sidebar orde
 Return opens the first one. Actions and recent threads follow. Type to search all
 projects together with commands and threads.
 
-Use **Settings → Keybindings** to find or customize shortcuts for searching files
+Use **Settings → App → Keybindings** to find or customize shortcuts for searching files
 and copying a thread reference. A copied reference uses the thread's pull request
 link when available, otherwise its thread ID. See [keybindings](./keybindings.md)
 for custom configuration.
@@ -204,7 +204,7 @@ the continuation finishes. If the queue was held by a restart, resume it then.
 
 When the provider reports a reset time, tick **Auto-continue when the limit resets**
 to schedule a continuation. Untick it to cancel. **Auto-resume limited
-threads** in **Settings → General** on web and desktop, or **Settings → Thread
+threads** in **Settings → Projects → Threads** on web and desktop, or the mobile app's **Settings → Thread
 behavior** on mobile, schedules limit stops by default and is on unless you
 turn it off.
 The environment must be running when the reset arrives; it resumes overdue

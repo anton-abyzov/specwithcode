@@ -3065,8 +3065,8 @@ export const pt: PhraseCatalog = {
   "New thread in {activeProjectName}": "Nova thread em {activeProjectName}",
   "Thread title": "Título da thread",
   "Chrome is not connected on {machine}": "O Chrome não está conectado em {machine}",
-  "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "Copie o código de pareamento em Configurações › Chrome e cole no pop-up do Persi Browser no perfil do Chrome que os agentes devem usar; depois peça ao agente para tentar de novo.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "Copie o código de pareamento em Configurações › Máquinas › Chrome e cole no pop-up do Persi Browser no perfil do Chrome que os agentes devem usar; depois peça ao agente para tentar de novo.",
   "Connect Chrome on {machine}": "Conectar o Chrome em {machine}",
   "More composer controls": "Mais controles do editor",
   Mode: "Modo",
@@ -5637,8 +5637,8 @@ export const pt: PhraseCatalog = {
   "Chrome is not installed on {machine}.": "O Chrome não está instalado em {machine}.",
   "{asking} asks to use this Chrome for its threads.":
     "{asking} pede para usar este Chrome nas suas threads.",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking} pede para usar este Chrome nas suas threads. Esta janela não pode responder: responda em Configurações > Chrome, onde você pode mudar o acesso.",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking} pede para usar este Chrome nas suas threads. Esta janela não pode responder: responda em Configurações > Máquinas > Chrome, onde você pode mudar o acesso.",
   "Paired, not answering. Open Chrome, or reconnect.":
     "Pareado, sem resposta. Abra o Chrome ou reconecte.",
   "{profiles}: an older extension.": "{profiles}: uma extensão mais antiga.",

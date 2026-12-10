@@ -961,7 +961,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(
     TemporaryProjects.make.pipe(Effect.flatMap((sweeper) => sweeper.start())),
   ).pipe(Layer.provide(Layer.merge(ProjectionStoreV2.layer, AuthSessions.layer))),
-  // Settings > Storage uses the sweeps' own cleanup service: never a second sweeper.
+  // Settings > Machines > Storage uses the sweeps' own cleanup service: never a second sweeper.
   StorageCleanupRpc.layerRpcHandlers.pipe(
     Layer.provideMerge(StorageCleanup.layerStart),
     Layer.provide(ProjectionStoreV2.layer),

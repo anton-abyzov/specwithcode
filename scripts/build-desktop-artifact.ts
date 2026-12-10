@@ -4019,7 +4019,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         cwd: repoRoot,
         shell: spawnCommand.shell,
-        // The web bundle shows this in Settings > About.
+        // The web bundle shows this in Settings > App > General.
         env: { APP_VERSION: appVersion },
         extendEnv: true,
       }),

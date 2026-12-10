@@ -212,11 +212,11 @@ const decodeLocalDrafts = Schema.decodeUnknownExit(Schema.fromJsonString(LocalDr
 const encodeLocalDrafts = Schema.encodeSync(Schema.fromJsonString(LocalDrafts));
 
 export const OWN_CLIENT_FOR_GMAIL_READ =
-  "Reading Gmail needs the person's own Google OAuth client: Persi's shared client can only send mail the person approves on a reply card. The user can set one up under Settings > Google account > Use your own OAuth client.";
+  "Reading Gmail needs the person's own Google OAuth client: Persi's shared client can only send mail the person approves on a reply card. The user can set one up under Settings > Persi > Google account > Use your own OAuth client.";
 const LEGACY_SHARED_NOTE =
   "Persi's shared Google client no longer reads Gmail or searches all of Drive. Reconnect to choose Drive files, or use your own OAuth client to keep reading mail and Drive.";
 const SHARED_DRIVE_NOTE =
-  "This account uses Persi's shared client, so only Drive files the person chose are visible. To add one, the user picks it under Settings > Google account > Choose Drive files. Searching all of Drive needs their own OAuth client.";
+  "This account uses Persi's shared client, so only Drive files the person chose are visible. To add one, the user picks it under Settings > Persi > Google account > Choose Drive files. Searching all of Drive needs their own OAuth client.";
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -322,7 +322,7 @@ const make = Effect.gen(function* () {
   const currentClient = Ref.get(clientRef).pipe(Effect.map(effectiveClient));
   const NO_CLIENT = "Save an OAuth client before signing in.";
   const NOT_CONNECTED =
-    "No Google account is connected. The user can sign in under Settings > Google account.";
+    "No Google account is connected. The user can sign in under Settings > Persi > Google account.";
 
   const persistState = (state: GoogleAccountState) =>
     secrets.set(GOOGLE_STATE_SECRET, textEncoder.encode(encodeState(state))).pipe(
@@ -764,7 +764,7 @@ const make = Effect.gen(function* () {
             : draftClause || "read nothing yet";
         return callbackPage({
           ok: true,
-          message: `Persi can now ${capability}${account.email ? ` for ${account.email}` : ""}. Turn it on for projects under Settings > Google account. You can close this tab.`,
+          message: `Persi can now ${capability}${account.email ? ` for ${account.email}` : ""}. Turn it on for projects under Settings > Persi > Google account. You can close this tab.`,
         });
       }),
       Effect.catch((error) => Effect.succeed(callbackPage({ ok: false, message: error.detail }))),
@@ -948,7 +948,7 @@ const make = Effect.gen(function* () {
         const refresh = (yield* Ref.get(refreshRef)).get(account.id);
         if (Option.isNone(client) || refresh === undefined) {
           return yield* fail(
-            `${accountName(account)} is not connected. The user can sign in under Settings > Google account.`,
+            `${accountName(account)} is not connected. The user can sign in under Settings > Persi > Google account.`,
           );
         }
         const tokens = yield* api
@@ -971,7 +971,7 @@ const make = Effect.gen(function* () {
                   yield* forgetSignIn(account.id);
                   yield* setAccountError(account.id, "Google ended Persi's access. Sign in again.");
                   return yield* fail(
-                    `Google ended Persi's access to ${accountName(account)}. The user needs to sign in again under Settings > Google account.`,
+                    `Google ended Persi's access to ${accountName(account)}. The user needs to sign in again under Settings > Persi > Google account.`,
                   );
                 }
                 yield* setAccountError(account.id, error.message);
@@ -1052,7 +1052,7 @@ const make = Effect.gen(function* () {
       }
       if (!tokens.has(accountId)) {
         return yield* fail(
-          `${accountName(account)} is not connected. The user can sign in under Settings > Google account.`,
+          `${accountName(account)} is not connected. The user can sign in under Settings > Persi > Google account.`,
         );
       }
       return account;

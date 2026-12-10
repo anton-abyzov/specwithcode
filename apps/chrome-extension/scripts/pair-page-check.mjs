@@ -96,7 +96,8 @@ try {
   const where = await page.locator(".where").textContent();
   check(
     "page says where to copy the code",
-    where.trim() === "Copy the code from SpecWithCode: first-run setup, or Settings > Chrome.",
+    where.trim() ===
+      "Copy the code from SpecWithCode: first-run setup, or Settings > Machines > Chrome.",
     where.trim(),
   );
   check("name field starts empty", (await page.locator("#label").inputValue()) === "");

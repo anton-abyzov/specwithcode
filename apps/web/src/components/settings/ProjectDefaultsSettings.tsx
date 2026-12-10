@@ -101,8 +101,8 @@ export function ProjectDefaultsSettings({
   /** Rendered on the Project page, where a picked project edits every category. */
   onProjectPage?: boolean;
   /**
-   * The machine-wide default model lives on Settings > Agents, so the Threads
-   * page leaves it out (`elsewhere`) and Agents shows it alone (`alone`).
+   * The machine-wide default model lives on Settings > Models > Defaults, so the Threads
+   * page leaves it out (`elsewhere`) and Defaults shows it alone (`alone`).
    */
   modelRow?: "with-defaults" | "elsewhere" | "alone";
 }) {

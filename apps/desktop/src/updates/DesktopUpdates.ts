@@ -126,7 +126,7 @@ export const STALE_CHECK_MIN_AGE_MS = 10 * 60 * 1000;
 // While checks keep failing (offline, feed errors), those re-checks still wait
 // this long after the last attempt instead of firing on every focus.
 const STALE_RETRY_MIN_AGE_MS = 5 * 60 * 1000;
-// Opening Settings > General, where the version row is, checks when the last
+// Opening Settings > App > General, where the version row is, checks when the last
 // check is older than this, so the row never shows an old "Up to date".
 export const SETTINGS_CHECK_MIN_AGE_MS = 60 * 1000;
 
@@ -1402,7 +1402,7 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.withSpan("desktop.updates.startPollers"));
 
-  // Brings an app window forward on Settings > General, where the version
+  // Brings an app window forward on Settings > App > General, where the version
   // row shows the update.
   const openUpdateSettings = Effect.gen(function* () {
     const window = yield* electronWindow.focusedMainOrFirst;

@@ -6,7 +6,7 @@ repositories, create pull requests, and review changes.
 ## Connect an account
 
 Install Git and configure authentication on the machine running your Persi server. For a remote
-environment, do this on the remote machine. After signing in, open **Settings → Source Control**
+environment, do this on the remote machine. After signing in, open **Settings → Projects → Source Control**
 and choose **Rescan**.
 
 ### GitHub
@@ -14,7 +14,7 @@ and choose **Rescan**.
 Persi talks to GitHub's API directly and only needs a token. Any of these works, in this
 order of precedence:
 
-1. A token saved in **Settings → Source Control → GitHub**. It is kept in the server's secret
+1. A token saved in **Settings → Projects → Source Control → GitHub**. It is kept in the server's secret
    store, and works without the GitHub CLI.
 2. `GH_TOKEN` (`GH_ENTERPRISE_TOKEN` with `GH_HOST` for GitHub Enterprise Server) in the
    server's environment.
@@ -53,7 +53,7 @@ machine that uses it.
 **Sign in with a code instead** runs `gh auth login` on that machine and shows its one-time
 code here. It is offered only while `gh` there holds no github.com login.
 
-In **Settings → Source Control → GitHub**, **When adding a machine, copy this machine's GitHub
+In **Settings → Projects → Source Control → GitHub**, **When adding a machine, copy this machine's GitHub
 sign-in** (on by default) makes the copy the first choice, and **Ask before copying** controls
 the confirmation.
 
@@ -87,7 +87,7 @@ glab auth login
 
 ### Bitbucket
 
-Open **Settings → Source Control**, expand **Bitbucket**, and choose how to sign in:
+Open **Settings → Projects → Source Control**, expand **Bitbucket**, and choose how to sign in:
 
 - **Access token**: a token created for one repository, project, or workspace. It can only reach
   what it was created for.
@@ -144,7 +144,7 @@ make your first commit before pushing.
 Use a thread's Git actions to commit, push, and create a pull request. Persi can generate commit
 messages, review titles, and descriptions from your changes.
 
-Choose the writing style and model in **Settings → Source Control**. **Repository conventions**
+Choose the writing style and model in **Settings → Projects → Source Control**. **Repository conventions**
 uses the project's instructions and recent commit subjects.
 
 ## Review and merge
@@ -153,7 +153,7 @@ Open **Pull requests** to review changes and comments, request reviewers, check 
 or merge. You can edit review titles and descriptions and your own comments where the host allows it.
 GitLab calls these merge requests.
 
-Enable **Remove agent credits when merging** in Settings → Source Control to remove recognized
+Enable **Remove agent credits when merging** in Settings → Projects → Source Control to remove recognized
 agent co-author and generated-by lines from GitHub merge and squash commit messages. Human
 co-authors stay credited. The setting is off by default and projects can override it. It also
 applies to auto-merge, but not merge queues or native stack merges. Original commits keep their
@@ -202,9 +202,9 @@ does not show its diff, so marks are made and read on web and desktop.
 ## Troubleshooting
 
 - **Not authenticated:** run the provider's login command on the server, then rescan. For Bitbucket,
-  check the credentials saved in Settings → Source Control, or confirm the running server received
+  check the credentials saved in Settings → Projects → Source Control, or confirm the running server received
   the environment variables.
-- **GitHub sign-in cannot be verified:** update GitHub CLI to at least 2.81.0, or save a token in Settings → Source Control.
+- **GitHub sign-in cannot be verified:** update GitHub CLI to at least 2.81.0, or save a token in Settings → Projects → Source Control.
 - **Push fails despite a connected account:** check the Git remote's credentials. SSH and HTTPS
   remotes can require separate setup from the hosting provider's API access.
 - **A review cannot load:** open it on the host website while resolving connectivity, permissions,

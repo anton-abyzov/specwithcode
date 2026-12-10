@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Settings > Design systems rows open the system's page, and offer Rename and Delete (1046 AC-08). */
+/** Settings > Projects > Design systems rows open the system's page, and offer Rename and Delete (1046 AC-08). */
 import type { DesignSystemSummary } from "@specweave-studio/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";

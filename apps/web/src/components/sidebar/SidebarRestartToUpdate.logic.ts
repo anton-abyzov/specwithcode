@@ -437,7 +437,7 @@ function describeServiceBehind(state: DesktopUpdateActionResult["state"]): strin
   const status = gate?.serviceStatus ?? null;
   const next =
     (status === "error" || status === "manual-required") && message !== null
-      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > App > General shows what it needs.`
+      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > Machines > Updates shows what it needs.`
       : status === "waiting-for-quiet"
         ? "It installs once running work finishes."
         : status === "installing"
@@ -474,7 +474,7 @@ export function describeInstallOutcome(
     case "no-download":
       return result.state.status === "downloading" || options.downloadsInBackground
         ? "A newer release replaced this download. Persi is fetching it now."
-        : "A newer release replaced this download. Download it from Settings > About.";
+        : "A newer release replaced this download. Download it from Settings > App > General > About.";
     case "disabled":
       return "Updates are off in this build.";
     case "service-behind":
@@ -826,7 +826,7 @@ export function advanceServiceUpdateProgress(
         return {
           ...progress,
           phase: "failed",
-          message: `The install has not finished after ${INSTALL_TIMEOUT_MS / 60_000} minutes. See Settings > About for the receipt.`,
+          message: `The install has not finished after ${INSTALL_TIMEOUT_MS / 60_000} minutes. See Settings > Machines > Updates for the receipt.`,
         };
       }
       return {
@@ -902,7 +902,8 @@ export function advanceServiceUpdateProgress(
         ...progress,
         phase: "failed",
         message:
-          state.message ?? "The update did not install. See Settings > About for the receipt.",
+          state.message ??
+          "The update did not install. See Settings > Machines > Updates for the receipt.",
       };
     case "installed":
       return {
@@ -1317,7 +1318,7 @@ export function serviceUpdateToast(
         description:
           progress.message !== null
             ? serviceRefusalText(progress.message)
-            : "See Settings > About for the update receipt.",
+            : "See Settings > Machines > Updates for the update receipt.",
         action: "retry",
         cancel: false,
       };

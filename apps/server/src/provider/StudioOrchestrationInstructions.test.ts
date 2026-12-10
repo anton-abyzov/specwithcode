@@ -59,7 +59,10 @@ describe("Persi orchestration provider instructions", () => {
     // machines and give one-click allowlisted System Settings links (1670).
     // The review line (about 65 tokens) is the one tool rule repeated here:
     // a harness may shorten the tool descriptions that carry it (1677).
-    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 3_940);
+    // The Settings menu line (about 130 tokens, built from the shared map) stops
+    // agents sending people to areas that no longer exist, such as
+    // the retired Agents area (1762).
+    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 4_480);
   });
 
   it("tells every provider and both roles never to put a review round to the user (1677)", () => {
@@ -97,6 +100,15 @@ describe("Persi orchestration provider instructions", () => {
         );
       }
     }
+  });
+
+  it("names the current Settings menu and no Agents area (1762)", () => {
+    assert.include(
+      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "Persi Settings: Persi (Persi, Google account, Messaging); Machines (",
+    );
+    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "`Settings > Providers > Antigravity`");
+    assert.notInclude(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, ["Settings", "Agents"].join(" > "));
   });
 
   it("gives one route for a file on another machine", () => {

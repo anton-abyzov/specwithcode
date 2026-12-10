@@ -743,14 +743,14 @@ async function connect() {
     if (event.code === CLOSE_NOT_ALLOWED) {
       setPhase(
         "rejected",
-        "SpecWithCode accepts only the extension from the Chrome Web Store. Install it from there, or turn on the developer switch in Settings > Chrome for a copy you loaded by hand.",
+        "SpecWithCode accepts only the extension from the Chrome Web Store. Install it from there, or turn on the developer switch in Settings > Machines > Chrome for a copy you loaded by hand.",
       );
       return scheduleRetry();
     }
     if (event.code === CLOSE_REJECTED) {
       setPhase(
         "rejected",
-        "SpecWithCode did not accept this pairing code. Trying again on its own; if it keeps failing, copy the code again from SpecWithCode: first-run setup, or Settings > Chrome.",
+        "SpecWithCode did not accept this pairing code. Trying again on its own; if it keeps failing, copy the code again from SpecWithCode: first-run setup, or Settings > Machines > Chrome.",
       );
       return scheduleRetry();
     }

@@ -95,7 +95,7 @@ Pick the row that matches it:
 
 In the commands below, replace `<main-machine-environment-id>` with the environment ID shown under **Settings → Machines** on your main machine. It approves that machine, and only that one, to manage this worker.
 
-The app's version is under **Settings → About**. Installing Persi in the
+The app's version is under **Settings → App → General**. Installing Persi in the
 first place is covered in [Install Persi](./install.md).
 
 ## Before you start: Connect or Tailscale
@@ -156,7 +156,7 @@ Then:
    not, it shows **Link Persi Connect first**:
    - Not signed in: choose **Sign in to Persi Connect**.
    - Signed in: turn on Connect for this machine under **Settings →
-     Connections → Persi Connect**.
+     Machines → Persi Connect**.
 
    It looks again every few seconds, so the message clears on its own once
    Connect is linked. A machine where Tailscale is already set up can make the
@@ -166,7 +166,7 @@ Then:
 
 2. Paste your main machine's environment ID under **Main machine environment
    ID**. **Add a machine** on the main machine shows it, and so does **Settings
-   → Connections** there. Then, optionally, type a name under **Name on the
+   → Machines** there. Then, optionally, type a name under **Name on the
    main machine (optional)**. Left
    empty, the machine's own name is used.
 3. Choose **Make the line**. The line carries this machine's Persi
@@ -340,7 +340,7 @@ machine's own row says `this machine`. To take one off the list, see
 **Give the worker the project.** Coordinators start work in a project folder
 on the worker, not in a copy of yours. Add the folder there; if the project is
 shared, or the worker already has its own project for the same work, link the
-two from **Settings > Project > Machines** so the coordinator finds that copy
+two from **Settings > Projects > Project > Machines** so the coordinator finds that copy
 ([Shared projects](./shared-projects.md)). **Settings > Machines** shows each
 machine, whether this app can see it, its worker grants and its shared projects.
 

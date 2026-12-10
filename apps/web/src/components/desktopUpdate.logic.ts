@@ -172,7 +172,7 @@ export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
 }
 
 /**
- * Settings > About line for the app version: what the updater has and when it
+ * Settings > App > General > About line for the app version: what the updater has and when it
  * last looked. `lastChecked` is a ready relative label such as "5m ago".
  */
 export function describeDesktopUpdateStatus(

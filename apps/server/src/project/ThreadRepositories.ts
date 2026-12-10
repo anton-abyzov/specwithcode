@@ -67,7 +67,7 @@ export const dependencyState = Effect.fn("ThreadRepositories.dependencies")(func
 /** The add is refused while the disk is under the app's low-space threshold. */
 export function lowDiskRefusal(status: StorageStatus | null): string | null {
   if (status === null || status.level === "ok") return null;
-  return `Only ${formatStorageFreeSpace(status.freeBytes)} is free on this machine's disk, under the app's low-space limit, so no worktree was added. Free space (Settings > Storage, or remove finished thread worktrees), then add the repository again.`;
+  return `Only ${formatStorageFreeSpace(status.freeBytes)} is free on this machine's disk, under the app's low-space limit, so no worktree was added. Free space (Settings > Machines > Storage, or remove finished thread worktrees), then add the repository again.`;
 }
 
 /**

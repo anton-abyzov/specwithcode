@@ -3056,8 +3056,8 @@ export const ru: PhraseCatalog = {
   "New thread in {activeProjectName}": "Новый тред в {activeProjectName}",
   "Thread title": "Название треда",
   "Chrome is not connected on {machine}": "Chrome не подключён на {machine}",
-  "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "Скопируйте код связки в Настройки › Chrome и вставьте его во всплывающее окно Persi Browser в профиле Chrome, которым должны пользоваться агенты, затем попросите агента повторить.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "Скопируйте код связки в Настройки › Машины › Chrome и вставьте его во всплывающее окно Persi Browser в профиле Chrome, которым должны пользоваться агенты, затем попросите агента повторить.",
   "Connect Chrome on {machine}": "Подключить Chrome на {machine}",
   "More composer controls": "Другие элементы управления вводом",
   Mode: "Режим",
@@ -5635,8 +5635,8 @@ export const ru: PhraseCatalog = {
   "Chrome is not installed on {machine}.": "Chrome не установлен на {machine}.",
   "{asking} asks to use this Chrome for its threads.":
     "{asking} просит использовать этот Chrome для своих тредов.",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking} просит использовать этот Chrome для своих тредов. Это окно не может ответить: ответьте в Настройки > Chrome, где можно изменить доступ.",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking} просит использовать этот Chrome для своих тредов. Это окно не может ответить: ответьте в Настройки > Машины > Chrome, где можно изменить доступ.",
   "Paired, not answering. Open Chrome, or reconnect.":
     "Связан, но не отвечает. Откройте Chrome или переподключите.",
   "{profiles}: an older extension.": "{profiles}: устаревшее расширение.",

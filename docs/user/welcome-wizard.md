@@ -93,7 +93,7 @@ row as it is. The stage appears only when at least one row applies.
   access**) leaves new chats as they are. **What it allows** explains it.
   Answering stays on this stage; the row then shows your answer with
   **Change**. After Persi reopens during setup, the row shows the
-  answer without **Change** and points to Settings > General, where the
+  answer without **Change** and points to Settings > Projects > Threads, where the
   setting lives. With several machines, the row names them. See
   [Permission modes](./permission-modes.md).
 - **Your browser.** Pairs a Chrome profile so agents can work in your
@@ -152,12 +152,12 @@ while an import is running.
 
 Everything setup offers is also somewhere else:
 
-- **Chrome:** Settings > Chrome, and the **Connect Chrome** card a thread shows
+- **Chrome:** Settings > Machines > Chrome, and the **Connect Chrome** card a thread shows
   when an agent needs Chrome and no profile is paired.
 - **Mac permissions:** the computer-use card a thread shows when an agent
   needs Screen Recording or Accessibility, and Settings > Integrations > Agent
   computer access.
-- **Full access:** the access picker in the composer, and Settings > General.
+- **Full access:** the access picker in the composer, and Settings > Projects > Threads.
 - **Full Disk Access:** Settings > Machines, and the card an agent raises
   when macOS refuses it a file.
 - **Agents:** Settings > Providers.
@@ -174,7 +174,7 @@ the cards at any time.
 
 ## Guided tour
 
-**Take the tour** in **Quick guides**, or in Settings > General > **Guided tour**,
+**Take the tour** in **Quick guides**, or in Settings > App > General > **Guided tour**,
 walks through 14 stops on the real screens: projects and their chats, the
 **Project** and **App** settings groups, skills (find, install, turn on per agent,
 **Also add on**), the **Daily**, **Complex** and **Review** model tracks, one

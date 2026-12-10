@@ -92,7 +92,7 @@ describe("an install the agent leaves for another pass", () => {
     expect(stuck).toMatchObject({
       phase: "failed",
       message:
-        "The install has not finished after 45 minutes. See Settings > About for the receipt.",
+        "The install has not finished after 45 minutes. See Settings > Machines > Updates for the receipt.",
     });
   });
 

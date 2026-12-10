@@ -1196,7 +1196,7 @@ describe("cleaning up the projects list", () => {
     expect(state.requestMove).toHaveBeenCalledWith({ environmentId: "host", threadId: "loose" });
   });
 
-  it("keeps archived projects out of the sidebar; Settings > Archive lists them", async () => {
+  it("keeps archived projects out of the sidebar; Settings > Projects > Archive lists them", async () => {
     state.groups.push(archivedSample);
     await render();
     expect(projectNames()).toEqual(["Atlas", "Borealis"]);

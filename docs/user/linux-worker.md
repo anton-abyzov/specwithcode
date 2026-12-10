@@ -211,7 +211,7 @@ claude -p "Reply with OK"
 
 Create the key inside a workspace (Default is fine). A personal key that
 belongs to no workspace fails with "This API key is not scoped to a
-workspace"; if you keep one, add its workspace ID (`wrkspc_…`, from **Settings >
+workspace"; if you keep one, add its workspace ID (`wrkspc_…`, from the Claude Console's **Settings >
 Workspaces**) to the same file:
 
 ```json
@@ -264,7 +264,7 @@ specwithcode project add ~/code/<repo>
 
 A project that is not shared is matched by that remote. A shared project is
 matched only by its linked copies, so link the worker's copy to it from
-**Settings > Project > Machines** ([Shared projects](./shared-projects.md)).
+**Settings > Projects > Project > Machines** ([Shared projects](./shared-projects.md)).
 
 Install the project's toolchain on the
 worker as you would on any machine. Nothing is synchronized between machines:
