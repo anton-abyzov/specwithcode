@@ -52,8 +52,9 @@ function fakeDock(urls: ReadonlyArray<string | null>) {
       if (args[0] === "import") imported = true;
       return { ok: true, stdout: "" };
     }
-    if (command === "/usr/bin/killall") {
-      dockRestarted = true;
+    if (command === "/usr/bin/pgrep") return { ok: true, stdout: "4242\n" };
+    if (command === "/bin/kill") {
+      dockRestarted = args.join(" ") === "4242";
       return { ok: true, stdout: "" };
     }
     const commands = args.filter((_, i) => args[i - 1] === "-c");

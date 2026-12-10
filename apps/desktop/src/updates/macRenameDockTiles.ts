@@ -119,7 +119,10 @@ export async function repairDockTilesAfterRename(input: {
       await run(PLIST_BUDDY, ["-c", `Delete ${tile}:book`, plist]);
     }
     if (!(await run("/usr/bin/defaults", ["import", "com.apple.dock", plist])).ok) return [];
-    await run("/usr/bin/killall", ["Dock"]);
+    // Restart only the Dock's own process, found by its exact name.
+    const dock = await run("/usr/bin/pgrep", ["-x", "Dock"]);
+    const pids = dock.stdout.split(/\s+/u).filter((pid) => /^\d+$/u.test(pid));
+    if (dock.ok && pids.length > 0) await run("/bin/kill", pids);
     return stale;
   } finally {
     NodeFS.rmSync(dir, { recursive: true, force: true });
