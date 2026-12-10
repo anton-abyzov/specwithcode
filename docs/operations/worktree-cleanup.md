@@ -1,6 +1,6 @@
 # Worktree cleanup
 
-Threads work in folders under `~/.specwithcode/<id>/worktrees` (or the folder set in **Settings → Storage**). Many of those folders look idle: no process runs in them and nothing changed for days. That does not mean they are free.
+Threads work in folders under `~/.specwithcode/<id>/worktrees` (or the folder set in **Settings → Machines → Storage**). Many of those folders look idle: no process runs in them and nothing changed for days. That does not mean they are free.
 
 ## The rule
 
@@ -42,7 +42,7 @@ Never open `userdata/statev2.sqlite` yourself to answer this, not even read-only
 
 ## What the app removes on its own
 
-**Settings → Storage → Worktrees** has five rules. **Delete merged worktrees** and **Delete worktrees of resolved chats** are on by default; the other three are off. A project whose **Automatic worktree cleanup** is Off keeps all its folders.
+**Settings → Machines → Storage → Worktrees** has five rules. **Delete merged worktrees** and **Delete worktrees of resolved chats** are on by default; the other three are off. A project whose **Automatic worktree cleanup** is Off keeps all its folders.
 
 - **Delete merged worktrees** removes a folder whose pull request merged (its commits are on the default branch) or closed with every commit pushed, once it has been quiet for 2 days (48 hours from last activity) so recent work can be reopened. Every chat using it must be quiet (not running, queued, waiting or asked); a finished chat whose repositories are all on the default branch with no pull request also goes after 2 quiet days. A chat that is running or waiting always keeps its folder.
 - **Delete worktrees of resolved chats** removes a folder once every chat using it is resolved or archived, it has been quiet for 2 days, and every repository in it is clean with nothing unpushed. No merge is needed and the Git host is not asked. This is a machine setting; a project cannot change it.
@@ -78,7 +78,7 @@ A sweep of every folder runs every hour, when the cleanup settings change and wh
 
 ### What would go, and why a folder stays
 
-**Settings → Storage → What cleanup would remove** shows the plan before anything goes. Press **Check**: it lists every chat folder and every set of leftover download files under **Would be removed** or **Kept**, each with the chat, its size and one sentence for the reason (for example "It has commits that are not pushed."). Nothing is checked until you press it, because the check asks the Git host about finished folders. The plan changes nothing: it fetches nothing and compares against the default branch as last fetched. It waits for a running sweep to finish first. Sizes are measured for up to 20 seconds per folder and 3 minutes per check; a folder past that reads "size unknown" and the rest of the plan stands, since no decision depends on a size. The total reads "at least": sizes leave out dependency installs, whose files are shared with the package store, and ignored media, which is copied to evidence rather than freed.
+**Settings → Machines → Storage → What cleanup would remove** shows the plan before anything goes. Press **Check**: it lists every chat folder and every set of leftover download files under **Would be removed** or **Kept**, each with the chat, its size and one sentence for the reason (for example "It has commits that are not pushed."). Nothing is checked until you press it, because the check asks the Git host about finished folders. The plan changes nothing: it fetches nothing and compares against the default branch as last fetched. It waits for a running sweep to finish first. Sizes are measured for up to 20 seconds per folder and 3 minutes per check; a folder past that reads "size unknown" and the rest of the plan stands, since no decision depends on a size. The total reads "at least": sizes leave out dependency installs, whose files are shared with the package store, and ignored media, which is copied to evidence rather than freed.
 
 **Clean up now** runs one sweep of the chat worktree pass and the leftover downloads only, with the same rules, and shows what it removed; the other passes run only in the periodic sweep. The list and the sweep share one decision, so the list shows what a sweep would do at that moment; a chat that starts work or a new commit after the check changes it.
 
@@ -86,7 +86,7 @@ A sweep of every folder runs every hour, when the cleanup settings change and wh
 
 `<baseDir>/scratch` (for example `~/.specwithcode/<id>/scratch`) is the Scratch project, shown as "No project". Each chat there has a folder of its own, named `YYYY-MM-DD-<words>-<id>`, holding whatever the chat made. Those folders cannot be recreated: nothing else has a copy. Agents also leave probes and run logs beside them. Never clear this folder by age or by script; on 2026-10-27 a script that removed every folder idle for a day took 147 of them, chats included.
 
-The app also clears old scratch folders on its own (**Settings → Storage → App folder → Delete old scratch folders**, off by default; when turned on it starts at 14 days, at least 7). It applies the same decision as `scratch prune`, deletes without copying, and keeps a folder when any thread (deleted ones included), project, agent session or terminal records it, inside it or around it, when a running process has its working directory in it (`lsof -d cwd` on macOS, `/proc` on Linux; on Windows, or when that list cannot be read, it removes nothing), or when its age is unknown. Ages come from the app folder check below; right before removal it measures the folder again, reads the processes again and checks its owners again. Each removal is logged with its size. To archive instead, turn the setting off and use `scratch prune`.
+The app also clears old scratch folders on its own (**Settings → Machines → Storage → App folder → Delete old scratch folders**, off by default; when turned on it starts at 14 days, at least 7). It applies the same decision as `scratch prune`, deletes without copying, and keeps a folder when any thread (deleted ones included), project, agent session or terminal records it, inside it or around it, when a running process has its working directory in it (`lsof -d cwd` on macOS, `/proc` on Linux; on Windows, or when that list cannot be read, it removes nothing), or when its age is unknown. Ages come from the app folder check below; right before removal it measures the folder again, reads the processes again and checks its owners again. Each removal is logged with its size. To archive instead, turn the setting off and use `scratch prune`.
 
 Use `scratch prune` instead:
 
@@ -111,7 +111,7 @@ It reads the database read-only, like `worktree owners`, and refuses to run (exi
 
 Every six hours, starting five minutes after the app starts (never during startup catch-up), the app measures its home folder (`~/.specwithcode`, or the base folder alone when it is set elsewhere) in a worker thread: worktrees (with the number of checkouts), the database files, logs, scratch, evidence, update backups and release builds, plus everything else. The home folder and each part's own folder are resolved first, so a folder moved to another volume and linked back is measured where it lives (never a link that points to a folder holding the home folder); inside them the walk never follows a symlink, never enters a volume mounted there, counts a hard-linked file once, never reaches the user's home folder or `~/Library`, sleeps 10 ms every 1024 entries so it does not saturate the disk, and stops after 10 minutes or 5 million entries, reporting what it counted. The small parts and scratch are measured first and worktrees last, so a huge worktrees folder cannot use up the limit before them. It never opens the database. Like `du` and Finder, it counts APFS clones in full, so the disk may use less.
 
-The result is kept in `<baseDir>/userdata/home-usage.json`, shown in **Settings → Storage → App folder**, and raises a notice when the folder passes **Warn when the app folder is large** (50 GB by default) or a part grows by at least 10 GB and by half since the check before. The notice links to Storage settings. Evidence folders are reported, never removed.
+The result is kept in `<baseDir>/userdata/home-usage.json`, shown in **Settings → Machines → Storage → App folder**, and raises a notice when the folder passes **Warn when the app folder is large** (50 GB by default) or a part grows by at least 10 GB and by half since the check before. The notice links to Storage settings. Evidence folders are reported, never removed.
 
 ## Working copies for a thread
 

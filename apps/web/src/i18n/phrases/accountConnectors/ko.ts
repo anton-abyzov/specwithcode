@@ -3,7 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** The claude.ai connectors group of Settings > Integrations (1559). */
 export const accountConnectorsKo: PhraseCatalog = {
   "From your claude.ai account ({machine})": "claude.ai 계정에서 ({machine})",
-  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them at claude.ai > Settings > Connectors. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
+  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them in Claude's Settings > Connectors on claude.ai. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
     "{machine}의 Claude Code는 로그인한 claude.ai 계정에서 이 항목들을 가져옵니다. claude.ai > 설정 > 커넥터에서 추가하거나 제거하세요. {machine}의 Claude Code 스레드만 사용하며, 다른 기기는 다른 계정에 로그인되어 있을 수 있습니다.",
   "Not responding": "응답 없음",
   "Checking {machine}…": "{machine} 확인 중…",

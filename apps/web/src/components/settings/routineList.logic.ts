@@ -1,5 +1,5 @@
 /**
- * How Settings > Routines narrows and groups its list: one entry per routine
+ * How Settings > Projects > Routines narrows and groups its list: one entry per routine
  * across every machine in scope, filtered by machine, project, provider, state
  * and a search, then grouped. Routines that need nothing from the reader
  * (paused, or a one-time run that already happened) sort into a collapsed tail

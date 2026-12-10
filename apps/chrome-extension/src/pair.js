@@ -8,7 +8,7 @@
 export const SUGGESTED_NAMES = ["Personal", "Work", "Agents"];
 
 export const WHERE_TO_COPY =
-  "Copy the code from SpecWithCode: first-run setup, or Settings > Chrome.";
+  "Copy the code from SpecWithCode: first-run setup, or Settings > Machines > Chrome.";
 
 /** The line a profile that is already paired shows before it is paired again. */
 export function replacesText(state) {

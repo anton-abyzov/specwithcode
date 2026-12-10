@@ -1,6 +1,6 @@
 /**
  * The sidebar's assistant offer (1448 AC-11). "Use my Persi on <machine>"
- * opens the machine's switch in Settings > General while it is off and an
+ * opens the machine's switch in Settings > Persi while it is off and an
  * assistant exists elsewhere; "Set up" makes the first assistant.
  *
  * @module AssistantOfferRow

@@ -11,7 +11,7 @@ export const AgentInstructions = Schema.String.check(
 );
 
 /**
- * Settings > Agents starts empty: it holds only what the user writes. The
+ * Settings > Instructions starts empty: it holds only what the user writes. The
  * rules Persi needs live in the server's runtime instructions and in
  * code, so editing or clearing this text cannot remove them.
  */

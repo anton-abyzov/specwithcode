@@ -1,6 +1,6 @@
 /**
  * Visual capability overview, security boundaries, and 3-gate permission model
- * for Settings > Google account.
+ * for Settings > Persi > Google account.
  *
  * Keeps Google OAuth scopes separate from app-enforced guardrails so users can
  * immediately see what Google grants vs what Persi blocks.

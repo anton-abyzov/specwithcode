@@ -1,6 +1,6 @@
 # Data and privacy
 
-Open **Settings > Data & privacy** to inspect diagnostic export settings and prepare a voluntary support report.
+Open **Settings > App > Data & privacy** to inspect diagnostic export settings and prepare a voluntary support report.
 
 Chat history, uploaded attachments, server settings, provider activity and diagnostic logs are
 stored on the selected environment's host. Drafts, preferences and cached interface data can also

@@ -995,7 +995,7 @@ function OpenCommandPaletteDialog(props: {
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
-  // A hidden personal assistant (Settings → General) is neither listed nor set up here.
+  // A hidden personal assistant (Settings → Persi) is neither listed nor set up here.
   const aideEnabled = useAideEnabled();
   const allProjects = useProjects();
   const projects = useMemo(

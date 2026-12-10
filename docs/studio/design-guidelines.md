@@ -14,11 +14,11 @@ Persi has one set of design tokens for the web app and the desktop window that w
 
 - Interface headings are sans. A model name, a provider name, a page title and an empty-state heading are interface text.
 - A count, a badge or a stat is sans with `tabular-nums` when digits must line up. Mono is not a style for small labels.
-- Settings > Appearance overrides `--font-sans` and `--font-mono` at runtime. A font stack written anywhere else ignores that setting, which is why stacks live only in the token sheet. `appearanceFonts.ts` mirrors the default sans and mono stacks; change both together.
+- Settings > App > Appearance overrides `--font-sans` and `--font-mono` at runtime. A font stack written anywhere else ignores that setting, which is why stacks live only in the token sheet. `appearanceFonts.ts` mirrors the default sans and mono stacks; change both together.
 
 ## Type scale
 
-Sizes are in rem, so Settings > Appearance > interface size scales all of them.
+Sizes are in rem, so Settings > App > Appearance > interface size scales all of them.
 
 | Token            | Class          | Size at 16px | Use it for                                        |
 | ---------------- | -------------- | ------------ | ------------------------------------------------- |

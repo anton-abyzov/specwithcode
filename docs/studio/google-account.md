@@ -15,7 +15,7 @@ The shared client asks only for scopes Google reviews without a security audit. 
 
 ## Set it up
 
-Official releases include Persi's shared Google OAuth client. Open **Settings > Google account** on the host running your project, choose the services, and press **Connect Google**. Approve Google's consent screen, then under **Projects that may read it** enable the services for your project. Every project starts with no access. Connecting Google to another app does not connect it to Persi.
+Official releases include Persi's shared Google OAuth client. Open **Settings > Persi > Google account** on the host running your project, choose the services, and press **Connect Google**. Approve Google's consent screen, then under **Projects that may read it** enable the services for your project. Every project starts with no access. Connecting Google to another app does not connect it to Persi.
 
 With the shared client, agents see only the Drive files you hand them: press **Choose Drive files** and pick them in Google Picker. Files you pick stay readable until you remove Persi's access in your Google account.
 

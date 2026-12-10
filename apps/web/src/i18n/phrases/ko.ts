@@ -3032,8 +3032,8 @@ export const ko: PhraseCatalog = {
   "New thread in {activeProjectName}": "{activeProjectName}의 새 스레드",
   "Thread title": "스레드 제목",
   "Chrome is not connected on {machine}": "{machine}에 Chrome이 연결되어 있지 않음",
-  "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "설정 › Chrome에서 페어링 코드를 복사해 에이전트가 사용할 Chrome 프로필의 Persi Browser 팝업에 붙여 넣은 다음, 에이전트에게 다시 시도하도록 요청하세요.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "설정 › 컴퓨터 › Chrome에서 페어링 코드를 복사해 에이전트가 사용할 Chrome 프로필의 Persi Browser 팝업에 붙여 넣은 다음, 에이전트에게 다시 시도하도록 요청하세요.",
   "Connect Chrome on {machine}": "{machine}에서 Chrome 연결",
   "More composer controls": "입력창 추가 컨트롤",
   Mode: "모드",
@@ -5571,8 +5571,8 @@ export const ko: PhraseCatalog = {
   "Chrome is not installed on {machine}.": "{machine}에 Chrome이 설치되어 있지 않습니다.",
   "{asking} asks to use this Chrome for its threads.":
     "{asking}이(가) 스레드에서 이 Chrome을 사용하려고 요청합니다.",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking}이(가) 스레드에서 이 Chrome을 사용하려고 요청합니다. 이 창에서는 응답할 수 없습니다. 권한을 바꿀 수 있는 설정 > Chrome에서 응답하세요.",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking}이(가) 스레드에서 이 Chrome을 사용하려고 요청합니다. 이 창에서는 응답할 수 없습니다. 권한을 바꿀 수 있는 설정 > 컴퓨터 > Chrome에서 응답하세요.",
   "Paired, not answering. Open Chrome, or reconnect.":
     "페어링됨, 응답 없음. Chrome을 열거나 다시 연결하세요.",
   "{profiles}: an older extension.": "{profiles}: 이전 버전의 확장 프로그램입니다.",

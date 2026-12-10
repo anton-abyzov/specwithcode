@@ -67,7 +67,7 @@ const report = (proposal: DesignSystemProposal) => {
   return {
     proposal: proposalSummary(proposal),
     findings: proposal.findings.slice(0, MAX_FINDINGS),
-    next: `Proposal ${proposal.id} for "${proposal.system.name}": ${counts.added} new, ${counts.changed} changed, ${counts.removed} removed, ${proposal.components.length} components. The user reviews and confirms it in Settings > Design systems; nothing is written until then.`,
+    next: `Proposal ${proposal.id} for "${proposal.system.name}": ${counts.added} new, ${counts.changed} changed, ${counts.removed} removed, ${proposal.components.length} components. The user reviews and confirms it in Settings > Projects > Design systems; nothing is written until then.`,
   };
 };
 

@@ -1,6 +1,6 @@
 import { renderRich } from "../../../i18n/rich";
 /**
- * Settings > Design systems, without data wiring: every system across the
+ * Settings > Projects > Design systems, without data wiring: every system across the
  * Playground and projects, proposals waiting for review, and the ways to
  * start a new one.
  */

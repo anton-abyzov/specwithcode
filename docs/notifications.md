@@ -1,6 +1,6 @@
 # Desktop and browser notifications
 
-Connect notifications in Settings > General > Behavior on each receiving device. Connection does not sync to paired machines. Connect requests browser permission through a user gesture; the desktop app uses the OS notification API and sends a test. The system may ask for permission. No phone, mobile app, new account or paid transport is required.
+Connect notifications in Settings > App > General > Behavior on each receiving device. Connection does not sync to paired machines. Connect requests browser permission through a user gesture; the desktop app uses the OS notification API and sends a test. The system may ask for permission. No phone, mobile app, new account or paid transport is required.
 
 Input-needed alerts cover pending questions and approvals. Ordinary monitor waits, background tasks and offline machines do not mean the user is blocking progress. Other thread alerts optionally announce completion, failure or inactivity. In-app messages and sound are separate preferences. Disconnect overrides every system alert, including the input-needed switch, and withdraws outstanding alerts.
 

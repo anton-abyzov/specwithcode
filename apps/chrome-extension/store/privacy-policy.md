@@ -10,7 +10,7 @@ The extension connects one Chrome profile to the SpecWithCode desktop app runnin
 
 ## What the extension does
 
-When you pair it with a code from SpecWithCode (Settings › Chrome), the extension opens a WebSocket to `ws://127.0.0.1:<port>/api/browser-relay` on your own computer. The pairing code is checked before use: it is rejected unless it points at a loopback address, so a pasted code can never connect your browser to another machine.
+When you pair it with a code from SpecWithCode (Settings › Machines › Chrome), the extension opens a WebSocket to `ws://127.0.0.1:<port>/api/browser-relay` on your own computer. The pairing code is checked before use: it is rejected unless it points at a loopback address, so a pasted code can never connect your browser to another machine.
 
 While the profile is paired and not paused, the agents you run in SpecWithCode can ask the extension to open tabs, read pages, click, type, attach files to pages and take screenshots in this Chrome profile. Every tab an agent controls sits in a visible blue "SpecWithCode" tab group. Dragging a tab out of the group hands it back to you and the agent's access to it ends. Pause stops all agent access; Unpair deletes the pairing.
 

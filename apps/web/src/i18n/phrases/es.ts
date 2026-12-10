@@ -3076,8 +3076,8 @@ export const es: PhraseCatalog = {
   "New thread in {activeProjectName}": "Nuevo hilo en {activeProjectName}",
   "Thread title": "Título del hilo",
   "Chrome is not connected on {machine}": "Chrome no está conectado en {machine}",
-  "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "Copia el código de emparejamiento de Ajustes › Chrome y pégalo en la ventana de Persi Browser del perfil de Chrome que deben usar los agentes; luego pide al agente que lo intente de nuevo.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "Copia el código de emparejamiento de Ajustes › Equipos › Chrome y pégalo en la ventana de Persi Browser del perfil de Chrome que deben usar los agentes; luego pide al agente que lo intente de nuevo.",
   "Connect Chrome on {machine}": "Conectar Chrome en {machine}",
   "More composer controls": "Más controles del editor",
   Mode: "Modo",
@@ -5659,8 +5659,8 @@ export const es: PhraseCatalog = {
   "Chrome is not installed on {machine}.": "Chrome no está instalado en {machine}.",
   "{asking} asks to use this Chrome for its threads.":
     "{asking} pide usar este Chrome para sus hilos.",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking} pide usar este Chrome para sus hilos. Esta ventana no puede responder: responde en Ajustes > Chrome, donde puedes cambiar el acceso.",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking} pide usar este Chrome para sus hilos. Esta ventana no puede responder: responde en Ajustes > Equipos > Chrome, donde puedes cambiar el acceso.",
   "Paired, not answering. Open Chrome, or reconnect.":
     "Vinculado, no responde. Abre Chrome o vuelve a conectar.",
   "{profiles}: an older extension.": "{profiles}: una extensión antigua.",

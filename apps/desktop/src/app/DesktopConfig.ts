@@ -61,7 +61,7 @@ export const DesktopConfig = Config.all({
   appImagePath: trimmedString("APPIMAGE"),
   // On by default (owner decision 2026-10-10): a build only has a feed when it
   // names a Studio release repository, and DesktopUpdates refuses other products'
-  // feeds. Settings > About turns checks off; either variable forces them off
+  // feeds. Settings > Machines > Updates turns checks off; either variable forces them off
   // (STUDIO_DISABLE_AUTO_UPDATE is the pre-rename name, still accepted).
   disableAutoUpdate: Config.all([
     optionalBoolean("SPECWITHCODE_DISABLE_AUTO_UPDATE"),

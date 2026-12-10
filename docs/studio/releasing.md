@@ -720,7 +720,7 @@ Setup, once (about $10 a month for the Basic plan):
 5. On the Trusted Signing account (or only the certificate profile), **Access control (IAM)** >
    **Add role assignment**: **Trusted Signing Certificate Profile Signer** (or **Artifact Signing
    Certificate Profile Signer**) to that app registration.
-6. Add the seven repository secrets to `anton-abyzov/specwithcode` (Settings > Secrets and
+6. Add the seven repository secrets to `anton-abyzov/specwithcode` (the repository's Settings > Secrets and
    variables > Actions), for example `gh secret set AZURE_TENANT_ID -R anton-abyzov/specwithcode`.
 7. Dispatch a dry run (`gh workflow run release-windows-linux.yml -f version=<latest version>`)
    and check that the plan says "signed with Azure Trusted Signing" and that **Check the Windows

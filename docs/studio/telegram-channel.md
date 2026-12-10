@@ -5,7 +5,7 @@ Talk to one project's coordinator from your phone. A message you send in Telegra
 ## Set it up
 
 1. In Telegram, message **@BotFather**, send `/newbot`, and copy the token it gives you.
-2. In Persi, open **Settings > Messaging**. Paste the token, choose a project, and press **Connect bot**. A Personal project suits everyday errands. A code project lets you check on its work from your phone.
+2. In Persi, open **Settings > Persi > Messaging**. Paste the token, choose a project, and press **Connect bot**. A Personal project suits everyday errands. A code project lets you check on its work from your phone.
 3. Scan the QR code with your phone, or send `/start <code>` to your bot. The page changes to **Paired** once the chat is accepted.
 
 Open the project in Persi at least once so that its coordinator thread exists. Until then, the bot replies that the coordinator has not started.

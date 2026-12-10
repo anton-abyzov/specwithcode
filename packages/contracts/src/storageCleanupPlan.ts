@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 /**
  * What the storage cleanup would do with one folder right now, and why.
- * Settings > Storage shows this list before anything is removed; the sweep
+ * Settings > Machines > Storage shows this list before anything is removed; the sweep
  * itself decides with the same code, so the two never disagree.
  */
 export const StorageCleanupItemKind = Schema.Literals([

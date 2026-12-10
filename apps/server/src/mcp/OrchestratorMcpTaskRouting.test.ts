@@ -193,7 +193,7 @@ interface Harness {
     /** Re-reading the thread's tasks for the review round count fails. */
     readonly failTaskRefresh?: boolean;
   };
-  /** Settings > Adversarial review order. */
+  /** Settings > Models > Tracks > Adversarial review. */
   readonly reviewers?: ReadonlyArray<{
     readonly instanceId: ProviderInstanceId;
     readonly model: string;

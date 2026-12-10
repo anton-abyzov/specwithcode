@@ -611,7 +611,7 @@ export const ClientSettingsSchema = Schema.Struct({
   dictationMode: DictationMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto" as const))),
   /** Pair this browser with reachable private machines from the server's fleet list on load. */
   autoConnectPrivateMachines: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Overview's "What you can do" checklist was dismissed. Settings > General brings it back. */
+  /** Overview's "What you can do" checklist was dismissed. Settings > App > General brings it back. */
   whatYouCanDoDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * The answer to the one-time Full access recommendation (first-run Access
@@ -622,7 +622,7 @@ export const ClientSettingsSchema = Schema.Struct({
   fullAccessRecommendation: Schema.NullOr(FullAccessRecommendationAnswer).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  /** The first-run screen's "Star on GitHub" link was dismissed. Settings > About keeps its own. */
+  /** The first-run screen's "Star on GitHub" link was dismissed. Settings > App > General keeps its own. */
   starOnGitHubDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * Settings > Machines: machines whose "Add your phone" step was put off with

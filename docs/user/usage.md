@@ -2,7 +2,7 @@
 
 Open **Usage** from the account menu at the bottom of the sidebar or the command palette, or press `mod+u` on web and
 desktop when the terminal is not focused. Customize `usage.open` in
-**Settings → Keybindings**.
+**Settings → App → Keybindings**.
 
 ## Understand your usage
 
@@ -202,7 +202,7 @@ own checkout is never switched; anything this device had not pushed stays behind
 in to the same full account is not offered, and a Claude instance billed per token never is.
 
 The **When a provider runs out** rows under **Usage limits** in a project's settings (General tab)
-set the rule for that project; the same rows under **Settings → General** set it for every project:
+set the rule for that project; the same rows under **Settings → Models → Tracks** set it for every project:
 
 - **Switch automatically** (default): Persi continues a limited turn on the fallback without asking.
 - **Offer the fallback**: the banner shows the continue action and nothing switches by itself.
@@ -480,7 +480,7 @@ press `C`, `T`, `L`, or `M` for Cost, Tokens, Limits, or Machines while not typi
 Use `Ctrl+Shift+1/2/3/4` (`Cmd+Shift+1/2/3/4` on macOS) for the past
 24 hours, 7 days, 30 days, or 90 days. Period shortcuts do nothing on Limits or Machines.
 Press `Escape` to return to the previous page. Customize these shortcuts in
-**Settings → Keybindings**.
+**Settings → App → Keybindings**.
 
 ### Included limit reached, but credits remain
 

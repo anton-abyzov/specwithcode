@@ -113,7 +113,7 @@ export const LowDiskSpaceNoticeCard = memo(function LowDiskSpaceNoticeCard({
  * The app shell's one place for a full disk: a single notice per machine
  * that is actually running low (see resolveLowDiskSpaceNotices), instead of
  * every thread and chat reporting its own timeout. Folder size alone shows
- * only in Settings > Storage.
+ * only in Settings > Machines > Storage.
  */
 export function LowDiskSpaceBanner() {
   const statuses = useAtomValue(environmentStorageStatusesAtom);

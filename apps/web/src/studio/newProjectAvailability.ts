@@ -39,7 +39,7 @@ export function newProjectGitHubUnavailableReason(input: {
   if (github === null) {
     return input.pending
       ? `Checking GitHub on ${input.machine}…`
-      : `GitHub status on ${input.machine} is unknown. Open Settings > Source Control and rescan.`;
+      : `GitHub status on ${input.machine} is unknown. Open Settings > Projects > Source Control and rescan.`;
   }
   if (github.status !== "available") {
     return `The GitHub CLI is not installed on ${input.machine}. Install it, then sign in: gh auth login`;

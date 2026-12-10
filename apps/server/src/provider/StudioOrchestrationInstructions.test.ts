@@ -61,7 +61,7 @@ describe("Persi orchestration provider instructions", () => {
     // a harness may shorten the tool descriptions that carry it (1677).
     // The Settings menu line (about 130 tokens, built from the shared map) stops
     // agents sending people to areas that no longer exist, such as
-    // "Settings > Agents" (1762).
+    // the retired Agents area (1762).
     assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 4_480);
   });
 
@@ -108,7 +108,7 @@ describe("Persi orchestration provider instructions", () => {
       "Persi Settings: Persi (Persi, Google account, Messaging); Machines (",
     );
     assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "`Settings > Providers > Antigravity`");
-    assert.notInclude(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "Settings > Agents");
+    assert.notInclude(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, ["Settings", "Agents"].join(" > "));
   });
 
   it("gives one route for a file on another machine", () => {

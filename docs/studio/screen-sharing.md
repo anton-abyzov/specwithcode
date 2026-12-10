@@ -173,8 +173,8 @@ While a device controls the Mac:
   the viewer stops telling about is ended on the Mac after half a second, and with every let-go.
   A Mac older than this sends and reads pixels only.
 
-Control needs Persi turned on in the Mac's list of apps that may control it (System
-Settings > Privacy & Security > Device Control and Data Access on macOS 27; Accessibility on
+Control needs Persi turned on in the Mac's list of apps that may control it
+(System Settings > Privacy & Security > Device Control and Data Access on macOS 27; Accessibility on
 older macOS) and the input helper in the app. The Mac says which name its macOS uses, so the viewer
 names the list as that Mac shows it; a Mac older than this gets both names. While a view is live
 the Mac checks every 3 seconds whether control could work, and tells the viewer why not:

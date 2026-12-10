@@ -217,7 +217,7 @@ export default function StudioSidebar() {
   const tx = useTx();
   const allProjectGroups = useSettingsProjectGroups();
   const allThreads = useThreadShells();
-  // While the personal assistant is off (Settings → General), it and its chats are
+  // While the personal assistant is off (Settings → Persi), it and its chats are
   // left out of every list here. Nothing is deleted; turning it back on shows them.
   const aideEnabled = useAideEnabled();
   const projectGroups = useMemo(
@@ -1095,7 +1095,7 @@ export default function StudioSidebar() {
                     data-set-aside-link=""
                     render={<Link to="/settings/archived" onClick={closeMobile} />}
                   >
-                    {tx("Your projects are archived. Open them in Settings > Archive.")}
+                    {tx("Your projects are archived. Open them in Settings > Projects > Archive.")}
                   </InlineButton>
                 ) : (
                   tx("No projects yet. Create one or open a folder.")
@@ -1158,7 +1158,7 @@ export default function StudioSidebar() {
                   : tx("Show {count} more", { count: hiddenProjects })}
               </button>
             ) : null}
-            {/* Archived and automated projects live in Settings > Archive. The one open
+            {/* Archived and automated projects live in Settings > Projects > Archive. The one open
                 now stays here, so the page's project is never missing from the list. */}
             {setAsideRows.length > 0 ? (
               <ul className="sws-side-list" aria-label={tx("Open or waiting projects")}>

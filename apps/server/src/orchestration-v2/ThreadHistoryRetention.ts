@@ -1,5 +1,5 @@
 /**
- * Retention of old thread history, on by default (Settings > Storage:
+ * Retention of old thread history, on by default (Settings > Machines > Storage:
  * deleted chats 7 days, archived chats 2 days, every other chat's raw event
  * log 7 days). A policy entry of null turns that part off.
  *

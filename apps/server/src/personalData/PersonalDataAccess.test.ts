@@ -209,7 +209,7 @@ it.effect("another machine's work is refused by name until its source is allowed
       assert.equal(refused.code, "capability_denied");
       assert.include(refused.message, "Gmail");
       assert.include(refused.message, "m4");
-      assert.include(refused.message, "Settings > Google > Other machines");
+      assert.include(refused.message, "Settings > Persi > Google account > Other machines");
 
       const service = yield* PersonalDataAccess.PersonalDataAccess;
       yield* service.set(

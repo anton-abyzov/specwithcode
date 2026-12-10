@@ -1,6 +1,6 @@
 /**
  * The `server.getStorageCleanupPlan` and `server.runStorageCleanup` handlers:
- * Settings > Storage's list of what the cleanup would remove and keep, and its
+ * Settings > Machines > Storage's list of what the cleanup would remove and keep, and its
  * "Clean up now" button. Both call the storage cleanup service the server
  * started, never a second one: two services would run two sweeps over the same
  * folders. Registered apart from ws.ts (see `WsStorageCleanupRpcGroup`).

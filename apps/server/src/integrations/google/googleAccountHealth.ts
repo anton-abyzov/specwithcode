@@ -57,7 +57,7 @@ export type GoogleProjectStatus = typeof GoogleProjectStatus.Type;
 const googleCallerName = (assistant: boolean) => (assistant ? "Persi" : "this project");
 
 export const googleServiceOff = (label: string, assistant: boolean, which = "") =>
-  `${label} is not turned on for ${googleCallerName(assistant)}${which}. The user can turn it on under Settings > Google account.`;
+  `${label} is not turned on for ${googleCallerName(assistant)}${which}. The user can turn it on under Settings > Persi > Google account.`;
 
 export function projectGoogleStatus(input: {
   /** The caller is the personal assistant. */
@@ -85,10 +85,10 @@ export function projectGoogleStatus(input: {
           : "configured";
   const who = googleCallerName(input.assistant === true);
   const guidance = {
-    not_configured: `Open Settings > Google account and configure a Google client, then connect Google and enable services for ${who}.`,
-    disconnected: `Open Settings > Google account, connect Google, then enable the needed services for ${who}. Connections in other apps do not connect this Persi host.`,
-    project_access_required: `Open Settings > Google account and enable the needed services for ${who}.`,
-    scope_required: `Reconnect in Settings > Google account and approve the services enabled for ${who}.`,
+    not_configured: `Open Settings > Persi > Google account and configure a Google client, then connect Google and enable services for ${who}.`,
+    disconnected: `Open Settings > Persi > Google account, connect Google, then enable the needed services for ${who}. Connections in other apps do not connect this Persi host.`,
+    project_access_required: `Open Settings > Persi > Google account and enable the needed services for ${who}.`,
+    scope_required: `Reconnect in Settings > Persi > Google account and approve the services enabled for ${who}.`,
     configured:
       "Saved Google sign-in and access are available. Live access has not been checked; use checkConnection: true before relying on it.",
   }[connectionState];
@@ -174,7 +174,7 @@ export function googleHealthFailure(
     return {
       service,
       status: "authentication_failed",
-      message: "Google did not accept the sign-in. Reconnect in Settings > Google account.",
+      message: "Google did not accept the sign-in. Reconnect in Settings > Persi > Google account.",
     };
   if (error.status === 403)
     return {
@@ -195,6 +195,7 @@ export function googleHealthFailure(
   return {
     service,
     status: "error",
-    message: "Google access could not be verified. Check Settings > Google account and try again.",
+    message:
+      "Google access could not be verified. Check Settings > Persi > Google account and try again.",
   };
 }

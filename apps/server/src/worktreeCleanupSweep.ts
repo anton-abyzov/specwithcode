@@ -3,7 +3,7 @@
  * "plan" lists every chat folder with what the sweep would do and why, and
  * changes nothing, not even a fetch: it compares with the default branch as
  * last fetched; "apply" gathers the same facts, asks the same decision
- * (finishedWorktrees.ts) and removes what it allows. Settings > Storage shows
+ * (finishedWorktrees.ts) and removes what it allows. Settings > Machines > Storage shows
  * the plan, so what a person reads is what the sweep does.
  *
  * Chats are grouped by the real path of their folder: a worker and its

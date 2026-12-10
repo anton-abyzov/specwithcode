@@ -37,8 +37,10 @@ describe("routine templates", () => {
     expect(prompt).toContain("Briefing preferences");
     // Persi's own words: a topic, its memory, and one name for the settings page.
     expect(prompt).toContain("previous briefing in this topic");
-    expect(prompt).toContain("Settings > Google account");
-    expect(PROACTIVE_BRIEFING_PROMPT).not.toMatch(/this (project|thread)\b|Settings > Google,/);
+    expect(prompt).toContain("Settings > Persi > Google account");
+    expect(PROACTIVE_BRIEFING_PROMPT).not.toMatch(
+      /this (project|thread)\b|Settings >( Persi >)? Google,/,
+    );
     expect(routineTemplate("proactive-briefing")!.suggestedCadence).toEqual({
       type: "fixed_time",
       timeOfDay: "08:00",

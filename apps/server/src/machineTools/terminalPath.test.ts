@@ -151,7 +151,7 @@ describe("syncTerminalPath", () => {
         'for _swc_dir in "$HOME/.local/bin" "$HOME/.specwithcode/commands"; do',
       );
       expect(read()).not.toContain("providers/bin");
-      expect(read()).toContain("Settings > General > Use these commands in Terminal");
+      expect(read()).toContain("Settings > Machines > Updates > Use these commands in Terminal");
       expect(NodeFS.readlinkSync(NodePath.join(commands(), "node"))).toBe(
         NodePath.join(node, "node"),
       );

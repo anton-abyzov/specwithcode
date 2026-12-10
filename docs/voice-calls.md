@@ -6,7 +6,7 @@ Voice is in the coordinator composer of the Mac and Linux desktop apps. The phon
 
 Speech to text is whisper.cpp, bundled in the app, with the Whisper `small` q5_1 model. Replies use Piper with the `en_US-lessac-medium` voice unless ElevenLabs is selected. The first call or dictation downloads about 268 MB, after consent, from pinned URLs checked by SHA-256, into `~/.specwithcode/voice`. After that no network call is made and audio never leaves the machine. Spoken replies are English only. Linux has no system microphone switch for the app to read, so the in-app consent and the per-window permission check are the gate.
 
-Dictation and calls listen in the language chosen in Settings › General › Dictation language. **System** is the computer's language. **Detect from speech** (Linux only) works out the language of each phrase; it runs the model twice, so a phrase takes about one and a half times as long, and background noise can come back as words in any language.
+Dictation and calls listen in the language chosen in Settings › Persi › Dictation language. **System** is the computer's language. **Detect from speech** (Linux only) works out the language of each phrase; it runs the model twice, so a phrase takes about one and a half times as long, and background noise can come back as words in any language.
 
 Three things keep a phrase quick and clean:
 

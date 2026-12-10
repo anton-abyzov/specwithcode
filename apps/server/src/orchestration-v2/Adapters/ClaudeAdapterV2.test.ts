@@ -4067,7 +4067,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* Queue.take(harness.terminalReceipts);
         assert.isTrue(yield* harness.hasPendingBackgroundWork);
 
-        // A Settings > Agents edit changes the resolved rules for every thread.
+        // A Settings > Instructions edit changes the resolved rules for every thread.
         yield* harness.runtime.startTurn(
           turn(2, { agentInstructions: "Edited rules", claudeWorkflowMode: "automatic" }),
         );

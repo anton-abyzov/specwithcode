@@ -81,7 +81,7 @@ function Choice<Value extends string>({
 }
 
 /**
- * Settings → Quick ask (1678): the pop-up a global shortcut opens over any app. Every row
+ * Settings → App → Quick ask (1678): the pop-up a global shortcut opens over any app. Every row
  * is saved on this device.
  */
 export function QuickAskSettings() {

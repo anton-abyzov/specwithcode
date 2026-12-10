@@ -264,7 +264,7 @@ specwithcode project add ~/code/<repo>
 
 A project that is not shared is matched by that remote. A shared project is
 matched only by its linked copies, so link the worker's copy to it from
-**Settings > Project > Machines** ([Shared projects](./shared-projects.md)).
+**Settings > Projects > Project > Machines** ([Shared projects](./shared-projects.md)).
 
 Install the project's toolchain on the
 worker as you would on any machine. Nothing is synchronized between machines:

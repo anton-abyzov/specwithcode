@@ -19,7 +19,7 @@ export const PAIRING_CODE_CLIPBOARD_MS = 120_000;
 
 /**
  * Why pairing Chrome is the safer way to give agents a browser. First-run's
- * row, Settings > Chrome and the Connect Chrome card all say it with these
+ * row, Settings > Machines > Chrome and the Connect Chrome card all say it with these
  * strings, so the three can never drift apart.
  */
 export function useChromeWhy() {
@@ -58,7 +58,7 @@ export type PairingCodeState =
   | { readonly kind: "failed"; readonly message: string };
 
 /**
- * The pairing steps both Settings > Chrome and first-run's row draw: the
+ * The pairing steps both Settings > Machines > Chrome and first-run's row draw: the
  * profile (where the desktop app can list Chrome's), Add to Chrome, and the
  * code, copied in one press without being shown.
  */

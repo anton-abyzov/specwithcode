@@ -83,8 +83,8 @@ function foundSystemLines(found: FoundSystem & { readonly proposalId: string | n
     ...(more > 0 ? [`- and ${more} more file${more === 1 ? "" : "s"} beside them`] : []),
     "Read these files first and reuse their token names (CSS variables) and components; don't invent a palette or new components.",
     found.proposalId === null
-      ? "To import it: design_system_scan, then design_system_propose with these paths; the user confirms it in Settings > Design systems."
-      : `Its import waits for my review in Settings > Design systems (proposal ${found.proposalId}). Once I confirm it, design_system_list gives its id; then set_design_system to it.`,
+      ? "To import it: design_system_scan, then design_system_propose with these paths; the user confirms it in Settings > Projects > Design systems."
+      : `Its import waits for my review in Settings > Projects > Design systems (proposal ${found.proposalId}). Once I confirm it, design_system_list gives its id; then set_design_system to it.`,
   ];
 }
 

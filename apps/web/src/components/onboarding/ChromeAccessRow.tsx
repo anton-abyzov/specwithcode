@@ -106,7 +106,7 @@ export function ChromeAccessRowView({
                       asking: state.asking?.machine ?? "",
                     })
                   : tx(
-                      "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.",
+                      "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.",
                       { asking: state.asking?.machine ?? "" },
                     )
                 : state.kind === "not-answering"

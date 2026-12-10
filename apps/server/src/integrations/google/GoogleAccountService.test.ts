@@ -561,7 +561,7 @@ it.effect("names Persi, not a project, when the assistant lacks a service", () =
       yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
       assert.include(
         failureDetail(yield* Effect.exit(google.gmailSearch(AIDE_PROJECT, { query: "x" }))),
-        "Gmail is not turned on for Persi. The user can turn it on under Settings > Google account.",
+        "Gmail is not turned on for Persi. The user can turn it on under Settings > Persi > Google account.",
       );
       assert.include(
         (yield* google.projectAccess(AIDE_PROJECT)).guidance,

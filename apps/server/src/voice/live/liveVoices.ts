@@ -1,8 +1,8 @@
 /**
  * The voices a live session can speak in (1705 AC-01, AC-02): GPT-Live's
  * built-in voices, and the voices in the owner's ElevenLabs account when an
- * ElevenLabs key is saved on this machine (the key Settings > Voice already
- * keeps for spoken replies, D-04). With an ElevenLabs voice, GPT-Live still
+ * ElevenLabs key is saved on this machine (the key the composer's voice settings already
+ * keep for spoken replies, D-04). With an ElevenLabs voice, GPT-Live still
  * hears and answers; this machine speaks its answers through ElevenLabs
  * (`elevenLabsSpeaker.ts`). The key never leaves this machine and no call
  * returns it.
@@ -250,7 +250,7 @@ export const makeLiveVoices = (
     return { list, elevenLabsKey, request };
   });
 
-/** The ElevenLabs key from Settings > Voice, when one is saved and team rules allow it. */
+/** The ElevenLabs key from the composer's voice settings, when one is saved and team rules allow it. */
 const settingsKey = Effect.gen(function* () {
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
   if (!teamRulesProviderAllowed(yield* currentTeamRules, "elevenLabs")) return null;

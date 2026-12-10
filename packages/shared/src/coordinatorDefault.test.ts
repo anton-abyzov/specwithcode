@@ -161,7 +161,7 @@ describe("resolveCoordinatorModelSelection", () => {
   const scoped = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-mini" };
   const host = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
 
-  it("takes the saved model, then the thread's, the worker default, Settings > Defaults, the host", () => {
+  it("takes the saved model, then the thread's, the worker default, Settings > Models > Defaults, the host", () => {
     const all = {
       saved,
       coordinatorThreadModel: thread,

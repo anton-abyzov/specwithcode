@@ -7,7 +7,7 @@ import { findStaleSettingsPaths } from "./settingsMenuLint.ts";
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 /** Shipped text that sends a person to a place in the app's Settings. */
-const SCANNED = /\.(ts|tsx|js|mjs|cjs|md|mdx|astro|json|yml|yaml)$/;
+const SCANNED = /\.(ts|tsx|js|mjs|cjs|md|mdx|astro|json|yml|yaml|html)$/;
 /**
  * Left out: the mobile apps, whose Settings screens differ; release history;
  * vendored sources; dated research and reports; this lint's own examples.

@@ -254,7 +254,7 @@ describe("buildRuntimeInstructions", () => {
 });
 
 describe("agent instructions", () => {
-  it("leads with the Settings > Agents rules when there are any", () => {
+  it("leads with the Settings > Instructions rules when there are any", () => {
     const instructions = buildRuntimeInstructions({
       harness: "Cursor",
       agentInstructions: "  Never block-wait on another thread.  ",

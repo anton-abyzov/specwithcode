@@ -1,6 +1,6 @@
 /**
  * Plain-language capability metadata, OAuth scope descriptions, security
- * boundaries, and dependency helpers for Settings > Google account.
+ * boundaries, and dependency helpers for Settings > Persi > Google account.
  *
  * Wire IDs (`gmail`, `calendar`, `drive`, `gmailDrafts`) stay unchanged so
  * older and newer machines interoperate.

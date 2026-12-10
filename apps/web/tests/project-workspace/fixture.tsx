@@ -280,7 +280,7 @@ createRoot(document.getElementById("root")!).render(
       />
     </main>
   ) : search.has("overrides-panel") ? (
-    // `?overrides&overrides-panel`: Settings > Project > Overrides on its own, for overrides-check.mjs.
+    // `?overrides&overrides-panel`: Settings > Projects > Project > Overrides on its own, for overrides-check.mjs.
     <ToastProvider>
       <main className="min-h-screen bg-background px-4 py-6 sm:px-10">
         <div className="mx-auto max-w-3xl">

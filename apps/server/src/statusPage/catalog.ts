@@ -518,7 +518,7 @@ export function buildStatusServices(input: StatusInputs): ReadonlyArray<BuiltSer
           ? "degraded"
           : "major_outage";
     const detail = dormant
-      ? `Offline for ${formatDuration(input.now - offlineSince)}; not counted in the overall status. Remove it in Settings, Machines, if it is gone for good.`
+      ? `Offline for ${formatDuration(input.now - offlineSince)}; not counted in the overall status. Remove it in Settings > Machines if it is gone for good.`
       : machine.status === "reachable"
         ? `Reachable at ${machine.url}`
         : machine.status === "identity-mismatch"

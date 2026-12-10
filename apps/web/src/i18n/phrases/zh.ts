@@ -2953,8 +2953,8 @@ export const zh: PhraseCatalog = {
   "New thread in {activeProjectName}": "在 {activeProjectName} 中新建会话",
   "Thread title": "会话标题",
   "Chrome is not connected on {machine}": "{machine} 上未连接 Chrome",
-  "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "从“设置 › Chrome”复制配对码，粘贴到智能体应使用的 Chrome 配置文件中的 Persi Browser 弹窗里，然后让智能体重试。",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "从“设置 › 电脑 › Chrome”复制配对码，粘贴到智能体应使用的 Chrome 配置文件中的 Persi Browser 弹窗里，然后让智能体重试。",
   "Connect Chrome on {machine}": "在 {machine} 上连接 Chrome",
   "More composer controls": "更多输入框控件",
   Mode: "模式",
@@ -5411,8 +5411,8 @@ export const zh: PhraseCatalog = {
   "This window cannot pair a browser with {machine}.": "此窗口无法将浏览器与 {machine} 配对。",
   "Chrome is not installed on {machine}.": "{machine} 上未安装 Chrome。",
   "{asking} asks to use this Chrome for its threads.": "{asking} 请求在其会话中使用此 Chrome。",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking} 请求在其会话中使用此 Chrome。此窗口无法回应：请在可以更改权限的 设置 > Chrome 中回应。",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking} 请求在其会话中使用此 Chrome。此窗口无法回应：请在可以更改权限的 设置 > 电脑 > Chrome 中回应。",
   "Paired, not answering. Open Chrome, or reconnect.": "已配对，无响应。请打开 Chrome 或重新连接。",
   "{profiles}: an older extension.": "{profiles}：扩展程序版本较旧。",
   "Update the extension": "更新扩展程序",

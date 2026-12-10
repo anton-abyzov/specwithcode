@@ -3,7 +3,7 @@
  * What the `chrome_*` tools on studio-code do in a paired Chrome profile.
  * Plain async functions over the relay hub, so tests can drive them with a
  * fake extension. Threads share a profile and each drives only its own tabs;
- * every action lands in the audit list Settings › Chrome shows.
+ * every action lands in the audit list Settings › Machines › Chrome shows.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -79,12 +79,12 @@ export function noProfileHint(
   now: number,
 ): string {
   if (!last)
-    return `No Chrome profile is connected. Stop and ask the user to pair: Settings › Chrome has the pairing code, which they paste into the Persi Browser popup in the Chrome profile they want agents to use (installing the extension first if it is missing). Then call chrome_profiles again. ${OTHER_BROWSERS_LAST}`;
+    return `No Chrome profile is connected. Stop and ask the user to pair: Settings › Machines › Chrome has the pairing code, which they paste into the Persi Browser popup in the Chrome profile they want agents to use (installing the extension first if it is missing). Then call chrome_profiles again. ${OTHER_BROWSERS_LAST}`;
   const minutes = Math.max(0, Math.round((now - last.at) / 60_000));
   const gone = `No Chrome profile is connected. "${last.label}" disconnected ${minutes} min ago (${new Date(last.at).toISOString()}): ${last.reason.replace(/\.$/, "")}.`;
   const next = last.reason.startsWith("pairing code reset")
-    ? " The pairing code was reset: ask the user to paste the new code from Settings › Chrome into that profile's Persi Browser popup."
-    : " Its extension reconnects on its own; try again in a minute. If it is still missing, ask the user to click the Persi Browser icon in that Chrome profile (it shows OFF or !) and press Reconnect, or paste the code from Settings › Chrome if it says Not paired.";
+    ? " The pairing code was reset: ask the user to paste the new code from Settings › Machines › Chrome into that profile's Persi Browser popup."
+    : " Its extension reconnects on its own; try again in a minute. If it is still missing, ask the user to click the Persi Browser icon in that Chrome profile (it shows OFF or !) and press Reconnect, or paste the code from Settings › Machines › Chrome if it says Not paired.";
   return `${gone}${next} ${OTHER_BROWSERS_LAST}`;
 }
 

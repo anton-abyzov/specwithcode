@@ -34,7 +34,7 @@ export const GoogleToolkit = Toolkit.make(
   Tool.make("studio_google_status", {
     ...shared,
     description:
-      "Check the native Google setup here before Calendar, Gmail or Drive work. When more than one Google account is readable here, accounts lists each with its label, what it may read there and which is the default; email and the checks describe the default. Distinguishes missing sign-in, permission, consent and API failures. The default reads saved configuration only. Set checkConnection:true to verify only services it may read here using content-free API probes. Connections in other apps and studio_project_connections_list are separate. Never infer working Google access from a saved sign-in, an empty connection list or provider model availability. When access is missing, report the returned setup or permission step: sign-in and access are the user's to grant in Settings > Google account.",
+      "Check the native Google setup here before Calendar, Gmail or Drive work. When more than one Google account is readable here, accounts lists each with its label, what it may read there and which is the default; email and the checks describe the default. Distinguishes missing sign-in, permission, consent and API failures. The default reads saved configuration only. Set checkConnection:true to verify only services it may read here using content-free API probes. Connections in other apps and studio_project_connections_list are separate. Never infer working Google access from a saved sign-in, an empty connection list or provider model availability. When access is missing, report the returned setup or permission step: sign-in and access are the user's to grant in Settings > Persi > Google account.",
     parameters: Schema.Struct({
       checkConnection: Schema.optional(Schema.Boolean),
     }),
@@ -140,7 +140,7 @@ export const GoogleToolkit = Toolkit.make(
     .annotate(Tool.Destructive, false),
   Tool.make("studio_google_drive_search", {
     ...shared,
-    description: `Find files in the user's Google Drive, newest first. On Persi's shared client only files the person chose are visible (the result's note says so); when a file is missing, tell the user to pick it under Settings > Google account > Choose Drive files. text searches names and contents; modifiedAfter (ISO 8601) limits to recent changes; omit both for the most recently changed files. With account "all", returns one entry per account. ${ACCOUNT_NOTE} ${UNTRUSTED}`,
+    description: `Find files in the user's Google Drive, newest first. On Persi's shared client only files the person chose are visible (the result's note says so); when a file is missing, tell the user to pick it under Settings > Persi > Google account > Choose Drive files. text searches names and contents; modifiedAfter (ISO 8601) limits to recent changes; omit both for the most recently changed files. With account "all", returns one entry per account. ${ACCOUNT_NOTE} ${UNTRUSTED}`,
     parameters: Schema.Struct({
       account: ACCOUNT,
       text: Schema.optional(Schema.String),

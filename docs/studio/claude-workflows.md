@@ -44,6 +44,6 @@ The native path uses Claude Code authentication. Anthropic Managed Agents beta w
 
 ## Local candidate
 
-`specweave-studio-workflows` starts a separate local candidate and prints its loopback URL. Open that URL, then Settings → Agents. The command does not open a browser automatically. Its default profile is `~/.local/share/specweave-studio-workflow-candidate`; projects and settings in the regular Persi profile are separate.
+`specweave-studio-workflows` starts a separate local candidate and prints its loopback URL. Open that URL, then Settings → Instructions. The command does not open a browser automatically. Its default profile is `~/.local/share/specweave-studio-workflow-candidate`; projects and settings in the regular Persi profile are separate.
 
 The installed candidate is retained under `~/.local/share/specweave-studio-workflows/releases/`, including its web client and runtime dependencies. Its launcher does not depend on a development worktree. The regular `specweave-studio` command continues to select the regular installation.

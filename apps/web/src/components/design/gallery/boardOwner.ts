@@ -9,7 +9,7 @@ import type { OwnerProject } from "../systems/reviewModel";
 import type { GalleryProject } from "./DesignActions";
 import type { GalleryScope } from "./galleryModel";
 
-/** Settings > Design systems, defaulting new systems to the board's project when it takes them. */
+/** Settings > Projects > Design systems, defaulting new systems to the board's project when it takes them. */
 export const designSystemsHref = (project: GalleryProject | null) =>
   project === null || project.unavailable !== undefined
     ? "/settings/design-systems"
@@ -132,7 +132,7 @@ export function problemShownBeyondItsBoard(
 }
 
 /**
- * The design-system problems Settings > Design systems lists below its lost folders.
+ * The design-system problems Settings > Projects > Design systems lists below its lost folders.
  * Settings is the only place these show, so only an archived or automated project's
  * missing folder is left out; its other problems stay.
  */

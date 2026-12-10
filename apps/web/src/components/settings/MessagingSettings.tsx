@@ -75,7 +75,7 @@ export function MessagingSettingsPanel() {
   const [projectDraft, setProjectId] = useState<ProjectId | null>(null);
 
   const allProjects = useProjects();
-  // A hidden personal assistant (Settings → General) is not offered, but the one
+  // A hidden personal assistant (Settings → Persi) is not offered, but the one
   // the channel already uses stays listed so nothing changes on its own.
   const aideEnabled = useAideEnabled();
   const savedProjectId = status?.projectId ?? null;

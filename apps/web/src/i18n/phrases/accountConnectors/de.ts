@@ -3,7 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** The claude.ai connectors group of Settings > Integrations (1559). */
 export const accountConnectorsDe: PhraseCatalog = {
   "From your claude.ai account ({machine})": "Aus deinem claude.ai-Konto ({machine})",
-  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them at claude.ai > Settings > Connectors. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
+  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them in Claude's Settings > Connectors on claude.ai. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
     "Claude Code auf {machine} erhält diese aus dem claude.ai-Konto, bei dem es angemeldet ist. Füge sie unter claude.ai > Einstellungen > Konnektoren hinzu oder entferne sie dort. Nur Claude-Code-Threads auf {machine} nutzen sie; ein anderer Rechner kann bei einem anderen Konto angemeldet sein.",
   "Not responding": "Antwortet nicht",
   "Checking {machine}…": "{machine} wird geprüft…",

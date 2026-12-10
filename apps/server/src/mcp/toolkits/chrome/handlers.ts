@@ -386,7 +386,7 @@ const listProfiles = (threadId: string, named: string | undefined) =>
           profiles: result.profiles.map((profile) => ({ ...profile, machine: target.machine.id })),
           hint:
             result.profiles.length === 0
-              ? `No Chrome profile is paired on ${target.machine.label}. Call chrome_profiles without machine to see every machine, or ask the user to pair one in Settings › Chrome on ${target.machine.label}. ${OTHER_BROWSERS_LAST}`
+              ? `No Chrome profile is paired on ${target.machine.label}. Call chrome_profiles without machine to see every machine, or ask the user to pair one in Settings › Machines › Chrome on ${target.machine.label}. ${OTHER_BROWSERS_LAST}`
               : `These profiles are on ${target.machine.label}: pass machine "${target.machine.id}" to the other chrome_* tools, with profile when there are several. Without machine they use this machine's Chrome when one is paired here.`,
         };
       }
@@ -527,7 +527,7 @@ const notForAgents = new BrowserExtensionToolError({
 /**
  * Only another machine's worker grant may call chrome_peer: an MCP client
  * signed in under that machine's worker name, with more than read access,
- * and allowed by the owner in Settings › Chrome here. The name is the
+ * and allowed by the owner in Settings › Machines › Chrome here. The name is the
  * client's own choice, so the owner's answer for that one grant is what
  * lets it in.
  */
@@ -552,7 +552,7 @@ const requirePeer = (caller: ChromePeerInput["caller"]) =>
     });
     if (state === "allowed") return client;
     const here = extension.hub.machineName();
-    const where = `Settings \u203a Chrome on ${here}`;
+    const where = `Settings \u203a Machines \u203a Chrome on ${here}`;
     return yield* new BrowserExtensionToolError({
       code: "needs_approval",
       reason:

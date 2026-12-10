@@ -192,7 +192,7 @@ export const makeDiscovery = Effect.gen(function* () {
     type: "api",
     kind: "bitbucket",
     label: "Bitbucket",
-    installHint: "Add a Bitbucket token in Settings → Source Control.",
+    installHint: "Add a Bitbucket token in Settings → Projects → Source Control.",
     probeAuth: bitbucket.probeAuth,
   } satisfies SourceControlApiDiscoverySpec;
 });

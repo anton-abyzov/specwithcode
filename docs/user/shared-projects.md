@@ -20,7 +20,7 @@ hover its row to see each machine and what its copy does, for example
 | Runs workers    | Ordinary threads and workers run here as before. This copy's own coordinator is kept as read-only history and takes no messages.                                                                                                                                            |
 | Handoff pending | A coordinator handoff has started and not finished. Reconnect both machines to finish it.                                                                                                                                                                                   |
 
-**Settings > Project > Machines** lists every copy with its machine, folder and
+**Settings > Projects > Project > Machines** lists every copy with its machine, folder and
 role.
 
 ## Link two copies
@@ -46,7 +46,7 @@ example an EasyChamp folder on the M4 and another on the M3.
      (its own goal and instructions are no longer used, and its own coordinator
      stops, with that conversation kept there as history). Linking never
      changes which machine is main.
-   - **Settings > Project > Machines**, opened from the project's settings:
+   - **Settings > Projects > Project > Machines**, opened from the project's settings:
      **Link…** next to **Link with a project on another machine**.
 3. Pick the other copy. Projects on your other machines are listed, the likely
    copies first, with how their repositories compare, for example "Same root
@@ -111,7 +111,7 @@ reuses the same operation.
 
 If the kept machine goes offline after the other copy joined, the other copy
 already defers to the kept coordinator and sending messages keeps working.
-**Settings > Project > Machines** then shows "Joined, but <machine> does not list
+**Settings > Projects > Project > Machines** then shows "Joined, but <machine> does not list
 it yet." with **Finish linking**, which completes the last step when that machine
 is back.
 
@@ -127,7 +127,7 @@ app never links or clones without your click.
 
 ## Unlink a copy
 
-In **Settings > Project > Machines**, choose **Unlink** next to a copy that runs
+In **Settings > Projects > Project > Machines**, choose **Unlink** next to a copy that runs
 workers. That copy becomes its own project again: it gets a new identity and an
 active coordinator, with a copy of the kept notes it lacks (and a second, named
 copy of any note whose text differs). Its own notes are never replaced. The
@@ -162,7 +162,7 @@ coordinator's notes, goal or instructions change while the two machines can
 reach each other.
 
 If the coordinator's machine has been unreachable for at least 10 minutes,
-**Settings > Project > Machines** shows **Take over coordinator here** next to
+**Settings > Projects > Project > Machines** shows **Take over coordinator here** next to
 each copy that runs workers. Before then it says how many minutes are left.
 Choose it and confirm once. That copy becomes the coordinator and starts from
 the notes, goal and instructions it last copied. A note of its own with
@@ -186,7 +186,7 @@ coordinator's machine goes quiet, for example while your laptop lid is closed.
 It is off until you turn it on, and only the Persi desktop app can turn
 it on, with full access to every machine involved.
 
-In **Settings > Project > Machines**, under **If this Mac goes quiet**, pick the
+In **Settings > Projects > Project > Machines**, under **If this Mac goes quiet**, pick the
 copy in **Take over automatically on**, then pick **After**: 5 (the default), 15, 30 or 60
 minutes. The app then asks each machine that runs this project's workers to let
 that copy reach them. Each row shows **Ready** or **Not ready**, with the reason,
@@ -270,7 +270,7 @@ clones them for you.
   machine already has, wherever it is, and clones one its task needs from the
   remote, wherever suits that machine. It does not need the coordinator's
   layout.
-- **Settings > Project > Machines** says, for every other copy, which
+- **Settings > Projects > Project > Machines** says, for every other copy, which
   repositories it holds, compared by remote and found anywhere in that copy's
   folder. **Clone from origin on <machine>** clones the missing ones there with
   that machine's own Git sign-in, only when you click it.

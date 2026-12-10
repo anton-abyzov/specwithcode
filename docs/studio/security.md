@@ -39,8 +39,8 @@ CLIProxyAPI is a separate open-source program that signs in to several Claude, C
 subscriptions and offers them as one API endpoint. Persi does not need it. Persi runs agents
 through the official Codex and Claude Code CLIs on each machine, which bypass the hub entirely.
 
-Persi's only use of a hub is read-only usage plus one action: under **Settings → Providers → Usage
-providers → Add hub** it reads each pooled Codex account's 5-hour and weekly limits, banked resets and
+Persi's only use of a hub is read-only usage plus one action: under **Settings → Providers → Usage reporting → Add hub**
+it reads each pooled Codex account's 5-hour and weekly limits, banked resets and
 credit balance so they appear in **Usage → Limits**, and it can redeem a banked Codex reset. It skips
 Claude accounts in a hub and never asks the hub to use their tokens: Anthropic does not let other apps
 collect, use or relay Claude.ai sign-ins, or route requests through Pro, Max or Ultra plans on behalf

@@ -416,7 +416,7 @@ export const OrchestratorMcpDelegateReview = Schema.Struct({
   crossFamily: Schema.Boolean,
   chosenBy: Schema.Literals(["review-order", "caller"]).annotate({
     description:
-      "review-order: picked from the project's reviewer order (Settings > Adversarial review) and the increment's review policy; caller: the model named in target.",
+      "review-order: picked from the project's reviewer order (Settings > Models > Tracks > Adversarial review) and the increment's review policy; caller: the model named in target.",
   }),
   policy: Schema.optional(
     Schema.String.annotate({ description: "The increment's spec.md `## Review` policy." }),

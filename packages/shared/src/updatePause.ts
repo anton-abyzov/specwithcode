@@ -21,7 +21,7 @@ export function updatesMayPauseWork(settings: UpdatePauseSettings | null | undef
   );
 }
 
-/** The setting as people see it: Settings > General > Updates, and each machine's card. */
+/** The setting as people see it: Settings > Machines > Updates, and each machine's card. */
 export const UPDATE_PAUSE_SETTING_NAME = "Pause running work for updates";
 
 /** Why a busy machine was left on its version: the owner's choice, never a failure. */

@@ -29,7 +29,7 @@ const CHAIN = new RegExp(String.raw`Settings${SEPARATOR}(${STEP}(?:${SEPARATOR}$
  * Settings, Chrome's or GitHub's own settings, a phone's Settings app).
  */
 const OTHER_SETTINGS_OWNERS =
-  /(?:System|Windows|iOS|iPhone|iPad|Android|Apple|macOS|GitHub|repository|repo|Chrome's|browser|phone|device|Cursor|VS Code|Codex|Claude|Gemini|Google Cloud|Cloudflare|Tailscale|Xcode|Play Console|Console|App Store|mobile app|the mobile|Simulator|Linux|GNOME|KDE)['’]?s?\s*\**$/i;
+  /(?:System|Windows|iOS|iPhone|iPad|Android|Apple|macOS|GitHub|repository|repo|Chrome's|browser|phone|device|Cursor|VS Code|Codex|Claude|Gemini|Google Cloud|Cloudflare|Tailscale|Xcode|Play Console|Console|App Store|Android Studio|mobile app|the mobile|Simulator|Linux|GNOME|KDE)['’]?s?\s*(?:>|›|→)?\s*\**$/i;
 
 function stepName(step: string): string {
   return step
@@ -50,9 +50,14 @@ export function findStaleSettingsPaths(text: string): SettingsMenuIssue[] {
   for (const match of text.matchAll(CHAIN)) {
     const before = text.slice(Math.max(0, match.index - 40), match.index);
     if (OTHER_SETTINGS_OWNERS.test(before)) continue;
+    // A translated Claude Console hint keeps the owner elsewhere in its sentence.
+    if (/\bClaude Console\b/.test(text)) continue;
     const after = text.slice(match.index + match[0].length, match.index + match[0].length + 40);
     if (
-      /^\W*(?:in|of|on) (?:the )?(?:Claude|Google Cloud|Anthropic|GitHub|Apple|Play)\b/i.test(after)
+      // "Settings → Workspaces in the Claude Console": the owner follows the chain.
+      /\b(?:in|of|on) (?:the )?(?:Claude|Google Cloud|Anthropic|GitHub|Apple|Play|mobile app|iOS|Android)\b/i.test(
+        `${match[0]}${after}`,
+      )
     )
       continue;
     const steps = match[1]!.split(new RegExp(SEPARATOR)).map(stepName);

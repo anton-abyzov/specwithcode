@@ -17,12 +17,12 @@ One control in the conversation's header holds both, on desktop, web and the pho
 
 On desktop and web the header button is an icon with no text, the same in a thread, the coordinator and a chat. Hover or focus it to read both settings: "Agent replies in this project: Concise" and "Conversation shows: Folded steps", each with one line on what that value does, plus "Applies to: This thread" when the thread has its own level and the shortcut for the next level. Click it for the choices. The button's accessible name always carries both values ("Agent replies: Concise. Show: Folded steps (this thread)"), and it is highlighted while the thread has its own level.
 
-On desktop and web ⌥⌘O (Ctrl+Alt+O) moves what the open thread shows to its next level: a thread with its own level moves that level, any other moves the default. A thread opened beside its project's coordinator is the open thread; with no thread open the default moves. The toast says which ("Show: Everything", "Show in this thread: Results only"). Settings > Appearance > What threads show and the command palette's "Change what threads show" set the default.
+On desktop and web ⌥⌘O (Ctrl+Alt+O) moves what the open thread shows to its next level: a thread with its own level moves that level, any other moves the default. A thread opened beside its project's coordinator is the open thread; with no thread open the default moves. The toast says which ("Show: Everything", "Show in this thread: Results only"). Settings > App > Appearance > What threads show and the command palette's "Change what threads show" set the default.
 
 ### On the phone
 
-- **iPhone**: the conversation's menu has Agent replies, Show (the three levels) and Applies to, in threads and the coordinator. Settings > Conversations > Show is the default for every thread on that phone.
-- **Android**: the list button in the conversation's header opens the same three groups, in threads and the coordinator. Settings > Conversations > Show is the default for every thread on that phone.
+- **iPhone**: the conversation's menu has Agent replies, Show (the three levels) and Applies to, in threads and the coordinator. The mobile app's Settings > Conversations > Show is the default for every thread on that phone.
+- **Android**: the list button in the conversation's header opens the same three groups, in threads and the coordinator. The mobile app's Settings > Conversations > Show is the default for every thread on that phone.
 - Both keep the default and each thread's own level on the phone only. Agent replies changes the project's setting on the machine, when that machine takes per-project changes (`projectSettingsOverrideChanges`) and the phone may operate it; otherwise it is read-only with the reason, or absent on a server that predates the setting.
 
 ## Rows

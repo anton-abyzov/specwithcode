@@ -321,7 +321,7 @@ To reach a computer from the phone:
 If you cannot use Persi Connect, pair over your own network instead: see
 [remote access](./remote-access.md). The phone's browser also works, through the same page.
 
-If the app crashes during launch, open Settings → Diagnostics on the next launch that
+If the app crashes during launch, open Settings → Machines → Updates → Diagnostics on the next launch that
 succeeds. It lists startup crashes from the last 7 days with the error and component stack.
 Copy the report and paste it into a GitHub issue. Error messages can quote values from the
 app, so read it over before sharing.

@@ -100,7 +100,7 @@ const coordinatorRoutines = [
   },
 ].map((task) => ({ projectId: "project", lastRunStatus: "never", ...task }));
 
-/** The same routines as Settings > Routines lists them, with their prompts. */
+/** The same routines as Settings > Projects > Routines lists them, with their prompts. */
 export function managerRoutines(): ReadonlyArray<Record<string, unknown>> {
   return [
     ...coordinatorRoutines,

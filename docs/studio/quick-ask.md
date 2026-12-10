@@ -12,7 +12,7 @@ A small window that opens over any app, so a question reaches an agent without s
 
 The chord is registered with the system while the app runs. It also opens from File > Quick Ask and from the tray icon, which is the only way on Wayland: a Wayland session gives an app no shortcut that works in every other app.
 
-Change the chord in Settings > Quick ask. The recorder refuses a chord the system keeps for itself, one the app menu uses, one with no Control, Alt or Command key, and one that capture or an installed page already holds, and names the holder. It records in the main window only. When the saved chord cannot be registered, for example because another app took it, the page says "No shortcut is active." and nothing else is tried in its place.
+Change the chord in Settings > App > Quick ask. The recorder refuses a chord the system keeps for itself, one the app menu uses, one with no Control, Alt or Command key, and one that capture or an installed page already holds, and names the holder. It records in the main window only. When the saved chord cannot be registered, for example because another app took it, the page says "No shortcut is active." and nothing else is tried in its place.
 
 Capture's shortcut and this one go through one registry (`apps/desktop/src/quickEntry/GlobalShortcutRegistry.ts`), so two features can never hold the same chord.
 

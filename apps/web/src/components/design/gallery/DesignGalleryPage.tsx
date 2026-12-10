@@ -484,7 +484,7 @@ function ConnectedGallery({
   const connected = useEnvironment(environmentId)?.connection.phase === "connected";
 
   // The review proposal for a system found in a repository: in memory on the server, listed
-  // in Settings > Design systems, written only when the person imports it.
+  // in Settings > Projects > Design systems, written only when the person imports it.
   const proposeFound =
     (projectId: ProjectId) =>
     async (found: FoundSystem): Promise<Outcome<{ readonly id: string }>> => {

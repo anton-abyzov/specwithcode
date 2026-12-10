@@ -196,7 +196,7 @@ export const ProjectWorkspaceSettings = Schema.Struct({
    */
   notifications: Schema.optionalKey(Schema.String),
   /**
-   * Settings > Project > Secret files: extra files a folder copy treats as secrets.
+   * Settings > Projects > Project > Secret files: extra files a folder copy treats as secrets.
    * A pattern like a `.gitignore` line inside the folder (`config/*.local.json`), or
    * a `~/` path in the home folder (`~/.config/acme/token.json`). Absent: none.
    */

@@ -305,13 +305,13 @@ function credentialFix(failure: Tagged, repository: string, need: "write to" | "
   const account = text(failure.account);
   switch (failure.credentialSource) {
     case "settings":
-      return `Save a token that can ${need} ${repository} in Settings → Source Control, or remove the saved token so gh's logins are used.`;
+      return `Save a token that can ${need} ${repository} in Settings → Projects → Source Control, or remove the saved token so gh's logins are used.`;
     case "env":
       return `Set ${account ?? "GH_TOKEN"} to a token that can ${need} ${repository}, or unset it so gh's logins are used.`;
     default: {
       const grant =
         account === undefined ? "" : `, or give ${account} access to ${repository} on GitHub`;
-      return `Pick a GitHub account that can ${need} ${repository} in Settings → Source Control (run \`gh auth login\` on this machine first if gh does not hold one)${grant}.`;
+      return `Pick a GitHub account that can ${need} ${repository} in Settings → Projects → Source Control (run \`gh auth login\` on this machine first if gh does not hold one)${grant}.`;
     }
   }
 }
@@ -357,13 +357,13 @@ export function explainPullRequestOpenFailure(
     case "GitHubHostDisabledError":
       return {
         cause: `GitHub host ${host} is turned off in Settings`,
-        fix: "Turn it on in Settings → Source Control.",
+        fix: "Turn it on in Settings → Projects → Source Control.",
       };
     case "GitHubCliMissingError":
     case "GitHubCliUnavailableError":
       return {
         cause: "The GitHub CLI is not installed on this machine",
-        fix: "Install it and run `gh auth login`, or save a token in Settings → Source Control.",
+        fix: "Install it and run `gh auth login`, or save a token in Settings → Projects → Source Control.",
       };
     case "GitHubApiRateLimitError":
     case "GitHubCliRateLimitError":

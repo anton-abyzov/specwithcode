@@ -122,7 +122,7 @@ export function DraftMachinePicker(props: Props) {
         item.serverConfig?.environment.capabilities.cloudEnvironments === true,
     )?.environmentId ?? null,
   );
-  // A hidden personal assistant (Settings → General) is not offered as a destination.
+  // A hidden personal assistant (Settings → Persi) is not offered as a destination.
   const aideEnabled = useAideEnabled();
   const catalogProjects = useProjects();
   const projects = useMemo(

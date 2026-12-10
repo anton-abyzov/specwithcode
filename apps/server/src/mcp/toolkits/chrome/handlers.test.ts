@@ -88,7 +88,7 @@ const threads = Layer.succeed(ThreadManagementService.ThreadManagementService, {
  * Machine B: its own Chrome, reached only through chrome_peer as B's MCP
  * server runs it for A's worker grant.
  */
-/** The owner of B allows A's grant (session "grant") in Settings › Chrome. */
+/** The owner of B allows A's grant (session "grant") in Settings › Machines › Chrome. */
 const allowGrant = (extension: BrowserExtension.BrowserExtensionShape) => {
   extension.peerAccess({ id: "grant", machine: "Studio A", label: "x", environmentId: "env-a" });
   return extension.answerPeer("grant", true);
@@ -408,7 +408,7 @@ describe("Chrome on another machine", () => {
         title: "Title of t1",
       });
 
-      // B's Settings › Chrome shows the thread by title and machine.
+      // B's Settings › Machines › Chrome shows the thread by title and machine.
       const [profile] = b.extension.status().profiles;
       expect(profile!.threads).toEqual([
         expect.objectContaining({ title: "Title of t1", machine: "Studio A", tabs: 1 }),
@@ -594,7 +594,7 @@ describe("chrome_peer", () => {
       // A thread id no other test used, so no machine is remembered for it.
       const first = yield* a.exit("t-approval", "chrome_open", { url: "https://example.com/" });
       expect(JSON.stringify(first)).toContain("Waiting for approval");
-      expect(JSON.stringify(first)).toContain("Settings › Chrome");
+      expect(JSON.stringify(first)).toContain("Settings › Machines › Chrome");
       expect(b.extension.status().peers).toEqual([
         expect.objectContaining({ id: "grant", machine: "Studio A", state: "pending" }),
       ]);
