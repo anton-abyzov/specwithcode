@@ -2,7 +2,6 @@
 import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Startup step that runs before the app runtime, like macBundleName.
 import * as NodePath from "node:path";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Startup step that runs before the app runtime, like macBundleName.
 import * as NodeOS from "node:os";
 import { reregisterLaunchAgents, type ReregisterResult } from "../install/macSelfInstall.ts";
 import { LEGACY_BUNDLE_SUCCESSORS } from "./macBundleName.ts";

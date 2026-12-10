@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { BundleIdentity } from "../updates/macSwapInstall.ts";
 import {
+  candidateBundleNames,
   chooseDestination,
   decideSelfInstall,
   detectSelfInstall,
