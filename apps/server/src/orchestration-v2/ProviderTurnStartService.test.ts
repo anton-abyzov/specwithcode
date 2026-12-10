@@ -517,6 +517,8 @@ function makeLocalCommandHarness(input: {
   readonly listedCommands?: ReadonlyArray<string>;
   /** The decision the thread's shell still reports as waiting on the person. */
   readonly reportedBlocker?: string;
+  /** Shells of other threads the open decision links, by thread ID. */
+  readonly linkedShells?: Readonly<Record<string, Partial<OrchestrationV2ThreadShell>>>;
 }) {
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
@@ -928,18 +930,22 @@ function makeLocalCommandHarness(input: {
                 (item) => item.type === "user_input_request" && item.requestId === requestId,
               ),
             })),
-          getThreadShell: () =>
+          getThreadShell: (requestedId) =>
             Effect.succeed(
-              input.reportedBlocker === undefined
-                ? null
-                : ({
-                    reportedBlocker: input.reportedBlocker,
-                    lineage: {
-                      parentThreadId: null,
-                      relationshipToParent: null,
-                      rootThreadId: threadId,
-                    },
-                  } as unknown as OrchestrationV2ThreadShell),
+              input.linkedShells?.[requestedId] !== undefined
+                ? (input.linkedShells[requestedId] as OrchestrationV2ThreadShell)
+                : requestedId !== threadId && input.linkedShells !== undefined
+                  ? null
+                  : input.reportedBlocker === undefined
+                    ? null
+                    : ({
+                        reportedBlocker: input.reportedBlocker,
+                        lineage: {
+                          parentThreadId: null,
+                          relationshipToParent: null,
+                          rootThreadId: threadId,
+                        },
+                      } as unknown as OrchestrationV2ThreadShell),
             ),
           getTurnStartContext: () =>
             Effect.succeed({
@@ -1806,6 +1812,37 @@ effectIt.effect("tells the agent which decision is still open when a person writ
     expect(sent).toContain("**Blockers:** none");
     expect(sent).not.toContain("not from the user");
     expect(sent.endsWith("What do you mean by Glass?")).toBe(true);
+  }),
+);
+
+effectIt.effect("tells the agent a passed-on question was settled in its topic (1772)", () =>
+  Effect.gen(function* () {
+    const relay =
+      "The question from [CPU check](studio://thread/thread%3Aworker-settled) is open, and [Release](studio://thread/thread%3Aworker-open) asks too.";
+    const harness = makeLocalCommandHarness({
+      text: "Retry once.",
+      startsRootRun: true,
+      reportedBlocker: relay,
+      linkedShells: {
+        "thread:worker-settled": {
+          activeRunId: null,
+          pendingRuntimeRequest: null,
+          reportedBlocker: null,
+        },
+        "thread:worker-open": {
+          activeRunId: null,
+          pendingRuntimeRequest: null,
+          reportedBlocker: "Ship 1.2 now?",
+        },
+      },
+    });
+
+    yield* harness.start;
+
+    const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
+    expect(sent).toContain('nothing open in "CPU check" now');
+    expect(sent).not.toContain('"Release" now');
+    expect(sent.endsWith("Retry once.")).toBe(true);
   }),
 );
 

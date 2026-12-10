@@ -2,8 +2,10 @@ import * as HandoffMode from "../handoff/HandoffMode.ts";
 import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrowTurns.ts";
 import {
   canCarryOpenDecisionNote,
+  linkedTopicsOf,
   openDecisionOf,
   sentFromPersonsPhone,
+  topicShowsNothingOpen,
   withOpenDecisionNote,
 } from "./openDecisionNote.ts";
 import {
@@ -37,6 +39,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
+  type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   type ProviderTurnId,
   RunId,
@@ -1522,6 +1525,21 @@ export const layer: Layer.Layer<
               .pipe(Effect.orElseSucceed(() => null)),
           )
         : null;
+      // A decision that passes on another topic's question is only as open as
+      // that topic: the agent is told which linked topics show nothing now,
+      // so it stops asking a question that was answered there (1772).
+      const settledTopics: string[] = [];
+      if (openDecision !== null)
+        for (const topic of linkedTopicsOf(openDecision).slice(0, 8)) {
+          let shell: OrchestrationV2ThreadShell | null = null;
+          for (const candidate of topic.candidates) {
+            shell = yield* projectionStore
+              .getThreadShell(ThreadId.make(candidate))
+              .pipe(Effect.orElseSucceed(() => null));
+            if (shell !== null) break;
+          }
+          if (topicShowsNothingOpen(shell)) settledTopics.push(topic.label);
+        }
       // Whose words start the turn. A card answer is stored as a server
       // message: the card records who answered it. A reply from the person's
       // phone is a server message too. Any other server message is an
@@ -1547,6 +1565,7 @@ export const layer: Layer.Layer<
         text: yield* withAskedQuestions(projectionStore, message, composedUserText),
         openDecision,
         sentByPerson: typedByPerson,
+        settledTopics,
       });
       // Inside the environment runtime: a fenced project or a moved folder is refused before
       // anything here touches a repository.
