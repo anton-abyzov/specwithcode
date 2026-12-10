@@ -7,6 +7,8 @@ import {
   coversQuotaAlertPeriod,
   driftedQuotaAlertPeriods,
   describeQuotaAlert,
+  dropSupersededSpentAlerts,
+  groupQuotaAlertsBySubscription,
   mergeSameAccountAlerts,
   quotaAlertAccountKeys,
   quotaAlertDismissals,
@@ -917,5 +919,123 @@ describe("alerts name the account (1713)", () => {
     const a = spent("claudeAgent:credential:x", ["m4"], 9 * HOUR_MS);
     const b = spent("claudeAgent:credential:y", ["win"], 96 * HOUR_MS);
     expect(mergeSameAccountAlerts([a, b], () => null)).toEqual([a, b]);
+  });
+});
+
+describe("stale spent readings and per-subscription groups (1755)", () => {
+  const fable = (leftPercent: number) => ({
+    id: "seven_day_fable",
+    title: "Fable weekly",
+    leftPercent,
+    ...(leftPercent === 0 ? { spent: true } : {}),
+    resetsAt: now + 3 * DAY,
+    long: true,
+    scoped: true,
+  });
+  const onWin = account({
+    accountKey: "claude:me@example.com",
+    driver: "claude",
+    machines: ["win"],
+    checkedAt: now - 5 * HOUR,
+    windows: [fable(0)],
+  });
+  const login = (key: string) => (key.endsWith("me@example.com") ? "claude|me@example.com" : null);
+
+  it("says how old a spent reading is once it is over an hour old", () => {
+    const [alert] = quotaAlerts([onWin], [], now);
+    expect(alert?.checkedAt).toBe(now - 5 * HOUR);
+    expect(describeQuotaAlert(alert!, "Claude Ultra", now)).toBe(
+      "Claude Ultra on win: Fable weekly limit used up, back in 3 days (as read 5 h ago)",
+    );
+    const fresh = quotaAlerts([{ ...onWin, checkedAt: now - 10 * 60_000 }], [], now)[0]!;
+    expect(describeQuotaAlert(fresh, "Claude Ultra", now)).toBe(
+      "Claude Ultra on win: Fable weekly limit used up, back in 3 days",
+    );
+  });
+
+  it("drops a spent line a newer reading of the same login answers with room", () => {
+    const onM5 = account({
+      accountKey: "claudeAgent:me@example.com",
+      driver: "claudeAgent",
+      machines: ["M5"],
+      checkedAt: now - 2 * 60_000,
+      windows: [fable(91)],
+    });
+    const alerts = quotaAlerts([onWin, onM5], [], now);
+    expect(alerts.map((alert) => alert.kind)).toEqual(["spent"]);
+    expect(dropSupersededSpentAlerts(alerts, [onWin, onM5], login)).toEqual([]);
+  });
+
+  it("keeps a spent line when the other reading is older, offline, spent too or another login", () => {
+    const other = (extra: Partial<QuotaAlertAccount>) =>
+      account({
+        accountKey: "claudeAgent:me@example.com",
+        driver: "claudeAgent",
+        machines: ["M5"],
+        checkedAt: now - 2 * 60_000,
+        windows: [fable(91)],
+        ...extra,
+      });
+    const alerts = quotaAlerts([onWin], [], now);
+    for (const reading of [
+      other({ checkedAt: now - 6 * HOUR }),
+      other({ offline: true }),
+      other({ windows: [fable(0)] }),
+      other({ accountKey: "claudeAgent:someone@example.com" }),
+      other({ checkedAt: null }),
+    ]) {
+      expect(dropSupersededSpentAlerts(alerts, [onWin, reading], login)).toHaveLength(1);
+    }
+  });
+
+  it("groups lines by subscription, each group dismissible on its own", () => {
+    const copilot = account({
+      accountKey: "copilot:subscription:abc",
+      driver: "copilot",
+      machines: ["M5", "m3"],
+      stillRuns: true,
+      windows: [
+        {
+          id: "premium",
+          title: "Premium requests",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 22 * DAY,
+          long: true,
+        },
+      ],
+    });
+    const claude = {
+      ...onWin,
+      windows: [
+        ...onWin.windows,
+        {
+          id: "seven_day",
+          title: "Weekly",
+          leftPercent: 70,
+          resetsAt: now + 20 * HOUR,
+          long: true,
+        },
+      ],
+    };
+    const alerts = quotaAlerts([claude, copilot], [], now);
+    const groups = groupQuotaAlertsBySubscription(alerts, (alert) => login(alert.accountKey));
+    expect(groups.map((group) => [group.key, group.alerts.map((alert) => alert.kind)])).toEqual([
+      ["claude|me@example.com", ["window", "spent"]],
+      ["account|copilot:subscription:abc", ["spent"]],
+    ]);
+    // Dismissing Copilot's group leaves every Claude line.
+    const dismissed = quotaAlertDismissals(groups[1]!.alerts);
+    expect(visibleQuotaAlerts(alerts, dismissed).map((alert) => alert.accountKey)).toEqual([
+      "claude:me@example.com",
+      "claude:me@example.com",
+    ]);
+    // A new period (Copilot's renewal moved on) shows it again.
+    const renewed = quotaAlerts(
+      [{ ...copilot, windows: [{ ...copilot.windows[0]!, resetsAt: now + 52 * DAY }] }],
+      [],
+      now,
+    );
+    expect(visibleQuotaAlerts(renewed, dismissed)).toHaveLength(1);
   });
 });
