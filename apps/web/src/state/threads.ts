@@ -18,6 +18,7 @@ import type {
   OrchestrationV2ThreadShell,
   ThreadId,
 } from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -103,19 +104,46 @@ function isDetailDone<E>(result: AsyncResult.AsyncResult<EnvironmentThreadState,
 }
 
 /**
+ * Most running threads whose detail stream the keep-alive holds open at once,
+ * across all environments. Each held stream keeps that thread's whole
+ * projection in memory, and a machine running many large threads otherwise
+ * pins all of them. A thread beyond the limit loads fresh when it is opened.
+ */
+export const MAX_KEPT_RUNNING_THREADS = 8;
+
+type RunningThreadShell = Pick<OrchestrationV2ThreadShell, "id" | "status" | "latestRunStartedAt">;
+
+/** Newest run first; a thread without a start time goes last, in list order. */
+function runStartedAtMs(thread: RunningThreadShell): number {
+  const startedAt = thread.latestRunStartedAt;
+  return startedAt === undefined || startedAt === null
+    ? Number.NEGATIVE_INFINITY
+    : DateTime.toEpochMillis(startedAt);
+}
+
+function compareNewestRunFirst(left: RunningThreadShell, right: RunningThreadShell): number {
+  const leftMs = runStartedAtMs(left);
+  const rightMs = runStartedAtMs(right);
+  return leftMs === rightMs ? 0 : leftMs < rightMs ? 1 : -1;
+}
+
+/**
  * Keeps the thread state atom mounted for each running thread in the listed
- * environments. Mount the result; its value is only bookkeeping.
+ * environments, up to `MAX_KEPT_RUNNING_THREADS`, newest run first. Mount the
+ * result; its value is only bookkeeping.
  *
  * The shell and detail streams are independent, so the shell can report a
  * stop before the detail loads or catches up. A stopped thread stays mounted
  * until its own detail is live and shows the stop too. Then the stream closes
- * and saves the settled state to disk.
+ * and saves the settled state to disk. Stopped threads waiting for that count
+ * toward the limit first, so a stop is never dropped for a newer run.
  */
 export function createRunningThreadKeepAliveAtom<E>(input: {
   readonly environmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
   readonly threadsAtom: (
     environmentId: EnvironmentId,
-  ) => Atom.Atom<ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id" | "status">>>;
+  ) => Atom.Atom<ReadonlyArray<RunningThreadShell>>;
+  readonly maxKept?: number;
   readonly stateAtom: (
     environmentId: EnvironmentId,
     threadId: ThreadId,
@@ -126,35 +154,71 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
   const runningThreadIdsAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: ReadonlyArray<ThreadId> = [];
     return Atom.make((get) => {
-      const running = get(input.threadsAtom(environmentId)).flatMap((thread) =>
-        isRunning(thread.status) ? [thread.id] : [],
-      );
+      const running = get(input.threadsAtom(environmentId))
+        .filter((thread) => isRunning(thread.status))
+        .toSorted((left, right) => compareNewestRunFirst(left, right))
+        .map((thread) => thread.id);
       if (arrayElementsEqual(previous, running)) return previous;
       previous = running;
       return running;
     }).pipe(Atom.withLabel(`web-running-thread-ids:${environmentId}`));
   });
 
+  const maxKept = input.maxKept ?? MAX_KEPT_RUNNING_THREADS;
   return Atom.make((get): KeptThreads => {
     const previous = Option.getOrUndefined(get.self<KeptThreads>());
-    const kept = new Map<EnvironmentId, ReadonlySet<ThreadId>>();
+    const environmentIds = get(input.environmentIdsAtom);
+    const runningByEnvironment = environmentIds.map(
+      (environmentId) => [environmentId, get(runningThreadIdsAtom(environmentId))] as const,
+    );
+    const kept = new Map<EnvironmentId, Set<ThreadId>>();
+    let budget = maxKept;
+    const keep = (environmentId: EnvironmentId, threadId: ThreadId) => {
+      let threadIds = kept.get(environmentId);
+      if (threadIds === undefined) {
+        threadIds = new Set();
+        kept.set(environmentId, threadIds);
+      }
+      threadIds.add(threadId);
+      budget -= 1;
+    };
     // An environment that leaves the list is not visited, so its mounts drop.
-    for (const environmentId of get(input.environmentIdsAtom)) {
-      const threadIds = new Set(get(runningThreadIdsAtom(environmentId)));
+    for (const [environmentId, running] of runningByEnvironment) {
+      kept.set(environmentId, new Set());
+      const runningIds = new Set(running);
       for (const threadId of previous?.get(environmentId) ?? []) {
-        if (threadIds.has(threadId)) continue;
+        if (runningIds.has(threadId) || budget <= 0) continue;
         const stateAtom = input.stateAtom(environmentId, threadId);
         // `once`, not `get`: a dependency on a stopped thread would hold its
         // stream open until some other change rebuilds this atom.
         if (isDetailDone(get.once(stateAtom))) continue;
-        threadIds.add(threadId);
+        keep(environmentId, threadId);
         // Rebuild when this detail is done, not on each update.
         get.subscribe(stateAtom, (state) => {
           if (isDetailDone(state)) get.refreshSelf();
         });
       }
+    }
+    // Fill the rest newest run first, one environment at a time in turn, so
+    // one busy machine cannot take every slot.
+    const cursors = runningByEnvironment.map(([environmentId, running]) => ({
+      environmentId,
+      running,
+      next: 0,
+    }));
+    for (let progressed = budget > 0; progressed;) {
+      progressed = false;
+      for (const cursor of cursors) {
+        if (budget <= 0) break;
+        const threadId = cursor.running[cursor.next];
+        if (threadId === undefined) continue;
+        cursor.next += 1;
+        progressed = true;
+        keep(cursor.environmentId, threadId);
+      }
+    }
+    for (const [environmentId, threadIds] of kept) {
       for (const threadId of threadIds) get.mount(input.stateAtom(environmentId, threadId));
-      kept.set(environmentId, threadIds);
     }
     return kept;
   }).pipe(Atom.withLabel("web-running-thread-keep-alive"));

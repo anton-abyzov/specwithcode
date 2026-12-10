@@ -14,6 +14,7 @@ import type {
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
+import { coalescedRead } from "./coalescedRead.ts";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -33,6 +34,28 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
     (id === undefined || typeof id === "string")
   );
 }
+
+// The renderer's connection poll reads the local environment list from several
+// modules in one pass, and each `sendSync` blocks its main thread. Callers within
+// a second share one read; a backend that becomes ready drops it at once.
+const LOCAL_ENVIRONMENT_BOOTSTRAPS_SHARE_MS = 1_000;
+const localEnvironmentBootstraps = coalescedRead({
+  read: (): ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]> => {
+    const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
+    return Array.isArray(result)
+      ? (result as ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>)
+      : [];
+  },
+  windowMs: LOCAL_ENVIRONMENT_BOOTSTRAPS_SHARE_MS,
+  now: () => performance.now(),
+});
+ipcRenderer.on(IpcChannels.BACKEND_READY_CHANNEL, () => localEnvironmentBootstraps.clear());
+// Changing this setting relaunches the app, so one read lasts the window's life.
+const localEnvironmentEnabled = coalescedRead({
+  read: () => ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+  windowMs: Number.POSITIVE_INFINITY,
+  now: () => 0,
+});
 
 // Every state the main process may send; a new one must be added here to pass.
 const CONNECT_SIGN_IN_STATES = {
@@ -368,19 +391,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
     return typeof result === "string" ? result : null;
   },
-  getLocalEnvironmentBootstraps: () => {
-    const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
-    if (!Array.isArray(result)) {
-      return [];
-    }
-    return result as ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>;
-  },
+  getLocalEnvironmentBootstraps: () => localEnvironmentBootstraps.get(),
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
-  getLocalEnvironmentEnabled: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+  getLocalEnvironmentEnabled: () => localEnvironmentEnabled.get(),
   setLocalEnvironmentEnabled: (enabled) =>
-    ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
+    ipcRenderer
+      .invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled)
+      .finally(() => localEnvironmentEnabled.clear()),
   ownsBundledService: () => ipcRenderer.invoke(IpcChannels.GET_OWNS_BUNDLED_SERVICE_CHANNEL),
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
