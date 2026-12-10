@@ -49,7 +49,7 @@ struct PairWelcomeView: View {
             .foregroundStyle(Color.weave.ink)
             .multilineTextAlignment(.center)
             .accessibilityAddTraits(.isHeader)
-          Text("Formerly SpecWithCode")
+          Text("One SI for all your work.")
             .weaveFont(.footnote)
             .foregroundStyle(Color.weave.muted)
           if !needsSignIn {

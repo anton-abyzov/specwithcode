@@ -2,7 +2,7 @@ import Foundation
 import SWCWire
 
 /// Human-facing activity titles. The tool's name remains available in the
-/// disclosure, including for unknown tools: a SpecWithCode tool by its own
+/// disclosure, including for unknown tools: a Persi tool by its own
 /// name, any other by the exact provider name. Never infer success from text.
 struct ToolPresentation {
   static let toolLinePrefix = "Tool: "

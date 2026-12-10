@@ -4,7 +4,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiWordmark } from "../PersiWordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -133,16 +133,12 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    // An 18 px tile centred on the name. The name keeps its full 20 px line box, so
-    // `truncate`'s overflow clip leaves descenders such as the "p" whole.
-    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
-      <StudioWordmark aria-label="Persi" className="size-[18px] shrink-0" />
-      <span
-        className={cn("truncate leading-5", onBackdrop ? "text-white/70" : "text-muted-foreground")}
-      >
-        Persi
-      </span>
-    </span>
+    // The wordmark, 16 px tall in the 28 px link, so the descender of the "p" is whole.
+    // On a backdrop "per" is white and the gold is the dark-ground gold in either theme.
+    <PersiWordmark
+      className={cn("h-4 w-auto shrink-0", onBackdrop ? "text-white" : "text-foreground")}
+      ground={onBackdrop ? "dark" : "theme"}
+    />
   );
 }
 

@@ -68,19 +68,19 @@ describe("SubscriptionUsage Android layout", () => {
       ...snapshot,
       providers: [{ ...provider, expiresAt: now - 1 }],
     });
-    expect(tree).toContain("Open SpecWithCode to refresh");
+    expect(tree).toContain("Open Persi to refresh");
     expect(tree).not.toContain("LinearProgressIndicator");
-    expect(tree).not.toContain("more in SpecWithCode");
+    expect(tree).not.toContain("more in Persi");
   });
 
   it("counts the quotas that did not fit", () => {
     const tree = render({ ...snapshot, providers: [{ ...provider, totalWindows: 5 }] });
-    expect(tree).toContain("3 more in SpecWithCode");
+    expect(tree).toContain("3 more in Persi");
   });
 
   it("keeps quotas without an expiry deadline visible", () => {
     const tree = render({ ...snapshot, providers: [{ ...provider, expiresAt: 0 }] });
     expect(tree).toContain("5 hours · 60% left");
-    expect(tree).not.toContain("Open SpecWithCode to refresh");
+    expect(tree).not.toContain("Open Persi to refresh");
   });
 });

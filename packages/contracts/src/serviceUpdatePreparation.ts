@@ -11,7 +11,7 @@ export const SERVICE_UPDATE_STOP_REASON = "Stopped to install the Persi update";
 export const SERVICE_UPDATE_VERIFYING_MESSAGE =
   "Persi is finishing an update. Send this again in a minute.";
 
-const EARLIER_NAME = "SpecWithCode"; // the earlier name, which servers before Persi wrote
+const EARLIER_NAME = "SpecWithCode"; // persi-rename-keep: what servers before Persi wrote
 const withEarlierName = (text: string) => text.replace("Persi", EARLIER_NAME);
 /** The stop reason as this and older servers recorded it. */
 export const SERVICE_UPDATE_STOP_REASONS: ReadonlyArray<string> = [

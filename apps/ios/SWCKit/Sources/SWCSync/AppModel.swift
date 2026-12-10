@@ -79,11 +79,11 @@ public struct MachineSummary: Identifiable, Hashable, Sendable {
   /// Online, but the machine's projects and threads are not live right now:
   /// the app is catching up or subscribing again after a failed stream.
   public var isStale: Bool
-  /// Reached through SpecWithCode Connect, the signed-in account.
+  /// Reached through Persi Connect, the signed-in account.
   public var viaConnect: Bool
   /// The account signed out; signing in again reconnects it.
   public var needsSignIn: Bool
-  /// When SpecWithCode Connect last checked an offline computer.
+  /// When Persi Connect last checked an offline computer.
   public var checkedAt: Date?
   /// Paired with a link or QR code, so it has a pairing that expires.
   public var hasDirectPairing: Bool
@@ -713,11 +713,11 @@ public protocol AppEngine: AnyObject {
   /// The thread a chat shows: the thread itself, or a project's coordinator thread.
   func shownThread(for target: ChatTarget) -> ThreadRef?
 
-  /// Signs in to SpecWithCode Connect and adds the account's computers.
+  /// Signs in to Persi Connect and adds the account's computers.
   func connectSignIn(with method: ConnectSignInMethod) async throws
   /// Signs out and forgets the computers that came from the account.
   func connectSignOut() async
-  /// Deletes the SpecWithCode account, then signs out.
+  /// Deletes the Persi account, then signs out.
   func connectDeleteAccount() async throws
   /// Lists the account's computers again.
   func connectRefresh() async
@@ -839,7 +839,7 @@ public final class AppModel {
   /// Machines whose live projects and threads have not arrived, enabled or
   /// not: a thread missing from one of them may only be missing for now.
   public var unloadedShells: Set<String> = []
-  /// SpecWithCode Connect, nil when this build has no Connect configuration.
+  /// Persi Connect, nil when this build has no Connect configuration.
   public var connect: ConnectState?
   /// How machines name this phone in their approval dialogs and device lists
   /// (1406). The short ID is the four characters they show beside it; nil

@@ -40,7 +40,7 @@ export const SELF_CONTROL_REFUSAL =
 const SELF_APP_NAME =
   /^(persi|specwithcode|specweave studio)(\s*\([^)]*\)|\s+(dev|nightly|alpha|beta|preview|desktop))?$/;
 
-/** Whether an app name is the app itself (Persi, formerly SpecWithCode), in any of its builds. */
+/** Whether an app name is the app itself (Persi, under any name it has had), in any of its builds. */
 export function isSpecWithCodeApp(name: string): boolean {
   return SELF_APP_NAME.test(
     name

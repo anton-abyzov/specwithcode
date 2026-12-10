@@ -105,7 +105,7 @@ public nonisolated enum WeaveColorToken: String, Sendable, CaseIterable {
   }
 }
 
-/// The project icon colors SpecWithCode offers (Tailwind 600 in light, 400 in dark,
+/// The project icon colors Persi offers (Tailwind 600 in light, 400 in dark,
 /// matching the desktop and web apps).
 public nonisolated enum WeaveTintName: String, Sendable, CaseIterable {
   case gray, red, orange, amber, yellow, lime, green, emerald, teal, cyan

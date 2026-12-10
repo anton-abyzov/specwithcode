@@ -2,7 +2,7 @@ package com.specwithcode.transport
 
 import java.time.Instant
 
-/** Gets a machine session through SpecWithCode Connect for [MachineConnection]. */
+/** Gets a machine session through Persi Connect for [MachineConnection]. */
 fun interface ConnectAuthorizing {
     /**
      * A DPoP-bound session token for the machine and the key it is bound to. `refresh` skips

@@ -93,7 +93,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
 
-        // SpecWithCode Connect. Empty values use the hosted service (ConnectConfig.hosted);
+        // Persi Connect. Empty values use the hosted service (ConnectConfig.hosted);
         // override with -PconnectPublishableKey=pk_... -PconnectRelayUrl=https://... for staging.
         buildConfigField("String", "CONNECT_PUBLISHABLE_KEY", "\"${providers.gradleProperty("connectPublishableKey").getOrElse("")}\"")
         buildConfigField("String", "CONNECT_RELAY_URL", "\"${providers.gradleProperty("connectRelayUrl").getOrElse("")}\"")

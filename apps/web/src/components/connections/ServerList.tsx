@@ -155,7 +155,7 @@ function ServerRow({
 /**
  * The servers on the machine, grouped by where they come from: the owner's own
  * first, then the project's, then plugins and other folders, which start
- * collapsed on a long list because SpecWithCode does not edit them.
+ * collapsed on a long list because Persi does not edit them.
  */
 export function ServerList({
   rows,

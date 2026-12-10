@@ -13,22 +13,25 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified for SpecWithCode: derived from packages/extension/src/connectedTabGroup.ts
+ * Modified for Persi: derived from packages/extension/src/connectedTabGroup.ts
  * in https://github.com/microsoft/playwright. Changes: plain JavaScript, one
  * group per window titled after the paired profile, and no connect page. See NOTICE.
  */
 
-export const GROUP_TITLE_PREFIX = "SpecWithCode";
+export const GROUP_TITLE_PREFIX = "Persi";
 
 export function groupTitle(label) {
   return label ? `${GROUP_TITLE_PREFIX} · ${label}` : GROUP_TITLE_PREFIX;
 }
 
+// Groups made before the Persi name keep their title until relabelled, so both are ours.
+const OUR_TITLE_PREFIXES = [GROUP_TITLE_PREFIX, "SpecWithCode"]; // persi-rename-keep
+
 const isOurTitle = (title) =>
-  title === GROUP_TITLE_PREFIX || (title ?? "").startsWith(`${GROUP_TITLE_PREFIX} · `);
+  OUR_TITLE_PREFIXES.some((prefix) => title === prefix || (title ?? "").startsWith(`${prefix} · `));
 
 /**
- * Tracks tabs whose newly created SpecWithCode group is still awaiting its initial
+ * Tracks tabs whose newly created Persi group is still awaiting its initial
  * `chrome.tabGroups.update({ title })` call (tabId -> groupId). Lets reconnect pruning
  * preserve that exact tab/group pair without accepting unrelated user unnamed groups.
  */
@@ -185,7 +188,7 @@ export class AgentTabGroups {
 }
 
 /**
- * Keep only tab ids that still exist and still belong to a SpecWithCode tab group.
+ * Keep only tab ids that still exist and still belong to a Persi tab group.
  * When `allowPendingUnnamed` is true, tabs still inside the specific unnamed group created by
  * this extension's in-flight naming call are provisionally kept while closed, ungrouped, or
  * moved-to-user-group tabs (including separate unnamed user groups) are pruned.

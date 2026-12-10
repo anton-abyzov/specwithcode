@@ -534,7 +534,7 @@ function armAgentAwarenessLiveActivityForLocalWorkNow(input: {
     const nowIso = new Date(Date.now()).toISOString();
     const activity = startAgentLiveActivity(
       {
-        title: "SpecWithCode",
+        title: "Persi",
         subtitle: "Agent work in progress",
         activeCount: 1,
         updatedAt: nowIso,

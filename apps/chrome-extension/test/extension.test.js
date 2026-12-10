@@ -14,7 +14,7 @@ const code = (data) =>
 const token = "t".repeat(43);
 
 describe("parsePairingCode", () => {
-  it("reads a code SpecWithCode made", () => {
+  it("reads a code Persi made", () => {
     expect(
       parsePairingCode(code({ u: "ws://127.0.0.1:8319/api/browser-relay", t: token, m: "mac" })),
     ).toEqual({
@@ -31,7 +31,7 @@ describe("parsePairingCode", () => {
       /this computer/,
     );
     expect(() => parsePairingCode(code({ u: "ws://127.0.0.1:1/x", t: "short" }))).toThrow(/token/);
-    expect(() => parsePairingCode("hello")).toThrow(/not a SpecWithCode pairing code/);
+    expect(() => parsePairingCode("hello")).toThrow(/not a Persi pairing code/);
   });
 });
 

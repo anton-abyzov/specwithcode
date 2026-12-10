@@ -39,7 +39,8 @@ const { createHash } = NodeCrypto;
 const { existsSync, lstatSync, readFileSync, readdirSync } = NodeFS;
 const { dirname, join, resolve } = NodePath;
 const { fileURLToPath } = NodeURL;
-import { scan as scanBrandMentions } from "./brand/persi-rename.mjs";
+import { scan as scanBrandMentions, scanSpellings } from "./brand/persi-rename.mjs";
+import { staleOutputs as staleWordmarkOutputs } from "./brand/persi-wordmark.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const expectedVersion = sourceVersion(root);
@@ -890,6 +891,25 @@ check("the earlier product name stays out of visible text", () => {
     [],
     `${visible.length} visible mention(s) of the earlier name; rename them or add a keep rule`,
   );
+  assert.deepEqual(scanSpellings(root).slice(0, 20), [], "another spelling of the earlier name");
+});
+check("the paired Chrome extension is named Persi", () => {
+  // Chrome shows this name in its "started debugging this browser" bar. The extension ID comes
+  // from the store item or the key, never from the name, so pairings survive a rename.
+  const manifest = JSON.parse(read("apps/chrome-extension/manifest.json"));
+  assert.equal(manifest.name, "Persi Browser");
+  assert.equal(manifest.short_name, "Persi");
+  assert.doesNotMatch(JSON.stringify(manifest), /SpecWithCode|Spec With Code/);
+});
+check("the Persi wordmark is drawn from its masters", () => {
+  assert.deepEqual(staleWordmarkOutputs(root), []);
+  for (const master of [
+    "persi-wordmark-dark.svg",
+    "persi-wordmark-light.svg",
+    "persi-wordmark-mono.svg",
+  ]) {
+    assert.doesNotMatch(read(`assets/brand/${master}`), /<text|<image|stroke=|font-family/, master);
+  }
 });
 console.log(
   JSON.stringify(

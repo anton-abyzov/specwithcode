@@ -50,7 +50,7 @@ object ConnectAccountText {
 }
 
 /**
- * "Account" in Settings while signed in to SpecWithCode Connect: who is signed in and Delete
+ * "Account" in Settings while signed in to Persi Connect: who is signed in and Delete
  * account, which Google Play requires for apps with accounts. Sign out stays at the bottom of
  * Settings.
  */

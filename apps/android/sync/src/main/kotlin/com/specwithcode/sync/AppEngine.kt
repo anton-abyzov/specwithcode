@@ -147,7 +147,7 @@ interface AppEngine {
      */
     fun loadEarlier(session: ChatSession) {}
 
-    // SpecWithCode Connect account, phone approval and push. Engines without Connect keep the defaults.
+    // Persi Connect account, phone approval and push. Engines without Connect keep the defaults.
 
     /** The phones on the signed-in Connect account, this phone first. */
     suspend fun connectPhones(): List<ConnectPhone> = emptyList()
@@ -179,5 +179,5 @@ interface AppEngine {
 
     // Not ported yet from iOS (each keeps its iOS name so the port is a fill-in):
     // archivedThreadLinkMachines, connectSignIn / connectSignOut / connectPhones and the rest of
-    // SpecWithCode Connect.
+    // Persi Connect.
 }

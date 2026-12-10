@@ -86,7 +86,7 @@ fun MachinesScreen(
     onBack: () -> Unit,
     onPair: (MachineSummary?) -> Unit,
     onOpen: (MachineSummary) -> Unit = {},
-    /** Set when SpecWithCode Connect is available: opens "Add a device or machine". */
+    /** Set when Persi Connect is available: opens "Add a device or machine". */
     onAddDevice: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()

@@ -8,7 +8,7 @@
 export const SUGGESTED_NAMES = ["Personal", "Work", "Agents"];
 
 export const WHERE_TO_COPY =
-  "Copy the code from SpecWithCode: first-run setup, or Settings > Machines > Chrome.";
+  "Copy the code from Persi: first-run setup, or Settings > Machines > Chrome.";
 
 /** The line a profile that is already paired shows before it is paired again. */
 export function replacesText(state) {
@@ -108,8 +108,8 @@ const PHASE_TEXT = {
   connecting: "Connecting…",
   reconnecting: "Reconnecting…",
   connected: "Paired. Agents can use this profile now.",
-  disconnected: "Paired, but SpecWithCode is not reachable. Is the app running on this computer?",
-  rejected: "Not connected: SpecWithCode did not accept this code.",
+  disconnected: "Paired, but Persi is not reachable. Is the app running on this computer?",
+  rejected: "Not connected: Persi did not accept this code.",
   paused: "Paired and paused.",
 };
 
@@ -135,7 +135,7 @@ async function startPairPage() {
       paired = false;
       $("done").hidden = true;
       $("pair-form").hidden = false;
-      $("error").textContent = state.message || "SpecWithCode did not accept this code.";
+      $("error").textContent = state.message || "Persi did not accept this code.";
       controls.focusCode();
       return;
     }
@@ -143,7 +143,7 @@ async function startPairPage() {
     $("done-status").dataset.phase = shown;
     $("done-detail").textContent =
       shown === "connected"
-        ? `Paired with ${state.machine || "SpecWithCode"} as "${state.label}". You can close this tab.`
+        ? `Paired with ${state.machine || "Persi"} as "${state.label}". You can close this tab.`
         : (state.message ?? "");
   };
   const controls = wirePairForm(document, {

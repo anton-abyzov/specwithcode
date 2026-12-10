@@ -76,7 +76,7 @@ export const StudioProjectFile = Schema.Struct({
     trimmedNonEmpty(
       {
         description:
-          'Workspace-relative path to the project icon (e.g. "assets/logo.svg"). Checked before SpecWithCode\'s built-in icon locations.',
+          'Workspace-relative path to the project icon (e.g. "assets/logo.svg"). Checked before Persi\'s built-in icon locations.',
       },
       STUDIO_PROJECT_FILE_PATH_MAX_LENGTH,
     ),

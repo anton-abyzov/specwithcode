@@ -9,8 +9,10 @@ Persi is built on [SpecWeave](https://spec-weave.com). The open-source CLI and n
 ## Renamed to Persi (December 2026)
 
 What people read says Persi: window titles, menus, the About panel, notifications, settings, CLI
-help and messages, the text agents receive, and the docs. "Formerly SpecWithCode" appears in two
-places only: About (Settings > App > General and the macOS About panel) and the first-run screen.
+help and messages, the text agents receive, the docs, the mobile apps, the store listings, the
+website and the Chrome extension ("Persi Browser"). Persi is presented as a new product: nothing a
+person reads names the earlier brand or says "formerly" (owner's ruling, December 10, 2026). The
+brand audit fails on a new visible mention (`scripts/brand/persi-rename.mjs` holds the keep rules).
 
 Nothing an install depends on changed. Every identity in the table under "Rename scope" below
 still applies, and these stay SpecWithCode as well:

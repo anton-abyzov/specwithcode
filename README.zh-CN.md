@@ -4,7 +4,7 @@
 
 <h1 align="center">Persi</h1>
 
-<p align="center"><sub>Persi（原名 SpecWithCode），来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。</sub></p><!-- persi-rename-keep -->
+<p align="center"><sub>Persi，来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。</sub></p>
 
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
@@ -22,8 +22,6 @@
 > 这是英文 README 的简要译本。内容如有出入，以 [英文版](README.md) 为准。
 
 ## 安装
-
-当前安装包、应用商店条目和文件名仍使用旧名称 SpecWithCode，改名后的应用将在后续版本发布。<!-- persi-rename-keep -->
 
 1. 在 [Releases](https://github.com/anton-abyzov/specwithcode/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。

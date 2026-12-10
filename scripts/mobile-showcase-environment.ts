@@ -119,7 +119,7 @@ const PROJECT_FAVICONS = {
 export const SHOWCASE_PROJECTS = [
   {
     id: "studio",
-    title: "SpecWithCode",
+    title: "Persi",
     directory: "studio",
     repositoryUrl: "https://github.com/anton-abyzov/specwithcode.git",
     favicon: PROJECT_FAVICONS.studio,

@@ -1,4 +1,4 @@
-# SpecWithCode for Android
+# Persi for Android
 
 Native Android app, written in Kotlin with Jetpack Compose (Material 3). It replaces the Expo app in `apps/mobile` on Android: package `com.specwithcode.android`, versionCode 4 and versionName 0.2.2 by default (`-PswcVersionCode`, `-PswcVersionName`), minSdk 26, target and compile SDK 36.
 

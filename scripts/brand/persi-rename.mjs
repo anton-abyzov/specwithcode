@@ -8,7 +8,6 @@
 //   a  visible text, renamed
 //   b  identifier, path, file name or compared value, kept
 //   c  legal or third-party notice, or a record of the past, kept
-//   d  another surface with its own release (mobile apps, store listings, website, extension), kept
 // Rules are in this file only, so a rebase is a re-run. docs/studio/naming.md explains the kept names.
 
 import { execFileSync } from "node:child_process";
@@ -17,18 +16,36 @@ import * as Path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const OLD_NAME = "SpecWithCode";
+/** Other spellings a person could read. None may appear outside notices and past records. */
+export const OLD_NAME_SPELLINGS =
+  /Spec With Code|Spec-With-Code|(?<![_.A-Z])SPECWITHCODE(?![_A-Z/])|formerly SpecWithCode|原名 SpecWithCode/;
 export const NEW_NAME = "Persi";
 
 /** Whole trees that belong to another release, or that tooling owns. First match wins. */
 export const FILE_RULES = [
   [
-    /^(apps\/ios|apps\/android|apps\/mobile)\//,
-    "d",
-    "mobile apps and store listings (increment 1720)",
+    /^apps\/ios\/(project(-watch)?\.yml|Makefile|Tools\/)/,
+    "b",
+    "Xcode project, target and scheme names",
   ],
-  [/^apps\/marketing\//, "d", "website (stage 2)"],
-  [/^README(\.zh-CN)?\.md$/, "d", "README rewrite (its own pull request)"],
-  [/^apps\/chrome-extension\//, "d", "Chrome Web Store listing"],
+  [/^apps\/ios\/App\/Tests\//, "b", "module name in test imports"],
+  [/^apps\/ios\/SWCKit\/(Sources|Tests)\/SWCTransport(Tests)?\/PhoneUserAgent/, "b", "user agent"],
+  [
+    /^apps\/ios\/SWCKit\/(Sources\/SWCWatchCore\/VoiceText\.swift|Tests\/SWCWatchCoreTests\/VoiceTextTests\.swift|Tests\/SWCVoiceTests\/PercyVoiceControllerTests\.swift)$/,
+    "b",
+    "speech recognition terms",
+  ],
+  [
+    /^apps\/ios\/SWCKit\/Tests\/SWCSyncTests\/RetiredPhrasesTests\.swift$/,
+    "b",
+    "retired wording, verbatim",
+  ],
+  [/^apps\/android\/play\/listing\/[^/]+\/release_notes\/0\./, "c", "past release notes"],
+  [
+    /^apps\/desktop\/src\/updates\/macRenameDockTiles\.test\.ts$/,
+    "b",
+    "Dock tile of an earlier install",
+  ],
   [/^(THIRD_PARTY_NOTICES\.md|LICENSE|third-party-licenses)/, "c", "notice"],
   [/(^|\/)CHANGELOG\.md$/, "c", "past release notes"],
   [/^docs\/studio\/naming\.md$/, "c", "the naming record itself"],
@@ -58,6 +75,16 @@ export const FILE_RULES = [
 
 /** A line that names something an install depends on. */
 export const LINE_RULES = [
+  [/SpecWithCode:\/\//, "URL scheme, in another letter case"],
+  [
+    /open `SpecWithCode\.xcodeproj`|`SpecWithCode` scheme|-scheme SpecWithCode/,
+    "Xcode project and scheme names",
+  ],
+  [
+    /contextualStrings|recognizerHints|allowSpeechBeforePersi|SpecWithCode-named build/,
+    "speech terms and wording of old builds",
+  ],
+  [/appName: "SpecWithCode/, "Expo name: it names the native project, target and scheme"],
   [
     /productName|artifactName|PRODUCT_NAME|CFBundleExecutable|executableName/,
     "product or file name",
@@ -79,9 +106,11 @@ export const LINE_RULES = [
   [/SpecWithCode-Page/, "meta tag name, in another letter case"],
   [/SpecWithCode Apps/, "installed pages folder"],
   [/Persi\|SpecWithCode/, "pattern that reads both names"],
+  // Code comments and tests that say why an old value is still read. Visible copy never names
+  // the earlier brand, so "formerly SpecWithCode" has no rule and fails the audit.
   [
-    /\b(?:earlier (?:name|brand|product)\b|earlier "SpecWithCode"|formerly\b|former (?:name|brand)\b)/i,
-    "names the earlier brand on purpose",
+    /^\s*(?:\/\/|\/?\*|#).*\b(?:earlier (?:name|brand|product)\b|earlier "SpecWithCode"|former (?:name|brand)\b)/i,
+    "comment on a value kept from the earlier brand",
   ],
   [/\.join\([^)]*["']SpecWithCode["']/, "folder name"],
   [/AGENT_CHROME_PROFILE|keptIn/, "saved or compared value"],
@@ -202,6 +231,30 @@ export function scan(root, write = false) {
     }
   }
   return { rows, changedFiles };
+}
+
+/**
+ * Lines outside tests, notices and past records that spell the earlier name another way, or
+ * present Persi as a renamed product. There is no keep rule for these: reword the line.
+ */
+export function scanSpellings(root) {
+  let listed = "";
+  try {
+    listed = execFileSync("git", ["grep", "-n", "-I", "-P", OLD_NAME_SPELLINGS.source], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (error) {
+    if (error.status !== 1) throw error; // 1 means no match
+  }
+  return listed
+    .split("\n")
+    .filter(Boolean)
+    .map((row) => /^([^:]+):(\d+):/.exec(row))
+    .filter((match) => match && !isTestFile(match[1]))
+    .filter((match) => !FILE_RULES.some(([pattern]) => pattern.test(match[1])))
+    .map((match) => `${match[1]}:${match[2]}`);
 }
 
 function main(argv) {

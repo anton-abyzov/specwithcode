@@ -19,7 +19,7 @@ struct VoiceSearchRankingTests {
   func daysAgo(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
 
   func thread(_ id: String, _ title: String, preview: String? = nil, project: ProjectRef? = nil, projectTitle: String? = nil, daysAgo days: Double) -> ThreadSummary {
-    ThreadSummary(ref: ThreadRef(environmentId: project?.environmentId ?? "m4", threadId: id), projectRef: project ?? app, projectTitle: projectTitle ?? "SpecWithCode", title: title, activity: .idle, preview: preview, updatedAt: daysAgo(days), machineLabel: "M4", machineOnline: true)
+    ThreadSummary(ref: ThreadRef(environmentId: project?.environmentId ?? "m4", threadId: id), projectRef: project ?? app, projectTitle: projectTitle ?? "Persi", title: title, activity: .idle, preview: preview, updatedAt: daysAgo(days), machineLabel: "M4", machineOnline: true)
   }
 
   func project(_ ref: ProjectRef, _ title: String) -> ProjectSummary {
@@ -66,7 +66,7 @@ struct VoiceSearchRankingTests {
   }
 
   @Test func projectsComeByNameOrByTheWorkInThem() {
-    let projects = [project(app, "SpecWithCode"), project(recipes, "Recipe app"), project(docs, "Docs site")]
+    let projects = [project(app, "Persi"), project(recipes, "Recipe app"), project(docs, "Docs site")]
     let threads = [
       thread("offline", "Offline mode for saved recipes", preview: "Writing the sync queue", project: recipes, projectTitle: "Recipe app", daysAgo: 1),
       thread("links", "Fix broken links", project: docs, projectTitle: "Docs site", daysAgo: 3),
@@ -77,7 +77,7 @@ struct VoiceSearchRankingTests {
     let byName = SearchResults(query: "the documentation project", projects: projects, threads: threads, now: now)
     #expect(byName.projects.map(\.title) == ["Docs site"])
     // The desktop's examples: a short name needs fewer of a sentence's terms.
-    let named = [project(app, "specweave-umb"), project(recipes, "SpecWithCode app"), project(docs, "Football sim")]
+    let named = [project(app, "specweave-umb"), project(recipes, "Persi app"), project(docs, "Football sim")]
     #expect(SearchResults(query: "the football project where we did goal celebrations", projects: named, threads: [], now: now).projects.map(\.title) == ["Football sim"])
     #expect(SearchResults(query: "fix login", projects: named, threads: [], now: now).projects.isEmpty)
   }

@@ -191,7 +191,7 @@ class MachineHttp(
     }
 
     /**
-     * Spends a one-time SpecWithCode Connect credential. The machine accepts it only with a DPoP
+     * Spends a one-time Persi Connect credential. The machine accepts it only with a DPoP
      * proof from the key the relay bound it to, and the token it returns is bound to the same key.
      */
     suspend fun redeemConnectCredential(credential: String, httpBase: String, clientLabel: String, key: DpopKey): TokenGrant {

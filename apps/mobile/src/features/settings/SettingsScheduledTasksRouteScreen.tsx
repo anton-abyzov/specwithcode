@@ -992,7 +992,7 @@ function TaskForm({
           </>
         ) : draft.schedule.mode === "kept" && draft.schedule.kept ? (
           <Text className="border-t border-border-subtle px-4 py-3 text-sm text-foreground-muted">
-            {`${routineCadenceLabel(draft.schedule.kept)}. Change this cadence in SpecWithCode on desktop or web; saving here keeps it.`}
+            {`${routineCadenceLabel(draft.schedule.kept)}. Change this cadence in Persi on desktop or web; saving here keeps it.`}
           </Text>
         ) : draft.schedule.mode === "webhook" ? (
           <>

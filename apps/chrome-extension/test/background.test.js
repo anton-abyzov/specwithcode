@@ -737,7 +737,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     resolveGroup(7);
     await addPromise;
     expect(ungrouped).toEqual([]);
-    expect(updated).toEqual([{ id: 7, props: { title: "SpecWithCode · Work", color: "blue" } }]);
+    expect(updated).toEqual([{ id: 7, props: { title: "Persi · Work", color: "blue" } }]);
 
     // 2. Handshake drag-out reconciliation, removed adopted tab release, and local pause close log details.
     const { chrome } = await startWorker();
@@ -764,7 +764,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     await tick(1_500);
     const ws2 = FakeWebSocket.opened[1];
     ws2.open();
-    // Simulate user dragging tab 50 out of the SpecWithCode group during the handshake (after hello, before welcome).
+    // Simulate user dragging tab 50 out of the Persi group during the handshake (after hello, before welcome).
     await chrome.tabs.ungroup([50]);
     ws2.welcome({ keptAgentTabs: [50, 51] });
     await tick();
@@ -842,7 +842,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     await tick();
     // Once reconciliation completes, command 2 is rejected and tab_released is sent.
     const cmdResp = ws2.sent.find((m) => m.id === 2);
-    expect(cmdResp?.error).toMatch(/removed from the SpecWithCode group/i);
+    expect(cmdResp?.error).toMatch(/removed from the Persi group/i);
     expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 60)).toBe(true);
   });
 
@@ -888,7 +888,7 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     });
     await tick(2_100);
     const cmdResp = ws2.sent.find((m) => m.id === 2);
-    expect(cmdResp?.error).toMatch(/removed from the SpecWithCode group/i);
+    expect(cmdResp?.error).toMatch(/removed from the Persi group/i);
     expect(ws2.sent.some((m) => m.method === "tab_released" && m.params?.tabId === 70)).toBe(true);
   });
 
@@ -1045,8 +1045,8 @@ describe("reconnect stability: 4409, badge grace, tab preservation and live rena
     await tick();
     expect(updatedCalls).toEqual([]);
     expect(removedCalls).toEqual([]);
-    expect(ws3.sent.find((m) => m.id === 4)?.error).toMatch(/removed from the SpecWithCode group/i);
-    expect(ws3.sent.find((m) => m.id === 5)?.error).toMatch(/removed from the SpecWithCode group/i);
+    expect(ws3.sent.find((m) => m.id === 4)?.error).toMatch(/removed from the Persi group/i);
+    expect(ws3.sent.find((m) => m.id === 5)?.error).toMatch(/removed from the Persi group/i);
 
     // 3. Unpair while a command is waiting on reconciliation must NOT run the deferred command.
     ws3.serverClose(1006);

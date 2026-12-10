@@ -10,7 +10,7 @@ public enum FixtureScenario: String, Sendable, CaseIterable {
   case `default`
   /// No machines yet, as on first launch.
   case empty
-  /// First launch with SpecWithCode Connect offered and not signed in yet.
+  /// First launch with Persi Connect offered and not signed in yet.
   case connectWelcome = "connect-welcome"
   /// Like `default`, but every opened chat is mid-run with one queued message.
   case running
@@ -46,7 +46,7 @@ public enum FixtureScenario: String, Sendable, CaseIterable {
   case offlineRecovery = "offline-recovery"
   /// Paired machines are offline and no project/chat cache has loaded yet.
   case offlineStartup = "offline-startup"
-  /// Like `default`, signed in to SpecWithCode Connect with this iPhone and
+  /// Like `default`, signed in to Persi Connect with this iPhone and
   /// two more phones on the account.
   case connect
   /// Like `default`, with Team rules: a limit on the Office Mac, a broken rules

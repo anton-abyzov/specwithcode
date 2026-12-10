@@ -16,11 +16,11 @@ import { cn } from "../../lib/utils";
 import { currentPlatform, keyLabel } from "../../lib/platformConventions";
 import { StarOnGitHubLink } from "../github/StarOnGitHub";
 import { LanguageSelect } from "../settings/LanguageSelect";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiWordmark } from "../PersiWordmark";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { DialogCloseButton } from "../ui/dialog-close-button";
-import { FORMERLY_NOTE } from "../../branding";
+import { APP_TAGLINE } from "../../branding";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
 import { FirstRunUpdateNotice } from "./FirstRunUpdateNotice";
 import { stepStartControl } from "./wizardFocus";
@@ -449,14 +449,11 @@ export function FirstRunFrame<Id extends string>({
               <div
                 className="flex items-center gap-2"
                 role="img"
-                aria-label={`Persi, ${FORMERLY_NOTE}`}
+                aria-label={`Persi. ${APP_TAGLINE}`}
               >
-                <StudioWordmark className="size-6 shrink-0" aria-hidden />
-                <span className="text-2xl font-medium tracking-tight text-muted-foreground">
-                  Persi
-                </span>
-                <span className="text-xs text-muted-foreground" data-formerly-note="">
-                  {FORMERLY_NOTE}
+                <PersiWordmark className="h-7 w-auto shrink-0 text-foreground" aria-hidden />
+                <span className="text-xs text-muted-foreground" data-tagline="">
+                  {APP_TAGLINE}
                 </span>
               </div>
               {/* Wraps on a narrow window, so the language select is never cut off at the edge. */}
