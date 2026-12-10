@@ -70,14 +70,11 @@ export function projectReportsFromRows(
   return reports;
 }
 
-/** The project's reports on this machine, newest first. */
-export const readProjectReports = (input: {
-  readonly projectId: string;
-  readonly attachmentsDir: string;
-}) =>
+/** The project's completed `html_render` items, newest first, before deduplication. */
+export const readProjectReportRows = (projectId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<ProjectReportRow>`
+    return yield* sql<ProjectReportRow>`
       SELECT
         item.thread_id AS "threadId",
         json_extract(item.payload_json, '$.toolName') AS "toolName",
@@ -85,7 +82,7 @@ export const readProjectReports = (input: {
         COALESCE(json_extract(item.payload_json, '$.completedAt'), item.updated_at) AS "publishedAt"
       FROM orchestration_v2_projection_threads AS thread
       JOIN orchestration_v2_projection_turn_items AS item ON item.thread_id = thread.thread_id
-      WHERE thread.project_id = ${input.projectId}
+      WHERE thread.project_id = ${projectId}
         AND thread.deleted_at IS NULL
         AND item.type = 'dynamic_tool'
         AND item.status = 'completed'
@@ -93,10 +90,20 @@ export const readProjectReports = (input: {
       ORDER BY "publishedAt" DESC
       LIMIT ${PROJECT_REPORT_ROW_LIMIT}
     `;
-    return projectReportsFromRows(
-      rows,
-      (attachmentId) =>
-        resolveAttachmentPathById({ attachmentsDir: input.attachmentsDir, attachmentId }) !==
-        null,
-    );
   });
+
+/** The project's reports on this machine, newest first. */
+export const readProjectReports = (input: {
+  readonly projectId: string;
+  readonly attachmentsDir: string;
+}) =>
+  readProjectReportRows(input.projectId).pipe(
+    Effect.map((rows) =>
+      projectReportsFromRows(
+        rows,
+        (attachmentId) =>
+          resolveAttachmentPathById({ attachmentsDir: input.attachmentsDir, attachmentId }) !==
+          null,
+      ),
+    ),
+  );

@@ -608,7 +608,9 @@ describe("filterProjectArtifacts", () => {
 describe("reports from the project's threads (1776)", () => {
   const page = (thread: string, n: number) =>
     `${thread}-0000000${n}-0000-4000-8000-00000000000${n}-html`;
-  const library = (reports: NonNullable<ProjectLibrarySnapshot["reports"]>): ProjectLibrarySnapshot => ({
+  const library = (
+    reports: NonNullable<ProjectLibrarySnapshot["reports"]>,
+  ): ProjectLibrarySnapshot => ({
     workspaceRoot: ROOT,
     specweave: true,
     hub: null,
@@ -627,7 +629,9 @@ describe("reports from the project's threads (1776)", () => {
   it("lists a report as a page of its thread, ready to install", () => {
     const [report] = collectProjectArtifacts({
       workspaceRoot: ROOT,
-      library: library([{ threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at }]),
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
       designs: [],
       threadArtifacts: [],
       threadOf,
@@ -662,7 +666,9 @@ describe("reports from the project's threads (1776)", () => {
   it("shows an installed report once, as its app", () => {
     const artifacts = collectProjectArtifacts({
       workspaceRoot: ROOT,
-      library: library([{ threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at }]),
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
       designs: [],
       threadArtifacts: [],
       threadOf,

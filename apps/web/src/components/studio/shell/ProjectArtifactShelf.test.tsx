@@ -442,7 +442,9 @@ describe("a thread's report (1776)", () => {
       const toggle = container.querySelector<HTMLButtonElement>("[aria-expanded]");
       if (toggle) await act(async () => toggle.click());
     }
-    await act(async () => container.querySelector<HTMLButtonElement>(".sws-artifact-open")!.click());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".sws-artifact-open")!.click(),
+    );
     expect(openThread).toHaveBeenCalledWith("thread-1", env);
     const panel = useRightPanelStore.getState().byThreadKey;
     expect(JSON.stringify(panel)).toContain(page);

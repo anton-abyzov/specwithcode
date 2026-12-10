@@ -1,14 +1,15 @@
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
 
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import * as Persistence from "../persistence/Sqlite.ts";
-import { projectReportsFromRows, readProjectReports, type ProjectReportRow } from "./ProjectReports.ts";
+import {
+  projectReportsFromRows,
+  readProjectReportRows,
+  type ProjectReportRow,
+} from "./ProjectReports.ts";
 
 const TOOL = "mcp__studio-code__html_render";
 const pageId = (thread: string, n: number) =>
@@ -92,49 +93,81 @@ describe("projectReportsFromRows", () => {
   });
 });
 
-describe("readProjectReports", () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) NodeFS.rmSync(dir, { recursive: true, force: true });
-  });
+describe("readProjectReportRows", () => {
 
-  effectIt.effect("lists completed html_render pages of the project's live threads on this machine", () =>
-    Effect.gen(function* () {
-      const attachmentsDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "reports-"));
-      dirs.push(attachmentsDir);
-      const sql = yield* SqlClient.SqlClient;
-      const thread = (id: string, project: string, deletedAt: string | null) =>
-        sql`INSERT INTO orchestration_v2_projection_threads
+  effectIt.effect(
+    "lists completed html_render pages of the project's live threads on this machine",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const thread = (id: string, project: string, deletedAt: string | null) =>
+          sql`INSERT INTO orchestration_v2_projection_threads
           (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, deleted_at, payload_json)
           VALUES (${id}, ${project}, 'T', 'codex', 'full-access', 'default', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', ${deletedAt}, '{}')`;
-      let ordinal = 0;
-      const item = (threadId: string, page: string, title: string, status: string, at: string) => {
-        ordinal += 1;
-        return sql`INSERT INTO orchestration_v2_projection_turn_items
+        let ordinal = 0;
+        const item = (
+          threadId: string,
+          page: string,
+          title: string,
+          status: string,
+          at: string,
+        ) => {
+          ordinal += 1;
+          return sql`INSERT INTO orchestration_v2_projection_turn_items
           (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
           VALUES (${`item-${ordinal}`}, ${threadId}, ${ordinal}, 'dynamic_tool', ${status}, ${at},
             ${JSON.stringify({ toolName: TOOL, completedAt: at, output: { htmlRender: { attachmentId: page, title, height: 400 } } })})`;
-      };
-      yield* thread("live", "p1", null);
-      yield* thread("gone", "p1", "2026-12-10T00:00:00.000Z");
-      yield* thread("elsewhere", "p2", null);
-      const present = [pageId("live", 1), pageId("gone", 2), pageId("elsewhere", 3), pageId("live", 4)];
-      for (const id of present) NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${id}.html`), "<p>x</p>");
-      yield* item("live", pageId("live", 1), "Report", "completed", "2026-12-10T01:00:00.000Z");
-      yield* item("gone", pageId("gone", 2), "Deleted thread", "completed", "2026-12-10T02:00:00.000Z");
-      yield* item("elsewhere", pageId("elsewhere", 3), "Other project", "completed", "2026-12-10T03:00:00.000Z");
-      yield* item("live", pageId("live", 4), "Still running", "running", "2026-12-10T04:00:00.000Z");
-      yield* item("live", pageId("live", 5), "No file here", "completed", "2026-12-10T05:00:00.000Z");
+        };
+        yield* thread("live", "p1", null);
+        yield* thread("gone", "p1", "2026-12-10T00:00:00.000Z");
+        yield* thread("elsewhere", "p2", null);
+        const present = [
+          pageId("live", 1),
+          pageId("gone", 2),
+          pageId("elsewhere", 3),
+          pageId("live", 4),
+        ];
+        yield* item("live", pageId("live", 1), "Report", "completed", "2026-12-10T01:00:00.000Z");
+        yield* item(
+          "gone",
+          pageId("gone", 2),
+          "Deleted thread",
+          "completed",
+          "2026-12-10T02:00:00.000Z",
+        );
+        yield* item(
+          "elsewhere",
+          pageId("elsewhere", 3),
+          "Other project",
+          "completed",
+          "2026-12-10T03:00:00.000Z",
+        );
+        yield* item(
+          "live",
+          pageId("live", 4),
+          "Still running",
+          "running",
+          "2026-12-10T04:00:00.000Z",
+        );
+        yield* item(
+          "live",
+          pageId("live", 5),
+          "No file here",
+          "completed",
+          "2026-12-10T05:00:00.000Z",
+        );
 
-      const reports = yield* readProjectReports({ projectId: "p1", attachmentsDir });
-      expect(reports).toEqual([
-        {
-          threadId: "live",
-          attachmentId: pageId("live", 1),
-          title: "Report",
-          publishedAt: "2026-12-10T01:00:00.000Z",
-        },
-      ]);
-    }).pipe(Effect.provide(Persistence.layerMemory)),
+        const rows = yield* readProjectReportRows("p1");
+      const onDisk = new Set(present);
+      const reports = projectReportsFromRows(rows, (id) => onDisk.has(id));
+        expect(reports).toEqual([
+          {
+            threadId: "live",
+            attachmentId: pageId("live", 1),
+            title: "Report",
+            publishedAt: "2026-12-10T01:00:00.000Z",
+          },
+        ]);
+      }).pipe(Effect.provide(Persistence.layerMemory)),
   );
 });

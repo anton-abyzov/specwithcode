@@ -67,7 +67,9 @@ const installing = new Set<string>();
 
 /** Whether this window can install a page as an app: the desktop app with the bridge method. */
 export function canInstallPageAsApp(): boolean {
-  return typeof window !== "undefined" && typeof window.desktopBridge?.installArtifactApp === "function";
+  return (
+    typeof window !== "undefined" && typeof window.desktopBridge?.installArtifactApp === "function"
+  );
 }
 
 /**
