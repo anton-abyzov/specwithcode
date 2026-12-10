@@ -1,9 +1,9 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-lockup-dark.png" />
     <img src="assets/readme/persi-lockup-light.png" width="340" alt="Persi" />
   </picture>
-</h1>
+</p>
 
 <p align="center"><sub>来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。</sub></p>
 

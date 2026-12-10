@@ -1,9 +1,9 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-lockup-dark.png" />
     <img src="assets/readme/persi-lockup-light.png" width="340" alt="Persi" />
   </picture>
-</h1>
+</p>
 
 <p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
 
@@ -186,7 +186,7 @@ Persi is developed in Persi. Between November 7 and December 4, 2026: 1,171 pull
 
 ## Install
 
-1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) and drag the app to Applications. Current builds still install under the earlier name; the renamed app comes in a later release. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
+1. **Mac.** Download [SpecWithCode-arm64.dmg](https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg) and drag the app to Applications. Apple silicon, macOS 13 or later. Signed with an Apple Developer ID and notarized. Intel Macs are not supported.
 2. **Windows and Linux.** Take the installer from the [latest release](https://github.com/anton-abyzov/specwithcode/releases/latest). Windows 10 and 11, x64 and arm64, signed by EasyChamp, Inc. Linux x64 and arm64 as AppImage and .deb, each with a detached GPG signature. [How to verify a download](docs/user/install.md).
 3. **An agent.** Install and sign in to at least one coding agent, for example Claude Code or Codex. You also need git.
 
