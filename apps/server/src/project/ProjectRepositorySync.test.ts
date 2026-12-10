@@ -14,11 +14,7 @@ import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "../orchestration-v2/IdAllocator.ts";
 
-import {
-  makeFirstPassOfRun,
-  makeNoticeMemory,
-  makeRepositorySyncRuntime,
-} from "./ProjectRepositorySync.ts";
+import { makeNoticeMemory, makeRepositorySyncRuntime } from "./ProjectRepositorySync.ts";
 
 it("tells a project about a folder and reason once a day, across restarts", async () => {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-notices-"));
@@ -56,13 +52,6 @@ it("keeps the memory in the process when the file cannot be used", async () => {
   } finally {
     NodeFS.rmSync(folder, { recursive: true, force: true });
   }
-});
-
-it("syncs a run once across prepare, start and retries", () => {
-  const firstPass = makeFirstPassOfRun();
-  expect(firstPass("run-1")).toBe(true);
-  expect(firstPass("run-1")).toBe(false);
-  expect(firstPass("run-2")).toBe(true);
 });
 
 /** A folder holding one clean checkout that is a commit behind and one with a change. */

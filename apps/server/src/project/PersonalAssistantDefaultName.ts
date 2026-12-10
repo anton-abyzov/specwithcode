@@ -30,7 +30,7 @@ export const defaultNameCommandId = (projectId: ProjectId) =>
   CommandId.make(`personal-assistant-default-name:${COMMAND_VERSION}:${projectId}`);
 
 /** Whether this project is a personal assistant still named by an old default. */
-export function hasLegacyDefaultName(project: {
+function hasLegacyDefaultName(project: {
   readonly title: string;
   readonly workspaceSettings?:
     | {

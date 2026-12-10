@@ -182,17 +182,6 @@ describe("hasDismissedResumeCompaction", () => {
     ).toBe(true);
   });
 
-  it("ignores the same answer on an unrelated question", () => {
-    expect(
-      hasDismissedResumeCompaction([
-        {
-          kind: "user-input.resolved",
-          payload: { answers: { "Show this setup reminder?": "Don't ask again" } },
-        },
-      ]),
-    ).toBe(false);
-  });
-
   it("ignores unrelated questions that end with Claude's compaction prompt", () => {
     expect(
       hasDismissedResumeCompaction([

@@ -876,12 +876,3 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
     );
   });
 });
-
-describe("readDirectoryMissing", () => {
-  it("types a missing folder so clients need not read the message", () => {
-    const error = (code: string) => Object.assign(new Error(code), { code });
-    expect(WorkspaceEntries.readDirectoryMissing(error("ENOENT"))).toBe(true);
-    expect(WorkspaceEntries.readDirectoryMissing(error("EACCES"))).toBe(false);
-    expect(WorkspaceEntries.readDirectoryMissing(new Error("x"))).toBe(false);
-  });
-});

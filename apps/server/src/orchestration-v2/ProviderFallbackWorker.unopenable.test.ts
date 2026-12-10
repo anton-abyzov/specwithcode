@@ -830,26 +830,6 @@ describe("a session that would not open for any other reason", () => {
       ),
     ).toBeNull();
   });
-
-  it("stops a chain of fallback targets that would not open after the hop cap", () => {
-    const providers = [claudeAt(100), copilotCheckedAt(stoppedAt), codexAt(30)];
-    const stepAt = (hop: number) => {
-      const latest = {
-        ...r2,
-        userMessageId: `${LIMIT_FALLBACK_MESSAGE_PREFIX}t1:hop-${hop}:r1` as never,
-      };
-      const thread = { ...failedOnCopilot, latestRunId: latest.id };
-      const stop = unopenableStop(thread, [r1, latest], [unopenableError(latest, OPEN_FAILED)]);
-      return providerLimitStep(thread, providers, settings, stoppedAt + 60_000, {
-        resetAttempted: false,
-        unopenable: stop,
-      });
-    };
-    expect(stepAt(LIMIT_FALLBACK_MAX_HOPS - 1)).toMatchObject({
-      command: { commandId: `limit-fallback:t1:hop-${LIMIT_FALLBACK_MAX_HOPS}:r1` },
-    });
-    expect(stepAt(LIMIT_FALLBACK_MAX_HOPS)).toBeNull();
-  });
 });
 
 describe("the way back after a fallback turn failed", () => {

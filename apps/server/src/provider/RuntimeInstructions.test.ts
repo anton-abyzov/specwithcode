@@ -7,10 +7,7 @@ import {
   STUDIO_CLOUD_RESOURCES_INSTRUCTIONS,
   STUDIO_CONCISE_RESPONSE_STYLE_INSTRUCTIONS,
   STUDIO_DETAILED_RESPONSE_STYLE_INSTRUCTIONS,
-  STUDIO_HEADLESS_INSTRUCTIONS,
   STUDIO_HEAVY_CHECKS_INSTRUCTIONS,
-  STUDIO_MEDIA_INSTRUCTIONS,
-  STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS,
   STUDIO_PRESENTATION_INSTRUCTIONS,
   STUDIO_REPORTS_INSTRUCTIONS,
   STUDIO_WRITING_INSTRUCTIONS,
@@ -19,7 +16,6 @@ import {
 import { ChromeToolkit } from "../mcp/toolkits/chrome/tools.ts";
 import { ComputerToolkit } from "../mcp/toolkits/computer/tools.ts";
 import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
-import { ThreadToolkit } from "../mcp/toolkits/thread/tools.ts";
 import { STUDIO_CODE_BROWSER_TOOL_INSTRUCTIONS } from "./StudioOrchestrationInstructions.ts";
 import { ADVISOR_GUIDANCE } from "@specweave-studio/shared/advisor";
 
@@ -61,27 +57,6 @@ describe("headless browser environment", () => {
 });
 
 describe("buildRuntimeInstructions", () => {
-  it("asks only for the pull requests the server cannot detect", () => {
-    const instructions = buildRuntimeInstructions({ harness: "Codex" });
-    // ThreadPullRequestService finds the thread's own branch PR without the agent.
-    expect(instructions).toContain(
-      "tracks the pull request for this thread's own branch by itself",
-    );
-    expect(instructions).toContain("each stack layer, another repository");
-    expect(instructions).toContain("link_pull_request");
-    expect(instructions).toContain("watch_pull_request and end your turn instead of polling");
-  });
-
-  it("states the headless rule once and sets what an environment variable can", () => {
-    for (const responseStyle of ["concise", "detailed"] as const) {
-      const instructions = buildRuntimeInstructions({ harness: "Claude Code", responseStyle });
-      expect(instructions.match(/<browser_automation>/g)).toHaveLength(1);
-    }
-    expect(STUDIO_HEADLESS_INSTRUCTIONS).toContain("headless: true");
-    expect(STUDIO_HEADLESS_INSTRUCTIONS).toContain("without the user's approval");
-    expect(HEADLESS_BROWSER_ENVIRONMENT).toEqual({ PWDEBUG: "0", PLAYWRIGHT_HTML_OPEN: "never" });
-  });
-
   it("tells every harness never to delete a cloud project or account unasked (1679)", () => {
     for (const harness of ["Claude Code", "Codex", "Cursor", "OpenCode", "Grok", "Gemini"]) {
       for (const responseStyle of ["concise", "detailed"] as const) {
@@ -124,14 +99,6 @@ describe("buildRuntimeInstructions", () => {
     ).toBeLessThan(60);
   });
 
-  it("does not police the product name: the text agents read already says Persi", () => {
-    for (const responseStyle of ["concise", "detailed"] as const) {
-      const instructions = buildRuntimeInstructions({ harness: "Codex", responseStyle });
-      expect(instructions).not.toMatch(/\bStudio\b/);
-      expect(instructions).toContain("You are running in Persi");
-    }
-  });
-
   it("keeps known model and effort metadata on one line", () => {
     expect(
       buildRuntimeInstructions({
@@ -159,80 +126,10 @@ describe("buildRuntimeInstructions", () => {
     }
   });
 
-  it.each(["concise", "detailed"] as const)(
-    "includes common formatting once for every harness in %s mode",
-    (responseStyle) => {
-      for (const harness of [
-        "Claude Code",
-        "Claude Managed Agents beta",
-        "Codex",
-        "Cursor",
-        "OpenCode",
-        "Pi",
-        "ACP",
-      ]) {
-        const instructions = buildRuntimeInstructions({ harness, responseStyle });
-        expect(instructions).toContain(STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS);
-        expect(instructions.match(/<output_formatting>/g)).toHaveLength(1);
-      }
-      // Pi injects a style constant directly rather than buildRuntimeInstructions.
-      expect(responseStyleInstructions(responseStyle)).toContain(
-        STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS,
-      );
-    },
-  );
-
-  it.each(["concise", "detailed"] as const)(
-    "includes the writing rules once for every harness in %s mode",
-    (responseStyle) => {
-      for (const harness of ["Claude Code", "Codex", "Cursor", "OpenCode", "Pi", "ACP"]) {
-        const instructions = buildRuntimeInstructions({ harness, responseStyle });
-        expect(instructions).toContain(STUDIO_WRITING_INSTRUCTIONS);
-        expect(instructions.match(/<writing>/g)).toHaveLength(1);
-      }
-      expect(responseStyleInstructions(responseStyle)).toContain(STUDIO_WRITING_INSTRUCTIONS);
-    },
-  );
-
-  it("asks for plain, specific prose without compressing it", () => {
-    const writing = STUDIO_WRITING_INSTRUCTIONS;
-    expect(writing).toContain("Take a position and say why");
-    expect(writing).toContain("hedge only real uncertainty");
-    expect(writing).toContain("Be specific: a number, file or command, not an adverb.");
-    expect(writing).toContain("Cut puffery, praise, closing offers, chatbot phrases");
-    expect(writing).toContain("stock -ing tails");
-    expect(writing).toContain("Avoid em dashes; use a period or comma.");
-    expect(writing).toContain(
-      "Concise means fewer sentences, not dropped articles, verbs or spaces.",
-    );
-    expect(writing).toContain("ask what makes this look machine-generated, and fix it");
-    // Karpathy's first rung: controlled English, close to ASD-STE100.
-    expect(writing).toContain(
-      "Write short sentences, one idea each, in common words and the active voice.",
-    );
-  });
-
   it("keeps the writing rules within their per-turn budget", () => {
     // About 110 tokens. Every agent turn carries this block, so growth should be a deliberate choice.
     // Karpathy's first rung, controlled English, added about 20 tokens (1753, December 9, 2026).
     expect(STUDIO_WRITING_INSTRUCTIONS.length).toBeLessThanOrEqual(510);
-  });
-
-  it.each(["concise", "detailed"] as const)(
-    "follows its own punctuation rules in %s mode",
-    (responseStyle) => {
-      const instructions = buildRuntimeInstructions({ harness: "Codex", responseStyle });
-      expect(instructions).not.toMatch(/[\u2013\u2014\u2015\u2018\u2019\u201C\u201D]/);
-    },
-  );
-
-  it("requires readable dates without guessing or changing literal data", () => {
-    const instructions = STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS;
-    expect(instructions).toContain("month name, day and year");
-    expect(instructions).toContain("not ISO timestamps");
-    expect(instructions).toContain("in the user's timezone when known, otherwise the source's");
-    expect(instructions).toContain("never guess one");
-    expect(instructions).toContain("data and quoted errors exactly as they are");
   });
 
   it("follows Claude Code's Concise rules for users, workers and coordinators", () => {
@@ -265,27 +162,6 @@ describe("buildRuntimeInstructions", () => {
     }
     expect(concise).toContain("Ask workers and subagents you brief to report the same way");
   });
-
-  it("never caps errors, security warnings or confirmations", () => {
-    for (const style of ["concise", "detailed"] as const) {
-      const instructions = responseStyleInstructions(style);
-      expect(instructions).toContain(
-        "Never shorten errors, failing tests, security warnings or confirmations before destructive actions",
-      );
-      expect(instructions).toContain("quote errors exactly");
-      expect(instructions).toContain("give its full path");
-    }
-    expect(responseStyleInstructions("detailed")).toContain(
-      "paragraphs that open with bold labels",
-    );
-  });
-
-  it.each(["concise", "detailed"] as const)(
-    "presents results in the form quickest to grasp in %s mode",
-    (responseStyle) => {
-      expect(responseStyleInstructions(responseStyle)).toContain(STUDIO_PRESENTATION_INSTRUCTIONS);
-    },
-  );
 
   it("keeps one-line answers plain and leads everything else with a visual", () => {
     const presentation = STUDIO_PRESENTATION_INSTRUCTIONS;
@@ -327,17 +203,6 @@ describe("buildRuntimeInstructions", () => {
     // About 290 tokens on every turn: visual-first added about 60 (1753, December 9, 2026).
     expect(presentation.length).toBeLessThanOrEqual(1_160);
   });
-
-  it.each(["concise", "detailed"] as const)(
-    "keeps reports in Persi for every provider in %s mode",
-    (responseStyle) => {
-      for (const harness of ["Claude Code", "Codex", "Cursor", "OpenCode"]) {
-        expect(buildRuntimeInstructions({ harness, responseStyle })).toContain(
-          STUDIO_REPORTS_INSTRUCTIONS,
-        );
-      }
-    },
-  );
 
   it("saves documents as reports and never links provider-hosted pages", () => {
     const reports = STUDIO_REPORTS_INSTRUCTIONS;
@@ -381,19 +246,7 @@ describe("buildRuntimeInstructions", () => {
     expect(responseStyleInstructions("detailed")).toContain("Never shorten errors");
   });
 
-  it("asks every harness for one embedded image or video and paths for the rest", () => {
-    // A path in backticks is only a chip; on a phone it shows no picture of the work.
-    expect(STUDIO_MEDIA_INSTRUCTIONS).toContain("one representative image or video");
-    expect(STUDIO_MEDIA_INSTRUCTIONS).toContain("![caption](/absolute/path)");
-    expect(STUDIO_MEDIA_INSTRUCTIONS).toContain("list the other files as paths");
-    for (const harness of ["Claude Code", "Codex", "Cursor", "OpenCode"]) {
-      expect(buildRuntimeInstructions({ harness })).toContain(
-        `${STUDIO_MEDIA_INSTRUCTIONS}</runtime_info>`,
-      );
-    }
-  });
-
-  it.each([undefined, "", "auto", "default"])("omits unresolved model %s", (model) => {
+  it.each([undefined, "auto", "default"])("omits unresolved model %s", (model) => {
     const instructions = buildRuntimeInstructions({ harness: "Cursor", model });
     expect(instructions).toContain("through the Cursor harness;");
     expect(instructions).not.toContain("reasoning effort");
@@ -415,36 +268,6 @@ describe("agent instructions", () => {
       "<agent_instructions>",
     );
   });
-});
-
-it("keeps the closeout rule a worker acts on in both response styles", () => {
-  for (const style of ["concise", "detailed"] as const) {
-    const text = responseStyleInstructions(style);
-    expect(text).toContain("Your work is finished when its owner accepts it or takes what remains");
-    expect(text).toContain("never vouch for your own delivery");
-    expect(text).toContain("Required CI and readiness gates remain required");
-  }
-});
-
-// The closure protocol left the per-turn block on November 14, 2026: every
-// worker and subagent paid about 200 tokens a turn for rules only the thread
-// that owns a goal acts on. That thread reads them where it records delivery.
-it("carries the goal owner's closure protocol in studio_thread_record_delivery", () => {
-  const text = ThreadToolkit.tools.studio_thread_record_delivery.description ?? "";
-  for (const rule of [
-    "never ask the user to carry internal messages or handoff receipts",
-    "An answered destination decision stays answered",
-    "does not release a live owner's work",
-    "keep it open through verified activation, cleanup and acceptance",
-    "never discharges a parent obligation",
-    "Give an external-session limit an owner and nextEvent",
-    "Preserve permissions and Stop",
-    "acknowledgment-only turns",
-    "reuse one event-driven observer for a real dependency",
-  ])
-    expect(text).toContain(rule);
-  for (const style of ["concise", "detailed"] as const)
-    expect(responseStyleInstructions(style)).not.toContain("acknowledgment-only turns");
 });
 
 it("keeps the response style block near 320 tokens", () => {

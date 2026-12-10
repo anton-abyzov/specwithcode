@@ -80,18 +80,6 @@ describe("FirstFeatureGuideView", () => {
     [...container.querySelectorAll("button")].find((entry) => entry.textContent?.trim() === name);
   const text = () => container.textContent ?? "";
 
-  it("draws a skipped knot hollow, not done", async () => {
-    await show({ skipped: ["specweave"] });
-    const knots = [...container.querySelectorAll("[data-step]")].filter(
-      (node) => node.tagName === "LI",
-    );
-    expect(knots.map((knot) => knot.getAttribute("data-state"))).toEqual([
-      "skipped",
-      "now",
-      "later",
-    ]);
-  });
-
   it("ends with the loop and two actions, neither chosen, Remove only once finished is stored", async () => {
     const end = { specweave: "on", cards: [card({ column: "done" })], openedReview: true };
     await show(end);

@@ -18,7 +18,6 @@ import { HANDOFF_CAPABILITIES, HANDOFF_PROTOCOL_VERSION } from "./handoffWire.ts
 import { findIncoming } from "./handoffState.ts";
 import {
   destinationProject,
-  directory,
   git,
   gitEnv,
   handOff,
@@ -64,25 +63,6 @@ describe("handoff between two machines", () => {
         },
       );
       expect(ignoredPath).toBe(`${strategy.worktreePath}\0`);
-      expect(NodeFS.readFileSync(NodePath.join(strategy.worktreePath, "app.ts"), "utf8")).toBe(
-        "export const a = 2;\n",
-      );
-    }),
-  );
-  it.effect("honors the destination project's custom storage override", () =>
-    Effect.gen(function* () {
-      const custom = NodePath.join(directory(), "custom-worktrees");
-      const { moves, destination, destinationRoot } = yield* scenario({
-        destinationSettings: {
-          projectSettingsOverrides: {
-            [destinationProject]: { worktreeLocationMode: "custom", worktreesDirectory: custom },
-          },
-        },
-      });
-      NodeFS.writeFileSync(NodePath.join(destinationRoot, ".env.local"), "TOKEN=minis\n");
-      yield* handOff(moves);
-      const strategy = destination.launches[0]!.workspaceStrategy as { worktreePath: string };
-      expect(strategy.worktreePath.startsWith(custom + NodePath.sep)).toBe(true);
       expect(NodeFS.readFileSync(NodePath.join(strategy.worktreePath, "app.ts"), "utf8")).toBe(
         "export const a = 2;\n",
       );

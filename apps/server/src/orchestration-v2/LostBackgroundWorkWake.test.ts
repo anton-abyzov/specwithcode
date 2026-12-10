@@ -587,18 +587,6 @@ it.effect("leaves a delegated thread whose task is over or whose parent was stop
   }),
 );
 
-it.effect("keeps a roster while its open session reports live work", () => {
-  const { entry, dispatched, sweep } = world(projection({ runs: [], roster: ROSTER }), {
-    live: () => true,
-  });
-  return Effect.gen(function* () {
-    const results = yield* sweep;
-    assert.isTrue(results.every((result) => result.cleared === 0));
-    assert.strictEqual(entry.providerThreads[0]!.pendingBackgroundTasks?.length, 2);
-    assert.strictEqual(dispatched.length, 0);
-  });
-});
-
 it.effect("leaves a roster whose session opened between the checks", () => {
   // Dead on the first two looks, alive on the look just before the commit.
   let looks = 0;

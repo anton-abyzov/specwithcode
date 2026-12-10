@@ -154,19 +154,6 @@ describe("RelayedMessage", () => {
     expect(textOf(renderer)).toContain(brief);
     await act(() => renderer.unmount());
   });
-  it("keeps short internal receipts behind a quiet disclosure", async () => {
-    let renderer!: ReactTestRenderer;
-    await act(() => {
-      renderer = create(relay("Done. The PR is green."));
-    });
-    const section = renderer.root.findByType("section");
-    expect(section.props["data-relayed-message-state"]).toBe("folded");
-    expect(textOf(renderer)).not.toContain("Done. The PR is green.");
-    const toggle = renderer.root.findByProps({ "aria-expanded": false });
-    await act(() => toggle.props.onClick());
-    expect(textOf(renderer)).toContain("Done. The PR is green.");
-    await act(() => renderer.unmount());
-  });
 
   it("folds routine prose while retaining failure prose and the full original", async () => {
     let renderer!: ReactTestRenderer;

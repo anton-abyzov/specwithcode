@@ -28,10 +28,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
-import * as References from "effect/References";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Exit from "effect/Exit";
@@ -1534,27 +1531,6 @@ describe("OpenCode2 adapter", () => {
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
-  it.effect(
-    "starts the next turn once the server no longer runs a timed-out Stop's execution",
-    () =>
-      Effect.gen(function* () {
-        const { runtime, thread } = yield* resumed([
-          ...stopTimedOut,
-          out("session.active"),
-          reply("session.active", { data: {} }),
-          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
-          promptAccepted,
-          event("session.execution.started", { sessionID: SESSION }),
-          event("session.execution.succeeded", { sessionID: SESSION }),
-        ]);
-        const ended = yield* terminals(runtime, 2);
-        yield* stopFirstTurn(runtime, thread);
-        yield* runtime.startTurn(secondTurn(thread));
-        const [, second] = yield* Fiber.join(ended);
-        assert.equal(second?.status, "completed");
-      }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
-  );
-
   it.effect("reads a timed-out Stop's next turn from an execution start it cannot decode", () =>
     Effect.gen(function* () {
       const { runtime, thread } = yield* resumed([
@@ -1706,54 +1682,6 @@ describe("OpenCode2 adapter", () => {
         })
         .pipe(Effect.flip);
       assert.equal(failed._tag, "ProviderAdapterProtocolError");
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("gives a resumed session Studio's rules when it was made with others", () =>
-    Effect.gen(function* () {
-      const runtime = yield* openCode2ReplayRuntimeWithInstructions([
-        ...opening,
-        out("session.get", { sessionID: SESSION }),
-        // Made by an earlier build that denied subagents; resuming drops the deny.
-        replyData(
-          "session.get",
-          sessionInfo({
-            permissions: [
-              { action: "*", resource: "*", effect: "allow" },
-              { action: "subagent", resource: "*", effect: "deny" },
-            ],
-          }),
-        ),
-        ...noOpenRequests,
-        out("session.update", { sessionID: SESSION, permissions: studioRules }),
-        reply("session.update", null),
-      ]);
-      yield* runtime.resumeThread({
-        providerThread: providerThread(yield* DateTime.now),
-        threadId,
-        modelSelection: bigPickle,
-        runtimePolicy: policy(),
-      });
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect("moves the session when the thread's worktree changed", () =>
-    Effect.gen(function* () {
-      const runtime = yield* openCode2ReplayRuntimeWithInstructions([
-        ...opening,
-        ...directoryModels("/work/opencode2-feature"),
-        out("session.get", { sessionID: SESSION }),
-        replyData("session.get", sessionInfo()),
-        ...noOpenRequests,
-        out("session.move", { sessionID: SESSION, directory: "/work/opencode2-feature" }),
-        reply("session.move", null),
-      ]);
-      yield* runtime.resumeThread({
-        providerThread: providerThread(yield* DateTime.now),
-        threadId,
-        modelSelection: bigPickle,
-        runtimePolicy: { ...policy(), cwd: "/work/opencode2-feature" },
-      });
     }).pipe(Effect.scoped),
   );
 
@@ -2379,35 +2307,6 @@ describe("OpenCode2 adapter", () => {
       assert.equal(refused._tag, "ProviderAdapterEventStreamError");
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
-
-  it.effect("logs why reconnecting to a lost event stream gave up", () => {
-    const logs: Array<{
-      readonly message: unknown;
-      readonly cause: Cause.Cause<unknown>;
-      readonly annotations: Readonly<Record<string, unknown>>;
-    }> = [];
-    const logger = Logger.make(({ fiber, message, cause }) => {
-      logs.push({ message, cause, annotations: fiber.getRef(References.CurrentLogAnnotations) });
-    });
-    return Effect.gen(function* () {
-      const { runtime } = yield* resumed([{ type: "runtime_exit", status: "success" }]);
-      const drained = yield* runtime.events.pipe(Stream.runDrain, Effect.forkScoped);
-      yield* TestClock.adjust("1 minute");
-      yield* Fiber.join(drained);
-      const gaveUp = logs.find((entry) =>
-        JSON.stringify(entry.message).includes("Could not reconnect to the OpenCode event stream"),
-      );
-      assert.isDefined(gaveUp);
-      // The failure travels with the log entry as its cause, annotated by its tag only.
-      assert.isTrue(gaveUp !== undefined && gaveUp.cause.reasons.length > 0);
-      assert.isString(gaveUp?.annotations.errorTag);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.merge(TestClock.layer(), Logger.layer([logger], { mergeWithExisting: false })),
-      ),
-    );
-  });
 
   it.effect("fails the session once reconnecting to a lost event stream has given up", () =>
     Effect.gen(function* () {

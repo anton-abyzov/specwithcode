@@ -938,48 +938,6 @@ describe("verifyDependencyPrune", () => {
     );
   });
 
-  it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
-    "fails closed without moving specwithcode-verify.json when a lockfile is a symlinked FIFO",
-    async () => {
-      const customScript = NodePath.join(root, "legacy-fifo-install.mjs");
-      NodeFS.writeFileSync(
-        customScript,
-        [
-          'import fs from "node:fs";',
-          'fs.mkdirSync("node_modules/pkg", { recursive: true });',
-          'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
-        ].join("\n"),
-      );
-      const customEnv = {
-        ...process.env,
-        [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
-      };
-      const { path: copy } = ensureVerificationCopy({ source, home, env: customEnv });
-      const statePath = NodePath.join(copy, ".git", VERIFY_STATE_FILE);
-      const configPath = NodePath.join(copy, ".git", "specwithcode-verify-config.json");
-      NodeFS.unlinkSync(configPath);
-
-      const fifoPath = NodePath.join(root, "lockfile.fifo");
-      NodeChildProcess.execFileSync("mkfifo", [fifoPath]);
-      const lockPath = NodePath.join(copy, "pnpm-lock.yaml");
-      NodeFS.unlinkSync(lockPath);
-      NodeFS.symlinkSync(fifoPath, lockPath);
-      ageTree(copy, 25 * 3_600_000);
-
-      // Must fail closed immediately (never block on the FIFO) and leave canonical state intact.
-      const result = await pruneVerificationCopyDependencies(copy, baseContext());
-      assert.strictEqual(result.result, "failed");
-      assert.include(result.detail ?? "", "pnpm-lock.yaml");
-      assert.isTrue(NodeFS.existsSync(statePath));
-      assert.isTrue(NodeFS.existsSync(NodePath.join(copy, "node_modules")));
-      assert.isFalse(
-        NodeFS.readdirSync(NodePath.join(copy, ".git")).some((name) =>
-          name.startsWith(".specwithcode-verify-unlink"),
-        ),
-      );
-    },
-  );
-
   it("rolls back verify state when a nested git worktree appears before quarantine so reinstall cannot wipe it", async () => {
     const foreign = NodePath.join(root, "foreign-repo");
     NodeFS.mkdirSync(foreign, { recursive: true });

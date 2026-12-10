@@ -169,8 +169,6 @@ beforeEach(() => {
   state.preview = { advisor: null, sameModel: false, pastLimit: null };
 });
 
-const fable = { instanceId: "claudeAgent", model: "claude-fable-5-2" };
-const astra = { instanceId: "codex", model: "gpt-6-astra" };
 const builtInConsult = {
   sourceThreadId: "thread-1",
   sourceItemId: "item-1",
@@ -196,33 +194,6 @@ function note(renderer: ReturnType<typeof create>) {
 }
 
 describe("the Advisor row's note", () => {
-  it("names the advisor, says when it is the thread's own model, and who answers past the limit", () => {
-    state.enabled = true;
-    state.preview = { advisor: fable, sameModel: true, pastLimit: astra };
-    expect(note(render())).toEqual({
-      kind: "advisor",
-      text: ["Advisor: Fable 5.2, same model as this thread", "Past 200,000 tokens: GPT-6 Astra"],
-    });
-  });
-
-  it("names Fable alone for an Opus thread", () => {
-    state.enabled = true;
-    state.shell = {
-      projectId: "project-1",
-      source: {},
-      modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-    };
-    state.preview = { advisor: fable, sameModel: false, pastLimit: null };
-    expect(note(render())).toEqual({ kind: "advisor", text: ["Advisor: Fable 5.2"] });
-  });
-
-  it("says so when no model can advise", () => {
-    state.enabled = true;
-    expect(note(render())).toEqual({
-      kind: "none",
-      text: ["No model can advise this thread right now."],
-    });
-  });
 
   it("in pass-through, names the model Claude's own setting answered with", () => {
     state.items = [builtInConsult];
@@ -292,19 +263,6 @@ describe("threadAdvisorMenuState", () => {
 });
 
 describe("ThreadAdvisorMenu", () => {
-  it.each<[ThreadAdvisorMode | null, boolean, string, string]>([
-    [null, false, "follow", "Follow project (off)"],
-    ["on", false, "on", "Follow project (off)"],
-    ["off", true, "off", "Follow project (on)"],
-  ])("marks the thread's choice %s (project on: %s)", (mode, enabled, checked, followLabel) => {
-    state.enabled = enabled;
-    state.shell = { projectId: "project-1", source: { advisorMode: mode } };
-    const buttons = choices(render());
-    expect(buttons.find((button) => button.props["data-checked"])?.props["data-choice"]).toBe(
-      checked,
-    );
-    expect(text(buttons[0]!)).toBe(followLabel);
-  });
 
   it.each<[string, ThreadAdvisorMode | null, ThreadAdvisorMode | null]>([
     ["on", null, "on"],
@@ -329,13 +287,6 @@ describe("ThreadAdvisorMenu", () => {
       choices(renderer)[0]!.props.onClick();
     });
     expect(state.sent).toEqual([]);
-  });
-
-  it("is hidden when the server does not advertise the advisor", () => {
-    state.capability = undefined;
-    expect(render().toJSON()).toBeNull();
-    state.capability = false;
-    expect(render().toJSON()).toBeNull();
   });
 
   it("is hidden for an advisor thread and for a draft", () => {

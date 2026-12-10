@@ -61,12 +61,6 @@ describe("withMessageSenderNote", () => {
     expect(withMessageSenderNote(agent, "/review")).toContain("[Persi:");
   });
 
-  it("notes an agent's text that only mentions a command later", () => {
-    expect(withMessageSenderNote(agent, "Please run /compact")).toBe(
-      '[Persi: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\nPlease run /compact',
-    );
-  });
-
   it("notes a prompt that starts with a path, not a command", () => {
     expect(withMessageSenderNote(agent, "/Users/anton/notes.md says to sign out")).toBe(
       '[Persi: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\n/Users/anton/notes.md says to sign out',

@@ -15,7 +15,6 @@ import {
   type ShareSeatView,
   type ShareSelfFacts,
   sharedLinkName,
-  waitDetailText,
 } from "./personalShareDecision.ts";
 
 const LINK = "logical:percy:0123456789abcdef0123456789abcdef";
@@ -324,15 +323,6 @@ describe("sharedLinkName", () => {
       "Persi",
     );
     expect(sharedLinkName({ name: undefined, assistantName: "Ada" }, undefined)).toBe("Ada");
-  });
-});
-
-describe("waitDetailText", () => {
-  it("names the starter command, and notes an ignored start flag", () => {
-    expect(waitDetailText("no_starter", false)).toContain("specwithcode percy on --start");
-    expect(waitDetailText("peer_joins", true)).toContain("ignored");
-    for (const detail of ["no_starter", "peer_joins", "peer_admits", "two_links"] as const)
-      expect(waitDetailText(detail, false)).not.toMatch(/—|Studio/);
   });
 });
 

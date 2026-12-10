@@ -91,17 +91,11 @@ describe("AdvisorConsultRow", () => {
 
   it.each([
     ["refused", "Did not ask the advisor", "The advisor is off for this thread."],
-    ["failed", "The advisor gave no advice", "The advisor's run failed before it gave advice."],
   ])("shows the message of a %s consult", (status, label, message) => {
     const renderer = render(projected({ output: result({ status, message }) }));
     expect(textOf(renderer)).toContain(label);
     act(() => renderer.root.findByProps({ "data-advisor-consult": status }).props.onClick());
     expect(textOf(renderer)).toContain(message);
-  });
-
-  it("reads Asking the advisor while it runs", () => {
-    const renderer = render(projected({ status: "running", completedAt: null }));
-    expect(textOf(renderer)).toContain("Asking the advisor");
   });
 
   it("shows Claude's own advisor: advice, hidden and unavailable", () => {

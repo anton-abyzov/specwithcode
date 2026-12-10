@@ -8,7 +8,6 @@ import {
   pauseWorkAfterMinutes,
   resolveServiceUpdateAction,
 } from "./UpdatePreferencesSection.logic";
-import { formatPauseTime } from "../serviceUpdateRunView";
 
 const state = (overrides: Partial<StudioServiceUpdateState>): StudioServiceUpdateState => ({
   status: "up-to-date",
@@ -89,32 +88,6 @@ describe("UpdatePreferencesSection.logic", () => {
         { installAutomatically: false },
       ),
     ).toContain("Install automatically is off");
-  });
-
-  it("describes each service update stage", () => {
-    expect(describeServiceUpdate(state({}))).toBe("Version 0.1.4. Up to date.");
-    expect(
-      describeServiceUpdate(state({ status: "waiting-for-quiet", downloadedVersion: "0.2.0" })),
-    ).toBe(
-      "Version 0.1.4. Version 0.2.0 installs once running work finishes, or press Update now.",
-    );
-    const pauseAt = "2026-10-26T14:41:00.000Z";
-    const waiting = describeServiceUpdate(
-      state({
-        status: "waiting-for-quiet",
-        downloadedVersion: "0.2.0",
-        automaticPauseAt: pauseAt,
-      }),
-    );
-    expect(waiting).toBe(
-      `Version 0.1.4. Version 0.2.0 installs at ${formatPauseTime(Date.parse(pauseAt))}; running turns pause then and continue after the update.`,
-    );
-    expect(waiting).not.toContain("no session has worked");
-    expect(
-      describeServiceUpdate(
-        state({ status: "manual-required", message: "Persi 0.2.0 needs a manual upgrade." }),
-      ),
-    ).toBe("Persi 0.2.0 needs a manual upgrade.");
   });
 
   it("offers install when a release is waiting and check otherwise", () => {

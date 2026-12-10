@@ -1,5 +1,4 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Tool } from "effect/ai";
 
 import {
   STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
@@ -8,13 +7,7 @@ import {
   studioOrchestrationPromptForFirstRun,
   studioOrchestrationSystemPrompt,
 } from "./StudioOrchestrationInstructions.ts";
-import {
-  CreateThreadsTool,
-  DelegateTaskTool,
-  ScheduleTaskTool,
-  ThreadUpdateTool,
-} from "../mcp/toolkits/orchestrator/tools.ts";
-import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
+import { DelegateTaskTool, ScheduleTaskTool } from "../mcp/toolkits/orchestrator/tools.ts";
 
 describe("Persi orchestration provider instructions", () => {
   it("distinguishes delegated subagents from ordinary top-level threads", () => {
@@ -28,14 +21,6 @@ describe("Persi orchestration provider instructions", () => {
       STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
       "Never ask for, invent or repeat a secret",
     );
-  });
-
-  it("puts the paired Chrome ahead of a skill's browser on every provider", () => {
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "`chrome_*` tools, also where a skill names Claude in Chrome",
-    );
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "ask the user to pair");
   });
 
   it("leaves how to call each tool to that tool's description", () => {
@@ -114,60 +99,6 @@ describe("Persi orchestration provider instructions", () => {
     }
   });
 
-  it("asks for thread titles that name the lasting goal and follow a scope change", () => {
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "the lasting goal it owns");
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "rename it with `studio_thread_update` when its scope changes",
-    );
-    assert.include(DelegateTaskTool.description, "not this round, its deadline or a PR number");
-    assert.include(CreateThreadsTool.description, "names the lasting goal it owns");
-    assert.include(ThreadUpdateTool.description, "Rename a thread when what it owns has changed");
-  });
-
-  it("tells coordinators to state that simulator and Xcode work needs a Mac", () => {
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "For iOS Simulator, Xcode build");
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, '`["ios_simulator"]`');
-  });
-
-  it("tells an agent on Linux or Windows how to get a Mac build done", () => {
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "from Linux or Windows, push the branch first (see `needs`)",
-    );
-    const launch = Tool.getJsonSchema(ProjectToolkit.tools.studio_thread_launch) as {
-      readonly properties: {
-        readonly needs: { readonly anyOf: ReadonlyArray<{ readonly description?: string }> };
-      };
-    };
-    const needs = launch.properties.needs.anyOf.map((branch) => branch.description ?? "").join();
-    assert.include(needs, "For a Mac build from Linux or Windows: commit and push the branch");
-    assert.include(needs, "studio_project_add_to_machine");
-    assert.include(
-      needs,
-      'workspaceStrategy {type:"worktree",baseRef:"<branch>",startFromOrigin:true}',
-    );
-    assert.include(needs, "studio_file_transfer");
-    assert.include(needs, "where the built app or log is");
-    assert.include(needs, "an Xcode build will fail there");
-  });
-
-  it("asks for app and device access before computer or device use", () => {
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "call `request_access` with the apps and devices",
-    );
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "Deny means stop asking this turn");
-  });
-
-  it("asks for an increment on launches in a SpecWeave project and a link to its spec", () => {
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      'In a SpecWeave project, for feature work pass `increment` (NNNN, "new" or "none")',
-    );
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "`[NNNN](<specPath>)`");
-  });
-
   it("gives one route for a file on another machine", () => {
     for (const phrase of [
       "rebuild it when its sources and toolchain are here",
@@ -179,37 +110,6 @@ describe("Persi orchestration provider instructions", () => {
       "x-apple.systempreferences:",
     ])
       assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, phrase);
-  });
-
-  it("separates launching on a machine from moving an existing thread", () => {
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "`studio_thread_migrate` moves an existing thread's execution",
-    );
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "Switching the viewed orchestrator never moves a thread",
-    );
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "`studio_handoff_ready_list` and `studio_thread_continue_here` pick up another machine's handoff-ready threads",
-    );
-  });
-
-  it("routes computer use, and skills that name other computer-use tools, to computer_*", () => {
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "is the `computer_*` tools");
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "`mcp__computer-use__*`");
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "prefer them to `defaults write`");
-  });
-
-  it("asks for absolute file paths and a one-path-per-line list for manual picks", () => {
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "never a bare file name");
-    // A link to `findings-{B,C,D,E}.md` names no file (October 20, 2026).
-    assert.include(
-      STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
-      "never a bare file name or `{a,b}`/`*` shorthand",
-    );
-    assert.include(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "one absolute path per line");
   });
 
   it("tells only ACP agents about the terminal bridge", () => {

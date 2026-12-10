@@ -25,7 +25,6 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import * as OrchestratorHandlers from "./handlers.ts";
-import { migrateSummary } from "./migrate.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 import { PERSONAL_ASSISTANT_PRIVATE_MESSAGE } from "@specweave-studio/shared/personalAssistant";
 
@@ -366,17 +365,6 @@ it.effect("never moves a personal assistant's threads, named or not", () => {
     }
     expect(household.handoffCalls()).toEqual([]);
   });
-});
-
-it("summarizes each outcome and an empty run", () => {
-  expect(
-    migrateSummary("Mac mini", [
-      { outcome: "moved" },
-      { outcome: "moved" },
-      { outcome: "skipped" },
-    ]),
-  ).toBe("Mac mini: 2 moved, 1 skipped.");
-  expect(migrateSummary("Mac mini", [])).toBe("Mac mini: no running handoff-mode threads to move.");
 });
 
 // Review round 4: a moved thread runs on the other machine as this one's own

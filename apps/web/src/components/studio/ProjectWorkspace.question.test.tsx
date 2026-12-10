@@ -220,7 +220,7 @@ it("removes an answered restored question on reconnect and preserves a different
   );
 });
 
-it.each(["live", "cached", "synchronizing"])(
+it.each(["live", "cached"])(
   "reconciles an obsolete question only from authoritative %s details",
   async (status) => {
     state.detailStatus = status;

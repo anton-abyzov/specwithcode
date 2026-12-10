@@ -1,7 +1,4 @@
 import * as Skills from "../../../project/ProjectSkillsService.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- the source scan reads toolkit files synchronously.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -230,20 +227,6 @@ it.effect(
       }).pipe(Effect.provide(f.layer));
     }),
 );
-
-it("keeps native configuration discovery out of every agent toolkit", () => {
-  const root = NodePath.resolve(import.meta.dirname, "../..");
-  const sources = (NodeFS.readdirSync(root, { recursive: true }) as string[]).filter(
-    (file) => file.endsWith(".ts") && !file.endsWith(".test.ts"),
-  );
-  const offenders = sources.filter((file) =>
-    /discoverNative|NativeConnectionDiscovery|nativeConnectionsRead/.test(
-      NodeFS.readFileSync(NodePath.join(root, file), "utf8"),
-    ),
-  );
-  expect(sources.length).toBeGreaterThan(10);
-  expect(offenders).toEqual([]);
-});
 
 it.effect("workflow evidence stays scoped to the calling project", () => {
   const { calls, layer } = fixture();

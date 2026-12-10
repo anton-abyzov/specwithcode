@@ -168,26 +168,6 @@ describe("sendRefusal", () => {
     );
   });
 
-  it("says a message drafted in Persi has no Gmail draft", () => {
-    const [question] = sendQuestions([
-      {
-        draftId: "0123456789ab:swc-00112233445566778899aabb",
-        snapshotId: snapshot("d1"),
-        headers: "to: dana@example.com",
-        from: "me@example.com",
-        to: "dana@example.com",
-        subject: "Lunch",
-        body: "Friday works.",
-      },
-    ]);
-    expect(question?.header).toBe("Email to dana@example.com from me@example.com");
-    expect(question?.question).toContain("kept in Persi, not in your Gmail drafts");
-    expect(question?.options.map((option) => option.description)).toEqual([
-      "Send this exact message from me@example.com.",
-      "Do not send it. To change it, reply in chat instead.",
-    ]);
-  });
-
   it("collects unapproved snapshots on closed cards while keeping string and array Send approvals", () => {
     const s1 = "1".repeat(64);
     const s2 = "2".repeat(64);

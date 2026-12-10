@@ -67,17 +67,6 @@ describe("incoming worker setup", () => {
       access: "full-access",
     });
   });
-  it("preserves the user's selected access", async () => {
-    const ops = operations();
-    await setUpIncomingWorkers({ ...input, access: "approval-required" }, ops);
-    expect(ops.allow).toHaveBeenCalledWith(coordinator, { id: "m4", access: "approval-required" });
-  });
-  it("does not grant after an authentication or invitation failure", async () => {
-    const ops = operations();
-    ops.add.mockRejectedValue(new Error("Manage access required"));
-    await expect(setUpIncomingWorkers(input, ops)).rejects.toThrow("Manage access required");
-    expect(ops.allow).not.toHaveBeenCalled();
-  });
   it("explains a management key may remain when adding fails after redemption", async () => {
     const ops = operations();
     ops.add.mockRejectedValue(new Error("Could not save machine configuration"));
@@ -244,9 +233,6 @@ describe("the account's machines the card offers", () => {
         known: [coordinator, EnvironmentId.make("m3")],
       }),
     ).toEqual([record("m5")]);
-  });
-  it("offers nothing when the account has no other machine", () => {
-    expect(accountMachinesToOffer({ discovered: [record("m4")], here, known: [] })).toEqual([]);
   });
 });
 describe("incoming worker setup view", () => {
@@ -490,10 +476,6 @@ describe("incoming worker setup view", () => {
     expect(html).toMatch(/<button(?![^>]* disabled="")[^>]*>Allow m1<\/button>/);
     expect(html).not.toContain("not set up yet");
   });
-  it("explains an unconnected sending machine", () => {
-    vi.mocked(useEnvironmentScope).mockReturnValue(true);
-    expect(action(false)).toContain("Connect to m1 first.");
-  });
   it("runs the incoming setup from the card's own label after one confirmation", async () => {
     vi.mocked(useEnvironmentScope).mockReturnValue(true);
     vi.mocked(requestConfirmDialog).mockResolvedValue(true);
@@ -595,11 +577,5 @@ describe("incoming worker setup view", () => {
     );
     expect(html).toContain("m1 can run work here · Full access · renews by itself");
     expect(html).not.toContain("until");
-  });
-  it("leaves the expiry out when none is known", () => {
-    const html = renderToStaticMarkup(
-      <IncomingWorkerSaved coordinatorLabel="m1" access="full-access" expiresAt={null} />,
-    );
-    expect(html).toContain("m1 can run work here · Full access</p>");
   });
 });

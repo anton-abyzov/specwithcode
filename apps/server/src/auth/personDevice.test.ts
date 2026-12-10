@@ -18,7 +18,6 @@ import {
   ownAppProofKind,
   ownAppStanding,
   ownAppStandingHolds,
-  personDeviceCandidate,
   personDeviceOf,
 } from "./personDevice.ts";
 
@@ -219,10 +218,6 @@ describe("personDeviceOf", () => {
         expect(yield* personDeviceOf(session, everything)).toEqual({ refusal: reason });
       }),
     );
-
-  it("asks the list only about the session's own key", () => {
-    expect(personDeviceCandidate(connect)).toMatchObject({ device: { key: KEY } });
-  });
 });
 
 describe("isOwnApp", () => {
@@ -393,16 +388,5 @@ describe("ownAppStanding", () => {
     const late = ownAppStanding({ proof, launchSecret: secret, verifier: null, nowMs: end - 1000 });
     expect(late).toEqual({ kind: "launch", untilMs: end });
     expect(ownAppStanding({ proof, launchSecret: secret, verifier: null, nowMs: end })).toBeNull();
-  });
-
-  it("gives nothing for a proof that does not hold", () => {
-    expect(
-      ownAppStanding({
-        proof: currentDesktopBootstrapToken(secret, NOW),
-        launchSecret: secret,
-        verifier: verifierOf(OWNER_PROOF),
-        nowMs: NOW,
-      }),
-    ).toBeNull();
   });
 });

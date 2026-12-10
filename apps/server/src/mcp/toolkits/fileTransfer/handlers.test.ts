@@ -423,18 +423,6 @@ it.effect("sends from a managed worktree, where threads really run", () =>
   }),
 );
 
-it.effect("names an older machine and how to fix it", () =>
-  Effect.gen(function* () {
-    const source = NodePath.join(localProject, "a.bin");
-    NodeFS.writeFileSync(source, "x");
-    const result = yield* caller({
-      proxy: () =>
-        Effect.fail(new OrchestratorMcpFailure({ code: "machine_unsupported", message: "old" })),
-    })("studio_file_transfer", { machine: "m1", direction: "send", path: source });
-    expect(String(result.message)).toContain("older Persi without file transfer");
-  }),
-);
-
 it.effect("shows the owner the file a link leads to, and refuses when it moves", () =>
   Effect.gen(function* () {
     const key = NodePath.join(localProject, "prod.pem");

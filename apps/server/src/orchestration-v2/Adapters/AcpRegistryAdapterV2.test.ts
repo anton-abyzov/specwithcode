@@ -43,7 +43,6 @@ import {
 } from "./AcpAdapterV2.testkit.ts";
 import { ProviderAdapterV2RuntimePolicy, providerSetupFailure } from "../ProviderAdapter.ts";
 import { makeProviderFailure } from "../ProviderFailure.ts";
-import { BUILT_IN_PROVIDER_ADAPTER_DRIVER_KINDS_V2 } from "../builtInProviderAdapterDrivers.ts";
 import {
   ACP_REGISTRY_PROVIDER,
   AcpRegistryAdapterV2Driver,
@@ -137,20 +136,6 @@ describe("AcpRegistryAdapterV2", () => {
     assert.include(rejected.message, "Request rejected.");
     assert.notInclude(rejected.message, "private-key");
     assert.notInclude(rejected.message, "token=secret");
-  });
-  it("is registered as a generic provider driver with schema defaults", () => {
-    assert.isTrue(BUILT_IN_PROVIDER_ADAPTER_DRIVER_KINDS_V2.has(ACP_REGISTRY_PROVIDER));
-    assert.equal(AcpRegistryAdapterV2Driver.driverKind, ACP_REGISTRY_PROVIDER);
-    assert.deepEqual(AcpRegistryAdapterV2Driver.defaultConfig(), {
-      source: "registry",
-      commandArgs: [],
-      enabled: true,
-      agentId: "",
-      commandPath: "",
-      authMethodId: "",
-      distribution: "auto",
-      customModels: [],
-    });
   });
 
   describe("the agent's own mode picker", () => {

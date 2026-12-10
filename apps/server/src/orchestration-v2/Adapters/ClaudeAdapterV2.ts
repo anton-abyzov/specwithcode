@@ -477,7 +477,7 @@ export const CLAUDE_READ_ONLY_ALLOWED_TOOLS = ["Read", "Glob", "Grep", "ToolSear
  * still defer the attached studio-code MCP tools instead of sending every
  * definition eagerly on each request.
  */
-export function claudeAiConnectorEnvironment(
+function claudeAiConnectorEnvironment(
   tools: ClaudeAgentSdkQueryTools,
 ): Readonly<Record<string, string>> {
   return isClaudeAgentSdkQueryToolList(tools) ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {};

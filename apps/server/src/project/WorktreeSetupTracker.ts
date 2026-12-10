@@ -116,7 +116,7 @@ function elapsedMs(startedAt: string | null, endedAt: string | null): number | n
  * Per-stage and total durations of a settled setup, for the one log line a
  * finished setup writes. Stages that never started are left out.
  */
-export function summarizeSetupTimings(snapshot: WorktreeSetupSnapshot): {
+function summarizeSetupTimings(snapshot: WorktreeSetupSnapshot): {
   readonly totalMs: number | null;
   readonly stageMs: Readonly<Partial<Record<WorktreeSetupStageId, number>>>;
 } {

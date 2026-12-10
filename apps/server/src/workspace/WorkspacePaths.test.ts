@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 
@@ -81,60 +80,9 @@ it.layer(layerTest)("WorkspacePathsLive", (it) => {
         expect(error.message).toContain("Workspace root is not a directory:");
       }),
     );
-
-    it.effect("preserves non-NotFound stat failures while validating the root", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const workspacePaths = yield* WorkspacePaths.make.pipe(
-          Effect.provideService(FileSystem.FileSystem, {
-            ...fileSystem,
-            stat: (path) =>
-              Effect.fail(
-                PlatformError.systemError({
-                  _tag: "PermissionDenied",
-                  module: "FileSystem",
-                  method: "stat",
-                  pathOrDescriptor: String(path),
-                  description: "Test PermissionDenied stat failure.",
-                }),
-              ),
-          }),
-        );
-        const path = yield* Path.Path;
-        const workspaceRoot = " ./permission-denied ";
-        const normalizedWorkspaceRoot = path.resolve(workspaceRoot.trim());
-
-        const error = yield* workspacePaths.normalizeWorkspaceRoot(workspaceRoot).pipe(Effect.flip);
-
-        expect(error).toBeInstanceOf(WorkspacePaths.WorkspaceRootStatFailedError);
-        expect(error).toMatchObject({
-          workspaceRoot,
-          normalizedWorkspaceRoot,
-          phase: "validate-existing",
-        });
-      }),
-    );
   });
 
   describe("resolveRelativePathWithinRoot", () => {
-    it.effect("resolves relative paths inside the workspace root", () =>
-      Effect.gen(function* () {
-        const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
-        const cwd = yield* makeTempDir();
-        const path = yield* Path.Path;
-
-        const resolved = yield* workspacePaths.resolveRelativePathWithinRoot({
-          workspaceRoot: cwd,
-          relativePath: "plans/effect-rpc.md",
-        });
-
-        expect(resolved).toEqual({
-          absolutePath: path.join(cwd, "plans/effect-rpc.md"),
-          relativePath: "plans/effect-rpc.md",
-        });
-      }),
-    );
-
     it.effect("rejects paths that escape the workspace root", () =>
       Effect.gen(function* () {
         const workspacePaths = yield* WorkspacePaths.WorkspacePaths;

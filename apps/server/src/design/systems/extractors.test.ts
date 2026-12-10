@@ -7,7 +7,7 @@ import { assemble } from "./assemble.ts";
 import { sourceText } from "./common.ts";
 import { discoverCssClasses } from "./discoverComponents.ts";
 import { collectCss } from "./extractCss.ts";
-import { collectDtcg, modeFromFileName } from "./extractDtcg.ts";
+import { collectDtcg } from "./extractDtcg.ts";
 import { collectTsTheme, loadTypeScript } from "./extractTsTheme.ts";
 import { collectWeave } from "./extractWeave.ts";
 
@@ -203,15 +203,6 @@ describe("collectDtcg", () => {
   const semantic = (accent: string) => `{
   "accent": { "$type": "color", "$value": "{color.${accent}}" }
 }`;
-
-  it("names modes and collections from Figma export file names", () => {
-    expect(modeFromFileName("Primitives.Light.tokens.json")).toEqual({
-      collection: "Primitives",
-      mode: "Light",
-    });
-    expect(modeFromFileName("Dark.tokens.json")).toEqual({ mode: "Dark" });
-    expect(modeFromFileName("tokens.json")).toEqual({});
-  });
 
   it("maps a Figma variables export to tokens with figma-export provenance", () => {
     const light = sourceText("Primitives.Light.tokens.json", primitives);

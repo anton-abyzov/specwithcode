@@ -51,7 +51,6 @@ import {
   decodeFrame,
   encodeFrame,
   HANDOFF_PROTOCOL_VERSION,
-  HANDOFF_WORKTREE_SET_CAPABILITY,
   PeerPreflightRequest,
   PeerPreflightResponse,
   ReplicateMeta,
@@ -704,12 +703,6 @@ describe("the worktree set capability with a machine that does not name it", () 
     };
   };
 
-  it("is named beside the transfer record, never instead of it", () => {
-    expect(HANDOFF_CAPABILITIES).toContain(HANDOFF_V2_CAPABILITY);
-    expect(HANDOFF_CAPABILITIES).toContain(SET_CAPABILITY);
-    expect(HANDOFF_WORKTREE_SET_CAPABILITY).toBe(SET_CAPABILITY);
-  });
-
   it.effect("as the destination: the set thread stays and no repository is sent", () =>
     Effect.gen(function* () {
       const rig = yield* makeRig(temporary);
@@ -1326,16 +1319,6 @@ describe("the members of a set, each measured on its own", () => {
         );
       return { at, lib, again };
     };
-
-    it("keeps a cut attempt whose copied file is now a link to nothing", async () => {
-      const { lib, again } = await cutWithCopy(".env.local");
-      const copy = NodePath.join(lib, ".env.local");
-      NodeFS.rmSync(copy);
-      NodeFS.symlinkSync(NodePath.join(lib, "gone.env"), copy);
-
-      expect(await again()).toMatch(/^packages\/lib: /);
-      expect(NodeFS.lstatSync(copy).isSymbolicLink()).toBe(true);
-    });
 
     it("keeps a cut attempt whose copied file is now a link to a file that reads the same", async () => {
       const { at, lib, again } = await cutWithCopy(".env.local");

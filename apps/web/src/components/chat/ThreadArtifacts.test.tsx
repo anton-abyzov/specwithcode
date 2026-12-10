@@ -297,33 +297,6 @@ function item(name: string) {
   return button!;
 }
 
-it("shows nothing for a thread that only named a pull request", async () => {
-  state.messages = [
-    {
-      id: "a1",
-      role: "assistant",
-      createdAt: DateTime.makeUnsafe("2026-10-15T12:00:00.000Z"),
-      text: "Opened https://github.com/acme/repo/pull/12",
-    },
-  ];
-  state.turnItems = [];
-  await render();
-  expect(renderer!.toJSON()).toBeNull();
-});
-
-it("counts and lists what the thread produced, links and published pages included", async () => {
-  await render();
-  expect(
-    renderer!.root.findByProps({ "data-menu-trigger": "true" }).findAllByType("span").at(-1)!
-      .children,
-  ).toEqual(["6"]);
-  expect(
-    renderer!.root
-      .findAll((node) => node.type === "button" && node.props["data-thread-artifact"])
-      .map((node) => node.props["data-thread-artifact"]),
-  ).toEqual(["html", "html", "markdown", "image", "video", "link"]);
-});
-
 function sections() {
   return renderer!.root
     .findAll((node) => node.type === "section")

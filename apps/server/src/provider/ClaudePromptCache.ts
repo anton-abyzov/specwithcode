@@ -16,8 +16,8 @@
 
 export type ClaudePromptCacheTtl = "1h" | "5m" | "off";
 
-export const CLAUDE_PROMPT_CACHE_1H_TTL_MS = 60 * 60_000;
-export const CLAUDE_PROMPT_CACHE_5M_TTL_MS = 5 * 60_000;
+const CLAUDE_PROMPT_CACHE_1H_TTL_MS = 60 * 60_000;
+const CLAUDE_PROMPT_CACHE_5M_TTL_MS = 5 * 60_000;
 
 export function claudePromptCacheTtlMs(ttl: ClaudePromptCacheTtl): number {
   if (ttl === "1h") return CLAUDE_PROMPT_CACHE_1H_TTL_MS;

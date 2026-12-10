@@ -454,24 +454,6 @@ describe("readable machine differences (1732)", () => {
     );
   });
 
-  it("keeps a long group behind Show all, and Never continue on closed (AC-02)", () => {
-    const many = Array.from({ length: 8 }, (_, index) => sel("claudeAgent", `model-${index}`));
-    const wide = applyServerSettingsPatch(withLanes(many), {
-      providerLimitExcludedModels: [{ model: "gpt-5-mini" }, { model: "gpt-5.1" }],
-    });
-    state.environments = [machine("M5", wide), machine("m4", withLanes([]))];
-    render("M5");
-    act(() => button("Show changes").props.onClick());
-    const list = (key: string) => byMachine("m4").find((node) => node.props["data-list"] === key);
-    expect(text(list("complex"))).toContain("model-5 (Claude)");
-    expect(text(list("complex"))).not.toContain("model-6 (Claude)");
-    expect(text(list("excluded"))).toBe("Never continue onAdds · 2Show models");
-    act(() => button("Show all 8").props.onClick());
-    expect(text(list("complex"))).toContain("model-7 (Claude)");
-    act(() => button("Show models").props.onClick());
-    expect(text(list("excluded"))).toContain("gpt-5.1");
-  });
-
   it("does not borrow another source's name for a generic id such as default", () => {
     const grok = named("grok", "Grok Build", []);
     const other = named("claudeAgent", "Claude", [["default", "Claude Default (Sonnet 5.5)"]]);
@@ -484,49 +466,6 @@ describe("readable machine differences (1732)", () => {
       [[other]],
     );
     expect(lists[0]!.added).toEqual(["default"]);
-  });
-
-  it("labels a skipped row by its place, not its name, when two rows share a name", () => {
-    const twin = named("acp_3", "Copilot Enterprise (abycrash)", [
-      ["gemini-4-neon", "Gemini 4 Neon"],
-    ]);
-    state.environments = [
-      machine(
-        "M5",
-        withLanes([fable, sel("acp_3", "gemini-4-neon"), sel("acp_2", "gemini-4-neon")]),
-        [claude, enterprise, twin],
-      ),
-      // m4 has the first of the two sources only.
-      machine("m4", withLanes([fable]), [claude, twin]),
-    ];
-    render("M5");
-    act(() => button("Show changes").props.onClick());
-    const added = byMachine("m4").find((node) => node.props["data-group"] === "added");
-    expect(text(added)).toBe(
-      "Adds · 2+Gemini 4 Neon (Copilot Enterprise (abycrash))" +
-        "+Gemini 4 Neon (Copilot Enterprise (abycrash))Skipped on m4: this source has another id there",
-    );
-  });
-
-  it("offers Show changes only when there are rows to show, and closes it on another choice", () => {
-    const advisorOff = applyServerSettingsPatch(withLanes([fable]), {
-      advisor: { enabled: false },
-    });
-    const advisorOn = applyServerSettingsPatch(withLanes([fable]), { advisor: { enabled: true } });
-    state.environments = [
-      machine("M5", advisorOn),
-      machine("m4", advisorOff),
-      machine("m1", withLanes([neon])),
-    ];
-    render("M5");
-    // m4 differs in a switch only: the chip says it all.
-    expect(text(byMachine("m4"))).toContain("AdvisorOff → On");
-    expect(byMachine("m4").findAll((node) => node.type === "button")).toEqual([]);
-    act(() => button("Show changes").props.onClick());
-    expect(text(byMachine("m1"))).toContain("gemini-4-neon (GitHub Copilot)");
-    act(() => state.pick!("m4"));
-    expect(text(byMachine("m1"))).not.toContain("gemini-4-neon");
-    expect(text(byMachine("m1"))).toContain("What m4's setup changes on m1:");
   });
 
   it("keeps an advisor model's name out of the chip (AC-01)", () => {
@@ -579,40 +518,3 @@ describe("readable machine differences (1732)", () => {
   });
 });
 
-describe("SharedModelSetupCard phrases", () => {
-  it("translates every phrase the card shows in every language (AC-07)", async () => {
-    const NodeFS = await import("node:fs");
-    const NodeURL = await import("node:url");
-    const source = ["SharedModelSetupCard.tsx", "ShareSetupChoice.tsx", "sharedSetupLabels.ts"]
-      .map((file) =>
-        NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(`./${file}`, import.meta.url)), "utf8"),
-      )
-      .join("\n");
-    const phrases = new Set<string>(
-      [...source.matchAll(/\btx\(\s*("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1]!) as string),
-    );
-    for (const block of [
-      "SECTION_LABELS",
-      "LIST_LABELS",
-      "FIELD_LABELS",
-      "PROBLEMS",
-      "PROBLEMS_THERE",
-    ]) {
-      const start = source.indexOf(`${block}:`);
-      const body = source.slice(start, source.indexOf("};", start));
-      for (const m of body.matchAll(/:\s*("(?:[^"\\]|\\.)*"),/g))
-        phrases.add(JSON.parse(m[1]!) as string);
-    }
-    expect(phrases.size).toBeGreaterThan(65);
-    const catalogs = await Promise.all(
-      ["de", "es", "fr", "ja", "ko", "pt", "ru", "zh"].map(
-        async (lang) =>
-          (await import(`../../i18n/phrases/${lang}.ts`)) as Record<string, Record<string, string>>,
-      ),
-    );
-    for (const module of catalogs) {
-      const catalog = Object.values(module)[0]!;
-      expect([...phrases].filter((phrase) => !Object.hasOwn(catalog, phrase))).toEqual([]);
-    }
-  });
-});

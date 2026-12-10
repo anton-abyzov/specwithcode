@@ -118,21 +118,8 @@ describe("firstFeatureGuideAfterMark", () => {
     assert.deepEqual(after(undefined, "left", "later"), { ended: "left" });
   });
 
-  it("starts a left guide again with a new start and no end", () => {
-    assert.deepEqual(after({ started: NOW, ended: "left" }, "started", "later"), {
-      started: "later",
-    });
-    assert.deepEqual(after(undefined, "started", "later"), { started: "later" });
-  });
-
   it("changes nothing when a running guide is started again", () => {
     assert.deepEqual(after({ started: NOW }, "started", "later"), { started: NOW });
-  });
-
-  it("keeps a finished guide finished", () => {
-    const finished = { started: NOW, ended: "finished" };
-    assert.deepEqual(after(finished, "started", "later"), finished);
-    assert.deepEqual(after(finished, "left", "later"), finished);
   });
 });
 

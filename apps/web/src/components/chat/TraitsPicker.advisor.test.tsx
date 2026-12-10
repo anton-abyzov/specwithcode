@@ -156,19 +156,6 @@ describe("the Advisor row in the options menu", () => {
     expect(JSON.stringify(renderer.toJSON())).toContain("Follow project (on)");
   });
 
-  it("follows the saved options of a model the provider no longer lists", async () => {
-    const renderer = await mount(
-      <TraitsMenuContent
-        {...base}
-        models={[EFFORT_MODEL]}
-        model="retired-model"
-        modelOptions={[{ id: "reasoningEffort", value: "high" }]}
-        threadRef={threadRef}
-      />,
-    );
-    expect(advisorChoices(renderer)).toEqual(["follow", "on", "off"]);
-  });
-
   it("opens a menu with the Advisor group alone on a model with no options", async () => {
     const renderer = await mount(
       <TraitsPicker

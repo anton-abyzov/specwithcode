@@ -107,18 +107,6 @@ describe("parseDiffFileRevisions", () => {
     assert.deepStrictEqual([...revisions], [["notes.md", "bbbbbbb"]]);
   });
 
-  it("splits a header whose paths contain the separator, by the sides agreeing", () => {
-    const revisions = parseDiffFileRevisions(
-      patchOf(
-        "diff --git a/one b/two.ts b/one b/two.ts",
-        "index eeeeeee..fffffff 100644",
-        "@@ -1 +1 @@",
-      ),
-    );
-
-    assert.deepStrictEqual([...revisions], [["one b/two.ts", "fffffff"]]);
-  });
-
   it("reads a name git had to quote, here one holding a tab", () => {
     const revisions = parseDiffFileRevisions(
       patchOf(

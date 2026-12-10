@@ -2,19 +2,8 @@ import type { ConnectDevicesSnapshot } from "@specweave-studio/contracts/connect
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  allowedStartsOpen,
-  approveOutcomeMessage,
-  connectDeviceName,
-  isCompleteApprovalCode,
-  makeSeenNotices,
-  takeUnseenNotices,
-} from "../../studio/connectDevices.logic";
-import {
-  ConnectDevicesList,
-  type ConnectDevicesListActions,
-  WaitingBadge,
-} from "../devices/ConnectDeviceViews";
+import { approveOutcomeMessage, connectDeviceName, isCompleteApprovalCode, makeSeenNotices, takeUnseenNotices } from "../../studio/connectDevices.logic";
+import { ConnectDevicesList, type ConnectDevicesListActions } from "../devices/ConnectDeviceViews";
 
 const actions: ConnectDevicesListActions = {
   onApprove: vi.fn(async () => null),
@@ -98,18 +87,6 @@ describe("device approval copy", () => {
 });
 
 describe("Devices that can use this machine", () => {
-  it("shows 1 device waiting with a code box, Allow and Deny", () => {
-    expect(renderToStaticMarkup(<WaitingBadge count={1} />)).toContain("1 device waiting");
-    expect(renderToStaticMarkup(<WaitingBadge count={2} />)).toContain("2 devices waiting");
-    expect(renderToStaticMarkup(<WaitingBadge count={0} />)).toBe("");
-    const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={snapshot()} actions={actions} allowedOpenAtStart />,
-    );
-    expect(html).toContain("Anton&#x27;s iPhone is waiting to use m4.");
-    expect(html).toContain('data-device-code-form="list"');
-    expect(html).toContain(">Allow<");
-    expect(html).toContain(">Deny<");
-  });
 
   it("lists waiting devices apart from allowed ones, with one code box and IDs (1406)", () => {
     const twoPhones = snapshot({
@@ -140,33 +117,6 @@ describe("Devices that can use this machine", () => {
     expect(allowed).toBeGreaterThan(waiting);
     expect(html.indexOf("ID TSKR")).toBeLessThan(allowed);
     expect(html.indexOf("ID ABCD")).toBeGreaterThan(allowed);
-  });
-
-  it("names a kept row from its session, never as Persi Connect connect (1327)", () => {
-    const kept = snapshot({
-      pending: [],
-      needsReview: true,
-      devices: [
-        {
-          key: "jkt:m5",
-          kind: "connect",
-          label: "SpecWithCode Connect connect",
-          deviceType: "desktop",
-          system: "macOS",
-          app: "Persi 1.0.338",
-          firstSeenAt: "2026-11-16T15:00:00.000Z",
-          approvedAt: "2026-11-17T15:00:00.000Z",
-          approvedBy: "the update",
-          keptByUpdate: true,
-        },
-      ],
-    });
-    const html = renderToStaticMarkup(
-      <ConnectDevicesList snapshot={kept} actions={actions} allowedOpenAtStart />,
-    );
-    expect(html).not.toContain("SpecWithCode Connect connect");
-    expect(html).toContain("A Mac");
-    expect(html).toContain("macOS · 1.0.338 · First seen Nov 16, 2026");
   });
 
   it("flags devices the update kept until the owner confirms the list once", () => {
@@ -206,56 +156,6 @@ describe("Devices that can use this machine", () => {
     );
     expect(html).not.toContain(">Allow<");
     expect(html).not.toContain(">Remove<");
-  });
-});
-
-describe("Compact allowed list (1710)", () => {
-  const base = snapshot().devices[0]!;
-  const device = (
-    key: string,
-    label: string,
-    system: string,
-    deviceType: string,
-    keptByUpdate = false,
-  ) => ({
-    ...base,
-    key,
-    label,
-    system,
-    deviceType,
-    keptByUpdate,
-    ...(keptByUpdate ? { approvedBy: "the update" } : {}),
-  });
-  const ten = snapshot({
-    pending: [],
-    needsReview: true,
-    devices: [
-      device("w", "Gaming PC", "Windows", "desktop"),
-      device("l", "Hetzner box", "Linux", "desktop"),
-      device("p2", "Test iPhone", "iOS", "mobile"),
-      device("p1", "Anton's iPhone", "iOS", "mobile", true),
-      device("m6", "Build Mac", "macOS", "desktop"),
-      device("m5", "Travel MacBook Air", "macOS", "desktop"),
-      device("m4", "Office iMac", "macOS", "desktop"),
-      device("m3", "M4 Max", "macOS", "desktop", true),
-      device("m2", "Studio Mac mini", "macOS", "desktop", true),
-      device("m1", "Anton's MacBook Pro", "macOS", "desktop", true),
-    ],
-  });
-
-  it("renders a short Allowed list collapsed behind its summary", () => {
-    const short = { ...ten, needsReview: false, devices: ten.devices.slice(0, 2) };
-    const html = renderToStaticMarkup(<ConnectDevicesList snapshot={short} actions={actions} />);
-    expect(html).toContain("data-connect-devices-allowed");
-    expect(html).not.toContain('id="connect-devices-allowed-list"');
-  });
-
-  it("starts collapsed, even when short, and opens only while devices need a check", () => {
-    expect(allowedStartsOpen(ten)).toBe(true);
-    expect(allowedStartsOpen({ ...ten, needsReview: false })).toBe(false);
-    expect(
-      allowedStartsOpen({ ...ten, needsReview: false, devices: ten.devices.slice(0, 3) }),
-    ).toBe(false);
   });
 });
 

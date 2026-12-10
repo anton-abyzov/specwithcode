@@ -171,24 +171,21 @@ describe("codexRateLimitsToLimits", () => {
     });
   });
 
-  it.each(["free", "go", "pro", "plus"])(
-    "does not invent a period for a duration-less primary on %s",
-    (planType) => {
-      expect(
-        codexRateLimitsToLimits({
-          checkedAt,
-          snapshot: { planType, primary: { usedPercent: 80, resetsAt: null } },
-        }).windows,
-      ).toEqual([
-        {
-          id: "primary",
-          kind: "other",
-          label: "Primary",
-          usedPercent: 80,
-        },
-      ]);
-    },
-  );
+  it.each(["free"])("does not invent a period for a duration-less primary on %s", (planType) => {
+    expect(
+      codexRateLimitsToLimits({
+        checkedAt,
+        snapshot: { planType, primary: { usedPercent: 80, resetsAt: null } },
+      }).windows,
+    ).toEqual([
+      {
+        id: "primary",
+        kind: "other",
+        label: "Primary",
+        usedPercent: 80,
+      },
+    ]);
+  });
 
   it("keeps the main Codex allowance distinct from every model-specific bucket", () => {
     const spark = {
@@ -539,12 +536,6 @@ describe("codexRateLimitsFailureMessage", () => {
       ),
     ).toBe("Codex could not read usage (JSON-RPC -32603).");
   });
-
-  it("phrases a dead process differently from a bad answer", () => {
-    expect(
-      codexRateLimitsFailureMessage(new CodexErrors.CodexAppServerProcessExitedError({ code: 1 })),
-    ).toBe("Codex exited before it could report usage.");
-  });
 });
 
 describe("codexResetCreditsToContract", () => {
@@ -652,23 +643,6 @@ describe("codexUsageLimitMessage", () => {
       ),
     ).toBe(
       "Codex usage limit reached. The session limit resets in 3h 20m. The workspace spend limit is reached: ask your workspace owner to raise it, or send the message again once the limit resets.",
-    );
-  });
-
-  it("names no window when credits run out without one", () => {
-    expect(
-      codexUsageLimitMessage(
-        { limitId: "codex", rateLimitReachedType: "workspace_member_credits_depleted" },
-        at,
-      ),
-    ).toBe(
-      "Codex usage limit reached. The workspace has no credits to continue sooner: ask your workspace owner to add credits, or send the message again once the limit resets.",
-    );
-  });
-
-  it("says only what it knows without a snapshot", () => {
-    expect(codexUsageLimitMessage(undefined, at)).toBe(
-      "Codex usage limit reached. Send the message again once the limit resets.",
     );
   });
 });

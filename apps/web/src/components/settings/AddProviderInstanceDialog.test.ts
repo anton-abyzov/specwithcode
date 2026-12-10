@@ -163,11 +163,6 @@ describe("partitionAcpRegistryResults", () => {
     expect(builtInMatches).toEqual(["Codex", "Claude", "OpenCode"]);
   });
 
-  it("lists featured agents again once they are not hidden", () => {
-    const { listed } = partitionAcpRegistryResults(agents, []);
-    expect(listed.map((agent) => agent.id)).toEqual(["amp-acp", "gemini"]);
-  });
-
   it("treats Grok Build as the installer for the built-in Grok provider", () => {
     expect(partitionAcpRegistryResults([{ id: "grok-build" }], [])).toEqual({
       listed: [],

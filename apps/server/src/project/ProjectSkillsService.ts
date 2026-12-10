@@ -153,7 +153,7 @@ export function withIncompleteFolderScans(
  * trailing separators), or null when it names none of them. The stored
  * spelling is returned so the providers' per-folder snapshots match.
  */
-export function allowedSkillsCwd(
+function allowedSkillsCwd(
   resolve: (value: string) => string,
   workspaceRoot: string,
   worktrees: ReadonlyArray<string>,

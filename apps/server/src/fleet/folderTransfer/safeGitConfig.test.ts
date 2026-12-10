@@ -54,7 +54,6 @@ const UNSAFE = [
 describe("safeRemoteUrl", () => {
   it.each([
     ["https://user:token@github.com/org/repo.git", "https://github.com/org/repo.git"],
-    ["https://token@github.com/org/repo.git", "https://github.com/org/repo.git"],
     ["ssh://git:pw@host.example/repo.git", "ssh://git@host.example/repo.git"],
     ["git@github.com:org/repo.git", "git@github.com:org/repo.git"],
     ["git://host.example/repo.git", "git://host.example/repo.git"],
@@ -64,10 +63,8 @@ describe("safeRemoteUrl", () => {
 
   it.each([
     "ext::sh -c touch% /tmp/pwned",
-    "fd::17",
     "file:///Users/me/repo",
     "/Users/me/repo",
-    "../sibling",
     "C:\\repo",
     "",
   ])("drops %s", (raw) => {

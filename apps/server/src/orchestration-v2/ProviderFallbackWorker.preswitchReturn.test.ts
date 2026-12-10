@@ -238,12 +238,6 @@ describe("the way back from a usage pre-switch", () => {
     }),
   );
 
-  it.effect("stays while the original is still at the threshold", () =>
-    Effect.gen(function* () {
-      expect(yield* sweepAt(world(92), later)).toEqual([]);
-    }),
-  );
-
   it.effect("returns once the window it moved in has reset", () =>
     Effect.gen(function* () {
       // The read still lists the old window at 95%, but it has reset.

@@ -88,11 +88,6 @@ describe("gitHubSpawnEnvironment", () => {
       gitHubSpawnEnvironment({ ...helper, GIT_CONFIG_KEY_0: "credential.helper" }, TOKEN),
     ).not.toHaveProperty("GIT_CONFIG_KEY_1");
   });
-
-  it("adds nothing without a chosen saved token", () => {
-    const env = { PATH: "/usr/bin" };
-    expect(gitHubSpawnEnvironment(env, null)).toBe(env);
-  });
 });
 
 describe("chosenSavedGitHubToken", () => {

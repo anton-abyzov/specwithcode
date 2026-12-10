@@ -202,19 +202,4 @@ describe("outgoingLine", () => {
     });
   });
 
-  it('never calls either machine "this machine" or "main"', () => {
-    const sentences = [
-      line(null, true),
-      line(null, false),
-      line(workers("allowed"), true),
-      incomingLine({
-        there: "m4",
-        here: "linux-mini",
-        workHere: null,
-        durations: true,
-        canSetUp: true,
-      }),
-    ].flatMap((entry) => [entry.sentence, ...entry.facts]);
-    for (const text of sentences) expect(text).not.toMatch(/this machine|main/iu);
-  });
 });

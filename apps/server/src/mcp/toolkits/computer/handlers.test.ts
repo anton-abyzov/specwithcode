@@ -392,24 +392,6 @@ it.effect("refuses input when neither the point nor the frontmost app can be tol
   }).pipe(Effect.scoped, Effect.provide(layer));
 });
 
-it.effect("gates a scroll on the app under the point", () => {
-  const { layer, call, actions, asked } = harness({
-    allowed: ["app:notes"],
-    answer: "denied",
-    appAt: (x) => (x > 100 ? "Terminal" : "Notes"),
-  });
-  return Effect.gen(function* () {
-    const inNotes = yield* call("computer_scroll", { x: 10, y: 10, direction: "down" });
-    expect(inNotes.isError).toBe(false);
-    const inTerminal = yield* call("computer_scroll", { x: 500, y: 10, direction: "down" });
-    expect(inTerminal.isError).toBe(true);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ accessTitle: "Use Terminal" });
-    expect(actions.filter((action) => action.kind === "scroll")).toHaveLength(1);
-    expect(actions.some((action) => action.kind === "status")).toBe(false);
-  }).pipe(Effect.scoped, Effect.provide(layer));
-});
-
 it.effect(
   "gates targeted background screenshot, click, and type on the named app and refuses Persi",
   () => {

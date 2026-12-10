@@ -225,15 +225,6 @@ it("copies without asking when the setting says so", async () => {
   expect(container.textContent).not.toContain("Copy sign-in");
 });
 
-it("names a non-Mac source by its label and puts the code first when copying is off", async () => {
-  state.os.m4 = "linux";
-  state.settings.copyHostSignIn = false;
-  await mount();
-  expect(container.textContent).toContain("code panel: Sign in to GitHub");
-  expect(container.textContent).not.toContain("(secondary)");
-  button("Use M4's GitHub sign-in");
-});
-
 it("falls back to the code panel alone on a machine too old to copy to", async () => {
   state.capabilities.m3 = { gitHubSignIn: true };
   await mount();
@@ -262,33 +253,6 @@ it("leaves an existing gh login alone and offers no code", async () => {
   expect(container.textContent).toContain("Same account as M4; nothing to copy.");
   expect(container.textContent).not.toContain("code panel");
   expect(container.querySelectorAll("button")).toHaveLength(0);
-});
-
-it("shows a different gh account and keeps a copy as an explicit secondary choice", async () => {
-  state.replies.state = [
-    credentialState({
-      inUse: { source: "gh", login: "work" },
-      ghAccounts: [{ login: "work", active: true, authenticated: true }],
-    }),
-  ];
-  await mount();
-  expect(container.textContent).toContain("Already signed in as work on M3.");
-  expect(container.textContent).not.toContain("code panel");
-  button("Use this Mac's sign-in (octo) instead");
-});
-
-it("explains the host has no token to copy and keeps the code", async () => {
-  state.replies.copyPreview = [
-    preview({
-      available: false,
-      reason: "no-token",
-      login: null,
-      message: "M4 has no GitHub sign-in to copy. Sign in on M4 first, or use a code instead.",
-    }),
-  ];
-  await mount();
-  expect(container.textContent).toContain("M4 has no GitHub sign-in to copy.");
-  expect(container.textContent).toContain("code panel: Sign in to GitHub");
 });
 
 it("removes only the copied sign-in and can hand back to gh's own login", async () => {

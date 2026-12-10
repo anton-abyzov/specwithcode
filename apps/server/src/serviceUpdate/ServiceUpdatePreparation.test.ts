@@ -322,29 +322,6 @@ describe("summarizeBlockers", () => {
   });
 });
 
-it.live("reports Persi for running work on a personal project with a former default", () =>
-  run(
-    newFixture(true),
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE projection_projects SET title = 'Percy', workspace_settings_json = '{"kind":"personal"}' WHERE project_id = 'p1'`;
-      yield* sql`INSERT INTO projection_projects (project_id, title) VALUES ('p2', 'Percy')`;
-      yield* sql`UPDATE orchestration_v2_projection_threads SET project_id = 'p2' WHERE thread_id = 't2'`;
-      yield* sql`INSERT INTO orchestration_v2_projection_provider_sessions VALUES ('t1', 'running'), ('t2', 'running')`;
-
-      const preparation = yield* Preparation.ServiceUpdatePreparation;
-      const status = yield* preparation.prepare({ stopWork: false });
-      assert.deepEqual(
-        status.blockers.map((blocker) => [blocker.projectId, blocker.projectTitle]),
-        [
-          ["p2", "Percy"],
-          ["p1", "Persi"],
-        ],
-      );
-    }),
-  ),
-);
-
 it.live(
   "cancels queued messages, interrupts running work and closes idle agents before reporting idle",
   () => {

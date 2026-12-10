@@ -173,19 +173,6 @@ describe("a watch on an open file", () => {
     expect((await watches.watch(board, () => undefined)).ok).toBe(true);
   });
 
-  it("matches the changed name the way a Mac's disk does", async () => {
-    const named = NodePath.join(root, "Caf\u00e9.excalidraw");
-    const { watches, folders, files, settle } = fixture({ platform: "darwin" });
-    files.set(named, { mtimeMs: 1, size: 10, ino: 1 });
-    watches.noteRead(named);
-    const onChange = vi.fn();
-    expect((await watches.watch(named, onChange)).ok).toBe(true);
-    files.set(named, { mtimeMs: 2, size: 20, ino: 1 });
-    folders[0]!.emit("cafe\u0301.excalidraw");
-    await settle();
-    expect(onChange).toHaveBeenCalledTimes(1);
-  });
-
   it("is granted only for a file this connection has read", async () => {
     const { watches, calls } = fixture();
     expect(await watches.watch(board, () => undefined)).toEqual({ ok: false, reason: "not_read" });

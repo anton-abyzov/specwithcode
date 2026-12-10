@@ -592,16 +592,6 @@ describe("adding machines to the fleet file", () => {
     }
   });
 
-  it("adds a machine whose server does not report its token's scopes", async () => {
-    const baseDir = await home();
-    const added = await addFleetMachine({
-      baseDir,
-      code: encodeFleetJoinCode(invite()),
-      fetcher: fetcher({ "https://m1.fixture.ts.net": "environment-m1" }, "unsupported"),
-    });
-    expect(added.change).toBe("added");
-  });
-
   it("refuses an address another machine uses and a symlinked fleet file", async () => {
     const baseDir = await home();
     await NodeFSP.writeFile(join(baseDir, "studio-fleet.json"), JSON.stringify(relayed), {

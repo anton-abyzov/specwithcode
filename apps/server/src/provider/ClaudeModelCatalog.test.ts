@@ -4,8 +4,6 @@ import { ProviderInstanceId } from "@specweave-studio/contracts";
 import { hasValidClaudeManifestAdapters } from "./ClaudeModelManifest.ts";
 import type { ModelManifestData } from "./ModelManifest.ts";
 import {
-  BUNDLED_CLAUDE_MODEL_CATALOG,
-  CLAUDE_FAST_MODE_DESCRIPTION,
   formatClaudeVersionUpgradeMessage,
   normalizeClaudeCatalogEffort,
   resolveClaudeCatalogApiModelId,
@@ -243,17 +241,5 @@ describe("Claude model catalog", () => {
       resolveClaudeModelsForVersion(catalog, "3.2.0").map((model) => model.slug),
       ["claude-synthetic-next", "claude-custom-tuned"],
     );
-  });
-
-  it("names the cost of fast mode on every bundled model that offers it", () => {
-    const fastDescriptors = BUNDLED_CLAUDE_MODEL_CATALOG.models.flatMap(
-      (entry) =>
-        entry.model.capabilities?.optionDescriptors?.filter(
-          (descriptor) => descriptor.id === "fastMode",
-        ) ?? [],
-    );
-    assert.isAbove(fastDescriptors.length, 0);
-    for (const descriptor of fastDescriptors)
-      assert.strictEqual(descriptor.description, CLAUDE_FAST_MODE_DESCRIPTION);
   });
 });

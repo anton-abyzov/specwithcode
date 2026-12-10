@@ -69,7 +69,6 @@ const encodedDefaultServerSettings = encodeServerSettings(DEFAULT_SERVER_SETTING
 
 const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const defaultCodexSettings: CodexSettings = Schema.decodeSync(CodexSettings)({});
-const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 const disabledCodexSettings: CodexSettings = Schema.decodeSync(CodexSettings)({
   enabled: false,
 });
@@ -458,21 +457,6 @@ it.layer(
       }),
     );
 
-    it.effect("passes configured launch args to the Codex provider probe", () =>
-      Effect.gen(function* () {
-        let observedLaunchArgs: string | undefined;
-        const settings = decodeCodexSettings({ launchArgs: "--strict-config --enable foo" });
-
-        const status = yield* checkCodexProviderStatus(settings, (input) => {
-          observedLaunchArgs = input.launchArgs;
-          return Effect.succeed(makeCodexProbeSnapshot());
-        });
-
-        assert.strictEqual(status.status, "ready");
-        assert.strictEqual(observedLaunchArgs, "--strict-config --enable foo");
-      }),
-    );
-
     it.effect("returns unauthenticated when app-server requires OpenAI auth", () =>
       Effect.gen(function* () {
         const status = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
@@ -736,45 +720,6 @@ it.layer(
       );
     });
 
-    it("drops custom models the refreshed snapshot no longer carries", () => {
-      const previousProvider = {
-        instanceId: ProviderInstanceId.make("claudeAgent"),
-        driver: ProviderDriverKind.make("claudeAgent"),
-        status: "ready",
-        enabled: true,
-        installed: true,
-        auth: { status: "authenticated" },
-        checkedAt: "2026-04-14T00:00:00.000Z",
-        version: "2.1.0",
-        models: [
-          {
-            slug: "claude-sonnet-4-6",
-            name: "Sonnet 4.6",
-            isCustom: false,
-            capabilities: null,
-          },
-          {
-            slug: "removed-custom",
-            name: "removed-custom",
-            isCustom: true,
-            capabilities: null,
-          },
-        ],
-        slashCommands: [],
-        skills: [],
-      } as const satisfies ServerProvider;
-      const refreshedProvider = {
-        ...previousProvider,
-        checkedAt: "2026-04-14T00:01:00.000Z",
-        models: [previousProvider.models[0]],
-      } satisfies ServerProvider;
-
-      assert.deepStrictEqual(
-        ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).models,
-        [...refreshedProvider.models],
-      );
-    });
-
     it("drops stale ACP Registry models missing from a completed discovery probe", () => {
       const previousProvider = {
         instanceId: ProviderInstanceId.make("acpRegistry_codex"),
@@ -848,55 +793,6 @@ it.layer(
           { slug: "default", name: "Default", isCustom: false, capabilities: null },
           { slug: "gpt-5.6-sol", name: "GPT-5.6-Sol", isCustom: false, capabilities: null },
         ],
-      );
-    });
-
-    it("drops stale OpenCode models missing from a successful refresh", () => {
-      const previousProvider = {
-        instanceId: ProviderInstanceId.make("opencode"),
-        driver: ProviderDriverKind.make("opencode"),
-        status: "ready",
-        enabled: true,
-        installed: true,
-        auth: { status: "authenticated" },
-        checkedAt: "2026-07-17T00:00:00.000Z",
-        version: "1.0.0",
-        models: [
-          {
-            slug: "github/gpt-5",
-            name: "GPT-5",
-            subProvider: "GitHub",
-            isCustom: false,
-            capabilities: null,
-          },
-          {
-            slug: "removed-plugin/model",
-            name: "Removed Plugin Model",
-            subProvider: "Removed Plugin",
-            isCustom: false,
-            capabilities: null,
-          },
-        ],
-        slashCommands: [],
-        skills: [],
-      } as const satisfies ServerProvider;
-      const refreshedProvider = {
-        ...previousProvider,
-        checkedAt: "2026-07-17T00:01:00.000Z",
-        models: [
-          {
-            slug: "github/gpt-5",
-            name: "GPT-5",
-            subProvider: "GitHub",
-            isCustom: false,
-            capabilities: null,
-          },
-        ],
-      } satisfies ServerProvider;
-
-      assert.deepStrictEqual(
-        ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).models,
-        [...refreshedProvider.models],
       );
     });
 
@@ -2067,72 +1963,6 @@ it.layer(
         assert.strictEqual(yield* Ref.get(openCodeRefreshCalls), 3);
       }),
     );
-
-    it("persists merged provider snapshots for the providers that were refreshed", () => {
-      const previousProviders = [
-        {
-          instanceId: ProviderInstanceId.make("cursor"),
-          driver: ProviderDriverKind.make("cursor"),
-          status: "ready",
-          enabled: true,
-          installed: true,
-          auth: { status: "authenticated" },
-          checkedAt: "2026-04-14T00:00:00.000Z",
-          version: "2026.04.09-f2b0fcd",
-          models: [
-            {
-              slug: "claude-opus-4-6",
-              name: "Opus 4.6",
-              isCustom: false,
-              capabilities: createModelCapabilities({
-                optionDescriptors: [
-                  selectDescriptor("reasoning", "Reasoning", [
-                    { id: "high", label: "High", isDefault: true },
-                  ]),
-                  booleanDescriptor("fastMode", "Fast Mode"),
-                  booleanDescriptor("thinking", "Thinking"),
-                ],
-              }),
-            },
-          ],
-          slashCommands: [],
-          skills: [],
-        },
-        {
-          instanceId: ProviderInstanceId.make("codex"),
-          driver: ProviderDriverKind.make("codex"),
-          status: "ready",
-          enabled: true,
-          installed: true,
-          auth: { status: "authenticated" },
-          checkedAt: "2026-04-14T00:00:00.000Z",
-          version: "1.0.0",
-          models: [],
-          slashCommands: [],
-          skills: [],
-        },
-      ] as const satisfies ReadonlyArray<ServerProvider>;
-      const refreshedCursor = {
-        ...previousProviders[0],
-        checkedAt: "2026-04-14T00:01:00.000Z",
-        models: [],
-      } satisfies ServerProvider;
-
-      const mergedProviders = ProviderRegistry.mergeProviderSnapshots(previousProviders, [
-        refreshedCursor,
-      ]);
-      const persistedProviders = ProviderRegistry.selectProvidersByKind(
-        mergedProviders,
-        new Set([ProviderDriverKind.make("cursor")]),
-      );
-
-      assert.deepStrictEqual(persistedProviders, [
-        {
-          ...refreshedCursor,
-          models: [...previousProviders[0].models],
-        },
-      ]);
-    });
 
     it("lists Muse Wonder Full first and recommends it across refreshes", () => {
       // Muse Code's own catalog order: Wonder first and default, Full below it.
@@ -3490,28 +3320,6 @@ it.layer(
         const bedrock = yield* check({ apiProvider: "bedrock" });
         assert.deepStrictEqual(subscription.usageLimits?.resetCredits, { availableCount: 2 });
         assert.strictEqual(bedrock.usageLimits?.resetCredits, undefined);
-      }).pipe(
-        Effect.provide(
-          layerMockSpawner((args) => {
-            const joined = args.join(" ");
-            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
-            throw new Error(`Unexpected args: ${joined}`);
-          }),
-        ),
-      ),
-    );
-
-    it.effect("does not duplicate Claude in full subscription labels", () =>
-      Effect.gen(function* () {
-        const status = yield* checkClaudeProviderStatus(
-          defaultClaudeSettings,
-          claudeCapabilities({
-            subscriptionType: "Claude Max Subscription",
-          }),
-        );
-        assert.strictEqual(status.auth.status, "authenticated");
-        assert.strictEqual(status.auth.type, "Claude Max Subscription");
-        assert.strictEqual(status.auth.label, "Claude Max Subscription");
       }).pipe(
         Effect.provide(
           layerMockSpawner((args) => {

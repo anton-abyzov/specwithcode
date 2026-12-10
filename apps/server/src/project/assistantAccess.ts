@@ -27,7 +27,7 @@ export const assistantMayReach = (project: AccessProject): boolean =>
   projectAssistantAccess(project.workspaceSettings);
 
 /** Never names the project: a switched-off project is not shown to the assistant at all. */
-export const ASSISTANT_ACCESS_OFF_MESSAGE =
+const ASSISTANT_ACCESS_OFF_MESSAGE =
   'That project is switched off for the personal assistant: the user turned off "Persi can read and send work here" in its settings, or marked it a shared or work project. Only they can turn it on; tell them, and do not read it or start its work another way.';
 
 export const ASSISTANT_OTHER_PROJECT_MESSAGE =

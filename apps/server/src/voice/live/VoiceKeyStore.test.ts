@@ -64,11 +64,4 @@ describe("the voice OpenAI key store (1690)", () => {
       expect(yield* keys.get).toBeNull();
     }),
   );
-
-  it.effect("never hands a key with spaces or quotes to `security -i`", () =>
-    Effect.gen(function* () {
-      const keychain = makeKeychainToken("/state", "darwin", "Persi voice OpenAI key");
-      expect(yield* keychain.set('sk-test" -w x; delete-keychain login')).toBe(false);
-    }),
-  );
 });

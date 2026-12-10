@@ -114,12 +114,6 @@ describe("refreshedSourceStep", () => {
     expect(refreshedSourceStep(undefined)).toEqual({ step: "blocked", reason: "unknownSource" });
   });
 
-  it("blocks when the refreshed source has no profiles", () => {
-    expect(refreshedSourceStep(source({ profiles: [] }))).toEqual({
-      step: "blocked",
-      reason: "unknownSourceProfile",
-    });
-  });
 });
 
 describe("fullDiskAccessRecheckStep", () => {

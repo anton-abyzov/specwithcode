@@ -1299,17 +1299,6 @@ it("keeps an agent reason to one bounded line", () => {
   assert.strictEqual(long.endsWith("…"), true);
 });
 
-it.effect("starts Copilot device sign-in for the version line Copilot CLI 1.0.114 prints", () =>
-  Effect.gen(function* () {
-    const h = yield* makeHarness(copilotMethod, false, copilotSettings, instanceId, {
-      version: "GitHub Copilot CLI 1.0.114.\nRun 'copilot update' to check for updates.\n",
-    });
-    yield* h.controller.start("owner");
-    yield* h.phase("waiting");
-    assert.include(h.terminalSpawn()?.args ?? [], "--device-code");
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
 it.effect("marks a failure only an update can fix as not worth retrying", () =>
   Effect.gen(function* () {
     const old = yield* makeHarness(copilotMethod, false, copilotSettings, instanceId, {

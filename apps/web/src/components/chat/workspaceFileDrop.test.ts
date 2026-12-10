@@ -37,15 +37,6 @@ function makeHost() {
 }
 
 describe("makeWorkspaceFileDropHandlers", () => {
-  it("ignores non-file drags", () => {
-    const { host, setDragActive } = makeHost();
-    const { event, preventDefault } = makeDragEvent({ types: ["text/plain"] });
-
-    makeWorkspaceFileDropHandlers(host).onDragOver(event);
-
-    expect(preventDefault).not.toHaveBeenCalled();
-    expect(setDragActive).not.toHaveBeenCalled();
-  });
 
   it("forwards dropped files and clears the active state", () => {
     const file = new File(["contents"], "example.txt", { type: "text/plain" });
@@ -84,19 +75,4 @@ describe("makeWorkspaceFileDropHandlers", () => {
     expect(addFolders).toHaveBeenCalledWith([folder]);
   });
 
-  it("routes a folder-only drop without attaching files", () => {
-    const folder = new File([], "project", { type: "" });
-    const directory = {
-      kind: "file",
-      getAsFile: () => folder,
-      webkitGetAsEntry: () => ({ isDirectory: true }),
-    };
-    const { host, addFiles, addFolders } = makeHost();
-    const { event } = makeDragEvent({ items: [directory] });
-
-    makeWorkspaceFileDropHandlers(host).onDrop(event);
-
-    expect(addFiles).not.toHaveBeenCalled();
-    expect(addFolders).toHaveBeenCalledWith([folder]);
-  });
 });

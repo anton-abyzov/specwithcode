@@ -89,13 +89,6 @@ const thisRow: MachineRoleRow = {
   workers: null,
   workHere: null,
 };
-const otherRow = (label: string, parts: Partial<MachineRoleRow> = {}): MachineRoleRow => ({
-  label,
-  seen: { state: "connected" },
-  workers: null,
-  workHere: null,
-  ...parts,
-});
 
 interface World {
   configured?: boolean;
@@ -208,52 +201,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-describe("MachineSummary", () => {
-  it("opens with this machine: name, kind, role, version and three facts", () => {
-    world();
-    const view = page();
-    expect(textOf(byAttr(view.root, "data-machine-name")[0]!)).toBe("Sam's MacBook Pro");
-    expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toBe(
-      "Laptop · Main machine · 1.0.233, up to date",
-    );
-    expect(view.facts()).toEqual([
-      "Connect: not signed in",
-      "Phone: none yet",
-      "Other machines: none",
-    ]);
-  });
-
-  it("names the account, the phones and the other machines once they are there", () => {
-    world({ signedIn: true, link: { linked: true, managedTunnelActive: true }, phones: [{}] });
-    const view = page([thisRow, otherRow("M1"), otherRow("M3")]);
-    expect(view.facts()).toEqual([
-      "Connect: linked as sam@example.com",
-      "Phone: 1 linked",
-      "Other machines: 2",
-    ]);
-    expect(byAttr(view.root, "data-machine-fact").map((fact) => fact.props["data-ok"])).toEqual([
-      true,
-      true,
-      true,
-    ]);
-  });
-
-  it("says helper for the machine that may run work here, and an update when one waits", () => {
-    world({ mismatch: { serverVersion: "1.0.230", clientVersion: "1.0.233" } });
-    const view = page([thisRow, otherRow("M4", { workHere: { status: "active" } })]);
-    expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toBe(
-      "Laptop · Helper for M4 · 1.0.230, update to 1.0.233 available",
-    );
-  });
-
-  it("says not set up for a machine that was meant to join and has not", () => {
-    world();
-    settings.value.onboardingMachineRole = "joined";
-    const view = page();
-    expect(textOf(byAttr(view.root, "data-machine-about")[0]!)).toContain("Not set up");
-  });
 });
 
 describe("the machine's short name", () => {

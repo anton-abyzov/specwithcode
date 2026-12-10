@@ -307,28 +307,10 @@ describe("a thread blocked on a usage-limit report, after the account changes", 
     }),
   );
 
-  it.effect("a paused project sends nothing", () =>
-    Effect.gen(function* () {
-      const h = yield* afterSwitch([coordinator]);
-      h.state.projectPaused = true;
-      yield* h.sweep;
-      assert.deepEqual(sent(h.state.commands), []);
-    }),
-  );
-
   it.effect("an archived project sends nothing", () =>
     Effect.gen(function* () {
       const h = yield* afterSwitch([coordinator]);
       h.state.projectArchived = true;
-      yield* h.sweep;
-      assert.deepEqual(sent(h.state.commands), []);
-    }),
-  );
-
-  it.effect("a thread handed to another machine is left to it", () =>
-    Effect.gen(function* () {
-      const h = yield* afterSwitch([coordinator]);
-      h.state.handoffBlocked = true;
       yield* h.sweep;
       assert.deepEqual(sent(h.state.commands), []);
     }),

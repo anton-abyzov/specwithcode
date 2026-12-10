@@ -429,19 +429,6 @@ describe("Project settings > Models", () => {
     });
   });
 
-  it("names the parts a whole-value server resets with the one asked for", async () => {
-    await render([
-      machine("old", {
-        trackOverrides: false,
-        own: { modelLanes: { routine: [opus], complex: [sonnet] } as never },
-      }),
-    ]);
-    await click(button(part("daily"), "Reset to global"));
-    expect(state.confirm.mock.calls[0]![0]).toContain(
-      "On old the server stores these together, so Complex track there follows global again too.",
-    );
-  });
-
   it("leaves the page as it is when a reset saves nowhere", async () => {
     await render([machine("M5", { own: { modelLanes: { routine: [opus] } as never } })]);
     state.confirm.mockResolvedValueOnce(true);

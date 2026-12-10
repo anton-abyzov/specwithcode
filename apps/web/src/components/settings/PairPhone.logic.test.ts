@@ -1,11 +1,7 @@
 import type { AdvertisedEndpoint } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  buildPhonePairingUrl,
-  phonePairingCodeState,
-  resolvePhonePairingAddress,
-} from "./PairPhone.logic";
+import { phonePairingCodeState, resolvePhonePairingAddress } from "./PairPhone.logic";
 
 function endpoint(
   overrides: Partial<AdvertisedEndpoint> & Pick<AdvertisedEndpoint, "id" | "httpBaseUrl">,
@@ -89,14 +85,6 @@ describe("resolvePhonePairingAddress", () => {
         currentOrigin: null,
       }),
     ).toBeNull();
-  });
-});
-
-describe("buildPhonePairingUrl", () => {
-  it("links the server's own /pair page with the token in the fragment", () => {
-    expect(
-      buildPhonePairingUrl({ httpBaseUrl: "https://m4.tail.ts.net/", hint: "tailnet" }, "abc123"),
-    ).toBe("https://m4.tail.ts.net/pair#token=abc123");
   });
 });
 

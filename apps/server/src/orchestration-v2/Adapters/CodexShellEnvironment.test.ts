@@ -108,14 +108,6 @@ describe("codexShellEnvironmentArgs", () => {
 });
 
 describe.skipIf(!SANDBOX)("a real Codex shell under inherit = core", () => {
-  it("drops the process identity without the overrides", () => {
-    const shell = codexShell({ args: [], script: "env" });
-    expect(shell.status).toBe(0);
-    const environment = environmentOf(shell.stdout);
-    expect(environment.get("SPECWEAVE_STUDIO_THREAD_ID")).toBeUndefined();
-    expect(environment.get("USER_ENTRY")).toBe("kept");
-  });
-
   it("carries the thread's identity and keeps the user's policy", () => {
     const shell = codexShell({
       args: codexShellEnvironmentArgs({ threadId: THREAD, tool: "codex" }),

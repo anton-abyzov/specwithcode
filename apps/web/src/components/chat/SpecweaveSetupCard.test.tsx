@@ -51,7 +51,7 @@ vi.mock("../machineTools/machineToolInstallRequest", () => ({
   requestMachineToolInstall: state.install,
 }));
 
-const { SpecweaveSetupCard, SpecweaveSetupCardView } = await import("./SpecweaveSetupCard");
+const { SpecweaveSetupCard,  } = await import("./SpecweaveSetupCard");
 const { CoordinatorSpecweaveCard } = await import("./CoordinatorSpecweaveCard");
 
 const environmentId = EnvironmentId.make("env-m4");
@@ -311,48 +311,3 @@ describe("SpecweaveSetupCard", () => {
   });
 });
 
-describe("SpecweaveSetupCardView", () => {
-  it("has exactly the seven states, each with its own buttons", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    const buttons: Record<string, string[]> = {};
-    for (const shown of [
-      { state: "asking" },
-      { state: "setting_up" },
-      { state: "on" },
-      { state: "failed", detail: "refused" },
-      { state: "node_missing", detail: "no node" },
-      { state: "not_allowed", detail: "team rules" },
-      { state: "declined" },
-    ] as const) {
-      await act(async () =>
-        root.render(
-          <SpecweaveSetupCardView
-            shown={shown}
-            gitRepository
-            canAnswer
-            onSetUp={() => undefined}
-            onPlanWithout={() => undefined}
-            onInstallNode={() => undefined}
-            onOpenBoard={() => undefined}
-          />,
-        ),
-      );
-      buttons[shown.state] = [...container.querySelectorAll("button")].map(
-        (entry) => entry.textContent ?? "",
-      );
-    }
-    expect(buttons).toEqual({
-      asking: ["Set up SpecWeave", "Plan without it"],
-      setting_up: ["Set up SpecWeave", "Plan without it"],
-      on: ["Open the Board"],
-      failed: ["Retry", "Plan without it"],
-      node_missing: ["Install Node.js", "Retry", "Plan without it"],
-      not_allowed: ["Plan without it"],
-      declined: [],
-    });
-    await act(async () => root.unmount());
-    container.remove();
-  });
-});

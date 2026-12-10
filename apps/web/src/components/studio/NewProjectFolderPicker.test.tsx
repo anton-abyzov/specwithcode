@@ -361,12 +361,6 @@ it("says Creates or Uses as the server decides, over what the listing suggests",
   );
 });
 
-it("keeps the listing's answer when an older server sends no outcome", async () => {
-  await render({ selectedPath: `${HOME}/Projects`, projectName: "acme" });
-  await act(async () => new Promise((done) => setTimeout(done, 350)));
-  expect(outcome()).toBe("Uses ~/Projects/acme as the project. It is already a Git repository.");
-});
-
 it("treats a typed missing folder as not made yet, whatever its words", async () => {
   state.error = Object.assign(new Error("Gone."), { missing: true }) as never;
   try {

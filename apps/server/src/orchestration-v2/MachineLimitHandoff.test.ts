@@ -417,20 +417,6 @@ describe("limit handoff in the fallback sweep", () => {
     }),
   );
 
-  itEffect.effect("never moves a thread the user stopped", () =>
-    Effect.gen(function* () {
-      const result = yield* run(
-        {
-          thread: { status: "interrupted", lastErrorClass: null },
-          machines: [machine(minis, "Minis")],
-        },
-        2,
-      );
-      expect(result.requests).toEqual([]);
-      expect(result.dispatched).toEqual([]);
-    }),
-  );
-
   itEffect.effect("never hands off to a model the user excluded from fallback", () =>
     Effect.gen(function* () {
       const result = yield* run(

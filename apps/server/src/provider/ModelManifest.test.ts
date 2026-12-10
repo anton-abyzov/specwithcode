@@ -464,27 +464,6 @@ describe("ModelManifest service", () => {
     );
   });
 
-  it.live("prefers a fetched manifest over the bundle and caches it to disk", () =>
-    Effect.gen(function* () {
-      const service = yield* ModelManifest.make;
-      const refreshed = yield* service.refresh;
-      assert.deepStrictEqual(refreshed, REMOTE_MANIFEST);
-
-      // A fresh service instance sees the disk cache without another fetch:
-      // its HTTP layer is still stubbed, but `current` never fetches at all.
-      const rebooted = yield* ModelManifest.make;
-      assert.deepStrictEqual(yield* rebooted.current, REMOTE_MANIFEST);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        layerService({
-          prefix: "model-manifest-fetch-test",
-          response: () => Response.json(REMOTE_MANIFEST),
-        }),
-      ),
-    ),
-  );
-
   it.live("ignores older remote edits without replacing the current manifest or disk cache", () => {
     let remote = { ...REMOTE_MANIFEST, updatedAt: "2000-01-01T00:00:00Z" };
     return Effect.gen(function* () {

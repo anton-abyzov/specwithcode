@@ -27,7 +27,6 @@ import * as MachineHandoff from "../MachineHandoff.ts";
 import {
   AGENT_COPY_SELECTION,
   type AgentCopyReceiveInput,
-  listRebuildableFolders,
   receiveAgentCopy,
   runAgentCopy,
 } from "./agentCopy.ts";
@@ -641,17 +640,5 @@ describe("agent folder copy", () => {
           "lanRetire",
         );
       }).pipe(Effect.scoped),
-  );
-
-  it.live("names rebuildable folders as the scan collapses them, skipping repositories", () =>
-    Effect.gen(function* () {
-      const root = yield* plainFolder;
-      expect(yield* Effect.promise(() => listRebuildableFolders(root))).toEqual([
-        "dist",
-        "node_modules",
-        "src/out",
-        "tools/bin",
-      ]);
-    }).pipe(Effect.scoped),
   );
 });

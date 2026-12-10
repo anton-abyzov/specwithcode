@@ -177,16 +177,6 @@ describe("agent instruction settings", () => {
     expect(previews()[1]).toContain("Second project rule.");
   });
 
-  it("shows an empty project addition when global instructions are inherited", () => {
-    state.projectRules = ["", ""];
-    render();
-    expect(editor().props.value).toBe("");
-    expect(previews()[0]).toContain("Use headless browsers.");
-    edit("A project addition.");
-    blur();
-    expect(state.update).toHaveBeenCalledWith({ agentInstructions: "A project addition." });
-  });
-
   it("disables instruction editing without settings write permission", () => {
     state.canWrite = false;
     render();

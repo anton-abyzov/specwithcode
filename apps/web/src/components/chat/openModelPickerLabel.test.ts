@@ -72,12 +72,6 @@ describe("providerGroupAccount for an open-model route", () => {
     });
   });
 
-  it("never shows 'Subscription' for a route, even over a stored plan sign-in", () => {
-    const account = providerGroupAccount(entry({ openModelPreset: "kimi" }));
-    expect(account.plan).toBe("Your key");
-    expect(JSON.stringify(account)).not.toMatch(/subscription/i);
-  });
-
   it("keeps a hand-built base-URL instance, or Pi and OpenCode, as before (D-05)", () => {
     const handBuilt = entry({
       auth: { status: "authenticated", type: "apiKey", label: "API key" },

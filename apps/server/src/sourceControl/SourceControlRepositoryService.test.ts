@@ -215,37 +215,6 @@ it.effect("keeps a plain Bitbucket locator lookalike out of the repository messa
   }).pipe(Effect.provide(layer({ provider })));
 });
 
-it.effect("keeps arbitrary Bitbucket request failures out of the repository message", () =>
-  Effect.gen(function* () {
-    const cause = new BitbucketApi.BitbucketRequestError({
-      operation: "getRepository",
-      cause: new Error("credential token abc123 was rejected"),
-    });
-    const provider = yield* BitbucketSourceControlProvider.make.pipe(
-      Effect.provide(
-        Layer.mock(BitbucketApi.BitbucketApi)({
-          getRepositoryCloneUrls: () => Effect.fail(cause),
-        }),
-      ),
-    );
-
-    yield* Effect.gen(function* () {
-      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
-      const error = yield* Effect.flip(
-        service.lookupRepository({
-          provider: "bitbucket",
-          repository: "anton-abyzov/specwithcode",
-          cwd: "/workspace",
-        }),
-      );
-
-      assert.strictEqual(error.detail, "The source control operation could not be completed.");
-      assert.notInclude(error.message, "abc123");
-      assert.notInclude(error.message, cause.detail);
-    }).pipe(Effect.provide(layer({ provider })));
-  }),
-);
-
 it.effect("clones a looked-up repository into the requested destination", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

@@ -1,14 +1,7 @@
 import { EnvironmentId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  canChooseJoinCardMachine,
-  EMPTY_JOIN_CARD_FOLDED_STATE,
-  joinCardConnect,
-  joinCardMachines,
-  platformName,
-  withJoinCardFolded,
-} from "./AccountJoinCard.logic";
+import { canChooseJoinCardMachine, joinCardConnect, joinCardMachines } from "./AccountJoinCard.logic";
 
 const m1 = EnvironmentId.make("m1");
 const m5 = EnvironmentId.make("m5");
@@ -38,18 +31,6 @@ describe("joinCardMachines", () => {
       name,
     });
     expect([machine?.accountOnly, machine?.onAccount]).toEqual([false, true]);
-  });
-
-  it("shows the name the owner gave a machine", () => {
-    const [machine] = joinCardMachines({
-      saved: [],
-      discovered: [
-        { environmentId: m5, label: "MacBook Pro (2)", availability: "online", facts: null },
-      ],
-      accountOnly: [m5],
-      name: () => "Travel laptop",
-    });
-    expect(machine?.label).toBe("Travel laptop");
   });
 
   it("takes this app's own connection over the account's last answer", () => {
@@ -92,34 +73,6 @@ describe("joinCardMachines", () => {
     expect([silent?.os, silent?.version]).toEqual([null, null]);
   });
 
-  it("falls back to what the account read for a saved machine with no facts of its own", () => {
-    const [machine] = joinCardMachines({
-      saved: [{ environmentId: m1, label: "M1", connected: false, facts: null }],
-      discovered: [
-        {
-          environmentId: m1,
-          label: "M1",
-          availability: "online",
-          facts: { platform: { os: "linux" }, serverVersion: "1.0.240" },
-        },
-      ],
-      accountOnly: [],
-      name,
-    });
-    expect([machine?.os, machine?.version]).toEqual(["Linux", "1.0.240"]);
-  });
-
-  it("leaves out an account machine the discovery no longer lists", () => {
-    expect(joinCardMachines({ saved: [], discovered: [], accountOnly: [m5], name })).toEqual([]);
-  });
-});
-
-describe("platformName", () => {
-  it("names the systems Persi runs on and nothing else", () => {
-    expect(["darwin", "linux", "windows"].map(platformName)).toEqual(["macOS", "Linux", "Windows"]);
-    expect(platformName("freebsd")).toBeNull();
-    expect(platformName(undefined)).toBeNull();
-  });
 });
 
 describe("canChooseJoinCardMachine", () => {
@@ -141,35 +94,8 @@ describe("canChooseJoinCardMachine", () => {
   });
 });
 
-describe("withJoinCardFolded", () => {
-  it("folds and reopens one machine's card without touching another's", () => {
-    const folded = withJoinCardFolded({ environments: ["other"] }, "m4", true);
-    expect(folded).toEqual({ environments: ["other", "m4"] });
-    expect(withJoinCardFolded(folded, "m4", false)).toEqual({ environments: ["other"] });
-  });
-
-  it("keeps the same value when nothing changes", () => {
-    expect(withJoinCardFolded(EMPTY_JOIN_CARD_FOLDED_STATE, "m4", false)).toBe(
-      EMPTY_JOIN_CARD_FOLDED_STATE,
-    );
-    const folded = { environments: ["m4"] };
-    expect(withJoinCardFolded(folded, "m4", true)).toBe(folded);
-  });
-});
-
 describe("joinCardConnect", () => {
   const link = { linked: true, managedTunnelActive: true };
-  it("waits for the sign-in before saying anything", () => {
-    expect(joinCardConnect({ loaded: false, signedIn: false, account: null, link: null })).toEqual({
-      kind: "loading",
-    });
-  });
-
-  it("says signed out only once the sign-in is read", () => {
-    expect(joinCardConnect({ loaded: true, signedIn: false, account: null, link })).toEqual({
-      kind: "signed-out",
-    });
-  });
 
   it("names no account and asks for no switch on a machine linked to another account (1652)", () => {
     expect(

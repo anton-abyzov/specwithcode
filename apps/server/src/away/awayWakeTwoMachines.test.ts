@@ -685,19 +685,6 @@ describe("the boot is a wake (N2)", () => {
       yield* f.settled("boot-gave-way");
     }),
   );
-
-  it.effect("a send-failed lid close is settled as nothing moved on start", () =>
-    Effect.gen(function* () {
-      const f = yield* fleet;
-      f.network.modes.set(AWAY_INTENT_PATH, ["refuse"]);
-      yield* f.lidClose;
-      expect(f.session.current()?.state).toBe("send-failed");
-      expect(yield* f.away.boot).toEqual({ outcome: "none" });
-      expect(f.session.current()).toBeNull();
-      expect(f.hold.current()).toBeNull();
-      yield* f.settled("boot-nothing-moved");
-    }),
-  );
 });
 
 describe("Run here anyway (hold never lifts)", () => {

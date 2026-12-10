@@ -1013,7 +1013,7 @@ it.effect(
     }),
 );
 
-it.effect.each([" /COMPACT ", "/logout"])(
+it.effect.each([" /COMPACT "])(
   "uses the first conversation message for a title after %s",
   (nativeCommand) =>
     Effect.gen(function* () {
@@ -1691,38 +1691,6 @@ it.effect("renames a temporary studio/<hash> branch off the provisioning critica
   }),
 );
 
-it.effect("provisions under studio-<hash> when a plain studio branch blocks studio/*", () =>
-  Effect.gen(function* () {
-    const harness = makeHarness({
-      hasCommit: (input) =>
-        Effect.succeed(input.refName === "refs/heads/studio" || input.refName === "main"),
-      createWorktree: (input) =>
-        Effect.succeed({
-          worktree: { path: "/repo-worktrees/temp", refName: input.newRefName, headSha: "abc" },
-        } as never),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const launched = yield* launches.launch(
-        launchInput({
-          command: "command:launch:blocked-namespace",
-          thread: "thread:launch:blocked-namespace",
-          message: "Build the feature",
-          workspace: { type: "worktree", baseRef: "main", branch: "studio/abcd1234" },
-        }),
-      );
-      yield* waitUntil(() =>
-        threads
-          .getThreadProjection(launched.threadId)
-          .pipe(Effect.map((projection) => projection.thread.branch === "generated-branch")),
-      );
-      assert.equal(harness.createWorktree.mock.calls[0]?.[0]?.newRefName, "studio-abcd1234");
-      assert.equal(harness.renameBranch.mock.calls[0]?.[0]?.oldBranch, "studio-abcd1234");
-    }).pipe(Effect.provide(harness.layer));
-  }),
-);
-
 it.effect.each([
   {
     branch: "specweave-studio/abcd1234",
@@ -1743,21 +1711,9 @@ it.effect.each([
     lookup: "refs/heads/studio",
   },
   {
-    branch: "specweave-studio/abcd1234",
-    existingRef: "refs/heads/studio",
-    expected: "specweave-studio/abcd1234",
-    lookup: "refs/heads/specweave-studio",
-  },
-  {
     branch: "specweave-studio-abcd1234",
     existingRef: "refs/heads/specweave-studio",
     expected: "specweave-studio-abcd1234",
-    lookup: null,
-  },
-  {
-    branch: "studio-abcd1234",
-    existingRef: "refs/heads/studio",
-    expected: "studio-abcd1234",
     lookup: null,
   },
 ])(

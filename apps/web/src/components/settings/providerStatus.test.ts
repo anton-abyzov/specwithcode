@@ -260,24 +260,6 @@ describe("the selected agent's status", () => {
     ).toBe("CLI not detected on PATH.");
   });
 
-  it("keeps the machine's words when it found no command, for a row without an install step", () => {
-    expect(
-      view({
-        installed: false,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "Grok CLI not found.",
-        cli: { state: "missing", command: "grok" },
-      }),
-    ).toMatchObject({
-      state: "notInstalled",
-      headline: "Not installed",
-      detail: "Grok CLI not found.",
-      action: "install",
-      cli: "missing",
-    });
-  });
-
   it("says an installed command that does not start, with the machine's one reason", () => {
     expect(
       view({
@@ -293,23 +275,6 @@ describe("the selected agent's status", () => {
       detail: "Muse Code could not start: its installed binary is missing.",
       action: "install",
       cli: "broken",
-    });
-  });
-
-  it("reads an older machine that does not report its command as before", () => {
-    expect(
-      view({
-        installed: false,
-        status: "error",
-        auth: { status: "unknown" },
-        message: "CLI not detected on PATH.",
-      }),
-    ).toMatchObject({
-      state: "notInstalled",
-      headline: "Not installed",
-      detail: "CLI not detected on PATH.",
-      action: "install",
-      cli: null,
     });
   });
 

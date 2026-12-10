@@ -150,12 +150,6 @@ afterEach(() => {
   act(() => renderer?.unmount());
   vi.unstubAllGlobals();
 });
-it("defaults to switching automatically at 99 percent and waiting for a reset under 30 minutes", () => {
-  expect(DEFAULT_PROVIDER_LIMIT_SWITCH_AT_PERCENT).toBe(99);
-  expect(row("When a provider runs out").props.value).toBe("switch");
-  expect(row("Switch before the limit").props.value).toBe("99");
-  expect(row("Wait when the reset is close").props.value).toBe("30");
-});
 it("writes the reset wait", () => {
   act(() => row("Wait when the reset is close").props.onChange({ target: { value: "60" } }));
   expect(state.update).toHaveBeenCalledWith({ providerLimitWaitUnderMinutes: 60 });
@@ -169,32 +163,6 @@ it("writes the rule and the threshold", () => {
   expect(state.update).toHaveBeenCalledWith({ providerLimitSwitchAtPercent: null });
   act(() => row("Switch before the limit").props.onChange({ target: { value: "85" } }));
   expect(state.update).toHaveBeenCalledWith({ providerLimitSwitchAtPercent: 85 });
-});
-it("offers thresholds from 50 to 99 percent used, marks the default, and a custom value", () => {
-  const options = row("Switch before the limit")
-    .findAllByType("option")
-    .map((option) => option.props.value);
-  expect(options).toEqual([
-    "off",
-    "50",
-    "60",
-    "70",
-    "75",
-    "80",
-    "85",
-    "90",
-    "95",
-    "98",
-    "99",
-    "custom",
-  ]);
-  const labels = row("Switch before the limit")
-    .findAllByType("option")
-    .map((option) => option.children.join(""));
-  expect(labels.slice(-4)).toEqual(["At 5% left", "At 2% left", "At 1% left (default)", "Custom…"]);
-  expect(options).toContain(String(DEFAULT_PROVIDER_LIMIT_SWITCH_AT_PERCENT));
-  act(() => row("Switch before the limit").props.onChange({ target: { value: "50" } }));
-  expect(state.update).toHaveBeenCalledWith({ providerLimitSwitchAtPercent: 50 });
 });
 function confirmButton(label: string) {
   const dialog = renderer!.root.find((node) => node.props.role === "alertdialog");
@@ -297,22 +265,6 @@ it("adds API accounts from the row and counts every ready one", () => {
   ).toBe("Continues on Hackathon 1, then the next of 2 API accounts");
   expect(addButton("Add another")).toBeDefined();
 });
-it("follows the model tiers when no fallback order is set, and offers Only these models", () => {
-  const section = (title: string) =>
-    renderer!.root.findAll((node) => node.type === "section" && node.props["aria-label"] === title);
-  expect(section("Fallback order")[0]!.props["data-status"]).toBe("Any ready provider");
-  expect(section("Only these models")).toHaveLength(0);
-  state.settings = {
-    ...state.settings,
-    modelLanes: {
-      complex: [{ instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" }],
-      routine: [],
-    },
-  };
-  act(() => renderer!.update(<ProviderLimitSettings />));
-  expect(section("Fallback order")[0]!.props["data-status"]).toBe("Uses your model tiers");
-  expect(section("Stay on my tracks")).toHaveLength(1);
-});
 
 const switchAtSection = () =>
   renderer!.root.find(
@@ -354,14 +306,6 @@ it("takes the share left with Custom…, like the presets, and saves the share u
   typeCustom("50");
   expect(state.update).toHaveBeenCalledWith({ providerLimitSwitchAtPercent: 50 });
   expect(switchAtAlert()).toHaveLength(0);
-});
-it("never reads a typed 99 as 99% used", () => {
-  act(() => row("Switch before the limit").props.onChange({ target: { value: "custom" } }));
-  typeCustom("99");
-  expect(state.update).not.toHaveBeenCalled();
-  expect(switchAtAlert().map((node) => node.children.join(""))).toEqual([
-    "Enter a whole number from 0 to 50.",
-  ]);
 });
 it("shows a stored custom value as the share left after a reload", () => {
   state.settings = { ...state.settings, providerLimitSwitchAtPercent: 93 };

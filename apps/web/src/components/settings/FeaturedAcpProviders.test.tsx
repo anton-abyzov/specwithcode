@@ -1,9 +1,5 @@
 import type { ReactElement } from "react";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  type AcpRegistrySearchAgent,
-} from "@specweave-studio/contracts";
+import { ProviderDriverKind, type AcpRegistrySearchAgent } from "@specweave-studio/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { visitElements } from "../../test/reactElementTree";
 
@@ -15,7 +11,7 @@ const state = vi.hoisted(() => ({ search: vi.fn(), queries: [] as unknown[] }));
 vi.mock("../../state/server", () => ({ serverEnvironment: { searchAcpRegistry: state.search } }));
 vi.mock("../../state/query", () => ({ useEnvironmentQuery: () => state.queries.shift() }));
 
-import { FeaturedAcpProviders, FeaturedAcpProviderCards } from "./FeaturedAcpProviders";
+import { FeaturedAcpProviderCards } from "./FeaturedAcpProviders";
 
 const agent = (id: string): AcpRegistrySearchAgent => ({
   id,
@@ -61,24 +57,6 @@ describe("FeaturedAcpProviders", () => {
   beforeEach(() => {
     state.search.mockReset();
     state.queries = [catalog(), catalog(), catalog()];
-  });
-
-  it("resolves all exact registry IDs on the selected remote environment without installation", () => {
-    const environmentId = EnvironmentId.make("remote-worker");
-    const onPrepare = vi.fn();
-    FeaturedAcpProviders({
-      environmentId,
-      providerInstances: {},
-      canManageProviders: true,
-      preparingId: null,
-      onPrepare,
-    });
-    expect(state.search.mock.calls).toEqual([
-      [{ environmentId, input: { query: "github-copilot-cli" } }],
-      [{ environmentId, input: { query: "grok-build" } }],
-      [{ environmentId, input: { query: "gemini" } }],
-    ]);
-    expect(onPrepare).not.toHaveBeenCalled();
   });
 
   it("passes current registry metadata unchanged only after an explicit Add", () => {

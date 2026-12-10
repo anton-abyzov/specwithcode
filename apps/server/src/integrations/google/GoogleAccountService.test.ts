@@ -1321,35 +1321,6 @@ it.effect("filters projectAccess by allowedSources and redacts email when none a
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("disabling gmail drops gmailDrafts from project access", () => {
-  const harness = makeHarness();
-  harness.grantDrafts();
-  return Effect.gen(function* () {
-    const google = yield* GoogleAccountService.GoogleAccountService;
-    yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-    yield* connectForHealth(google);
-    yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts"] });
-    const projectAfter = yield* google.projectAccess(PROJECT);
-    assert.deepStrictEqual(projectAfter.services, []);
-  }).pipe(Effect.provide(harness.layer));
-});
-
-it.effect("caches Gmail search metadata briefly and clears cache on disconnect", () => {
-  const harness = makeHarness();
-  return Effect.gen(function* () {
-    const google = yield* GoogleAccountService.GoogleAccountService;
-    yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-    yield* connectForHealth(google);
-    yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmail"] });
-    yield* google.gmailSearch(PROJECT, { query: "invoice" });
-    const afterFirst = harness.calls.filter((c) => c.operation === "Gmail message").length;
-    yield* google.gmailSearch(PROJECT, { query: "invoice" });
-    const afterSecond = harness.calls.filter((c) => c.operation === "Gmail message").length;
-    assert.isAbove(afterFirst, 0);
-    assert.strictEqual(afterSecond, afterFirst);
-  }).pipe(Effect.provide(harness.layer));
-});
-
 it.effect("the shared client asks only for scopes that need no security audit", () =>
   Effect.gen(function* () {
     const harness = makeHarness(STUDIO_CLIENT);

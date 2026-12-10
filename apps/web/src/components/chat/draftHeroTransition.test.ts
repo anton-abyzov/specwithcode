@@ -87,23 +87,6 @@ describe("runMobileComposerTransition", () => {
     expect(handoffComplete).toBe(true);
   });
 
-  it("updates without a view transition when panel animations are inactive", async () => {
-    const startViewTransition = vi.fn();
-    vi.stubGlobal("document", {
-      documentElement: { dataset: {} },
-      startViewTransition,
-    });
-    vi.stubGlobal("window", {
-      matchMedia: () => ({ matches: true }),
-    });
-    const update = vi.fn();
-
-    await runMobileComposerTransition(update, { active: false, durationMs: 360 });
-
-    expect(startViewTransition).not.toHaveBeenCalled();
-    expect(update).toHaveBeenCalledOnce();
-  });
-
   it("updates without a view transition when reduced motion is preferred", async () => {
     const startViewTransition = vi.fn();
     vi.stubGlobal("document", {

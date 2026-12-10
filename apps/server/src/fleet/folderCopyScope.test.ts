@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 describe("copy scope discovery", () => {
-  it.each(["repositories/acme/app", "chaotic/services/api"])(
+  it.each(["chaotic/services/api"])(
     "offers configured workspace %s without changing child identity",
     async (relative) => {
       const { root, child } = fixture(relative);

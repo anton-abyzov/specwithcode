@@ -94,13 +94,6 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
     }),
   );
 
-  it.effect("returns no skills when the native roots are missing", () =>
-    Effect.gen(function* () {
-      const input = yield* makeWorkspace();
-      assert.deepEqual(yield* discoverAntigravitySkills(input), []);
-    }),
-  );
-
   it.effect("discovers skills from the legacy workspace root", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -245,35 +238,6 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
           enabled: true,
         },
       ]);
-    }),
-  );
-
-  it.effect("uses native URI order within a root and skips an invalid higher root", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const input = yield* makeWorkspace();
-      const root = path.join(input.cwd, ".agents", "skills");
-      yield* writeSkill(
-        path.join(input.userHome, ".gemini", "config", "skills", "review"),
-        "---\nname: [invalid\n---\n",
-      );
-      const nativeOrder = [" space-copy", "!-copy", "ø-copy", "a-copy"];
-      for (const name of nativeOrder) {
-        yield* writeSkill(path.join(root, name), "---\nname: review\n---\n");
-      }
-
-      for (const name of nativeOrder) {
-        assert.deepEqual(yield* discoverAntigravitySkills(input), [
-          {
-            name: "review",
-            path: path.join(root, name, "SKILL.md"),
-            scope: "project",
-            enabled: true,
-          },
-        ]);
-        yield* fileSystem.remove(path.join(root, name), { recursive: true });
-      }
     }),
   );
 

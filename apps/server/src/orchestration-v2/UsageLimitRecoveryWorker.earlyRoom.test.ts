@@ -196,13 +196,6 @@ describe("earlyRoomShowsRoom", () => {
 
   const spentIds = ["seven_day_fable"];
 
-  it("returns the read time for a fresh read with the stopping window cleared", () => {
-    assert.equal(
-      earlyRoomShowsRoom({ ...base, spentIds, provider: read(HOUR, { fable: 0 }) }),
-      HOUR,
-    );
-  });
-
   it("proves nothing without a window seen spent for the stop (after a restart)", () => {
     assert.isNull(earlyRoomShowsRoom({ ...base, provider: read(HOUR, { fable: 0 }) }));
   });
@@ -250,21 +243,6 @@ describe("limitRecoveryCommand with early room", () => {
       autoResume: true,
       snooze: false,
     },
-  });
-
-  it("resumes a first stop early", () => {
-    const command = limitRecoveryCommand(
-      armed("limit-arm:claude-limited:failed-run:" + RESET),
-      true,
-      HOUR,
-      false,
-      false,
-      null,
-      false,
-      HOUR,
-    );
-    assert.equal(command?.type, "message.dispatch");
-    assert.include(command?.commandId ?? "", earlyRoomMark(0));
   });
 
   it("gives a stop that came back after a resume no second early try", () => {

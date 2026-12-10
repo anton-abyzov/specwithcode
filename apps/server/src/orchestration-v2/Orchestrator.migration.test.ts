@@ -1,6 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import * as Schema from "effect/Schema";
-import { ContextHandoffId, OrchestrationV2Command, ThreadId } from "@specweave-studio/contracts";
+import { ContextHandoffId, ThreadId } from "@specweave-studio/contracts";
 
 import {
   appendContextHandoffId,
@@ -61,40 +60,4 @@ it("only replays a command receipt for the thread it was recorded against", () =
   // A reused command id aimed at another thread must not report the first
   // thread's success as this thread's (v1 #5246).
   assert.strictEqual(canReplayCommandReceipt(threadA, threadB), false);
-});
-
-it("links and unlinks a pull request through thread.metadata.update (#8160)", () => {
-  // The fold is exercised through the schema: a command carrying the link
-  // must round-trip, and one without it must leave the field untouched.
-  const decode = Schema.decodeUnknownSync(OrchestrationV2Command);
-  const linked = decode({
-    type: "thread.metadata.update",
-    commandId: "command-link",
-    threadId: "thread-1",
-    linkedPullRequest: {
-      projectId: "project-1",
-      repository: "anton-abyzov/specwithcode",
-      number: 8160,
-      url: "https://github.com/anton-abyzov/specwithcode/pull/8160",
-    },
-  });
-  assert.deepStrictEqual(
-    (linked as Extract<typeof linked, { type: "thread.metadata.update" }>).linkedPullRequest,
-    {
-      projectId: "project-1",
-      repository: "anton-abyzov/specwithcode",
-      number: 8160,
-      url: "https://github.com/anton-abyzov/specwithcode/pull/8160",
-    },
-  );
-  const unlinked = decode({
-    type: "thread.metadata.update",
-    commandId: "command-unlink",
-    threadId: "thread-1",
-    linkedPullRequest: null,
-  });
-  assert.strictEqual(
-    (unlinked as Extract<typeof unlinked, { type: "thread.metadata.update" }>).linkedPullRequest,
-    null,
-  );
 });

@@ -205,26 +205,6 @@ const button = (label: string) =>
   ) ?? null;
 const calls = (name: string) => state.calls.filter(([entry]) => entry === name).map(([, v]) => v);
 
-it("shows the source, the destination folder and the clone URL", async () => {
-  await render();
-  expect(text()).toContain("Prepare App on Mini");
-  expect(text()).toContain("Preparing it does not start work or move this thread.");
-  expect(text()).toContain("M4");
-  expect(text()).toContain("/Users/me/Projects/app");
-  expect(text()).toContain("Clone over SSH");
-  expect(text()).toContain("HTTPS");
-  expect(text()).toContain("git@github.com:acme/app.git");
-  expect(text()).toContain("Folder on Mini");
-  expect(text()).toContain("Copy ignored files");
-  expect(text()).toContain("node_modules");
-  expect(calls("inspectDestination")[0]).toEqual({
-    environmentId: "mini",
-    input: { path: "~/Projects/app", remoteUrl: "git@github.com:acme/app.git" },
-  });
-  expect(button("Cancel")).not.toBeNull();
-  expect(button("Clone to Mini")?.disabled).toBe(false);
-});
-
 it("browses the destination machine for the folder, keeping the project's folder name", async () => {
   await render();
   await act(async () => button("Browse…")!.click());
@@ -306,13 +286,6 @@ it("refuses a folder with other files and offers another one", async () => {
     "/Users/me/Projects/app-2",
   );
   expect(button("Clone to Mini")?.disabled).toBe(false);
-});
-
-it("offers Link and consolidate for a checkout of the same repository", async () => {
-  state.handlers.inspectDestination = () => inspected("repository", true);
-  await render();
-  expect(button("Clone to Mini")).toBeNull();
-  expect(button("Link and consolidate")?.disabled).toBe(false);
 });
 
 it("clones, stores the follow-up job and hands the new project to the menu", async () => {

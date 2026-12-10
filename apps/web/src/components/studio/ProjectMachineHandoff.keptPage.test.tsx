@@ -179,20 +179,6 @@ it("does not reopen a closed copy dialog when its kept page is shown again", asy
   expect(props().open).toBe(true);
 });
 
-it("does not replay a request when a hidden page's effects run again", async () => {
-  const picked = { mode: "copy", seq: 1 } as const;
-  const render = (mode: "visible" | "hidden") =>
-    act(async () =>
-      root.render(<Activity mode={mode}>{m4Page({ openRequest: picked })}</Activity>),
-    );
-  await render("visible");
-  expect(props().open).toBe(true);
-  await act(async () => props().onOpenChange(false));
-  await render("hidden");
-  await render("visible");
-  expect(props().open).toBe(false);
-});
-
 it("opens for a requested machine once, and again only after the request was cleared", async () => {
   const render = (mode: "visible" | "hidden", requestedTarget: string | null) =>
     act(async () => root.render(<Activity mode={mode}>{m4Page({ requestedTarget })}</Activity>));

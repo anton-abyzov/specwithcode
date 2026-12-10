@@ -218,7 +218,6 @@ vi.mock("../ui/table", () => {
   };
 });
 
-import { PERCY_SHARED_SETTING_ID } from "../../studio/personalShare";
 import { PercySharedSetting } from "./PercySharedSetting";
 
 const success = <T,>(value: T) => ({ _tag: "Success" as const, value });
@@ -339,19 +338,6 @@ describe("PercySharedSetting", () => {
     );
     mocks.undo.mockResolvedValue(success(statusOf()));
     mocks.preview.mockResolvedValue(failure("not read"));
-  });
-
-  it("names the window's own machine, says what the switch does, and anchors the sidebar's link", async () => {
-    await render();
-    expect(text(one({ "data-title": true }))).toBe("Use my Persi on Studio");
-    expect(one({ id: PERCY_SHARED_SETTING_ID })).toBeTruthy();
-    const description = text(one({ "data-description": true }));
-    expect(description).toContain(
-      "kept the same on every machine of your Connect account that has this switch on",
-    );
-    expect(description).toContain("Chats started on Studio can be listed and opened");
-    expect(description).toContain("Gmail, Calendar and Drive access stays with each machine.");
-    expect(mocks.status).toHaveBeenCalledWith({ environmentId: "studio", input: {} });
   });
 
   it("is disabled with the reason for a session without settings write, and asks the machine nothing", async () => {

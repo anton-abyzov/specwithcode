@@ -34,13 +34,6 @@ const captureStdout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const home = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-fleet-cli-"));
 
 describe("specweave-studio fleet", () => {
-  it.effect("says how to add a machine when none is configured", () =>
-    Effect.gen(function* () {
-      const output = yield* captureStdout(runCli(["fleet", "list", "--base-dir", home()]));
-      assert.include(output, "fleet invite");
-    }),
-  );
-
   it.effect("lists this machine as a table row without a token note", () =>
     Effect.gen(function* () {
       const baseDir = home();

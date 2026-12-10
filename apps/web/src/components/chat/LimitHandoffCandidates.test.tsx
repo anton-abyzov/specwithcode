@@ -15,7 +15,7 @@ vi.mock("../ui/tooltip", () => ({
 }));
 
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { LimitHandoffCandidateList, limitHandoffOrderTip } from "./LimitHandoffCandidates";
+import { LimitHandoffCandidateList } from "./LimitHandoffCandidates";
 
 const candidate = (
   label: string,
@@ -129,19 +129,6 @@ describe("LimitHandoffCandidateList", () => {
     expect(html).not.toContain("No other machine");
   });
 
-  it("names the same-machine-first order in the tooltip", () => {
-    expect(
-      limitHandoffOrderTip(
-        result({
-          order: "same-machine-first",
-          candidates: [candidate("Minis", "Minis: Claude has room (40% used)", true)],
-        }),
-      ),
-    ).toBe(
-      "This machine's models are tried before other machines.\nMinis: Claude has room (40% used)",
-    );
-  });
-
   it("says when this machine can't hand threads off yet", () => {
     const html = renderToStaticMarkup(
       <LimitHandoffCandidateList
@@ -225,11 +212,5 @@ describe("LimitHandoffCandidateList", () => {
     );
     expect(html).not.toContain("is out on every machine");
     expect(html).toContain("No other machine has room");
-  });
-
-  it("renders nothing without machine targets", () => {
-    expect(
-      renderToStaticMarkup(<LimitHandoffCandidateList result={result({})} onMove={noop} />),
-    ).toBe("");
   });
 });

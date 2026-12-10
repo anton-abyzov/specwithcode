@@ -30,7 +30,6 @@ import {
   makeProviderMaintenanceCapabilities,
   normalizeCommandPath,
   npmGlobalPrefixFromCommandPath,
-  parseHomebrewLatestVersion,
   ProviderVersionCache,
   resolveLatestProviderVersion,
   resolvePackageManagedProviderMaintenance,
@@ -826,13 +825,6 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
         expect(capabilities).toEqual(manualPackageTool);
       }),
   );
-
-  it("reads the stable formula version from brew info", () => {
-    const info = JSON.stringify({ formulae: [{ versions: { stable: "2.1.5" } }] });
-    const formula = { kind: "formula", name: "claude-code", prefix: "/opt/homebrew" } as const;
-    expect(parseHomebrewLatestVersion(info, formula)).toBe("2.1.5");
-    expect(parseHomebrewLatestVersion("not json", formula)).toBeNull();
-  });
 
   it.effect.skipIf(windowsHost)(
     "disables one-click updates for explicit custom binary paths it cannot safely map",

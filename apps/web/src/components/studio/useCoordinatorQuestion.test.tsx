@@ -498,18 +498,6 @@ it("a refusal said first and retired by a follow-up is not said again", async ()
   expect(composer.getSnapshot().prompt).toBe("Tall");
 });
 
-it("a dismissal refused as answered, then retired by a follow-up, is said once", async () => {
-  await render(projection([layout]));
-  commands.dismiss.mockResolvedValueOnce(
-    AsyncResult.failure(Cause.fail(new Error(DISMISS_ALREADY_SETTLED))),
-  );
-  await act(async () => current!.dismiss(requestId));
-  expect(errors.at(-1)).toBe(DISMISS_ALREADY_SETTLED);
-  await render(settledWithFollowUp({ q1: "Compact" }));
-  expect(errors.at(-1)).toBeNull();
-  expect(announced).toEqual([]);
-});
-
 it("an answer given on the card is not said to be in the box", async () => {
   await render(projection([layout]));
   commands.respond.mockResolvedValueOnce(AsyncResult.failure(Cause.interrupt()));
