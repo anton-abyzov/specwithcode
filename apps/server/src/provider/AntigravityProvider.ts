@@ -385,7 +385,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           authRevision: state.authRevision + 1,
           draft: {
             ...state.draft,
-            auth: { status: "unauthenticated", ...signInCapabilities },
+            // The configured method stays, so the card keeps naming the right sign-in.
+            auth: {
+              status: "unauthenticated",
+              ...(options.auth ? { type: options.auth.type } : {}),
+              ...signInCapabilities,
+            },
             status: settings.enabled ? "warning" : "disabled",
             message: signInMessage,
             checkedAt: updatedAt,

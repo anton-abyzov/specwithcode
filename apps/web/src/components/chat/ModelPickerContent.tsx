@@ -860,7 +860,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const effort = !onToggleModel && activeModelSlug ? (props.effort ?? null) : null;
   // The few words beside each provider's logo: only what tells two accounts apart.
   const shortLabels = useMemo(() => providerShortLabels(instanceEntries), [instanceEntries]);
-  const columnLabels = useMemo(() => providerColumnLabels(instanceEntries), [instanceEntries]);
+  // Only the accounts the column shows count as twins; a hidden one shortens nothing.
+  const columnLabels = useMemo(
+    () => providerColumnLabels(sidebarInstanceEntries),
+    [sidebarInstanceEntries],
+  );
   // ⌘N and the stars stay out of the way until the pointer, the focus or ⌘ asks for them.
   const metaHeld = useCommandKeyHeld();
   // Rows render from the list's closure: anything they show must be in its extra data.

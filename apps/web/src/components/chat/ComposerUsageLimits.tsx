@@ -23,7 +23,7 @@ export function accountLabel(account: UsageLimitsReport["accounts"][number]): st
   if (!account.instanceId) return account.label;
   const product = providerDisplayLabel({
     driver: account.driver,
-    displayName: account.displayName,
+    displayName: account.displayName ?? account.label,
   });
   const instance =
     account.displayName?.trim() ||
