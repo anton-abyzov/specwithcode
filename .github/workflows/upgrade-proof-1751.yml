@@ -85,7 +85,7 @@ jobs:
           if ($failed) { exit 1 }
 
   linux:
-    name: Linux .deb 1.1.66 to the branch build (${{ matrix.os }})
+    name: Linux .deb 1.1.67 to the branch build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -119,17 +119,36 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/previous" "$RUNNER_TEMP/candidate"
-          gh release download v1.1.66 -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-1.1.66-amd64.deb" -D "$RUNNER_TEMP/previous"
+          gh release download v1.1.67 -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-1.1.67-amd64.deb" -D "$RUNNER_TEMP/previous"
           run=$(gh run list -R "$PUBLIC_REPOSITORY" --branch "$PR_BRANCH" --workflow desktop-windows-linux.yml --status success --limit 1 --json databaseId,headSha --jq '.[0]|"\(.databaseId) \(.headSha)"')
           echo "branch build: run $run"
           gh run download "${run%% *}" -R "$PUBLIC_REPOSITORY" -n specwithcode-linux-x64 -D "$RUNNER_TEMP/candidate"
           candidate=$(find "$RUNNER_TEMP/candidate" -name 'Persi-[0-9]*-amd64.deb' | head -1)
           [ -n "$candidate" ] || { find "$RUNNER_TEMP/candidate" -name '*.deb'; echo "::error::no versioned Persi .deb in the branch build"; exit 1; }
           echo "CANDIDATE_DEB=$candidate" >> "$GITHUB_ENV"
-      - name: Prove the update
+      - name: Sign the unsigned branch build with the proof key
+        # A branch build has no release signature. Only for this throwaway proof, the update phase
+        # pins the script's own proof key and signs the candidate with it, as its later phases do.
         run: |
+          python3 - <<'PY'
+          file = "scripts/linux-update-proof.mjs"
+          before = open(file).read()
+          start = before.index("    const signature = feedSignature();")
+          end = before.index("    setFeed(candidate, candidateDeb, signature);", start)
+          patched = (
+              before[:start]
+              + "    let signature = feedSignature();\n"
+              + "    if (throughHelper && signature === null) {\n"
+              + "      pinProofKey();\n"
+              + "      signature = signWithProofKey(candidateDeb);\n"
+              + "    }\n"
+              + before[end:]
+          )
+          open(file, "w").write(patched)
+          PY
+          grep -n -A6 "let signature = feedSignature" scripts/linux-update-proof.mjs
           node scripts/linux-update-proof.mjs \
-            --previous "$RUNNER_TEMP/previous/SpecWithCode-1.1.66-amd64.deb" \
+            --previous "$RUNNER_TEMP/previous/SpecWithCode-1.1.67-amd64.deb" \
             --candidate "$CANDIDATE_DEB" \
             --evidence "$RUNNER_TEMP/evidence" \
             --phases update,retry,replaced
