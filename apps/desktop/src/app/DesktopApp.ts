@@ -53,6 +53,7 @@ import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as MacBundleName from "../updates/macBundleName.ts";
 import { repairLaunchAgentsAfterRename } from "../updates/macRenameLaunchAgents.ts";
+import { repairPinnedLaunchersAfterRename } from "../updates/macRenamePinnedLaunchers.ts";
 import { refreshMacIconAfterUpdate } from "../updates/macIconRefresh.ts";
 import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import { runElectronSelfInstall } from "../install/electronSelfInstall.ts";
@@ -678,6 +679,26 @@ const startup = Effect.gen(function* () {
     ),
     Effect.catchCause((cause) =>
       logStartupError("could not update launch agents after the rename", {
+        cause: Cause.pretty(cause),
+      }),
+    ),
+  );
+  // A service installed from the bundled command starts through a launcher that names the old executable.
+  yield* Effect.sync(() =>
+    repairPinnedLaunchersAfterRename({
+      platform: environment.platform,
+      isPackaged: environment.isPackaged,
+      execPath: process.execPath,
+      baseDir: environment.baseDir,
+    }),
+  ).pipe(
+    Effect.flatMap((rewritten) =>
+      rewritten.length > 0
+        ? logStartupInfo("pointed service launchers at the renamed app", { rewritten })
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) =>
+      logStartupError("could not update service launchers after the rename", {
         cause: Cause.pretty(cause),
       }),
     ),

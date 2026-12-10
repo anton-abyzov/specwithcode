@@ -209,9 +209,11 @@ locate() {
 
 # Another copy under the zip's name beside the installed app: which one is in use is not known.
 target_free() {
-  if [ "$TARGET" != "$APP" ] && [ -e "$TARGET" ]; then
+  if [ "$TARGET" = "$APP" ] || [ ! -e "$TARGET" ]; then return 0; fi
+  if ours "$TARGET"; then
     die 4 "both $APP and $TARGET are installed; move the one not in use to the Trash and run this again"
   fi
+  die 4 "$TARGET is another program, so the update cannot be installed under that name; move or rename it and run this again"
 }
 
 # own_command PATH: the main executable of one of the app's bundles in APP_DIR, under either name.
@@ -219,7 +221,7 @@ own_command() {
   local name exe
   for name in "${NAMES[@]}"; do
     for exe in "${EXECUTABLES[@]}"; do
-      if [ "$1" = "$APP_DIR/$name/Contents/MacOS/$exe" ]; then return 0; fi
+      if [ "$1" = "$APP_DIR/$name/Contents/MacOS/$exe" ] && ours "$APP_DIR/$name"; then return 0; fi
     done
   done
   return 1

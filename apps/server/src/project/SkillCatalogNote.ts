@@ -69,6 +69,8 @@ export function renderSkillCatalog(input: {
     "---",
     "",
     `> ${SKILL_CATALOG_MARKER}`,
+    // Releases up to 1.1.x own a note only by their marker; without it they stop regenerating it.
+    ...LEGACY_SKILL_CATALOG_MARKERS.map((marker) => `<!-- ${marker} -->`),
     "",
     "# Skills catalog",
     "",

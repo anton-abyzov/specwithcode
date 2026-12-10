@@ -358,6 +358,8 @@ async function desktopExecutable(ctx: Ctx, app: string): Promise<string | null> 
   const plist = await ctx.host.readText(join(app, "Contents/Info.plist"));
   const id = plist ? plistString(plist, "CFBundleIdentifier") : undefined;
   if (id !== undefined && id !== DESKTOP_BUNDLE_ID) return null;
+  // Persi.app is a name another program may carry: without a readable bundle id it is not ours.
+  if (id === undefined && !app.endsWith("/SpecWithCode.app")) return null;
   const named = plist ? plistString(plist, "CFBundleExecutable") : undefined;
   const names = named !== undefined && /^[^/]+$/u.test(named) ? [named] : DESKTOP_EXECUTABLES;
   for (const name of names) {

@@ -96,7 +96,7 @@ file also has a build provenance attestation that ties it to the GitHub Actions 
 macOS: the app is signed with an Apple Developer ID and notarized.
 
 ```sh
-spctl -a -vv /Applications/SpecWithCode.app   # source=Notarized Developer ID
+spctl -a -vv /Applications/Persi.app   # source=Notarized Developer ID
 shasum -a 256 SpecWithCode-arm64.dmg          # compare with SHA256SUMS
 ```
 
