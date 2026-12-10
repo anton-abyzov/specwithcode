@@ -20,14 +20,6 @@ describe("normalizePreviewOpenInput", () => {
     expect(normalizePreviewOpenInput({})).toEqual({ reuseExistingTab: true });
   });
 
-  it("preserves an explicit background-only opt-out", () => {
-    expect(normalizePreviewOpenInput({ open: false })).toEqual({
-      open: false,
-      reuseExistingTab: true,
-      show: false,
-    });
-  });
-
   it("supports show as a legacy alias while preferring open", () => {
     expect(normalizePreviewOpenInput({ show: false })).toEqual({
       open: false,

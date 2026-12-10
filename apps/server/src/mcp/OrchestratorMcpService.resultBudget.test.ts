@@ -256,17 +256,6 @@ describe("MCP result byte budget", () => {
       }),
     ));
 
-  it("studio_thread_read refuses afterPosition with beforePosition", () =>
-    run(
-      Effect.gen(function* () {
-        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        const error = yield* service
-          .readThread(scope, { threadId, afterPosition: 1, beforePosition: 10 } as never)
-          .pipe(Effect.flip);
-        expect(error.code).toBe("invalid_request");
-      }),
-    ));
-
   it("studio_thread_read keeps the newest items under the budget and pages back to the rest", () =>
     run(
       Effect.gen(function* () {

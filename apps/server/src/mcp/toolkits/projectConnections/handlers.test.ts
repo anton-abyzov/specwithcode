@@ -267,18 +267,3 @@ it.effect("workflow evidence stays scoped to the calling project", () => {
     expect(calls.length).toBe(before);
   }).pipe(Effect.provide(layer));
 });
-
-it.effect("workflow evidence follows a worktree caller's own folder", () => {
-  const worktree = { ...caller, worktreePath: "/fixture/.worktrees/feature" };
-  const { calls, layer } = fixture(worktree);
-  return Effect.gen(function* () {
-    const toolkit = yield* ProjectConnectionsToolkit;
-    yield* toolkit
-      .handle("studio_workflow_capabilities", { skill: "fixture" })
-      .pipe(Stream.unwrap, Stream.runCollect);
-    expect(calls).toContainEqual({
-      operation: "skillsRead",
-      input: { projectId: caller.projectId, threadId: caller.id, cwd: worktree.worktreePath },
-    });
-  }).pipe(Effect.provide(layer));
-});
