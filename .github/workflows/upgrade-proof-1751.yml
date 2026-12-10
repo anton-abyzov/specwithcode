@@ -1,0 +1,143 @@
+name: Upgrade proof 1751 (throwaway)
+
+# One-off proof for pull request 1462: the published release upgrades to that branch's build on
+# clean runners. Lives only on the branch 1751-upgrade-proof and is never merged.
+on:
+  push:
+    branches: [1751-upgrade-proof]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PR_BRANCH: specweave-studio/persi-rebrand-stage-two
+  PUBLIC_REPOSITORY: anton-abyzov/specwithcode
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  windows:
+    name: Windows 1.1.67 to the branch build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the published installer and the branch build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p old new
+          gh release download v1.1.67 -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-1.1.67-x64.exe" -D old
+          run=$(gh run list -R "$PUBLIC_REPOSITORY" --branch "$PR_BRANCH" --workflow desktop-windows-linux.yml --status success --limit 1 --json databaseId,headSha --jq '.[0]|"\(.databaseId) \(.headSha)"')
+          echo "branch build: run $run"
+          gh run download "${run%% *}" -R "$PUBLIC_REPOSITORY" -n specwithcode-windows-x64 -D new
+          find new -name '*.exe' -print
+      - name: Install the published release
+        shell: pwsh
+        run: |
+          $old = Get-ChildItem old\*.exe | Select-Object -First 1
+          $proc = Start-Process -FilePath $old.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { Write-Error "Published installer exited with $($proc.ExitCode)"; exit 1 }
+          $exe = "$env:LOCALAPPDATA\Programs\studio\SpecWithCode.exe"
+          if (-not (Test-Path $exe)) { Write-Error "$exe is missing after the published install"; exit 1 }
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          $menu = [Environment]::GetFolderPath("Programs")
+          Get-ChildItem $desktop, $menu -Filter *.lnk | ForEach-Object { Write-Host "before: $($_.FullName)" }
+          foreach ($link in @("$desktop\SpecWithCode.lnk", "$menu\SpecWithCode.lnk")) {
+            if (-not (Test-Path $link)) { Write-Error "published install left no $link"; exit 1 }
+          }
+          Write-Host "before: version $((Get-Item $exe).VersionInfo.ProductVersion)"
+      - name: Update in place the way the updater does
+        shell: pwsh
+        run: |
+          $new = Get-ChildItem new -Recurse -Filter "Persi-*-x64.exe" | Where-Object { $_.Name -match '^Persi-\d' } | Select-Object -First 1
+          if (-not $new) { Write-Error "No versioned Persi installer in the branch build"; exit 1 }
+          Write-Host "Updating with $($new.FullName)"
+          $proc = Start-Process -FilePath $new.FullName -ArgumentList "--updated", "/S" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { Write-Error "Update exited with $($proc.ExitCode)"; exit 1 }
+      - name: One app, Persi shortcuts, same executable
+        shell: pwsh
+        run: |
+          $failed = $false
+          function Fail([string]$m) { Write-Host "::error::$m"; $script:failed = $true }
+          $dir = "$env:LOCALAPPDATA\Programs\studio"
+          $exe = "$dir\SpecWithCode.exe"
+          if (-not (Test-Path $exe)) { Fail "$exe is missing after the update" }
+          else { Write-Host "after: version $((Get-Item $exe).VersionInfo.ProductVersion), product $((Get-Item $exe).VersionInfo.ProductName)" }
+          $shell = New-Object -ComObject WScript.Shell
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          $menu = [Environment]::GetFolderPath("Programs")
+          Get-ChildItem $desktop, $menu -Filter *.lnk | ForEach-Object { Write-Host "after: $($_.FullName) -> $($shell.CreateShortcut($_.FullName).TargetPath)" }
+          foreach ($link in @("$desktop\Persi.lnk", "$menu\Persi.lnk")) {
+            if (-not (Test-Path $link)) { Fail "$link is missing"; continue }
+            $target = $shell.CreateShortcut($link).TargetPath
+            if ($target -ne $exe) { Fail "$link points at $target" }
+          }
+          foreach ($link in @("$desktop\SpecWithCode.lnk", "$menu\SpecWithCode.lnk")) {
+            if (Test-Path $link) { Fail "$link was left behind" }
+          }
+          $entries = @(Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-ItemProperty -LiteralPath $_.PSPath } | Where-Object { $_.DisplayName -match 'Persi|SpecWithCode|SpecWeave' })
+          foreach ($e in $entries) { Write-Host "after: Apps and Features '$($e.DisplayName)' $($e.DisplayVersion) key $($e.PSChildName) at $($e.InstallLocation)" }
+          if ($entries.Count -ne 1) { Fail "Expected one Apps and Features entry, found $($entries.Count)" }
+          elseif ($entries[0].DisplayName -notmatch '^Persi') { Fail "Apps and Features entry is named $($entries[0].DisplayName)" }
+          $exes = @(Get-ChildItem $dir -Filter *.exe | Select-Object -ExpandProperty Name)
+          Write-Host "after: executables in the install folder: $($exes -join ', ')"
+          if ($failed) { exit 1 }
+
+  linux:
+    name: Linux .deb 1.1.66 to the branch build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            polkit: policykit-1
+          - os: ubuntu-24.04
+            polkit: pkexec polkitd
+    timeout-minutes: 45
+    steps:
+      - name: Checkout the branch under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PR_BRANCH }}
+          sparse-checkout: scripts
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.20.0
+      - name: Install what a desktop has
+        env:
+          POLKIT: ${{ matrix.polkit }}
+        run: |
+          sudo apt-get update -q
+          # shellcheck disable=SC2086
+          sudo apt-get install -y -q xvfb dbus-user-session $POLKIT
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+      - name: Download the published .deb and the branch build
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/previous" "$RUNNER_TEMP/candidate"
+          gh release download v1.1.66 -R "$PUBLIC_REPOSITORY" -p "SpecWithCode-1.1.66-amd64.deb" -D "$RUNNER_TEMP/previous"
+          run=$(gh run list -R "$PUBLIC_REPOSITORY" --branch "$PR_BRANCH" --workflow desktop-windows-linux.yml --status success --limit 1 --json databaseId,headSha --jq '.[0]|"\(.databaseId) \(.headSha)"')
+          echo "branch build: run $run"
+          gh run download "${run%% *}" -R "$PUBLIC_REPOSITORY" -n specwithcode-linux-x64 -D "$RUNNER_TEMP/candidate"
+          candidate=$(find "$RUNNER_TEMP/candidate" -name 'Persi-[0-9]*-amd64.deb' | head -1)
+          [ -n "$candidate" ] || { find "$RUNNER_TEMP/candidate" -name '*.deb'; echo "::error::no versioned Persi .deb in the branch build"; exit 1; }
+          echo "CANDIDATE_DEB=$candidate" >> "$GITHUB_ENV"
+      - name: Prove the update
+        run: |
+          node scripts/linux-update-proof.mjs \
+            --previous "$RUNNER_TEMP/previous/SpecWithCode-1.1.66-amd64.deb" \
+            --candidate "$CANDIDATE_DEB" \
+            --evidence "$RUNNER_TEMP/evidence" \
+            --phases update,retry,replaced
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-proof-1751-linux-${{ matrix.os }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
+          retention-days: 14
