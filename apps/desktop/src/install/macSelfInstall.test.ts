@@ -279,6 +279,31 @@ describe("LaunchAgent re-registration", () => {
     ).toBe(false);
   });
 
+  it("moves the old bundle's main executable to the renamed one's", () => {
+    const text = plist(
+      "/Applications/SpecWithCode.app/Contents/MacOS/SpecWithCode",
+      "/Applications/SpecWithCode.app/Contents/Resources/cli:/usr/bin",
+    );
+    const next = rewriteBundlePaths(
+      text,
+      ["/Applications/SpecWithCode.app"],
+      "/Applications/Persi.app",
+    );
+    expect(next).toContain("<string>/Applications/Persi.app/Contents/MacOS/Persi</string>");
+    expect(next).toContain(
+      "<string>/Applications/Persi.app/Contents/Resources/cli:/usr/bin</string>",
+    );
+    expect(next).not.toContain("SpecWithCode");
+    // A copy's executable keeps the product's name, not the copy's.
+    expect(
+      rewriteBundlePaths(
+        plist("/Volumes/P/Persi copy.app/Contents/MacOS/Persi", "/usr/bin"),
+        ["/Volumes/P/Persi copy.app"],
+        "/Applications/Persi.app",
+      ),
+    ).toContain("<string>/Applications/Persi.app/Contents/MacOS/Persi</string>");
+  });
+
   it("rewrites matching agents and reloads only those whose program ran from the old bundle", () => {
     const home = makeScratch();
     const dir = NodePath.join(home, "Library", "LaunchAgents");

@@ -214,22 +214,47 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** The main executable of a bundle: electron-builder names it after the product, like the bundle. */
+function bundleExecutable(bundle: string): string {
+  return `${bundle}/Contents/MacOS/${BundlePath.basename(bundle, ".app")}`;
+}
+
 /**
- * Points every path inside one of the old bundles at the installed bundle.
- * Only whole bundle paths match: `/Volumes/X/Persi.app` followed by
- * `/` or the end of the string value, never a longer name.
+ * Points every path inside one of the old bundles at the installed bundle,
+ * in text where each path is written through `encode` and is followed by `/`
+ * or one of the `ends` characters. The old bundle's main executable becomes the new
+ * one's, since a rename changes both (`SpecWithCode.app/Contents/MacOS/SpecWithCode`
+ * becomes `Persi.app/Contents/MacOS/Persi`). Only whole bundle paths match,
+ * never a longer name.
  */
+export function rewriteBundlePathsIn(
+  original: string,
+  from: ReadonlyArray<string>,
+  to: string,
+  encode: (value: string) => string,
+  ends: string,
+): string {
+  const end = escapeRegExp(ends);
+  let text = original;
+  for (const old of from) {
+    const executable = new RegExp(
+      `${escapeRegExp(encode(bundleExecutable(old)))}(?=[${end}])`,
+      "g",
+    );
+    text = text.replace(executable, () => encode(bundleExecutable(to)));
+    const pattern = new RegExp(`${escapeRegExp(encode(old))}(?=[/${end}])`, "g");
+    text = text.replace(pattern, () => encode(to));
+  }
+  return text;
+}
+
+/** {@link rewriteBundlePathsIn} for a LaunchAgent plist. */
 export function rewriteBundlePaths(
   plistText: string,
   from: ReadonlyArray<string>,
   to: string,
 ): string {
-  let text = plistText;
-  for (const old of from) {
-    const pattern = new RegExp(`${escapeRegExp(escapeXml(old))}(?=[/<:])`, "g");
-    text = text.replace(pattern, () => escapeXml(to));
-  }
-  return text;
+  return rewriteBundlePathsIn(plistText, from, to, escapeXml, "<:");
 }
 
 /** True when the job's program runs from one of the old bundles, so it fails once that is gone. */
@@ -774,7 +799,8 @@ async function install(
   fill: (text: string, values?: Record<string, string>) => string,
 ): Promise<SelfInstallOutcome> {
   let volume: string | null = null;
-  const oldPaths = [detection.bundle];
+  // Copies the install trashes are gone afterwards too, so their LaunchAgents move as well.
+  const oldPaths = [detection.bundle, ...decision.trash];
   let result: { readonly trashed: ReadonlyArray<string> };
   try {
     if (detection.location === "translocated") {

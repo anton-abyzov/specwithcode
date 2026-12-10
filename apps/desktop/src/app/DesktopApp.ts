@@ -665,7 +665,7 @@ const startup = Effect.gen(function* () {
     return yield* Effect.never;
   }
   // After that rename, background jobs that ran from the old bundle path run from this one.
-  yield* Effect.sync(() =>
+  const repairAgentsAfterRename = Effect.sync(() =>
     repairLaunchAgentsAfterRename({
       platform: environment.platform,
       isPackaged: environment.isPackaged,
@@ -684,7 +684,7 @@ const startup = Effect.gen(function* () {
     ),
   );
   // A service installed from the bundled command starts through a launcher that names the old executable.
-  yield* Effect.sync(() =>
+  const repairLaunchersAfterRename = Effect.sync(() =>
     repairPinnedLaunchersAfterRename({
       platform: environment.platform,
       isPackaged: environment.isPackaged,
@@ -703,6 +703,9 @@ const startup = Effect.gen(function* () {
       }),
     ),
   );
+  // Launchers first: an agent reloaded below may start the service through one.
+  yield* repairLaunchersAfterRename;
+  yield* repairAgentsAfterRename;
   // The first launch of each version re-registers the bundle so macOS draws its current icon.
   const iconRefreshContext = yield* Effect.context<never>();
   yield* Effect.forkScoped(
@@ -755,7 +758,10 @@ const startup = Effect.gen(function* () {
       Effect.catchCause((cause) =>
         logStartupError("could not remove an earlier app copy", { cause: Cause.pretty(cause) }),
       ),
-      // Again once the earlier copies are gone, for a command that pointed into one of them.
+      // Again once the earlier copies are gone, for a command, a launcher or a background job
+      // that pointed into one of them.
+      Effect.andThen(repairLaunchersAfterRename),
+      Effect.andThen(repairAgentsAfterRename),
       Effect.andThen(repairCommandLineToolAtLaunch()),
       Effect.catchCause((cause) =>
         logStartupError("could not repair the specwithcode command", {
