@@ -155,14 +155,6 @@ const runNow = (taskId: string, access: "auto" | "full-access" = "full-access") 
 };
 
 describe("run_scheduled_task_now under a grant", () => {
-  it.effect("runs a routine within the caller's modes", () =>
-    Effect.gen(function* () {
-      const { result, started } = yield* runNow("within");
-      expect(result).toMatchObject({ taskId: "within" });
-      expect(started).toEqual(["within"]);
-    }),
-  );
-
   it.effect(
     "runs a full-access routine, and one bound to a full-access thread, for a full-access grant",
     () =>

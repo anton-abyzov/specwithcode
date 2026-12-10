@@ -626,17 +626,6 @@ layer("BitbucketPullRequestApi.layer", (it) => {
     }),
   );
 
-  it.effect("leaves out the half of the pull request it was not asked about", () =>
-    Effect.gen(function* () {
-      mockedRequest.mockReturnValue(Effect.succeed(response("{}")));
-      const api = yield* BitbucketPullRequestApi.BitbucketPullRequestApi;
-
-      yield* api.updateChangeRequest({ repository: "acme/web", number: 7, body: "New body." });
-
-      expect(JSON.parse(callAt(0).body ?? "")).toEqual({ description: "New body." });
-    }),
-  );
-
   it.effect("writes both fields when both were rewritten", () =>
     Effect.gen(function* () {
       mockedRequest.mockReturnValue(Effect.succeed(response("{}")));

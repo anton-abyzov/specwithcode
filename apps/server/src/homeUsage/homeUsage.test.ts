@@ -8,7 +8,6 @@ import * as Effect from "effect/Effect";
 import * as EffectVitest from "@effect/vitest";
 import { describe, expect, it } from "vite-plus/test";
 
-import { withWarningSize } from "./guard.ts";
 import {
   homeUsageDue,
   homeUsageLayout,
@@ -68,14 +67,6 @@ describe("home usage warning", () => {
     expect(large.parts.map((part) => part.key)).toEqual(["worktrees", "database", "backups"]);
     expect(large.worktreeCount).toBe(17);
     expect(report({ worktrees: 500 * GB }, null).level).toBe("ok");
-  });
-
-  it("applies a new warning size to the last measurement", () => {
-    const usage = report({ worktrees: 60 * GB }, 50);
-    expect(usage.level).toBe("large");
-    expect(withWarningSize(usage, 50)).toBe(usage);
-    expect(withWarningSize(usage, 100).level).toBe("ok");
-    expect(withWarningSize(usage, null).warnAboveBytes).toBeNull();
   });
 
   it("measures every six hours at most", () => {

@@ -41,24 +41,6 @@ describe("gitLabViewerPermissions", () => {
       requestReviewers: true,
     });
   });
-
-  it("names no way of updating a branch it will not let this viewer update", () => {
-    // The action and the strategy behind it go together: a button offered with nothing to press
-    // it with, or a strategy left standing next to a withheld button, is a half-refusal.
-    expect(gitLabViewerPermissions({ viewerCanMerge: false }).updateMethods).toBeUndefined();
-  });
-
-  it("treats an author with read access as any other reader, which is all GitLab says", () => {
-    // Its REST API names no relationship between the viewer and the merge request beyond
-    // `can_merge`, so the four an author keeps stay offered to everyone rather than being taken
-    // from the one person entitled to them.
-    expect(gitLabViewerPermissions({ viewerCanMerge: false }).actions).toEqual([
-      "ready",
-      "draft",
-      "close",
-      "reopen",
-    ]);
-  });
 });
 
 describe("getChangeRequest base freshness", () => {

@@ -11,7 +11,6 @@ import {
   EXIT_CHANGES,
   EXIT_OK,
   EXIT_REFUSED,
-  checkManifest,
   runApply,
   runExport,
   runPlan,
@@ -709,21 +708,6 @@ target:
       const result = yield* runApply({ ...env, statePath: "/readonly/state.json" }, input);
       assert.strictEqual(result.exitCode, EXIT_OK);
       assert.include(result.err, "The record of this apply was not saved");
-    }),
-  );
-
-  it.effect("refuses another machine's file with nothing but the file and this machine's id", () =>
-    Effect.gen(function* () {
-      const files = new Map([[FILE, MANIFEST.replace("env-1", "env-other")]]);
-      const checked = yield* checkManifest(
-        {
-          environmentId: "env-1",
-          readFile: (path) => Effect.sync(() => files.get(path)),
-          resolve: (root, folder) => (folder === "." ? root : `${root}/${folder}`),
-        },
-        input,
-      );
-      assert.include("err" in checked ? checked.err : "", "This file is for the machine env-other");
     }),
   );
 

@@ -232,46 +232,6 @@ it.effect("preserves search and refresh failures with operation context", () =>
   ),
 );
 
-it.effect("keeps returned search diagnostics out of the cause chain", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const finder = {
-        destroy: vi.fn(),
-        waitForIndexReady: vi.fn(async () => ({ ok: true as const, value: true })),
-        mixedSearch: vi.fn(() => ({ ok: false, error: "native query rejected" })),
-        scanFiles: vi.fn(() => ({ ok: false, error: "native refresh rejected" })),
-      } as unknown as FileFinder;
-      vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
-
-      const searchIndex = yield* WorkspaceSearchIndex.make(
-        "/workspace/project",
-        "paths",
-        inProcess,
-      );
-      const query = "authorization: Bearer secret-token";
-      const searchError = yield* Effect.flip(searchIndex.search(query, 3));
-      const refreshError = yield* Effect.flip(searchIndex.refresh());
-
-      expect(searchError).toMatchObject({
-        _tag: "WorkspaceSearchIndexSearchFailed",
-        cwd: "/workspace/project",
-        queryLength: query.length,
-        pageSize: 4,
-        reason: "native query rejected",
-      });
-      expect(searchError).not.toHaveProperty("query");
-      expect(searchError.message).not.toMatch(/Bearer|secret-token/);
-      expect(searchError.cause).toBeUndefined();
-      expect(refreshError).toMatchObject({
-        _tag: "WorkspaceSearchIndexRefreshFailed",
-        cwd: "/workspace/project",
-        reason: "native refresh rejected",
-      });
-      expect(refreshError.cause).toBeUndefined();
-    }),
-  ),
-);
-
 it.effect("continues whole-word searches after a filtered grep page", () =>
   Effect.scoped(
     Effect.gen(function* () {

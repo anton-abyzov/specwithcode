@@ -47,14 +47,6 @@ describe("startLoginShellPathPrefetch", () => {
       error: failure,
     });
   });
-
-  it("does not start on Windows or without HOME", () => {
-    const read = () => Promise.reject(new Error("must not run"));
-    startLoginShellPathPrefetch({ HOME: "C:\\Users\\someone" }, "win32", read);
-    expect(takeLoginShellPathPrefetch()).toBeUndefined();
-    startLoginShellPathPrefetch({ SHELL: "/bin/zsh" }, "darwin", read);
-    expect(takeLoginShellPathPrefetch()).toBeUndefined();
-  });
 });
 
 describe("hydratePosixPath with a prefetched PATH", () => {

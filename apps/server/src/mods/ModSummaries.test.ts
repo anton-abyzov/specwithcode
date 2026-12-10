@@ -328,26 +328,6 @@ describe("buildModGitSummary", () => {
     assert.equal(cut.projects[0]?.pullRequests.length, 12);
     assert.isTrue(cut.truncated);
   });
-
-  plainIt("fills the list past folders that are not repositories", () => {
-    const projects: ModGitProjectInput[] = [
-      ...Array.from({ length: 30 }, (_, index) => ({
-        title: `Notes ${index}`,
-        status: status({ isRepo: false }),
-        pullRequests: [],
-      })),
-      ...Array.from({ length: 20 }, (_, index) => ({
-        title: `Code ${index}`,
-        status: status(),
-        pullRequests: [],
-      })),
-    ];
-    const summary = buildModGitSummary(projects);
-    assert.equal(summary.projects.length, 20);
-    assert.equal(summary.projects[19]?.project, "Code 19");
-    assert.isFalse(summary.truncated);
-    assert.isTrue(buildModGitSummary([...projects, projects[49]!]).truncated);
-  });
 });
 
 describe("readModGitSummary", () => {

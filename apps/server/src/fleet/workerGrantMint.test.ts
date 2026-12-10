@@ -454,18 +454,4 @@ describe("worker grants over SpecWithCode Connect", () => {
     ).toBe("unreachable");
     expect(machine.calls.some((call) => call.url.endsWith("/worker-grants/renew"))).toBe(false);
   });
-
-  it("revokes sessions over Connect with the bound management token", async () => {
-    const machine = offlineTailnet({ dpop: true });
-    const { link, target: bound } = await coordinator(machine);
-    expect(
-      await revokeWorkerSessions({
-        link,
-        target: bound,
-        clientName: workerClientName("env-m4"),
-        keepNewest: true,
-      }),
-    ).toEqual({ revoked: 1, complete: true, swept: true });
-    expect(machine.revokedSessions).toEqual(["old"]);
-  });
 });

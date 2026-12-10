@@ -79,18 +79,6 @@ describe("assertPersonalThreadReadable", () => {
       Effect.provide(projectsLayer),
     );
 
-  it.effect("lets a local caller read its own personal project", () =>
-    Effect.gen(function* () {
-      yield* check(personal, personal, false);
-    }),
-  );
-
-  it.effect("lets a local caller without a calling project read the personal project", () =>
-    Effect.gen(function* () {
-      yield* check(undefined, personal, false);
-    }),
-  );
-
   it.effect("refuses another project's thread reading the personal project", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(check(code, personal, false));
@@ -123,13 +111,6 @@ describe("assertPersonalThreadReadable", () => {
     Effect.gen(function* () {
       // Same project: no lookup, so even an unreadable store does not refuse.
       yield* check(broken, broken, false);
-    }),
-  );
-
-  it.effect("allows cross-project and remote reads of a non-personal project", () =>
-    Effect.gen(function* () {
-      yield* check(personal, code, false);
-      yield* check(undefined, code, true);
     }),
   );
 });

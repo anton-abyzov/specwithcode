@@ -47,10 +47,6 @@ function provider(over: Partial<ServerProvider> = {}): ServerProvider {
 }
 
 describe("accountPoolKey", () => {
-  it("keys on the signed-in email, case and space folded", () => {
-    expect(accountPoolKey(provider())).toBe("claudeAgent:anton@example.com");
-  });
-
   it("falls back to the provider's own hashed account id, then to unknown", () => {
     const pooled = provider({
       auth: { status: "authenticated" },

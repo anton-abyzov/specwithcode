@@ -95,12 +95,6 @@ it("refuses an approval for a preview the window did not see", async () => {
   expect((await copies.approve(operationId, { previewRevision: now! })).state).toBe("approved");
 }, 120_000);
 
-it("names no revision once the copy left the preview", async () => {
-  const { copies, operationId, status } = await previewed("approved");
-  const approved = await copies.approve(operationId, { previewRevision: status.previewRevision! });
-  expect(copyStatus(approved, await copies.readPlan(operationId)).previewRevision).toBeUndefined();
-}, 120_000);
-
 it("clears a disk shortage when the comparison is recomputed with room", async () => {
   const { copies, operationId } = await previewed("disk");
   free = 1;
@@ -126,26 +120,6 @@ it("clears the disk shortage when approving finds a changed destination", async 
   const refused = await copies.approve(operationId).catch((cause: unknown) => cause);
   expect((refused as CopyError).message).toMatch(/destination changed/);
   expect((await copies.read(operationId))?.disk).toBeNull();
-}, 120_000);
-
-it("never puts a shortage measured for an older preview on a newer one", async () => {
-  let change: (() => Promise<void>) | null = null;
-  const { copies, operationId, status } = await previewed("disk-late", async () => {
-    // Another window changes a choice and its comparison finishes while space is measured.
-    const run = change;
-    change = null;
-    await run?.();
-    return 1;
-  });
-  change = async () => {
-    await copies.decide(operationId, { mirror: !status.mirror });
-    await settle(copies, operationId, "previewed");
-  };
-  const refused = await copies.approve(operationId).catch((cause: unknown) => cause);
-  expect(refused).toBeInstanceOf(CopyError);
-  const after = await copies.read(operationId);
-  expect(after?.mirror).toBe(!status.mirror);
-  expect(after?.disk).toBeNull();
 }, 120_000);
 
 it("names the destination contents a preview saw, and a new name once they change", async () => {

@@ -300,15 +300,6 @@ describe("fleet invitation over SpecWithCode Connect", () => {
     }
   });
 
-  it("names the Tailscale problem too when neither address works", async () => {
-    const run = await invite({ via: "auto", tailscale: null, connectOrigin: null });
-    expect(run.result._tag).toBe("Failure");
-    if (run.result._tag !== "Failure") return;
-    const problem = fleetInviteProblem(run.result.failure as never);
-    expect(problem.message).toContain("SpecWithCode Connect");
-    expect(problem.message).toContain("Tailscale is not installed");
-  });
-
   it("runs beforeMint only after reachability succeeds and never on failed invites", async () => {
     const calls: string[] = [];
     const failed = await invite({

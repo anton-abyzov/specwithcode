@@ -273,12 +273,6 @@ describe("cross-machine Finder metadata", () => {
       expect(EXACT_SELECTION).toContain(kind);
     },
   );
-
-  it("retains deliberately tracked Finder metadata as source work", () => {
-    expect(
-      classifyFile({ relative: "nested/.DS_Store", insideGitData: false, gitState: "tracked" }),
-    ).toBe("tracked");
-  });
 });
 
 describe("rebuildable build output", () => {

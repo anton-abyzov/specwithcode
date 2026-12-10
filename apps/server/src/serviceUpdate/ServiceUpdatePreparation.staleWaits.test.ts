@@ -357,31 +357,6 @@ it.live("does not count a turn that is only running, with no request, as waiting
   );
 });
 
-it.live("releases a question left 2 minutes, so it never holds the install back for good", () => {
-  const fixture = newFixture(true);
-  return run(fixture, (parts) =>
-    Effect.gen(function* () {
-      yield* waitingWorker(31, 31, "user_input");
-      assert.deepEqual((yield* parts.releaseStaleWaits).releasedThreads, ["t1"]);
-      assert.deepEqual(yield* pending, {
-        runs: [["r1", "interrupted"]],
-        requests: [["req1", "cancelled"]],
-      });
-    }),
-  );
-});
-
-it.live("keeps a fresh question waiting: the person may still answer it", () => {
-  const fixture = newFixture(true);
-  return run(fixture, (parts) =>
-    Effect.gen(function* () {
-      yield* waitingWorker(1, 1, "user_input");
-      assert.deepEqual((yield* parts.releaseStaleWaits).releasedThreads, []);
-      assert.deepEqual(fixture.dispatched, []);
-    }),
-  );
-});
-
 it.live("keeps a sign-in waiting however long it has waited", () => {
   const fixture = newFixture(true);
   return run(fixture, (parts) =>

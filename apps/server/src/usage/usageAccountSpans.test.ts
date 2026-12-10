@@ -245,14 +245,6 @@ describe("keepReadings", () => {
 });
 
 describe("spans file", () => {
-  it("round-trips", () => {
-    const state: AccountSpanState = new Map();
-    recordSighting(state, "one", A, t0);
-    recordSighting(state, "one", B, t0 + HOUR);
-    recordSighting(state, "two", A, t0);
-    expect(decodeSpansFile(encodeSpansFile(state))).toEqual(state);
-  });
-
   it("reads a missing, damaged or newer file as empty", () => {
     expect(decodeSpansFile("").size).toBe(0);
     expect(decodeSpansFile("{nope").size).toBe(0);

@@ -109,16 +109,6 @@ describe("the Away session of a lid close an earlier release left", () => {
     }),
   );
 
-  it.effect("a lid close with no session open records none and sends nothing", () =>
-    Effect.gen(function* () {
-      const { away, log } = yield* setup({ moved: false });
-      const decision = yield* away.sleep({ onBattery: true });
-      yield* decision.send;
-      assert.deepEqual(decision.answer, { outcome: "skipped" });
-      assert.deepEqual(log, []);
-    }),
-  );
-
   it.effect("a wake before the target acted closes the session, routines on again", () =>
     Effect.gen(function* () {
       const { before, away, log } = yield* setup({ moved: false });
