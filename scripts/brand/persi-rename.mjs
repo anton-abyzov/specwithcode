@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 export const OLD_NAME = "SpecWithCode";
 /** Other spellings a person could read. None may appear outside notices and past records. */
 export const OLD_NAME_SPELLINGS =
-  /Spec With Code|Spec-With-Code|(?<![_.A-Z])SPECWITHCODE(?![_A-Z/])|formerly SpecWithCode|原名 SpecWithCode/;
+  /[Ss]pec[- ][Ww]ith[- ][Cc]ode|(?<![_.A-Z])SPECWITHCODE(?![_A-Z/])|[Ff]ormerly SpecWithCode|原名 SpecWithCode/;
 export const NEW_NAME = "Persi";
 
 /** Whole trees that belong to another release, or that tooling owns. First match wins. */

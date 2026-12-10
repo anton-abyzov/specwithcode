@@ -3,6 +3,8 @@ import { getImage, Image } from "astro:assets";
 import appIcon from "../assets/icon.webp";
 import dmSansLatinUrl from "../assets/fonts/dm-sans-latin.woff2?url";
 import "../styles/fonts.css";
+// The per/si wordmark for a dark ground (assets/brand, filled paths only), inlined in the nav.
+import persiWordmark from "../../../../assets/brand/persi-wordmark-dark.svg?raw";
 
 interface Props {
   title?: string;
@@ -12,7 +14,7 @@ interface Props {
 
 const {
   title = "Persi",
-  description = "Persi. A workbench for native coding sessions.",
+  description = "Persi. One SI for all your work.",
   pageClass,
 } = Astro.props;
 
@@ -62,10 +64,10 @@ const cfBeaconConfig = cfWebAnalyticsToken ? JSON.stringify({ token: cfWebAnalyt
       type="font/woff2"
       crossorigin="anonymous"
     />
-    <link rel="icon" href="/favicon.ico?v=e6b84bde" sizes="48x48" />
-    <link rel="icon" type="image/png" href="/favicon-32x32.png?v=e6b84bde" sizes="32x32" />
-    <link rel="icon" type="image/png" href="/favicon-16x16.png?v=e6b84bde" sizes="16x16" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=e6b84bde" />
+    <link rel="icon" href="/favicon.ico?v=21eea8bb" sizes="48x48" />
+    <link rel="icon" type="image/png" href="/favicon-32x32.png?v=21eea8bb" sizes="32x32" />
+    <link rel="icon" type="image/png" href="/favicon-16x16.png?v=21eea8bb" sizes="16x16" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=21eea8bb" />
     <title>{title}</title>
     {cfBeaconConfig && (
       <script
@@ -81,7 +83,7 @@ const cfBeaconConfig = cfWebAnalyticsToken ? JSON.stringify({ token: cfWebAnalyt
       <nav class="nav">
         <div class="nav-inner">
           <a href="/" class="nav-brand" aria-label="Persi home">
-            <span class="nav-brand-name">Persi</span>
+            <span class="nav-brand-name" set:html={persiWordmark} />
           </a>
           <div class="nav-right">
             <a class="nav-link" href="/download">Download</a>
@@ -370,10 +372,13 @@ const cfBeaconConfig = cfWebAnalyticsToken ? JSON.stringify({ token: cfWebAnalyt
   }
 
   .nav-brand-name {
-    font-size: 16px;
-    font-weight: 650;
-    letter-spacing: -0.025em;
+    display: inline-flex;
     line-height: 1;
+  }
+
+  .nav-brand-name :global(svg) {
+    width: auto;
+    height: 20px;
   }
 
   .nav-right {

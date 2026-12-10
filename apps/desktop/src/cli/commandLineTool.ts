@@ -267,19 +267,23 @@ const shellUnquote = (value: string): string | null => {
  * The AppImage launcher: mounts `appImage` and runs the shim inside it. The `specwithcode` text is
  * the one earlier versions wrote, byte for byte, so their launchers are still recognised.
  */
+/** What a launcher calls the app: the current name, then the one earlier versions wrote. */
+const LAUNCHER_APP_NAMES = ["Persi", "SpecWithCode"] as const;
+
 export const renderAppImageLauncher = (
   appImage: string,
   name: CommandName = COMMAND_NAME,
+  appName: string = LAUNCHER_APP_NAMES[0],
 ): string =>
   [
     "#!/bin/sh",
     `# ${LAUNCHER_MARKER}`,
-    `# Runs the ${name} command inside the SpecWithCode AppImage named below. The app wrote`,
+    `# Runs the ${name} command inside the ${appName} AppImage named below. The app wrote`,
     "# this (Settings > Machines > Command line) and keeps it pointed at the app.",
     "set -eu",
     `appimage=${shellQuote(appImage)}`,
     'if [ ! -x "$appimage" ]; then',
-    `  echo "${name}: the SpecWithCode app is no longer at $appimage. Open the app once to repair this command." >&2`,
+    `  echo "${name}: the ${appName} app is no longer at $appimage. Open the app once to repair this command." >&2`,
     "  exit 127",
     "fi",
     `work=$(mktemp -d "\${TMPDIR:-/tmp}/${name}.XXXXXX")`,
@@ -315,7 +319,9 @@ const parseAppImageLauncher = (text: string, name: CommandName = COMMAND_NAME): 
   if (line === undefined) return null;
   const value = shellUnquote(line.slice("appimage=".length));
   if (value === null || !value.startsWith("/")) return null;
-  return renderAppImageLauncher(value, name) === text ? value : null;
+  return LAUNCHER_APP_NAMES.some((appName) => renderAppImageLauncher(value, name, appName) === text)
+    ? value
+    : null;
 };
 
 /**

@@ -10,6 +10,7 @@
 //   assets/brand/tab/*                      the "/si" tile for browser tabs
 // The app icon (dock, launcher, stores) is the E-rise kit and is not written here.
 
+import { createHash } from "node:crypto";
 import * as FS from "node:fs";
 import * as Path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -85,7 +86,7 @@ export function PersiWordmark({
 }
 
 function mobileComponent(dark, light) {
-  return `import type { ColorValue } from "react-native";
+  return `import { useColorScheme } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 // The Persi wordmark: "per", a gold slash, "si" in gold. ${GENERATED}
@@ -96,12 +97,13 @@ const PER =
 const SI =
   "${dark.si}";
 
-/** \`ink\` colours "per"; the slash and "si" are gold for the ground the wordmark sits on. */
+/** Coloured for the app's light or dark appearance; \`ground\` fixes it for a ground that does not follow it. */
 export function PersiWordmark(props: {
   readonly height: number;
-  readonly ink: ColorValue;
-  readonly ground: "dark" | "light";
+  readonly ground?: "dark" | "light";
 }) {
+  const scheme = useColorScheme();
+  const dark = (props.ground ?? scheme) === "dark";
   return (
     <Svg
       accessibilityLabel="Persi"
@@ -109,8 +111,8 @@ export function PersiWordmark(props: {
       width={props.height * ASPECT}
       viewBox={VIEW_BOX}
     >
-      <Path fill={props.ink} d={PER} />
-      <Path fill={props.ground === "dark" ? "${dark.gold}" : "${light.gold}"} d={SI} />
+      <Path fill={dark ? "${dark.ink}" : "${light.ink}"} d={PER} />
+      <Path fill={dark ? "${dark.gold}" : "${light.gold}"} d={SI} />
     </Svg>
   );
 }
@@ -163,6 +165,29 @@ function dmgBackground(root, name, dark) {
   return svg.slice(0, end) + block + svg.slice(end);
 }
 
+const STAMPED_PAGES = [
+  "apps/web/index.html",
+  "apps/web/public/manifest.webmanifest",
+  "apps/marketing/src/layouts/Layout.astro",
+  "apps/marketing/src/pages/95.astro",
+];
+
+/** The pages that link the tab icons, with their \`?v=\` stamp set from the tab art so browsers refetch it. */
+function stampedPages(root) {
+  const hash = createHash("sha256");
+  for (const name of ["favicon.ico", "persi-tab-16.png", "persi-tab-32.png"]) {
+    hash.update(FS.readFileSync(Path.join(root, "assets/brand/tab", name)));
+  }
+  const stamp = hash.digest("hex").slice(0, 8);
+  return STAMPED_PAGES.map((file) => [
+    file,
+    FS.readFileSync(Path.join(root, file), "utf8").replace(
+      /((?:favicon[^"?]*|apple-touch-icon\.png|manifest\.webmanifest)\?v=)[0-9a-f]{8}/g,
+      `$1${stamp}`,
+    ),
+  ]);
+}
+
 /** Every generated file as [path, bytes]. */
 export function outputs(root) {
   const dark = readMaster(root, "persi-wordmark-dark.svg");
@@ -191,6 +216,10 @@ export function outputs(root) {
     ["assets/prod/studio-black-web-favicon.ico", copy("tab/favicon.ico")],
     ["assets/prod/studio-black-web-favicon-16x16.png", copy("tab/persi-tab-16.png")],
     ["assets/prod/studio-black-web-favicon-32x32.png", copy("tab/persi-tab-32.png")],
+    ["apps/marketing/public/favicon.ico", copy("tab/favicon.ico")],
+    ["apps/marketing/public/favicon-16x16.png", copy("tab/persi-tab-16.png")],
+    ["apps/marketing/public/favicon-32x32.png", copy("tab/persi-tab-32.png")],
+    ...stampedPages(root),
   ];
 }
 
