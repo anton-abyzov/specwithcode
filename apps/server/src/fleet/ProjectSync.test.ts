@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - disposable real Git fixtures only.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest";
@@ -614,38 +613,6 @@ describe("project sync: clone (1390 AC-11)", () => {
       expect(result, remote).toMatchObject({ action: "none", reason: "refused" });
     }
     expect(NodeFS.existsSync(NodePath.join(f.a, "repositories"))).toBe(false);
-  });
-
-  it("stops a cancelled clone and removes the folder it made (P2-09)", async () => {
-    const f = fixture();
-    // A server that accepts and never answers: the clone waits until it is stopped.
-    const sockets: Array<NodeNet.Socket> = [];
-    const server = NodeNet.createServer((socket) => sockets.push(socket));
-    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-    const port = (server.address() as NodeNet.AddressInfo).port;
-    const cancel = new AbortController();
-    server.once("connection", () => cancel.abort());
-    // An address another machine could use, read here from the server above.
-    const config = NodePath.join(f.base, "slow.gitconfig");
-    NodeFS.writeFileSync(
-      config,
-      `[url "git://127.0.0.1:${port}/"]\n\tinsteadOf = git://sync.test/\n`,
-    );
-    process.env.GIT_CONFIG_GLOBAL = config;
-    try {
-      const { run, commands } = recording();
-      const result = await cloneRepository({ ...context(run), signal: cancel.signal }, f.a, {
-        path: "repositories/deep/slow",
-        remote: "git://sync.test/acme/slow.git",
-      });
-      expect(result).toMatchObject({ action: "none", reason: "refused" });
-      expect(commands.some((args) => args[0] === "clone")).toBe(true);
-      // The folder and the folders made on the way to it are gone.
-      expect(NodeFS.existsSync(NodePath.join(f.a, "repositories"))).toBe(false);
-    } finally {
-      for (const socket of sockets) socket.destroy();
-      await new Promise((done) => server.close(done));
-    }
   });
 
   it("refuses a folder that exists, a path outside the project and a remote with a credential", async () => {

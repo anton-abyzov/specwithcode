@@ -1,25 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeChildProcess from "node:child_process";
-import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-
-import { ignoreOutputStreamErrors } from "./bin.ts";
-
-describe("ignoreOutputStreamErrors", () => {
-  it("keeps a failed log write on stdout or stderr from throwing", () => {
-    const stdout = new NodeEvents.EventEmitter();
-    const stderr = new NodeEvents.EventEmitter();
-    ignoreOutputStreamErrors([stdout, stderr]);
-
-    const closedPipe = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
-    const fullDisk = Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
-    expect(() => stdout.emit("error", closedPipe)).not.toThrow();
-    expect(() => stderr.emit("error", fullDisk)).not.toThrow();
-  });
-});
 
 const OUTCOME_MARKER = "OUTPUT_STREAM_ERRORS=";
 

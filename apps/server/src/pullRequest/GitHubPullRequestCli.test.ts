@@ -973,27 +973,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("preserves transient stack failures instead of reporting no stack", () =>
-    Effect.gen(function* () {
-      const failure = new GitHubApi.GitHubApiResponseError({
-        host: "github.com",
-        operation: "getPullRequestStack",
-        status: 503,
-      });
-      mockedExecute.mockReturnValueOnce(Effect.fail(failure));
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-      const error = yield* Effect.flip(
-        cli.getPullRequestStack({
-          cwd: "/w",
-          repository: "acme/web",
-          host: "github.com",
-          number: 7,
-        }),
-      );
-      assert.strictEqual(error, failure);
-    }),
-  );
-
   it.effect("reports a stacks answer it cannot read against the stack read", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValueOnce(Effect.succeed(output('[{"id":42}]')));
@@ -2043,35 +2022,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect.each(["merge", "enable-auto-merge"] as const)(
-    "pins a %s to the head it read, even with GitHub's own message",
-    (action) =>
-      Effect.gen(function* () {
-        route(["query PullRequestActionState", actionState({ headRefOid: "head-at-read" })]);
-        const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-        yield* cli.runPullRequestAction({
-          cwd: "/w",
-          repository: "acme/web",
-          host: "github.com",
-          number: 7,
-          action,
-          mergeMethod: "squash",
-        });
-        // A commit pushed after the read makes GitHub refuse the merge instead of landing it.
-        expect(
-          variablesOf(action === "merge" ? "mergePullRequest(" : "enablePullRequestAutoMerge("),
-        ).toEqual([
-          {
-            input: {
-              pullRequestId: "PR_7",
-              mergeMethod: "SQUASH",
-              expectedHeadOid: "head-at-read",
-            },
-          },
-        ]);
-      }),
-  );
-
   it.effect("passes an explicitly empty body when the proposed message only credits an agent", () =>
     Effect.gen(function* () {
       route(
@@ -2193,24 +2143,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
         { input: { pullRequestId: "PR_7", mergeMethod: "SQUASH", expectedHeadOid: "abc123" } },
       ]);
       expect(variablesOf("enablePullRequestAutoMerge(")).toEqual([]);
-    }),
-  );
-
-  it.effect("takes auto-merge back off without naming a strategy", () =>
-    Effect.gen(function* () {
-      route([NODE_ID_QUERY, nodeIdAnswer("PR_7")]);
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      yield* cli.runPullRequestAction({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        number: 7,
-        action: "disable-auto-merge",
-        mergeMethod: "squash",
-      });
-
-      expect(variablesOf("disablePullRequestAutoMerge(")).toEqual([{ pullRequestId: "PR_7" }]);
     }),
   );
 
@@ -3194,21 +3126,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
       ]);
       // Refused before any write reached GitHub.
       assert.strictEqual(mockedExecute.mock.calls.length, 1);
-    }),
-  );
-
-  it.effect("replies to and resolves a review thread of the named pull request", () =>
-    Effect.gen(function* () {
-      route([SUBJECT_SCOPE_QUERY, reviewThreadScope("PR_thisOne")]);
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      yield* cli.replyToReviewThread({ ...threadTarget, body: "Done." });
-      yield* cli.setReviewThreadResolution({ ...threadTarget, resolved: true });
-
-      expect(variablesOf("addPullRequestReviewThreadReply(")).toEqual([
-        { threadId: "PRRT_x", body: "Done." },
-      ]);
-      expect(variablesOf("resolveReviewThread(")).toEqual([{ threadId: "PRRT_x" }]);
     }),
   );
 

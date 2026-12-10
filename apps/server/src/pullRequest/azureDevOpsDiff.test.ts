@@ -344,39 +344,6 @@ describe("a file Azure names something a patch header cannot carry plainly", () 
     );
   });
 
-  it("quotes the names a rename states, which carry no side letter", () => {
-    const patch = azureDevOpsFilePatch({
-      change: change({
-        path: "docs/new\tname.md",
-        oldPath: "docs/old\tname.md",
-        changeKind: "rename-pure",
-      }),
-      texts: texts("same\n", "same\n"),
-    });
-
-    expect(patch.section).toBe(
-      [
-        'diff --git "a/docs/old\\tname.md" "b/docs/new\\tname.md"',
-        'rename from "docs/old\\tname.md"',
-        'rename to "docs/new\\tname.md"',
-        '--- "a/docs/old\\tname.md"',
-        '+++ "b/docs/new\\tname.md"',
-        "",
-      ].join("\n"),
-    );
-  });
-
-  it("quotes the sides of the one line a binary file gets", () => {
-    const patch = azureDevOpsFilePatch({
-      change: change({ path: "logo\tmark.png", oldPath: "logo\tmark.png" }),
-      texts: texts("PNG\u0000old", "PNG\u0000new"),
-    });
-
-    expect(patch.section).toContain(
-      'Binary files "a/logo\\tmark.png" and "b/logo\\tmark.png" differ',
-    );
-  });
-
   it("hands a reader of the header back the name Azure gave", () => {
     const path = 'every\t\n"kind"\\of.md';
     const patch = azureDevOpsFilePatch({

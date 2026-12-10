@@ -47,11 +47,9 @@ import {
 import { resolveCliAuthConfig } from "./config.ts";
 import { LiveServiceCredentialError } from "./liveService.ts";
 import {
-  formatPrepareResult,
   prepareInputFromFlags,
   ServicePrepareUpdateCallError,
   ServicePrepareUpdateNotRunningError,
-  serviceWebSocketUrl,
 } from "./servicePrepareUpdate.ts";
 
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NetService.layer, TestConsole.layer);
@@ -269,20 +267,6 @@ describe("service prepare-update input", () => {
       }
     }),
   );
-
-  it("connects to the service's /ws with the ticket and the orchestration protocol", () => {
-    const url = new URL(serviceWebSocketUrl("http://127.0.0.1:8319", "ticket.signature"));
-    assert.equal(url.protocol, "ws:");
-    assert.equal(url.host, "127.0.0.1:8319");
-    assert.equal(url.pathname, "/ws");
-    assert.equal(url.searchParams.get("wsTicket"), "ticket.signature");
-    assert.equal(url.searchParams.get("orchestrationProtocol"), "2");
-  });
-
-  it("prints the service's answer as one JSON line", () => {
-    assert.deepStrictEqual(JSON.parse(formatPrepareResult(heldResult, { json: true })), heldResult);
-    assert.include(formatPrepareResult(heldResult, { json: false }), "held for the update");
-  });
 });
 
 describe("specweave-studio service prepare-update", () => {

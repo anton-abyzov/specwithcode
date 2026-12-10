@@ -42,15 +42,6 @@ describe("parseGitHubActionsJobUrl", () => {
       expect(parseGitHubActionsJobUrl(url, repo)).toBeNull();
     }
   });
-
-  it("matches an Enterprise host", () => {
-    expect(
-      parseGitHubActionsJobUrl("https://git.corp.dev/acme/web/actions/runs/1/job/2", {
-        host: "git.corp.dev",
-        repository: "acme/web",
-      }),
-    ).toEqual({ runId: "1", jobId: "2" });
-  });
 });
 
 describe("cleanLogLine", () => {

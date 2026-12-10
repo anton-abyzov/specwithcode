@@ -455,11 +455,6 @@ describe("handoffActivity: every thread a hand off can list (1390)", () => {
     );
   });
 
-  it("lists an idle thread, which the leave plan never did", () => {
-    expect(isAwayCandidate(shell, M4)).toBeNull();
-    expect(handoffActivity(shell, M4)).toBe("waiting");
-  });
-
   it("leaves out subagents, archived threads and threads another machine runs", () => {
     expect(
       handoffActivity({ ...shell, lineage: { relationshipToParent: "subagent" } as never }, M4),

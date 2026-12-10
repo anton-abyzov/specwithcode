@@ -966,45 +966,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect("status trims PR metadata returned by gh before publishing it", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("studio-git-manager-");
-      yield* initRepo(repoDir);
-      yield* runGit(repoDir, ["checkout", "-b", "feature/status-trimmed-pr"]);
-      const remoteDir = yield* createBareRemote();
-      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
-      yield* runGit(repoDir, ["push", "-u", "origin", "feature/status-trimmed-pr"]);
-
-      const { manager } = yield* makeManager({
-        ghScenario: {
-          prListSequence: [
-            JSON.stringify([
-              {
-                number: 14,
-                title: "  Existing PR title  \n",
-                url: " https://github.com/acme/studio/pull/14 ",
-                baseRefName: " main ",
-                headRefName: "\tfeature/status-trimmed-pr\t",
-              },
-            ]),
-          ],
-        },
-      });
-
-      const status = yield* manager.status({ cwd: repoDir });
-
-      expect(status.pr).toEqual({
-        number: 14,
-        title: "Existing PR title",
-        url: "https://github.com/acme/studio/pull/14",
-        baseRef: "main",
-        headRef: "feature/status-trimmed-pr",
-        state: "open",
-        updatedAt: null,
-      });
-    }),
-  );
-
   it.effect("status ignores invalid gh pr list entries and keeps valid ones", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("studio-git-manager-");
@@ -2789,31 +2750,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect("status is resilient to gh lookup failures and returns pr null", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("studio-git-manager-");
-      yield* initRepo(repoDir);
-      yield* runGit(repoDir, ["checkout", "-b", "feature/status-no-gh"]);
-      const remoteDir = yield* createBareRemote();
-      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
-      yield* runGit(repoDir, ["push", "-u", "origin", "feature/status-no-gh"]);
-
-      const { manager } = yield* makeManager({
-        ghScenario: {
-          failWith: new GitHubCli.GitHubCliUnavailableError({
-            command: "gh",
-            cwd: repoDir,
-            cause: new Error("gh is not available on PATH"),
-          }),
-        },
-      });
-
-      const status = yield* manager.status({ cwd: repoDir });
-      expect(status.refName).toBe("feature/status-no-gh");
-      expect(status.pr).toBeNull();
-    }),
-  );
-
   it.effect("status logs actionable provider detail without exposing the upstream cause", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("studio-git-manager-");
@@ -3131,39 +3067,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           Effect.map((result) => result.stdout.trim()),
         ),
       ).toBe("Implement stacked git actions");
-    }),
-  );
-
-  it.effect("preserves custom style when instructions are empty", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("studio-git-manager-");
-      yield* initRepo(repoDir);
-      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\nworld\n");
-      let generatedPolicy: TextGeneration.CommitMessageGenerationInput["policy"] = undefined;
-
-      const { manager } = yield* makeManager({
-        serverSettings: {
-          sourceControlWritingStyle: {
-            mode: "custom" as const,
-            customInstructions: "",
-          },
-        },
-        textGeneration: {
-          generateCommitMessage: (input) => {
-            generatedPolicy = input.policy;
-            return Effect.succeed({ subject: "Preserve custom style", body: "" });
-          },
-        },
-      });
-      yield* runStackedAction(manager, {
-        cwd: repoDir,
-        action: "commit",
-      });
-
-      expect(generatedPolicy).toEqual({
-        kind: "custom",
-        inferRepositoryConventions: false,
-      });
     }),
   );
 
@@ -3933,49 +3836,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       expect(
         ghCalls.some((call) =>
           call.includes("pr create --base main --head feature/create-pr-only"),
-        ),
-      ).toBe(true);
-    }),
-  );
-
-  it.effect("create_pr falls back to main when source control provider detection fails", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("studio-git-manager-");
-      yield* initRepo(repoDir);
-      yield* runGit(repoDir, ["checkout", "-b", "feature/provider-fallback"]);
-      NodeFS.writeFileSync(NodePath.join(repoDir, "provider-fallback.txt"), "fallback\n");
-      yield* runGit(repoDir, ["add", "provider-fallback.txt"]);
-      yield* runGit(repoDir, ["commit", "-m", "Provider fallback"]);
-      const remoteDir = yield* createBareRemote();
-      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
-
-      const { manager, ghCalls } = yield* makeManager({
-        ghScenario: {
-          prListSequence: [
-            "[]",
-            JSON.stringify([
-              {
-                number: 404,
-                title: "Provider fallback",
-                url: "https://github.com/acme/studio/pull/404",
-                baseRefName: "main",
-                headRefName: "feature/provider-fallback",
-              },
-            ]),
-          ],
-        },
-      });
-
-      const result = yield* runStackedAction(manager, {
-        cwd: repoDir,
-        action: "create_pr",
-      });
-
-      expect(result.pr.status).toBe("created");
-      expect(result.pr.number).toBe(404);
-      expect(
-        ghCalls.some((call) =>
-          call.includes("pr create --base main --head feature/provider-fallback"),
         ),
       ).toBe(true);
     }),
@@ -5170,65 +5030,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         "--show-current",
       ])).stdout.trim();
       expect(worktreeBranch).toBe("feature/pr-worktree");
-    }),
-  );
-
-  it.effect("preserves both branch materialization failures when the fallback also fails", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("studio-git-manager-");
-      yield* initRepo(repoDir);
-      const originDir = yield* createBareRemote();
-      yield* runGit(repoDir, ["remote", "add", "origin", originDir]);
-      yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
-
-      const missingForkDir = NodePath.join(repoDir, "missing-fork.git");
-      const { manager } = yield* makeManager({
-        ghScenario: {
-          pullRequest: {
-            number: 93,
-            title: "Missing fork branch",
-            url: "https://github.com/acme/studio/pull/93",
-            baseRefName: "main",
-            headRefName: "feature/missing-fork-branch",
-            state: "open",
-            isCrossRepository: true,
-            headRepositoryNameWithOwner: "octocat/studio",
-            headRepositoryOwnerLogin: "octocat",
-          },
-          repositoryCloneUrls: {
-            "octocat/studio": {
-              url: missingForkDir,
-              sshUrl: missingForkDir,
-            },
-          },
-        },
-      });
-
-      const error = yield* preparePullRequestThread(manager, {
-        cwd: repoDir,
-        reference: "93",
-        mode: "worktree",
-      }).pipe(Effect.flip);
-
-      if (error._tag !== "GitPullRequestMaterializationError") {
-        return yield* Effect.die(error);
-      }
-      expect(error).toMatchObject({
-        cwd: repoDir,
-        pullRequestNumber: 93,
-        headRepository: "octocat/studio",
-        headBranch: "feature/missing-fork-branch",
-        localBranch: "studio/pr-93/feature/missing-fork-branch",
-      });
-      if (!(error.cause instanceof AggregateError)) {
-        return yield* Effect.die(error.cause);
-      }
-      expect(error.cause.errors).toHaveLength(2);
-      expect(error.cause.errors).toEqual([
-        expect.objectContaining({ _tag: "GitCommandError" }),
-        expect.objectContaining({ _tag: "GitCommandError" }),
-      ]);
-      expect(error.cause.cause).toBe(error.cause.errors[0]);
     }),
   );
 

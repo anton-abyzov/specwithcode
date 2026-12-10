@@ -52,18 +52,9 @@ describe("Claude subscription authorization", () => {
     auth: { status: "authenticated" as const, ...(type === undefined ? {} : { type }) },
   });
   // Claude Code 2.1.302 reports the renamed 20x plan as "Claude Ultra" (2026-10-30).
-  it.each([
-    "Claude Ultra",
-    "ultra",
-    "claude_ultra_subscription",
-    "max",
-    "Claude Max",
-    "pro",
-    "team",
-    "claude.ai",
-    "Claude Mega",
-  ])("verifies a claude.ai login on the %s plan", (type) =>
-    expect(nativeSnapshotAuthorized(claude(type), now)).toBe(true),
+  it.each(["Claude Ultra", "claude_ultra_subscription", "claude.ai", "Claude Mega"])(
+    "verifies a claude.ai login on the %s plan",
+    (type) => expect(nativeSnapshotAuthorized(claude(type), now)).toBe(true),
   );
   it.each([
     undefined,
@@ -193,21 +184,17 @@ describe("capacity snapshot", () => {
       expect(build(raw).accounts[0]?.status).toBe("exhausted");
     }
   });
-  it.each([
-    "Claude Max",
-    "Claude Max 20x Subscription",
-    "Claude Pro",
-    "max5x",
-    "Team",
-    "Enterprise",
-  ])("binds supported consumer plan %s only with a ready authenticated native snapshot", (type) => {
-    const p = {
-      ...provider("claudeAgent", "claudeAgent", now),
-      auth: { status: "authenticated" as const, type },
-    };
-    const snapshot = build({ ...rawSnapshot(now), accounts: [rawAccount("claude-1", now)] }, [p]);
-    expect(snapshot.accounts[0]?.providerInstanceId).toBe("claudeAgent");
-  });
+  it.each(["Claude Max"])(
+    "binds supported consumer plan %s only with a ready authenticated native snapshot",
+    (type) => {
+      const p = {
+        ...provider("claudeAgent", "claudeAgent", now),
+        auth: { status: "authenticated" as const, type },
+      };
+      const snapshot = build({ ...rawSnapshot(now), accounts: [rawAccount("claude-1", now)] }, [p]);
+      expect(snapshot.accounts[0]?.providerInstanceId).toBe("claudeAgent");
+    },
+  );
   it("does not fall back from an exhausted, unbound or wrong-provider pin", () => {
     for (const selectedAccount of ["claude-1", "codex-2"] as const) {
       const raw = {

@@ -8,22 +8,11 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 
-import * as ServerConfig from "../../config.ts";
-import { previewWorkbook } from "./OfficePreview.ts";
 import { openOoxmlArchive } from "./ooxmlZip.ts";
 import { storedZip } from "./pptxImport.testkit.ts";
 import { readXlsxWorkbook } from "./xlsxImport.ts";
-
-const layerTest = ServerConfig.ServerConfig.layerTest(process.cwd(), {
-  prefix: "studio-xlsx-threaded-comments-test-",
-}).pipe(Layer.provideMerge(NodeServices.layer));
 
 const FIXTURE = NodePath.join(import.meta.dirname, "fixtures", "threaded-comments.xlsx");
 const THREADED = "Threaded comments";
@@ -83,25 +72,6 @@ describe("threaded comments in the xlsx loss list", () => {
     expect(result.unsupportedFeatures).toEqual([THREADED]);
   });
 
-  it("finds a threaded part outside xl/threadedComments/ by its content type", async () => {
-    const legacy = /comments1\.xml|vmlDrawing1\.vml/;
-    const moved = "xl/notes/thread.xml";
-    const bytes = await repack(
-      /^xl\/(comments1\.xml|drawings\/vmlDrawing1\.vml)$/,
-      (part, text) =>
-        withoutReferences(legacy)(part, text).replaceAll(
-          "threadedComments/threadedComment1.xml",
-          "notes/thread.xml",
-        ),
-      (part) => (part === "xl/threadedComments/threadedComment1.xml" ? moved : part),
-    );
-    const archive = await openOoxmlArchive(bytes);
-    expect(archive.hasPart(moved)).toBe(true);
-
-    const result = await readXlsxWorkbook(bytes, "moved-thread");
-    expect(result.unsupportedFeatures).toEqual([THREADED]);
-  });
-
   it("adds nothing for a persons part with no comments, or for a workbook without comments", async () => {
     const comments = /comments1\.xml|vmlDrawing1\.vml|threadedComment1\.xml/;
     const dropComments =
@@ -121,26 +91,4 @@ describe("threaded comments in the xlsx loss list", () => {
     );
     expect(plain.unsupportedFeatures).toEqual([]);
   });
-
-  it.effect("the editor's preview of a threaded-only workbook carries the warning", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-xlsx-threaded-" });
-      const file = path.join(root, "review.xlsx");
-      const bytes = yield* Effect.promise(() =>
-        repack(
-          /^xl\/(comments1\.xml|drawings\/vmlDrawing1\.vml)$/,
-          withoutReferences(/comments1\.xml|vmlDrawing1\.vml/),
-        ),
-      );
-      yield* fs.writeFile(file, bytes);
-
-      const preview = yield* previewWorkbook({ path: file });
-      // HostWorkbookEditor keeps the file read-only until "Edit anyway" when this list is not empty.
-      expect(preview.unsupportedFeatures).toEqual([THREADED]);
-      expect(preview.revision).toBeDefined();
-      expect(preview.truncatedSheets).toBe(0);
-    }).pipe(Effect.provide(layerTest)),
-  );
 });

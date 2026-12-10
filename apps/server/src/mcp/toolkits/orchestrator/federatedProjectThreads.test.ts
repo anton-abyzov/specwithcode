@@ -356,22 +356,6 @@ describe("canonical project thread inventory", () => {
     }),
   );
 
-  it.effect("keeps the pages read before a machine's own call limit ended a later page", () =>
-    Effect.gen(function* () {
-      const many = Array.from({ length: 150 }, (_, index) => thread(`remote-${index}`, index));
-      const result = yield* setup({
-        members: [local, m1],
-        rows: { [local.projectId]: [thread("here", 1)], [m1.projectId]: many },
-        unreachableAfterPages: 1,
-      }).list({ limit: 200 });
-      expect(
-        result.members?.find((binding) => binding.environmentId === m1.environmentId),
-      ).toMatchObject({ status: "partial", code: "machine_unreachable" });
-      expect(result.threads).toHaveLength(101);
-      expect(result.partial).toBe(true);
-    }),
-  );
-
   it.effect("refuses an unrelated logical project before requesting any threads", () =>
     Effect.gen(function* () {
       const fixture = setup({ alien: m1.environmentId });

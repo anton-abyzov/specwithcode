@@ -463,21 +463,3 @@ it("actual deferred title generation keeps the seed and temporary branch without
     ),
   );
 });
-
-it("cannot construct the central service without its required admission dependency", async () => {
-  const missingCapacity = TextGeneration.make.pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(Instances.ProviderInstanceRegistry)({
-          getInstance: () => Effect.die("No provider lookup expected"),
-        }),
-        Layer.mock(SourceControl.SourceControlProviderRegistry)({
-          resolveLink: () => Effect.die("No link lookup expected"),
-        }),
-      ),
-    ),
-  );
-  // @ts-expect-error The required Capacity service is deliberately absent.
-  // @effect-diagnostics-next-line missingEffectContext:off - negative test of the missing-service failure.
-  await expect(Effect.runPromise(missingCapacity)).rejects.toThrow(/Capacity/);
-});

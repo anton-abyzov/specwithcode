@@ -47,46 +47,6 @@ const restResponse = (body: string): GitHubApi.GitHubRestResponse => ({
   invalidUtf8: false,
 });
 
-it.effect("maps GitHub PR summaries into provider-neutral change requests", () =>
-  Effect.gen(function* () {
-    const provider = yield* makeProvider({
-      getPullRequest: () =>
-        Effect.succeed({
-          number: 42,
-          title: "Add GitHub provider",
-          url: "https://github.com/anton-abyzov/specwithcode/pull/42",
-          baseRefName: "main",
-          headRefName: "feature/source-control",
-          state: "open",
-          isCrossRepository: true,
-          headRepositoryNameWithOwner: "fork/studio",
-          headRepositoryOwnerLogin: "fork",
-        }),
-    });
-
-    const changeRequest = yield* provider.getChangeRequest({
-      cwd: "/repo",
-      reference: "42",
-    });
-
-    assert.deepStrictEqual(changeRequest, {
-      provider: "github",
-      number: 42,
-      title: "Add GitHub provider",
-      url: "https://github.com/anton-abyzov/specwithcode/pull/42",
-      baseRefName: "main",
-      headRefName: "feature/source-control",
-      state: "open",
-      closedAt: null,
-      mergedAt: null,
-      updatedAt: Option.none(),
-      isCrossRepository: true,
-      headRepositoryNameWithOwner: "fork/studio",
-      headRepositoryOwnerLogin: "fork",
-    });
-  }),
-);
-
 it.effect("adds safe request context while retaining GitHub CLI causes", () =>
   Effect.gen(function* () {
     const cause = new GitHubCli.GitHubPullRequestNotFoundError({

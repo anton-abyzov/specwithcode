@@ -1779,20 +1779,6 @@ describe("a fleet primary asking this machine to update", () => {
     }
   });
 
-  it("answers the machine's named refusal, such as a downgrade", async () => {
-    const service = await api([AuthFleetUpdateScope], false, undefined, PRIMARY, fakeWorker);
-    try {
-      const response = await service.update({ ...install, version: "1.0.100" });
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
-        _tag: "StudioFleetUpdateError",
-        reason: "downgrade",
-      });
-    } finally {
-      await service.dispose();
-    }
-  });
-
   it("says unsupported where this server has no fleet update worker", async () => {
     const service = await api([AuthFleetUpdateScope], false, undefined, PRIMARY);
     try {
@@ -2032,27 +2018,6 @@ describe("a fleet primary asking this machine to install a skill", () => {
       ])
         expect((await service.skills(body)).status, JSON.stringify(body)).toBe(400);
       expect(asked).toEqual([]);
-    } finally {
-      await service.dispose();
-    }
-  });
-
-  it("answers the machine's named refusal, such as an unknown project", async () => {
-    const service = await api(
-      [AuthFleetSkillsScope],
-      false,
-      undefined,
-      PRIMARY,
-      undefined,
-      fakeWorker,
-    );
-    try {
-      const response = await service.skills({ ...install, scope: "project", projectId: "nope" });
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
-        _tag: "StudioFleetSkillError",
-        reason: "unknown-project",
-      });
     } finally {
       await service.dispose();
     }

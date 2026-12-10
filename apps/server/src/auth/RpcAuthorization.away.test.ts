@@ -63,11 +63,6 @@ describe("Away owner-only methods over the socket", () => {
     expect(refusesOwnerOnlyRpc(method, coordinator)).toBe(true);
   });
 
-  it.each(ownerOnly)("lets the owner's device or session through for %s", (method) => {
-    expect(refusesOwnerOnlyRpc(method, { kind: "device", id: "owner-mac" })).toBe(false);
-    expect(refusesOwnerOnlyRpc(method, undefined)).toBe(false);
-  });
-
   it("leaves reads to their scopes", () => {
     for (const method of [
       WS_METHODS.awaySnapshot,

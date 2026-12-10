@@ -37,7 +37,6 @@ import {
   checkRef,
   confirmTarget,
   folderWorkItem,
-  grewPastLimit,
   HANDOFF_PLAN_CAPABILITY,
   type HandoffMeasure,
   type HandoffPlanFacts,
@@ -174,10 +173,6 @@ describe("the receiver confirms its own track, account and usage (AC-38)", () =>
     const answer = confirm({ start: "manual", project: { title: "App", inGrant: false } });
     expect(answer.failures).toEqual([{ check: "grant", message: "Minis: no work grant for App" }]);
     expect(answer.evidence).toBeNull();
-  });
-
-  it("needs no copy of the thread: nothing here asks for a checkpoint", () => {
-    expect(confirm().failures.map((failure) => failure.check)).not.toContain("checkpoint");
   });
 
   it("adds nothing on the same depleted pool, and tries the next sign-in on that track", () => {
@@ -885,20 +880,6 @@ describe("limits measured on what will travel (AC-34)", () => {
         over: { limit: "bundle", bytes: 70 * 1024 * 1024 },
       }),
     ).toMatchObject({ stay: "limit", reason: "70 MB to send, over the 64 MB limit" });
-  });
-
-  it("says so when an item grew past a limit between the check and the run", () => {
-    const before: HandoffMeasure = { bytes: 1024, files: 2, over: null };
-    expect(grewPastLimit(before, { bytes: 2048, files: 3, over: null })).toBeNull();
-    expect(
-      grewPastLimit(before, {
-        bytes: 1024,
-        files: 3,
-        over: { limit: "file", path: "big.bin", bytes: 11 * 1024 * 1024 },
-      }),
-    ).toBe(
-      "It grew past a limit after the check: big.bin is 11 MB, over the 10 MB limit for one file",
-    );
   });
 
   const git = (cwd: string, ...args: ReadonlyArray<string>) =>

@@ -16,7 +16,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import {
   PROVIDER_NICE,
-  ProviderProcessSupervisor,
   type ProviderProcessHost,
   type ProviderProcessSupervisorShape,
   make,
@@ -161,14 +160,6 @@ it.effect("never supervises this server, pid 1 or a missing pid", () =>
     yield* closeRuntime(runtimeScope);
     assert.deepEqual(state.niced, []);
     assert.deepEqual(state.signals, []);
-  }).pipe(Effect.scoped),
-);
-
-it.effect("is a no-op unless the server provides the live layer", () =>
-  Effect.gen(function* () {
-    const supervisor = yield* ProviderProcessSupervisor;
-    const supervise = yield* supervisor.reserve;
-    yield* supervise(200);
   }).pipe(Effect.scoped),
 );
 

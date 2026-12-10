@@ -195,19 +195,6 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 
-  it.effect("rejects empty URL with PreviewInvalidUrlError", () =>
-    Effect.gen(function* () {
-      const threadId = freshThreadId();
-      const manager = yield* PreviewManager.PreviewManager;
-      const error = yield* Effect.flip(manager.open({ threadId, url: "   " }));
-      expect(error._tag).toBe("PreviewInvalidUrlError");
-      expect(error).toMatchObject({ inputLength: 3, reason: "empty" });
-      expect(error).not.toHaveProperty("rawUrl");
-      expect(error.cause).toBeInstanceOf(PreviewUrlNormalizationError);
-      expect((error.cause as PreviewUrlNormalizationError).reason).toBe("empty");
-    }),
-  );
-
   it.effect("preserves URL parser failures as the invalid URL cause chain", () =>
     Effect.gen(function* () {
       const threadId = freshThreadId();

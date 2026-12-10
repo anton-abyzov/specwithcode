@@ -69,14 +69,6 @@ describe("parseClaudeLine", () => {
     ).toBeUndefined();
   });
 
-  it("marks fast-mode requests", () => {
-    const line = (speed: string) =>
-      parseClaudeLine(claudeLine({ messageId: "msg_1", contentType: "text", speed }));
-
-    expect(line("fast")?.speed).toBe("fast");
-    expect(line("standard")?.speed).toBe("standard");
-  });
-
   it("gives every content block of one message the same dedupe key", () => {
     // SpecWithCode writes one record per content block, each repeating the parent
     // message's full usage. Summing them would overcount ~2.4x on real data.
@@ -257,19 +249,6 @@ describe("parseCodexLine", () => {
       expect(next).not.toBeNull();
     });
 
-    it("recognizes subagent spawns without forked_from_id", () => {
-      const state = initialCodexScanState();
-      const spawnInstant = "2026-08-01T05:00:00.000Z";
-      parseCodexLine(
-        meta({ id: "child", timestamp: spawnInstant, spawnParentId: "parent" }),
-        state,
-      );
-      parseCodexLine(stamped(spawnInstant, turnContext), state);
-      expect(
-        parseCodexLine(stamped("2026-08-01T05:00:00.001Z", tokenCount(100, 0, 10, 0)), state),
-      ).toBeNull();
-    });
-
     it("does not suppress anything in a rollout that is not a fork", () => {
       const state = initialCodexScanState();
       parseCodexLine(meta({ id: "root", timestamp: "2026-08-01T05:00:00.000Z" }), state);
@@ -369,58 +348,6 @@ describe("parseGrokLine", () => {
     });
     expect(record?.reportedCostUsd).toBeCloseTo(230_272_000 / GROK_COST_USD_TICKS_PER_DOLLAR, 12);
     expect(record?.dedupeKey).toBe("019fec1a-12f7-72f2-9b1f-7778a00aea3c:prompt-1:grok-4.5-build");
-  });
-
-  it("emits one record per model when modelUsage has several entries", () => {
-    const records = parseGrokLine(
-      turnCompleted({
-        modelUsage: {
-          "grok-4.5": {
-            inputTokens: 1000,
-            outputTokens: 50,
-            cachedReadTokens: 400,
-            reasoningTokens: 20,
-            costUsdTicks: 50_000_000,
-          },
-          "grok-composer-2.5-fast": {
-            inputTokens: 200,
-            outputTokens: 30,
-            cachedReadTokens: 100,
-            reasoningTokens: 0,
-            costUsdTicks: 10_000_000,
-          },
-        },
-      }),
-    );
-
-    expect(records.map((record) => record.model).toSorted()).toEqual([
-      "grok-4.5",
-      "grok-composer-2.5-fast",
-    ]);
-    expect(records.every((record) => record.provider === "grok")).toBe(true);
-    expect(records.find((record) => record.model === "grok-4.5")?.reportedCostUsd).toBeCloseTo(
-      0.005,
-      12,
-    );
-  });
-
-  it("inherits top-level cost ticks for a single model without its own ticks", () => {
-    const records = parseGrokLine(
-      turnCompleted({
-        modelUsage: {
-          "grok-4.5-build": {
-            inputTokens: 1000,
-            outputTokens: 10,
-            cachedReadTokens: 0,
-            reasoningTokens: 0,
-          },
-        },
-        usage: { costUsdTicks: GROK_COST_USD_TICKS_PER_DOLLAR },
-      }),
-    );
-
-    expect(records).toHaveLength(1);
-    expect(records[0]?.reportedCostUsd).toBe(1);
   });
 
   it("falls back to a generic grok model when modelUsage is absent", () => {

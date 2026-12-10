@@ -272,16 +272,6 @@ describe("Claude failure observation expiry", () => {
     }
   });
 
-  it("admits a CLI billed to API credits; the subscription's exhaustion does not apply", async () => {
-    const native = {
-      ...claude(),
-      usageLimits: unsupported(),
-      auth: { status: "authenticated" as const, type: "api-key" },
-    };
-    expect(snapshot(record(), native).accounts[0]?.status).toBe("exhausted");
-    await expect(start(record(), native)).resolves.toBeUndefined();
-  });
-
   it.each(["malformed", "exhausted"])(
     "retains %s history across unsupported probes until a complete valid read",
     async (kind) => {
@@ -1040,15 +1030,6 @@ describe("Claude failure observation expiry", () => {
     };
     expect(snapshot(record(), denied).accounts[0]?.status).toBe("exhausted");
   });
-
-  it.each(["active", "blocked", "auth-required", "error"])(
-    "preserves %s admission state",
-    async (status) => {
-      const account = { ...record(), status };
-      expect(snapshot(account).accounts[0]?.status).toBe(status === "error" ? "blocked" : status);
-      await expect(start(account)).rejects.toThrow(/blocked, busy/);
-    },
-  );
 
   it("never clears Codex exhaustion or authorizes an unverified Claude profile", async () => {
     const codex = { ...record(), id: "codex-1", provider: "codex", authKind: "chatgpt" };

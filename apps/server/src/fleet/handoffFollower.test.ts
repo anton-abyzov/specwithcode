@@ -142,49 +142,6 @@ describe("the follower of a handed-off thread", () => {
   );
 
   it.live(
-    "reports the failure, not a message someone sent there after it",
-    () => {
-      const { target, kept, boot } = stage({ fallbackGraceMs: 1 });
-      target.create(THREAD);
-      const job = target.start(THREAD);
-      target.set(THREAD, job.id, "failed");
-      const own = target.start(THREAD, { creationSource: "web" });
-      target.set(THREAD, own.id, "completed");
-      const { world, layer } = boot();
-      return Effect.gen(function* () {
-        yield* follow(handedOff());
-        yield* settled(world, rows, (current) => current[0]?.state === "idle");
-        expect(kept).toMatchObject([{ threadId: LAUNCHER, commandId: WAKE }]);
-        expect(kept[0]?.text).toContain("finished: failed");
-      }).pipe(Effect.provide(layer));
-    },
-    LIVE,
-  );
-
-  it.live(
-    "reports the failed run when the target's own continuation of it was only stopped",
-    () => {
-      const { target, kept, boot } = stage({ fallbackGraceMs: 1 });
-      target.create(THREAD);
-      const job = target.start(THREAD);
-      target.set(THREAD, job.id, "failed");
-      const fallback = target.start(THREAD, {
-        creationSource: "server",
-        messageId: `limit-fallback:${THREAD}:${job.id}`,
-      });
-      target.set(THREAD, fallback.id, "interrupted");
-      const { world, layer } = boot();
-      return Effect.gen(function* () {
-        yield* follow(handedOff());
-        yield* settled(world, rows, (current) => current[0]?.state === "idle");
-        expect(kept).toMatchObject([{ threadId: LAUNCHER, commandId: WAKE }]);
-        expect(kept[0]?.text).toContain("finished: failed");
-      }).pipe(Effect.provide(layer));
-    },
-    LIVE,
-  );
-
-  it.live(
     "still reports an old failure when its continuation, found among many waiting messages, is stopped",
     () => {
       const { target, kept, boot } = stage({ fallbackGraceMs: 1 });

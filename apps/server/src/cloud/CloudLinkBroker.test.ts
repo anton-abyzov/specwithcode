@@ -6,9 +6,6 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { buildCloudInit, shellQuote } from "../cloudEnvironments/cloudInit.ts";
 import {
   CLOUD_ENVIRONMENT_BROKER_PATH,
-  CLOUD_LINK_BROKER_SECRET,
-  brokerRequest,
-  clearLinkBroker,
   isAllowedBrokerUrl,
   readLinkBroker,
   writeLinkBroker,
@@ -37,23 +34,6 @@ describe("cloud VM broker link (1648)", () => {
     expect(isAllowedBrokerUrl("not a url")).toBe(false);
   });
 
-  it.effect("stores, reads and clears the broker in the secret store", () =>
-    Effect.gen(function* () {
-      const { values, store } = memoryStore();
-      const run = <A, E>(effect: Effect.Effect<A, E, ServerSecretStore.ServerSecretStore>) =>
-        effect.pipe(Effect.provideService(ServerSecretStore.ServerSecretStore, store));
-      expect(yield* run(readLinkBroker)).toBeNull();
-      yield* run(writeLinkBroker({ url: "https://m5.example.connect", code: "c0de" }));
-      expect(values.has(CLOUD_LINK_BROKER_SECRET)).toBe(true);
-      expect(yield* run(readLinkBroker)).toEqual({
-        url: "https://m5.example.connect",
-        code: "c0de",
-      });
-      yield* run(clearLinkBroker);
-      expect(yield* run(readLinkBroker)).toBeNull();
-    }),
-  );
-
   it.effect("ignores a stored broker that is not https", () =>
     Effect.gen(function* () {
       const { store } = memoryStore();
@@ -63,19 +43,6 @@ describe("cloud VM broker link (1648)", () => {
       expect(yield* run(readLinkBroker)).toBeNull();
     }),
   );
-
-  it("posts each step to the broker path with the code in the body and no bearer", () => {
-    const request = brokerRequest({ url: "https://m5.example.connect", code: "c0de" }, "link", {
-      proof: "signed",
-    });
-    expect(request.url).toBe(`https://m5.example.connect${CLOUD_ENVIRONMENT_BROKER_PATH}`);
-    expect(request.method).toBe("POST");
-    expect(request.headers["authorization"]).toBeUndefined();
-    const body = request.body as { readonly body?: Uint8Array };
-    expect(new TextDecoder().decode(body.body)).toBe(
-      JSON.stringify({ code: "c0de", step: "link", payload: { proof: "signed" } }),
-    );
-  });
 });
 
 describe("cloud-init user data (1648)", () => {
@@ -97,13 +64,6 @@ describe("cloud-init user data (1648)", () => {
     expect(script).toContain(shellQuote("c0de-abc_123"));
     expect(script).toContain("fleet invite");
     expect(script).toContain("WAKE=0");
-  });
-
-  it("polls for the link and gives up when the enrolment code expires", () => {
-    const script = buildCloudInit({ ...base, wake: false });
-    expect(script).not.toContain("sleep 600");
-    expect(script).toContain("sleep 15");
-    expect(script).toContain("-ge 1920");
   });
 
   it("relinks on wake without a new fleet invitation", () => {

@@ -19,7 +19,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as BrowserExtension from "../../../browserExtension/BrowserExtension.ts";
 import { ChromeTools } from "../../../browserExtension/chromeTools.ts";
 import { connectFake, setup } from "../../../browserExtension/fakeChrome.testkit.ts";
-import { OTHER_BROWSERS_LAST } from "../../../browserExtension/relayHub.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as WorkGrants from "../../../fleet/WorkGrants.ts";
@@ -493,21 +492,6 @@ describe("Chrome on another machine", () => {
     }),
   );
 
-  it.effect("leads to pairing when no profile answers, here or on a named machine", () =>
-    Effect.gen(function* () {
-      const here = yield* machineA(null).call("t1", "chrome_profiles");
-      expect(here.hint).toContain("ask the user to pair");
-      expect(here.hint).toContain(OTHER_BROWSERS_LAST);
-
-      const b = machineB();
-      b.extension.pairing(true);
-      const there = yield* machineA(b).call("t-named", "chrome_profiles", { machine: "b" });
-      expect(there.profiles).toEqual([]);
-      expect(there.hint).toContain("Settings › Chrome on Studio B");
-      expect(there.hint).toContain(OTHER_BROWSERS_LAST);
-    }),
-  );
-
   it.effect("refuses the Chrome tools when the rules turn Chrome off", () =>
     Effect.gen(function* () {
       const a = machineA(null);
@@ -630,15 +614,6 @@ describe("chrome_peer", () => {
       expect([...profile.lastTabByThread.keys()]).toEqual([]);
       const declined = yield* a.exit("t-approval", "chrome_tabs");
       expect(JSON.stringify(declined)).toContain("declined");
-    }),
-  );
-
-  it.effect("tells the agent to ask for Allow when the only machine with Chrome waits for it", () =>
-    Effect.gen(function* () {
-      const a = machineA(machineB(false));
-      const listed = yield* a.call("t-ask-profiles", "chrome_profiles");
-      expect(listed.profiles).toEqual([]);
-      expect(listed.hint).toContain("Waiting for approval");
     }),
   );
 

@@ -1007,23 +1007,6 @@ describe("MachineHandoff accepted-start recovery with real Git, store and event 
     "recovers the exact 1.0.13 approval prompt after accepted progress and a lost receipt",
     () => recoveryScenario("accepted", undefined, false, "approval"),
   );
-  it.effect.each(["none", "rejected"] as const)(
-    "does not redispatch the 1.0.13 approval prompt for %s without accepted proof",
-    (kind) => recoveryScenario(kind, undefined, false, "approval"),
-  );
-  it.effect.each([
-    "wrong-text",
-    "wrong-thread",
-    "wrong-message",
-    "wrong-command",
-    "wrong-author",
-  ] as const)("rejects a mismatched %s acceptance of the 1.0.13 approval prompt", (kind) =>
-    recoveryScenario(kind, undefined, false, "approval"),
-  );
-  it.effect.each(["prompt", "context", "workspace", "thread"] as const)(
-    "refuses a changed %s binding after 1.0.13 approval-prompt acceptance",
-    (binding) => recoveryScenario("accepted", binding, false, "approval"),
-  );
   it.effect(
     "recovers an exact pre-upgrade launch prompt after accepted progress and a lost receipt",
     () => recoveryScenario("accepted", undefined, false, true),

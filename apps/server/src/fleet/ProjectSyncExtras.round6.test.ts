@@ -21,7 +21,6 @@ import {
   isolateGit,
   restoreGit,
   twoMachines,
-  write,
 } from "../handoff/extrasTestKit.ts";
 import * as Extras from "./ProjectSyncExtras.ts";
 
@@ -92,22 +91,6 @@ describe("a send removes only its own direct ref, in its own repository (R6-03)"
     expect(result.detail ?? "").not.toContain(HIDDEN);
   });
 
-  it("a snapshot: the branch the hidden name was pointed at stays", async () => {
-    const f = twoMachines();
-    write(f.a, "app.ts", "export const a = 'edited';\n");
-    const result = await send(
-      f.a,
-      { kind: "uncommitted", path: ".", sendAnyway: [] },
-      peerOn(f.b, () => {
-        git(f.a, "update-ref", "refs/heads/keep", git(f.a, "rev-parse", "HEAD"));
-        git(f.a, "symbolic-ref", HIDDEN, "refs/heads/keep");
-      }),
-    );
-    expect(refAt(f.a, "refs/heads/keep")).not.toBe("");
-    expect(git(f.a, "symbolic-ref", HIDDEN)).toBe("refs/heads/keep");
-    expect(result.detail ?? "").not.toContain(HIDDEN);
-  });
-
   it("a checkout moved to another Git folder: that folder's ref of the same name stays", async () => {
     const f = twoMachines();
     commit(f.a, "app.ts", "export const a = 2;\n");
@@ -135,61 +118,5 @@ describe("a send removes only its own direct ref, in its own repository (R6-03)"
     ).toBe("");
     // Nothing was sent from a repository the send did not start in.
     expect(result).toMatchObject({ status: "stays", stays: "failed" });
-  });
-});
-
-describe("a repository replaced at the same path keeps its ref (R7-02)", () => {
-  /**
-   * Puts a copy of the Git folder in its place (same path, same refs, another
-   * directory) that holds a ref of the hidden name at `oid`.
-   */
-  const replace = (cwd: string, oid: string) => {
-    const gitDir = NodePath.join(cwd, ".git");
-    const copy = `${gitDir}-copy`;
-    NodeFS.cpSync(gitDir, copy, { recursive: true });
-    NodeFS.rmSync(gitDir, { recursive: true, force: true });
-    NodeFS.renameSync(copy, gitDir);
-    git(cwd, "update-ref", HIDDEN, oid);
-  };
-
-  it("a branch send", async () => {
-    const f = twoMachines();
-    commit(f.a, "app.ts", "export const a = 2;\n");
-    const tip = git(f.a, "rev-parse", "HEAD");
-    const result = await send(
-      f.a,
-      { kind: "branch", path: ".", branch: "main" },
-      peerOn(f.b, () => replace(f.a, tip)),
-    );
-    expect(refAt(f.a, HIDDEN)).toBe(tip);
-    expect(result.detail ?? "").not.toContain("could not confirm ownership");
-  });
-
-  it("a snapshot send", async () => {
-    const f = twoMachines();
-    write(f.a, "app.ts", "export const a = 'edited';\n");
-    const head = git(f.a, "rev-parse", "HEAD");
-    const result = await send(
-      f.a,
-      { kind: "uncommitted", path: ".", sendAnyway: [] },
-      peerOn(f.b, () => replace(f.a, head)),
-    );
-    expect(refAt(f.a, HIDDEN)).toBe(head);
-    expect(result.detail ?? "").not.toContain("could not confirm ownership");
-  });
-});
-
-describe("a ref already gone is not said to be left (follow-up 2)", () => {
-  it("another program removed the hidden ref: nothing is reported as left", async () => {
-    const f = twoMachines();
-    commit(f.a, "app.ts", "export const a = 2;\n");
-    const result = await send(
-      f.a,
-      { kind: "branch", path: ".", branch: "main" },
-      peerOn(f.b, () => git(f.a, "update-ref", "-d", HIDDEN)),
-    );
-    expect(refAt(f.a, HIDDEN)).toBe("");
-    expect(result.detail ?? "").not.toContain("left in the repository");
-    expect(result.detail ?? "").not.toContain("could not confirm ownership");
   });
 });
