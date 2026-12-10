@@ -339,7 +339,7 @@ export const readGhAccounts = (
  * gh's active account never has to change: adding the account once is enough,
  * and switching back keeps the person's usual account active.
  */
-export function copilotGhSignInMessage(input: {
+function copilotGhSignInMessage(input: {
   readonly login: string | undefined;
   readonly ghAccounts: ReadonlyArray<string>;
 }): string {

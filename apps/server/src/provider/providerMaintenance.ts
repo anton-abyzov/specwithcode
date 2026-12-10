@@ -349,10 +349,7 @@ const HomebrewInfoResponse = Schema.Struct({
 const decodeHomebrewInfo = Schema.decodeUnknownOption(Schema.fromJsonString(HomebrewInfoResponse));
 
 /** Cask versions may carry a build suffix after a comma (`1.2.3,456`). */
-export function parseHomebrewLatestVersion(
-  infoJson: string,
-  ownership: HomebrewOwnership,
-): string | null {
+function parseHomebrewLatestVersion(infoJson: string, ownership: HomebrewOwnership): string | null {
   const decoded = decodeHomebrewInfo(infoJson);
   if (Option.isNone(decoded)) {
     return null;
