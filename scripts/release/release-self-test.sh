@@ -749,11 +749,12 @@ ci_jobs_after() {  # ci_jobs_after LABEL: LABEL is logged in stage 1 and before 
   return 1
 }
 rm -rf "$STAGE"
-stub_set "RELEASE_STUB_OUTPUT=pinned-objects=$PROBE" RELEASE_STUB_STATUS=pinned-complete=1
+stub_set "RELEASE_STUB_OUTPUT=pinned-objects=$PROBE" 'RELEASE_STUB_STATUS=pinned-complete=1 pinned-kept=1'
 ci_pinned_fetched() {
   run 0 1.6.0 --ci --stop-after stage1 || return 1
   ci_jobs_after fetch-pinned && stage_line stage1 fetch-pinned | grep -q -- "--no-filter .*--negotiation-tip=.* $PROBE$" &&
-    has "cannot read: $PROBE" && [ -z "$(stage_line stage1 backfill-objects)" ]
+    has "cannot read: $PROBE" && [ -z "$(stage_line stage1 backfill-objects)" ] &&
+    [ -z "$(stage_line stage1 keep-pinned)" ]
 }
 check 'a --ci release fetches the commits the stage-1 audits pin, with full history, before the tests' ci_pinned_fetched
 rm -rf "$STAGE"
@@ -771,6 +772,14 @@ ci_pinned_already_kept() {
   [ -z "$(stage_line stage1 keep-pinned)" ]
 }
 check '... once: a commit that has its ref is left alone' ci_pinned_already_kept
+rm -rf "$STAGE"
+stub_set "RELEASE_STUB_OUTPUT=pinned-objects=$PROBE" RELEASE_STUB_STATUS=pinned-kept=1 RELEASE_STUB_FAIL=stage1:keep-pinned
+ci_pinned_ref_refused() {
+  run 0 1.6.0 --ci --stop-after stage1 || return 1
+  has "could not write refs/release-baselines/$PROBE" && [ -n "$(stage_line stage1 contrast)" ]
+}
+check '... and a ref that cannot be written is reported, and the release goes on' ci_pinned_ref_refused
+stub_set RELEASE_STUB_FAIL=
 rm -rf "$STAGE"
 stub_set RELEASE_STUB_STATUS=candidate-complete=1
 ci_backfill_refused() {

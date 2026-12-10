@@ -519,8 +519,12 @@ prefetch_test_objects() {
     fi
     # No branch reaches most of these, and git's own gc drops such commits two weeks on (it runs
     # after a fetch). Some exist in no other place, so a ref of their own keeps them.
-    if ! t pinned-kept -C "$TEST" -- git rev-parse -q --verify "refs/release-baselines/$sha^{commit}" > /dev/null; then
-      x keep-pinned -C "$TEST" -- git update-ref "refs/release-baselines/$sha" "$sha"
+    # The commit is complete for this release either way, so a ref that cannot be written is said,
+    # not fatal.
+    if ! t pinned-kept -C "$TEST" -- git rev-parse -q --verify "refs/release-baselines/$sha^{object}" > /dev/null 2>&1; then
+      if ! x keep-pinned -C "$TEST" -- git update-ref "refs/release-baselines/$sha" "$sha"; then
+        say "stage1: could not write refs/release-baselines/$sha; git gc may drop that commit"
+      fi
     fi
     tips+=(--negotiation-tip="$sha")
   done
