@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Real files in a temporary folder, like macSelfInstall.test.ts.
 import * as NodePath from "node:path";
 
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -63,37 +64,41 @@ describe("pinned service launchers after the rename", () => {
     ).toBeNull();
   });
 
-  it("rewrites only the stale launcher and keeps it executable", () => {
-    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "pinned-launchers-"));
-    roots.push(root);
-    const apps = NodePath.join(root, "Applications");
-    const execPath = NodePath.join(apps, "Persi.app", "Contents", "MacOS", "Persi");
-    const stale = NodePath.join(apps, "SpecWithCode.app", "Contents", "MacOS", "SpecWithCode");
-    const write = (version: string, program: string) => {
-      const dir = NodePath.join(root, "home", "runtime", "versions", version);
-      NodeFS.mkdirSync(dir, { recursive: true });
-      const file = NodePath.join(dir, "specweave-studio");
-      NodeFS.writeFileSync(file, launcher(program));
-      NodeFS.chmodSync(file, 0o755);
-      return file;
-    };
-    const fromApp = write("1.1.66", stale);
-    const fromNode = write("1.1.65", "/usr/local/bin/node");
-    const input = {
-      platform: "darwin" as const,
-      isPackaged: true,
-      execPath,
-      baseDir: NodePath.join(root, "home"),
-    };
+  // A macOS launcher with POSIX modes; Windows has neither.
+  it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "rewrites only the stale launcher and keeps it executable",
+    () => {
+      const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "pinned-launchers-"));
+      roots.push(root);
+      const apps = NodePath.join(root, "Applications");
+      const execPath = NodePath.join(apps, "Persi.app", "Contents", "MacOS", "Persi");
+      const stale = NodePath.join(apps, "SpecWithCode.app", "Contents", "MacOS", "SpecWithCode");
+      const write = (version: string, program: string) => {
+        const dir = NodePath.join(root, "home", "runtime", "versions", version);
+        NodeFS.mkdirSync(dir, { recursive: true });
+        const file = NodePath.join(dir, "specweave-studio");
+        NodeFS.writeFileSync(file, launcher(program));
+        NodeFS.chmodSync(file, 0o755);
+        return file;
+      };
+      const fromApp = write("1.1.66", stale);
+      const fromNode = write("1.1.65", "/usr/local/bin/node");
+      const input = {
+        platform: "darwin" as const,
+        isPackaged: true,
+        execPath,
+        baseDir: NodePath.join(root, "home"),
+      };
 
-    expect(repairPinnedLaunchersAfterRename(input)).toEqual([fromApp]);
-    expect(NodeFS.readFileSync(fromApp, "utf8")).toBe(launcher(execPath));
-    expect(NodeFS.statSync(fromApp).mode & 0o777).toBe(0o755);
-    expect(NodeFS.readFileSync(fromNode, "utf8")).toBe(launcher("/usr/local/bin/node"));
-    // The next launch has nothing left to do, and other platforms never look.
-    NodeFS.mkdirSync(NodePath.dirname(execPath), { recursive: true });
-    NodeFS.writeFileSync(execPath, "");
-    expect(repairPinnedLaunchersAfterRename(input)).toEqual([]);
-    expect(repairPinnedLaunchersAfterRename({ ...input, platform: "linux" })).toEqual([]);
-  });
+      expect(repairPinnedLaunchersAfterRename(input)).toEqual([fromApp]);
+      expect(NodeFS.readFileSync(fromApp, "utf8")).toBe(launcher(execPath));
+      expect(NodeFS.statSync(fromApp).mode & 0o777).toBe(0o755);
+      expect(NodeFS.readFileSync(fromNode, "utf8")).toBe(launcher("/usr/local/bin/node"));
+      // The next launch has nothing left to do, and other platforms never look.
+      NodeFS.mkdirSync(NodePath.dirname(execPath), { recursive: true });
+      NodeFS.writeFileSync(execPath, "");
+      expect(repairPinnedLaunchersAfterRename(input)).toEqual([]);
+      expect(repairPinnedLaunchersAfterRename({ ...input, platform: "linux" })).toEqual([]);
+    },
+  );
 });
