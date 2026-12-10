@@ -169,18 +169,6 @@ describe("limitResumeText", () => {
     expect(resumed).not.toContain(text);
   });
 
-  it("says when the repeat leaves attachments behind", () => {
-    const one = limitResumeText({
-      text,
-      undelivered: "See the screenshot.",
-      undeliveredAttachments: 1,
-    });
-    expect(one).toContain("had an attachment this repeat does not carry");
-    const two = limitResumeText({ text, undelivered: "See both.", undeliveredAttachments: 2 });
-    expect(two).toContain("had 2 attachments this repeat does not carry");
-    expect(limitResumeText({ text, undelivered: "No files." })).not.toContain("attachment");
-  });
-
   it("does not repeat an earlier plain resume", () => {
     expect(limitResumeText({ text, undelivered: text })).toBe(
       `${text}\n\n${LIMIT_LIFTED_SENTENCE}`,

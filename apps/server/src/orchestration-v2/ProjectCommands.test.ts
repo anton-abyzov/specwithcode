@@ -166,6 +166,25 @@ describe("planProjectCommand", () => {
     assert.strictEqual(failureOf(replace(null, saved))._tag, "ProjectDefaultModelConflictError");
   });
 
+  it("fills a model default only when none is saved yet", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const saved: ModelSelection = { instanceId: codex, model: "gpt-5.6-sol" };
+    const next: ModelSelection = { instanceId: codex, model: "gpt-5.6-luna" };
+    const fill = (current: ModelSelection | null) =>
+      plan(
+        {
+          type: "project.meta.update",
+          commandId: CommandId.make("cmd-fill"),
+          projectId,
+          defaultModelSelection: next,
+          onlyIfDefaultModelUnset: true,
+        },
+        { project: row({ defaultModelSelection: current }) },
+      );
+    assert.deepEqual(payloadOf(fill(null)).defaultModelSelection, next);
+    assert.strictEqual(failureOf(fill(saved))._tag, "ProjectDefaultModelConflictError");
+  });
+
   it("carries an internal worker seed, including options, in the creation event", () => {
     const selection: ModelSelection = {
       instanceId: ProviderInstanceId.make("codex"),

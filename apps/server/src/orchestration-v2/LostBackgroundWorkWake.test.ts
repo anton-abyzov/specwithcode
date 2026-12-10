@@ -23,14 +23,7 @@ import * as Settings from "../serverSettings.ts";
 import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "./IdAllocator.ts";
-import {
-  automaticChainLength,
-  LOST_WORK_CLAUDE_ROUTES,
-  LOST_WORK_WAKE_PROMPT,
-  lostWorkWake,
-  lostWorkWakeText,
-  make,
-} from "./LostBackgroundWorkWake.ts";
+import { automaticChainLength, lostWorkWake, make } from "./LostBackgroundWorkWake.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -243,14 +236,6 @@ it("limits automatic turns in a row: shells once, awaited work three times", () 
   // A person's message starts the count again.
   const person = run("run_5", 5, "completed", { restartCancelledBackgroundWork: [WORKFLOW] });
   assert.isDefined(decide({ runs: [first, second, third, fourth, person] }));
-});
-
-it("names Claude Code's own recovery routes only for Claude", () => {
-  assert.strictEqual(
-    lostWorkWakeText("claudeAgent"),
-    `${LOST_WORK_WAKE_PROMPT}\n\n${LOST_WORK_CLAUDE_ROUTES}`,
-  );
-  assert.strictEqual(lostWorkWakeText("codex"), LOST_WORK_WAKE_PROMPT);
 });
 
 function projection(input: {

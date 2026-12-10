@@ -1714,14 +1714,31 @@ describe("automatic resolution snapshot and branch guards", () => {
       state: "open",
       settles: true,
     },
+    {
+      label: "Azure DevOps ssh key matches the project https key",
+      projectKey: "dev.azure.com/org/proj/_git/repo",
+      repositoryKey: "ssh.dev.azure.com/v3/org/proj/repo",
+      state: "open",
+      settles: false,
+    },
   ] as const)("rechecks visible merged links against a reused branch: $label", (testCase) =>
     Effect.scoped(
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse(NOW));
         const { repositoryKey, state, settles } = testCase;
         const thread = readyThread();
+        const caseProject =
+          "projectKey" in testCase
+            ? {
+                ...project,
+                repositoryIdentity: {
+                  ...project.repositoryIdentity,
+                  canonicalKey: testCase.projectKey,
+                },
+              }
+            : project;
         const fixture = yield* makeHarness({
-          snapshot: makeSnapshot([thread], [project]),
+          snapshot: makeSnapshot([thread], [caseProject]),
           branchPullRequest: () =>
             Effect.succeed({
               ...makeBranchPullRequest(state),

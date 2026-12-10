@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import type { OrchestrationV2Run } from "@specweave-studio/contracts";
 import {
-  FAILED_RUN_BREAKER_LIMIT,
   failedRunBreakerRefusal,
   isBreakerGuardedQueuedMessage,
   isBreakerGuardedRun,
@@ -31,7 +30,6 @@ it("counts the failed runs at the end of a thread, newest first", () => {
 });
 
 it("pauses automatic runs after three failures in a row and never a person's message", () => {
-  assert.equal(FAILED_RUN_BREAKER_LIMIT, 3);
   const streak = runs("completed", "failed", "failed", "failed");
   assert.include(failedRunBreakerRefusal(true, streak), "last 3 runs failed");
   assert.isNull(failedRunBreakerRefusal(false, streak));

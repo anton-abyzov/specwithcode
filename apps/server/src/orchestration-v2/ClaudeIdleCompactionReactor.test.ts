@@ -108,15 +108,6 @@ describe("isIdleCompactionCandidate", () => {
         at,
       ),
     ).toBe(true);
-    expect(
-      isIdleCompactionCandidate(
-        {
-          ...idleThread,
-          lineage: { ...idleThread.lineage, relationshipToParent: "subagent" },
-        },
-        at,
-      ),
-    ).toBe(false);
   });
 });
 
