@@ -66,9 +66,9 @@ jobs:
       # PR Gate runs it with full history, and the release after fetching those commits.
       - name: Run scripts tests
         working-directory: scripts
-        run: vp test run --config ../vite.config.ts --dir . --exclude 'studio-*/**/*.test.mjs' --exclude 'release/verify-built-app.test.mjs'
+        run: vp test run --config ../vite.config.ts --dir . --exclude 'studio-*/**/*.test.mjs' --exclude 'release/verify-built-app.test.mjs' --exclude 'brand/*.test.mjs'
 
       # The release verify stage's driver, on a fake app (node:test; needs no git history).
       - name: Run the verify-built-app tests
         working-directory: scripts
-        run: node --test release/verify-built-app.test.mjs
+        run: node --test release/verify-built-app.test.mjs brand/persi-rename.test.mjs
