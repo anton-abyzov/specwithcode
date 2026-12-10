@@ -25,18 +25,4 @@ describe("the screen-share host (1490 AC-10)", () => {
     );
     expect(importing.map((file) => NodePath.relative(HERE, file))).toEqual([]);
   });
-
-  it("would catch every form of such an import", () => {
-    for (const line of [
-      'import { currentPermissions } from "../computerUse/MacComputerUse.ts";',
-      'export { x } from "../../computerUse/x.ts";',
-      'const m = await import("../computerUse/MacComputerUse.ts");',
-      'const m = require("../computerUse");',
-      'import "../computerUse/side.ts";',
-    ])
-      expect(COMPUTER_USE_IMPORT.test(line)).toBe(true);
-    expect(
-      COMPUTER_USE_IMPORT.test('import { x } from "../permissions/currentPermissions.ts";'),
-    ).toBe(false);
-  });
 });

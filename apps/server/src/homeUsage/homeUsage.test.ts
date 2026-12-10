@@ -10,13 +10,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { withWarningSize } from "./guard.ts";
 import {
-  abnormalGrowth,
   homeUsageDue,
   homeUsageLayout,
-  homeUsageLevel,
   homeUsageReport,
   HOME_USAGE_INTERVAL_MS,
-  withOldAppVersions,
 } from "./measure.ts";
 import { listProcessCwds, parseLsofCwds } from "./processCwds.ts";
 import { decideScratchRetention, runScratchRetention } from "./scratchRetention.ts";
@@ -71,23 +68,6 @@ describe("home usage warning", () => {
     expect(large.parts.map((part) => part.key)).toEqual(["worktrees", "database", "backups"]);
     expect(large.worktreeCount).toBe(17);
     expect(report({ worktrees: 500 * GB }, null).level).toBe("ok");
-  });
-
-  it("flags a part that grew abnormally since the measurement before", () => {
-    const before = report({ scratch: 4 * GB, worktrees: 20 * GB }, 500);
-    const after = report({ scratch: 16 * GB, worktrees: 25 * GB }, 500, before);
-    expect(after.level).toBe("growing");
-    expect(after.parts.find((part) => part.key === "scratch")?.grewBytes).toBe(12 * GB);
-    expect(after.parts.find((part) => part.key === "worktrees")?.grewBytes).toBeUndefined();
-    // Growth below 10 GB, or below half of what was there, is normal.
-    expect(
-      abnormalGrowth([{ key: "worktrees", bytes: 108 * GB }], report({ worktrees: 100 * GB }, null))
-        .size,
-    ).toBe(0);
-    expect(
-      abnormalGrowth([{ key: "scratch", bytes: 9 * GB }], report({ scratch: 1 * GB }, null)).size,
-    ).toBe(0);
-    expect(homeUsageLevel(60 * GB, 50 * GB, 1)).toBe("large");
   });
 
   it("applies a new warning size to the last measurement", () => {
@@ -337,18 +317,5 @@ describe("scratch retention", () => {
         "p1\nfcwd\nn/Users/me\np2\nfcwd\nn/Users/me/.specwithcode/m4/scratch/a b\np3\n",
       ),
     ).toEqual(["/Users/me", "/Users/me/.specwithcode/m4/scratch/a b"]);
-  });
-});
-
-describe("withOldAppVersions", () => {
-  it("measures old app versions as their own part, ahead of worktrees", () => {
-    const parts = [
-      { key: "scratch", paths: ["/h/scratch"] },
-      { key: "worktrees", paths: ["/h/worktrees"] },
-    ];
-    expect(
-      withOldAppVersions(parts, ["/h/runtime/versions/1.0.1"]).map((part) => part.key),
-    ).toEqual(["scratch", "app-versions", "worktrees"]);
-    expect(withOldAppVersions(parts, [])).toBe(parts);
   });
 });

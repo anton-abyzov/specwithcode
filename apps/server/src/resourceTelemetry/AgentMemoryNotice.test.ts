@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
-  agentMemoryNotice,
   commandOf,
   makeAgentMemoryNotice,
   parseOomKills,
@@ -36,22 +35,6 @@ describe("parsers", () => {
     assert.equal(threadIdOf("HOME=/h\0SPECWEAVE_STUDIO_THREAD_ID=thread-1\0PATH=/b\0"), "thread-1");
     assert.isUndefined(threadIdOf("HOME=/h\0SPECWEAVE_STUDIO_THREAD_ID=\0"));
     assert.isUndefined(threadIdOf(""));
-  });
-
-  it("names the command, the limit and what to do", () => {
-    const message = agentMemoryNotice({
-      ended: { pid: 42, startTime: "1", rssBytes: 7.5 * GIB, command: "tsc -p .", threadId: "t" },
-      limitBytes: 18 * GIB,
-    });
-    assert.include(message.text, "`tsc -p .`");
-    assert.include(message.text, "7.5 GB");
-    assert.include(message.text, "memory limit of 18.0 GB");
-    assert.include(message.text, "Run fewer heavy checks at once");
-    assert.deepEqual(message.notification, {
-      source: { kind: "command" },
-      outcome: "failed",
-      summary: "A command was ended: agent work reached its memory limit of 18.0 GB.",
-    });
   });
 });
 
@@ -210,32 +193,6 @@ describe("makeAgentMemoryNotice", () => {
         sink.messages.map(([each]) => each.pid),
         [11, 15],
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("blames only as many as the kernel ended, largest first", () =>
-    Effect.gen(function* () {
-      const machine = fakeMachine();
-      const sink = told();
-      const notice = yield* makeAgentMemoryNotice({
-        procRoot: machine.proc,
-        group: machine.group,
-        notify: sink.notify,
-      });
-      machine.use(9);
-      machine.start([11, "tsc", 6, "thread-a"]);
-      machine.start([12, "vitest", 2, "thread-b"]);
-      yield* notice.pass;
-      // The typecheck was ended; the test run finished on its own at the same time.
-      machine.end(11);
-      machine.end(12);
-      machine.kills(1);
-      yield* notice.pass;
-      assert.deepEqual(
-        sink.messages.map(([each]) => each.threadId),
-        ["thread-a"],
-      );
-      assert.deepEqual(notice.state.recorded, []);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

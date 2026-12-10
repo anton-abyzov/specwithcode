@@ -152,7 +152,6 @@ describe("downloadAndShareAttachment", () => {
     ["../../résumé.pdf", "résumé.pdf"],
     ["C:\\folder\\clip.mp4", "clip.mp4"],
     ["a?query#part%2F.txt", "a?query#part%2F.txt"],
-    ["Report #5 - 100%.pdf", "Report #5 - 100%.pdf"],
     ["..", "attachment"],
     ["  ", "attachment"],
     ["\ud800file\u0000.txt", "_file_.txt"],

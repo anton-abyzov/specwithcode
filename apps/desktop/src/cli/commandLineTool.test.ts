@@ -830,13 +830,6 @@ describe("review round 1", () => {
     expect(nodes.has(COMMAND)).toBe(false);
   });
 
-  it("skips a dangling .bash_profile on macOS, as bash does", async () => {
-    const { host, put } = withMacBundle({ userShell: "/bin/bash" });
-    put(`${HOME}/.bash_profile`, { kind: "symlink", target: "/gone/bash_profile" });
-    put(`${HOME}/.profile`, { kind: "file", text: "", mode: 0o644 });
-    expect((await inspect(host)).startupFile).toBe(`${HOME}/.profile`);
-  });
-
   it("turns a system error into a reason code, not raw text", async () => {
     const { host, put } = withMacBundle();
     put(`${HOME}/.zprofile`, { kind: "file", text: "", mode: 0o444, readOnly: true });

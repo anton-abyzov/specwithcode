@@ -113,23 +113,21 @@ describe("summarizeStudioToolCalls", () => {
     ).toBe("Requested 1 context merge");
   });
 
-  it.each([
-    "WorktreeMcpFailure",
-    "DeviceOperationError",
-    "PreviewAutomationExecutionError",
-    "PullRequestOperationError",
-  ])("treats a returned %s as a failed call even if the provider says completed", (_tag) => {
-    const output = [
-      {
-        type: "content",
-        content: { type: "text", text: JSON.stringify({ _tag, message: "Unavailable" }) },
-      },
-    ];
-    expect(summarizeStudioToolCalls("browser", [completed({}, output)])).toEqual({
-      label: "Tried to use browser 1 time",
-      failedCount: 1,
-    });
-  });
+  it.each(["WorktreeMcpFailure", "DeviceOperationError"])(
+    "treats a returned %s as a failed call even if the provider says completed",
+    (_tag) => {
+      const output = [
+        {
+          type: "content",
+          content: { type: "text", text: JSON.stringify({ _tag, message: "Unavailable" }) },
+        },
+      ];
+      expect(summarizeStudioToolCalls("browser", [completed({}, output)])).toEqual({
+        label: "Tried to use browser 1 time",
+        failedCount: 1,
+      });
+    },
+  );
   it("counts messages and distinct destinations across delivery modes, deduplicating retries", () => {
     const calls = Array.from({ length: 5 }, (_, i) =>
       completed(

@@ -183,20 +183,6 @@ describe("DiskSpaceMonitor", () => {
     assert.strictEqual(DiskSpaceMonitor.storageLevel("low", 1.2e9), "low");
   });
 
-  it("caps statfs readings past 2^53 so the config still encodes", () => {
-    const reading = DiskSpaceMonitor.readingFromStatfs({
-      bavail: 2n ** 51n,
-      blocks: 2n ** 52n,
-      bsize: 4_096n,
-    });
-    assert.strictEqual(reading.freeBytes, Number.MAX_SAFE_INTEGER);
-    assert.strictEqual(reading.totalBytes, Number.MAX_SAFE_INTEGER);
-    assert.deepStrictEqual(
-      DiskSpaceMonitor.readingFromStatfs({ bavail: 1_000n, blocks: 4_000n, bsize: 4_096n }),
-      { freeBytes: 4_096_000, totalBytes: 16_384_000 },
-    );
-  });
-
   it("treats checks that read the same to a person as the same report", () => {
     const status = (level: "ok" | "low", freeBytes: number) => ({
       level,

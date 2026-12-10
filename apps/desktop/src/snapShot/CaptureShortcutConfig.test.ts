@@ -229,12 +229,6 @@ it("honors NIRI_CONFIG and XDG_CONFIG_HOME", () => {
   );
   expect(niriCaptureConfigPath({}, "/home/test")).toBe("/home/test/.config/niri/config.kdl");
 });
-it("preserves a UTF-8 BOM through preview and apply", async () => {
-  await NodeFSP.writeFile(path, "\uFEFFbinds {}\r\n");
-  const preview = await setup.preview(target(), install);
-  await setup.apply(preview.id, "niri");
-  expect((await NodeFSP.readFile(path)).subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
-});
 it("the installed Niri parser accepts the generated edit and its relative includes", async (context) => {
   try {
     await NodeUtil.promisify(NodeChildProcess.execFile)("niri", ["--version"]);

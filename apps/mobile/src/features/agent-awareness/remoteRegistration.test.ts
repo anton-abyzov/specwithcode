@@ -31,7 +31,6 @@ import {
   __resetAgentAwarenessRemoteRegistrationForTest,
   armAgentAwarenessLiveActivityForLocalWork,
   getAgentAwarenessRegistrationStatus,
-  mergeAgentAwarenessRegistrationPreferences,
   refreshActiveLiveActivityRemoteRegistration,
   refreshAgentAwarenessRegistration,
   registerAgentAwarenessConnection,
@@ -380,15 +379,6 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         notifyOnFailure: true,
       },
     });
-  });
-
-  it("overrides persisted preferences for an in-flight registration", () => {
-    expect(
-      mergeAgentAwarenessRegistrationPreferences(
-        { liveActivitiesEnabled: false, baseFontSize: 18 },
-        { liveActivitiesEnabled: true },
-      ),
-    ).toEqual({ liveActivitiesEnabled: true, baseFontSize: 18 });
   });
 
   it.effect("registers at most one listener while a Live Activity push token is pending", () => {

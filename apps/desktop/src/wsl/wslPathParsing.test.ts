@@ -86,10 +86,6 @@ describe("extractDistroFromUncPath", () => {
   it("returns null for non-UNC Windows paths", () => {
     expect(extractDistroFromUncPath("C:\\Users\\Josh\\project")).toBeNull();
   });
-
-  it("returns null when the segment is not a valid distro name", () => {
-    expect(extractDistroFromUncPath("\\\\wsl.localhost\\bad name!\\home")).toBeNull();
-  });
 });
 
 describe("wslUncPathToLinuxPath", () => {

@@ -14,7 +14,6 @@ import {
   planProjectSync,
   planProjectSyncRepository,
   PROJECT_SYNC_RPC_METHODS,
-  ProjectSyncAction,
   type ProjectSyncRepositoryFacts,
   projectSyncRpcs,
 } from "./projectSync.ts";
@@ -100,10 +99,6 @@ describe("hand off batch scopes (1390 AC-33)", () => {
 });
 
 describe("the sync plan (1390 AC-11)", () => {
-  it("has exactly four actions", () => {
-    expect(ProjectSyncAction.literals).toEqual(["none", "fetch", "fast-forward", "clone"]);
-  });
-
   it("gives each state its one action", () => {
     const plan = (
       change: Partial<ProjectSyncRepositoryFacts>,

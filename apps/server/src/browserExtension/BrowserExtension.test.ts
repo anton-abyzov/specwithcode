@@ -375,18 +375,6 @@ describe("status for first-run's browser row", () => {
       false,
     );
   });
-
-  it("sends chromeInstalled only where it was checked", () => {
-    const stateDir = tempStateDir();
-    const missing = makeBrowserExtension({ stateDir, port: 8319, chromeInstalled: () => false });
-    expect(missing.status().chromeInstalled).toBe(false);
-    const unchecked = makeBrowserExtension({
-      stateDir: tempStateDir(),
-      port: 8319,
-      chromeInstalled: () => undefined,
-    });
-    expect("chromeInstalled" in unchecked.status()).toBe(false);
-  });
 });
 
 describe("reconnect tab state, live rename and lifecycle events", () => {

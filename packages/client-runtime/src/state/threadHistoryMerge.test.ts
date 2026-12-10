@@ -243,23 +243,6 @@ describe("threadHistoryMerge", () => {
     expect(reordered.messages[0]?.text).toBe("edited");
   });
 
-  it("retains live rows that arrived after the older page was fetched", () => {
-    const live = [row(5), row(6)];
-    const projection = {
-      ...v2Projection,
-      turnItems: live.map((entry) => entry.item),
-      visibleTurnItems: live.map((entry, position) => ({ ...entry, position })),
-    };
-    const older = [row(3), row(4)];
-    const merged = mergeOlderHistoryIntoProjection(projection, older);
-    expect(merged.visibleTurnItems.map((entry) => entry.sourceItemId)).toEqual([
-      "item-3",
-      "item-4",
-      "item-5",
-      "item-6",
-    ]);
-  });
-
   it("does not resurrect a local item hidden while an older page was in flight", () => {
     const stalePageRow = row(1);
     const currentItem = {

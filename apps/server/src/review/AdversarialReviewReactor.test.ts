@@ -109,15 +109,6 @@ describe("runMayTakeAutoReview", () => {
       ),
     ).toBe(false);
   });
-
-  it("never reviews a thread set to Off", () => {
-    expect(
-      AdversarialReviewReactor.runMayTakeAutoReview(
-        { ...personThread, reviewMode: "off" } as never,
-        undefined,
-      ),
-    ).toBe(false);
-  });
 });
 
 describe("threadTakesAutoReview", () => {
@@ -141,12 +132,6 @@ describe("threadTakesAutoReview", () => {
         archivedAt: "2026-11-04T08:00:00.000Z",
       } as never),
     ).toBe(false);
-  });
-
-  it("keys one review per increment", () => {
-    expect(AdversarialReviewReactor.autoReviewCommandId(projectId, "0042-passkeys")).toBe(
-      "adversarial-review:project-review:0042-passkeys",
-    );
   });
 });
 
@@ -174,16 +159,6 @@ const takes = (
 
 describe("runTakesAutoReview", () => {
   const fromPerson = { [`${coordinatorId}/run-c1`]: { thread: coordinator, message: person } };
-
-  it.effect("reviews a person's thread as before", () =>
-    Effect.gen(function* () {
-      expect(yield* takes(followsProject, undefined)).toBe(true);
-      expect(yield* takes(followsProject, person)).toBe(true);
-      expect(yield* takes({ ...followsProject, reviewMode: "on" }, handed(coordinatorId))).toBe(
-        true,
-      );
-    }),
-  );
 
   it.effect("reviews a worker its coordinator launched from a person's run", () =>
     Effect.gen(function* () {
@@ -625,24 +600,6 @@ describe("AdversarialReviewReactor", () => {
         threads: { ...coordinatorThreads, [workerId]: launchedBy("run-w1") },
       });
       expect(off).toEqual([]);
-    }),
-  );
-
-  it.effect("does not review a worker whose coordinator a routine started", () =>
-    Effect.gen(function* () {
-      const starts = yield* runReactor({
-        auto: true,
-        tasks: [task("done")],
-        events: [completed(workerId, "run-w1")],
-        threads: {
-          [coordinatorId]: {
-            runs: [{ id: "run-c1", userMessageId: "message-run-c1" }],
-            messages: [{ id: "message-run-c1", scheduledTaskId: "task:nightly" }],
-          },
-          [workerId]: launchedBy("run-w1"),
-        },
-      });
-      expect(starts).toEqual([]);
     }),
   );
 

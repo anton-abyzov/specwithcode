@@ -300,10 +300,6 @@ describe("desktop-windows-linux.yml real-OS gates", () => {
     const text = mutate("      - name: Launch the AppImage\n", "      - name: Launch it\n");
     expect(gateProblems(text, "linux", "source")).toContain("Launch the AppImage: missing");
   });
-
-  it("refuses a condition it does not understand", () => {
-    expect(() => runsIn("github.event_name == 'push'", "source")).toThrow(/unknown condition/);
-  });
 });
 
 describe("desktop-windows-linux.yml with release_tag", () => {

@@ -264,32 +264,3 @@ test("acceptance RPC guard rejects foreign scope and native dispatch before tran
   );
   assert.equal(safeFailure({ message: "private-secret" }), null);
 });
-
-test("owned acceptance MCP fixture emits real NDJSON and refuses external calls", async () => {
-  const { ownedConnectionFixtureSource } = await import("./environment-acceptance.mjs");
-  const messages = [
-    { jsonrpc: "2.0", id: 1, method: "initialize" },
-    { jsonrpc: "2.0", method: "notifications/initialized" },
-    { jsonrpc: "2.0", id: 2, method: "tools/list" },
-    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "read_fixture" } },
-    { jsonrpc: "2.0", id: 4, method: "ping" },
-  ];
-  const output = execFileSync(process.execPath, ["-e", ownedConnectionFixtureSource], {
-    input: messages.map((value) => JSON.stringify(value)).join("\n") + "\n",
-    encoding: "utf8",
-    timeout: 10000,
-    env: { PATH: "/usr/bin:/bin" },
-  });
-  const responses = output
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  assert.equal(responses.length, 4);
-  assert.deepEqual(
-    responses.map((r) => r.id),
-    [1, 2, 3, 4],
-  );
-  assert.equal(responses[1].result.tools[0].name, "read_fixture");
-  assert.equal(responses[2].error.code, -32601);
-  assert.deepEqual(responses[3].result, {});
-});

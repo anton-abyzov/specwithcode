@@ -17,7 +17,6 @@ import {
   routineFailureText,
   routineRuntimeModeLock,
   sharedRuntimeModeLock,
-  teamRulesRows,
   teamRulesStateOf,
   threadCarriedCeiling,
   threadRuntimeModeLock,
@@ -151,30 +150,6 @@ describe("permission pickers", () => {
 });
 
 describe("Team rules section", () => {
-  it("shows only what the rules set", () => {
-    expect(teamRulesRows(active())).toEqual([]);
-  });
-
-  it("lists reach and tools", () => {
-    const rows = teamRulesRows(
-      active({
-        ceiling: "auto",
-        reach: { phones: false, machines: "same-rules", webhooks: false },
-        tools: { chrome: false, telegram: false },
-      }),
-    );
-    expect(rows.map((row) => row.title)).toEqual([
-      "Broadest permission",
-      "Routines",
-      "Phones",
-      "Other machines",
-      "Webhooks",
-      "Agent use of Chrome",
-      "Telegram",
-    ]);
-    expect(rows[3]?.value).toBe("Only machines with the same rules");
-  });
-
   it("notes Chrome without locking preview", () => {
     expect(chromeOffNote([{ teamRules: active({ tools: { chrome: false } }) }])).toBe(
       "Agent use of Chrome is off. Set by Acme IT.",

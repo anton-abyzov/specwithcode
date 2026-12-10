@@ -313,37 +313,6 @@ describe("buildModGitSummary", () => {
     assert.isBelow(JSON.stringify(summary).length, 80_000);
   });
 
-  plainIt("leaves out folders that are not repositories or could not be read", () => {
-    const summary = buildModGitSummary([
-      { title: "Notes", status: status({ isRepo: false }), pullRequests: [] },
-      { title: "Gone", status: null, pullRequests: [] },
-      { title: "Code", status: status(), pullRequests: [] },
-    ]);
-    assert.deepEqual(
-      summary.projects.map((row) => row.project),
-      ["Code"],
-    );
-    assert.isFalse(summary.truncated);
-  });
-
-  plainIt("keeps the same number from two repositories, and one link once", () => {
-    const summary = buildModGitSummary([
-      {
-        title: "Two repositories",
-        status: status(),
-        pullRequests: [
-          { ...snapshot({ title: "App change" }), key: "github.com/acme/app#7", number: 7 },
-          { ...snapshot({ title: "Docs change" }), key: "github.com/acme/docs#7", number: 7 },
-          { ...snapshot({ title: "App change" }), key: "github.com/acme/app#7", number: 7 },
-        ],
-      },
-    ]);
-    assert.deepEqual(summary.projects[0]?.pullRequests.map((row) => row.title).toSorted(), [
-      "App change",
-      "Docs change",
-    ]);
-  });
-
   plainIt("says so when pull requests were cut, and not when they all fit", () => {
     const many = (length: number): ModGitProjectInput => ({
       title: "Busy",

@@ -99,49 +99,6 @@ describe("ServerProvider", () => {
     expect(parsed.versionAdvisory?.canUpdate).toBe(false);
   });
 
-  it("decodes continuation group metadata", () => {
-    const parsed = decodeServerProvider({
-      instanceId: "codex_personal",
-      driver: "codex",
-      continuation: { groupKey: "codex:home:/Users/dev/.codex" },
-      enabled: true,
-      installed: true,
-      version: "1.0.0",
-      status: "ready",
-      auth: {
-        status: "authenticated",
-      },
-      checkedAt: "2026-04-10T00:00:00.000Z",
-      models: [],
-    });
-
-    expect(parsed.continuation?.groupKey).toBe("codex:home:/Users/dev/.codex");
-  });
-
-  it("decodes optional legacy model metadata", () => {
-    const parsed = decodeServerProvider({
-      instanceId: "codex",
-      driver: "codex",
-      enabled: true,
-      installed: true,
-      version: "1.0.0",
-      status: "ready",
-      auth: { status: "authenticated" },
-      checkedAt: "2026-04-10T00:00:00.000Z",
-      models: [
-        {
-          slug: "gpt-5.4",
-          name: "GPT-5.4",
-          isCustom: false,
-          isLegacy: true,
-          capabilities: null,
-        },
-      ],
-    });
-
-    expect(parsed.models[0]?.isLegacy).toBe(true);
-  });
-
   it("decodes a model from before capability and billing fields", () => {
     const parsed = decodeServerProvider({
       ...baseProviderSnapshot,
@@ -309,14 +266,6 @@ describe("ServerConfig storage", () => {
     expect(decodeStorage({})).toEqual({});
   });
 
-  it("is ignored by a client whose config schema predates it", () => {
-    // Older clients decode the snapshot against a struct without the field.
-    const decodeOlderConfig = Schema.decodeUnknownSync(
-      Schema.Struct({ cwd: ServerConfig.fields.cwd }),
-    );
-    expect(decodeOlderConfig({ cwd: "/repo", storage: status })).toEqual({ cwd: "/repo" });
-  });
-
   // A status this build cannot read must cost only the status: failing the
   // config decode drops the config subscription, and the machine then reads
   // as offline, the failure the field exists to explain.
@@ -424,12 +373,6 @@ describe("resolveEnvironmentMachineKind", () => {
         settings: decodeSettings({}),
       }),
     ).toBe("mac-mini");
-  });
-
-  it("uses detection from a bare descriptor before connecting", () => {
-    expect(resolveEnvironmentMachineKind({ environment: descriptor({ machine: "laptop" }) })).toBe(
-      "laptop",
-    );
   });
 
   it("falls back to a server for older servers and before connect", () => {

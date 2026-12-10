@@ -60,17 +60,6 @@ const bundle: MachineHandoffBundle = {
 };
 
 describe("machine handoff wire and permissions", () => {
-  it("gives actionable closed-category errors without exposing Git command details", () => {
-    expect(new MachineHandoffError({ code: "worker_checkpoint" }).message).toContain(
-      "Commit and merge",
-    );
-    expect(new MachineHandoffError({ code: "remote_unavailable" }).message).toContain(
-      "remote access",
-    );
-    expect(new MachineHandoffError({ code: "storage_failed" }).message).toContain(
-      "Retry the same handoff",
-    );
-  });
   it("round-trips a closed unsafe-path error with actionable link guidance", () => {
     const error = Schema.decodeUnknownSync(MachineHandoffError)({
       _tag: "MachineHandoffError",

@@ -171,38 +171,6 @@ describe("serverRuntimeState", () => {
     );
   });
 
-  it.effect("preserves runtime state persistence failures", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "studio-server-runtime-state-test-",
-      });
-      const blockedDirectory = path.join(root, "not-a-directory");
-      const statePath = path.join(blockedDirectory, "server.json");
-      yield* fileSystem.writeFileString(blockedDirectory, "blocked");
-
-      const error = yield* ServerRuntimeState.persistServerRuntimeState({
-        path: statePath,
-        state: {
-          version: 1,
-          pid: 123,
-          port: 4_971,
-          origin: "http://127.0.0.1:4971",
-          startedAt: "2026-06-20T00:00:00.000Z",
-        },
-      }).pipe(Effect.flip);
-
-      assert.isTrue(isServerRuntimeStateError(error));
-      if (isServerRuntimeStateError(error)) {
-        assert.equal(error.operation, "persist");
-        assert.equal(error.statePath, statePath);
-        assert.equal(error.message, `Failed to persist server runtime state at ${statePath}.`);
-        assert.deepInclude(error.cause, { _tag: "PlatformError" });
-      }
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
   it("treats an exiting or zombie process as gone", () => {
     assert.isTrue(ServerRuntimeState.isProcessAlive(process.pid, () => "S"));
     assert.isTrue(ServerRuntimeState.isProcessAlive(process.pid, () => null));

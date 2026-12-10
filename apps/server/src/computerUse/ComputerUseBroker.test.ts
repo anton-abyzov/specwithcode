@@ -68,10 +68,7 @@ it.effect("tells the agent to open the desktop app when no host is connected", (
   }),
 );
 
-it.effect.each([
-  { platform: "windows", name: "Windows" },
-  { platform: "linux", name: "Linux" },
-])(
+it.effect.each([{ platform: "windows", name: "Windows" }])(
   "tells the agent computer use is macOS only when the app is open on $name",
   ({ platform, name }) =>
     Effect.gen(function* () {

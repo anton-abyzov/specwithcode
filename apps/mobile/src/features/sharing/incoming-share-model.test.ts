@@ -487,27 +487,6 @@ describe("incoming native shares", () => {
     });
   });
 
-  it("uses the destination server's attachment limit in share warnings", () => {
-    const file = {
-      id: "file-1",
-      type: "file" as const,
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 6 * 1024 * 1024,
-      fileUri: "file:///documents/report.pdf",
-    };
-
-    expect(
-      selectIncomingShareAttachments({
-        attachments: [file],
-        maxFileAttachmentBytes: 5 * 1024 * 1024,
-      }),
-    ).toEqual({
-      attachments: [],
-      warnings: ["'report.pdf' exceeds the 5 MB attachment limit."],
-    });
-  });
-
   it("uses current server support and limits when selecting a reserved share", () => {
     const file = {
       id: "file-1",

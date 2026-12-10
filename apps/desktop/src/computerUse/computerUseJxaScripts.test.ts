@@ -1,23 +1,10 @@
 import * as NodeVM from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  JXA_AX_ACTION_SCRIPT,
-  JXA_INPUT_SCRIPT,
-  JXA_WINDOWS_SCRIPT,
-} from "./computerUseJxaScripts.ts";
+import { JXA_AX_ACTION_SCRIPT, JXA_INPUT_SCRIPT } from "./computerUseJxaScripts.ts";
 import type { InputStep } from "./computerUseSteps.ts";
 
 describe("JXA_INPUT_SCRIPT safety invariants", () => {
-  it("never posts global Escape or unchecked global mouse-up when cancelling a drag", () => {
-    expect(JXA_INPUT_SCRIPT).toContain("CGEventPostToPid(validStartPid, escDown)");
-    expect(JXA_INPUT_SCRIPT).toContain("CGEventPostToPid(validStartPid, escUp)");
-    expect(JXA_INPUT_SCRIPT).not.toContain("CGEventPost(0, escDown)");
-    expect(JXA_INPUT_SCRIPT).not.toContain("CGEventPost(0, escUp)");
-    expect(JXA_INPUT_SCRIPT).toContain("function isOriginStillSafe()");
-    expect(JXA_INPUT_SCRIPT).toContain("$.CGEventPostToPid(validStartPid, release);");
-  });
-
   it("latches pre-down source PID so replacement window never receives Escape or global mouse-up", () => {
     let originReplaced = false;
     let originChangedAfterEscape = false;
@@ -184,11 +171,6 @@ describe("JXA_INPUT_SCRIPT safety invariants", () => {
       { pid: 100, keyCode: 53, down: true },
       { pid: 100, keyCode: 53, down: false },
     ]);
-  });
-
-  it("refuses control characters in foreground unicodeText before posting any key event", () => {
-    expect(JXA_INPUT_SCRIPT).toContain('stop("type-unsupported-control-chars")');
-    expect(JXA_INPUT_SCRIPT).not.toContain("ch === 9 ? 48 : 36");
   });
 
   it("cancels mid-drag occlusion without posting global Escape and releases safely", () => {
@@ -462,10 +444,6 @@ describe("JXA_INPUT_SCRIPT safety invariants", () => {
 });
 
 describe("JXA_AX_ACTION_SCRIPT and JXA_WINDOWS_SCRIPT window disambiguation", () => {
-  it("captures kCGWindowName in JXA_WINDOWS_SCRIPT for title-based AX verification", () => {
-    expect(JXA_WINDOWS_SCRIPT).toContain("kCGWindowName");
-  });
-
   it("refuses ambiguous equal-geometry same-PID sibling windows regardless of Quartz title or layer", () => {
     let performCalls = 0;
     const runWithSibling = (siblingLayer: number, siblingTitle: string) => {

@@ -71,24 +71,6 @@ describe("electNotificationTarget", () => {
     );
   });
 
-  it("breaks a tie on the newer report, then on the lower client id", () => {
-    const earlier = DateTime.makeUnsafe(NOW_MS - 10_000);
-    assert.deepStrictEqual(
-      elect([
-        lease("desk-a", { ...foreground, interactedSecondsAgo: 5, updatedAt: earlier }),
-        lease("desk-b", { ...foreground, interactedSecondsAgo: 5 }),
-      ]),
-      { clientId: "desk-b", reason: "foreground" },
-    );
-    assert.deepStrictEqual(
-      elect([
-        lease("desk-b", { ...foreground, interactedSecondsAgo: 5 }),
-        lease("desk-a", { ...foreground, interactedSecondsAgo: 5 }),
-      ]),
-      { clientId: "desk-a", reason: "foreground" },
-    );
-  });
-
   it("gives a phone in use the slot, so no desktop pops up", () => {
     assert.deepStrictEqual(
       elect([

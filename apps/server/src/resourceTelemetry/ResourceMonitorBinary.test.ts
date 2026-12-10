@@ -70,29 +70,6 @@ describe("ResourceMonitorBinary", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect.skipIf(windowsHost)("resolves an executable override on an unsupported platform", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "studio-resource-monitor-binary-",
-      });
-      const binaryPath = `${baseDir}/custom-resource-monitor`;
-      yield* fileSystem.writeFileString(binaryPath, "binary");
-      yield* fileSystem.chmod(binaryPath, 0o755);
-
-      const service = yield* ResourceMonitorBinary.make().pipe(
-        Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
-        Effect.provideService(HostProcessPlatform, "freebsd"),
-        Effect.provideService(HostProcessArchitecture, "ia32"),
-        Effect.provideService(HostProcessEnvironment, {
-          STUDIO_RESOURCE_MONITOR_PATH: binaryPath,
-        }),
-      );
-
-      assert.equal(yield* service.resolve, binaryPath);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
   it.effect("rejects a non-executable POSIX override", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

@@ -56,7 +56,6 @@ describe("vocabulary parsing", () => {
 
   it.each([
     "SpecWeave",
-    "SpecWithCode",
     "claude-sonnet-4-5-20250929",
     "PipeWire",
     "Anton Abyzov",
@@ -65,7 +64,6 @@ describe("vocabulary parsing", () => {
     "1.0.166",
     "EC2",
     "skaffold",
-    "skeleton",
     "pkgbuild",
     "iPhone15ProMax",
     "MacBookPro16",

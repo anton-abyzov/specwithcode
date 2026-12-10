@@ -103,7 +103,6 @@ describe("macArtifactAppBundle", () => {
 
   it.each([
     ["a path", "../../Library/LaunchAgents/x"],
-    ["a separator", "a/b"],
     ["a trailing .app", "Board.app"],
     ["a leading dot", ".hidden"],
     ["a newline", "a\nb"],

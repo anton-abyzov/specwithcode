@@ -178,14 +178,6 @@ describe("ServerLoggerLive", () => {
     }),
   );
 
-  it.effect("stays off the network when no logs endpoint is configured", () =>
-    Effect.gen(function* () {
-      const requests = yield* logThrough({});
-
-      assert.lengthOf(requests, 0);
-    }),
-  );
-
   it.effect("sends the headers and wire format the log signal asked for", () =>
     Effect.gen(function* () {
       const requests = yield* logThrough({

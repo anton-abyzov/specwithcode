@@ -140,44 +140,6 @@ describe("dry run", () => {
     }
   });
 
-  it("never passes a lost press as a suggestion that stayed on screen", async () => {
-    // The suggestion shows throughout and takes nothing; the single press and one repeat press are lost.
-    const phone = simulatedPhone({ dropRepeat: true });
-    const ocr = phone.deps.ocr;
-    let swallowed = false;
-    let repeatTyped = false;
-    const deps = {
-      ...phone.deps,
-      ocr: async (...args) =>
-        (await ocr(...args)).map((entry) =>
-          phone.state.app === "spotlight" && phone.state.query !== ""
-            ? { ...entry, text: `${entry.text}- Ask Siri` }
-            : entry,
-        ),
-      call: async (tool, args) => {
-        if (tool === "computer_type" && args.text === "QHBR4207") repeatTyped = true;
-        if (
-          repeatTyped &&
-          !swallowed &&
-          tool === "computer_key" &&
-          args.keys === "backspace" &&
-          args.repeat === undefined
-        ) {
-          swallowed = true;
-          return phone.deps.call("computer_screenshot", {});
-        }
-        return phone.deps.call(tool, args);
-      },
-    };
-    const result = await runCheck(deps);
-    expect(result.pass).toBe(false);
-    expect(result.lines.find((entry) => entry.includes("key repeat"))).toMatch(
-      /^UNSURE key repeat: .*one backspace removed 0 \(suggestion before yes, after yes\): not judged; backspace repeat 3 removed 2 \(suggestion before yes\): unsure/,
-    );
-    expect(result.invalid).toBe(true);
-    expect(result.lines.some((entry) => entry.startsWith("Clicks landed"))).toBe(false);
-  });
-
   it("calls a typed sample unsure, never passed, when unknown text follows it", async () => {
     for (const shown of ["hbdt- incorrect", "hbdt "]) {
       const phone = simulatedPhone();

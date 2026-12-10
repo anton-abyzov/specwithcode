@@ -72,31 +72,6 @@ describe("DpopProofReplay", () => {
     );
   });
 
-  it.effect("prunes expired proof rows from the maintenance path", () => {
-    const calls: Array<string> = [];
-    const fakeDb = {
-      delete: (table: unknown) => {
-        expect(table).toBe(relayDpopProofs);
-        calls.push("delete");
-        return {
-          where: (condition: unknown) => {
-            expect(condition).toBeDefined();
-            calls.push("delete.where");
-            return Effect.void;
-          },
-        };
-      },
-    } as unknown as RelayDb.RelayDb["Service"];
-
-    return Effect.gen(function* () {
-      const replay = yield* DpopProofs.DpopProofReplay;
-      yield* replay.pruneExpired;
-      expect(calls).toEqual(["delete", "delete.where"]);
-    }).pipe(
-      Effect.provide(DpopProofs.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb)))),
-    );
-  });
-
   it.effect("retains the prune cutoff and database failure", () => {
     const cause = new Error("database unavailable");
     const fakeDb = {

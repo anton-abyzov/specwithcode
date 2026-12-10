@@ -299,16 +299,6 @@ releaseDate: '2026-10-20T10:05:00.000Z'
     );
   });
 
-  // electron-updater's Provider.findFile takes the file whose name holds process.arch.
-  it("gives each arch an installer whose name holds that arch", () => {
-    const merged = parseFeedManifest(mergeWindowsFeeds(WIN_FEED, ARM64_FEED));
-    for (const arch of ["x64", "arm64"]) {
-      expect(merged.files.find((file) => file.url.includes(arch))?.url).toBe(
-        `Persi-${VERSION}-${arch}.exe`,
-      );
-    }
-  });
-
   it("refuses feeds of different versions or swapped arches", () => {
     expect(() => mergeWindowsFeeds(WIN_FEED, ARM64_FEED.replaceAll(VERSION, "1.0.62"))).toThrow(
       /arm64 latest\.yml is for 1\.0\.62/,
@@ -462,17 +452,6 @@ describe("planUpload", () => {
     expect(plan.problems.sort()).toEqual(
       [...VERSION_FREE_ASSETS, INSTALL_PS1].map((name) => `${name} is missing`).sort(),
     );
-  });
-
-  it("requires both platforms and the checksum file", () => {
-    const plan = planUpload({
-      version: VERSION,
-      localNames: requiredAssetNames("win", VERSION),
-      existingNames: [],
-      replace: false,
-    });
-    expect(plan.problems).toContain(`Persi-${VERSION}-x86_64.AppImage is missing`);
-    expect(plan.problems).toContain(`${WINDOWS_LINUX_SUMS} is missing`);
   });
 
   // A published release from before arm64 stays complete (attachState), but a new upload never

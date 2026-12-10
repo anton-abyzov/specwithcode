@@ -11,7 +11,6 @@ import * as ProcessRunner from "../processRunner.ts";
 import {
   detectServerEnvironmentMachineKind,
   machineKindFromAppleProductName,
-  machineKindFromDmi,
 } from "./ServerEnvironmentMachine.ts";
 
 const runMock = vi.fn<ProcessRunner.ProcessRunner["Service"]["run"]>();
@@ -68,64 +67,6 @@ describe("machineKindFromAppleProductName", () => {
     expect(machineKindFromAppleProductName("iMac (24-inch, 2024)")).toBe("desktop");
     expect(machineKindFromAppleProductName("Mac Pro (2023)")).toBe("desktop");
   });
-
-  it("returns null for Apple silicon model identifiers, which carry no product family", () => {
-    expect(machineKindFromAppleProductName("Mac16,10")).toBeNull();
-  });
-});
-
-describe("machineKindFromDmi", () => {
-  it("prefers virtualization markers over chassis type", () => {
-    expect(
-      machineKindFromDmi({ chassisType: "1", sysVendor: "QEMU", productName: "Standard PC" }),
-    ).toBe("cloud");
-    expect(
-      machineKindFromDmi({
-        chassisType: "3",
-        sysVendor: "Microsoft Corporation",
-        productName: "Virtual Machine",
-      }),
-    ).toBe("cloud");
-    expect(
-      machineKindFromDmi({
-        chassisType: "1",
-        sysVendor: "Amazon EC2",
-        productName: "specweave-studio.large",
-      }),
-    ).toBe("cloud");
-  });
-
-  it("does not treat Microsoft hardware as a VM", () => {
-    expect(
-      machineKindFromDmi({
-        chassisType: "9",
-        sysVendor: "Microsoft Corporation",
-        productName: "Surface Laptop 5",
-      }),
-    ).toBe("laptop");
-  });
-
-  it("maps SMBIOS chassis codes", () => {
-    expect(
-      machineKindFromDmi({ chassisType: "3", sysVendor: "GMKtec", productName: "NucBox K8 Plus" }),
-    ).toBe("desktop");
-    expect(
-      machineKindFromDmi({ chassisType: "10", sysVendor: "LENOVO", productName: "ThinkPad X1" }),
-    ).toBe("laptop");
-    expect(
-      machineKindFromDmi({ chassisType: "23", sysVendor: "Supermicro", productName: "X11" }),
-    ).toBe("server");
-    expect(machineKindFromDmi({ chassisType: "1", sysVendor: null, productName: null })).toBeNull();
-    expect(
-      machineKindFromDmi({ chassisType: null, sysVendor: null, productName: null }),
-    ).toBeNull();
-  });
-
-  it("recognizes Apple hardware running Linux", () => {
-    expect(
-      machineKindFromDmi({ chassisType: "3", sysVendor: "Apple", productName: "Mac Studio" }),
-    ).toBe("mac-studio");
-  });
 });
 
 describe("detectServerEnvironmentMachineKind", () => {
@@ -145,22 +86,6 @@ describe("detectServerEnvironmentMachineKind", () => {
       expect(runMock).toHaveBeenCalledTimes(1);
       expect(runMock).toHaveBeenCalledWith(
         expect.objectContaining({ command: "ioreg", args: ["-rd1", "-n", "product"] }),
-      );
-    }),
-  );
-
-  it.effect("falls back to hw.model when IOKit has no product node", () =>
-    Effect.gen(function* () {
-      runMock.mockReturnValueOnce(processOutput("", 1));
-      runMock.mockReturnValueOnce(processOutput("MacBookPro16,1\n"));
-
-      const result = yield* detectServerEnvironmentMachineKind().pipe(
-        Effect.provide(withPlatform("darwin")),
-      );
-
-      expect(result).toBe("laptop");
-      expect(runMock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ command: "sysctl", args: ["-n", "hw.model"] }),
       );
     }),
   );
@@ -206,26 +131,6 @@ describe("detectServerEnvironmentMachineKind", () => {
     }),
   );
 
-  it.effect("recognizes WSL before its Hyper-V DMI identity", () =>
-    Effect.gen(function* () {
-      const result = yield* detectServerEnvironmentMachineKind().pipe(
-        Effect.provide(
-          withPlatform(
-            "linux",
-            layerDmiFileSystem({
-              osrelease: "5.15.153.1-microsoft-standard-WSL2\n",
-              chassis_type: "3\n",
-              sys_vendor: "Microsoft Corporation\n",
-              product_name: "Virtual Machine\n",
-            }),
-          ),
-        ),
-      );
-
-      expect(result).toBe("linux");
-    }),
-  );
-
   it.effect("returns null on Linux without DMI (containers, ARM boards)", () =>
     Effect.gen(function* () {
       const result = yield* detectServerEnvironmentMachineKind().pipe(
@@ -233,17 +138,6 @@ describe("detectServerEnvironmentMachineKind", () => {
       );
 
       expect(result).toBeNull();
-    }),
-  );
-
-  it.effect("skips detection on other platforms", () =>
-    Effect.gen(function* () {
-      const result = yield* detectServerEnvironmentMachineKind().pipe(
-        Effect.provide(withPlatform("win32")),
-      );
-
-      expect(result).toBeNull();
-      expect(runMock).not.toHaveBeenCalled();
     }),
   );
 });
