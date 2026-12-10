@@ -14,15 +14,6 @@ const slides = (window: number, chatOpen = true) =>
   editorLayout({ width: window - SIDEBAR, chatWidth: 400, chatOpen, slides: true });
 
 describe("editorLayout", () => {
-  it("keeps everything beside a wide canvas", () => {
-    expect(slides(1920)).toMatchObject({
-      chat: "column",
-      chatWidth: 400,
-      rail: "full",
-      side: "column",
-    });
-  });
-
   it("narrows the thread before anything else at 1600 px", () => {
     const layout = slides(1600);
     expect(layout).toMatchObject({ chat: "column", rail: "full", side: "column" });

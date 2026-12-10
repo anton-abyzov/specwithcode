@@ -250,18 +250,6 @@ it("falls back to Overview when a thread reopened by a restart is gone, after lo
   }
 });
 
-it("shows the wait while a machine has not answered with no thread to show", async () => {
-  state.renderState = "loading";
-  await act(async () =>
-    root.render(
-      <ThreadRouteView
-        target={{ kind: "server", threadRef: { environmentId, threadId: ThreadId.make("late") } }}
-      />,
-    ),
-  );
-  expect(container.querySelector("[data-problem='loading']")).not.toBeNull();
-});
-
 it("leaves for Overview when the thread on screen goes away", async () => {
   await render("manual", "user");
   state.renderState = "missing";

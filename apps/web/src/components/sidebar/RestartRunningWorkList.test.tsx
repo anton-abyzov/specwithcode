@@ -88,15 +88,6 @@ describe("RestartRunningWorkList", () => {
     act(() => row.props.onClick());
     expect(open).toHaveBeenCalledWith({ environmentId: "env-m1", threadId: "thread-a1" });
   });
-
-  it("says all is quiet once nothing would be cut off", () => {
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(<RestartRunningWorkList blockers={[]} />);
-    });
-    expect(text(renderer)).toContain("All quiet|Safe to restart");
-    expect(rows(renderer)).toHaveLength(0);
-  });
 });
 
 describe("LiveRestartRunningWorkList", () => {

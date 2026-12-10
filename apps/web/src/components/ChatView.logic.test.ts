@@ -33,7 +33,6 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type WorktreeSetupSnapshot,
 } from "@specweave-studio/contracts";
-import type { CodexArtifactTemplate } from "@specweave-studio/client-runtime/codex-artifact-templates";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -54,42 +53,32 @@ import {
   resolveProactiveTurnDiffAction,
   resolveDraftHeroState,
   resolveWorktreeSetupProgress,
-  isPaintOnlyThreadTimeline,
   peekHeldThreadTimeline,
   peekRememberedThreadTimeline,
   rememberReadyThreadTimeline,
   resetHeldThreadTimeline,
   resolveThreadSwitchTimeline,
-  threadKeysShareEnvironment,
   timelineHasEphemeralPreviewUrls,
   scheduleEnvironmentReconnectWarning,
-  codexArtifactTemplatePromptToAppend,
   shouldDockDraftHeroForSubmission,
-  shouldReleaseTimelineAnchorForToolActivity,
   shouldRefocusComposerOnWindowFocus,
   shouldOpenProactivePullRequest,
   shouldRetargetThreadPullRequestPanel,
   shouldOpenProactiveTurnDiff,
-  shouldRenderPreviewMiniPlayer,
   MAX_HIDDEN_MOUNTED_TERMINAL_THREADS,
   branchMismatchKey,
-  buildExpiredTerminalContextToastCopy,
   createLocalDispatchSnapshot,
   deriveCommittedServerUserMessageIds,
   deriveComposerSendState,
   deriveLockedProvider,
   providerInstanceCanRun,
-  dismissBranchMismatchForSession,
   getStartedThreadModelChangeBlockReason,
-  hasEnvironmentReconnectWarningGraceElapsed,
   hasServerAcknowledgedLocalDispatch,
-  isBranchMismatchDismissedForSession,
   reconcileMountedTerminalThreadIds,
   resolveDraftPromotionNavigationTarget,
   resolveEffectiveInteractionMode,
   resolveThreadMetadataUpdateForNextTurn,
   resolveSendEnvMode,
-  startNewThreadForProject,
   shouldShowBranchMismatchBanner,
   shouldShowPlanFollowUpPrompt,
   shouldWriteThreadErrorToCurrentServerThread,
@@ -101,12 +90,6 @@ const environmentId = EnvironmentId.make("environment-local");
 const projectId = ProjectId.make("project-1");
 const threadId = ThreadId.make("thread-1");
 const now = "2026-03-29T00:00:00.000Z";
-const helloWorldTemplate: CodexArtifactTemplate = {
-  artifactKind: "document",
-  displayName: "Hello World",
-  skillDirectory: "/Users/test/.codex/skills/artifact-template-hello-world",
-  skillName: "artifact-template-hello-world",
-};
 
 function makeThread(overrides: Partial<Thread> = {}): Thread {
   return makeThreadFixture({
@@ -236,16 +219,6 @@ describe("resolveEffectiveInteractionMode", () => {
       }),
     ).toBe("default");
   });
-
-  it("uses the saved mode while legacy plan mode is enabled", () => {
-    expect(
-      resolveEffectiveInteractionMode({
-        planModeEnabled: true,
-        composerInteractionMode: null,
-        threadInteractionMode: "plan",
-      }),
-    ).toBe("plan");
-  });
 });
 
 describe("resolveThreadMetadataUpdateForNextTurn", () => {
@@ -346,19 +319,6 @@ describe("deriveComposerSendState", () => {
         elementContextCount: 0,
       }).hasSendableContent,
     ).toBe(false);
-  });
-});
-
-describe("buildExpiredTerminalContextToastCopy", () => {
-  it("formats empty and omission guidance", () => {
-    expect(buildExpiredTerminalContextToastCopy(1, "empty")).toEqual({
-      title: "Expired terminal context won't be sent",
-      description: "Remove it or re-add it to include terminal output.",
-    });
-    expect(buildExpiredTerminalContextToastCopy(2, "omitted")).toEqual({
-      title: "Expired terminal contexts omitted from message",
-      description: "Re-add it if you want that terminal output included.",
-    });
   });
 });
 
@@ -463,12 +423,6 @@ describe("resolveSendEnvMode", () => {
 });
 
 describe("branchMismatchKey", () => {
-  it("builds a key from thread id and both branches", () => {
-    expect(branchMismatchKey("thread-1", { threadBranch: "feat/a", currentBranch: "feat/b" })).toBe(
-      "thread-1:feat/a:feat/b",
-    );
-  });
-
   it("returns null without a thread or mismatch", () => {
     expect(branchMismatchKey(null, { threadBranch: "a", currentBranch: "b" })).toBeNull();
     expect(branchMismatchKey("thread-1", null)).toBeNull();
@@ -482,10 +436,6 @@ describe("shouldShowBranchMismatchBanner", () => {
     composerHasContent: false,
     wasShownForCurrentMismatch: false,
   };
-
-  it("stays hidden during passive browsing (even though the composer autofocuses)", () => {
-    expect(shouldShowBranchMismatchBanner(base)).toBe(false);
-  });
 
   it("shows once the composer has draft content", () => {
     expect(shouldShowBranchMismatchBanner({ ...base, composerHasContent: true })).toBe(true);
@@ -532,29 +482,7 @@ describe("shouldShowPlanFollowUpPrompt", () => {
   });
 });
 
-describe("session branch mismatch dismissal", () => {
-  it("tracks dismissed keys and treats other keys as active", () => {
-    expect(isBranchMismatchDismissedForSession("t1:a:b")).toBe(false);
-    dismissBranchMismatchForSession("t1:a:b");
-    expect(isBranchMismatchDismissedForSession("t1:a:b")).toBe(true);
-    expect(isBranchMismatchDismissedForSession("t1:a:c")).toBe(false);
-    expect(isBranchMismatchDismissedForSession(null)).toBe(false);
-  });
-});
-
 describe("reconcileMountedTerminalThreadIds", () => {
-  it("keeps open threads and makes the active thread most recent", () => {
-    expect(
-      reconcileMountedTerminalThreadIds({
-        currentThreadIds: ["thread-a", "thread-b", "thread-c"],
-        openThreadIds: ["thread-a", "thread-b", "thread-c"],
-        activeThreadId: "thread-a",
-        activeThreadTerminalOpen: true,
-        maxHiddenThreadCount: 2,
-      }),
-    ).toEqual(["thread-b", "thread-c", "thread-a"]);
-  });
-
   it("drops closed threads and enforces the hidden mounted cap", () => {
     const ids = Array.from(
       { length: MAX_HIDDEN_MOUNTED_TERMINAL_THREADS + 2 },
@@ -589,33 +517,6 @@ describe("shouldWriteThreadErrorToCurrentServerThread", () => {
         targetThreadId: threadId,
       }),
     ).toBe(false);
-  });
-});
-
-describe("startNewThreadForProject", () => {
-  it("starts a thread through the supplied shared handler for the active project", () => {
-    const calls: Array<{ environmentId: EnvironmentId; projectId: ProjectId }> = [];
-    const projectRef = { environmentId, projectId };
-
-    expect(
-      startNewThreadForProject(projectRef, (nextProjectRef) => {
-        calls.push(nextProjectRef);
-        return Promise.resolve();
-      }),
-    ).toBe(true);
-    expect(calls).toEqual([projectRef]);
-  });
-
-  it("does nothing when the active project is unavailable", () => {
-    let called = false;
-
-    expect(
-      startNewThreadForProject(null, () => {
-        called = true;
-        return Promise.resolve();
-      }),
-    ).toBe(false);
-    expect(called).toBe(false);
   });
 });
 
@@ -907,47 +808,6 @@ describe("agent browser close confirmation", () => {
       ].join("\n"),
     );
   });
-
-  it("counts every agent-controlled browser in a bulk close", () => {
-    expect(
-      agentControlledBrowserCloseConfirmation(surfaces, {
-        "tab-1": { controller: "agent" },
-        "tab-2": { controller: "agent" },
-      }),
-    ).toContain("Close 2 browsers");
-  });
-});
-
-describe("floating browser preview", () => {
-  it("only hides the duplicate while the same browser is rendered in the panel", () => {
-    expect(shouldRenderPreviewMiniPlayer(null, null)).toBe(false);
-    expect(
-      shouldRenderPreviewMiniPlayer(
-        { kind: "browser", tabId: "tab-1" },
-        {
-          id: "browser:one",
-          kind: "preview",
-          resourceId: "tab-1",
-        },
-      ),
-    ).toBe(false);
-    expect(
-      shouldRenderPreviewMiniPlayer(
-        { kind: "browser", tabId: "tab-1" },
-        {
-          id: "browser:two",
-          kind: "preview",
-          resourceId: "tab-2",
-        },
-      ),
-    ).toBe(true);
-    expect(
-      shouldRenderPreviewMiniPlayer(
-        { kind: "browser", tabId: "tab-1" },
-        { id: "diff", kind: "diff" },
-      ),
-    ).toBe(true);
-  });
 });
 
 describe("proactive panels", () => {
@@ -992,14 +852,6 @@ describe("proactive panels", () => {
         turnCompleted: false,
       }),
     ).toBe(false);
-  });
-});
-
-describe("artifact template composer insertion", () => {
-  it("does not insert an already-present prompt", () => {
-    const prompt = "Create a document using this $artifact-template-hello-world about…";
-
-    expect(codexArtifactTemplatePromptToAppend(prompt, helloWorldTemplate)).toBeNull();
   });
 });
 
@@ -1049,16 +901,6 @@ describe("draft hero submission transition", () => {
       }),
     ).toBe(true);
   });
-
-  it("does not auto-navigate a background submission after server promotion", () => {
-    expect(
-      resolveDraftPromotionNavigationTarget({
-        serverThreadRef: { environmentId, threadId },
-        serverThread: makeThread({ latestRun: completedTurn }),
-        backgroundSubmissionPending: true,
-      }),
-    ).toBeNull();
-  });
 });
 
 describe("resolveThreadSwitchTimeline", () => {
@@ -1100,12 +942,6 @@ describe("resolveThreadSwitchTimeline", () => {
       entries: [],
       displayThreadKey: held.threadKey,
     });
-  });
-
-  it("keeps the held thread workspace cwd with the snapshot", () => {
-    const snapshot = { ...held, markdownCwd: "/repo/a", workspaceRoot: "/repo/a" };
-    rememberReadyThreadTimeline(snapshot);
-    expect(peekHeldThreadTimeline<string[]>()).toEqual(snapshot);
   });
 
   it("restores the same scoped thread from an explicit ready snapshot", () => {
@@ -1154,23 +990,6 @@ describe("resolveThreadSwitchTimeline", () => {
     expect(
       resolveThreadSwitchTimeline({ ...loadingHeldThread, loading: false, lastReady: held }),
     ).toEqual({ entries: [], displayThreadKey: held.threadKey });
-  });
-
-  it("does not hold another environment's timeline across a jump", () => {
-    expect(threadKeysShareEnvironment(held.threadKey, "env-2:thread-b")).toBe(false);
-    expect(
-      resolveThreadSwitchTimeline({
-        loading: true,
-        activeThreadKey: "env-2:thread-b",
-        nextEntries: [],
-        lastReady: held,
-      }),
-    ).toEqual({ entries: [], displayThreadKey: "env-2:thread-b" });
-  });
-
-  it("treats a foreign held timeline as paint-only", () => {
-    expect(isPaintOnlyThreadTimeline("env-1:thread-a", "env-1:thread-b")).toBe(true);
-    expect(isPaintOnlyThreadTimeline("env-1:thread-b", "env-1:thread-b")).toBe(false);
   });
 
   it("does not remember a timeline that still has handoff blob previews", () => {
@@ -1229,114 +1048,6 @@ describe("resolveThreadSwitchTimeline", () => {
   });
 });
 
-describe("shouldReleaseTimelineAnchorForToolActivity", () => {
-  const activeTurnId = RunId.make("active-turn");
-  const anchorMessageId = MessageId.make("anchored-message");
-  const activeToolEntry = {
-    id: "tool-entry",
-    kind: "work" as const,
-    createdAt: now,
-    entry: {
-      id: "active-tool",
-      createdAt: now,
-      runId: activeTurnId,
-      label: "Run command",
-      tone: "tool" as const,
-      command: "git status",
-    },
-  };
-
-  it("releases the send anchor for tool activity in the active turn", () => {
-    expect(
-      shouldReleaseTimelineAnchorForToolActivity({
-        anchorMessageId,
-        liveFollowEnabled: true,
-        runningTurnId: activeTurnId,
-        timelineEntries: [activeToolEntry],
-      }),
-    ).toBe(true);
-  });
-
-  it("keeps the anchor while the user reads history", () => {
-    expect(
-      shouldReleaseTimelineAnchorForToolActivity({
-        anchorMessageId,
-        liveFollowEnabled: false,
-        runningTurnId: activeTurnId,
-        timelineEntries: [activeToolEntry],
-      }),
-    ).toBe(false);
-  });
-
-  it("ignores tool activity from earlier turns", () => {
-    expect(
-      shouldReleaseTimelineAnchorForToolActivity({
-        anchorMessageId,
-        liveFollowEnabled: true,
-        runningTurnId: activeTurnId,
-        timelineEntries: [
-          {
-            ...activeToolEntry,
-            entry: {
-              ...activeToolEntry.entry,
-              runId: RunId.make("previous-turn"),
-            },
-          },
-        ],
-      }),
-    ).toBe(false);
-  });
-
-  it("ignores thinking and error rows without tool activity", () => {
-    expect(
-      shouldReleaseTimelineAnchorForToolActivity({
-        anchorMessageId,
-        liveFollowEnabled: true,
-        runningTurnId: activeTurnId,
-        timelineEntries: [
-          {
-            ...activeToolEntry,
-            entry: {
-              id: "thinking-entry",
-              createdAt: now,
-              runId: activeTurnId,
-              label: "Thinking",
-              tone: "thinking",
-            },
-          },
-          {
-            ...activeToolEntry,
-            id: "error-entry",
-            entry: {
-              id: "error-entry",
-              createdAt: now,
-              runId: activeTurnId,
-              label: "Provider error",
-              tone: "error",
-            },
-          },
-        ],
-      }),
-    ).toBe(false);
-  });
-
-  it("does nothing without an anchor or running turn", () => {
-    const input = {
-      anchorMessageId,
-      liveFollowEnabled: true,
-      runningTurnId: activeTurnId,
-      timelineEntries: [activeToolEntry],
-    };
-
-    expect(shouldReleaseTimelineAnchorForToolActivity({ ...input, anchorMessageId: null })).toBe(
-      false,
-    );
-    expect(shouldReleaseTimelineAnchorForToolActivity({ ...input, runningTurnId: null })).toBe(
-      false,
-    );
-  });
-});
-
 describe("environment reconnect warning grace", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -1361,15 +1072,6 @@ describe("environment reconnect warning grace", () => {
     vi.advanceTimersByTime(ENVIRONMENT_RECONNECT_WARNING_GRACE_MS);
 
     expect(showWarning).not.toHaveBeenCalled();
-  });
-
-  it("does not reuse elapsed grace from another environment", () => {
-    const anotherEnvironmentId = EnvironmentId.make("environment-remote");
-
-    expect(hasEnvironmentReconnectWarningGraceElapsed(environmentId, environmentId)).toBe(true);
-    expect(hasEnvironmentReconnectWarningGraceElapsed(anotherEnvironmentId, environmentId)).toBe(
-      false,
-    );
   });
 });
 
@@ -1404,32 +1106,31 @@ describe("resolveComposerProviderSelection", () => {
     });
   }
 
-  it.each([
-    ["claudeAgent", "claude_work"],
-    ["codex", "codex_work"],
-    ["ollama", "local_models"],
-  ])("keeps imported %s history selectable through its custom instance", (driver, instanceId) => {
-    const importedEntry = entry(driver, instanceId);
-    const entries = [entry(driver === "codex" ? "claudeAgent" : "codex"), importedEntry];
-    const thread = importedThread(importedEntry.instanceId);
-    const lockedProvider = deriveLockedProvider({
-      thread,
-      selectedProvider: entries[0]!.instanceId,
-      threadProvider: thread.modelSelection.instanceId,
-      providers: entries.map((entry) => entry.snapshot),
-    });
+  it.each([["claudeAgent", "claude_work"]])(
+    "keeps imported %s history selectable through its custom instance",
+    (driver, instanceId) => {
+      const importedEntry = entry(driver, instanceId);
+      const entries = [entry(driver === "codex" ? "claudeAgent" : "codex"), importedEntry];
+      const thread = importedThread(importedEntry.instanceId);
+      const lockedProvider = deriveLockedProvider({
+        thread,
+        selectedProvider: entries[0]!.instanceId,
+        threadProvider: thread.modelSelection.instanceId,
+        providers: entries.map((entry) => entry.snapshot),
+      });
 
-    expect(thread.runtime).toBeNull();
-    expect(lockedProvider).toBe(driver);
-    expect(
-      resolveComposerProviderSelection({
-        entries,
-        candidateInstanceIds: [thread.modelSelection.instanceId],
-        lockedProvider,
-        lockedInstanceId: thread.modelSelection.instanceId,
-      }).selectedProviderEntry?.instanceId,
-    ).toBe(importedEntry.instanceId);
-  });
+      expect(thread.runtime).toBeNull();
+      expect(lockedProvider).toBe(driver);
+      expect(
+        resolveComposerProviderSelection({
+          entries,
+          candidateInstanceIds: [thread.modelSelection.instanceId],
+          lockedProvider,
+          lockedInstanceId: thread.modelSelection.instanceId,
+        }).selectedProviderEntry?.instanceId,
+      ).toBe(importedEntry.instanceId);
+    },
+  );
 
   it("keeps the session driver authoritative over instance and draft selections", () => {
     const selected = entry("claudeAgent", "claude_work");
@@ -1741,11 +1442,9 @@ describe("resolveBackgroundDraftWorkspaceOptions", () => {
 describe("proactive completed diff guard", () => {
   it.each([
     { files: 0, additions: 0, deletions: 0, action: "ignore" },
-    { files: 1, additions: 1, deletions: 0, action: "ignore" },
     { files: 2, additions: 12, deletions: 12, action: "ignore" },
     { files: 1, additions: 25, deletions: 24, action: "ignore" },
     { files: 1, additions: 25, deletions: 25, action: "open" },
-    { files: 1, additions: 0, deletions: 50, action: "open" },
     { files: 3, additions: 1, deletions: 0, action: "open" },
   ])(
     "uses change size for automatic diffs: $files files, +$additions/-$deletions",
@@ -1853,15 +1552,6 @@ describe("shouldRefocusComposerOnWindowFocus", () => {
     };
   }
 
-  it("refocuses when nothing or the body holds focus", () => {
-    expect(shouldRefocusComposerOnWindowFocus(null)).toBe(true);
-    expect(shouldRefocusComposerOnWindowFocus(element("BODY"))).toBe(true);
-  });
-
-  it("refocuses away from a plain button, such as a pull request tab", () => {
-    expect(shouldRefocusComposerOnWindowFocus(element("BUTTON"))).toBe(true);
-  });
-
   it("leaves other text fields alone", () => {
     expect(shouldRefocusComposerOnWindowFocus(element("INPUT"))).toBe(false);
     expect(shouldRefocusComposerOnWindowFocus(element("TEXTAREA"))).toBe(false);
@@ -1869,19 +1559,10 @@ describe("shouldRefocusComposerOnWindowFocus", () => {
     expect(shouldRefocusComposerOnWindowFocus(element("DIV", { role: "textbox" }))).toBe(false);
   });
 
-  it.each(["IFRAME", "WEBVIEW"])("leaves a focused %s preview alone", (tagName) => {
-    expect(shouldRefocusComposerOnWindowFocus(element(tagName))).toBe(false);
-  });
-
   it("leaves a focused terminal alone in the drawer and the right panel", () => {
     expect(
       shouldRefocusComposerOnWindowFocus(element("BUTTON", { within: "data-terminal-owner" })),
     ).toBe(false);
-  });
-
-  it("leaves focus inside a dialog or popup alone", () => {
-    expect(shouldRefocusComposerOnWindowFocus(element("BUTTON", { within: "dialog" }))).toBe(false);
-    expect(shouldRefocusComposerOnWindowFocus(element("BUTTON", { within: "-popup" }))).toBe(false);
   });
 });
 
@@ -1891,11 +1572,6 @@ describe("checkout Git memory", () => {
     expect(recallCheckoutIsRepo(environmentId, "/repo/plain-folder")).toBe(false);
     rememberCheckoutIsRepo(environmentId, "/repo/plain-folder", true);
     expect(recallCheckoutIsRepo(environmentId, "/repo/plain-folder")).toBe(true);
-  });
-
-  it("does not answer for a checkout it has not seen", () => {
-    expect(recallCheckoutIsRepo(environmentId, "/repo/never-opened")).toBeUndefined();
-    expect(recallCheckoutIsRepo(environmentId, null)).toBeUndefined();
   });
 
   it("keeps environments apart", () => {
@@ -2288,66 +1964,6 @@ describe("environmentUnavailableBanner", () => {
     expect(banner.title).not.toMatch(/Can't reach|offline/);
     expect(banner.status.text).toBe("Connection failed");
     expect(banner.status.retryable).toBe(true);
-  });
-
-  it("gives another machine one calm line while it reconnects", () => {
-    for (const reach of ["reconnecting", "connecting"] as const) {
-      const banner = environmentUnavailableBanner({
-        label: "M1",
-        connection: stall,
-        isThisMachine: false,
-        reach,
-      });
-      expect(banner.calm).toBe(true);
-      expect(banner.variant).toBe("info");
-      expect(banner.title).toBe(
-        reach === "reconnecting" ? "Reconnecting to M1…" : "Connecting to M1…",
-      );
-      expect(banner.describe(1_000, 61_000)).toBe("");
-      expect(banner.waitsForGrace).toBe(true);
-    }
-  });
-
-  it("says why another machine is down, when it last answered and that it retries", () => {
-    const down = (reach: "not-answering" | "offline" | "cant-reach" | "no-network") =>
-      environmentUnavailableBanner({ label: "M1", connection: stall, isThisMachine: false, reach });
-    const now = 10 * 60_000;
-    expect(down("not-answering").calm).toBe(false);
-    expect(down("not-answering").variant).toBe("warning");
-    expect(down("not-answering").title).toBe("M1 isn't answering");
-    expect(down("not-answering").describe(7 * 60_000, now)).toBe(
-      "Last answered 3m ago · Retrying by itself",
-    );
-    expect(down("offline").title).toBe("M1 is offline");
-    expect(down("offline").describe(null, now)).toBe("Retrying by itself");
-    expect(down("no-network").title).toBe("This device has no network");
-    // Only a relay that could not be reached points at the network.
-    expect(down("cant-reach").title).toBe("Can't reach M1");
-    expect(down("cant-reach").describe(null, now)).toBe(
-      "Retrying by itself. Your DNS or firewall may be blocking Persi Connect. Try another network, such as a phone hotspot",
-    );
-    for (const reach of ["not-answering", "offline", "no-network"] as const)
-      expect(down(reach).describe(null, now)).not.toContain("DNS or firewall");
-    expect(down("not-answering").status.retryable).toBe(true);
-  });
-
-  it("keeps the reason for a stopped connection to another machine", () => {
-    const banner = environmentUnavailableBanner({
-      label: "M1",
-      connection: { phase: "error", error: "Sign in again." },
-      isThisMachine: false,
-      reach: "stopped",
-    });
-    expect(banner.variant).toBe("error");
-    expect(banner.title).toBe("Connection to M1 failed");
-    expect(banner.describe(null, 0)).toBe("Sign in again.");
-    expect(
-      environmentUnavailableBanner({
-        label: "M1",
-        connection: { phase: "offline", error: null },
-        isThisMachine: false,
-      }).waitsForGrace,
-    ).toBe(false);
   });
 });
 

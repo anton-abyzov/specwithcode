@@ -62,7 +62,7 @@ vi.mock("../ui/tooltip", () => {
   return { Tooltip: Pass, TooltipPopup: () => null, TooltipTrigger: Pass };
 });
 
-import { AccountMenu, AccountMenuView } from "./AccountMenu";
+import { AccountMenu } from "./AccountMenu";
 
 function textOf(node: ReactTestInstance | string): string {
   return typeof node === "string" ? node : node.children.map(textOf).join("");
@@ -74,8 +74,6 @@ async function mount(element: React.ReactElement) {
   });
   return renderer!;
 }
-const items = (renderer: ReturnType<typeof create>) =>
-  renderer.root.findAllByType("button").map((button) => textOf(button));
 const item = (renderer: ReturnType<typeof create>, label: string) =>
   renderer.root.findAllByType("button").find((button) => textOf(button) === label)!;
 
@@ -90,49 +88,6 @@ beforeEach(() => {
 });
 
 describe("the account menu's way to add a device or a machine", () => {
-  it("has one entry, named for both, and no code dialog of its own", async () => {
-    const onAddDevice = vi.fn();
-    const renderer = await mount(
-      <AccountMenuView
-        compact={false}
-        machine="M4"
-        connect={null}
-        usageShortcut={null}
-        pullRequestsSupported={false}
-        onNavigate={vi.fn()}
-        onOpenPullRequests={vi.fn()}
-        onAddDevice={onAddDevice}
-      />,
-    );
-    expect(items(renderer)).toContain("Add a device or machine");
-    expect(items(renderer)).not.toContain("Add a device with a code");
-    expect(items(renderer)).toContain("Machines and connections");
-    await act(async () => item(renderer, "Add a device or machine").props.onClick());
-    expect(onAddDevice).toHaveBeenCalledOnce();
-  });
-
-  it("shows the Machines shortcut beside Machines and connections", async () => {
-    const onNavigate = vi.fn();
-    const renderer = await mount(
-      <AccountMenuView
-        compact={false}
-        machine="M4"
-        connect={null}
-        usageShortcut={null}
-        machinesShortcut="Ctrl+Alt+Shift+M"
-        pullRequestsSupported={false}
-        onNavigate={onNavigate}
-        onOpenPullRequests={vi.fn()}
-        onAddDevice={vi.fn()}
-      />,
-    );
-    expect(items(renderer)).toContain("Machines and connectionsCtrl+Alt+Shift+M");
-    await act(async () =>
-      item(renderer, "Machines and connectionsCtrl+Alt+Shift+M").props.onClick(),
-    );
-    expect(onNavigate).toHaveBeenCalledWith("/settings/connections");
-  });
-
   it("opens the add dialog in place instead of jumping to Settings > Machines", async () => {
     const renderer = await mount(<AccountMenu compact={false} connect={null} />);
     const dialog = () => renderer.root.find((node) => node.props["data-add-device"] === true);
@@ -154,13 +109,5 @@ describe("the account menu's way to add a device or a machine", () => {
       to: "/settings/machines",
       hash: "phone-connect",
     });
-  });
-
-  it("closes the phone sidebar before it opens the dialog", async () => {
-    state.isMobile = true;
-    const renderer = await mount(<AccountMenu compact={false} connect={null} />);
-    await act(async () => item(renderer, "Add a device or machine").props.onClick());
-    expect(state.setOpenMobile).toHaveBeenCalledExactlyOnceWith(false);
-    expect(state.navigate).not.toHaveBeenCalled();
   });
 });

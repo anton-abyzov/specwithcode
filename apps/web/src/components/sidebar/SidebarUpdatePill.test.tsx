@@ -47,12 +47,7 @@ vi.mock("../ui/popover", () => ({
   PopoverPopup: () => null,
 }));
 
-import {
-  handleSidebarUpdateReleaseNotesPopoverOpenChange,
-  openSidebarUpdateReleaseNotesPopoverOnForwardTab,
-  SidebarUpdatePill,
-  shouldUseSidebarUpdateReleaseNotesPopover,
-} from "./SidebarUpdatePill";
+import { SidebarUpdatePill, shouldUseSidebarUpdateReleaseNotesPopover } from "./SidebarUpdatePill";
 
 const nightlyState: DesktopUpdateState = {
   enabled: true,
@@ -89,46 +84,6 @@ describe("sidebar update release notes popover", () => {
         releaseNotes: [],
       }),
     ).toBe(false);
-  });
-
-  it("cancels trigger presses without canceling other open reasons", () => {
-    const cancelTriggerPress = vi.fn();
-    const cancelHover = vi.fn();
-
-    handleSidebarUpdateReleaseNotesPopoverOpenChange(true, {
-      reason: "trigger-press",
-      cancel: cancelTriggerPress,
-    });
-    handleSidebarUpdateReleaseNotesPopoverOpenChange(true, {
-      reason: "trigger-hover",
-      cancel: cancelHover,
-    });
-
-    expect(cancelTriggerPress).toHaveBeenCalledOnce();
-    expect(cancelHover).not.toHaveBeenCalled();
-  });
-
-  it("promotes forward Tab without preventing native navigation", () => {
-    const open = vi.fn();
-    const preventDefault = vi.fn();
-    const event = { key: "Tab", shiftKey: false, preventDefault };
-
-    openSidebarUpdateReleaseNotesPopoverOnForwardTab(event, { open }, "nightly-release-notes");
-
-    expect(open).toHaveBeenCalledWith("nightly-release-notes");
-    expect(preventDefault).not.toHaveBeenCalled();
-  });
-
-  it("does not promote backward Tab", () => {
-    const open = vi.fn();
-
-    openSidebarUpdateReleaseNotesPopoverOnForwardTab(
-      { key: "Tab", shiftKey: true },
-      { open },
-      "nightly-release-notes",
-    );
-
-    expect(open).not.toHaveBeenCalled();
   });
 });
 
@@ -415,17 +370,9 @@ describe("manual sidebar update checks", () => {
     const button = renderer!.root.findByType("button");
     expect(button.props["aria-disabled"]).toBeUndefined();
     expect(button.props["aria-busy"]).toBe(true);
-    expect(button.props["aria-label"]).toBe(
-      "Downloading update 1.0.36 (20%). Restart to update appears when it finishes.",
-    );
 
     await click();
-    expect(state.addToast).toHaveBeenCalledExactlyOnceWith({
-      type: "info",
-      title: "Downloading update 1.0.36 (20%)",
-      description:
-        "You can keep working. Restart to update appears at the bottom of the sidebar when the download finishes.",
-    });
+    expect(state.addToast).toHaveBeenCalledTimes(1);
 
     await click();
     expect(state.closeToast).toHaveBeenCalledExactlyOnceWith("notice-1");

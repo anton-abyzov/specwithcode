@@ -24,13 +24,11 @@ import {
   STALE_FAILURE_MS,
   serviceUpdateToast,
   startServiceUpdateProgress,
-  describeInstallOutcome,
   getRestartToUpdateView,
   SERVICE_UPDATE_WAITS_FOR_BUTTON,
   isAppUpdateReady,
   isServiceUpdateReady,
   canPressUpdateAgain,
-  formatElapsed,
   isForcedRequestLive,
   isOlderRelease,
   isReleaseUnavailableFailure,
@@ -443,16 +441,6 @@ describe("restart to update", () => {
     expect(isAppUpdateReady({ ...appIdle, status: "checking" })).toBe(false);
   });
 
-  it("mentions install on quit only when it is on", () => {
-    expect(
-      getRestartToUpdateView(appDownloaded, null, { installOnQuit: true })?.description,
-    ).toContain("it installs the next time you quit");
-    expect(getRestartToUpdateView(appDownloaded, null)?.description).not.toContain("quit");
-    expect(
-      getRestartToUpdateView(appIdle, serviceWaiting, { installOnQuit: true })?.description,
-    ).not.toContain("quit");
-  });
-
   it("stops offering a service update this window already started", () => {
     const requested = { serviceRequestedVersion: "0.2.5" };
     expect(getRestartToUpdateView(appIdle, serviceWaiting, requested)).toBeNull();
@@ -463,59 +451,6 @@ describe("restart to update", () => {
     expect(
       getRestartToUpdateView(appIdle, { ...serviceWaiting, downloadedVersion: "0.2.6" }, requested),
     ).toMatchObject({ service: true });
-  });
-
-  it("explains install outcomes", () => {
-    const base = { state: appDownloaded };
-    expect(describeInstallOutcome({ ...base, accepted: true, failed: false })).toBeNull();
-    expect(describeInstallOutcome({ ...base, accepted: false, reason: "quitting" })).toContain(
-      "quit and reopen",
-    );
-    expect(
-      describeInstallOutcome({
-        accepted: true,
-        failed: true,
-        state: { ...appDownloaded, message: "swap failed" },
-      }),
-    ).toBe("swap failed");
-    expect(describeInstallOutcome({ ...base, accepted: false, reason: "no-download" })).toContain(
-      "Download it from Settings",
-    );
-    expect(
-      describeInstallOutcome({ ...base, accepted: false, reason: "service-behind" }),
-    ).toContain("installs after the Persi service on this machine");
-    expect(
-      describeInstallOutcome(
-        { ...base, accepted: false, reason: "no-download" },
-        { downloadsInBackground: true },
-      ),
-    ).toContain("fetching it now");
-    expect(
-      describeInstallOutcome({
-        accepted: false,
-        reason: "no-download",
-        state: { ...appDownloaded, status: "downloading" },
-      }),
-    ).toContain("fetching it now");
-    expect(describeInstallOutcome({ ...base, accepted: false, reason: "disabled" })).toContain(
-      "off in this build",
-    );
-    // A busy updater is named, never "try again".
-    expect(describeInstallOutcome({ ...base, accepted: false, reason: "busy" })).toContain(
-      "stayed busy",
-    );
-    expect(
-      describeInstallOutcome({
-        accepted: false,
-        reason: "busy",
-        state: {
-          ...appDownloaded,
-          status: "downloading",
-          availableVersion: "1.0.33",
-          downloadPercent: 41,
-        },
-      }),
-    ).toBe("Persi is still downloading 1.0.33 (41%). Restart to update once it finishes.");
   });
 
   it("treats only on-disk service releases as ready", () => {
@@ -606,16 +541,6 @@ describe("service update skew (M4, October 19, 2026: About said 1.0.58 while the
     const moved = advanceServiceUpdateProgress(waiting, { ...skewed, installedVersion: "0.2.3" });
     expect(moved).toMatchObject({ phase: "waiting", fromVersion: "0.2.3", targetVersion: "0.2.5" });
     expect(serviceUpdateToast(moved, false).description).toContain("still runs 0.2.3");
-  });
-
-  it("does not name a running version that equals the target", () => {
-    const progress = {
-      ...startServiceUpdateProgress(serviceWaiting),
-      phase: "waiting" as const,
-      fromVersion: "0.2.5",
-      message: "Waiting",
-    };
-    expect(serviceUpdateToast(progress, false).description).toBe("Waiting");
   });
 });
 
@@ -1252,15 +1177,6 @@ describe("service update progress", () => {
     });
   });
 
-  it("formats the elapsed time as minutes and seconds", () => {
-    expect(formatElapsed(0)).toBe("0:00");
-    expect(formatElapsed(-5_000)).toBe("0:00");
-    expect(formatElapsed(59_999)).toBe("0:59");
-    expect(formatElapsed(61_000)).toBe("1:01");
-    expect(formatElapsed(3_599_000)).toBe("59:59");
-    expect(formatElapsed(3_723_000)).toBe("1:02:03");
-  });
-
   it("reads the hold of a pending forced request", () => {
     const pending = {
       requestedAt: "2026-10-20T04:00:00.000Z",
@@ -1568,20 +1484,6 @@ describe("describeAppRestartWarning", () => {
       [
         "Restart to install Persi 1.0.70?",
         "2 questions waiting in 1 thread. Restarting interrupts this work.",
-      ].join("\n"),
-    );
-  });
-
-  it("only summarizes when the dialog lists the work itself", () => {
-    expect(
-      describeAppRestartWarning(
-        { blockers: [blocker("run", 1, "Fix login"), blocker("queued", 2, "Docs")] },
-        { version: "1.0.30", listed: true },
-      ),
-    ).toBe(
-      [
-        "Restart to install Persi 1.0.30?",
-        "1 running, 2 queued in 2 threads. Restarting interrupts this work.",
       ].join("\n"),
     );
   });

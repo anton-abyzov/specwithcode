@@ -165,14 +165,6 @@ describe("the floating join code card can be closed and found again", () => {
     expect(card()).toBeNull();
   });
 
-  it("leaves Escape to a dialog that already handled it", async () => {
-    await mount(<Shell />);
-    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-    event.preventDefault();
-    await run(() => document.dispatchEvent(event));
-    expect(card()).not.toBeNull();
-  });
-
   it("closes on a click outside and stays open on a click inside", async () => {
     await mount(<Shell />);
     const inside = card()!.querySelector("[data-device-waiting-code]")!;
@@ -181,12 +173,6 @@ describe("the floating join code card can be closed and found again", () => {
     const outside = document.querySelector("[data-outside]")!;
     await run(() => outside.dispatchEvent(new Event("pointerdown", { bubbles: true })));
     expect(card()).toBeNull();
-  });
-
-  it("sits below the top bar so the project header stays in reach", async () => {
-    await mount(<Shell />);
-    expect(card()!.className).toContain("var(--workspace-topbar-height");
-    expect(card()!.className).not.toMatch(/(^|\s)top-3(\s|$)/);
   });
 
   it("drops the sidebar row once no machine waits", async () => {

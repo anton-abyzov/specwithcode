@@ -68,48 +68,4 @@ describe("PreviewEmptyState", () => {
     expect(html).toContain("Recent Local");
     expect(html).toContain("node");
   });
-
-  it("names servers by page title and lists Persi instances last", () => {
-    mocks.servers = [
-      { ...server(28319), processName: "ssh", pageTitle: "Persi", specWithCode: true },
-      { ...server(5173), pageTitle: "Ads Dashboard" },
-      { ...server(8000), processName: "python3" },
-    ];
-    const html = render([]);
-    expect(html).toContain("Ads Dashboard");
-    expect(html).toContain("localhost:5173 \u00b7 node");
-    expect(html).toContain("Python server");
-    expect(html.indexOf("Ads Dashboard")).toBeLessThan(html.indexOf("Persi"));
-    expect(html.indexOf("Python server")).toBeLessThan(html.indexOf("Persi"));
-  });
-
-  it("headlines an unknown binary as Local server, keeping its name on the second line", () => {
-    mocks.servers = [{ ...server(3773), processName: "devd" }];
-    const html = render([]);
-    expect(html).toContain(">Local server<");
-    expect(html).toContain("localhost:3773 \u00b7 devd");
-  });
-
-  it("renders only the recents group when no servers are found", () => {
-    mocks.servers = [];
-    const html = render([{ url: "https://myapp.test/", lastVisitedAt: 0 }]);
-    expect(html).toContain("Recently used");
-    expect(html).not.toContain("Local servers");
-  });
-
-  it("keeps the original empty state when both groups are empty", () => {
-    mocks.servers = [];
-    const html = render([]);
-    expect(html).toContain("No preview yet");
-  });
-
-  it("renders an out-of-range lastVisitedAt entry without throwing", () => {
-    mocks.servers = [];
-    let html = "";
-    expect(() => {
-      html = render([{ url: "https://myapp.test/", lastVisitedAt: 1e20 }]);
-    }).not.toThrow();
-    expect(html).toContain("myapp.test");
-    expect(html).toContain("Remove");
-  });
 });

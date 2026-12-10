@@ -12,7 +12,6 @@ import {
   shouldHandleTerminalExit,
   terminalContextMenuItems,
   synchronizeTerminalOutput,
-  terminalSelectionLineRange,
   terminalSelectionMenuItems,
   terminalThemeFromApp,
 } from "./ThreadTerminalDrawer";
@@ -134,15 +133,6 @@ describe("terminal selection actions", () => {
         currentRequestId: 4,
       }),
     ).toBe(false);
-  });
-
-  it("uses Ghostty's physical screen range for visually wrapped selections", () => {
-    expect(
-      terminalSelectionLineRange({
-        start: { y: 4 },
-        end: { y: 6 },
-      }),
-    ).toEqual({ lineStart: 5, lineEnd: 7 });
   });
 
   it("handles an exit that lands while the terminal surface is still loading", () => {

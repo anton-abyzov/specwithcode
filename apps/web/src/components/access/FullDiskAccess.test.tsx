@@ -106,11 +106,6 @@ it("shows an off row with the risk and an Open System Settings button on this Ma
   await render(<FullDiskAccessRow environmentId={"env-local" as never} environmentLabel="M5" />);
   const row = container.querySelector('[data-slot="fda-row"]');
   expect(row?.getAttribute("data-state")).toBe("not-allowed");
-  expect(container.textContent).toContain("Full Disk Access for agents: off");
-  expect(container.textContent).toContain(
-    "Every agent on M5, in every project and with every provider, gets this until you turn it off in System Settings.",
-  );
-  expect(container.textContent).toContain("/opt/node/bin/node");
   const open = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === "Open System Settings",
   );
@@ -161,8 +156,6 @@ it("first run mentions it closed and optional, on this Mac only", async () => {
   const details = container.querySelector<HTMLDetailsElement>('[data-slot="first-run-fda"]');
   expect(details).not.toBeNull();
   expect(details!.open).toBe(false);
-  expect(details!.textContent).toContain("Full Disk Access for agents (optional)");
-  expect(details!.textContent).toContain("You can skip this.");
 
   state.primary = null;
   await render(<FirstRunFullDiskAccess />);

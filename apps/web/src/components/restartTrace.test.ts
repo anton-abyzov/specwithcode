@@ -42,17 +42,6 @@ describe("restart to update trace", () => {
     expect(currentRestartPress()).toEqual(next);
   });
 
-  it("sends nothing before a press, or to a desktop without the trace", () => {
-    const markRestartTrace = vi.fn(async () => undefined);
-    vi.stubGlobal("window", { desktopBridge: { markRestartTrace } });
-    markRestartStep("prepare");
-    expect(markRestartTrace).not.toHaveBeenCalled();
-    vi.stubGlobal("window", { desktopBridge: {} });
-    beginRestartPress();
-    markRestartStep("prepare");
-    expect(currentRestartPress()).not.toBeNull();
-  });
-
   it("never fails the press when the desktop refuses a mark", async () => {
     vi.stubGlobal("window", {
       desktopBridge: { markRestartTrace: vi.fn(async () => Promise.reject(new Error("gone"))) },

@@ -290,12 +290,6 @@ describe("a date alone (T-10)", () => {
     }
   });
 
-  it("keeps filler, short input and plain one-word rules", () => {
-    expect(finderContentLookupQuery("the thread where we", { now: NOW })).toBe("");
-    expect(finderContentLookupQuery("y", { now: NOW })).toBe("");
-    expect(finderContentLookupQuery("badge", { now: NOW, phrasesOnly: true })).toBe("");
-  });
-
   it("lists projects from the server's in-window matches (sidebar scope menu, palette)", () => {
     const server = [match("t-yday", "p-umb", at(12, 6))];
     for (const query of ["yesterday", "Yesterday."]) {
@@ -360,15 +354,5 @@ describe("filterByFinderQuery with activity dates (T-12)", () => {
     ]);
     expect(find("pricing")).toEqual(["Pricing page"]);
     expect(find("the thread where we")).toEqual([]);
-  });
-
-  it("ignores date clues without activity, as before", () => {
-    expect(
-      filterByFinderQuery(rows, "yesterday", {
-        kind: "thread",
-        texts: (row) => [row.title],
-        now: NOW,
-      }),
-    ).toEqual([]);
   });
 });

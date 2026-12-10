@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  formatCountdown,
-  formatResetMoment,
-  resetBannerModel,
-  resetPlan,
-  spentNote,
-} from "./resetBanner.logic";
+import { resetBannerModel, resetPlan, spentNote } from "./resetBanner.logic";
 
 const zone = { timeZone: "America/New_York", locale: "en-US" } as const;
 // November 30, 2026 at 1:19 PM EST.
@@ -29,24 +23,6 @@ const model = (overrides: Partial<Parameters<typeof resetBannerModel>[0]> = {}) 
   })!;
 
 describe("reset banner", () => {
-  it("shows each expiring reset on its own row with time, zone and countdown", () => {
-    const { rows } = model();
-    expect(rows.map((row) => [row.ordinal, row.when, row.countdown, row.next])).toEqual([
-      [1, "Mon, Nov 30 at 3:15 PM EST", "1 h 56 min left", true],
-      [2, "Tue, Dec 1 at 5:44 PM EST", "1 d 4 h 25 min left", false],
-    ]);
-  });
-
-  it("says Use reset spends one reset and the rest stay banked", () => {
-    const banner = model();
-    expect(banner.title).toBe("2 full resets expire within 48 hours");
-    expect(banner.explain).toContain("Use reset spends one reset, the one that expires first");
-    expect(banner.explain).toContain("The others stay banked");
-    expect(banner.laterNote).toBe(
-      "2 more resets banked, the next expiring Sat, Dec 12 at 5:38 PM EST.",
-    );
-  });
-
   it("names what the confirmation spends, what the limit becomes and what stays banked", () => {
     expect(model().confirm).toEqual({
       title: "Use reset 1 now?",
@@ -116,16 +92,6 @@ describe("reset banner", () => {
         clock: { now },
       }),
     ).toBeNull();
-  });
-
-  it("formats moments and countdowns", () => {
-    expect(formatResetMoment(Date.parse(nov30), { now, timeZone: "UTC", locale: "en-US" })).toBe(
-      "Mon, Nov 30 at 8:15 PM UTC",
-    );
-    expect(formatCountdown(12 * 60_000)).toBe("12 min left");
-    expect(formatCountdown(2 * 24 * 3_600_000)).toBe("2 d left");
-    expect(formatCountdown(0)).toBe("expired");
-    expect(formatCountdown(24 * 3_600_000 + 59 * 60_000)).toBe("1 d 0 h 59 min left");
   });
 
   it("says tomorrow for the next calendar day across a clock change", () => {

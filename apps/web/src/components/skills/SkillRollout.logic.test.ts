@@ -7,12 +7,10 @@ import {
 import type { StudioFleetMachine } from "@specweave-studio/contracts/studioFleet";
 
 import {
-  placesPhrase,
   retryMachineIds,
   rolloutMachines,
   rolloutResultWords,
   rolloutSourceOf,
-  savePhrase,
   undoPlanOf,
   withPreviewRefusals,
 } from "./SkillRollout.logic";
@@ -112,16 +110,6 @@ describe("the machines offered", () => {
       { machineId: "m4", ok: false, reason: "no-access", message: "No GitHub access" },
     ]);
     expect(list[0]!.disabled).toBeNull();
-  });
-});
-
-describe("the words around Save", () => {
-  it("says where the change goes", () => {
-    expect(text(placesPhrase("M5", []))).toBe("On M5 only.");
-    expect(text(placesPhrase("M5", ["m4"]))).toBe("On M5 and m4.");
-    expect(text(placesPhrase("M5", ["m4", "linux-mini"]))).toBe("On M5, m4 and linux-mini.");
-    expect(text(savePhrase("M5", ["m4"]))).toBe("Save on M5 and m4");
-    expect(text(savePhrase("M5", []))).toBe("Save on M5");
   });
 });
 

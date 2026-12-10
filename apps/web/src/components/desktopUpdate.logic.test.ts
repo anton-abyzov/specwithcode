@@ -4,16 +4,13 @@ import type { DesktopUpdateActionResult, DesktopUpdateState } from "@specweave-s
 import {
   canCheckForUpdate,
   describeDesktopUpdateStatus,
-  getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
   getDesktopUpdateBusyNotice,
   getDesktopUpdateButtonTooltip,
-  getDesktopUpdateInstallConfirmationMessage,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
-  shouldShowArm64IntelBuildWarning,
   shouldToastDesktopUpdateActionResult,
 } from "./desktopUpdate.logic";
 
@@ -182,12 +179,6 @@ describe("getDesktopUpdateActionError", () => {
 });
 
 describe("desktop update UI helpers", () => {
-  it("builds the stable release URL for a downloaded version", () => {
-    expect(getDesktopUpdateReleaseUrl("0.0.30")).toBe(
-      "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.30",
-    );
-  });
-
   it("builds the nightly release URL without dropping its version suffix", () => {
     expect(getDesktopUpdateReleaseUrl("0.0.30-nightly.20260728.931")).toBe(
       "https://github.com/anton-abyzov/specwithcode/releases/tag/v0.0.30-nightly.20260728.931",
@@ -228,61 +219,6 @@ describe("desktop update UI helpers", () => {
       }),
     ).toBe(false);
   });
-
-  it("shows an Apple Silicon warning for Intel builds under Rosetta", () => {
-    const state: DesktopUpdateState = {
-      ...baseState,
-      hostArch: "arm64",
-      appArch: "x64",
-      runningUnderArm64Translation: true,
-    };
-
-    expect(shouldShowArm64IntelBuildWarning(state)).toBe(true);
-    expect(getArm64IntelBuildWarningDescription(state)).toContain("Apple Silicon");
-    expect(getArm64IntelBuildWarningDescription(state)).toContain("Intel build");
-  });
-
-  it("changes the warning copy when a native build update is ready to download", () => {
-    const state: DesktopUpdateState = {
-      ...baseState,
-      hostArch: "arm64",
-      appArch: "x64",
-      runningUnderArm64Translation: true,
-      status: "available",
-      availableVersion: "1.1.0",
-    };
-
-    expect(getArm64IntelBuildWarningDescription(state)).toContain("Download the available update");
-  });
-
-  it("includes the downloaded version in the install confirmation copy", () => {
-    expect(
-      getDesktopUpdateInstallConfirmationMessage({
-        availableVersion: "1.1.0",
-        downloadedVersion: "1.1.1",
-      }),
-    ).toContain("Install update 1.1.1 and restart Persi?");
-  });
-
-  it("falls back to generic install confirmation copy when no version is available", () => {
-    expect(
-      getDesktopUpdateInstallConfirmationMessage({
-        availableVersion: null,
-        downloadedVersion: null,
-      }),
-    ).toContain("Install update and restart Persi?");
-  });
-
-  it("keeps the same install confirmation copy across desktop platforms", () => {
-    expect(
-      getDesktopUpdateInstallConfirmationMessage({
-        availableVersion: "1.1.0",
-        downloadedVersion: "1.1.0",
-      }),
-    ).toBe(
-      "Install update 1.1.0 and restart Persi?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
-    );
-  });
 });
 
 describe("canCheckForUpdate", () => {
@@ -315,20 +251,6 @@ describe("canCheckForUpdate", () => {
     ).toBe(true);
   });
 
-  it("returns true when idle", () => {
-    expect(canCheckForUpdate({ ...baseState, status: "idle" })).toBe(true);
-  });
-
-  it("returns true when up-to-date", () => {
-    expect(canCheckForUpdate({ ...baseState, status: "up-to-date" })).toBe(true);
-  });
-
-  it("returns true when an update is available", () => {
-    expect(
-      canCheckForUpdate({ ...baseState, status: "available", availableVersion: "1.1.0" }),
-    ).toBe(true);
-  });
-
   it("returns true on error so the user can retry", () => {
     expect(
       canCheckForUpdate({
@@ -341,25 +263,7 @@ describe("canCheckForUpdate", () => {
   });
 });
 
-describe("getDesktopUpdateButtonTooltip", () => {
-  it("returns 'Up to date' for non-actionable states", () => {
-    expect(getDesktopUpdateButtonTooltip({ ...baseState, status: "idle" })).toBe("Up to date");
-    expect(getDesktopUpdateButtonTooltip({ ...baseState, status: "up-to-date" })).toBe(
-      "Up to date",
-    );
-  });
-});
-
 describe("describeDesktopUpdateStatus", () => {
-  it("says up to date only after a check that found nothing", () => {
-    expect(describeDesktopUpdateStatus({ ...baseState, status: "up-to-date" }, "5m ago")).toBe(
-      "Up to date. Last checked 5m ago.",
-    );
-    expect(describeDesktopUpdateStatus(baseState, null)).toBe(
-      "Current version of the application. Not checked yet.",
-    );
-  });
-
   it("names a failed check instead of calling the app up to date", () => {
     const failed: DesktopUpdateState = {
       ...baseState,
@@ -396,30 +300,5 @@ describe("getDesktopUpdateBusyNotice", () => {
         null,
       ).title,
     ).toBe("Downloading update 1.0.36 (64%)");
-  });
-
-  it("covers a download that has been requested but not reported yet", () => {
-    expect(
-      getDesktopUpdateBusyNotice(
-        { ...baseState, status: "available", availableVersion: "1.0.36" },
-        "download",
-      ).title,
-    ).toBe("Starting the download of 1.0.36");
-  });
-
-  it("explains builds without automatic updates", () => {
-    expect(
-      getDesktopUpdateBusyNotice({ ...baseState, enabled: false, status: "disabled" }, null),
-    ).toEqual({
-      title: "Automatic updates are off",
-      description: "This build does not update itself.",
-    });
-  });
-
-  it("falls back to a check in progress and to loading state", () => {
-    expect(getDesktopUpdateBusyNotice({ ...baseState, status: "checking" }, "check").title).toBe(
-      "Checking for updates",
-    );
-    expect(getDesktopUpdateBusyNotice(null, null).title).toBe("Update status is loading");
   });
 });

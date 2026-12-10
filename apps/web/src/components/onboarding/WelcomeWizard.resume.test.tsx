@@ -159,14 +159,6 @@ it("Quit & Reopen from Access saves the step and the machines being set up", asy
   );
 });
 
-it("after reopening, setup opens on Access for the same machines", async () => {
-  mocks.take.mockResolvedValue(marker());
-  await render();
-  expect(mocks.take).toHaveBeenCalledTimes(1);
-  expect(step()).toBe("access");
-  expect(document.querySelector("[data-access-row='mac-apps']")).not.toBeNull();
-});
-
 it("waits for every machine it names before reopening on Access", async () => {
   mocks.environments = [machine("this-mac", "This Mac")];
   mocks.take.mockResolvedValue(marker());

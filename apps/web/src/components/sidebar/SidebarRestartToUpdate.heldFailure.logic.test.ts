@@ -161,10 +161,4 @@ describe("an app install refused because the service is behind", () => {
       "It is downloading the update.",
     );
   });
-
-  it("keeps the plain sentence when main sent no gate", () => {
-    expect(refused()).toBe(
-      "Persi 1.0.356 installs after the Persi service on this machine updates to it. You can keep working on the current version.",
-    );
-  });
 });

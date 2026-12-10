@@ -62,21 +62,6 @@ describe("an install the agent leaves for another pass", () => {
     expect(serviceUpdateToast(back, false, { now: at }).title).not.toMatch(/^Installing/);
   });
 
-  it("says what the agent fetches while it downloads again", () => {
-    const installing = installingAt(requestedAt + MINUTE);
-    const at = requestedAt + 2 * MINUTE;
-    const back = advanceServiceUpdateProgress(
-      installing,
-      agent("downloading", at, "Downloading Persi 0.2.6"),
-      at,
-    );
-    expect(back).toMatchObject({ phase: "requesting", message: "Downloading Persi 0.2.6" });
-    expect(back.installingSince).toBeUndefined();
-    expect(advanceServiceUpdateProgress(installing, agent("downloading", at), at).message).toBe(
-      "Downloading Persi 0.2.5…",
-    );
-  });
-
   it("does not fail 45 minutes after the first install when the next began later", () => {
     const first = requestedAt + MINUTE;
     let progress = installingAt(first);

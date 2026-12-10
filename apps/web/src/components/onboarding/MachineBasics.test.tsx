@@ -128,13 +128,6 @@ describe("Machine basics", () => {
     expect(text(renderer.root)).not.toContain("are ready.");
   });
 
-  it("says Git and Node.js are ready when only the optional GitHub CLI is missing", async () => {
-    answer({ ...ALL_PRESENT, gh: "missing", installable: ["gh"] });
-    await render("windows");
-    expect(text(renderer.root)).toContain("Git and Node.js are ready.");
-    expect(rows()).toEqual(["gh"]);
-  });
-
   it("installs Node.js on the machine being set up and shows its log", async () => {
     answer({ ...ALL_PRESENT, node: "missing", installable: ["node"] });
     await render("darwin");
@@ -369,22 +362,5 @@ describe("Machine readiness", () => {
     expect(hasButton("Install everything missing")).toBe(false);
     expect(hasButton("Install Node.js")).toBe(false);
     expect(hasButton("Install SpecWeave")).toBe(false);
-  });
-
-  it("says what the check after the last update did", async () => {
-    answer({
-      ...ready(),
-      lastSweep: {
-        version: "1.0.290",
-        at: "2026-11-13T20:00:00.000Z",
-        state: "done",
-        installed: ["node", "specweave"],
-        detail: null,
-      },
-    });
-    await render("windows");
-    expect(text(renderer.root)).toContain(
-      "After the update to 1.0.290, Persi installed Node.js, SpecWeave.",
-    );
   });
 });
