@@ -376,3 +376,16 @@ date,platform,total,delta
 2026-12-09,installers,16991,315
 2026-12-09,mac-updates,4839,910
 2026-12-09,all,137697,5325
+2026-12-10,mac-dmg,7753,186
+2026-12-10,mac-zip,4901,62
+2026-12-10,windows-exe,4470,92
+2026-12-10,linux-deb,2565,97
+2026-12-10,linux-appimage,1589,44
+2026-12-10,install-script,1039,6
+2026-12-10,server-archive,6749,60
+2026-12-10,update-metadata,109274,2945
+2026-12-10,signature,2873,24
+2026-12-10,other,0,0
+2026-12-10,installers,17416,425
+2026-12-10,mac-updates,4901,62
+2026-12-10,all,141213,3516
