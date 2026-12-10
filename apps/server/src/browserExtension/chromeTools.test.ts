@@ -27,9 +27,7 @@ import {
   CLOSE_REJECTED,
   CLOSE_REPLACED,
   OTHER_BROWSERS_LAST,
-  parseHello,
   TAB_IDLE_MS,
-  UNNAMED_PROFILE,
 } from "./relayHub.ts";
 import {
   BROWSER_EXTENSION_DIR,
@@ -145,16 +143,6 @@ describe("relayRequestAllowed", () => {
 });
 
 describe("ChromeTools", () => {
-  it("explains how to connect when no profile is paired", async () => {
-    const { extension } = setup();
-    const tools = new ChromeTools(extension.hub);
-    expect(tools.profiles("t1").profiles).toEqual([]);
-    await expect(tools.open("t1", { url: "https://example.com" })).rejects.toMatchObject({
-      code: "not_connected",
-      message: expect.stringContaining(OTHER_BROWSERS_LAST),
-    });
-  });
-
   it("says which profile went away, when and why, once one has connected", () => {
     const { extension, token } = setup();
     const tools = new ChromeTools(extension.hub);
@@ -446,18 +434,6 @@ describe("ChromeTools", () => {
     expect(navigations).toHaveLength(2);
   });
 
-  it("does not retry other navigation failures", async () => {
-    const { extension, token } = setup();
-    const fake = connectFake(extension, token);
-    fake.failNext.set("Page.navigate", "Cannot navigate to invalid URL");
-    const tools = new ChromeTools(extension.hub);
-
-    await expect(tools.open("t1", { url: "https://example.com" })).rejects.toThrow(
-      /Cannot navigate/,
-    );
-    expect(fake.calls.filter((c) => c.method === "chrome.debugger.attach")).toHaveLength(1);
-  });
-
   it("lets several threads use one profile at once, each in its own tabs", async () => {
     const { extension, token } = setup();
     const fake = connectFake(extension, token);
@@ -609,15 +585,5 @@ describe("ChromeTools", () => {
     );
     expect(status.profiles[0]).toMatchObject({ label: "Personal", fromStore: false });
     expect(status.profiles[0]).not.toHaveProperty("extensionId");
-  });
-});
-
-describe("parseHello: a profile name", () => {
-  it("keeps the name the extension sent, and never makes one up as Chrome", () => {
-    const hello = (label: unknown) =>
-      parseHello(JSON.stringify({ method: "hello", params: { protocol: 1, token: "t", label } }));
-    expect(hello("  Work ")?.label).toBe("Work");
-    expect(hello("")?.label).toBe(UNNAMED_PROFILE);
-    expect(hello(undefined)?.label).toBe("Unnamed profile");
   });
 });

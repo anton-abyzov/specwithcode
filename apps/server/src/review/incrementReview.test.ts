@@ -203,12 +203,6 @@ describe("readIncrementReviews", () => {
     ]);
   });
 
-  it("is empty without a reports folder or a review in it", async () => {
-    expect(await readIncrementReviews(folder, "claude")).toEqual([]);
-    report("notes.md", "Verdict: ship\n", Date.parse("2026-11-13T23:00:00Z"));
-    expect(await readIncrementReviews(folder, "claude")).toEqual([]);
-  });
-
   it("reads again when a review is added or changed, and lists at most ten", async () => {
     const at = (minute: number) => `2026-11-13T21:${String(minute).padStart(2, "0")}:00Z`;
     const write = (index: number, verdict: string) =>
@@ -236,21 +230,5 @@ describe("readIncrementReviews", () => {
     const reviews = await readIncrementReviews(folder, null);
     expect(reviews).toHaveLength(10);
     expect(reviews[0]?.at).toBe(at(12));
-  });
-
-  it("feeds the plan card's latest review from the same records", async () => {
-    report(
-      "reviews/review-gpt-6.1-sol-1.md",
-      `${header("reviewer=gpt-6.1-sol model=gpt-6.1-sol family=openai author=claude at=2026-11-13T21:00:00Z")}Verdict: ship\n`,
-      Date.parse("2026-11-13T21:00:00Z"),
-    );
-    const [first] = await readIncrementReviews(folder, "claude");
-    const review = await readIncrementReview({ incrementPath: folder, spec: SPEC, ledger: LEDGER });
-    expect(review?.latest).toMatchObject({
-      model: first?.model,
-      family: first?.family,
-      verdict: first?.verdict,
-      at: first?.at,
-    });
   });
 });

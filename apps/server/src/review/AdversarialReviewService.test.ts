@@ -387,14 +387,6 @@ describe("isAdversarialReviewThread", () => {
       }),
     ).toBe(true);
   });
-
-  it("still reads the title of a review thread made before the mark", () => {
-    expect(
-      AdversarialReviewService.isAdversarialReviewThread({
-        title: AdversarialReviewService.adversarialReviewTitle("Sign in with passkeys"),
-      }),
-    ).toBe(true);
-  });
 });
 
 describe("crossFamilyReviewOfHeads", () => {

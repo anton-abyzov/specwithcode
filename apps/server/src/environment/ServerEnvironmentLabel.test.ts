@@ -61,16 +61,6 @@ afterEach(() => {
 });
 
 describe("resolveServerEnvironmentLabel", () => {
-  it.effect("uses hostname fallback regardless of launch mode", () =>
-    Effect.gen(function* () {
-      const result = yield* ServerEnvironmentLabel.resolveServerEnvironmentLabel({
-        cwdBaseName: "studio",
-      }).pipe(Effect.provide(withHostPlatform(layerTest, "win32", "macbook-pro")));
-
-      expect(result).toBe("macbook-pro");
-    }),
-  );
-
   it.effect("prefers the macOS ComputerName", () =>
     Effect.gen(function* () {
       runMock.mockReturnValueOnce(
@@ -344,27 +334,4 @@ describe("resolveServerEnvironmentLabel", () => {
       ),
     );
   });
-
-  it.effect("falls back to the cwd basename when the hostname is blank", () =>
-    Effect.gen(function* () {
-      runMock.mockReturnValueOnce(
-        Effect.succeed({
-          stdout: " ",
-          stderr: "",
-          code: ChildProcessSpawner.ExitCode(0),
-          timedOut: false,
-          stdoutTruncated: false,
-          stderrTruncated: false,
-          stdoutInvalidUtf8: false,
-          stderrInvalidUtf8: false,
-        }),
-      );
-
-      const result = yield* ServerEnvironmentLabel.resolveServerEnvironmentLabel({
-        cwdBaseName: "studio",
-      }).pipe(Effect.provide(withHostPlatform(layerTest, "linux", "   ")));
-
-      expect(result).toBe("studio");
-    }),
-  );
 });

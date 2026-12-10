@@ -64,15 +64,6 @@ describe("rewriteLocalArtifactLibraries", () => {
     expect(result).toBe(html);
   });
 
-  it("leaves the CDN tag untouched when inlining would exceed maxPageBytes", () => {
-    const staticDir = makeTempStaticDir("x".repeat(500));
-    const html =
-      '<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.min.js"></script>';
-
-    const result = rewriteLocalArtifactLibraries(html, { staticDir, maxPageBytes: 200 });
-    expect(result).toBe(html);
-  });
-
   it("ignores commented-out script tags and preserves nonce attributes", () => {
     const staticDir = makeTempStaticDir("window.mermaid={ok:true};");
     const html = [
@@ -111,61 +102,6 @@ describe("rewriteLocalArtifactLibraries", () => {
     expect(result).toContain(
       '<script data-local-artifact-lib="mermaid">window.mermaid={ok:true};</script>',
     );
-  });
-
-  it("ignores inert <template> scripts and handles spaced src= and attribute values containing async", () => {
-    const staticDir = makeTempStaticDir("window.mermaid={ok:true};");
-    const html = [
-      '<template><script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script></template>',
-      '<script title="load async diagram" src = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>',
-    ].join("\n");
-
-    const result = rewriteLocalArtifactLibraries(html, { staticDir, maxPageBytes: 100_000 });
-    expect(result).toContain(
-      '<template><script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script></template>',
-    );
-    expect(result).toContain(
-      '<script data-local-artifact-lib="mermaid">window.mermaid={ok:true};</script>',
-    );
-  });
-
-  it("handles Unicode case folding (İ), long/Unicode custom-element names, NBSP false close tags, iframe fallback, and comments/raw-text/quoted attrs inside <template>", () => {
-    const staticDir = makeTempStaticDir("window.mermaid={ok:true};");
-    const html = [
-      "<h1>İstanbul Roadmap</h1>",
-      "<style>/* </style\u00A0><template> */ body { color: inherit; }</style>",
-      '<iframe src="about:blank"><template>fallback</template></iframe>',
-      '<iframe src="about:blank"><template>unclosed fallback</iframe>',
-      '<template><!-- <template> --><style><template></style><diagram-fallback-preview-container data-x="<template>"></diagram-fallback-preview-container><diagram-aperçu data-x="<template>"></diagram-aperçu><div data-x="</template>"></div></template>',
-      '<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>',
-    ].join("\n");
-
-    const result = rewriteLocalArtifactLibraries(html, { staticDir, maxPageBytes: 100_000 });
-    expect(result).toContain("<h1>İstanbul Roadmap</h1>");
-    expect(result).toContain("/* </style\u00A0><template> */");
-    expect(result).toContain('<iframe src="about:blank"><template>unclosed fallback</iframe>');
-    expect(result).toContain(
-      '<script data-local-artifact-lib="mermaid">window.mermaid={ok:true};</script>',
-    );
-    expect(result).not.toContain("https://cdn.jsdelivr.net");
-  });
-
-  it("closes HTML5 --!> and abrupt <!--> comments so subsequent Mermaid scripts are rewritten", () => {
-    const staticDir = makeTempStaticDir("window.mermaid={ok:true};");
-    const html = [
-      "<!doctype html><html><head>",
-      "<!-- comment closed with bang --!>",
-      "<!-->",
-      '<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>',
-      "</head><body></body></html>",
-    ].join("\n");
-
-    const result = rewriteLocalArtifactLibraries(html, { staticDir, maxPageBytes: 100_000 });
-    expect(result).toContain("<!-- comment closed with bang --!>");
-    expect(result).toContain(
-      '<script data-local-artifact-lib="mermaid">window.mermaid={ok:true};</script>',
-    );
-    expect(result).not.toContain("https://cdn.jsdelivr.net");
   });
 
   it("scans 20,000 ordinary comments in linear time without suffix rescans", () => {

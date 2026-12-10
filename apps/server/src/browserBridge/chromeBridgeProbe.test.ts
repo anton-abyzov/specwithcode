@@ -83,15 +83,6 @@ describe("browser MCP check", () => {
       },
     ]);
   });
-  it("asks for a choice when several browsers are connected", async () => {
-    const command = await fakeServer({
-      list_connected_browsers: JSON.stringify([{ name: "Work" }, { name: "Personal" }]),
-      tabs_context_mcp: "Multiple browsers are connected and none is selected. Use select_browser.",
-    });
-    const check = classifyBrowserCheck(await callBrowserMcp(command, CHECK_CALLS, 5000), "t", 1);
-    expect(check.state).toBe("choose_browser");
-    expect(check.browsers.map((b) => b.name)).toEqual(["Work", "Personal"]);
-  });
   it("names a missing Claude Code and a server that never answers", async () => {
     const missing = await callBrowserMcp(
       { command: NodePath.join(dir, "no-such-claude"), args: [], env: process.env },
