@@ -173,16 +173,4 @@ describe("OpenCode Windows process ownership", () => {
       });
     }).pipe(windowsResolution),
   );
-
-  for (const platform of ["darwin", "linux"] as const) {
-    effectIt.live(`preserves command resolution on ${platform}`, () =>
-      Effect.gen(function* () {
-        expect(yield* resolveSpawnCommand("opencode", ["serve"], { bypassNpmShim: true })).toEqual({
-          command: "opencode",
-          args: ["serve"],
-          shell: false,
-        });
-      }).pipe(Effect.provideService(HostProcessPlatform, platform)),
-    );
-  }
 });

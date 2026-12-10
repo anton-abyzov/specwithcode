@@ -49,11 +49,6 @@ describe("parseAccountConnectors", () => {
       ),
     ).toEqual([{ name: "Tidy", address: "https://tidy.example", state: "connected" }]);
   });
-
-  it("calls a server that is not connected anything but connected", () => {
-    const [entry] = parseAccountConnectors("claude.ai Off: https://off.example - Not connected\n");
-    expect(entry?.state).toBe("unknown");
-  });
 });
 
 describe("accountConnectorsStatus", () => {

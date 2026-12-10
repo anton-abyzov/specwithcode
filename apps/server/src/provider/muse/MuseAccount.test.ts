@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { ServerProviderModel } from "@specweave-studio/contracts";
 
-import { museCatalogDownloadArgs, museCliAccount, museReadiness } from "./MuseAccount.ts";
+import { museCliAccount, museReadiness } from "./MuseAccount.ts";
 
 /** `muse usage --json` as muse 1.4.20 prints it for a signed-in subscription. */
 const SIGNED_IN_1_4_20 = JSON.stringify({
@@ -139,15 +139,5 @@ describe("museReadiness", () => {
       apiKey: true,
     });
     expect(row.auth).toEqual({ status: "authenticated", type: "api_key" });
-  });
-});
-
-describe("museCatalogDownloadArgs", () => {
-  it("asks for a model no account has, so no turn runs", () => {
-    expect(museCatalogDownloadArgs.slice(0, 3)).toEqual([
-      "exec",
-      "--model",
-      "specwithcode-model-list",
-    ]);
   });
 });

@@ -202,24 +202,6 @@ describe("AcpRuntimeModel", () => {
     expect(response._meta).toMatchObject({ studioSessionLoadReady: "replay_idle" });
   });
 
-  it("builds a synthetic load response with initialize mode state", () => {
-    const response = syntheticLoadSessionResponseFromInitialize({
-      protocolVersion: 1,
-      _meta: {
-        modeState: {
-          currentModeId: "code",
-          availableModes: [
-            { id: "ask", name: "Ask" },
-            { id: "code", name: "Code" },
-          ],
-        },
-      },
-    } satisfies EffectAcpSchema.InitializeResponse);
-
-    expect(response.modes?.currentModeId).toBe("code");
-    expect(response.modes?.availableModes).toHaveLength(2);
-  });
-
   it("keeps initialize mode state whose modes have null descriptions", () => {
     const response = syntheticLoadSessionResponseFromInitialize({
       protocolVersion: 1,

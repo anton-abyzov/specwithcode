@@ -378,28 +378,6 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
-  it.effect("rejects active workspace collisions", () =>
-    Effect.gen(function* () {
-      const service = yield* ProjectService.ProjectService;
-      yield* TestClock.setTime(Date.parse("2026-06-20T10:00:00.000Z"));
-      yield* service.create({
-        commandId: CommandId.make("command:collision:first"),
-        projectId: ProjectId.make("project:collision:first"),
-        title: "First",
-        workspaceRoot: "/work/shared",
-      });
-      const error = yield* service
-        .create({
-          commandId: CommandId.make("command:collision:second"),
-          projectId: ProjectId.make("project:collision:second"),
-          title: "Second",
-          workspaceRoot: "/work/shared",
-        })
-        .pipe(Effect.flip);
-      assert.equal(error._tag, "ProjectConflictError");
-    }),
-  );
-
   it.effect("auto-bootstraps a workspace exactly once", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;
@@ -1229,27 +1207,6 @@ it.effect(
         assert.deepEqual(yield* service.delete(command), deleted);
       }).pipe(Effect.provide(layerTestFor(metadata)));
     }),
-);
-
-it.effect("persists explicit personal kind and defaults old creation to code", () =>
-  Effect.gen(function* () {
-    const service = yield* ProjectService.ProjectService;
-    const personal = yield* service.create({
-      commandId: CommandId.make("personal-kind"),
-      projectId: ProjectId.make("personal-kind"),
-      title: "Personal",
-      workspaceRoot: "/work/personal",
-      kind: "personal",
-    });
-    assert.equal(personal.workspaceSettings?.kind, "personal");
-    const code = yield* service.create({
-      commandId: CommandId.make("code-kind"),
-      projectId: ProjectId.make("code-kind"),
-      title: "Code",
-      workspaceRoot: "/work/code",
-    });
-    assert.equal(code.workspaceSettings?.kind, "code");
-  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(

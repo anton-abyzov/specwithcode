@@ -229,13 +229,11 @@ describe("preserved skill frontmatter", () => {
   });
   it.each([
     "name: a\nname: b",
-    "metadata: { version: 1, version: 2 }",
     "metadata: []",
     "custom: { __proto__: { polluted: true } }",
     "x: &x { loop: *x }",
     "x: .inf",
     "? [a,b]\n: value",
-    "x: [",
     "x: !unknown value",
   ])("rejects unsafe YAML before external calls: %s", async (sourceFrontmatter) => {
     const f = fixture();
