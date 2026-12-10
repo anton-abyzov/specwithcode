@@ -116,7 +116,7 @@ export function announceInstallResult(
   result: DesktopArtifactAppInstallResult,
   tx: TranslatePhrase,
 ): void {
-  if (result.status === "installed" && typeof window !== "undefined") {
+  if (result.status === "installed" && typeof window?.dispatchEvent === "function") {
     window.dispatchEvent(new Event(ARTIFACT_APPS_CHANGED_EVENT));
   }
   switch (result.status) {

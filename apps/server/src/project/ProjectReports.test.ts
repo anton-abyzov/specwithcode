@@ -94,7 +94,10 @@ describe("projectReportsFromRows", () => {
       ],
       () => true,
     );
-    expect(reports.map((report) => report.attachmentId)).toEqual([pageId("t1", 1), pageId("t1", 3)]);
+    expect(reports.map((report) => report.attachmentId)).toEqual([
+      pageId("t1", 1),
+      pageId("t1", 3),
+    ]);
   });
 
   it("stops at the limit", () => {
@@ -198,7 +201,9 @@ describe("readProjectReportRows", () => {
       for (let n = 1; n <= PROJECT_REPORT_ROWS_PER_THREAD + 5; n += 1)
         yield* insert("busy", n, `2026-12-10T${String(n % 24).padStart(2, "0")}:00:00.000Z`);
       const rows = yield* readProjectReportRows("p1");
-      expect(rows.filter((r) => r.threadId === "busy")).toHaveLength(PROJECT_REPORT_ROWS_PER_THREAD);
+      expect(rows.filter((r) => r.threadId === "busy")).toHaveLength(
+        PROJECT_REPORT_ROWS_PER_THREAD,
+      );
       expect(rows.some((r) => r.threadId === "quiet")).toBe(true);
     }).pipe(Effect.provide(Persistence.layerMemory)),
   );

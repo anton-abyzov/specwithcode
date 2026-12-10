@@ -29,10 +29,16 @@ const server = NodeHttp.createServer(async (req, res) => {
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const executablePath = process.env.STUDIO_TEST_CHROMIUM ?? process.env.STUDIO_CHROME;
-const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath } : {}),
+});
 const problems = [];
 for (const theme of ["light", "dark"]) {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 560 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({
+    viewport: { width: 1000, height: 560 },
+    deviceScaleFactor: 2,
+  });
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${origin}/?theme=${theme}`);
@@ -44,7 +50,10 @@ for (const theme of ["light", "dark"]) {
     ),
   );
   // The report when the list has it; otherwise the .html file, the closest a build without 1776 lists.
-  const target = rows.find((name) => name.includes("weekly report")) ?? rows.find((name) => name.endsWith(".html")) ?? rows[0];
+  const target =
+    rows.find((name) => name.includes("weekly report")) ??
+    rows.find((name) => name.endsWith(".html")) ??
+    rows[0];
   const trigger = page.locator(`[aria-label="More for ${target}"]`);
   await trigger.hover();
   await trigger.click();

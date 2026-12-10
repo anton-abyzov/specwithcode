@@ -666,7 +666,9 @@ describe("reports from the project's threads (1776)", () => {
   it("lists no report without a lookup for the Library's own machine", () => {
     const artifacts = collectProjectArtifacts({
       workspaceRoot: ROOT,
-      library: library([{ threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at }]),
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
       designs: [],
       threadArtifacts: [],
       threadOf,
@@ -680,7 +682,12 @@ describe("reports from the project's threads (1776)", () => {
       workspaceRoot: ROOT,
       library: library([
         { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
-        { threadId: "t1", attachmentId: page("t1", 2), title: "Weekly", publishedAt: "2026-12-10T12:00:00.000Z" },
+        {
+          threadId: "t1",
+          attachmentId: page("t1", 2),
+          title: "Weekly",
+          publishedAt: "2026-12-10T12:00:00.000Z",
+        },
       ]),
       designs: [],
       threadArtifacts: [],
