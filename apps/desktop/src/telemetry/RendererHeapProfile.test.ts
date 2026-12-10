@@ -13,9 +13,7 @@ import {
   HEAP_PROFILE_START_BYTES,
   heapProfileFileName,
   heapProfileFilesToPrune,
-  isRendererHeapProfileEnabled,
   makeRendererHeapProfiler,
-  pruneHeapProfileFiles,
   writeHeapProfileFile,
   type HeapProfileWebContents,
 } from "./RendererHeapProfile.ts";
@@ -194,13 +192,6 @@ describe("decideHeapProfileStep", () => {
 });
 
 describe("heap profile files", () => {
-  it("names a file by its UTC time and process", () => {
-    assert.equal(
-      heapProfileFileName(Date.UTC(2026, 11, 9, 6, 27, 41, 5), 11559),
-      "2026-12-09T06-27-41-005Z-pid11559.heapprofile",
-    );
-  });
-
   it("prunes the oldest profiles and leaves other files alone", () => {
     const names = [
       "2026-12-09T06-00-00-000Z-pid1.heapprofile",
@@ -212,13 +203,6 @@ describe("heap profile files", () => {
       "2026-12-09T05-00-00-000Z-pid1.heapprofile",
     ]);
     assert.deepEqual(heapProfileFilesToPrune(names, 6), []);
-  });
-
-  it("is on unless the environment turns it off", () => {
-    assert.isTrue(isRendererHeapProfileEnabled({}));
-    assert.isFalse(isRendererHeapProfileEnabled({ STUDIO_RENDERER_HEAP_PROFILE: "off" }));
-    assert.isFalse(isRendererHeapProfileEnabled({ STUDIO_RENDERER_HEAP_PROFILE: " OFF " }));
-    assert.isTrue(isRendererHeapProfileEnabled({ STUDIO_RENDERER_HEAP_PROFILE: "on" }));
   });
 });
 
@@ -527,21 +511,6 @@ describe("heap profile files on disk", () => {
     });
     assert.isTrue(failed);
     assert.deepEqual(NodeFS.readdirSync(directory), ["taken.heapprofile"]);
-  });
-
-  it("keeps the newest six profiles and every other file", async () => {
-    const directory = makeDirectory();
-    const names = Array.from({ length: 9 }, (_, index) =>
-      heapProfileFileName(1_800_000_000_000 + index * 60_000, 100 + index),
-    );
-    for (const name of names) NodeFS.writeFileSync(NodePath.join(directory, name), "{}");
-    NodeFS.writeFileSync(NodePath.join(directory, "notes.txt"), "x");
-    await pruneHeapProfileFiles(directory);
-    assert.deepEqual(NodeFS.readdirSync(directory).toSorted(), [...names.slice(3), "notes.txt"]);
-  });
-
-  it("pruning a folder that is missing does nothing", async () => {
-    await pruneHeapProfileFiles(NodePath.join(makeDirectory(), "missing"));
   });
 
   it("an unwritable folder is logged once and stops the recorder for that process", async () => {

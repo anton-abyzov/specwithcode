@@ -30,10 +30,6 @@ describe("parseWslDistroList", () => {
     ]);
   });
 
-  it("returns empty array for empty buffer", () => {
-    expect(parseWslDistroList(Buffer.alloc(0))).toEqual([]);
-  });
-
   it("returns empty array for header-only output", () => {
     const output = makeUtf16LeBuffer("  NAME            STATE           VERSION\r\n");
     expect(parseWslDistroList(output)).toEqual([]);

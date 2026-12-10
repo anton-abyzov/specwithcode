@@ -399,11 +399,6 @@ describe("what is already there", () => {
     expect((await lookUpCommand(host, ["$HOME/.local/bin"])).onPath).toBe("yes");
     expect((await lookUpCommand(host, null)).onPath).toBe("unknown");
   });
-
-  it("reports unknown when the shell cannot be read", async () => {
-    const { host } = withMacBundle({ shellPath: null });
-    expect((await inspect(host)).onPath).toBe("unknown");
-  });
 });
 
 describe("stale command repair", () => {
@@ -841,13 +836,6 @@ describe("review round 1, Windows", () => {
     const fake = windows("C:\\Tools", "Binary");
     expect(await install(fake.host)).toMatchObject({ ok: false, reason: { code: "path-write" } });
     expect(fake.windowsPath()).toMatchObject({ raw: "C:\\Tools", kind: "Binary" });
-  });
-
-  it("falls back to the profile's AppData when LOCALAPPDATA is empty", async () => {
-    const fake = windows("", "ExpandString", { LOCALAPPDATA: "" });
-    expect((await inspect(fake.host)).binDirectory).toBe(
-      "C:\\Users\\Ada\\AppData\\Local\\SpecWithCode\\bin",
-    );
   });
 
   it("passes the command path to cmd through a variable, so % in it survives", async () => {

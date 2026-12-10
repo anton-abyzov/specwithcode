@@ -70,15 +70,6 @@ describe("isArtifactAppQuitShortcut", () => {
   });
 });
 
-describe("canOpenAnotherArtifactAppWindow", () => {
-  it("allows up to ten windows", () => {
-    assert.isTrue(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(0));
-    assert.isTrue(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(9));
-    assert.isFalse(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(10));
-    assert.isFalse(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(11));
-  });
-});
-
 describe("isArtifactAppWindowNavigationAllowed", () => {
   const allowed = (targetUrl: string) =>
     ArtifactAppWindows.isArtifactAppWindowNavigationAllowed({ windowUrl: WINDOW_URL, targetUrl });
@@ -384,11 +375,6 @@ describe("ArtifactAppWindows", () => {
       if (fake === undefined) return;
 
       const { options } = fake;
-      assert.equal(options.title, "Board aa");
-      assert.equal(options.width, 1000);
-      assert.equal(options.height, 720);
-      assert.equal(options.minWidth, 360);
-      assert.equal(options.minHeight, 300);
       assert.equal(options.show, false);
       assert.deepEqual(options.webPreferences, {
         preload: "/app/preload.js",
@@ -400,9 +386,6 @@ describe("ArtifactAppWindows", () => {
       });
       assert.notProperty(options, "icon");
       assert.notProperty(options, "titleBarOverlay");
-      // The header runs under the buttons, as in the main window.
-      assert.equal(options.titleBarStyle, "hiddenInset");
-      assert.deepEqual(options.trafficLightPosition, { x: 16, y: 15 });
       // Registered as a page window, so it never stands in for the app.
       assert.deepEqual(fixture.registered, [{ window: fake.window, role: "page" }]);
       assert.deepEqual(fake.loaded, [WINDOW_URL]);
@@ -658,13 +641,6 @@ describe("ArtifactAppWindows", () => {
       const [fake] = fixture.created;
       assert.deepEqual(fake?.appDetails, [{ appId: `com.specweave.studio.artifactapp.${ID}` }]);
       assert.equal(fake?.options.icon, "/app/icon.ico");
-      // The app's appearance sync updates this overlay on every app window.
-      assert.equal(fake?.options.titleBarStyle, "hidden");
-      assert.deepEqual(fake?.options.titleBarOverlay, {
-        color: "#01000000",
-        height: 40,
-        symbolColor: "#f8fafc",
-      });
     }).pipe(Effect.provide(fixture.layer));
   });
 

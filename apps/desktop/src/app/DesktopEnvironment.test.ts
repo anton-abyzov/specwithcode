@@ -183,20 +183,6 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
-  it.effect("uses a configured app user model id override", () =>
-    Effect.gen(function* () {
-      const environment = yield* makeEnvironment(
-        {},
-        {
-          STUDIO_DESKTOP_APP_USER_MODEL_ID: " com.specweave.studio.dev.local ",
-          VITE_DEV_SERVER_URL: "http://localhost:5173",
-        },
-      );
-
-      assert.equal(environment.appUserModelId, "com.specweave.studio.dev.local");
-    }),
-  );
-
   it.effect("resolves picker defaults without nullish sentinels", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment();

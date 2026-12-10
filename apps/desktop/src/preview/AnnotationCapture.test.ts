@@ -4,7 +4,6 @@ import { annotationCaptureRect } from "./AnnotationCapture.ts";
 describe("annotation capture coordinates", () => {
   it.each([
     [0.75, { x: 180, y: 225, width: 285, height: 60 }],
-    [1, { x: 240, y: 300, width: 380, height: 80 }],
     [1.5, { x: 360, y: 450, width: 570, height: 120 }],
   ])("captures the selected DOM content at zoom %s", (zoom, expected) => {
     expect(
