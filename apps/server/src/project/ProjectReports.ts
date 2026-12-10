@@ -61,6 +61,8 @@ export function projectReportsFromRows(
     if (
       segment === null ||
       !HTML_PAGE_ID.test(page.attachmentId) ||
+      // The app reads page ids in lowercase only (`isThreadPageId`).
+      page.attachmentId !== page.attachmentId.toLowerCase() ||
       parseThreadSegmentFromAttachmentId(page.attachmentId) !== segment
     ) {
       continue;
@@ -81,9 +83,9 @@ export function projectReportsFromRows(
 }
 
 /**
- * The project's completed `html_render` items, newest first, before deduplication. The tool
- * name is checked by `htmlRenderFromToolItem`, which also accepts a provider's suffixed name;
- * the `htmlRender` substring is a cheap filter before any JSON is read.
+ * The project's completed `html_render` items, newest first, before deduplication. The name
+ * filter keeps a provider's suffixed name (`html_render completed`) and leaves out
+ * `show_visual`; `htmlRenderFromToolItem` then checks the name exactly.
  */
 export const readProjectReportRows = (projectId: string) =>
   Effect.gen(function* () {
@@ -108,7 +110,7 @@ export const readProjectReportRows = (projectId: string) =>
           AND thread.deleted_at IS NULL
           AND item.type = 'dynamic_tool'
           AND item.status = 'completed'
-          AND item.payload_json LIKE '%htmlRender%'
+          AND json_extract(item.payload_json, '$.toolName') LIKE '%html\_render%' ESCAPE '\'
       )
       WHERE "threadRank" <= ${PROJECT_REPORT_ROWS_PER_THREAD}
       ORDER BY "publishedAt" DESC, "ordinal" DESC
