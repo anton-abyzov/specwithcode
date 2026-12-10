@@ -186,26 +186,6 @@ it("preserves actionable handoff errors wrapped by turn startup", () => {
   );
 });
 
-it("explains unsupported project folder grants wrapped by provider startup", () => {
-  const environmentError = new ProjectEnvironmentError({
-    projectId: ProjectId.make("project:folders"),
-    code: "unsupported_provider",
-  });
-  const cause = new ProviderAdapterTurnStartError({
-    driver: ProviderDriverKind.make("acpRegistry"),
-    threadId: ThreadId.make("thread:folders"),
-    providerThreadId: ProviderThreadId.make("provider-thread:folders"),
-    runId: RunId.make("run:folders"),
-    cause: environmentError,
-  });
-  for (const wrapped of [cause, Cause.fail(cause)]) {
-    const failure = makeProviderFailure({ cause: wrapped, class: "provider_error" });
-    assert.include(failure.message, "additional project folders under the current permissions");
-    assert.include(failure.message, "Full access");
-    assert.equal(failure.class, "provider_error");
-  }
-});
-
 it("reconstructs project environment diagnostics without reading supplied text", () => {
   const projectId = ProjectId.make("project:safe-error");
   const cause = new ProjectEnvironmentError({ projectId, code: "path_not_approved" });

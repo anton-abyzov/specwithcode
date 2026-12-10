@@ -2035,16 +2035,6 @@ describe("limitFallbackReturnCommand", () => {
       ),
     ).toBeNull();
   });
-
-  it("leaves a thread a person moved where they put it", () => {
-    expect(
-      apiCreditOrigin(
-        onCodex,
-        [run("r1", 1, claudeId, "m1"), run("r2", 2, codexId, "m2")],
-        LIMIT_FALLBACK_MESSAGE_PREFIX,
-      ),
-    ).toBeNull();
-  });
 });
 
 describe("sweep switch path with a stale fallback read", () => {

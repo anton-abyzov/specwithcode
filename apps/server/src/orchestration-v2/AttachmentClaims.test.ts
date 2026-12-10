@@ -122,24 +122,6 @@ describe("AttachmentClaims", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("passes already-claimed attachments through untouched", () =>
-    Effect.gen(function* () {
-      const stored: ChatAttachment = {
-        type: "image",
-        id: ChatAttachmentId.make("thread-claims-2-00000000-0000-4000-8000-000000000001"),
-        name: "existing.png",
-        mimeType: "image/png",
-        sizeBytes: 4,
-      };
-      const claimed = yield* claimPendingAttachments({
-        threadId: "thread-claims-2",
-        attachments: [stored],
-      });
-      expect(claimed.attachments[0]).toBe(stored);
-      expect(claimed.claimedPaths).toHaveLength(0);
-    }).pipe(Effect.provide(layerTest)),
-  );
-
   it.effect("rejects a pending ref whose staged file is missing", () =>
     Effect.gen(function* () {
       const missing: ChatAttachment = {

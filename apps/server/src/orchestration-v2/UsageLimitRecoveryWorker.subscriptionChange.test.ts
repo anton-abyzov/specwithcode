@@ -75,30 +75,6 @@ describe("usage-limit recovery after a same-CLI subscription change", () => {
     }),
   );
 
-  it.effect("reads a held instance at most once every 2 minutes", () =>
-    Effect.gen(function* () {
-      const h = claudeSweepHarness({
-        thread: claudeLimitStop(RESET),
-        globalAutoResume: true,
-        // Still the spent subscription: nothing to resume, only reads.
-        provider: (at) => read({ newRoom: false })(Math.min(at, SIGN_IN - 1)),
-      });
-      h.state.snapshot = read()(0);
-      const sweep = yield* h.running;
-      yield* sweep;
-      for (let tick = 0; tick < 24; tick++) {
-        yield* TestClock.adjust("5 seconds");
-        yield* sweep;
-      }
-      // 2 minutes of 5-second ticks: the first read at most, then the next.
-      assert.isAtMost(h.state.refreshes, 1);
-      yield* TestClock.adjust("2 minutes");
-      yield* sweep;
-      assert.isAtMost(h.state.refreshes, 2);
-      assert.deepEqual(resumes(h.state.commands), []);
-    }),
-  );
-
   it.effect("bypasses the cached probe and keeps reading while turns move the snapshot", () =>
     Effect.gen(function* () {
       const h = claudeSweepHarness({

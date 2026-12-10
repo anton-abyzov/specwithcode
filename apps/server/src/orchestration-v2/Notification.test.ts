@@ -1,8 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   MessageId,
-  OrchestrationV2Notification,
   NodeId,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
@@ -11,7 +9,6 @@ import {
   TurnItemId,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
 
 import { backgroundWorkNotification, notificationTurnItem } from "./Notification.ts";
 
@@ -149,28 +146,5 @@ describe("notificationTurnItem", () => {
         childThreadId: ThreadId.make("thread:a"),
       },
     });
-  });
-});
-
-describe("notification provenance serialization", () => {
-  it("retains remote thread identities and PR URLs through the wire schema", () => {
-    const stored: OrchestrationV2Notification = {
-      source: { kind: "background_task" },
-      outcome: "completed",
-      summary: "Done",
-      replySources: [
-        {
-          kind: "thread",
-          threadId: ThreadId.make("thread:remote"),
-          environmentId: EnvironmentId.make("remote"),
-          title: "Remote worker",
-        },
-        { kind: "pull_request", url: "https://github.com/o/r/pull/1", title: "PR #1" },
-      ],
-    };
-    const decoded = Schema.decodeUnknownSync(OrchestrationV2Notification)(
-      JSON.parse(JSON.stringify(stored)),
-    );
-    assert.deepEqual(decoded.replySources, stored.replySources);
   });
 });

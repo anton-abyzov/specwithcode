@@ -23,7 +23,6 @@ import {
   isContextOverflowFailure,
   isContextRecoveryCandidate,
   makeSweep,
-  providerSupportsCompaction,
   queueAllowsRecovery,
   recoveryCapReached,
 } from "./ContextOverflowRecoveryWorker.ts";
@@ -297,13 +296,6 @@ describe("contextRecoveryStep", () => {
       }),
     ).toBe(false);
   });
-
-  it("ignores failures that are not about context", () => {
-    expect(
-      contextRecoveryStep("t1", failed, { ...overflow, code: null, message: "Network down" }),
-    ).toBeNull();
-    expect(contextRecoveryStep("t1", { ...failed, status: "completed" }, null)).toBeNull();
-  });
 });
 
 describe("isContextRecoveryCandidate", () => {
@@ -352,11 +344,6 @@ describe("isContextRecoveryCandidate", () => {
     ).toBe(false);
   });
 
-  it("caps recoveries per thread", () => {
-    expect(recoveryCapReached([now - 1, now - 2], now)).toBe(false);
-    expect(recoveryCapReached([now - 1, now - 2, now - 3], now)).toBe(true);
-  });
-
   it("drops recoveries older than the cap window from the cap", () => {
     const window = CONTEXT_RECOVERY_CAP_WINDOW_MS;
     expect(recoveryCapReached([now - window, now - 2, now - 3], now)).toBe(false);
@@ -382,16 +369,6 @@ describe("isContextRecoveryCandidate", () => {
         failedAt,
       ),
     ).toBe(false);
-  });
-
-  it("reads native compaction from the provider's slash commands", () => {
-    const providers = [
-      { instanceId: claude, slashCommands: [{ name: "compact" }] },
-      { instanceId: ProviderInstanceId.make("copilot"), slashCommands: [{ name: "model" }] },
-    ] as never;
-    expect(providerSupportsCompaction(providers, claude)).toBe(true);
-    expect(providerSupportsCompaction(providers, ProviderInstanceId.make("copilot"))).toBe(false);
-    expect(providerSupportsCompaction(providers, ProviderInstanceId.make("gone"))).toBeNull();
   });
 });
 

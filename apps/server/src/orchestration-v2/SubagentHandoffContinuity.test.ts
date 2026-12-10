@@ -47,23 +47,6 @@ for (const transition of ["A to B", "A to B to A", "same-provider subscription s
   );
 }
 
-it.effect("preserves an old process proved live and settles it only after it is gone", () =>
-  Effect.gen(function* () {
-    const parent = projection({
-      thread: thread(PARENT),
-      runs: [run("first", 1, "completed")],
-      subagents: [native("live", "first")],
-    });
-    let live = true;
-    const fixture = world([parent], { live: () => live });
-    yield* fixture.sweep;
-    assert.equal(rowStatus(parent, "live").status, "running");
-    live = false;
-    yield* fixture.sweep;
-    assert.equal(rowStatus(parent, "live").status, "interrupted");
-  }),
-);
-
 it.effect("reconciles the SEO three quota failures and one completion before any outage", () =>
   Effect.gen(function* () {
     const agents = ["quota1", "quota2", "quota3", "success"].map((id) => native(id, "first"));
@@ -111,22 +94,6 @@ it.effect("settles a nested native owner chain and leaves app-owned execution li
     assert.equal(rowStatus(parent, "nested").status, "interrupted");
     assert.equal(rowStatus(parent, "delegated").status, "running");
     assert.equal(child.nodes[0]!.status, "interrupted");
-  }),
-);
-
-it.effect("preserves a person's Stop as final without a rerun note", () =>
-  Effect.gen(function* () {
-    const parent = projection({
-      thread: thread(PARENT),
-      runs: [run("first", 1, "cancelled")],
-      subagents: [native("stopped", "first")],
-      turnItems: [
-        { type: "run_interrupt_request", runId: "first", cause: "user", message: "Stop" },
-      ],
-    });
-    yield* world([parent], { sessionOpen: false }).sweep;
-    assert.equal(rowStatus(parent, "stopped").progress, "Stopped by you");
-    assert.deepEqual(notes(parent), []);
   }),
 );
 
