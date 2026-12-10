@@ -138,7 +138,7 @@ export function cursorThrownFailure(cause: unknown): OrchestrationV2ProviderFail
   });
 }
 
-export function cursorModelUnavailableDetail(model: string): string {
+function cursorModelUnavailableDetail(model: string): string {
   return `Cursor can't use model "${model}" on this account. Pick another model; Auto or a Composer or Grok model works on every Cursor plan.`;
 }
 
