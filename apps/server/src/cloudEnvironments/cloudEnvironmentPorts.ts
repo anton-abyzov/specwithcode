@@ -15,6 +15,12 @@ export interface StoredCloudEnvironment extends CloudEnvironment {
   /** SHA-256 of the current single-use enrolment code, while one is open. */
   readonly enrolmentHash: string | null;
   readonly enrolmentExpiresAt: string | null;
+  /**
+   * Set when the VM joins the fleet: this machine's workers are still to be allowed
+   * there. Cleared only by a successful allow, so a later Stop is never undone, and
+   * missing (false) on records made before 1724, which are never allowed silently.
+   */
+  readonly workersPending?: boolean;
 }
 
 /**
@@ -86,6 +92,11 @@ export interface CloudEnvironmentPorts {
       expectedEnvironmentId: string,
     ) => Effect.Effect<string, string>;
     readonly remove: (fleetMachineId: string) => Effect.Effect<void>;
+    /**
+     * Lets this machine's workers run on the VM it created (full access), minted with
+     * the fleet key the VM gave it: no code on the VM. "later" means try again soon.
+     */
+    readonly allowWorkers: (fleetMachineId: string) => Effect.Effect<"allowed" | "later", string>;
     /**
      * The VM's activity: null when it cannot be reached. `quiet` is true only
      * when nothing runs or waits there (runs, queue, requests, routines, copies).

@@ -285,6 +285,23 @@ export const layer = Layer.effect(
               cause instanceof Error ? cause.message : "the invitation was refused",
           }).pipe(Effect.map((added) => added.id));
         },
+        allowWorkers: (fleetMachineId) =>
+          grants.allow({ machineId: fleetMachineId, access: "full-access" }).pipe(
+            Effect.flatMap((workers) =>
+              workers.status === "allowed" || workers.status === "expiring"
+                ? Effect.succeed("allowed" as const)
+                : Effect.fail(
+                    workers.problem === null
+                      ? "the machine did not grant access yet."
+                      : `the machine answered ${workers.problem.replaceAll("_", " ")}.`,
+                  ),
+            ),
+            Effect.catchTag("FleetWorkerGrantError", (error) =>
+              error.reason === "rate_limited"
+                ? Effect.succeed("later" as const)
+                : Effect.fail(error.message),
+            ),
+          ),
         remove: (fleetMachineId) =>
           Effect.tryPromise(() =>
             removeFleetMachineEverywhere({

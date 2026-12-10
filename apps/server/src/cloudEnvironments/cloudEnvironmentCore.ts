@@ -154,6 +154,7 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       name: _name,
       enrolmentHash: _hash,
       enrolmentExpiresAt: _expires,
+      workersPending: _workersPending,
       ...rest
     } = environment;
     return rest;
@@ -917,9 +918,45 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
         detail: null,
         enrolmentHash: null,
         enrolmentExpiresAt: null,
+        workersPending: true,
         lastActiveAt: iso(),
       }));
+      // After the answer: minting the grant makes several calls to the VM, and the
+      // VM's curl would resend a slow POST (which its spent code now refuses).
+      yield* inBackground(allowPending(environment.id));
       return { status: 200, body: { id: added.success } } satisfies RelayAnswer;
+    });
+
+  /**
+   * Allows this machine's workers on a VM it created and that just joined (1724).
+   * Without it every new VM sat in needs_grant, and the only on-screen way out was a
+   * device code nobody can type on a headless server. A failure keeps the VM running
+   * and in the fleet; the idle sweep retries every minute.
+   */
+  const allowing = new Set<string>();
+  const allowPending = (id: string) =>
+    Effect.gen(function* () {
+      if (allowing.has(id)) return;
+      const environment = (yield* ports.store.read).environments.find((entry) => entry.id === id);
+      if (
+        environment === undefined ||
+        environment.workersPending !== true ||
+        environment.fleetMachineId === null ||
+        environment.state !== "running"
+      )
+        return;
+      allowing.add(id);
+      const allowed = yield* ports.fleet
+        .allowWorkers(environment.fleetMachineId)
+        .pipe(Effect.result, Effect.ensuring(Effect.sync(() => allowing.delete(id))));
+      if (allowed._tag === "Success") {
+        if (allowed.success === "allowed")
+          yield* updateEnvironment(id, () => ({ workersPending: false, detail: null }));
+        return;
+      }
+      yield* updateEnvironment(id, () => ({
+        detail: `Joined your fleet, but allowing its workers failed: ${allowed.failure} It retries every minute, or choose Allow workers on its row in Settings > Machines.`,
+      }));
     });
 
   // --- Idle sleep and wake on launch ---------------------------------------------------
@@ -1012,6 +1049,10 @@ export const makeCloudEnvironmentCore = Effect.fnUntraced(function* (
       )
         continue;
       yield* expireEnrolment(environment.id);
+    }
+    for (const environment of (yield* ports.store.read).environments) {
+      if (environment.workersPending === true && environment.state === "running")
+        yield* allowPending(environment.id);
     }
     const file = yield* ports.store.read;
     const slept: string[] = [];

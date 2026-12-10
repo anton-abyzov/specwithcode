@@ -58,6 +58,8 @@ interface Options {
   readonly maxTunnels?: number | null;
   readonly brokerAddress?: string | null;
   readonly hetzner?: FakeHetznerOptions;
+  /** What allowWorkers answers, in order; the last repeats. Default: always allowed. */
+  readonly allowAnswers?: ReadonlyArray<"allowed" | "later" | { readonly fail: string }>;
 }
 
 const setup = (options: Options = {}) =>
@@ -70,6 +72,7 @@ const setup = (options: Options = {}) =>
     const activity = new Map<string, { activeRuns: number; quiet: boolean } | null>();
     const fleet: string[] = [];
     const removed: string[] = [];
+    const allowed: string[] = [];
     const userData: Array<{ wake: boolean; enrolmentCode: string; text: string }> = [];
     let codes = 0;
     const ports: CloudEnvironmentPorts = {
@@ -122,6 +125,13 @@ const setup = (options: Options = {}) =>
           Effect.sync(() => {
             removed.push(id);
           }),
+        allowWorkers: (id) =>
+          Effect.suspend(() => {
+            allowed.push(id);
+            const answers = options.allowAnswers ?? ["allowed"];
+            const answer = answers[Math.min(allowed.length, answers.length) - 1]!;
+            return typeof answer === "string" ? Effect.succeed(answer) : Effect.fail(answer.fail);
+          }),
         activity: (id) =>
           Effect.sync(() =>
             activity.has(id) ? activity.get(id)! : { activeRuns: 0, quiet: true },
@@ -143,8 +153,12 @@ const setup = (options: Options = {}) =>
       activity,
       fleet,
       removed,
+      allowed,
       userData,
       file: () => file,
+      setFile: (next: CloudEnvironmentStoreFile) => {
+        file = next;
+      },
       advance: (ms: number) => {
         clock += ms;
       },
@@ -323,6 +337,70 @@ describe("cloud environment lifecycle (mocked Hetzner)", () => {
         environmentId: "vm-env",
       });
       expect(t.fleet).toEqual(["swc-machine-line"]);
+    }),
+  );
+
+  it.live("a VM that joins allows this machine's workers there, once, with no code", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.settle;
+      expect(t.allowed).toEqual(["vm-1"]);
+      const stored = t.file().environments[0]!;
+      expect(stored).toMatchObject({ state: "running", workersPending: false, detail: null });
+      // The client view never carries the marker.
+      expect((yield* t.core.snapshot).environments[0]).not.toHaveProperty("workersPending");
+      // A resent fleet POST with the spent code allows nothing more.
+      const again = yield* t.core.brokerFleet(t.userData[0]!.enrolmentCode, "swc-machine-line");
+      expect(again.status).toBe(401);
+      t.advance(60_000);
+      yield* t.core.idleSweep;
+      expect(t.allowed).toEqual(["vm-1"]);
+    }),
+  );
+
+  it.live("a failed allow keeps the VM running and the sweep retries until it works", () =>
+    Effect.gen(function* () {
+      const t = yield* setup({ allowAnswers: [{ fail: "the machine answered unreachable." }, "allowed"] });
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.settle;
+      const failed = t.file().environments[0]!;
+      expect(failed).toMatchObject({ state: "running", fleetMachineId: "vm-1", workersPending: true });
+      expect(failed.detail).toContain("Allow workers");
+      t.advance(60_000);
+      yield* t.core.idleSweep;
+      expect(t.allowed).toEqual(["vm-1", "vm-1"]);
+      expect(t.file().environments[0]).toMatchObject({ workersPending: false, detail: null });
+    }),
+  );
+
+  it.live("a rate-limited allow stays pending without an error", () =>
+    Effect.gen(function* () {
+      const t = yield* setup({ allowAnswers: ["later", "allowed"] });
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.settle;
+      expect(t.file().environments[0]).toMatchObject({ workersPending: true, detail: null });
+      yield* t.core.idleSweep;
+      expect(t.file().environments[0]).toMatchObject({ workersPending: false });
+    }),
+  );
+
+  it.live("a record from before 1724 (no marker) is never allowed silently", () =>
+    Effect.gen(function* () {
+      const t = yield* setup();
+      yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
+      yield* enrolVm(t);
+      yield* t.core.settle;
+      t.allowed.length = 0;
+      t.setFile({
+        ...t.file(),
+        environments: t.file().environments.map(({ workersPending: _w, ...rest }) => rest),
+      });
+      yield* t.core.idleSweep;
+      expect(t.allowed).toEqual([]);
     }),
   );
 
