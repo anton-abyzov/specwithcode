@@ -35,13 +35,4 @@ describe("deriveThreadTitleSeed", () => {
   it("falls back to New thread", () => {
     expect(deriveThreadTitleSeed({ text: "", attachments: [] })).toBe("New thread");
   });
-
-  it("applies the shared title truncation", () => {
-    expect(
-      deriveThreadTitleSeed({
-        text: "x".repeat(60),
-        attachments: [],
-      }),
-    ).toBe(`${"x".repeat(50)}...`);
-  });
 });

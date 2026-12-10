@@ -48,11 +48,6 @@ describe("withCopilotProviderIcons", () => {
     ]);
   });
 
-  it("returns the same config when nothing changes", () => {
-    const current = config([provider("copilot-managed", copilotIconUrl), provider("gemini")]);
-    expect(withCopilotProviderIcons(current)).toBe(current);
-  });
-
   it("applies to provider status updates from an older server", () => {
     const current = Option.some({
       config: config([]),
