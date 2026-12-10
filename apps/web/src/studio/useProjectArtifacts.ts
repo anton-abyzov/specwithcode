@@ -166,7 +166,7 @@ export function useProjectArtifacts(input: {
     return map;
   }, [threads, environmentId]);
 
-  const apps = useProjectArtifactApps(threads);
+  const apps = useProjectArtifactApps(threads, { environmentId, projectId });
   const artifactRoot = library?.workspaceRoot ?? workspaceRoot;
   const artifacts = useMemo(
     () =>

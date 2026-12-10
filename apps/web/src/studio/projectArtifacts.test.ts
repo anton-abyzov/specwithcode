@@ -724,3 +724,63 @@ describe("reports from the project's threads (1776)", () => {
     expect(artifacts[0]!.report).toBeNull();
   });
 });
+
+describe("a project file installed as an app (1776)", () => {
+  const fileApp = {
+    installId: "fedcba9876543210fedcba9876543210",
+    name: "Brand board",
+    environmentId: env,
+    threadId: "project-file",
+    attachmentId: "project-file",
+    title: "brand.html",
+    installedAt: "2026-12-10T00:00:00.000Z",
+    source: { kind: "project-file" as const, projectId: "p", path: "reports/brand.html" },
+  };
+
+  it("joins the file's own row, which opens the app", () => {
+    const artifacts = collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            {
+              path: "reports/brand.html",
+              byteLength: 10,
+              modifiedAt: "2026-12-01T00:00:00.000Z",
+              increment: null,
+            },
+          ],
+        }),
+        apps: [fileApp],
+      }),
+    );
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]!.id).toBe("file:reports/brand.html");
+    expect(artifacts[0]!.path).toBe("reports/brand.html");
+    expect(artifacts[0]!.app?.installId).toBe(fileApp.installId);
+    expect(artifacts[0]!.thread).toBeNull();
+  });
+
+  it("does not hide a thread's report that shares the file's title", () => {
+    const artifacts = collectProjectArtifacts(
+      input({
+        library: {
+          ...library(),
+          reports: [
+            {
+              threadId: "t1",
+              attachmentId: "t1-00000001-0000-4000-8000-000000000001-html",
+              title: "brand.html",
+              publishedAt: "2026-12-02T00:00:00.000Z",
+            },
+          ],
+        },
+        reportThreadOf: (id) => (id === "t1" ? thread("t1", "Brand") : null),
+        apps: [fileApp],
+      }),
+    );
+    expect(artifacts.map((artifact) => artifact.id).toSorted()).toEqual([
+      "file:reports/brand.html",
+      "report:t1:brand.html",
+    ]);
+  });
+});

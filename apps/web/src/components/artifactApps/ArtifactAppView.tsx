@@ -41,6 +41,7 @@ import { Badge } from "../ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { ArtifactAppPermissions } from "./ArtifactAppPermissions";
 import { ArtifactAppUninstallMenu } from "./ArtifactAppUninstall";
+import { ProjectFileAppWindow } from "./ProjectFileAppWindow";
 import {
   artifactAppPowerNotification,
   callArtifactAppPermissions,
@@ -86,6 +87,14 @@ export function ArtifactAppView({ routeInstallId }: { readonly routeInstallId: s
     };
   }, []);
   const known = install !== undefined && install !== null && install.installId === routeInstallId;
+  if (known && install.source !== undefined) {
+    const fileApp = { ...install, source: install.source };
+    return (
+      <ArtifactAppFrame name={install.name} installId={install.installId}>
+        <ProjectFileAppWindow app={fileApp} />
+      </ArtifactAppFrame>
+    );
+  }
   return known ? (
     <InstalledPageWindow app={install} />
   ) : (

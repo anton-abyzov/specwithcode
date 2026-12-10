@@ -11,10 +11,16 @@ import {
   type ThreadId,
 } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
-import { ShapesIcon } from "lucide-react";
+import { AppWindowIcon, ShapesIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
+import { useTx } from "../../../i18n";
+import { canInstallPageAsApp, installPageAsApp } from "../../artifactApps/InstallAsAppButton";
+import {
+  installableProjectFilePath,
+  PROJECT_FILE_PLACEHOLDER_ID,
+} from "../../artifactApps/projectFileApp";
 import { problemKey } from "../../design/gallery/boardOwner";
 import type { ProjectDesigns } from "../../design/useProjectDesigns";
 import { usePrimaryEnvironmentId } from "../../../state/environments";
@@ -98,9 +104,35 @@ export function ArtifactsPane(props: {
   });
   // A design's own actions, kept from the retired Designs tab.
   const designActions = useProjectDesignActions(props.environmentId, props.projectId);
+  const tx = useTx();
   const canWrite = useEnvironmentScope(props.environmentId, AuthFilesystemWriteScope);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [designShown, setDesignShown] = useState<LibraryViewerFile | null>(null);
+  const extraItems = (artifact: ProjectArtifact): ReactNode => {
+    const filePath = installableProjectFilePath(artifact);
+    if (filePath !== null && canInstallPageAsApp()) {
+      return (
+        <MenuItem
+          onClick={() =>
+            void installPageAsApp(
+              {
+                environmentId: props.environmentId,
+                threadId: PROJECT_FILE_PLACEHOLDER_ID,
+                attachmentId: PROJECT_FILE_PLACEHOLDER_ID,
+                title: artifact.title,
+                source: { kind: "project-file", projectId: props.projectId, path: filePath },
+              },
+              tx,
+            )
+          }
+        >
+          <AppWindowIcon aria-hidden className="size-4" /> {tx("Install as app")}
+        </MenuItem>
+      );
+    }
+    return designItems(artifact);
+  };
+
   const designItems = (artifact: ProjectArtifact): ReactNode => {
     const summary = artifact.design;
     if (!summary) return null;
@@ -177,7 +209,7 @@ export function ArtifactsPane(props: {
           onPin={props.artifacts.setPinned}
           open={opener.open}
           onOpenThread={props.onOpenThread}
-          extraItems={designItems}
+          extraItems={extraItems}
           newMenu={
             <ArtifactNewMenu
               entries={newEntries}

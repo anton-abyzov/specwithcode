@@ -1,4 +1,7 @@
-import type { DesktopArtifactAppInstallResult } from "@specweave-studio/contracts";
+import type {
+  DesktopArtifactAppInstallResult,
+  DesktopArtifactAppSource,
+} from "@specweave-studio/contracts";
 import { AppWindowIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -83,12 +86,17 @@ export async function installPageAsApp(
     readonly threadId: string;
     readonly attachmentId: string;
     readonly title: string;
+    /** A project .html file rather than a thread's page (1776). */
+    readonly source?: DesktopArtifactAppSource | undefined;
   },
   tx: TranslatePhrase,
 ): Promise<void> {
   const install =
     typeof window === "undefined" ? undefined : window.desktopBridge?.installArtifactApp;
-  const key = `${page.environmentId}\u0000${page.threadId}\u0000${page.title}`;
+  const key =
+    page.source === undefined
+      ? `${page.environmentId}\u0000${page.threadId}\u0000${page.title}`
+      : `${page.environmentId}\u0000${page.source.projectId}\u0000${page.source.path}`;
   if (typeof install !== "function" || installing.has(key)) return;
   installing.add(key);
   try {
@@ -98,6 +106,7 @@ export async function installPageAsApp(
         threadId: page.threadId,
         attachmentId: page.attachmentId,
         title: page.title,
+        ...(page.source === undefined ? {} : { source: page.source }),
       }),
       tx,
     );
