@@ -57,7 +57,8 @@ flows still ship with a focused test of the new behaviour.
 The server is event sourced: a command commits, then the effect worker does the I/O. Tests wait for
 the milestone, never for time.
 
-- Drain the worker: `yield* (yield* OrchestrationEffectWorkerV2).drain()`.
+- Drain the worker: `yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain()`, with
+  `EffectWorker` imported from `apps/server/src/orchestration-v2/EffectWorker.ts`.
 - Or await the persisted event, the `Deferred` or the `Queue` item that marks the milestone.
 - `it.effect` runs on a `TestClock`. Move time with `TestClock.adjust` or `TestClock.setTime`
   (`effect/testing/TestClock`); `Effect.sleep` only advances that way. `it.live` is for real
@@ -92,6 +93,20 @@ it.skip("restores a 300-character worktree path", ...);
 
 `<issue>` is a GitHub issue (`#1234`), an increment number (`1744`) or a link. `only` is never
 committed.
+
+## Lint
+
+`oxlint-plugin-studio` enforces the waiting and skip rules in test files:
+`studio/no-real-time-wait-in-tests`, `studio/no-wall-clock-in-tests`,
+`studio/no-test-timeout-or-retry`, `studio/no-polling-loop-in-tests` and
+`studio/no-unreasoned-skip`. Files that broke a rule before the rule existed are listed with their
+count in `oxlint-plugin-studio/test-signal-baseline.json`. A count may only go down: a new hit in
+any file fails `vp lint` and the `Test-signal lint` step of PR Gate (packages). After removing
+hits, lower the file with `node oxlint-plugin-studio/test-signal-baseline.mjs`. Renaming a
+listed file moves its entry to the new path in the same pull request.
+
+A documented performance or budget guard that has to measure time says so on its line:
+`// oxlint-disable-next-line studio/no-wall-clock-in-tests -- <the budget it guards>`.
 
 ## In review
 
