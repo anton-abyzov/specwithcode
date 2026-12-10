@@ -41,10 +41,10 @@ Your personal assistant and your coding agents, on the machines you already run.
 
 ## Description
 
-Limit 4000. Count: 1992.
+Limit 4000. Count: 2068.
 
 ```text
-One SI for all your work. Persi for iPhone is the companion to Persi on your computers. Persi is a personal assistant and a software factory in one: it runs the AI coding tools you already use, on your own machines, and keeps every project moving. Pair your phone once, then follow and steer the work from wherever you are.
+Persi is one SI (super intelligence) for all your work: the models you already use, working as one. Persi for iPhone is the companion to Persi on your computers. Persi is a personal assistant and a software factory in one: it runs the AI coding tools you already use, on your own machines, and keeps every project moving. Pair your phone once, then follow and steer the work from wherever you are.
 
 Ask Persi
 Persi is your personal assistant. Ask what needs you today, get a summary across all your machines, or ask it to remind you about something later.

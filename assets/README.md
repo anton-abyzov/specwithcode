@@ -19,7 +19,7 @@ The wordmark is "per/si": lowercase "per", a gold slash leaning 14 degrees (the 
 
 `node scripts/brand/persi-wordmark.mjs` writes what code draws from them: `apps/web/src/components/PersiWordmark.tsx`, `apps/mobile/src/components/PersiWordmark.tsx`, the Android vectors `persi_wordmark.xml` and `persi_wordmark_dark.xml`, the iOS image set `persi-wordmark.imageset`, the wordmark on both DMG backgrounds, and the released app's tab favicons (`prod/studio-black-web-favicon.ico`, `-16x16.png`, `-32x32.png`). `--check` fails when one differs, and the brand audit runs it. The apple-touch icon and every installed-app icon stay the Persi icon; dev and nightly keep their own tab art. `icons:export` would draw the icon over the production tab favicons again, so run the wordmark script after it.
 
-The tagline is "One SI for all your work." (`APP_TAGLINE` in `apps/web/src/branding.ts`, `DESKTOP_APP_TAGLINE` in `scripts/desktop-naming.ts`).
+The tagline is "One SI for all your work." The first mention of SI on a surface carries the label "SI / super intelligence" and, where there is body text, the line "SI is short for super intelligence: the models you already use, working as one." (`SI_MEANING_LINE`). Always two words; the one-word spelling, the hyphenated spelling and either one with "personal" in front fail `scripts/studio-brand-audit.mjs`. (`APP_TAGLINE` in `apps/web/src/branding.ts`, `DESKTOP_APP_TAGLINE` in `scripts/desktop-naming.ts`).
 
 ## Earlier generators (locked)
 

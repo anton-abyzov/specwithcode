@@ -234,6 +234,39 @@ export function scan(root, write = false) {
 }
 
 /**
+ * What SI stands for is written as two words, "super intelligence". The single word is another
+ * company's pending mark and "personal super intelligence" is another company's phrase.
+ */
+export const SI_BLOCKED_SPELLINGS = /superintelligen|super-intelligen|personal super ?intelligen/i;
+
+/** Lines that spell SI out in a blocked way. The rule and its tests are the only exceptions. */
+export function scanSiSpellings(root) {
+  let listed = "";
+  try {
+    listed = execFileSync(
+      "git",
+      [
+        "grep",
+        "-n",
+        "-I",
+        "-i",
+        "-E",
+        "superintelligen|super-intelligen|personal super ?intelligen",
+      ],
+      { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+  } catch (error) {
+    if (error.status !== 1) throw error; // 1 means no match
+  }
+  return listed
+    .split("\n")
+    .filter(Boolean)
+    .map((row) => /^([^:]+):(\d+):/.exec(row))
+    .filter((match) => match && !/^scripts\/(brand\/|studio-brand-audit\.mjs$)/.test(match[1]))
+    .map((match) => `${match[1]}:${match[2]}`);
+}
+
+/**
  * Lines outside tests, notices and past records that spell the earlier name another way, or
  * present Persi as a renamed product. There is no keep rule for these: reword the line.
  */

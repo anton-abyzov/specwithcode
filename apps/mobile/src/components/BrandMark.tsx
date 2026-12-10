@@ -36,9 +36,14 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
           </View>
         </View>
         {!compact ? (
-          <Text className="text-xs font-medium text-foreground-muted">
-            One SI for all your work.
-          </Text>
+          <>
+            <Text className="text-xs font-medium text-foreground-muted">
+              One SI for all your work.
+            </Text>
+            <Text className="text-2xs text-foreground-muted">
+              SI is short for super intelligence: the models you already use, working as one.
+            </Text>
+          </>
         ) : null}
       </View>
     </View>

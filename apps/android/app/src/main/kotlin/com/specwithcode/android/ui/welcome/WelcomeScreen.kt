@@ -80,6 +80,12 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
             )
             Text("One SI for all your work.", style = MaterialTheme.typography.bodySmall, color = colors.muted)
             Text(
+                "SI is short for super intelligence: the models you already use, working as one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.muted,
+                textAlign = TextAlign.Center,
+            )
+            Text(
                 "Follow your projects, answer approvals and keep work moving on your computers, from your phone.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.muted,
