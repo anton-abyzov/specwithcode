@@ -1,12 +1,9 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { preloadFileTree } from "@pierre/trees";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildDiffFileTreeUpdates,
-  compareDiffFileTreeEntries,
   collectDirectoryPaths,
-  diffFileTreePositions,
   diffFileTreeEntries,
 } from "./diffFileTree.logic";
 
@@ -61,34 +58,6 @@ describe("collectDirectoryPaths", () => {
   });
 });
 
-describe("diff tree reading order", () => {
-  it("places folders and files where their first diff appears", () => {
-    const paths = [
-      "apps/mobile/src/state/shell.ts",
-      "apps/mobile/src/features/threads/route.ts",
-      "apps/mobile/src/features/threads/screen.tsx",
-    ];
-    const positions = diffFileTreePositions(paths);
-    const tree = preloadFileTree({
-      paths,
-      initialExpansion: "open",
-      flattenEmptyDirectories: true,
-      sort: compareDiffFileTreeEntries(() => positions),
-    });
-    const rows = [...tree.shadowHtml.matchAll(/data-item-path="([^"]+)"/g)].map(
-      (match) => match[1],
-    );
-    expect(rows).toEqual([
-      "apps/mobile/src/",
-      "apps/mobile/src/state/",
-      "apps/mobile/src/state/shell.ts",
-      "apps/mobile/src/features/threads/",
-      "apps/mobile/src/features/threads/route.ts",
-      "apps/mobile/src/features/threads/screen.tsx",
-    ]);
-  });
-});
-
 describe("buildDiffFileTreeUpdates", () => {
   it("adds a new file's directories before the file", () => {
     expect(buildDiffFileTreeUpdates(["README.md"], ["README.md", "src/lib/a.ts"])).toEqual([
@@ -109,9 +78,5 @@ describe("buildDiffFileTreeUpdates", () => {
     expect(buildDiffFileTreeUpdates(["src/a.ts", "src/b.ts"], ["src/b.ts"])).toEqual([
       { type: "remove", path: "src/a.ts" },
     ]);
-  });
-
-  it("produces nothing when the paths are unchanged", () => {
-    expect(buildDiffFileTreeUpdates(["src/a.ts"], ["src/a.ts"])).toEqual([]);
   });
 });

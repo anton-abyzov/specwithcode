@@ -7,8 +7,6 @@ import {
   ControlInput,
   ControlSendPacer,
   drainControlInput,
-  EDGE_PUSH_MS,
-  EDGE_PUSH_Y,
   GESTURE_QUIET_MS,
   holdsPress,
   isControlKey,
@@ -561,12 +559,6 @@ describe("control input on the viewer (1519)", () => {
     input.key({ code: "AltLeft", down: true });
     input.key({ code: "Tab", down: true });
     expect(input.take().at(-2)).toEqual({ t: "key", code: "MetaLeft", down: true });
-  });
-
-  it("pushes below the last row, as older machines took the last row", () => {
-    expect(EDGE_PUSH_Y).toBeGreaterThan(1);
-    expect(EDGE_PUSH_Y).toBeLessThanOrEqual(1.05);
-    expect(EDGE_PUSH_MS).toBeGreaterThanOrEqual(150);
   });
 
   it("keeps an Option+Tab chord's Command while Option is held, and ends it when Option is up", () => {

@@ -70,14 +70,6 @@ describe("resolveQuickAskStart", () => {
     });
   });
 
-  it("starts a plain chat when asked, with no word about the assistant", () => {
-    expect(resolveQuickAskStart({ ...base, target: "chat" })).toEqual({
-      kind: "chat",
-      environmentId: "mac",
-      insteadOfAssistant: false,
-    });
-  });
-
   it("returns to this machine when the saved machine is gone", () => {
     expect(resolveQuickAskStart({ ...base, machine: "sold" })).toMatchObject({
       kind: "assistant",

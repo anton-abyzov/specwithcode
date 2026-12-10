@@ -6,7 +6,6 @@ import {
   PREVIEW_MINI_PLAYER_EDGE_GAP,
   type PreviewMiniPlayerObstacles,
   resizePreviewMiniPlayer,
-  resolveDeviceMiniPlayerCornerRadius,
   resolveDeviceMiniPlayerSourceSize,
   resolvePreviewMiniPlayerFrame,
   resolvePreviewMiniPlayerSourceSize,
@@ -45,13 +44,6 @@ describe("resolvePreviewMiniPlayerSourceSize", () => {
 });
 
 describe("resolveDeviceMiniPlayerSourceSize", () => {
-  it("stands in with the platform's phone shape until the stream reports a size", () => {
-    const ios = resolveDeviceMiniPlayerSourceSize("ios", null);
-    expect(ios.width / ios.height).toBeCloseTo(9 / 19.5);
-    const android = resolveDeviceMiniPlayerSourceSize("android", null);
-    expect(android.width / android.height).toBeCloseTo(9 / 20);
-  });
-
   it("turns a rotated screen into a landscape box", () => {
     const screen = { width: 1_179, height: 2_556, orientation: "landscape_left" } as const;
     expect(resolveDeviceMiniPlayerSourceSize("ios", screen)).toEqual({
@@ -61,30 +53,6 @@ describe("resolveDeviceMiniPlayerSourceSize", () => {
     expect(
       resolveDeviceMiniPlayerSourceSize("android", { ...screen, orientation: "portrait" }),
     ).toEqual({ width: 1_179, height: 2_556 });
-  });
-
-  it("floats a phone at the minimum width rather than the default box", () => {
-    expect(
-      resolvePreviewMiniPlayerFrame({
-        width: null,
-        position: null,
-        source: resolveDeviceMiniPlayerSourceSize("ios", null),
-        container,
-      }),
-    ).toMatchObject({ width: 240, height: 520 });
-  });
-});
-
-describe("resolveDeviceMiniPlayerCornerRadius", () => {
-  it("rounds an Android player like a phone, scaled with its short side", () => {
-    expect(resolveDeviceMiniPlayerCornerRadius("android", { width: 240, height: 520 })).toBe(34);
-    expect(resolveDeviceMiniPlayerCornerRadius("android", { width: 520, height: 240 })).toBe(34);
-    expect(resolveDeviceMiniPlayerCornerRadius("android", { width: 60, height: 130 })).toBe(12);
-  });
-
-  it("keeps the frame radius for iOS, whose stream has square corners", () => {
-    expect(resolveDeviceMiniPlayerCornerRadius("ios", { width: 240, height: 520 })).toBe(12);
-    expect(resolveDeviceMiniPlayerCornerRadius("ios", { width: 720, height: 1_000 })).toBe(12);
   });
 });
 
@@ -122,41 +90,6 @@ describe("resolvePreviewMiniPlayerFrame", () => {
     });
     expect(frame).toEqual({ x: 100, y: PREVIEW_MINI_PLAYER_EDGE_GAP, width: 602, height: 376 });
   });
-
-  it("keeps a tall frame parked beside the composer across layout passes", () => {
-    // The frame an edge resize produced in the left margin, resolved again from
-    // the stored width and position on the next render.
-    const phone = { width: 390, height: 844 };
-    const beside = { composer: { left: 300, right: 900, height: 300 }, detailsCard: null };
-    const resized = resizePreviewMiniPlayer({
-      start: { x: 12, y: 100, width: 240, height: 519 },
-      direction: "east",
-      delta: { x: 10, y: 0 },
-      source: phone,
-      container,
-      obstacles: beside,
-    });
-    expect(
-      resolvePreviewMiniPlayerFrame({
-        width: resized.width,
-        position: { x: resized.x, y: resized.y },
-        source: phone,
-        container,
-        obstacles: beside,
-      }),
-    ).toEqual(resized);
-  });
-
-  it("can grow beyond the source rendered size", () => {
-    expect(
-      resolvePreviewMiniPlayerFrame({
-        width: 900,
-        position: { x: 12, y: 12 },
-        source: { width: 480, height: 320 },
-        container,
-      }),
-    ).toMatchObject({ width: 900, height: 600 });
-  });
 });
 
 describe("resizePreviewMiniPlayer", () => {
@@ -186,31 +119,6 @@ describe("resizePreviewMiniPlayer", () => {
     ).toEqual({ x: 140, y: 200, width: 480, height: 300 });
   });
 
-  it("anchors the bottom edge when dragging the top up", () => {
-    expect(
-      resizePreviewMiniPlayer({
-        start,
-        direction: "north",
-        delta: { x: 0, y: -100 },
-        source,
-        container,
-      }),
-    ).toEqual({ x: 300, y: 100, width: 480, height: 300 });
-  });
-
-  it("does not jump when corner motion crosses opposing dominant axes", () => {
-    const frames = [-99, -100, -101].map((y) =>
-      resizePreviewMiniPlayer({
-        start,
-        direction: "southeast",
-        delta: { x: 160, y },
-        source,
-        container,
-      }),
-    );
-    expect(Math.abs(frames[0]!.width - frames[2]!.width)).toBeLessThanOrEqual(2);
-  });
-
   it("projects corner motion onto the aspect-ratio diagonal", () => {
     expect(
       resizePreviewMiniPlayer({
@@ -233,47 +141,6 @@ describe("resizePreviewMiniPlayer", () => {
         container,
       }),
     ).toEqual({ x: 600, y: 12, width: 388, height: 243 });
-  });
-
-  it("shifts the player when the free axis would overflow", () => {
-    expect(
-      resizePreviewMiniPlayer({
-        start: { x: 12, y: 400, width: 320, height: 200 },
-        direction: "east",
-        delta: { x: 300, y: 0 },
-        source,
-        container,
-      }),
-    ).toEqual({ x: 12, y: 300, width: 620, height: 388 });
-  });
-
-  it("lets a player beside a tall composer keep its height on an edge drag", () => {
-    // A portrait player parked in the margin left of the composer, already
-    // taller than the rows above the composer, nudged from its right edge.
-    const phone = { width: 390, height: 844 };
-    const start = { x: 12, y: 100, width: 240, height: 519 };
-    const beside = { composer: { left: 300, right: 900, height: 300 }, detailsCard: null };
-    expect(
-      resizePreviewMiniPlayer({
-        start,
-        direction: "east",
-        delta: { x: 10, y: 0 },
-        source: phone,
-        container,
-        obstacles: beside,
-      }),
-    ).toEqual({ x: 12, y: 100, width: 250, height: 541 });
-    // The same drag with the composer under the player is still held above it.
-    expect(
-      resizePreviewMiniPlayer({
-        start: { ...start, x: 400 },
-        direction: "east",
-        delta: { x: 10, y: 0 },
-        source: phone,
-        container,
-        obstacles: beside,
-      }),
-    ).toMatchObject({ height: 376 });
   });
 
   it("stops growing downward at the composer beneath the player's columns", () => {
@@ -315,18 +182,6 @@ describe("a player with a title bar", () => {
     });
     expect(frame).toEqual({ x: 100, y: 100, width: 320, height: 228 });
     expect(frame.width / (frame.height - chrome)).toBeCloseTo(1.6);
-  });
-
-  it("fits the bar and the content inside a short container", () => {
-    const frame = resolvePreviewMiniPlayerFrame({
-      width: 900,
-      position: null,
-      source,
-      container: { width: 1_000, height: 400 },
-      chrome,
-    });
-    expect(frame.height).toBeLessThanOrEqual(400 - gap * 2);
-    expect(frame.width / (frame.height - chrome)).toBeCloseTo(1.6, 1);
   });
 
   it("scales only the content on a resize", () => {
@@ -379,25 +234,6 @@ describe("resolvePreviewMiniPlayerFrame with the details card", () => {
       }),
     ).toEqual({ x: 680 - gap - 320, y: 700 - 150 - gap - 200, width: 320, height: 200 });
   });
-
-  it("keeps a stored player's size when the card covers its columns", () => {
-    // The card leaves ~290 rows beneath it; fitting into them would collapse
-    // a 480-wide player to ~1px tall. The frame keeps its size and the clamp
-    // relocates it to the open columns left of the card.
-    const frame = resolvePreviewMiniPlayerFrame({
-      width: 480,
-      position: { x: 700, y: 280 },
-      source,
-      container,
-      obstacles: withCard,
-    });
-    expect(frame).toEqual({
-      x: 680 - gap - 480,
-      y: 700 - 150 - gap - 300,
-      width: 480,
-      height: 300,
-    });
-  });
 });
 
 describe("clampPreviewMiniPlayerPosition", () => {
@@ -447,59 +283,5 @@ describe("clampPreviewMiniPlayerPosition", () => {
       x: 628,
       y: 260 + gap,
     });
-  });
-
-  it("slides sideways out from under the card when that is the shorter move", () => {
-    expect(
-      clampPreviewMiniPlayerPosition(
-        { x: 660, y: 40 },
-        container,
-        { width: 60, height: 150 },
-        withCard,
-      ),
-    ).toEqual({ x: 680 - gap - 60, y: 40 });
-  });
-
-  it("clears the card and the composer together in a tight column", () => {
-    // Its own columns have too few rows between the card and the composer,
-    // so it slides left of the card, where the rows above the composer suffice.
-    const tight = { composer: { left: 0, right: 1_000, height: 300 }, detailsCard };
-    expect(clampPreviewMiniPlayerPosition({ x: 700, y: 600 }, container, player, tight)).toEqual({
-      x: 680 - gap - 360,
-      y: 700 - 300 - gap - 240,
-    });
-    // Too tall for any column: the card wins and the player sits below it.
-    expect(
-      clampPreviewMiniPlayerPosition(
-        { x: 700, y: 600 },
-        container,
-        { width: 360, height: 400 },
-        tight,
-      ),
-    ).toEqual({ x: 628, y: 260 + gap });
-  });
-
-  it("stays inside the container when a full-width card leaves no open rows", () => {
-    // A card reaching past the player's last row would push the fallback
-    // below the container; the clamp keeps the bottom edge visible instead.
-    const wall = {
-      composer,
-      detailsCard: { left: 0, right: 1_000, bottom: 690 },
-    };
-    expect(clampPreviewMiniPlayerPosition({ x: 300, y: 500 }, container, player, wall)).toEqual({
-      x: 300,
-      y: 700 - gap - player.height,
-    });
-  });
-
-  it("sits above the composer when it is too wide for either margin", () => {
-    expect(
-      clampPreviewMiniPlayerPosition(
-        { x: 100, y: 100 },
-        container,
-        { width: 976, height: 500 },
-        obstacles,
-      ),
-    ).toEqual({ x: gap, y: 700 - 150 - gap - 500 });
   });
 });

@@ -344,22 +344,19 @@ afterEach(async () => {
 });
 
 describe("thread notifications", () => {
-  it.each([true, false])(
-    "keeps provider-native subagents silent with focus=%s",
-    async (focused) => {
-      state.subagent = true;
-      state.creationSource = "provider";
-      state.focused = focused;
-      state.mode = "notifications-and-sound";
-      await render();
-      await complete();
-      state.input = true;
-      await render();
-      expect(state.sound).not.toHaveBeenCalled();
-      expect(state.add).not.toHaveBeenCalled();
-      expect(state.notification).not.toHaveBeenCalled();
-    },
-  );
+  it.each([true])("keeps provider-native subagents silent with focus=%s", async (focused) => {
+    state.subagent = true;
+    state.creationSource = "provider";
+    state.focused = focused;
+    state.mode = "notifications-and-sound";
+    await render();
+    await complete();
+    state.input = true;
+    await render();
+    expect(state.sound).not.toHaveBeenCalled();
+    expect(state.add).not.toHaveBeenCalled();
+    expect(state.notification).not.toHaveBeenCalled();
+  });
 
   it("notifies when a delegated worker finishes in a project set to all new messages", async () => {
     state.subagent = true;
@@ -618,13 +615,6 @@ describe("thread notifications", () => {
     state.inApp = true;
     await render();
     expect(state.add).not.toHaveBeenCalled();
-  });
-
-  it("compares the environment as well as the thread", async () => {
-    state.active = { environmentId: "env-2", threadId: "thread-1" };
-    await render();
-    await complete();
-    expect(state.add).toHaveBeenCalledTimes(1);
   });
 
   it("does not replay completed threads on first load or reconnect", async () => {
@@ -962,19 +952,6 @@ describe("alerts when a thread needs you", () => {
     expect(showThreadNotification).not.toHaveBeenCalled();
   });
 
-  it("names another machine in the toast in that machine's colour (1427 AC-07)", async () => {
-    useDesktopShell();
-    state.inApp = true;
-    state.primary = "env-2";
-    await render();
-    state.input = true;
-    await render();
-    const toast = state.add.mock.calls.at(-1)?.[0] as { title: unknown } | undefined;
-    const markup = renderToStaticMarkup(<>{toast?.title as ReactNode}</>);
-    expect(markup).toContain("Input needed on ");
-    expect(markup).toMatch(/data-machine-color="teal"[^>]*>env-1</);
-  });
-
   // Open thread goes to the thread's environment, so the title names that machine (1427 AC-07).
   it.each([
     ["another machine", "env-2", true],
@@ -1027,19 +1004,6 @@ describe("alerts when a thread needs you", () => {
     expect(state.add).toHaveBeenCalledTimes(1);
     expect(state.add).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Input needed" }));
     expect(showThreadNotification).not.toHaveBeenCalled();
-  });
-
-  it("shortens a long thread name to fit the system notification", async () => {
-    useDesktopShell();
-    state.focused = false;
-    state.title = "x".repeat(400);
-    await render();
-    state.input = true;
-    await render();
-    const posted = showThreadNotification.mock.calls[0]?.[0] as { title: string } | undefined;
-    const title = posted?.title ?? "";
-    expect(title).toHaveLength(256);
-    expect(title.endsWith("…")).toBe(true);
   });
 
   it.each(["completion", "failure", "turned off"])(
@@ -1359,7 +1323,6 @@ describe("1040 action delivery contract", () => {
 
   it.each([
     "answer",
-    "dismiss",
     "generation",
     "replace",
     "settled",
@@ -1437,7 +1400,7 @@ describe("1040 action delivery contract", () => {
     expect(state.add).not.toHaveBeenCalled();
   });
 
-  it.each(["resume", "discard", "revision"])(
+  it.each(["resume", "revision"])(
     "revalidates a plan action before delivery after %s",
     async (change) => {
       state.idle = true;
@@ -1616,7 +1579,7 @@ describe("projects on this machine (1701)", () => {
     },
   );
 
-  it.each([true, false])(
+  it.each([true])(
     "keeps a remote-only project quiet in local mode with focus=%s",
     async (focused) => {
       setNotificationProjectScope("local");

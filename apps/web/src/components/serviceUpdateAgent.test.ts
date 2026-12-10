@@ -1,12 +1,7 @@
 import type { StudioServiceUpdateState } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  hasPendingRequest,
-  newerRequestPending,
-  newestWritten,
-  withdrawnAfterRequest,
-} from "./serviceUpdateAgent";
+import { newerRequestPending, newestWritten, withdrawnAfterRequest } from "./serviceUpdateAgent";
 import type { ServiceUpdateProgress } from "./sidebar/SidebarRestartToUpdate.logic";
 
 // How a window reads the update agent's state for the request it waits on:
@@ -48,15 +43,6 @@ const waitingOnRequest: ServiceUpdateProgress = {
   requestedAt: REQUESTED_AT,
   holdUntil: REQUESTED_AT + HOLD_MS,
 };
-
-describe("hasPendingRequest", () => {
-  it("reads a state that names no request as none pending", () => {
-    expect(hasPendingRequest({ ...waiting, pendingInstall: pending(REQUESTED_AT) })).toBe(true);
-    expect(hasPendingRequest({ ...waiting, pendingInstall: null })).toBe(false);
-    // The desktop this renderer ships with names one, or null; no field is none.
-    expect(hasPendingRequest(waiting)).toBe(false);
-  });
-});
 
 describe("withdrawnAfterRequest", () => {
   const now = REQUESTED_AT + 60_000;

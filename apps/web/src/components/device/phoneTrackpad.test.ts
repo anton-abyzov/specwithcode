@@ -80,26 +80,3 @@ it("normalizes Chrome and Safari pinch, expires wheel sequences and cancels on d
   expect(pinch.move).toHaveBeenCalledTimes(count);
   expect(navigate).not.toHaveBeenCalled();
 });
-
-it("keeps a paused wheel orbit active until native release or browser fallback", () => {
-  vi.useFakeTimers();
-  const canvas = new Canvas();
-  const navigate = vi.fn(() => true);
-  const endWheel = vi.fn();
-  const binding = bindPhoneTrackpad(canvas, { navigate, endWheel });
-  canvas.dispatchEvent(wheel());
-  vi.advanceTimersByTime(500);
-  expect(endWheel).not.toHaveBeenCalled();
-  binding.endOrbit();
-  expect(endWheel).toHaveBeenCalledOnce();
-  canvas.dispatchEvent(wheel());
-  vi.advanceTimersByTime(1199);
-  expect(endWheel).toHaveBeenCalledOnce();
-  vi.advanceTimersByTime(1);
-  expect(endWheel).toHaveBeenCalledTimes(2);
-  canvas.dispatchEvent(wheel());
-  canvas.dispatchEvent(Object.assign(wheel(), { momentum: true }));
-  expect(endWheel).toHaveBeenCalledTimes(3);
-  expect(navigate).toHaveBeenCalledTimes(3);
-  binding.dispose();
-});

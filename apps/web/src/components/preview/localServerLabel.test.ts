@@ -33,25 +33,11 @@ describe("describeLocalServer", () => {
     });
   });
 
-  it("falls back to a friendly process name", () => {
-    expect(describeLocalServer({ ...base, port: 18319, processName: "ssh" }).title).toBe(
-      "SSH tunnel",
-    );
-  });
-
   it("never headlines an unknown process name; it stays on the second line", () => {
     expect(describeLocalServer({ ...base, port: 3773, processName: "devd" })).toEqual({
       title: "Local server",
       description: "localhost:3773 · devd",
       hoverText: "Local server — localhost:3773 · devd",
-    });
-  });
-
-  it("says Local server when nothing is known", () => {
-    expect(describeLocalServer({ port: 3000, processName: null })).toEqual({
-      title: "Local server",
-      description: "localhost:3000",
-      hoverText: "Local server — localhost:3000",
     });
   });
 

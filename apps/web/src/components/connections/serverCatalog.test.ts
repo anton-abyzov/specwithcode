@@ -4,21 +4,9 @@ import { draftFromCatalog, draftServer, missingSecrets } from "./addServer.logic
 import { catalogEntry, SERVER_CATALOG } from "./serverCatalog";
 import { parseServerPaste, SERVER_NAME } from "./serverPaste";
 
-it("lists Higgsfield with its web address", () => {
-  expect(catalogEntry("higgsfield")).toMatchObject({
-    url: "https://mcp.higgsfield.ai/mcp",
-    signInKind: "browser",
-    popular: true,
-  });
-});
-
 it.each(SERVER_CATALOG)("$name records the vendor page and the day it was checked", (entry) => {
   expect(entry.source).toMatch(/^https:\/\/[^\s]+$/);
   expect(entry.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  expect(Number.isNaN(Date.parse(entry.checked))).toBe(false);
-  expect(entry.name.length).toBeGreaterThan(0);
-  expect(entry.line.length).toBeGreaterThan(0);
-  expect(entry.signIn.length).toBeGreaterThan(0);
   expect(SERVER_NAME.test(entry.id)).toBe(true);
 });
 

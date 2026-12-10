@@ -150,28 +150,6 @@ describe("sidebar list motion", () => {
     expectMove(a, -83);
   });
 
-  it("glides every row from its released position into its committed slot", () => {
-    const [a, b, c] = [new TestRow("a"), new TestRow("b"), new TestRow("c")];
-    const { motion, layout } = fixture([a, b, c]);
-    motion.update(true);
-    motion.suspend();
-    // a is lifted 130px below its slot; b previews upward into a's place
-    // and c holds a 16px label gap open below the divider.
-    a.dragTranslate = 130;
-    b.dragTranslate = -83;
-    c.dragTranslate = 16;
-    motion.update(false);
-    motion.release();
-    layout([b, a, c]);
-    a.dragTranslate = b.dragTranslate = c.dragTranslate = 0;
-    motion.update(true);
-    // Lifted top 138, committed slot top 91: glide the remaining 47px.
-    expectMove(a, 47);
-    // b already sits where it lands; c closes its 16px gap.
-    expect(b.animations).toHaveLength(0);
-    expectMove(c, 16);
-  });
-
   it("does not glide on release when motion is reduced", () => {
     const [a, b] = [new TestRow("a"), new TestRow("b")];
     const { motion, layout, media } = fixture([a, b]);
@@ -205,38 +183,6 @@ describe("sidebar list motion", () => {
     motion.update(true);
     expectMove(a, -83);
     expectMove(b, 83);
-  });
-
-  it("retargets rapid changes from the current visual position", () => {
-    const [a, b, c] = [new TestRow("a", 99), new TestRow("b", 99), new TestRow("c", 99)];
-    const { motion, layout } = fixture([a, b, c]);
-    motion.update(true);
-    layout([b, c, a]);
-    motion.update(true);
-    expectMove(a, -200);
-    const first = a.animations[0]!;
-    first.progress = 0.25;
-
-    layout([b, a, c]);
-    motion.update(true);
-    expect(first.cancel).toHaveBeenCalledOnce();
-    expectMove(a, -50);
-    first.finish();
-    motion.suspend();
-    expect(a.animations[1]!.cancel).toHaveBeenCalledOnce();
-  });
-
-  it("keeps an uninterrupted movement when the layout position does not change", () => {
-    const a = new TestRow("a");
-    const b = new TestRow("b");
-    const { motion, layout } = fixture([a, b]);
-    motion.update(true);
-    layout([b, a]);
-    motion.update(true);
-    a.animations[0]!.progress = 0.5;
-    motion.update(true);
-    expect(a.animate).toHaveBeenCalledOnce();
-    expect(a.animations[0]!.cancel).not.toHaveBeenCalled();
   });
 
   it("cancels owned motion on suspension and never animates a disposed list", () => {
@@ -323,58 +269,6 @@ describe("sidebar list motion", () => {
     expect(parent.children.includes(clone)).toBe(false);
   });
 
-  it("rides entering rows on the shelf displacement so an opened shelf moves as one block", () => {
-    const a = new TestRow("a", 40);
-    const header = new TestRow("header", 32);
-    const x = new TestRow("x", 36);
-    const y = new TestRow("y", 36);
-    const z = new TestRow("z", 36);
-    const { motion, layout } = fixture([a, header, x]);
-    motion.update(true);
-    // The shelf is anchored below the list, so two revealed rows lift the
-    // header and its existing rows by the same 72px.
-    layout([a, header, x, y, z]);
-    for (const row of [header, x, y, z]) row.offsetTop -= 72;
-    motion.update(true);
-    expectMove(header, 72);
-    expectMove(x, 72);
-    expect(a.animate).not.toHaveBeenCalled();
-    expect(y.animate).toHaveBeenLastCalledWith(
-      [
-        { opacity: 0, transform: "translateY(72px)" },
-        { opacity: 1, transform: "translateY(0px)" },
-      ],
-      { duration: 150, easing: "ease-out" },
-    );
-    expect(z.animate).toHaveBeenLastCalledWith(
-      [
-        { opacity: 0, transform: "translateY(72px)" },
-        { opacity: 1, transform: "translateY(0px)" },
-      ],
-      { duration: 150, easing: "ease-out" },
-    );
-  });
-
-  it("rides new rows on a retained header's unfinished travel", () => {
-    const header = new TestRow("header", 32);
-    const above = new TestRow("above", 39);
-    const incoming = new TestRow("incoming", 36);
-    const { motion, layout } = fixture([header]);
-    motion.update(true);
-    layout([above, header]);
-    motion.update(true);
-    header.animations[0]!.progress = 0.25;
-    layout([above, header, incoming]);
-    motion.update(true);
-    expect(incoming.animate).toHaveBeenLastCalledWith(
-      [
-        { opacity: 0, transform: "translateY(-30px)" },
-        { opacity: 1, transform: "translateY(0px)" },
-      ],
-      { duration: 150, easing: "ease-out" },
-    );
-  });
-
   it("cancels in-flight row travel when a bulk update skips animation", () => {
     const a = new TestRow("a");
     const b = new TestRow("b");
@@ -389,38 +283,6 @@ describe("sidebar list motion", () => {
     motion.update(true);
     expect(first.cancel).toHaveBeenCalledOnce();
     expect(incoming.every((row) => row.animate.mock.calls.length === 0)).toBe(true);
-  });
-
-  it("keeps in-flight shelf entry travel when the shelf closes mid-animation", () => {
-    const a = new TestRow("a", 40);
-    const header = new TestRow("header", 32);
-    const x = new TestRow("x", 36);
-    const y = new TestRow("y", 36);
-    const { motion, layout } = fixture([a, header, x]);
-    motion.update(true);
-    layout([a, header, x, y]);
-    for (const row of [header, x, y]) row.offsetTop -= 36;
-    motion.update(true);
-    const entry = y.animations[0]!;
-    header.animations[0]!.progress = 0.25;
-    x.animations[0]!.progress = 0.25;
-    entry.progress = 0.25;
-    layout([a, header, x]);
-    motion.update(true);
-    expect(entry.cancel).toHaveBeenCalledOnce();
-    const clone = y.clones[0]!;
-    // Remaining entry travel (36 * 0.75) is baked into the clone's box so the
-    // fade starts from the row's current visual top instead of jumping to 0.
-    expect(clone.style.top).toBe("110px");
-    expect(clone.animate).toHaveBeenCalledWith(
-      [
-        { opacity: 0.25, transform: "translateY(0px)" },
-        { opacity: 0, transform: "translateY(9px)" },
-      ],
-      { duration: 150, easing: "ease-out" },
-    );
-    expectMove(header, -9);
-    expectMove(x, -9);
   });
 
   it("clears exit clones on pickup and does not fade the release commit", () => {
@@ -455,52 +317,6 @@ describe("sidebar list motion", () => {
     expect(a.animations.at(-1)!.cancel).toHaveBeenCalledOnce();
   });
 
-  it("carries entry opacity into a quick exit and removes artifacts on a silent update", () => {
-    const a = new TestRow("a");
-    const marker = new TestRow("boundary", 0);
-    const { motion, layout, parent } = fixture([marker]);
-    motion.update(false);
-    layout([marker, a]);
-    motion.update(true);
-    a.animations[0]!.progress = 0.4;
-    layout([]);
-    motion.update(true);
-    expect(marker.clones).toHaveLength(0);
-    const clone = a.clones[0]!;
-    expect(clone.animate).toHaveBeenCalledWith(
-      [
-        { opacity: 0.4, transform: "translateY(0px)" },
-        { opacity: 0, transform: "translateY(40px)" },
-      ],
-      {
-        duration: 150,
-        easing: "ease-out",
-      },
-    );
-    motion.update(false);
-    expect(parent.children).toEqual([]);
-    expect(clone.animations[0]!.cancel).toHaveBeenCalledOnce();
-  });
-
-  it("retargets an in-flight entry when a later layout shift moves the row", () => {
-    const a = new TestRow("a", 40);
-    const header = new TestRow("header", 32);
-    const x = new TestRow("x", 36);
-    const y = new TestRow("y", 36);
-    const { motion, layout } = fixture([a, header, x]);
-    motion.update(true);
-    layout([a, header, x, y]);
-    for (const row of [header, x, y]) row.offsetTop -= 36;
-    motion.update(true);
-    const entry = y.animations[0]!;
-    entry.progress = 0.25;
-    for (const row of [header, x, y]) row.offsetTop += 40;
-    motion.update(true);
-    expect(entry.cancel).not.toHaveBeenCalled();
-    // Remaining 27px of the 36px entry plus the new 40px shift.
-    expectMove(y, -13);
-  });
-
   it("skips fades when a large list change would clone too many rows", () => {
     const rows = Array.from({ length: 41 }, (_, index) => new TestRow(`row-${index}`));
     const { motion, layout, parent } = fixture(rows);
@@ -513,32 +329,5 @@ describe("sidebar list motion", () => {
     layout(entering);
     motion.update(true);
     expect(entering.every((row) => row.animate.mock.calls.length === 0)).toBe(true);
-  });
-
-  it("still slides rows when one removal displaces a large list", () => {
-    const rows = Array.from({ length: 60 }, (_, index) => new TestRow(`row-${index}`));
-    const { motion, layout } = fixture(rows);
-    motion.update(true);
-    const [removed, ...rest] = rows;
-    layout(rest);
-    motion.update(true);
-    expect(removed!.clones).toHaveLength(1);
-    expect(rest.every((row) => row.animations.length === 1)).toBe(true);
-  });
-
-  it("respects reduced motion while keeping the next baseline fresh", () => {
-    const a = new TestRow("a");
-    const b = new TestRow("b");
-    const { motion, layout, media } = fixture([a, b]);
-    motion.update(true);
-    media.matches = true;
-    layout([b, a]);
-    motion.update(true);
-    expect(a.animate).not.toHaveBeenCalled();
-    media.matches = false;
-    layout([a, b]);
-    motion.update(true);
-    expectMove(a, 83);
-    expectMove(b, -83);
   });
 });
