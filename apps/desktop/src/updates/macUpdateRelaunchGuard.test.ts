@@ -57,6 +57,7 @@ describe("planRelaunchGuard", () => {
   it("guards a packaged macOS install that asked for a relaunch", () => {
     expect(planRelaunchGuard(base)).toEqual({
       kind: "guard",
+      current: "/Applications/SpecWithCode.app",
       candidates: ["/Applications/Persi.app", "/Applications/SpecWithCode.app"],
     });
   });
@@ -80,13 +81,21 @@ describe("planRelaunchGuard", () => {
       return { unref: () => undefined };
     }) as unknown as typeof NodeChildProcess.spawn;
     try {
-      startUpdateRelaunchGuard({ ...base, pid: 4242, workDir, spawn });
+      startUpdateRelaunchGuard({
+        ...base,
+        pid: 4242,
+        workDir,
+        spawn,
+        bundleId: "com.specweave.studio",
+      });
       expect(calls).toHaveLength(1);
       expect(calls[0]?.detached).toBe(true);
       expect(calls[0]?.args.slice(1)).toEqual([
         "4242",
         "180",
+        "600",
         "/usr/bin/open",
+        "com.specweave.studio",
         "/Applications/Persi.app",
         "/Applications/SpecWithCode.app",
       ]);
@@ -103,8 +112,10 @@ describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("RELAUNCH_GUARD_
     return Number(child.stdout.trim());
   };
 
-  const runGuard = (candidates: ReadonlyArray<string>) => {
+  /** Runs the guard against bundles in a temporary folder, with no grace and no ShipIt wait. */
+  const runGuard = (input: { readonly existing: ReadonlyArray<string>; readonly pid?: number }) => {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "relaunch-guard-run-"));
+    for (const name of input.existing) NodeFS.mkdirSync(NodePath.join(dir, name));
     const script = NodePath.join(dir, "guard.sh");
     const opener = NodePath.join(dir, "open.sh");
     const opened = NodePath.join(dir, "opened");
@@ -112,66 +123,36 @@ describe.skipIf(HostProcessPlatform.defaultValue() === "win32")("RELAUNCH_GUARD_
     NodeFS.writeFileSync(opener, `#!/bin/sh\necho "$@" > '${opened}'\n`, { mode: 0o700 });
     const result = NodeChildProcess.spawnSync("/bin/sh", [
       script,
-      String(exitedPid()),
+      String(input.pid ?? exitedPid()),
+      "0",
       "0",
       opener,
-      ...candidates.map((name) => NodePath.join(dir, name)),
+      "",
+      NodePath.join(dir, "Persi.app"),
+      NodePath.join(dir, "SpecWithCode.app"),
     ]);
-    return { dir, status: result.status, opened };
+    const openedPath = NodeFS.existsSync(opened)
+      ? NodeFS.readFileSync(opened, "utf8").trim()
+      : null;
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+    return { dir, status: result.status, openedPath };
   };
 
   it("opens the renamed bundle when Squirrel.Mac did not relaunch it", () => {
-    const { dir, status, opened } = runGuard([]);
-    try {
-      NodeFS.mkdirSync(NodePath.join(dir, "Persi.app"));
-      const again = NodeChildProcess.spawnSync("/bin/sh", [
-        NodePath.join(dir, "guard.sh"),
-        String(exitedPid()),
-        "0",
-        NodePath.join(dir, "open.sh"),
-        NodePath.join(dir, "Persi.app"),
-        NodePath.join(dir, "SpecWithCode.app"),
-      ]);
-      expect(status).toBe(1);
-      expect(again.status).toBe(0);
-      expect(NodeFS.readFileSync(opened, "utf8").trim()).toBe(NodePath.join(dir, "Persi.app"));
-    } finally {
-      NodeFS.rmSync(dir, { recursive: true, force: true });
-    }
+    const run = runGuard({ existing: ["Persi.app"] });
+    expect(run.status).toBe(0);
+    expect(run.openedPath).toBe(NodePath.join(run.dir, "Persi.app"));
   });
 
   it("falls back to the old path when the install left the bundle there", () => {
-    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "relaunch-guard-old-"));
-    try {
-      NodeFS.mkdirSync(NodePath.join(dir, "SpecWithCode.app"));
-      const opener = NodePath.join(dir, "open.sh");
-      const opened = NodePath.join(dir, "opened");
-      NodeFS.writeFileSync(opener, `#!/bin/sh\necho "$@" > '${opened}'\n`, { mode: 0o700 });
-      NodeFS.writeFileSync(NodePath.join(dir, "guard.sh"), RELAUNCH_GUARD_SCRIPT, { mode: 0o700 });
-      const result = NodeChildProcess.spawnSync("/bin/sh", [
-        NodePath.join(dir, "guard.sh"),
-        String(exitedPid()),
-        "0",
-        opener,
-        NodePath.join(dir, "Persi.app"),
-        NodePath.join(dir, "SpecWithCode.app"),
-      ]);
-      expect(result.status).toBe(0);
-      expect(NodeFS.readFileSync(opened, "utf8").trim()).toBe(
-        NodePath.join(dir, "SpecWithCode.app"),
-      );
-    } finally {
-      NodeFS.rmSync(dir, { recursive: true, force: true });
-    }
+    const run = runGuard({ existing: ["SpecWithCode.app"] });
+    expect(run.status).toBe(0);
+    expect(run.openedPath).toBe(NodePath.join(run.dir, "SpecWithCode.app"));
   });
 
   it("opens nothing when no bundle exists", () => {
-    const { dir, status, opened } = runGuard(["Persi.app", "SpecWithCode.app"]);
-    try {
-      expect(status).toBe(1);
-      expect(NodeFS.existsSync(opened)).toBe(false);
-    } finally {
-      NodeFS.rmSync(dir, { recursive: true, force: true });
-    }
+    const run = runGuard({ existing: [] });
+    expect(run.status).toBe(1);
+    expect(run.openedPath).toBeNull();
   });
 });

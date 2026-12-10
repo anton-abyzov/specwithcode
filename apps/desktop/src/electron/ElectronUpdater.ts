@@ -276,8 +276,9 @@ const makeService = (
               },
             });
             if (!relaunched) {
-              startRelaunchGuard(isForceRunAfter);
               autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+              // Only once the install was handed over; it throws before quitting otherwise.
+              startRelaunchGuard(isForceRunAfter);
             }
           },
           catch: (cause) =>

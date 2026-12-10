@@ -78,6 +78,8 @@ export async function repairDockTilesAfterRename(input: {
   readonly exists?: (path: string) => boolean;
   readonly run?: RunTool;
   readonly tempDir?: string;
+  /** This user's id: only this user's Dock is restarted. */
+  readonly uid?: number;
 }): Promise<number[]> {
   if (input.platform !== "darwin" || !input.isPackaged) return [];
   const current = resolveRunningAppBundle(input.execPath);
@@ -88,6 +90,14 @@ export async function repairDockTilesAfterRename(input: {
   });
   if (renamedAway.length === 0) return [];
   const run = input.run ?? runFile;
+  // One read per launch: the slower per-tile pass runs only when a stale URL is present.
+  const currentDock = await run("/usr/bin/defaults", ["read", "com.apple.dock", "persistent-apps"]);
+  if (
+    !currentDock.ok ||
+    !renamedAway.some((path) => currentDock.stdout.includes(dockTileUrl(path)))
+  ) {
+    return [];
+  }
   const dir = NodeFS.mkdtempSync(NodePath.join(input.tempDir ?? NodeOS.tmpdir(), "dock-rename-"));
   const plist = NodePath.join(dir, "dock.plist");
   try {
@@ -120,7 +130,12 @@ export async function repairDockTilesAfterRename(input: {
     }
     if (!(await run("/usr/bin/defaults", ["import", "com.apple.dock", plist])).ok) return [];
     // Restart only the Dock's own process, found by its exact name.
-    const dock = await run("/usr/bin/pgrep", ["-x", "Dock"]);
+    const dock = await run("/usr/bin/pgrep", [
+      "-x",
+      "-U",
+      String(input.uid ?? process.getuid?.() ?? -1),
+      "Dock",
+    ]);
     const pids = dock.stdout.split(/\s+/u).filter((pid) => /^\d+$/u.test(pid));
     if (dock.ok && pids.length > 0) await run("/bin/kill", pids);
     return stale;

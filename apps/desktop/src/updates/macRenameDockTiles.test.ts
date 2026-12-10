@@ -50,9 +50,15 @@ function fakeDock(urls: ReadonlyArray<string | null>) {
     calls.push([command, ...args].join(" "));
     if (command === "/usr/bin/defaults") {
       if (args[0] === "import") imported = true;
+      if (args[0] === "read") {
+        const urls = tiles.map((tile) => `"_CFURLString" = "${tile.url ?? ""}";`);
+        return { ok: true, stdout: urls.join("\n") };
+      }
       return { ok: true, stdout: "" };
     }
-    if (command === "/usr/bin/pgrep") return { ok: true, stdout: "4242\n" };
+    if (command === "/usr/bin/pgrep") {
+      return { ok: args.join(" ") === "-x -U 501 Dock", stdout: "4242\n" };
+    }
     if (command === "/bin/kill") {
       dockRestarted = args.join(" ") === "4242";
       return { ok: true, stdout: "" };
@@ -97,6 +103,7 @@ describe("repairDockTilesAfterRename", () => {
       execPath: PERSI_EXEC,
       exists: () => false,
       run: dock.run,
+      uid: 501,
     });
     expect(repaired).toEqual([2]);
     expect(dock.tiles[2]).toEqual({
@@ -122,6 +129,8 @@ describe("repairDockTilesAfterRename", () => {
     expect(repaired).toEqual([]);
     expect(dock.imported()).toBe(false);
     expect(dock.dockRestarted()).toBe(false);
+    // A clean Dock costs one read, not a pass over every tile.
+    expect(dock.calls).toEqual(["/usr/bin/defaults read com.apple.dock persistent-apps"]);
   });
 
   it("leaves a tile on an old bundle that still exists: it is another copy", async () => {
