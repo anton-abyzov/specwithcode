@@ -1323,7 +1323,7 @@ export function makeClaudeQueryOptions(input: {
         : studioOrchestrationInstructionsForRole(input.isCoordinator),
     extraArgs,
     allowedTools: input.allowedTools,
-    disallowedTools: input.disallowedTools,
+    disallowedTools: claudeSessionDisallowedTools(input.disallowedTools, input.claudeAdvisor),
     environment: input.environment ?? process.env,
   });
   const mergedWorkflowSettings = mergeClaudeWorkflowSettings(
@@ -1422,6 +1422,21 @@ export function claudeSessionAdvisorGuidance(input: {
   const guidance = input.advisorGuidance?.trim();
   if (guidance === undefined || guidance.length === 0) return undefined;
   return input.hasStudioTools || input.claudeAdvisor?.kind === "model" ? guidance : undefined;
+}
+
+/** The studio-code advisor tool, removed while Claude's own advisor serves the session. */
+export const CLAUDE_STUDIO_ADVISOR_TOOL = "mcp__studio-code__advisor";
+
+/**
+ * The session's tool bans. On Claude's built-in advisor route the studio-code
+ * advisor is banned too, so the session has one advisor tool (1371 AC-11).
+ */
+export function claudeSessionDisallowedTools(
+  disallowedTools: ReadonlyArray<string> | undefined,
+  claudeAdvisor: ClaudeSessionAdvisorOutcome | undefined,
+): ReadonlyArray<string> | undefined {
+  if (claudeAdvisor?.kind !== "model") return disallowedTools;
+  return [...(disallowedTools ?? []), CLAUDE_STUDIO_ADVISOR_TOOL];
 }
 
 /**
@@ -8724,16 +8739,27 @@ export function makeClaudeAdapterV2(
             catalog,
             sessionAdvisor.outcome,
           );
+          // The key carries the advisor tool ban the CLI gets, so they agree.
+          const advisorDisallowedTools = claudeSessionDisallowedTools(
+            queryPolicy.disallowedTools,
+            sessionAdvisor.outcome,
+          );
           const queryPolicyKey = stringifyJson([
-            claudeEffectiveQueryPolicyKey(queryPolicy, mcpOverrides, {
-              ...turnInput.runtimePolicy,
-              subagentPromptFileContents,
-              advisorGuidance: claudeSessionAdvisorGuidance({
-                advisorGuidance: turnInput.runtimePolicy.advisorGuidance,
-                hasStudioTools: mcpOverrides.mcpServers !== undefined,
-                claudeAdvisor: sessionAdvisor.outcome,
-              }),
-            }),
+            claudeEffectiveQueryPolicyKey(
+              advisorDisallowedTools === undefined
+                ? queryPolicy
+                : { ...queryPolicy, disallowedTools: advisorDisallowedTools },
+              mcpOverrides,
+              {
+                ...turnInput.runtimePolicy,
+                subagentPromptFileContents,
+                advisorGuidance: claudeSessionAdvisorGuidance({
+                  advisorGuidance: turnInput.runtimePolicy.advisorGuidance,
+                  hasStudioTools: mcpOverrides.mcpServers !== undefined,
+                  claudeAdvisor: sessionAdvisor.outcome,
+                }),
+              },
+            ),
             // The thread's Ultracode toggle is launch context with the workflow
             // mode: a running background workflow keeps the value it started with.
             resolveClaudeUltracode(
