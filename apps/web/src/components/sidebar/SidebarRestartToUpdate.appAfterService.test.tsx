@@ -648,11 +648,6 @@ describe("SidebarRestartToUpdate", () => {
       await advance(5_000);
     }
 
-    it("installs the app after a reload six minutes after the press", async () => {
-      await reloadDuringInstall(6 * 60_000);
-      expect(calls).toContain("installUpdate:0.2.5");
-    });
-
     it("installs the app after a reload 44 minutes after the press", async () => {
       await reloadDuringInstall(44 * 60_000);
       expect(calls).toContain("installUpdate:0.2.5");

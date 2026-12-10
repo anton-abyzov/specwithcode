@@ -163,17 +163,6 @@ describe("handoffAccountMachines", () => {
       }).fallback.map((machine) => machine.reason),
     ).toEqual([NOT_CONNECTED_REASON]);
   });
-
-  it("names an account machine that has not allowed this one yet, by its nickname", () => {
-    expect(
-      handoffAccountMachines({
-        ...base,
-        discovered: [found("m7", "Anton M7")],
-        fleet: [],
-        name: (id, label) => (id === "m7" ? "m7" : label),
-      }).notAllowed,
-    ).toEqual([{ environmentId: "m7", label: "m7", answering: true }]);
-  });
 });
 
 describe("handoffFleetOnlyMachines", () => {

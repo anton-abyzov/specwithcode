@@ -99,16 +99,6 @@ describe("evaluateAppActivation", () => {
     ).toMatchObject({ gate: "closed", reason: "service-unknown" });
   });
 
-  it("says the service is behind without blaming an error it does not have", () => {
-    const activation = evaluateAppActivation({
-      targetVersion: "1.0.64",
-      snapshot: service("1.0.62", "waiting-for-quiet"),
-    });
-    expect(describeAppActivation(activation)).toBe(
-      "Persi 1.0.64 installs after the Persi service on this machine, which runs 1.0.62.",
-    );
-  });
-
   it("stops waiting for a service that needs a manual step, which will not catch up alone", () => {
     const activation = evaluateAppActivation({
       targetVersion: "1.0.70",

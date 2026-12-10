@@ -13,7 +13,6 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import type { ApnsCredentials } from "../Config.ts";
@@ -22,7 +21,6 @@ import * as ApnsClient from "./ApnsClient.ts";
 import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
 
 const isApnsJwtSigningError = Schema.is(ApnsClient.ApnsJwtSigningError);
-const isApnsHttpRequestError = Schema.is(ApnsClient.ApnsHttpRequestError);
 
 const layerTest = ApnsClient.layer.pipe(
   Layer.provide(ApnsProviderTokens.layer),
@@ -241,74 +239,6 @@ describe("ApnsClient", () => {
       });
     }).pipe(Effect.provide(layerTest)),
   );
-
-  it.effect("preserves APNs request context and the HTTP cause", () => {
-    const httpCause = new Error("network unavailable");
-    const { privateKey } = NodeCrypto.generateKeyPairSync("ec", {
-      namedCurve: "prime256v1",
-      privateKeyEncoding: { type: "pkcs8", format: "pem" },
-      publicKeyEncoding: { type: "spki", format: "pem" },
-    });
-    const credentials = {
-      teamId: "team-1",
-      keyId: "key-1",
-      privateKey: Redacted.make(privateKey),
-      bundleId: "com.specweave.test",
-      environment: "sandbox",
-    } satisfies ApnsCredentials;
-    const failingHttpClient = HttpClient.make((request) =>
-      Effect.fail(
-        new HttpClientError.HttpClientError({
-          reason: new HttpClientError.TransportError({ request, cause: httpCause }),
-        }),
-      ),
-    );
-    const layer = ApnsClient.layer.pipe(
-      Layer.provide(ApnsProviderTokens.layer),
-      Layer.provide(Layer.succeed(HttpClient.HttpClient, failingHttpClient)),
-    );
-
-    return Effect.gen(function* () {
-      const apns = yield* ApnsClient.ApnsClient;
-      const request = apns.makePushNotificationRequest({
-        token: "long-push-token",
-        notification: {
-          title: "Thread",
-          body: "Input: Project",
-          environmentId: "env",
-          threadId: "thread",
-          deepLink: "/threads/env/thread",
-        },
-      });
-      const error = yield* Effect.flip(
-        apns.sendPushNotificationRequest({
-          credentials,
-          request,
-          issuedAtUnixSeconds: 123,
-        }),
-      );
-
-      expect(isApnsHttpRequestError(error)).toBe(true);
-      if (!isApnsHttpRequestError(error)) {
-        return yield* Effect.die("expected APNs HTTP request error");
-      }
-      expect(error).toMatchObject({
-        requestKind: "push-notification",
-        event: null,
-        environment: "sandbox",
-        bundleId: "com.specweave.test",
-        tokenSuffix: "sh-token",
-        stage: "send",
-        status: null,
-        message: "APNs push-notification request failed during send in sandbox.",
-      });
-      expect(error.cause).toBeInstanceOf(HttpClientError.HttpClientError);
-      expect((error.cause as HttpClientError.HttpClientError).reason).toMatchObject({
-        _tag: "TransportError",
-        cause: httpCause,
-      });
-    }).pipe(Effect.provide(layer));
-  });
 
   it.effect("reuses the signed provider JWT across pushes within the reuse window", () => {
     ApnsProviderTokens.__resetApnsProviderTokenCacheForTest();

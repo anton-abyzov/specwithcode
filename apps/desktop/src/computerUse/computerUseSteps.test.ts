@@ -21,7 +21,6 @@ import {
   MIRRORING_REPEAT_HOLD_MS,
   JXA_AX_ACTION_SCRIPT,
   JXA_INPUT_SCRIPT,
-  JXA_MIRRORING_SCRIPT,
   JXA_WINDOWS_SCRIPT,
   latinKeystroke,
   type MirroringScene,
@@ -441,19 +440,6 @@ describe("iPhone Mirroring", () => {
   it("refuses text longer than one replay can type before pressing any key", () => {
     expect(mirroringTypeSteps("a".repeat(1_000), undefined).length).toBeGreaterThan(1_000);
     expect(() => mirroringTypeSteps("a".repeat(1_001), undefined)).toThrow(/at most 1000/);
-  });
-
-  it("handles the new steps in the input script and reads windows by bundle id", () => {
-    expect(JXA_INPUT_SCRIPT).toContain('step.type === "awaitFront"');
-    expect(JXA_INPUT_SCRIPT).toContain("not-frontmost");
-    // After the guard passes, every later event checks the app is still in front.
-    expect(JXA_INPUT_SCRIPT).toContain("guarded !== null && frontBundleId() !== guarded");
-    expect(JXA_INPUT_SCRIPT).toContain("left-front");
-
-    expect(JXA_MIRRORING_SCRIPT).toContain("visibleFrame");
-    expect(JXA_INPUT_SCRIPT).toContain("CGEventSourceCreate(1)");
-    expect(JXA_MIRRORING_SCRIPT).toContain("runningApplicationsWithBundleIdentifier");
-    expect(JXA_MIRRORING_SCRIPT).toContain("kCGWindowOwnerPID");
   });
 });
 

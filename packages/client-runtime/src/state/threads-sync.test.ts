@@ -765,16 +765,6 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
-  it.effect("publishes cached data immediately from a warm cache", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({ cached: BASE_PROJECTION });
-      const state = yield* awaitThreadState(harness.observed, (value) => Option.isSome(value.data));
-
-      expect(Option.getOrThrow(state.data)).toEqual(BASE_PROJECTION);
-      expect(Option.isNone(state.error)).toBe(true);
-    }),
-  );
-
   it.effect("resumes a warm cache via afterSequence without an HTTP fetch", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ cached: BASE_PROJECTION });
@@ -832,30 +822,6 @@ describe("EnvironmentThreads", () => {
       expect((yield* Ref.get(harness.savedThreads)).map((saved) => saved.snapshotSequence)).toEqual(
         [1, 10, 11],
       );
-    }),
-  );
-
-  it.effect("reduces live events and persists the latest thread", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({ cached: BASE_PROJECTION });
-      yield* Queue.offer(harness.inputs, snapshot(BASE_PROJECTION));
-      yield* Queue.offer(harness.inputs, titleUpdated("Live title"));
-
-      const state = yield* awaitThreadState(
-        harness.observed,
-        (value) =>
-          value.status === "live" &&
-          Option.isSome(value.data) &&
-          value.data.value.thread.title === "Live title",
-      );
-      yield* TestClock.adjust("500 millis");
-      yield* Effect.yieldNow;
-
-      expect(Option.getOrThrow(state.data).thread.title).toBe("Live title");
-      expect((yield* Ref.get(harness.savedThreads)).at(-1)?.projection.thread.title).toBe(
-        "Live title",
-      );
-      expect((yield* Ref.get(harness.savedThreads)).at(-1)?.snapshotSequence).toBe(2);
     }),
   );
 

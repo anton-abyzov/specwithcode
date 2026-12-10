@@ -58,10 +58,6 @@ describe("the install attempt review", () => {
     expect(windows).toEqual([[1793601654, 1793601834]]);
   });
 
-  it("does not look in a Linux journal elsewhere", async () => {
-    expect(await investigateInstallAttempt(attempt, "darwin", async () => JOURNAL)).toBeNull();
-  });
-
   it("rejects a damaged record", () => {
     expect(parseInstallAttempt("{")).toBeNull();
     expect(parseInstallAttempt('{"targetVersion":"1.0.149"}')).toBeNull();

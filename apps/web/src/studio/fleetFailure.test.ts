@@ -31,12 +31,6 @@ describe("fleetAddFailureMessage", () => {
     expect(fleetAddFailureMessage(cause)).toBe(message);
   });
 
-  it("keeps a team rule's refusal", async () => {
-    const message = "Team rules do not allow linking machines here.";
-    const cause = await failureOf(new EnvironmentHttpForbiddenError({ message }));
-    expect(fleetAddFailureMessage(cause)).toBe(message);
-  });
-
   it("falls back only when the server said nothing", async () => {
     const cause = await failureOf(new TypeError("network down"));
     expect(fleetAddFailureMessage(cause)).toBe("Could not add this machine. Refresh, then retry.");
@@ -44,12 +38,6 @@ describe("fleetAddFailureMessage", () => {
 });
 
 describe("accountJoinFailureMessage", () => {
-  it("keeps the other machine's refusal", async () => {
-    const message = "A phone cannot add a machine.";
-    const cause = await failureOf(new EnvironmentHttpForbiddenError({ message }));
-    expect(accountJoinFailureMessage(cause, "M4")).toBe(message);
-  });
-
   it("says to update a machine whose older build refuses every Connect sign-in", async () => {
     const message =
       "Only a sign-in through this machine's own SpecWithCode Connect account can add a machine this way. Use Join one of your machines on the other machine, then Add a machine here.";

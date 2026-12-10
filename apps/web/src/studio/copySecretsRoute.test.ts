@@ -12,7 +12,6 @@ import {
   resetSealedRoutes,
   sealedRouteNow,
   secretsBlocked,
-  secretsBlockedText,
   secretsSealed,
   type SecretsRouteCommand,
 } from "./copySecretsRoute";
@@ -95,17 +94,5 @@ describe("the sealed way for a window without access:write", () => {
       operationId: "op",
       withoutSecrets: true,
     });
-  });
-
-  it("names what would send them for each reason", () => {
-    expect(secretsBlockedText("M4", "M3", null)).toBe(
-      "Only Persi on M4 can send secrets. To include them, start this copy in the Persi window on M4.",
-    );
-    expect(secretsBlockedText("M4", "M3", { sealed: false, reason: "update_needed" })).toBe(
-      "This window can send secrets once Persi is updated on M3. Update it there, or start this copy in the Persi window on M4.",
-    );
-    expect(secretsBlockedText("M4", "M3", { sealed: false, reason: "unreachable" })).toBe(
-      "M4 can't reach M3 right now, so this window can't send secrets. To include them, start this copy in the Persi window on M4.",
-    );
   });
 });

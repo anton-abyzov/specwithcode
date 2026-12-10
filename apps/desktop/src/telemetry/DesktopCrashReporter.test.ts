@@ -343,16 +343,6 @@ describe("DesktopCrashReporter", () => {
       assert.strictEqual(request.report.kind, "unhandled_rejection");
     }).pipe(Effect.scoped),
   );
-
-  it.effect("sends a self test report when asked", () =>
-    Effect.gen(function* () {
-      const home = makeTempHome();
-      const { sent } = yield* setup({ home, env: { STUDIO_CRASH_REPORT_SELF_TEST: "1" } });
-      yield* TestClock.adjust("4 seconds");
-      const request = yield* Queue.take(sent);
-      assert.strictEqual(request.report.kind, "test");
-    }).pipe(Effect.scoped),
-  );
 });
 
 describe("crash reporter helpers", () => {

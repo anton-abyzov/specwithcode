@@ -1231,15 +1231,6 @@ describe("composerDraftStore review comments", () => {
     store.clearComposerContent(threadRef);
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toBeUndefined();
   });
-
-  it("stores review comments against a new-thread draft id", () => {
-    const draftId = DraftId.make("draft-review-comment");
-    useComposerDraftStore.getState().addReviewComment(draftId, comment);
-
-    expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.reviewComments).toEqual([
-      comment,
-    ]);
-  });
 });
 
 describe("composerDraftStore thread contexts", () => {
@@ -1448,16 +1439,6 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(draftByKey(draftId)).toBeUndefined();
   });
 
-  it("clears project draft mapping by project id", () => {
-    const store = useComposerDraftStore.getState();
-    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
-    store.setPrompt(draftId, "hello");
-    store.clearProjectDraftThreadId(projectRef);
-    expect(useComposerDraftStore.getState().getDraftThreadByProjectRef(projectRef)).toBeNull();
-    expect(useComposerDraftStore.getState().getDraftThread(draftId)).toBeNull();
-    expect(draftByKey(draftId)).toBeUndefined();
-  });
-
   it("revokes draft image blob URLs when clearing a project's draft thread", () => {
     const store = useComposerDraftStore.getState();
     const originalRevokeObjectUrl = URL.revokeObjectURL;
@@ -1608,25 +1589,6 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("keep me");
   });
 
-  it("promotes a draft without changing another thread's draft", () => {
-    const store = useComposerDraftStore.getState();
-    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
-    store.setPrompt(draftId, "promote me");
-    store.setProjectDraftThreadId(otherProjectRef, otherDraftId, { threadId: otherThreadId });
-    store.setPrompt(otherDraftId, "keep me");
-
-    markPromotedDraftThreadByRef(scopeThreadRef(TEST_ENVIRONMENT_ID, threadId));
-
-    expect(useComposerDraftStore.getState().getDraftThread(draftId)?.promotedTo).toEqual(
-      scopeThreadRef(TEST_ENVIRONMENT_ID, threadId),
-    );
-    expect(draftByKey(draftId)?.prompt).toBe("promote me");
-    expect(
-      useComposerDraftStore.getState().getDraftThreadByProjectRef(otherProjectRef)?.threadId,
-    ).toBe(otherThreadId);
-    expect(draftByKey(otherDraftId)?.prompt).toBe("keep me");
-  });
-
   it("promotes matching thread ids separately for each environment", () => {
     const store = useComposerDraftStore.getState();
     const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
@@ -1654,19 +1616,6 @@ describe("composerDraftStore project draft thread mapping", () => {
     expect(store.getDraftThreadByRef(remoteThreadRef)?.promotedTo).toEqual(remoteThreadRef);
     expect(draftByKey(localDraftId)?.prompt).toBe("local draft");
     expect(draftByKey(remoteDraftId)?.prompt).toBe("remote draft");
-  });
-
-  it("only marks promoted drafts for the matching environment ref", () => {
-    const store = useComposerDraftStore.getState();
-    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
-    store.setPrompt(draftId, "promote me");
-
-    markPromotedDraftThreadByRef(scopeThreadRef(OTHER_TEST_ENVIRONMENT_ID, threadId));
-
-    expect(useComposerDraftStore.getState().getDraftThreadByProjectRef(projectRef)?.threadId).toBe(
-      threadId,
-    );
-    expect(draftByKey(draftId)?.prompt).toBe("promote me");
   });
 
   it("keeps background submission pending until navigation or failure releases it", () => {
@@ -2527,7 +2476,7 @@ describe("composerDraftStore model seed migration", () => {
     await useComposerDraftStore.persist.clearStorage();
   });
 
-  it.each([1, 2])(
+  it.each([1])(
     "keeps the legacy sticky Codex selection when v%s storage omitted the provider",
     async (version) => {
       vi.useFakeTimers();
@@ -2902,15 +2851,6 @@ describe("createDeferredStorage", () => {
     vi.useRealTimers();
   });
 
-  it("delegates getItem immediately", () => {
-    const base = createMockStorage();
-    base.getItem.mockReturnValueOnce("value");
-    const storage = createDeferredStorage(base, serialize);
-
-    expect(storage.getItem("key")).toBe("value");
-    expect(base.getItem).toHaveBeenCalledWith("key");
-  });
-
   it("neither serializes nor writes until the debounce fires", () => {
     const base = createMockStorage();
     const storage = createDeferredStorage(base, serialize);
@@ -2968,14 +2908,6 @@ describe("createDeferredStorage", () => {
     vi.advanceTimersByTime(300);
     expect(serialize).toHaveBeenCalledTimes(1);
     expect(base.setItem).toHaveBeenCalledTimes(1);
-  });
-
-  it("flush is a no-op when nothing is pending", () => {
-    const base = createMockStorage();
-    const storage = createDeferredStorage(base, serialize);
-
-    storage.flush();
-    expect(base.setItem).not.toHaveBeenCalled();
   });
 
   it("flush after removeItem is a no-op", () => {

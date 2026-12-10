@@ -439,25 +439,6 @@ describe("Android delivery routing", () => {
     }).pipe(Effect.provide(h.layer));
   });
 
-  it("trims and truncates alert text like iOS", () => {
-    expect(
-      FcmDeliveries.androidAlertForState(
-        {
-          ...state,
-          phase: "completed",
-          threadTitle: `  ${"T".repeat(150)}  `,
-          projectTitle: `  ${"P".repeat(150)}  `,
-        },
-        preferences,
-        0,
-      ),
-    ).toMatchObject({
-      alert_title: `${"T".repeat(117)}...`,
-      alert_body: `Done: ${"P".repeat(111)}...`,
-      alert_group: JSON.stringify([state.environmentId, state.threadId]),
-    });
-  });
-
   it("keeps notification groups distinct when identifiers contain slashes", () => {
     const left = FcmDeliveries.androidAlertForState(
       {

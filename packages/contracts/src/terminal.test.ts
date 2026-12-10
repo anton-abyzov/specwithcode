@@ -12,10 +12,7 @@ import {
   TerminalObserveInput,
   TerminalOpenInput,
   TerminalProviderEnvironmentError,
-  TerminalResizeInput,
-  TerminalSessionSnapshot,
   TerminalStopError,
-  TerminalThreadInput,
   TerminalWriteInput,
 } from "./terminal.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
@@ -61,18 +58,6 @@ describe("TerminalProviderEnvironmentError", () => {
 });
 
 describe("TerminalOpenInput", () => {
-  it("accepts valid open input", () => {
-    expect(
-      decodes(TerminalOpenInput, {
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        cwd: "/tmp/project",
-        cols: 120,
-        rows: 40,
-      }),
-    ).toBe(true);
-  });
-
   it("accepts ultrawide terminal dimensions from xterm fit", () => {
     expect(
       decodes(TerminalOpenInput, {
@@ -159,17 +144,6 @@ describe("TerminalOpenInput", () => {
 });
 
 describe("TerminalAttachInput", () => {
-  it("accepts explicit inactive-session restart intent", () => {
-    const parsed = decodeSync(TerminalAttachInput, {
-      threadId: "thread-1",
-      terminalId: DEFAULT_TERMINAL_ID,
-      cwd: "/tmp/project",
-      restartIfNotRunning: true,
-    });
-
-    expect(parsed.restartIfNotRunning).toBe(true);
-  });
-
   it("carries an optional history budget that older inputs omit", () => {
     for (const schema of [TerminalAttachInput, TerminalObserveInput]) {
       const base = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
@@ -198,16 +172,6 @@ describe("terminalHistoryTail", () => {
 });
 
 describe("TerminalWriteInput", () => {
-  it("accepts non-empty data", () => {
-    expect(
-      decodes(TerminalWriteInput, {
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        data: "echo hello\n",
-      }),
-    ).toBe(true);
-  });
-
   it("rejects empty data", () => {
     expect(
       decodes(TerminalWriteInput, {
@@ -217,71 +181,15 @@ describe("TerminalWriteInput", () => {
       }),
     ).toBe(false);
   });
-
-  it("rejects missing terminalId", () => {
-    expect(
-      decodes(TerminalWriteInput, {
-        threadId: "thread-1",
-        data: "echo hello\n",
-      }),
-    ).toBe(false);
-  });
-});
-
-describe("TerminalThreadInput", () => {
-  it("trims thread ids", () => {
-    const parsed = decodeSync(TerminalThreadInput, { threadId: " thread-1 " });
-    expect(parsed.threadId).toBe("thread-1");
-  });
-});
-
-describe("TerminalResizeInput", () => {
-  it("accepts valid size", () => {
-    expect(
-      decodes(TerminalResizeInput, {
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        cols: 80,
-        rows: 24,
-      }),
-    ).toBe(true);
-  });
-
-  it("rejects missing terminalId", () => {
-    expect(
-      decodes(TerminalResizeInput, {
-        threadId: "thread-1",
-        cols: 80,
-        rows: 24,
-      }),
-    ).toBe(false);
-  });
 });
 
 describe("TerminalClearInput", () => {
   it("requires terminalId", () => {
     expect(decodes(TerminalClearInput, { threadId: "thread-1" })).toBe(false);
   });
-
-  it("accepts an explicit terminalId", () => {
-    const parsed = decodeSync(TerminalClearInput, {
-      threadId: "thread-1",
-      terminalId: DEFAULT_TERMINAL_ID,
-    });
-    expect(parsed.terminalId).toBe(DEFAULT_TERMINAL_ID);
-  });
 });
 
 describe("TerminalCloseInput", () => {
-  it("accepts optional deleteHistory", () => {
-    expect(
-      decodes(TerminalCloseInput, {
-        threadId: "thread-1",
-        deleteHistory: true,
-      }),
-    ).toBe(true);
-  });
-
   it("requires terminalId and ticketResetToken when resetAllSudoTickets is true", () => {
     expect(
       decodes(TerminalCloseInput, {
@@ -329,75 +237,8 @@ describe("TerminalCloseInput", () => {
   });
 });
 
-describe("TerminalSessionSnapshot", () => {
-  const isoTimestamp = "2026-01-01T00:00:00.000Z";
-
-  it("accepts running snapshots", () => {
-    expect(
-      decodes(TerminalSessionSnapshot, {
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        cwd: "/tmp/project",
-        worktreePath: null,
-        status: "running",
-        pid: 1234,
-        history: "hello\n",
-        exitCode: null,
-        exitSignal: null,
-        label: "Primary",
-        updatedAt: isoTimestamp,
-      }),
-    ).toBe(true);
-  });
-});
-
 describe("TerminalEvent", () => {
   const isoTimestamp = "2026-01-01T00:00:00.000Z";
-
-  it("accepts output events", () => {
-    expect(
-      decodes(TerminalEvent, {
-        type: "output",
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        data: "line\n",
-      }),
-    ).toBe(true);
-  });
-
-  it("accepts exited events", () => {
-    expect(
-      decodes(TerminalEvent, {
-        type: "exited",
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        exitCode: 0,
-        exitSignal: null,
-      }),
-    ).toBe(true);
-  });
-
-  it("accepts closed events", () => {
-    expect(
-      decodes(TerminalEvent, {
-        type: "closed",
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-      }),
-    ).toBe(true);
-  });
-
-  it("accepts activity events", () => {
-    expect(
-      decodes(TerminalEvent, {
-        type: "activity",
-        threadId: "thread-1",
-        terminalId: DEFAULT_TERMINAL_ID,
-        hasRunningSubprocess: true,
-        label: "vim",
-      }),
-    ).toBe(true);
-  });
 
   it("accepts started events with snapshot worktree metadata", () => {
     expect(

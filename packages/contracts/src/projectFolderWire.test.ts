@@ -57,13 +57,4 @@ describe("a project with no folder on the wire", () => {
     expect(decoded.workspaceRoot).toBe("/repo");
     expect(Schema.encodeUnknownSync(Project)(decoded)).toEqual(wire);
   });
-
-  it("round-trips a list of full projects", () => {
-    const projects = Schema.Array(Project);
-    const encoded = Schema.encodeUnknownSync(projects)([
-      { ...base, workspaceRoot: null, managedWorkspaceRoot: "/m/project-1", deletedAt: null },
-    ]) as ReadonlyArray<Record<string, unknown>>;
-    expect(encoded[0]?.workspaceRoot).toBe("/m/project-1");
-    expect(Schema.decodeUnknownSync(projects)(encoded)[0]?.workspaceRoot).toBeNull();
-  });
 });

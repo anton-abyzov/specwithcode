@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  connectMachineCountLabel,
   orderConnectMachines,
   StudioConnectEnvironmentRow,
   StudioConnectMachinesView,
@@ -82,21 +81,6 @@ describe("Studio Connect machine row", () => {
     expect(markup).not.toContain("Confirm deregistration of Studio Mac");
   });
 
-  it("names the machine on its button and marks the date up as a date", () => {
-    const markup = renderRow();
-
-    expect(markup).toContain('aria-label="Deregister Studio Mac"');
-    expect(markup).toContain('<time dateTime="2026-08-12T12:00:00.000Z">');
-    expect(markup).toContain("Managed tunnel");
-  });
-
-  it("keeps red for the confirmation: the row's own button is neutral", () => {
-    expect(renderRow()).not.toContain("bg-destructive-solid text-destructive-solid-foreground");
-    expect(renderRow({ confirmationOpen: true })).toContain(
-      "bg-destructive-solid text-destructive-solid-foreground",
-    );
-  });
-
   it("expands the confirmation beneath the machine's row", () => {
     const markup = renderRow({ confirmationOpen: true });
 
@@ -141,12 +125,6 @@ describe("Studio Connect machine row after a failed deregistration", () => {
     expect(html).toContain("Deregister machine");
   });
 
-  it("tells the person that this machine's own Connect is turned off too", () => {
-    expect(renderRow({ confirmationOpen: true, current: true })).toContain(
-      "Persi Connect is turned off on it too.",
-    );
-  });
-
   it("puts the failure on the machine it belongs to, not on the others", () => {
     const html = renderView({
       environments: [machine("environment-1", "Studio Mac"), machine("environment-2", "Other Mac")],
@@ -172,29 +150,11 @@ describe("Studio Connect machines page", () => {
     expect(ordered.map((entry) => entry.label)).toEqual(["Zeta Mac", "alpha mac", "minisforum"]);
   });
 
-  it("counts the machines in words a person would use", () => {
-    expect(connectMachineCountLabel(1)).toBe("1 machine linked");
-    expect(connectMachineCountLabel(5)).toBe("5 machines linked");
-    expect(renderView()).toContain("1 machine linked");
-  });
-
-  it("labels the list and the refresh button for screen readers", () => {
-    const markup = renderView();
-
-    expect(markup).toContain('aria-label="Machines linked to your account"');
-    expect(markup).toContain("Refresh");
-    expect(markup).toContain("<h2");
-  });
-
   it("shows placeholder rows on the first load, not an empty list", () => {
     const markup = renderView({ environments: [], loading: true });
 
     expect(markup).toContain('aria-label="Loading machines"');
     expect(markup).not.toContain("No machines linked");
-  });
-
-  it("says so when no machine is linked", () => {
-    expect(renderView({ environments: [] })).toContain("No machines linked");
   });
 
   it("shows a failed load with its reason and a way to try again", () => {

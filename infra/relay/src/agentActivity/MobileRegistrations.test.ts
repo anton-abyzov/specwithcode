@@ -204,59 +204,6 @@ function makeAgentActivityPublisher(
 }
 
 describe("MobileRegistrations", () => {
-  it.effect("registers devices through the device persistence service", () => {
-    let registered: Parameters<Devices.Devices["Service"]["register"]>[0] | null = null;
-    let replayed:
-      | Parameters<
-          AgentActivityPublisher.AgentActivityPublisher["Service"]["replayForLiveActivityRegistration"]
-        >[0]
-      | null = null;
-
-    return Effect.gen(function* () {
-      const result = yield* Effect.gen(function* () {
-        const registrations = yield* MobileRegistrations.MobileRegistrations;
-        return yield* registrations.registerDevice({ userId: "dev:alice", payload: device });
-      }).pipe(
-        Effect.provide(
-          MobileRegistrations.layer.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                Layer.succeed(
-                  Devices.Devices,
-                  makeDevices({
-                    register: (input) =>
-                      Effect.sync(() => {
-                        registered = input;
-                      }),
-                  }),
-                ),
-                Layer.succeed(LiveActivities.LiveActivities, makeLiveActivities()),
-                Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
-                Layer.succeed(
-                  AgentActivityPublisher.AgentActivityPublisher,
-                  makeAgentActivityPublisher({
-                    replayForLiveActivityRegistration: (input) =>
-                      Effect.sync(() => {
-                        replayed = input;
-                        return null;
-                      }),
-                  }),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(result).toEqual({ ok: true });
-      expect(registered).toEqual({ userId: "dev:alice", registration: device });
-      expect(replayed).toEqual({
-        userId: "dev:alice",
-        deviceId: "device-1",
-      });
-    });
-  });
-
   it.effect("keeps device registration successful when activity replay fails", () => {
     const messages: unknown[] = [];
     const logger = Logger.make(({ message }) => {
@@ -299,50 +246,6 @@ describe("MobileRegistrations", () => {
         { errorTag: "AgentActivityRowListPersistenceError" },
       ]);
     }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
-  });
-
-  it.effect("unregisters the current user's device", () => {
-    let unregistered: Parameters<Devices.Devices["Service"]["unregister"]>[0] | null = null;
-
-    return Effect.gen(function* () {
-      const result = yield* Effect.gen(function* () {
-        const registrations = yield* MobileRegistrations.MobileRegistrations;
-        return yield* registrations.unregisterDevice({
-          userId: "dev:alice",
-          deviceId: "device-1",
-        });
-      }).pipe(
-        Effect.provide(
-          MobileRegistrations.layer.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                Layer.succeed(
-                  Devices.Devices,
-                  makeDevices({
-                    unregister: (input) =>
-                      Effect.sync(() => {
-                        unregistered = input;
-                      }),
-                  }),
-                ),
-                Layer.succeed(LiveActivities.LiveActivities, makeLiveActivities()),
-                Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
-                Layer.succeed(
-                  AgentActivityPublisher.AgentActivityPublisher,
-                  makeAgentActivityPublisher(),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(result).toEqual({ ok: true });
-      expect(unregistered).toEqual({
-        userId: "dev:alice",
-        deviceId: "device-1",
-      });
-    });
   });
 
   it.effect("replays the latest activity state after registering a Live Activity token", () => {

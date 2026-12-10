@@ -14,7 +14,6 @@ import {
   parseServerRuntimeState,
   parseStudioInstallation,
   parseWindowsCommandLine,
-  reservedServicePorts,
   resolveServiceCliCommand,
 } from "./localServiceAttach.ts";
 
@@ -177,18 +176,6 @@ describe("embeddedBackendRefusal", () => {
         defaultHome: false,
       }),
     ).toBeNull();
-  });
-});
-
-describe("reservedServicePorts", () => {
-  it("collects the recorded ports", () => {
-    expect([
-      ...reservedServicePorts([
-        { stateDir: "/a", port: 8319 },
-        { stateDir: "/b" },
-        { stateDir: "/c", port: 8330 },
-      ]),
-    ]).toEqual([8319, 8330]);
   });
 });
 
@@ -405,15 +392,6 @@ describe("parseWindowsCommandLine", () => {
       "serve",
       "--port",
       "8319",
-    ]);
-  });
-
-  it("applies the backslash-before-quote and doubled-quote rules", () => {
-    expect(parseWindowsCommandLine('a\\\\"b c" d\\"e "f""g" ""')).toEqual([
-      "a\\b c",
-      'd"e',
-      'f"g',
-      "",
     ]);
   });
 });

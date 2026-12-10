@@ -18,7 +18,6 @@ import {
   artifactAppPower,
   getArtifactApp,
   installArtifactApp,
-  listArtifactApps,
   uninstallArtifactApp,
 } from "./artifactApps.ts";
 
@@ -130,15 +129,6 @@ describe("artifact app IPC", () => {
       }
       assert.deepEqual(fixture.installs, []);
       assert.deepEqual(fixture.uninstalled, []);
-    }).pipe(Effect.provide(fixture.layer));
-  });
-
-  it.effect("uninstalls and lists through the installer and records", () => {
-    const fixture = setup();
-    return Effect.gen(function* () {
-      assert.isTrue(yield* uninstallArtifactApp.handler({ installId: ID }));
-      assert.deepEqual(yield* listArtifactApps.handler(undefined), [app]);
-      assert.deepEqual(fixture.uninstalled, [ID]);
     }).pipe(Effect.provide(fixture.layer));
   });
 

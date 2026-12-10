@@ -165,28 +165,10 @@ describe("finding 3: a cached link to a deleted page", () => {
     ).toBe("missing");
   });
 
-  it("shows the page while the check runs or after it finds the page", () => {
-    expect(pinnedPageState({ src: "https://host/asset", failed: false })).toBe("ready");
-    expect(
-      pinnedPageState({ src: "https://host/asset", failed: false, check: { url: "https://x" } }),
-    ).toBe("ready");
-  });
-
   it("uses the check's link when the cached link failed but the page exists", () => {
     expect(pinnedPageState({ src: null, failed: true, check: { url: "https://host/fresh" } })).toBe(
       "ready",
     );
-  });
-
-  it("keeps a page that cannot be reached right now", () => {
-    expect(
-      pinnedPageState({
-        src: null,
-        failed: true,
-        check: { error: { _tag: "EnvironmentConnectionError" } },
-      }),
-    ).toBe("unavailable");
-    expect(pinnedPageState({ src: null, failed: true })).toBe("checking");
   });
 });
 

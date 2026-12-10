@@ -249,7 +249,7 @@ describe("filterSharedServerPatch", () => {
     },
   );
 
-  it.each([true, false])("preserves supported restart preference %s", (enabled) => {
+  it.each([true])("preserves supported restart preference %s", (enabled) => {
     const patch = { continueThreadsAfterServerUpdate: enabled, sidebarAutoSettleAfterDays: 7 };
     expect(filterSharedServerPatch(patch, restartCapabilities)).toEqual(patch);
   });

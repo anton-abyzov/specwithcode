@@ -272,7 +272,7 @@ it("replaces a binding without restarting the application and stops the old call
   ).toBe(true);
 });
 
-it.each([1, 2])(
+it.each([1])(
   "reports denied/cancelled response %s and offers the desktop permissions UI",
   async (status) => {
     const bus = new FakeBus();

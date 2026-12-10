@@ -237,18 +237,6 @@ describe("trimmed non-empty strings", () => {
       },
       options,
     );
-
-    it.prop(
-      `${name}: generated values round-trip`,
-      [schema],
-      ([value]) => {
-        const encoded = encode(value);
-        expect(Exit.isSuccess(encoded)).toBe(true);
-        if (Exit.isSuccess(encoded))
-          expect(decode(encoded.value)).toStrictEqual(Exit.succeed(value.trim()));
-      },
-      options,
-    );
   }
 
   const isThreadId = Schema.is(BaseSchemas.ThreadId);

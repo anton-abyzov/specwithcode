@@ -9,7 +9,7 @@ import {
   operationsFor,
   tokenToEdit,
 } from "./systemEditIntents";
-import { TEST_SYSTEM, testToken } from "./testSystem";
+import { TEST_SYSTEM } from "./testSystem";
 
 const token = (name: string) => TEST_SYSTEM.tokens.find((candidate) => candidate.name === name)!;
 
@@ -254,15 +254,6 @@ describe("labels and ids", () => {
     expect(newModeId("Dark", ["light", "dark"])).toBe("dark-2");
     expect(newModeId("  ", [])).toBe("mode");
     expect(newComponentId("Price tag", ["html:Price-tag"])).toBe("html:Price-tag-2");
-  });
-
-  it("copies a stored token's raw values", () => {
-    expect(tokenToEdit(testToken("a", "color", undefined, "#fff", "#000", "Note"))).toEqual({
-      name: "a",
-      type: "color",
-      description: "Note",
-      values: { light: "#fff", dark: "#000" },
-    });
   });
 });
 

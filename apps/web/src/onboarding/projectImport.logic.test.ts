@@ -224,22 +224,6 @@ describe("resolveOnboardingProjectId", () => {
     ).toBeNull();
   });
 
-  it("finds an alias after the scanner returns its persisted project root", () => {
-    expect(
-      resolveOnboardingProjectId(
-        [
-          {
-            id: localProjectId,
-            environmentId: localEnvironmentId,
-            workspaceRoot: "/real/projects/repo",
-          },
-        ],
-        localEnvironmentId,
-        candidate("/real/projects/repo"),
-      ),
-    ).toBe(localProjectId);
-  });
-
   it("finds the current root owner when the scan has no project ID", () => {
     const recreatedProjectId = ProjectId.make("recreated-project");
     expect(

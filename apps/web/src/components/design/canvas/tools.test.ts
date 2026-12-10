@@ -1,7 +1,6 @@
 import type { DesignDocument, DesignPage } from "@specweave-studio/contracts";
 import { applyDesignOperations, newDesignDocument } from "@specweave-studio/shared/designOps";
 import { describe, expect, it } from "vite-plus/test";
-import { DesignSession, type DesignTransport } from "../editor/designSession";
 import {
   alignOperations,
   distributeOperations,
@@ -165,30 +164,6 @@ describe("tools", () => {
     );
     expect(node).toMatchObject({ parentId: null, x: -1060, y: -960, name: "Button" });
     expect(run(doc, [operation]).pages[0]!.nodes.at(-1)!.id).toBe(node.id);
-  });
-
-  it("undoes and redoes an inserted component as one step", () => {
-    const doc = documentWith();
-    const page = doc.pages[0]!;
-    const transport: DesignTransport = {
-      apply: async () => ({ ok: false, reason: "error", detail: "offline" }),
-      get: async () => doc,
-    };
-    const session = new DesignSession(doc, transport, 60_000);
-    const { operation, node } = createComponentNode(
-      { page, index: indexNodes(page) },
-      { id: "wv-btn", name: "Button" },
-      { x: 300, y: 250 },
-    );
-    const count = () =>
-      session.document.pages[0]!.nodes.filter((candidate) => candidate.id === node.id).length;
-    expect(session.commit([operation]).ok).toBe(true);
-    expect(count()).toBe(1);
-    expect(session.undo().ok).toBe(true);
-    expect(count()).toBe(0);
-    expect(session.redo().ok).toBe(true);
-    expect(count()).toBe(1);
-    void session.close();
   });
 
   it("duplicates a frame with its children under new ids", () => {

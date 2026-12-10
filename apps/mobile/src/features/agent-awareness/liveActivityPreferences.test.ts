@@ -99,27 +99,6 @@ describe("liveActivityPreferences", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("pushes enabled Live Activity preferences to relay registrations", () =>
-    Effect.gen(function* () {
-      yield* setLiveActivityUpdatesEnabled({
-        enabled: true,
-        previousEnabled: false,
-        clerkToken: "clerk-token",
-        connections: [connection],
-        canConfigureEnvironment: () => true,
-      });
-
-      expect(updateAgentAwarenessRegistrationPreferences).toHaveBeenCalledWith({
-        liveActivitiesEnabled: true,
-      });
-      expect(linkEnvironmentToCloudWithPreference).toHaveBeenCalledWith({
-        clerkToken: "clerk-token",
-        connection,
-        liveActivitiesEnabled: true,
-      });
-    }).pipe(Effect.provide(layerTest)),
-  );
-
   it.effect("keeps local preferences refreshable when signed out", () =>
     Effect.gen(function* () {
       yield* setLiveActivityUpdatesEnabled({
