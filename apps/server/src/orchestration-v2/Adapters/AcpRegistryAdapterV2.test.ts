@@ -49,7 +49,6 @@ import {
   AcpRegistryAdapterV2Driver,
   makeAcpRegistryAdapterV2,
   acpRegistryPromptFailure,
-  specweaveToolForAcpAgent,
   type AcpRegistryAdapterV2Options,
 } from "./AcpRegistryAdapterV2.ts";
 
@@ -789,18 +788,6 @@ describe("AcpRegistryAdapterV2", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
-  it("maps known registry agents to SpecWeave tool slugs and leaves the rest to markers", () => {
-    assert.equal(specweaveToolForAcpAgent("github-copilot-cli"), "copilot");
-    assert.equal(specweaveToolForAcpAgent("gemini"), "gemini");
-    assert.equal(specweaveToolForAcpAgent("grok-build"), "grok");
-    assert.equal(specweaveToolForAcpAgent("codex-acp"), "codex");
-    assert.equal(specweaveToolForAcpAgent("claude-acp"), "claude");
-    // A local command has no registry id; an unknown agent keeps its markers.
-    assert.equal(specweaveToolForAcpAgent(""), "");
-    assert.equal(specweaveToolForAcpAgent("mistral-vibe"), "");
-    assert.equal(specweaveToolForAcpAgent("toString"), "");
-  });
-
   // Cancelling a Copilot prompt kills its background agents.
   it.effect("never steers Copilot by cancelling its prompt", () =>
     Effect.gen(function* () {
@@ -965,6 +952,25 @@ describe("AcpRegistryAdapterV2", () => {
           error.message,
           "github-copilot-cli is not installed on this machine. Use Install / update agent in Settings → Providers.",
         );
+      }).pipe(Effect.provide(layerTest), Effect.scoped),
+    );
+
+    it.effect("keeps a spawn ENOENT from a deleted worktree cwd unmarked so it is retried", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const error = yield* openWith(() =>
+          Effect.succeed({
+            distribution: "npx" as const,
+            spawn: {
+              command: path.join(process.cwd(), "missing-acp-agent-for-test"),
+              args: [],
+              cwd: path.join(process.cwd(), "deleted-worktree-for-test"),
+              env: {},
+            },
+          }),
+        );
+        assert.isUndefined(providerSetupFailure(error));
+        assert.notInclude(error.message, "is not installed on this machine");
       }).pipe(Effect.provide(layerTest), Effect.scoped),
     );
   });

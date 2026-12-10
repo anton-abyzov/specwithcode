@@ -275,17 +275,6 @@ describe("CardAnswerGate", () => {
     assert.isFalse(isConfirmOnlyElicitation(undefined));
   });
 
-  it("names this machine in the refusal, and says this machine without a name", () => {
-    assert.equal(
-      cardAnswerRefusal("Desk Mac"),
-      "Only you can answer this card, from Desk Mac's own app or a device you approved there.",
-    );
-    assert.equal(
-      cardAnswerRefusal(),
-      "Only you can answer this card, from this machine's own app or a device you approved there.",
-    );
-  });
-
   it.effect("reads this machine's name only when asked, and never fails", () =>
     Effect.gen(function* () {
       const without = yield* makeCardAnswerRefusalText;

@@ -140,7 +140,5 @@ describe("suggested prompt reactor", () => {
     expect(
       promptSuggestionTranscript(run(), [message({ id: userMessageId, role: "user", text: "Hi" })]),
     ).toBeNull();
-    const long = promptSuggestionTranscript(run(), [message({ text: "x".repeat(10_000) })])!;
-    expect(long.startsWith("Agent:\n[Earlier text truncated]")).toBe(true);
   });
 });

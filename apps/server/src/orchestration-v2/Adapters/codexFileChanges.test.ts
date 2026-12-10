@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   codexCommandApprovalPrompt,
+  codexPermissionsApprovalPrompt,
   legacyCodexFileChanges,
   projectCodexFileChanges,
 } from "./codexFileChanges.ts";
@@ -305,5 +306,44 @@ describe("codexCommandApprovalPrompt", () => {
         networkApprovalContext: { host: "example.invalid", protocol: "https" },
       }),
     ).toBe("network https example.invalid");
+  });
+});
+
+describe("codexPermissionsApprovalPrompt", () => {
+  it("labels every special path kind and glob pattern so a whole-disk grant stays visible", () => {
+    const special = (
+      value: CodexSchema.PermissionsRequestApprovalParams__FileSystemSpecialPath,
+    ): CodexSchema.PermissionsRequestApprovalParams__FileSystemPath => ({ type: "special", value });
+    expect(
+      codexPermissionsApprovalPrompt({
+        permissions: {
+          fileSystem: {
+            entries: [
+              { access: "write", path: special({ kind: "root" }) },
+              { access: "read", path: special({ kind: "minimal" }) },
+              { access: "write", path: special({ kind: "project_roots" }) },
+              { access: "write", path: special({ kind: "project_roots", subpath: "src" }) },
+              { access: "write", path: special({ kind: "tmpdir" }) },
+              { access: "write", path: special({ kind: "slash_tmp" }) },
+              { access: "read", path: special({ kind: "unknown", path: "cache", subpath: "x" }) },
+              { access: "deny", path: special({ kind: "unknown", path: "" }) },
+              { access: "deny", path: { type: "glob_pattern", pattern: "**/*.pem" } },
+            ],
+          },
+        },
+      }),
+    ).toBe(
+      [
+        "write / (the whole file system)",
+        "read minimal system paths",
+        "write project roots",
+        "write project roots/src",
+        "write the temporary folder",
+        "write /tmp",
+        "read cache/x",
+        "deny an unnamed path",
+        "deny **/*.pem",
+      ].join("\n"),
+    );
   });
 });

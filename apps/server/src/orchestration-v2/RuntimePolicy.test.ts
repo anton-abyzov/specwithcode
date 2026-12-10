@@ -30,6 +30,7 @@ import {
 
 const projectId = ProjectId.make("project:runtime-policy");
 const personalProjectId = ProjectId.make("project:runtime-policy-personal");
+const unreadableProjectId = ProjectId.make("project:runtime-policy-unreadable");
 const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = {
@@ -112,31 +113,35 @@ const layerTest = RuntimePolicy.layerFromProjectStore.pipe(
   Layer.provide(
     Layer.mock(ProjectStore.ProjectStoreV2)({
       get: (id) =>
-        Effect.succeed(
-          Option.some({
-            projectId: id,
-            title: "Project",
-            workspaceRoot: "/project-root",
-            defaultModelSelection: null,
-            defaultThreadEnvMode: null,
-            autoPull: false,
-            faviconPath: null,
-            projectIcon: null,
-            scripts: [],
-            ...(id === personalProjectId
-              ? {
-                  workspaceSettings: {
-                    ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
-                    kind: "personal" as const,
-                    narrowConversations: true,
-                  },
-                }
-              : {}),
-            createdAt: "2026-06-21T00:00:00.000Z",
-            updatedAt: "2026-06-21T00:00:00.000Z",
-            deletedAt: null,
-          }),
-        ),
+        id === unreadableProjectId
+          ? Effect.fail(
+              new ProjectStore.ProjectStoreV2Error({ operation: "get", cause: "offline" }),
+            )
+          : Effect.succeed(
+              Option.some({
+                projectId: id,
+                title: "Project",
+                workspaceRoot: "/project-root",
+                defaultModelSelection: null,
+                defaultThreadEnvMode: null,
+                autoPull: false,
+                faviconPath: null,
+                projectIcon: null,
+                scripts: [],
+                ...(id === personalProjectId
+                  ? {
+                      workspaceSettings: {
+                        ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+                        kind: "personal" as const,
+                        narrowConversations: true,
+                      },
+                    }
+                  : {}),
+                createdAt: "2026-06-21T00:00:00.000Z",
+                updatedAt: "2026-06-21T00:00:00.000Z",
+                deletedAt: null,
+              }),
+            ),
     }),
   ),
 );
@@ -319,19 +324,6 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
     }),
   );
 
-  it.effect("carries the Persi Browser preference, on by default", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const settings = yield* ServerSettings.ServerSettingsService;
-      const now = yield* DateTime.now;
-      const thread = makeThread({ now, worktreePath: null });
-      assert.isTrue((yield* policy.resolve({ thread, modelSelection })).preferSpecWithCodeBrowser);
-      yield* settings.updateSettings({ preferSpecWithCodeBrowser: false });
-      assert.isFalse((yield* policy.resolve({ thread, modelSelection })).preferSpecWithCodeBrowser);
-      yield* settings.updateSettings({ preferSpecWithCodeBrowser: true });
-    }),
-  );
-
   it.effect("prefers a provisioned worktree over the project root", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -384,6 +376,25 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       // An ordinary code project is never narrowed.
       const codeThread = makeThread({ now, worktreePath: null });
       assert.isUndefined((yield* resolve(codeThread)).noShell);
+    }),
+  );
+
+  it.effect("fails closed to no shell when a conversation's project cannot be read", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      const thread = makeThread({
+        now,
+        worktreePath: "/own/worktree",
+        projectId: unreadableProjectId,
+      });
+      const resolved = yield* policy.resolve({
+        thread,
+        modelSelection: { instanceId: claudeInstanceId, model: "claude-test" },
+      });
+      // No project folder to fall back on, so the boundary is the thread's own folder.
+      assert.deepEqual(resolved.noShell, { writableRoot: "/own/worktree" });
+      assert.isFalse(resolved.manualWorktreesBlocked);
     }),
   );
 

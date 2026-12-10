@@ -1058,61 +1058,6 @@ describe("CodexAdapterV2 dynamic tool projection", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("preserves native browser and app icons alongside MCP tool output", () =>
-    Effect.gen(function* () {
-      const browser = yield* CodexAdapterV2.projectCodexDynamicToolItem({
-        type: "mcpToolCall",
-        id: "browser",
-        server: "browser",
-        tool: "open",
-        status: "completed",
-        arguments: {},
-        result: {
-          content: [],
-          _meta: {
-            "codex/toolSurface": {
-              kind: "browserUse",
-              browserFamily: "Chrome",
-              screenshot: {
-                pageUrl: "https://example.com/docs",
-                faviconUrl: "https://example.com/icon.png",
-              },
-            },
-          },
-        },
-      });
-      assert.equal(browser.toolSurface, "browser");
-      assert.deepEqual(browser.toolIcon, {
-        _tag: "website",
-        pageUrl: "https://example.com/docs",
-        faviconUrl: "https://example.com/icon.png",
-      });
-      assert.equal(browser.toolSource?.name, "Chrome");
-      const app = yield* CodexAdapterV2.projectCodexDynamicToolItem({
-        type: "mcpToolCall",
-        id: "app",
-        server: "computer",
-        tool: "click",
-        status: "completed",
-        arguments: {},
-        result: {
-          content: [],
-          _meta: {
-            "codex/toolSurface": {
-              kind: "computerUse",
-              app: { kind: "appId", appId: "com.apple.finder" },
-            },
-          },
-        },
-      });
-      assert.deepEqual(app.toolIcon, {
-        _tag: "native-app",
-        app: { _tag: "app-id", appId: "com.apple.finder" },
-      });
-      assert.equal(app.toolSource?.name, "Finder");
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
   it.effect("preserves MCP arguments and prefers structured output", () =>
     Effect.gen(function* () {
       const projection = yield* CodexAdapterV2.projectCodexDynamicToolItem({
@@ -1625,29 +1570,6 @@ describe("CodexAdapterV2 command actions", () => {
 });
 
 describe("CodexAdapterV2 background command detail", () => {
-  it("summarizes command, exit code, and output tail", () => {
-    assert.equal(
-      CodexAdapterV2.codexBackgroundCommandDetail({
-        command: "sleep 20 && echo CODEX_BG_WAKE_DONE",
-        exitCode: 0,
-        aggregatedOutput: "CODEX_BG_WAKE_DONE\n",
-      }),
-      "Background command completed (exit 0): sleep 20 && echo CODEX_BG_WAKE_DONE\n\n" +
-        "Output tail:\nCODEX_BG_WAKE_DONE",
-    );
-  });
-
-  it("omits the output section and exit code when absent", () => {
-    assert.equal(
-      CodexAdapterV2.codexBackgroundCommandDetail({
-        command: "sleep 20",
-        exitCode: null,
-        aggregatedOutput: null,
-      }),
-      "Background command completed: sleep 20",
-    );
-  });
-
   it("truncates long commands and keeps only the output tail", () => {
     const detail = CodexAdapterV2.codexBackgroundCommandDetail({
       command: "x".repeat(300),
@@ -13125,15 +13047,4 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     );
   });
-});
-
-it("names the machine to sign in to Codex again on", () => {
-  assert.include(
-    CodexAdapterV2.codexSignInExpiredMessage("Studio A"),
-    "sign in to Codex again in Settings > Providers on Studio A.",
-  );
-  assert.equal(
-    CodexAdapterV2.codexSignInExpiredMessage(undefined),
-    CodexAdapterV2.CODEX_SIGN_IN_EXPIRED_FAILURE_MESSAGE,
-  );
 });

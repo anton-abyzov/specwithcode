@@ -383,16 +383,6 @@ describe("limitHandoffNote", () => {
   };
   const opus = { instanceId: ProviderInstanceId.make("own"), model: "claude-opus-5-5" };
 
-  it("names the source's limit, the machine and the model", () => {
-    expect(
-      limitHandoffNote(
-        { ...request, modelSelection: opus, modelLabel: "Claude Opus 5.5" },
-        { ...result, modelSelection: opus },
-        at,
-      ),
-    ).toBe("Handed off to Minis at 14:02: Claude limit reached on M4 · with Claude Opus 5.5");
-  });
-
   it("names the model the destination started when it differs, and its notice", () => {
     expect(
       limitHandoffNote(

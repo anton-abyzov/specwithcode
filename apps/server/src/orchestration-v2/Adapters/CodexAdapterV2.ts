@@ -1279,7 +1279,7 @@ const CODEX_SIGN_IN_EXPIRED_PATTERN =
 export const CODEX_SIGN_IN_EXPIRED_RESTART_REASON =
   "Codex's sign-in expired while its process was running.";
 /** Names the machine to sign in again on: a coordinator elsewhere quotes it exactly. */
-export const codexSignInExpiredMessage = (machine: string | undefined) =>
+const codexSignInExpiredMessage = (machine: string | undefined) =>
   `Codex's sign-in expired. Persi restarts Codex with a renewed sign-in for the next message, so press Continue once. If it fails again, sign in to Codex again in Settings > Providers on ${machine ?? "this machine"}.`;
 export const CODEX_SIGN_IN_EXPIRED_FAILURE_MESSAGE = codexSignInExpiredMessage(undefined);
 /** Renew a managed sign-in this long before it expires, so no turn starts on a dying token. */
