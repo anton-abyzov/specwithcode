@@ -19,6 +19,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useServerConfigs } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { environmentSession, readEnvironmentScope, readPreparedConnection } from "../state/session";
+import type { ConnectDevicesApproveResult } from "@specweave-studio/contracts/connectDevices";
 import type {
   StudioFleetAddResult,
   StudioFleetInviteProblem,
@@ -42,6 +43,7 @@ import {
   requestFleetPairing,
   requestFleetRemove,
   requestFleetWorkersAccountJoin,
+  requestApproveDeviceOnFleetMachine,
   requestFleetWorkersAllow,
   requestFleetWorkersIncoming,
   requestFleetWorkersStop,
@@ -360,6 +362,39 @@ export async function allowStudioFleetWorkers(
   appAtomRegistry.refresh(fleetAtom(environmentId));
   if (result._tag === "Failure")
     throw new Error("Could not allow workers on this machine. Refresh, then retry.");
+  return result.value;
+}
+
+/**
+ * Approves this device's code on fleet machine `machineId` from `environmentId`
+ * (1724): a cloud or SSH machine has no screen to type the code on. Throws the
+ * server's own words when it refuses.
+ */
+export async function approveDeviceOnFleetMachine(
+  environmentId: EnvironmentId,
+  input: { readonly machineId: string; readonly code: string },
+): Promise<ConnectDevicesApproveResult> {
+  const prepared = readPreparedConnection(environmentId);
+  if (
+    !prepared ||
+    !readEnvironmentScope(environmentId, AuthAccessWriteScope) ||
+    appAtomRegistry.get(environmentPresentations.presentationAtom(environmentId))?.connection
+      .phase !== "connected"
+  )
+    throw new Error("Approving a device from here needs Manage access on this machine.");
+  const action = connectionAtomRuntime.atom(requestApproveDeviceOnFleetMachine(prepared, input));
+  const result = await executeAtomQuery(appAtomRegistry, action, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  if (result._tag === "Failure")
+    throw new Error(
+      messageOfDeclared(result.cause, [
+        "EnvironmentHttpBadRequestError",
+        "EnvironmentHttpForbiddenError",
+        "EnvironmentHttpInternalServerError",
+      ]) ?? "Could not approve this device from here. Refresh, then retry.",
+    );
   return result.value;
 }
 

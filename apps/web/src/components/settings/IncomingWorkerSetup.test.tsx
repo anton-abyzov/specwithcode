@@ -11,6 +11,8 @@ import type {
   StudioFleetAddResult,
   StudioFleetWorkersResult,
 } from "@specweave-studio/contracts/studioFleet";
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("../devices/ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
 vi.mock("../../studio/fleet", () => ({
   addVisibleMachineToStudioFleet: vi.fn(),
   allowIncomingStudioFleetWorkers: vi.fn(),

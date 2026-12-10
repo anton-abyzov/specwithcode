@@ -15,6 +15,8 @@ const landing = vi.hoisted(() => ({
 vi.mock("@clerk/react", () => ({ useAuth: vi.fn(), useUser: vi.fn() }));
 vi.mock("../../cloud/primaryCloudLinkState", () => ({ usePrimaryCloudLinkState: vi.fn() }));
 vi.mock("../../cloud/publicConfig", () => ({ hasCloudPublicConfig: vi.fn() }));
+vi.mock("../../cloud/managedMachines", () => ({ useManagedMachineIds: vi.fn(() => new Set()) }));
+vi.mock("../devices/ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
 vi.mock("../clerk/useStudioConnectAuthPrompt", () => ({ useStudioConnectAuthPrompt: vi.fn() }));
 vi.mock("../../hooks/useLocalStorage", async () => {
   const { useState } = await import("react");
@@ -63,6 +65,7 @@ vi.mock("./settingsLayout", () => ({
 }));
 
 import { useAuth, useUser } from "@clerk/react";
+import { useManagedMachineIds } from "../../cloud/managedMachines";
 import { usePrimaryCloudLinkState } from "../../cloud/primaryCloudLinkState";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -211,6 +214,7 @@ beforeEach(() => {
   landing.reached = [];
   vi.mocked(requestConfirmDialog).mockReset();
   vi.mocked(joinAccountMachineForWorkers).mockReset();
+  vi.mocked(useManagedMachineIds).mockReturnValue(new Set());
 });
 
 describe("the machines the join card lists", () => {
@@ -248,6 +252,23 @@ describe("the machines the join card lists", () => {
     expect(open).not.toHaveBeenCalled();
     const allow = view.button("Choose a machine");
     expect(allow?.props.disabled).toBe(true);
+    await view.unmount();
+  });
+
+  it("leaves out machines this one set up as cloud environments or SSH hosts (1724)", async () => {
+    world({
+      saved: [savedMachine(m1, "MacBook M1"), savedMachine(m3, "build-box")],
+      discovered: [discoveredMachine(m5, "ssh-box"), discoveredMachine(m3, "build-box")],
+    });
+    vi.mocked(useManagedMachineIds).mockReturnValue(new Set([m3, m5]));
+    const view = await mount(body());
+    expect(
+      view
+        .root()
+        .findAllByProps({ type: "radio" })
+        .map((radio) => radio.props.value),
+    ).toEqual(["m1"]);
+    expect(useManagedMachineIds).toHaveBeenCalledWith(here);
     await view.unmount();
   });
 

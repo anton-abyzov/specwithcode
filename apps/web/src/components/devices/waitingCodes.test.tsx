@@ -30,6 +30,12 @@ const world = vi.hoisted(() => {
   };
 });
 
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("./ApproveFromFleetMachine", () => ({
+  ApproveFromFleetMachine: (props: { environmentId: string; code: string }) => (
+    <span data-approve-stub={props.environmentId} data-approve-code={props.code} />
+  ),
+}));
 vi.mock("@clerk/react", () => ({ useUser: () => ({ user: null }) }));
 vi.mock("../../confirmDialog", () => ({ requestConfirmDialog: async () => false }));
 vi.mock("../ui/toast", () => ({
@@ -155,6 +161,21 @@ describe("the floating join code card can be closed and found again", () => {
     );
     await run(() => showCode()!.click());
     expect(card()?.textContent).toContain("UN5MBB");
+  });
+
+  it("asks the Approve from button about each machine and its own code (1724)", async () => {
+    await mount(<Shell />);
+    const stubs = () =>
+      [...(card()?.querySelectorAll("[data-approve-stub]") ?? [])].map((stub) => [
+        stub.getAttribute("data-approve-stub"),
+        stub.getAttribute("data-approve-code"),
+      ]);
+    expect(stubs()).toEqual([["env-prcty", "UN5MBB"]]);
+    await run(() => world.setEnvironments([...WAITING, OTHER]));
+    expect(stubs()).toEqual([
+      ["env-prcty", "UN5MBB"],
+      ["env-m4", "K7QX2M"],
+    ]);
   });
 
   it("closes on Escape", async () => {

@@ -19,6 +19,8 @@ const discovery = vi.hoisted(() => ({
   listEnvironments: vi.fn<() => Promise<DiscoveredEnvironments>>(),
 }));
 
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("../devices/ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
 vi.mock("~/state/relay", () => ({
   relayEnvironmentDiscovery: { refresh: discovery.refreshCommand },
 }));

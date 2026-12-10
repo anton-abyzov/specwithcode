@@ -13,7 +13,7 @@ import {
   TabletIcon,
   XIcon,
 } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   type ConnectDevice,
@@ -436,11 +436,14 @@ export function DeviceWaitingCard({
   machine,
   code,
   deviceId = null,
+  approve = null,
   onClose,
 }: {
   machine: string;
   code: string;
   deviceId?: string | null;
+  /** Approves the code from this machine, when that machine is in its fleet (1724). */
+  approve?: ReactNode;
   /** Shows a close button; closing only hides the card. */
   onClose?: () => void;
 }) {
@@ -451,7 +454,7 @@ export function DeviceWaitingCard({
       className={onClose ? `relative pr-10 ${WAITING_CARD_CLASS}` : WAITING_CARD_CLASS}
     >
       {onClose ? <WaitingCardClose onClose={onClose} /> : null}
-      <DeviceApprovalCode machine={machine} code={code} deviceId={deviceId} />
+      <DeviceApprovalCode machine={machine} code={code} deviceId={deviceId} approve={approve} />
     </section>
   );
 }
@@ -471,10 +474,13 @@ export interface WaitingOnMachine {
 export function DeviceWaitingList({
   waiting,
   deviceId = null,
+  renderApprove,
   onClose,
 }: {
   waiting: ReadonlyArray<WaitingOnMachine>;
   deviceId?: string | null;
+  /** The "Approve from" button for one machine, when that machine is in this one's fleet (1724). */
+  renderApprove?: (entry: WaitingOnMachine) => ReactNode;
   onClose?: () => void;
 }) {
   const tx = useTx();
@@ -486,6 +492,7 @@ export function DeviceWaitingList({
         machine={first.machine}
         code={first.code}
         deviceId={deviceId}
+        approve={renderApprove?.(first) ?? null}
         {...(onClose ? { onClose } : {})}
       />
     );
@@ -501,19 +508,18 @@ export function DeviceWaitingList({
       </p>
       <ul className="mt-3 space-y-2">
         {waiting.map((entry) => (
-          <li
-            key={entry.id}
-            className="flex items-center gap-3"
-            data-device-waiting={entry.machine}
-          >
-            <span className="min-w-0 flex-1 truncate text-sm">{entry.machine}</span>
-            <output
-              className="select-all font-mono text-xl font-semibold tracking-widest"
-              data-device-waiting-code
-            >
-              {entry.code}
-            </output>
-            <CopyCodeButton code={entry.code} />
+          <li key={entry.id} data-device-waiting={entry.machine}>
+            <div className="flex items-center gap-3">
+              <span className="min-w-0 flex-1 truncate text-sm">{entry.machine}</span>
+              <output
+                className="select-all font-mono text-xl font-semibold tracking-widest"
+                data-device-waiting-code
+              >
+                {entry.code}
+              </output>
+              <CopyCodeButton code={entry.code} />
+            </div>
+            {renderApprove?.(entry)}
           </li>
         ))}
       </ul>

@@ -38,6 +38,9 @@ const runtime = vi.hoisted(() => ({
   allowWorkers: vi.fn(async (): Promise<unknown> => ({})),
 }));
 
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("../devices/ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
+vi.mock("../../cloud/managedMachines", () => ({ useManagedMachineIds: () => new Set() }));
 vi.mock("./useSettingsProjectGroups", () => ({ useSettingsProjectGroups: () => [] }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
