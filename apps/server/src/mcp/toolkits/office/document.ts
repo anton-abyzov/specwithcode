@@ -20,7 +20,11 @@ import {
   documentToMarkdown,
   markdownToDocument,
 } from "@specweave-studio/shared/officeDocument";
-import { OFFICE_ARTIFACTS_DIR, SHEET_NAME_PATTERN, sheetSlug } from "@specweave-studio/shared/officeSheet";
+import {
+  OFFICE_ARTIFACTS_DIR,
+  SHEET_NAME_PATTERN,
+  sheetSlug,
+} from "@specweave-studio/shared/officeSheet";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -82,7 +86,8 @@ const DocWriteTool = Tool.make(DOC_WRITE_TOOL_NAME, {
     ),
     expectedRevision: Schema.optional(
       Schema.String.annotate({
-        description: "Revision from doc_read or doc_write. The write fails if the file changed since.",
+        description:
+          "Revision from doc_read or doc_write. The write fails if the file changed since.",
       }),
     ),
   }),
@@ -162,7 +167,8 @@ const noCaller = new OrchestratorMcpFailure({
   message: "Documents are saved and read by an agent running in one of the project's threads.",
 });
 
-const invalid = (message: string) => new OrchestratorMcpFailure({ code: "invalid_request", message });
+const invalid = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
 
 const libraryFailure = (error: ProjectLibraryError) =>
   new OrchestratorMcpFailure({
@@ -177,7 +183,10 @@ const designFailure = (error: DesignError) =>
   });
 
 function checkedName(name: string): string | null {
-  const stem = name.trim().toLowerCase().replace(/\.docx$/, "");
+  const stem = name
+    .trim()
+    .toLowerCase()
+    .replace(/\.docx$/, "");
   return SHEET_NAME_PATTERN.test(stem) ? stem : null;
 }
 
@@ -195,7 +204,9 @@ const artifactsFolder = (workspaceRoot: string) =>
           stat = await NodeFSP.lstat(current).catch(() => null);
         }
         if (stat === null) {
-          throw new Error("This project has no .specweave folder. Run specweave init in it to save documents.");
+          throw new Error(
+            "This project has no .specweave folder. Run specweave init in it to save documents.",
+          );
         }
         if (!stat.isDirectory() || stat.isSymbolicLink()) {
           throw new Error(`${OFFICE_ARTIFACTS_DIR} leads outside the project.`);
@@ -216,7 +227,8 @@ type ReadBlock = {
 };
 
 function readBlocks(document: OfficeDocument): ReadBlock[] {
-  const text = (runs: ReadonlyArray<{ readonly text: string }>) => runs.map((run) => run.text).join("");
+  const text = (runs: ReadonlyArray<{ readonly text: string }>) =>
+    runs.map((run) => run.text).join("");
   return document.blocks.map((block): ReadBlock => {
     switch (block.type) {
       case "heading":
@@ -232,7 +244,9 @@ function readBlocks(document: OfficeDocument): ReadBlock[] {
       case "table":
         return {
           type: "table",
-          rows: block.rows.map((row) => row.cells.map((cell) => cell.paragraphs.map(text).join("\n"))),
+          rows: block.rows.map((row) =>
+            row.cells.map((cell) => cell.paragraphs.map(text).join("\n")),
+          ),
         };
       case "image":
         return { type: "image", text: block.alt ?? "" };
@@ -278,14 +292,19 @@ export const layer = Access.toLayer(DocumentToolkit, {
         );
       }
       let document: OfficeDocument =
-        input.markdown !== undefined ? markdownToDocument(input.markdown) : { blocks: input.blocks ?? [] };
+        input.markdown !== undefined
+          ? markdownToDocument(input.markdown)
+          : { blocks: input.blocks ?? [] };
       if (
         input.title !== undefined &&
         input.blocks === undefined &&
         !(document.blocks[0]?.type === "heading" && document.blocks[0].level === 1)
       ) {
         document = {
-          blocks: [{ type: "heading", level: 1, runs: [{ text: input.title }] }, ...document.blocks],
+          blocks: [
+            { type: "heading", level: 1, runs: [{ text: input.title }] },
+            ...document.blocks,
+          ],
         };
       }
       const services = yield* OfficeArtifactService.OfficeArtifactService;
@@ -294,12 +313,19 @@ export const layer = Access.toLayer(DocumentToolkit, {
         .pipe(Effect.mapError(libraryFailure));
       const { folder } = yield* artifactsFolder(root);
       const path = NodePath.join(folder, `${stem}.docx`);
-      const exists = yield* Effect.promise(() => NodeFSP.lstat(path).then(() => true, () => false));
+      const exists = yield* Effect.promise(() =>
+        NodeFSP.lstat(path).then(
+          () => true,
+          () => false,
+        ),
+      );
       const saved = yield* saveDocument({
         path,
         document,
         mode: exists ? "replace" : "create",
-        ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+        ...(input.expectedRevision !== undefined
+          ? { expectedRevision: input.expectedRevision }
+          : {}),
       }).pipe(Effect.mapError(designFailure));
       const relativePath = `${OFFICE_ARTIFACTS_DIR}/${stem}.docx`;
       const absolutePath = NodePath.join(NodePath.resolve(root), ...relativePath.split("/"));
@@ -323,7 +349,9 @@ export const layer = Access.toLayer(DocumentToolkit, {
       const { caller } = yield* readCaller();
       if (caller === undefined) return yield* noCaller;
       if ((input.name === undefined) === (input.path === undefined)) {
-        return yield* invalid("Pass the document's name or its path in the project, one of the two.");
+        return yield* invalid(
+          "Pass the document's name or its path in the project, one of the two.",
+        );
       }
       const services = yield* OfficeArtifactService.OfficeArtifactService;
       const root = yield* services
@@ -336,11 +364,13 @@ export const layer = Access.toLayer(DocumentToolkit, {
       let relative: string;
       if (input.name !== undefined) {
         const stem = checkedName(input.name);
-        if (stem === null) return yield* invalid(`${input.name} is not a document name such as launch-brief.`);
+        if (stem === null)
+          return yield* invalid(`${input.name} is not a document name such as launch-brief.`);
         relative = `${OFFICE_ARTIFACTS_DIR}/${stem}.docx`;
       } else {
         relative = input.path!.replace(/\\/g, "/").replace(/^\.?\/+/, "");
-        if (!relative.toLowerCase().endsWith(".docx")) return yield* invalid("doc_read reads .docx files.");
+        if (!relative.toLowerCase().endsWith(".docx"))
+          return yield* invalid("doc_read reads .docx files.");
       }
       const requested = NodePath.resolve(realRoot, ...relative.split("/"));
       const real = yield* Effect.tryPromise({
@@ -356,7 +386,10 @@ export const layer = Access.toLayer(DocumentToolkit, {
       const pictureless: OfficeDocument = {
         blocks: opened.document.blocks.map((block) =>
           block.type === "image"
-            ? { type: "paragraph", runs: [{ text: `(picture${block.alt ? `: ${block.alt}` : ""})` }] }
+            ? {
+                type: "paragraph",
+                runs: [{ text: `(picture${block.alt ? `: ${block.alt}` : ""})` }],
+              }
             : block,
         ),
       };

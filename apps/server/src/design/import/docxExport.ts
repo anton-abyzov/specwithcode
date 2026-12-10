@@ -45,7 +45,8 @@ const REL_TYPE = {
   settings: `${NS.r}/settings`,
   image: `${NS.r}/image`,
   hyperlink: `${NS.r}/hyperlink`,
-  coreProperties: "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+  coreProperties:
+    "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
   extendedProperties: `${NS.r}/extended-properties`,
 } as const;
 
@@ -121,7 +122,9 @@ const EXTRA_STYLES: Readonly<Record<string, string>> = {
   Normal:
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/>' +
     '<w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:style>',
-  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((level) => [`Heading${level}`, headingStyle(level)])),
+  ...Object.fromEntries(
+    [1, 2, 3, 4, 5, 6].map((level) => [`Heading${level}`, headingStyle(level)]),
+  ),
   ListParagraph:
     '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/>' +
     '<w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/>' +
@@ -143,7 +146,7 @@ const EXTRA_STYLES: Readonly<Record<string, string>> = {
   TableGrid:
     '<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:uiPriority w:val="39"/>' +
     '<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>' +
-    '<w:tblPr><w:tblBorders>' +
+    "<w:tblPr><w:tblBorders>" +
     ["top", "left", "bottom", "right", "insideH", "insideV"]
       .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`)
       .join("") +
@@ -154,7 +157,7 @@ function stylesPart(): string {
   return (
     XML_HEADER +
     `<w:styles xmlns:w="${NS.w}">` +
-    '<w:docDefaults><w:rPrDefault><w:rPr>' +
+    "<w:docDefaults><w:rPrDefault><w:rPr>" +
     '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/>' +
     '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US"/>' +
     "</w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>" +
@@ -255,7 +258,10 @@ interface NumberingPlan {
   readonly orderedNums: number[];
 }
 
-function numberingXml(plan: NumberingPlan, abstracts: boolean): { abstracts: string; nums: string } {
+function numberingXml(
+  plan: NumberingPlan,
+  abstracts: boolean,
+): { abstracts: string; nums: string } {
   const nums =
     `<w:num w:numId="${plan.bulletNum}"><w:abstractNumId w:val="${plan.bulletAbstract}"/></w:num>` +
     plan.orderedNums
@@ -298,7 +304,13 @@ function pictureSize(bytes: Uint8Array, kind: string): { width: number; height: 
         if (bytes[at] !== 0xff) return null;
         const marker = bytes[at + 1]!;
         const length = view.getUint16(at + 2);
-        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        if (
+          marker >= 0xc0 &&
+          marker <= 0xcf &&
+          marker !== 0xc4 &&
+          marker !== 0xc8 &&
+          marker !== 0xcc
+        ) {
           return { height: view.getUint16(at + 5), width: view.getUint16(at + 7) };
         }
         at += 2 + length;
@@ -312,7 +324,10 @@ function pictureSize(bytes: Uint8Array, kind: string): { width: number; height: 
         return { width, height };
       }
       if (chunk === "VP8 ") {
-        return { width: view.getUint16(26, true) & 0x3fff, height: view.getUint16(28, true) & 0x3fff };
+        return {
+          width: view.getUint16(26, true) & 0x3fff,
+          height: view.getUint16(28, true) & 0x3fff,
+        };
       }
       if (chunk === "VP8L") {
         const bits = view.getUint32(21, true);
@@ -430,7 +445,10 @@ function runsXml(runs: ReadonlyArray<DocumentRun>, ctx: BodyContext): string {
       out += `<w:hyperlink r:id="${id}" w:history="1">${inner}</w:hyperlink>`;
     } else {
       // A link the file may not carry (javascript:, file:) is kept as its text.
-      out += runs.slice(index, end).map((entry) => runXml(entry, null)).join("");
+      out += runs
+        .slice(index, end)
+        .map((entry) => runXml(entry, null))
+        .join("");
     }
     ctx.usedStyles.add("Hyperlink");
     index = end;
@@ -483,7 +501,8 @@ function imageXml(block: Extract<DocumentBlock, { type: "image" }>, ctx: BodyCon
     ({ kind, bytes } = kept);
   } else {
     const match = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=\s]*)$/.exec(block.src);
-    if (!match) throw new DocxWriteError("invalid", "A picture is not a PNG, JPEG, GIF or WebP data URL.");
+    if (!match)
+      throw new DocxWriteError("invalid", "A picture is not a PNG, JPEG, GIF or WebP data URL.");
     kind = match[1]!;
     bytes = new Uint8Array(Buffer.from(match[2]!.replace(/\s+/g, ""), "base64"));
   }
@@ -509,7 +528,8 @@ function imageXml(block: Extract<DocumentBlock, { type: "image" }>, ctx: BodyCon
   const natural = pictureSize(bytes, kind) ?? { width: 480, height: 320 };
   let width = block.width ?? natural.width;
   let height =
-    block.height ?? (block.width !== undefined && natural.width > 0
+    block.height ??
+    (block.width !== undefined && natural.width > 0
       ? (block.width * natural.height) / natural.width
       : natural.height);
   if (width > MAX_IMAGE_WIDTH_PX) {
@@ -693,9 +713,9 @@ interface RelEntry {
 
 /** An attribute's value in either quote style XML allows (entities left as written). */
 function xmlAttr(source: string, name: string): string | undefined {
-  const match = new RegExp(`(?:^|[\\s<])${name.replace(/[:.]/g, "\\$&")}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(
-    source,
-  );
+  const match = new RegExp(
+    `(?:^|[\\s<])${name.replace(/[:.]/g, "\\$&")}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`,
+  ).exec(source);
   return match === null ? undefined : (match[1] ?? match[2]);
 }
 
@@ -725,7 +745,10 @@ function parseRels(xml: string): RelEntry[] {
 }
 
 /** The last closing tag of an element outside any comment, with its namespace prefix. */
-function lastClosingTag(xml: string, localName: string): { index: number; prefix: string } | undefined {
+function lastClosingTag(
+  xml: string,
+  localName: string,
+): { index: number; prefix: string } | undefined {
   const comments = [...xml.matchAll(/<!--[\s\S]*?(?:-->|$)/g)].map((match) => [
     match.index,
     match.index + match[0].length,
@@ -755,10 +778,16 @@ function mergedRelsXml(
   const close = lastClosingTag(original, "Relationships");
   if (close === undefined) {
     // An empty part written as one self-closing element holds nothing to keep.
-    if (parseRels(original).length === 0 && /<(?:[\w.-]+:)?Relationships\b[^>]*\/>/.test(original)) {
+    if (
+      parseRels(original).length === 0 &&
+      /<(?:[\w.-]+:)?Relationships\b[^>]*\/>/.test(original)
+    ) {
       return relsXml([...added]);
     }
-    throw new DocxWriteError("invalid", "The file's list of linked parts could not be read, so it was not saved.");
+    throw new DocxWriteError(
+      "invalid",
+      "The file's list of linked parts could not be read, so it was not saved.",
+    );
   }
   let head = original.slice(0, close.index);
   for (const rel of dropped) if (rel.raw !== undefined) head = head.replace(rel.raw, "");
@@ -779,7 +808,10 @@ function mergedRelsXml(
   const kept = new Set(parseRels(merged).map((rel) => rel.id));
   for (const rel of parseRels(original)) {
     if (rel.id !== "" && !droppedIds.has(rel.id) && !kept.has(rel.id)) {
-      throw new DocxWriteError("invalid", "Saving would lose a part the file links to, so it was not saved.");
+      throw new DocxWriteError(
+        "invalid",
+        "Saving would lose a part the file links to, so it was not saved.",
+      );
     }
   }
   return merged;
@@ -809,18 +841,26 @@ function ensureContentTypes(
 ): string {
   const close = lastClosingTag(xml, "Types");
   if (close === undefined) {
-    throw new DocxWriteError("invalid", "The file's list of part types could not be read, so it was not saved.");
+    throw new DocxWriteError(
+      "invalid",
+      "The file's list of part types could not be read, so it was not saved.",
+    );
   }
   const p = close.prefix;
   let insert = "";
   for (const [ext, type] of defaults) {
-    if (!new RegExp(`<(?:[\\w.-]+:)?Default\\b[^>]*Extension\\s*=\\s*["']${ext}["']`, "i").test(xml)) {
+    if (
+      !new RegExp(`<(?:[\\w.-]+:)?Default\\b[^>]*Extension\\s*=\\s*["']${ext}["']`, "i").test(xml)
+    ) {
       insert += `<${p}Default Extension="${ext}" ContentType="${type}"/>`;
     }
   }
   for (const [part, type] of overrides) {
     if (
-      !new RegExp(`<(?:[\\w.-]+:)?Override\\b[^>]*PartName\\s*=\\s*["']${part.replace(/[.]/g, "\\.")}["']`, "i").test(xml)
+      !new RegExp(
+        `<(?:[\\w.-]+:)?Override\\b[^>]*PartName\\s*=\\s*["']${part.replace(/[.]/g, "\\.")}["']`,
+        "i",
+      ).test(xml)
     ) {
       insert += `<${p}Override PartName="${part}" ContentType="${type}"/>`;
     }
@@ -920,7 +960,8 @@ export async function buildDocx(
   const orderedLists = document.blocks.filter(
     (block) => block.type === "list" && block.ordered,
   ).length;
-  const absBase = existingNumbering === null ? 0 : maxAttr(existingNumbering, "w:abstractNumId") + 1;
+  const absBase =
+    existingNumbering === null ? 0 : maxAttr(existingNumbering, "w:abstractNumId") + 1;
   const numBase = existingNumbering === null ? 1 : maxAttr(existingNumbering, "w:numId") + 1;
   const ctx: BodyContext = {
     relIds: new Set(baseRels.map((rel) => rel.id)),
@@ -973,20 +1014,30 @@ export async function buildDocx(
     );
   }
   if (!keptRels.some((rel) => rel.type === REL_TYPE.styles)) {
-    keptRels.push({ id: nextRelId(ctx), type: REL_TYPE.styles, target: "styles.xml", external: false });
+    keptRels.push({
+      id: nextRelId(ctx),
+      type: REL_TYPE.styles,
+      target: "styles.xml",
+      external: false,
+    });
   }
 
   // Numbering: our two list definitions after the file's own.
   if (ctx.usesLists) {
     if (existingNumbering !== null && !existingNumbering.includes("</w:numbering>")) {
       // Never written over: headers, footers and styles may use the file's own lists.
-      throw new DocxWriteError("invalid", "The file's list numbering could not be read, so it was not saved.");
+      throw new DocxWriteError(
+        "invalid",
+        "The file's list numbering could not be read, so it was not saved.",
+      );
     }
     if (existingNumbering === null) {
       const { abstracts, nums } = numberingXml(ctx.numbering, true);
       entries.set(
         "word/numbering.xml",
-        encoder.encode(`${XML_HEADER}<w:numbering xmlns:w="${NS.w}">${abstracts}${nums}</w:numbering>`),
+        encoder.encode(
+          `${XML_HEADER}<w:numbering xmlns:w="${NS.w}">${abstracts}${nums}</w:numbering>`,
+        ),
       );
       addedParts.push(["/word/numbering.xml", CONTENT_TYPE.numbering]);
     } else {
@@ -1015,7 +1066,12 @@ export async function buildDocx(
   if (!entries.has("word/settings.xml")) {
     entries.set("word/settings.xml", encoder.encode(SETTINGS_PART));
     addedParts.push(["/word/settings.xml", CONTENT_TYPE.settings]);
-    keptRels.push({ id: nextRelId(ctx), type: REL_TYPE.settings, target: "settings.xml", external: false });
+    keptRels.push({
+      id: nextRelId(ctx),
+      type: REL_TYPE.settings,
+      target: "settings.xml",
+      external: false,
+    });
   }
 
   for (const media of ctx.media.values()) entries.set(media.part, media.bytes);
@@ -1043,29 +1099,53 @@ export async function buildDocx(
       "_rels/.rels",
       encoder.encode(
         relsXml([
-          { id: "rId1", type: REL_TYPE.officeDocument, target: "word/document.xml", external: false },
-          { id: "rId2", type: REL_TYPE.coreProperties, target: "docProps/core.xml", external: false },
-          { id: "rId3", type: REL_TYPE.extendedProperties, target: "docProps/app.xml", external: false },
+          {
+            id: "rId1",
+            type: REL_TYPE.officeDocument,
+            target: "word/document.xml",
+            external: false,
+          },
+          {
+            id: "rId2",
+            type: REL_TYPE.coreProperties,
+            target: "docProps/core.xml",
+            external: false,
+          },
+          {
+            id: "rId3",
+            type: REL_TYPE.extendedProperties,
+            target: "docProps/app.xml",
+            external: false,
+          },
         ]),
       ),
     );
   }
   const contentTypes = ensureContentTypes(
     text("[Content_Types].xml") ?? newContentTypes(),
-    [...ctx.usedImageTypes].map((kind) => [IMAGE_TYPES[kind]!.ext, IMAGE_TYPES[kind]!.mime] as const),
+    [...ctx.usedImageTypes].map(
+      (kind) => [IMAGE_TYPES[kind]!.ext, IMAGE_TYPES[kind]!.mime] as const,
+    ),
     addedParts,
   );
 
   // Never write a file the editor's own reader would refuse to open again.
   const tooLarge = () =>
-    new DocxWriteError("too_large", "The document is too large to save; split it into smaller documents.");
+    new DocxWriteError(
+      "too_large",
+      "The document is too large to save; split it into smaller documents.",
+    );
   let unpacked = new TextEncoder().encode(contentTypes).byteLength;
   if (unpacked > DEFAULT_OOXML_LIMITS.xmlPartBytes) throw tooLarge();
   for (const [name, bytes] of entries) {
     unpacked += bytes.byteLength;
-    if (/\.(xml|rels)$/i.test(name) && bytes.byteLength > DEFAULT_OOXML_LIMITS.xmlPartBytes) throw tooLarge();
+    if (/\.(xml|rels)$/i.test(name) && bytes.byteLength > DEFAULT_OOXML_LIMITS.xmlPartBytes)
+      throw tooLarge();
   }
-  if (unpacked > DEFAULT_OOXML_LIMITS.unpackedBytes || entries.size + 1 > DEFAULT_OOXML_LIMITS.entries) {
+  if (
+    unpacked > DEFAULT_OOXML_LIMITS.unpackedBytes ||
+    entries.size + 1 > DEFAULT_OOXML_LIMITS.entries
+  ) {
     throw tooLarge();
   }
   const bodyBytes = entries.get("word/document.xml");
@@ -1073,7 +1153,13 @@ export async function buildDocx(
     let elements = 0;
     for (let at = 0; at < bodyBytes.length - 1; at += 1) {
       // `<` then a name start: one element opened.
-      if (bodyBytes[at] === 0x3c && bodyBytes[at + 1]! !== 0x2f && bodyBytes[at + 1]! !== 0x3f && bodyBytes[at + 1]! !== 0x21) elements += 1;
+      if (
+        bodyBytes[at] === 0x3c &&
+        bodyBytes[at + 1]! !== 0x2f &&
+        bodyBytes[at + 1]! !== 0x3f &&
+        bodyBytes[at + 1]! !== 0x21
+      )
+        elements += 1;
     }
     if (elements > DEFAULT_OOXML_LIMITS.xmlElements / 2) throw tooLarge();
   }

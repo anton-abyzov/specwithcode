@@ -21,7 +21,14 @@ it("utc day bounds", () => {
 it.effect("counts today's limit stops, limit switches and limit handoffs per instance", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const run = (id: string, thread: string, ordinal: number, instance: string, status: string, at: string) =>
+    const run = (
+      id: string,
+      thread: string,
+      ordinal: number,
+      instance: string,
+      status: string,
+      at: string,
+    ) =>
       sql`INSERT INTO orchestration_v2_projection_runs
         (run_id, thread_id, ordinal, provider, provider_thread_id, status, requested_at, completed_at, payload_json)
         VALUES (${id}, ${thread}, ${ordinal}, 'claudeAgent', NULL, ${status}, ${at}, ${at},

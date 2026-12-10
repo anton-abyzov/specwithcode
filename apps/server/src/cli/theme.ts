@@ -24,7 +24,10 @@ import {
   environmentThemeFileHasColors,
 } from "@specweave-studio/contracts";
 import { fromJsonStringPretty, fromLenientJson } from "@specweave-studio/shared/schemaJson";
-import { BUILT_IN_THEME_IDS, UNPUBLISHABLE_THEME_IDS } from "@specweave-studio/shared/themePalettes";
+import {
+  BUILT_IN_THEME_IDS,
+  UNPUBLISHABLE_THEME_IDS,
+} from "@specweave-studio/shared/themePalettes";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";

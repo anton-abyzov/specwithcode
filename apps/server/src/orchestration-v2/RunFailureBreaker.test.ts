@@ -42,7 +42,11 @@ it("pauses automatic runs after three failures in a row and never a person's mes
 
 it("starts a new streak at a failed run a person's message started", () => {
   type Message = NonNullable<Parameters<typeof trailingFailedRuns>[1]>[number];
-  const message = (id: string, creationSource: Message["creationSource"], scheduledTaskId?: string) =>
+  const message = (
+    id: string,
+    creationSource: Message["creationSource"],
+    scheduledTaskId?: string,
+  ) =>
     ({
       id,
       role: "user",
@@ -64,7 +68,11 @@ it("starts a new streak at a failed run a person's message started", () => {
   ];
   const after = (...more: Array<[string, OrchestrationV2Run["status"]]>) => [
     ...streak,
-    ...more.map(([userMessageId, status], index) => ({ ordinal: 4 + index, status, userMessageId })),
+    ...more.map(([userMessageId, status], index) => ({
+      ordinal: 4 + index,
+      status,
+      userMessageId,
+    })),
   ];
   assert.equal(trailingFailedRuns(streak, messages), 3);
   // The person's message failed to open: its retry may still start.
@@ -79,7 +87,10 @@ it("starts a new streak at a failed run a person's message started", () => {
   );
   assert.include(failedRunBreakerRefusal(true, retriesFailed, messages), "last 3 runs failed");
   // A routine's Run now resets like a message; an automatic fire does not.
-  assert.equal(trailingFailedRuns(after(["scheduled-task-message:t:manual:c", "failed"]), messages), 1);
+  assert.equal(
+    trailingFailedRuns(after(["scheduled-task-message:t:manual:c", "failed"]), messages),
+    1,
+  );
   assert.equal(trailingFailedRuns(after(["scheduled-task-message:t:3", "failed"]), messages), 4);
   // Without the messages every failure counts.
   assert.equal(trailingFailedRuns(personFailed), 4);

@@ -129,9 +129,7 @@ describe("UsageLimitHistory", () => {
           { at: at(20), usedPercent: 25 },
         ],
       });
-      expect(byAccount["codex:pro@example.com"]?.samples).toEqual([
-        { at: at(5), usedPercent: 40 },
-      ]);
+      expect(byAccount["codex:pro@example.com"]?.samples).toEqual([{ at: at(5), usedPercent: 40 }]);
 
       // Shutdown writes what was recorded since the last periodic save.
       yield* Scope.close(first.scope, Exit.void);

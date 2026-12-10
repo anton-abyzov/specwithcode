@@ -1,4 +1,8 @@
-import { OpenCodeSettings, ProviderInstanceId, TextGenerationError } from "@specweave-studio/contracts";
+import {
+  OpenCodeSettings,
+  ProviderInstanceId,
+  TextGenerationError,
+} from "@specweave-studio/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import * as Duration from "effect/Duration";

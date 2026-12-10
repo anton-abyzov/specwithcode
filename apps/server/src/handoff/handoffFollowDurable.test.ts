@@ -9,7 +9,14 @@ import * as Effect from "effect/Effect";
 
 import { RELEASED_PEER } from "../fleet/releasedPeer.testkit.ts";
 import { allow, quiet, rows, settled } from "../fleet/remoteWorkers.testkit.ts";
-import { launcher, removeStages, type Stage, stage, target, worker } from "./handoffFollow.testkit.ts";
+import {
+  launcher,
+  removeStages,
+  type Stage,
+  stage,
+  target,
+  worker,
+} from "./handoffFollow.testkit.ts";
 
 afterEach(removeStages);
 
@@ -203,11 +210,7 @@ describe("a handed-off worker's delivery", () => {
             { state: "following", callerThreadId: launcher, remoteThreadId: continuation },
           ]);
           yield* s.finish();
-          const [row] = yield* settled(
-            life.world,
-            rows,
-            (current) => current[0]?.state === "idle",
-          );
+          const [row] = yield* settled(life.world, rows, (current) => current[0]?.state === "idle");
           yield* moves.tick;
           yield* quiet(life.world);
           expect(s.kept.map((message) => message.commandId)).toEqual([
