@@ -27,7 +27,11 @@ import * as Settings from "../serverSettings.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import { hasExplicitProviderApiEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
 import { CLAUDE_STATUS_CHECK_FAILED } from "../provider/providerSnapshot.ts";
-import { nativeDenialResetPassed, scopedDenial } from "../provider/providerUsageLimits.ts";
+import {
+  nativeDenialResetPassed,
+  sameReset,
+  scopedDenial,
+} from "../provider/providerUsageLimits.ts";
 import * as NativeRoute from "./NativeRoute.ts";
 import * as SwitchClient from "./SwitchClient.ts";
 import * as SwitchSeen from "./SwitchSeen.ts";
@@ -135,7 +139,7 @@ function claudeDenialLimit(
             windowModelScope(window) !== null &&
             window.usedPercent >= 100 &&
             isLiveWindow(window, now) &&
-            Date.parse(window.resetsAt ?? "") === reportedAt,
+            sameReset(Date.parse(window.resetsAt ?? ""), reportedAt),
         )
       : [];
   const blocking = [...accountWide, ...(scoped ? [scoped] : []), ...rejectedScoped];

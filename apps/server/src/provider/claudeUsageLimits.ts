@@ -143,7 +143,9 @@ function makeWindow(
  * A complete current Claude read can permit a manual retry, never automatic
  * usage. Only the account-wide session and weekly must have room: a spent
  * model weekly (Fable) blocks that model alone, so it cannot hold an
- * account-wide denial open, though its reading must still be valid.
+ * account-wide denial open, though its reading must still be valid. Plans
+ * without a 5-hour limit (Ultra) send only the weekly: that read is complete
+ * too, else no read could ever clear a denial on them before its reset.
  */
 export function completeClaudeUsageWindows(
   windows: ReadonlyArray<ServerProviderUsageWindow>,
@@ -153,7 +155,7 @@ export function completeClaudeUsageWindows(
   return (
     Number.isFinite(now) &&
     ids.size === windows.length &&
-    windows.some((entry) => entry.id === "five_hour" && entry.kind === "session") &&
+    windows.every((entry) => entry.id !== "five_hour" || entry.kind === "session") &&
     windows.some((entry) => entry.id === "seven_day" && entry.kind === "weekly") &&
     windows.every(
       (entry) =>
