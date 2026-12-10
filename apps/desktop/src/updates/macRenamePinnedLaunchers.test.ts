@@ -73,7 +73,8 @@ describe("pinned service launchers after the rename", () => {
       const dir = NodePath.join(root, "home", "runtime", "versions", version);
       NodeFS.mkdirSync(dir, { recursive: true });
       const file = NodePath.join(dir, "specweave-studio");
-      NodeFS.writeFileSync(file, launcher(program), { mode: 0o755 });
+      NodeFS.writeFileSync(file, launcher(program));
+      NodeFS.chmodSync(file, 0o755);
       return file;
     };
     const fromApp = write("1.1.66", stale);

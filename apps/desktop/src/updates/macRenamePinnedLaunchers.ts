@@ -79,7 +79,9 @@ export function repairPinnedLaunchersAfterRename(input: {
         () => `exec ${quote(input.execPath)} "$STUDIO_BUNDLE_DIR/bin.mjs" "$@"`,
       );
       const staged = `${launcher}.rename-${process.pid}`;
-      NodeFS.writeFileSync(staged, next, { mode: stat.mode & 0o777 });
+      NodeFS.writeFileSync(staged, next);
+      // Exactly the launcher's mode: the umask must not drop its execute bits.
+      NodeFS.chmodSync(staged, stat.mode & 0o777);
       NodeFS.renameSync(staged, launcher);
       rewritten.push(launcher);
     } catch {
