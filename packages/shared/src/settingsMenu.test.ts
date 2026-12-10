@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { SETTINGS_AREA_LABELS, settingsMenuOutline, settingsMenuPath } from "./settingsMenu.ts";
-import { findStaleSettingsPaths } from "./settingsMenuLint.ts";
+import { findStaleSettingsPaths, findStaleSettingsPathsInFile } from "./settingsMenuLint.ts";
 
 describe("settingsMenuPath", () => {
   it("names a provider under Providers, with no Agents step", () => {
@@ -72,5 +72,26 @@ describe("findStaleSettingsPaths", () => {
     ]) {
       expect(findStaleSettingsPaths(text), text).toEqual([]);
     }
+  });
+
+  it("reads HTML arrows, bold markers and chains wrapped onto the next line", () => {
+    expect(findStaleSettingsPaths("or Settings &gt; Chrome.")).toHaveLength(1);
+    expect(findStaleSettingsPaths("**Settings** > **SnapShots**")).toHaveLength(1);
+    expect(findStaleSettingsPathsInFile("open **Settings >\n   Chrome** to pair")).toEqual([
+      expect.objectContaining({ line: 1, text: "Settings > Chrome" }),
+    ]);
+    expect(
+      findStaleSettingsPathsInFile(" * the default of Settings >\n * Defaults for that project"),
+    ).toHaveLength(1);
+    expect(findStaleSettingsPathsInFile("open **Settings >\n   Machines > Chrome**")).toEqual([]);
+  });
+
+  it("reports a retired area or another area's tab in the second step, but not a section", () => {
+    expect(findStaleSettingsPaths("Settings > App > Agents")).toHaveLength(1);
+    expect(findStaleSettingsPaths("Open Settings > Providers > Usage to see limits")).toHaveLength(
+      1,
+    );
+    expect(findStaleSettingsPaths("Settings → Providers → Usage reporting → Add hub")).toEqual([]);
+    expect(findStaleSettingsPaths("Settings > Machines > Persi Connect")).toEqual([]);
   });
 });

@@ -565,7 +565,7 @@ describe("Update now for the service and the app", () => {
       vi.setSystemTime(Date.now() + 45 * 60_000);
       await advance(2_000);
       expect(lastToast().description).toBe(
-        "The install has not finished after 45 minutes. See Settings > App > General > About for the receipt.",
+        "The install has not finished after 45 minutes. See Settings > Machines > Updates for the receipt.",
       );
       // The same install, published again: not one the agent started on its own.
       state.service = { ...agent, updatedAt: new Date().toISOString() };

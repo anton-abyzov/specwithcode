@@ -67,7 +67,7 @@ x64 PC joins as a worker through the desktop app instead ([Add a machine](./add-
    [Add a machine](./add-a-machine.md#with-the-one-line-installer). It
    verifies the release archive, starts the service and prints the
    `swc-machine-` line. Add that line on your main machine under **Settings >
-   Connections > Add a machine**.
+   Machines > Add a machine**.
 4. **Provision.** Either:
    - on your main machine, open **Settings > Machines**, find the machine
      under **Your private machines** and press **Provision**; or

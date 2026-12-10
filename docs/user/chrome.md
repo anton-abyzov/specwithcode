@@ -38,7 +38,7 @@ Work profile"), so give each one a name you can tell apart.
 ## Pair a profile
 
 1. Press **Set up** in the **Your browser** row, or open **Settings >
-   Chrome**. To add a profile when one is already paired, press **Pair
+   Machines > Chrome**. To add a profile when one is already paired, press **Pair
    another profile**.
 2. In first-run setup in the desktop app, pick the Chrome profile from the
    list. Persi reads Chrome's profile names to show this list, and none

@@ -211,7 +211,7 @@ claude -p "Reply with OK"
 
 Create the key inside a workspace (Default is fine). A personal key that
 belongs to no workspace fails with "This API key is not scoped to a
-workspace"; if you keep one, add its workspace ID (`wrkspc_…`, from **Settings >
+workspace"; if you keep one, add its workspace ID (`wrkspc_…`, from the Claude Console's **Settings >
 Workspaces**) to the same file:
 
 ```json

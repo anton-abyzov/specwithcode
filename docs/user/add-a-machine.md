@@ -156,7 +156,7 @@ Then:
    not, it shows **Link Persi Connect first**:
    - Not signed in: choose **Sign in to Persi Connect**.
    - Signed in: turn on Connect for this machine under **Settings →
-     Connections → Persi Connect**.
+     Machines → Persi Connect**.
 
    It looks again every few seconds, so the message clears on its own once
    Connect is linked. A machine where Tailscale is already set up can make the
@@ -166,7 +166,7 @@ Then:
 
 2. Paste your main machine's environment ID under **Main machine environment
    ID**. **Add a machine** on the main machine shows it, and so does **Settings
-   → Connections** there. Then, optionally, type a name under **Name on the
+   → Machines** there. Then, optionally, type a name under **Name on the
    main machine (optional)**. Left
    empty, the machine's own name is used.
 3. Choose **Make the line**. The line carries this machine's Persi

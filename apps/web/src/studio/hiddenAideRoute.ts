@@ -7,7 +7,7 @@ import type { ScopedThreadRef } from "@specweave-studio/contracts";
 
 /**
  * Whether a project page opens a personal assistant that is hidden (Settings →
- * General). Only once the setting is known: a link to the assistant must not be
+ * App → General). Only once the setting is known: a link to the assistant must not be
  * sent away while settings are still loading.
  */
 export function isHiddenAideRoute(input: {

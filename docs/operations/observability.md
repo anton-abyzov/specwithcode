@@ -677,7 +677,7 @@ Local trace file:
   to an update, restart, release, install or provider session are always written. Each minute with
   spans left out ends with one `trace.sampling.summary` record whose `sampling.dropped` maps each
   span name to `[count, total ms]`, so counts read from the file (`trace summary`, Settings >
-  Diagnostics) cover written spans only. OTLP export is not sampled.
+  Machines > Updates > Diagnostics) cover written spans only. OTLP export is not sampled.
 - `STUDIO_TRACE_TIMING_ENABLED`: enable timing metadata, default `true`
 
 OTLP export:

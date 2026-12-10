@@ -76,7 +76,7 @@ and devices it will need, so you answer one card instead of several.
 
 The same card shows in the iPhone app, so you can answer it from your phone.
 Apps you allowed with **Always on this machine** are listed under **Settings →
-Integrations → Agent computer access**; **Remove** takes one back, and the next
+Integrations → Agent access → Agent computer access**; **Remove** takes one back, and the next
 agent that needs it asks again.
 
 ## Your iPhone

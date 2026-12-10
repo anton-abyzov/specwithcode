@@ -437,7 +437,7 @@ function describeServiceBehind(state: DesktopUpdateActionResult["state"]): strin
   const status = gate?.serviceStatus ?? null;
   const next =
     (status === "error" || status === "manual-required") && message !== null
-      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > App > General shows what it needs.`
+      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > Machines > Updates shows what it needs.`
       : status === "waiting-for-quiet"
         ? "It installs once running work finishes."
         : status === "installing"
@@ -826,7 +826,7 @@ export function advanceServiceUpdateProgress(
         return {
           ...progress,
           phase: "failed",
-          message: `The install has not finished after ${INSTALL_TIMEOUT_MS / 60_000} minutes. See Settings > App > General > About for the receipt.`,
+          message: `The install has not finished after ${INSTALL_TIMEOUT_MS / 60_000} minutes. See Settings > Machines > Updates for the receipt.`,
         };
       }
       return {
@@ -903,7 +903,7 @@ export function advanceServiceUpdateProgress(
         phase: "failed",
         message:
           state.message ??
-          "The update did not install. See Settings > App > General > About for the receipt.",
+          "The update did not install. See Settings > Machines > Updates for the receipt.",
       };
     case "installed":
       return {
@@ -1318,7 +1318,7 @@ export function serviceUpdateToast(
         description:
           progress.message !== null
             ? serviceRefusalText(progress.message)
-            : "See Settings > App > General > About for the update receipt.",
+            : "See Settings > Machines > Updates for the update receipt.",
         action: "retry",
         cancel: false,
       };

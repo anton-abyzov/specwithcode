@@ -251,4 +251,4 @@ Global settings are kept per machine. When machines differ, the row names them a
 is named after a save and keeps its old value until it is connected again.
 
 The coordinator model and **New threads use** are always the project's own. **Settings >
-Projects > Overrides** lists each changed part on its own row.
+Projects > Project > Overrides** lists each changed part on its own row.

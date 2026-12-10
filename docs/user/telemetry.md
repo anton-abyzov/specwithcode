@@ -63,7 +63,7 @@ as long as Workers Logs keeps them and are then deleted. Nothing else stores the
 Sending is best effort. A report that cannot be delivered is dropped after a short timeout, and
 sending never slows down startup or shutdown.
 
-To turn crash reports off, open **Settings** > **Data & privacy** and turn off **Send crash and
+To turn crash reports off, open **Settings** > **App** > **Data & privacy** and turn off **Send crash and
 error reports automatically**. You can also set `STUDIO_CRASH_REPORTS=false` in the server's
 environment and restart it; the switch then shows as off and cannot be turned on. The desktop app
 reads `STUDIO_CRASH_REPORTS` from your shell profile like the other variables above, so export it

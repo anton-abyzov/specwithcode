@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
-import { findStaleSettingsPaths } from "./settingsMenuLint.ts";
+import { findStaleSettingsPathsInFile } from "./settingsMenuLint.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -33,11 +33,9 @@ describe("Settings menu paths in shipped text", () => {
         continue;
       }
       if (!text.includes("Settings")) continue;
-      text.split("\n").forEach((line, index) => {
-        for (const issue of findStaleSettingsPaths(line)) {
-          problems.push(`${file}:${index + 1}: ${issue.text} — ${issue.reason}`);
-        }
-      });
+      for (const issue of findStaleSettingsPathsInFile(text)) {
+        problems.push(`${file}:${issue.line}: ${issue.text} — ${issue.reason}`);
+      }
     }
     expect(problems).toEqual([]);
   });

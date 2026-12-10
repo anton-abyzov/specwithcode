@@ -472,7 +472,7 @@ export function ComputerUseConnectionNote({ environmentId }: { environmentId: En
       <p className="text-muted-foreground">
         These entries are Codex&apos;s and Claude Code&apos;s own computer-use helpers, and they can
         stay as they are. Agents in Persi, with any provider, use the app&apos;s built-in computer
-        use, which is on in Settings &gt; Agent computer access and only needs these macOS
+        use, which is on in Settings &gt; Integrations &gt; Agent access and only needs these macOS
         permissions.
       </p>
       <ComputerUsePermissionSetup environmentId={environmentId} />
