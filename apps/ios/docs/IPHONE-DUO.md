@@ -1,10 +1,10 @@
-# SpecWithCode: iPhone Duo readiness
+# Persi: iPhone Duo readiness
 
 Target: Anton's physical phone acceptance on November 3, 2026. Simulator evidence is a prerequisite, not hardware acceptance.
 
 ## Research, October 25
 
-Public posts demonstrate accessing a remote Duo simulator from an iPhone, with Ubuntu controlling an iOS simulator on a connected Mac mini through another coding-agent app. These posts establish a remote development workflow, not layout requirements or proof that SpecWithCode works on Duo. Text was recovered from the FxTwitter public JSON mirror after X returned HTTP 403; the video interaction was not independently reproduced.
+Public posts demonstrate accessing a remote Duo simulator from an iPhone, with Ubuntu controlling an iOS simulator on a connected Mac mini through another coding-agent app. These posts establish a remote development workflow, not layout requirements or proof that Persi works on Duo. Text was recovered from the FxTwitter public JSON mirror after X returned HTTP 403; the video interaction was not independently reproduced.
 
 Apple's [preparation guide](https://developer.apple.com/iphone-duo/prepare/) requires current view/scene geometry, dynamic resizing and removal of device/orientation assumptions. iOS 26 SDK builds remain compatibility layouts. iOS 27 adds expanded resizing; iOS 27.1 adds full display use and vertical system bars. [Prepare your app](https://developer.apple.com/videos/play/tech-talks/111461/) covers size classes, navigation and safe areas. [Adaptive layouts](https://developer.apple.com/videos/play/tech-talks/111463/) covers reserved regions and hinge/camera-aware placement. Use the [design guidance](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo) for pose behavior.
 

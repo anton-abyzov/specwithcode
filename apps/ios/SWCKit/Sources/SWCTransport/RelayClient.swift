@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Clerk session behind SpecWithCode Connect. The app target implements it
+/// The Clerk session behind Persi Connect. The app target implements it
 /// with the Clerk SDK; SWCKit only needs the session JWT.
 public protocol ConnectSessionTokenProvider: Sendable {
   /// A Clerk session JWT from the relay's JWT template, nil when signed out.
@@ -238,7 +238,7 @@ extension ConnectError: LocalizedError {
   }
 }
 
-/// Talks to the SpecWithCode Connect relay: exchanges the Clerk session for
+/// Talks to the Persi Connect relay: exchanges the Clerk session for
 /// DPoP-bound relay tokens, lists linked machines and asks for one-time
 /// machine credentials. The relay never carries machine traffic.
 public actor RelayClient {

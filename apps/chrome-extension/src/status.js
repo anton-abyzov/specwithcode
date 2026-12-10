@@ -26,7 +26,7 @@ export function badgeFor(phase) {
 }
 
 export function titleFor(view) {
-  const name = "SpecWithCode Browser";
+  const name = "Persi Browser";
   const since = view.disconnectedAt ? ` since ${clock(view.disconnectedAt)}` : "";
   const next = view.nextRetryAt ? ` Next try at ${clock(view.nextRetryAt)}.` : "";
   switch (view.phase) {
@@ -41,7 +41,7 @@ export function titleFor(view) {
         return `${name}: NOT connected${since}. Paused after repeated duplicate connections. Click Reconnect to try again.`;
       return `${name}: NOT connected${since}. Agents cannot use this profile. Reconnecting on its own.`;
     case "rejected":
-      return `${name}: NOT connected${since}. ${view.message || "SpecWithCode did not accept the pairing code."}${next}`;
+      return `${name}: NOT connected${since}. ${view.message || "Persi did not accept the pairing code."}${next}`;
     case "paused":
       return `${name}: paused. Agents cannot use this profile.`;
     case "connecting":

@@ -1,8 +1,8 @@
-# SpecWithCode for iPhone: architecture
+# Persi for iPhone: architecture
 
-A native SwiftUI client that controls SpecWithCode on your machines: Persi, project
+A native SwiftUI client that controls Persi on your machines: Persi, project
 coordinators, threads and the essential settings. It talks to the servers machines
-already run (orchestration protocol 2), reached through SpecWithCode Connect (sign in,
+already run (orchestration protocol 2), reached through Persi Connect (sign in,
 managed tunnel) or a direct pairing.
 
 ## Decisions

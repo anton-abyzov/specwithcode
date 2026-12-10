@@ -161,7 +161,7 @@ export const SERVER_ROW_GROUPS: ReadonlyArray<ServerRowGroup> = [
   "folder",
 ];
 
-/** A row is the owner's when any tool has it in a file SpecWithCode edits. */
+/** A row is the owner's when any tool has it in a file Persi edits. */
 export function serverRowGroup(row: ServerListRow): ServerRowGroup {
   if (row.entries.some((entry) => entry.origin.kind === "own")) return "own";
   if (row.thisProject) return "project";
@@ -181,7 +181,7 @@ export function filterServerRowsByState(
 
 /**
  * Groups that start collapsed: on a long list with servers of the owner's own,
- * the plugin and other-folder groups, which SpecWithCode does not edit.
+ * the plugin and other-folder groups, which Persi does not edit.
  */
 export function collapsedServerGroups(
   rows: ReadonlyArray<ServerListRow>,

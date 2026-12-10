@@ -1,6 +1,6 @@
 @echo off
 rem specwithcode-desktop-shim 1
-rem The specwithcode command inside the SpecWithCode app. It runs this app's own
+rem The specwithcode command inside the Persi app. It runs this app's own
 rem command-line tool, so the command and the app are always the same version.
 setlocal
 for %%I in ("%~dp0..") do set "SWC_RESOURCES=%%~fI"
@@ -16,5 +16,5 @@ set "STUDIO_DESKTOP_CLI_LAUNCHER=1"
 "%SWC_EXE%" "%SWC_RESOURCES%\server.asar\apps\server\dist\bin.mjs" %*
 exit /b %ERRORLEVEL%
 :missing
-echo specwithcode: the SpecWithCode app in "%SWC_ROOT%" is incomplete. Reinstall it, then open it once. 1>&2
+echo specwithcode: the Persi app in "%SWC_ROOT%" is incomplete. Reinstall it, then open it once. 1>&2
 exit /b 127

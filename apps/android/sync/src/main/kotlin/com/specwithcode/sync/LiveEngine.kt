@@ -69,7 +69,7 @@ class LiveEngine(
     internal val http: MachineHttp = MachineHttp(),
     private val connector: WebSocketConnector = OkHttpWebSocketConnector(),
     internal val configuration: MachineConnection.Configuration = MachineConnection.Configuration(),
-    /** SpecWithCode Connect; null when the build has no Connect configuration. */
+    /** Persi Connect; null when the build has no Connect configuration. */
     val connect: ConnectRuntime? = null,
     /** Handoffs dispatched and not confirmed; the app keeps them across restarts. */
     internal val handoffJournal: HandoffJournal = InMemoryHandoffJournal(),

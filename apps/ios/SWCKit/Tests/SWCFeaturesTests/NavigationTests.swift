@@ -6,7 +6,7 @@ import SWCSync
 @Suite("Launch options")
 struct LaunchOptionsTests {
   @Test func noArgumentsMeansLive() {
-    #expect(LaunchOptions.parse(["SpecWithCode"]) == LaunchOptions())
+    #expect(LaunchOptions.parse(["Persi"]) == LaunchOptions())
   }
 
   @Test func fixtureWithoutScenarioIsDefault() {

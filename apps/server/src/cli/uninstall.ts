@@ -197,7 +197,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
     yield* Console.log(`  every downloaded version under ${plan.runtimeDir}`);
   }
   if (platform !== "win32") {
-    yield* Console.log("  the SpecWithCode commands block in your Terminal startup file, if any");
+    yield* Console.log("  the Persi commands block in your Terminal startup file, if any");
   }
   yield* Console.log(
     `Your projects, threads, and settings under ${plan.userdataDir} are kept. Delete that directory yourself if you want them gone too.`,
@@ -281,5 +281,5 @@ const removeTerminalCommands = Effect.fn("cli.uninstall.terminal_commands")(func
     .remove(terminalCommandsDir(baseDir), { recursive: true, force: true })
     .pipe(Effect.ignore);
   if (left.length === 0)
-    yield* Console.log("No SpecWithCode commands block is left in your Terminal startup files.");
+    yield* Console.log("No Persi commands block is left in your Terminal startup files.");
 });

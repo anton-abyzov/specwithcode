@@ -6,6 +6,21 @@ The production icons are the Persi E-rise icon, copied from its icon kit (increm
 
 The generators below still draw the earlier mark from `brand/`, so `generatorLock` in `brand/brand.json` makes `brand:rollout`, `icons:export` and `icons:export:android` refuse to write (`icons:check` reports the lock and compares nothing). Remove the lock only after they draw the Persi masters. The icons in `nightly/` and `dev/` stay on the earlier artwork until then; Expo's Android foreground, monochrome and notification layers are shared by every variant, so those already show Persi.
 
+## Persi wordmark
+
+The wordmark is "per/si": lowercase "per", a gold slash leaning 14 degrees (the tilt of the icon's orbit), then "si" in gold. The masters are filled paths drawn from Inter Display Bold 4.1 (SIL Open Font License 1.1); there is no live font and no stroke in them.
+
+- `brand/persi-wordmark-dark.svg`: "per" `#FFFFFF`, slash and "si" `#FFD15C`, for dark grounds.
+- `brand/persi-wordmark-light.svg`: "per" `#1B1530`, slash and "si" `#7A5800`, for light grounds.
+- `brand/persi-wordmark-mono.svg`: one colour, `currentColor`.
+- `brand/persi-si-{dark,light}.svg`: the slash and "si" alone.
+- `brand/persi-lockup-{dark,light}.svg`: the icon and the wordmark as one image.
+- `brand/tab/`: the "/si" tile for browser tabs (16, 32, 48, 180, 192 and 512 px, `favicon.ico`, a one-colour mask). The 16 and 32 px cuts have a heavier slash.
+
+`node scripts/brand/persi-wordmark.mjs` writes what code draws from them: `apps/web/src/components/PersiWordmark.tsx`, `apps/mobile/src/components/PersiWordmark.tsx`, the Android vectors `persi_wordmark.xml` and `persi_wordmark_dark.xml`, the iOS image set `persi-wordmark.imageset`, the wordmark on both DMG backgrounds, and the released app's tab favicons (`prod/studio-black-web-favicon.ico`, `-16x16.png`, `-32x32.png`). `--check` fails when one differs, and the brand audit runs it. The apple-touch icon and every installed-app icon stay the Persi icon; dev and nightly keep their own tab art. `icons:export` would draw the icon over the production tab favicons again, so run the wordmark script after it.
+
+The tagline is "One SI for all your work." (`APP_TAGLINE` in `apps/web/src/branding.ts`, `DESKTOP_APP_TAGLINE` in `scripts/desktop-naming.ts`).
+
 ## Earlier generators (locked)
 
 Every earlier icon and mark comes from four files in `brand/`. To change the icon, replace them and run one command:

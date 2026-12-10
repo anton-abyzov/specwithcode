@@ -81,7 +81,8 @@ export const MAC_USAGE_DESCRIPTIONS = {
  * The packaged app description: the Windows shortcut comment, the Apps and
  * Features comment and the .deb description.
  */
-export const DESKTOP_APP_DESCRIPTION = `${DESKTOP_PRODUCT_NAME} is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.`;
+export const DESKTOP_APP_TAGLINE = "One SI for all your work.";
+export const DESKTOP_APP_DESCRIPTION = `${DESKTOP_APP_TAGLINE} ${DESKTOP_PRODUCT_NAME} is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.`;
 
 /** The .deb `Maintainer` field, required by the control file. */
 export const LINUX_DEB_MAINTAINER = `${DESKTOP_PRODUCT_NAME} <hello@studio.invalid>`;

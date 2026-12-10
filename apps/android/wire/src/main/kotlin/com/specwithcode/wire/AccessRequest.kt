@@ -103,7 +103,7 @@ object AccessRequestCopy {
         return "${names.dropLast(1).joinToString(", ")} and ${names.last()}"
     }
 
-    /** "Claude wants to use SpecWithCode", "Codex wants to control iPhone 17 Pro". */
+    /** "Claude wants to use Persi", "Codex wants to control iPhone 17 Pro". */
     fun headline(agentLabel: String?, subjects: List<SubjectName>): String {
         val trimmed = agentLabel?.trim().orEmpty()
         val agent = trimmed.ifEmpty { "The agent" }

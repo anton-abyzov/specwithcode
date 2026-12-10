@@ -16,7 +16,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
-/** The Clerk session behind SpecWithCode Connect. The app implements it with the Clerk SDK. */
+/** The Clerk session behind Persi Connect. The app implements it with the Clerk SDK. */
 fun interface ConnectSessionTokenProvider {
     /** A Clerk session JWT from the relay's JWT template, null when signed out. `refresh` skips any cache. */
     suspend fun sessionToken(refresh: Boolean): String?
@@ -110,7 +110,7 @@ data class ConnectPhoneRemoval(val removed: Boolean, val current: Boolean)
 data class ConnectAccountDeletion(val deleted: Boolean, val environmentCount: Int = 0)
 
 /**
- * Talks to the SpecWithCode Connect relay: exchanges the Clerk session for DPoP-bound relay
+ * Talks to the Persi Connect relay: exchanges the Clerk session for DPoP-bound relay
  * tokens, lists linked machines and asks for one-time machine credentials. The relay never
  * carries machine traffic.
  */

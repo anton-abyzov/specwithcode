@@ -25,5 +25,5 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
-/** Shown in About and on the first-run screen only, while people still know the earlier name. */
-export const FORMERLY_NOTE = "formerly SpecWithCode";
+/** The line under the name in About, on the first-run screen and in installers. */
+export const APP_TAGLINE = "One SI for all your work.";

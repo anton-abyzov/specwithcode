@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -71,13 +72,13 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
                     .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) { Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(108.dp)) }
-            Text(
-                "Persi",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.ink,
-                modifier = Modifier.semantics { heading() },
+            // The per/si wordmark, in the colours for the app's own appearance setting.
+            Image(
+                painterResource(if (colors.isDark) R.drawable.persi_wordmark_dark else R.drawable.persi_wordmark),
+                contentDescription = "Persi",
+                modifier = Modifier.height(32.dp).semantics { heading() },
             )
-            Text("Formerly SpecWithCode", style = MaterialTheme.typography.bodySmall, color = colors.muted)
+            Text("One SI for all your work.", style = MaterialTheme.typography.bodySmall, color = colors.muted)
             Text(
                 "Follow your projects, answer approvals and keep work moving on your computers, from your phone.",
                 style = MaterialTheme.typography.bodyLarge,

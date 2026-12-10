@@ -3,7 +3,7 @@ import Foundation
 import SWCSync
 import SWCTransport
 
-/// The SpecWithCode account, kept by the Clerk SDK. Clerk stores its session
+/// The Persi account, kept by the Clerk SDK. Clerk stores its session
 /// in the Keychain; this class never saves a token itself.
 final class ClerkConnectAccount: ConnectAccount {
   let config: ConnectConfig

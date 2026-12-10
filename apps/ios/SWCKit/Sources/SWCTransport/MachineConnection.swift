@@ -481,7 +481,7 @@ public actor MachineConnection {
     return .unreachable(error.redactedDescription)
   }
 
-  /// SpecWithCode Connect is primary. Independently paired direct routes
+  /// Persi Connect is primary. Independently paired direct routes
   /// remain a fallback when Connect cannot reach the machine.
   private func establish(_ gen: Int) async throws -> (RpcSocket, MachineRoute, EnvironmentDescriptorLite, MachineCredential) {
     guard let authorizer, let connectRoute = record.connectRoute else {

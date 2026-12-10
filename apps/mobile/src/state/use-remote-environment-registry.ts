@@ -173,11 +173,11 @@ export function useRemoteConnections() {
       if (environment.isRelayManaged) {
         Alert.alert(
           "Remove from this device?",
-          `Forget ${environment.environmentLabel} and its cached threads on this device.\n\nIt stays on your SpecWithCode Connect account and keeps its host space. Deregister it under SpecWithCode Account → SpecWithCode Connect to free it.`,
+          `Forget ${environment.environmentLabel} and its cached threads on this device.\n\nIt stays on your Persi Connect account and keeps its host space. Deregister it under Persi Account → Persi Connect to free it.`,
           [
             { text: "Cancel", style: "cancel" },
             {
-              text: "Open SpecWithCode Account",
+              text: "Open Persi Account",
               onPress: () => navigation.navigate("SettingsSheet", { screen: "SettingsAuth" }),
             },
             remove,

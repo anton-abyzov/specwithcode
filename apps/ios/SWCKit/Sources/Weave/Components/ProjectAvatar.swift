@@ -4,7 +4,7 @@ import SwiftUI
 /// a monogram, on a tinted tile or bare.
 public struct ProjectAvatar: View {
   public enum Icon: Hashable, Sendable {
-    /// A Lucide icon name from SpecWithCode ("concierge-bell") and a tint name or hex.
+    /// A Lucide icon name from Persi ("concierge-bell") and a tint name or hex.
     case lucide(name: String, tint: String?)
     /// An SF Symbol name and a tint name or hex.
     case symbol(systemName: String, tint: String?)
@@ -154,9 +154,9 @@ public struct ProjectAvatar: View {
   }
 }
 
-/// Maps the Lucide icon names SpecWithCode stores for projects to SF Symbols.
+/// Maps the Lucide icon names Persi stores for projects to SF Symbols.
 public nonisolated enum WeaveLucide {
-  /// Persi's glyph. SpecWithCode stores Persi's icon as Lucide "concierge-bell";
+  /// Persi's glyph. Persi stores Persi's icon as Lucide "concierge-bell";
   /// SF Symbols has no concierge bell, and a plain bell reads as notifications,
   /// so the personal assistant gets a person with a check instead.
   public static let assistantSystemName = "person.crop.circle.badge.checkmark"

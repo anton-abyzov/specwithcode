@@ -2,7 +2,7 @@ import Foundation
 import os
 import SWCTransport
 
-/// The relay client and credentials behind SpecWithCode Connect.
+/// The relay client and credentials behind Persi Connect.
 @MainActor
 public final class ConnectRuntime {
   public let account: any ConnectAccount

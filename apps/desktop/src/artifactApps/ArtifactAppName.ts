@@ -1,7 +1,7 @@
 /**
  * The name an installed page gets in Finder, the Start menu or the app
  * launcher. It is a file name on every OS, so it is sanitized for every OS at
- * once, and it must never pass for Persi (formerly SpecWithCode), the OS or
+ * once, and it must never pass for Persi under any of its names, the OS or
  * another app: a look-alike gets " (Page)" so the person can tell them apart.
  */
 

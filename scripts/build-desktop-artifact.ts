@@ -28,6 +28,7 @@ import serverPackageJson from "../apps/server/package.json" with { type: "json" 
 import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
 import {
   DESKTOP_APP_DESCRIPTION,
+  DESKTOP_APP_TAGLINE,
   DESKTOP_ARTIFACT_NAME_TEMPLATE,
   LINUX_DEB_MAINTAINER,
   MAC_USAGE_DESCRIPTIONS,
@@ -3242,7 +3243,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       executableName: "specweave-studio-desktop",
       icon: "icons",
       category: "Development",
-      synopsis: "Desktop GUI for coding agents",
+      synopsis: DESKTOP_APP_TAGLINE,
       // Required by the .deb control file.
       maintainer: LINUX_DEB_MAINTAINER,
       // electron-builder turns these into MimeType=x-scheme-handler/<scheme>;

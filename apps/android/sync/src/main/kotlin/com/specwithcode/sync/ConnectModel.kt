@@ -6,7 +6,7 @@ import com.specwithcode.transport.TransportException
 import java.time.Duration
 import java.time.Instant
 
-// SpecWithCode Connect's account pieces the screens show: the account's phones, devices waiting
+// Persi Connect's account pieces the screens show: the account's phones, devices waiting
 // for this machine's approval, and this phone waiting for a machine's. Port of the iPhone's
 // `Connect.swift`, `AllowDevice.swift` and `MachineRecovery.swift`.
 

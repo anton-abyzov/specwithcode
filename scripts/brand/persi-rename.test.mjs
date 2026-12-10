@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { classify, renameLine } from "./persi-rename.mjs";
+import { classify, OLD_NAME_SPELLINGS, renameLine } from "./persi-rename.mjs";
 
 const kind = (file, line) => classify(file, line, line.indexOf("SpecWithCode")).kind;
 
@@ -39,6 +39,40 @@ test("renames one mention and keeps another on the same line", () => {
 test("leaves notices and other surfaces alone", () => {
   assert.equal(kind("THIRD_PARTY_NOTICES.md", "SpecWithCode includes"), "c");
   assert.equal(kind("CHANGELOG.md", "SpecWithCode 1.0.0"), "c");
-  assert.equal(kind("apps/ios/App/Info.plist", "<string>SpecWithCode</string>"), "d");
-  assert.equal(kind("apps/marketing/src/pages/index.astro", "<h1>SpecWithCode</h1>"), "d");
+});
+
+test("mobile apps, store listings, the website and the extension are visible text too", () => {
+  assert.equal(kind("apps/ios/App/Info.plist", "<string>SpecWithCode</string>"), "a");
+  assert.equal(kind("apps/marketing/src/pages/index.astro", "<h1>SpecWithCode</h1>"), "a");
+  assert.equal(
+    kind("apps/chrome-extension/manifest.json", '  "name": "SpecWithCode Browser",'),
+    "a",
+  );
+  assert.equal(kind("apps/android/play/listing/en-US/title.txt", "SpecWithCode for Android"), "a");
+});
+
+test("visible copy may not present Persi as a renamed product", () => {
+  assert.equal(kind("apps/web/src/branding.ts", 'const NOTE = "formerly SpecWithCode";'), "a");
+  assert.equal(kind("apps/ios/docs/app-store.md", "Formerly SpecWithCode"), "a");
+  assert.equal(
+    kind(
+      "apps/server/src/a.ts",
+      "// Read back under the earlier name, SpecWithCode, from old builds.",
+    ),
+    "b",
+  );
+  for (const line of [
+    "Spec With Code",
+    "GET SPECWITHCODE. IT'S FREE.",
+    "Persi（原名 SpecWithCode）",
+  ]) {
+    assert.match(line, OLD_NAME_SPELLINGS, line);
+  }
+  for (const line of [
+    "SPECWITHCODE_MCP_URL",
+    ".SPECWITHCODE/USERDATA",
+    "__SPECWITHCODE_TERMINAL_ENV__",
+  ]) {
+    assert.doesNotMatch(line, OLD_NAME_SPELLINGS, line);
+  }
 });

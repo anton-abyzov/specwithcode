@@ -41,7 +41,7 @@ struct ConnectSignInButtons: View {
   }
 }
 
-/// First run with SpecWithCode Connect: sign in, or wait for a computer to
+/// First run with Persi Connect: sign in, or wait for a computer to
 /// appear on the account.
 struct ConnectWelcomeContent: View {
   static let signInID = "connect.sign-in"
