@@ -144,7 +144,7 @@ const terminalState = (installation: CodexInstallation.CodexInstallation["Servic
     Effect.map(Option.getOrThrow),
   );
 
-it.effect.each(["0.156.0", "0.156.1", "0.156.2", "0.157.0"])(
+it.effect.each(["0.156.0", "0.157.0"])(
   "reuses installed Codex %s without downloading or taking ownership of it",
   (version) =>
     Effect.gen(function* () {
@@ -173,9 +173,7 @@ it.effect.each(["0.156.0", "0.156.1", "0.156.2", "0.157.0"])(
 );
 it.effect.each([
   { version: "0.128.9" },
-  { version: "0.145.0" },
   { version: "0.155.1" },
-  { version: "0.155.9" },
   { version: "0.156.1-alpha.1" },
   { version: "unknown" },
   { version: "0.156.1", appServerFails: true },

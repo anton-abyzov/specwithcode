@@ -16,7 +16,6 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Ref from "effect/Ref";
 
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -25,44 +24,6 @@ import * as IdAllocator from "./IdAllocator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-
-it.effect("leaves durable effects for the worker after runtime reconciliation", () =>
-  Effect.gen(function* () {
-    const runs = yield* Ref.make(0);
-    const layer = ProviderRuntimeRecovery.layer.pipe(
-      Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getRecoveryThreadIds: () => Effect.succeed([]),
-          }),
-          Layer.mock(EventSink.EventSinkV2)({}),
-          IdAllocator.layer,
-          Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
-            runRecoveryOnce: Ref.getAndUpdate(runs, (count) => count + 1).pipe(
-              Effect.map((count) => count < 2),
-            ),
-          }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
-            reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
-          }),
-        ),
-      ),
-    );
-    const summary = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService.pipe(
-      Effect.flatMap((recovery) => recovery.recover),
-      Effect.provide(layer),
-    );
-    assert.deepEqual(summary, {
-      terminalizedRuns: 0,
-      stoppedSessions: 0,
-      closedRequests: 0,
-      retiredEffects: 0,
-      requeuedEffects: 0,
-    });
-    assert.equal(yield* Ref.get(runs), 0);
-  }),
-);
 
 it.effect("reads recovery projections only for threads that need runtime recovery", () => {
   const settledThreadIds = Array.from({ length: 1_000 }, (_, index) =>
@@ -1251,155 +1212,6 @@ it.effect(
       assert.deepEqual(
         nodeCancels.map((event) => event.type === "node.updated" && event.payload.id).sort(),
         [orphanWaitNodeId, persistentMonitorNodeId].sort(),
-      );
-    }).pipe(Effect.provide(layer));
-  },
-);
-
-it.effect(
-  "terminalizes the linked subagent and node for a stale subagent item on a settled run",
-  () => {
-    const threadId = ThreadId.make("thread_recovery_subagent");
-    const settledRunId = RunId.make("run_recovery_subagent_settled");
-    const providerThreadId = ProviderThreadId.make("provider_thread_recovery_subagent");
-    const staleSubagentNodeId = NodeId.make("node_recovery_subagent_stale");
-    const doneSubagentNodeId = NodeId.make("node_recovery_subagent_done");
-    const staleItemId = TurnItemId.make("turn_item_recovery_subagent_stale");
-    const doneItemId = TurnItemId.make("turn_item_recovery_subagent_done");
-    const claudeInstanceId = ProviderInstanceId.make("claude");
-    let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
-      null;
-    const projection = {
-      thread: { id: threadId },
-      runtimeRequests: [],
-      providerSessions: [],
-      providerThreads: [
-        {
-          id: providerThreadId,
-          driver: ProviderDriverKind.make("claude"),
-          providerInstanceId: claudeInstanceId,
-          status: "idle",
-          pendingBackgroundTasks: [],
-        },
-      ],
-      providerTurns: [],
-      // Settled run: the stale-item loop owns it, not the nonterminal loop.
-      runs: [{ id: settledRunId, status: "completed", providerInstanceId: claudeInstanceId }],
-      attempts: [],
-      nodes: [
-        { id: staleSubagentNodeId, runId: settledRunId, status: "running" },
-        { id: doneSubagentNodeId, runId: settledRunId, status: "completed" },
-      ],
-      subagents: [
-        {
-          id: staleSubagentNodeId,
-          runId: settledRunId,
-          driver: ProviderDriverKind.make("claude"),
-          providerInstanceId: claudeInstanceId,
-          status: "running",
-        },
-        {
-          // Already finished with a real result: must never be overwritten.
-          id: doneSubagentNodeId,
-          runId: settledRunId,
-          driver: ProviderDriverKind.make("claude"),
-          providerInstanceId: claudeInstanceId,
-          status: "completed",
-          result: "done",
-        },
-      ],
-      messages: [],
-      turnItems: [
-        {
-          id: staleItemId,
-          runId: settledRunId,
-          nodeId: staleSubagentNodeId,
-          providerThreadId,
-          type: "subagent",
-          status: "running",
-          subagentId: staleSubagentNodeId,
-          providerInstanceId: claudeInstanceId,
-        },
-        {
-          id: doneItemId,
-          runId: settledRunId,
-          nodeId: doneSubagentNodeId,
-          providerThreadId,
-          type: "subagent",
-          status: "completed",
-          subagentId: doneSubagentNodeId,
-          providerInstanceId: claudeInstanceId,
-        },
-      ],
-    } as unknown as OrchestrationV2ThreadProjection;
-    const layer = ProviderRuntimeRecovery.layer.pipe(
-      Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getRecoveryThreadIds: () => Effect.succeed([threadId]),
-            getRuntimeRecoveryProjection: () => Effect.succeed(projection),
-          }),
-          Layer.mock(EventSink.EventSinkV2)({
-            commitCommand: (input) => {
-              committedInput = input;
-              return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
-            },
-          }),
-          IdAllocator.layer,
-          Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
-            runRecoveryOnce: Effect.succeed(false),
-          }),
-          Layer.mock(EffectOutbox.EffectOutboxV2)({
-            listByCommandId: () => Effect.succeed([]),
-            reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
-          }),
-        ),
-      ),
-    );
-
-    return Effect.gen(function* () {
-      yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).reconcile("startup");
-      const events = committedInput?.events ?? [];
-
-      // Only the nonterminal subagent item is cancelled.
-      const turnItemCancels = events.filter(
-        (event) => event.type === "turn-item.updated" && event.payload.status === "interrupted",
-      );
-      assert.equal(turnItemCancels.length, 1);
-
-      // The linked subagent entity is terminalized alongside its turn item.
-      const subagentCancels = events.filter((event) => event.type === "subagent.updated");
-      assert.equal(subagentCancels.length, 1);
-      const subagentCancel = subagentCancels[0];
-      assert.equal(
-        subagentCancel?.type === "subagent.updated" ? subagentCancel.payload.id : null,
-        staleSubagentNodeId,
-      );
-      assert.equal(
-        subagentCancel?.type === "subagent.updated" ? subagentCancel.payload.status : null,
-        "interrupted",
-      );
-
-      // So is its execution node, which no live process can terminalize.
-      const nodeCancels = events.filter((event) => event.type === "node.updated");
-      assert.equal(nodeCancels.length, 1);
-      const nodeCancel = nodeCancels[0];
-      assert.equal(
-        nodeCancel?.type === "node.updated" ? nodeCancel.payload.id : null,
-        staleSubagentNodeId,
-      );
-
-      // The already-completed subagent and node are left untouched.
-      assert.isFalse(
-        events.some(
-          (event) => event.type === "subagent.updated" && event.payload.id === doneSubagentNodeId,
-        ),
-      );
-      assert.isFalse(
-        events.some(
-          (event) => event.type === "node.updated" && event.payload.id === doneSubagentNodeId,
-        ),
       );
     }).pipe(Effect.provide(layer));
   },

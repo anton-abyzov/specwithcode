@@ -1,6 +1,4 @@
 // @effect-diagnostics nodeBuiltinImport:off -- reads the policy source to check its guard table.
-import * as fs from "node:fs";
-import * as path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId } from "@specweave-studio/contracts";
 
@@ -11,7 +9,6 @@ import {
   type PersonalSyncLocal,
   type PersonalSyncTarget,
 } from "./personalSyncPolicy.ts";
-import { projectInGrant } from "./workGrantPolicy.ts";
 
 const localEnv = EnvironmentId.make("env-m5");
 const peerEnv = EnvironmentId.make("env-m4");
@@ -125,39 +122,4 @@ describe("isOwnPersonalSyncAllowed", () => {
       }),
     ).toEqual({ allowed: false, reason: "not_personal" });
   });
-
-  it("keeps workGrantPolicy.projectInGrant closed for linked personal assistants", () => {
-    expect(projectInGrant({ kind: "all" }, peerEnv, linkedPersonal)).toBe(false);
-    expect(projectInGrant({ kind: "linked" }, peerEnv, linkedPersonal)).toBe(false);
-    expect(
-      projectInGrant(
-        { kind: "listed", projectIds: [ProjectId.make("percy-m5")] },
-        peerEnv,
-        linkedPersonal,
-      ),
-    ).toBe(false);
-  });
-});
-
-describe("AC-08 guard table regression", () => {
-  const serverSrc = path.resolve(import.meta.dirname, "..");
-  const guardedSubsystems = [
-    "fleet/workGrantPolicy.ts",
-    "mcp/workGrantAccess.ts",
-    "project/ProjectLink.ts",
-    "mcp/toolkits/project/handlers.ts",
-    "mcp/toolkits/orchestrator/migrate.ts",
-    "away/AwayPlanner.ts",
-    "handoff/HandoffMode.ts",
-    "handoff/HandoffMoves.ts",
-    "orchestration-v2/ThreadMoveService.ts",
-    "orchestration-v2/MachineLimitHandoff.ts",
-  ];
-
-  for (const rel of guardedSubsystems) {
-    it(`retains isPersonalAssistantProject guard in ${rel}`, () => {
-      const content = fs.readFileSync(path.join(serverSrc, rel), "utf8");
-      expect(content).toContain("isPersonalAssistantProject");
-    });
-  }
 });

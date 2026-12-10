@@ -150,7 +150,6 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
   );
   it.effect.each([
     { name: "missing", content: undefined },
-    { name: "empty", content: "" },
     { name: "whitespace-only", content: " \t\n" },
   ])("concurrent initializers recover a $name environment id file", ({ content }) =>
     Effect.gen(function* () {

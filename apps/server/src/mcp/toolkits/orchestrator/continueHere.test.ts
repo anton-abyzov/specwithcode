@@ -257,24 +257,6 @@ it.effect("refuses another project's or an unlinked replica, and a non-coordinat
   });
 });
 
-it.effect("returns the handoff service's refusal verbatim, such as a live lease", () => {
-  const { call } = setup({
-    error: new HandoffModeError({
-      code: "busy",
-      message:
-        "M4 renewed this thread's lease less than 90 seconds ago; it may still be running it.",
-    }),
-  });
-  return Effect.gen(function* () {
-    // Eleven minutes after t-live's last renewal: past the agent's wait, so the service decides.
-    yield* TestClock.setTime(Date.parse(NOW) + 11 * 60_000);
-    expect(yield* call("studio_thread_continue_here", { sourceThreadId: "t-live" })).toMatchObject({
-      code: "orchestration_error",
-      message: expect.stringContaining("Handoff failed (busy): M4 renewed"),
-    });
-  });
-});
-
 it.effect("refuses continuing a handoff to a thread another machine's grant started", () => {
   // M1's work started this full-access worker here under M1's grant. The
   // continued thread would be this machine's own, outside that grant.

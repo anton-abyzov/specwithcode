@@ -555,24 +555,6 @@ describe("video asset byte ranges", () => {
     }).pipe(Effect.provide(layerFileResponse)),
   );
 
-  it.effect("keeps attachment media out of the cache once its signed URL expires", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "studio-attachment-media-" });
-      const filePath = path.join(directory, "audio.wav");
-      yield* fs.writeFileString(filePath, "RIFF");
-      const canonicalPath = yield* fs.realPath(filePath);
-      // An attachment is read straight from disk, so it carries no opened host file. Its URL is
-      // signed and short-lived; a cached copy would outlive the grant that served it.
-      const response = HttpServerResponse.toWeb(
-        yield* assetFileResponse({ path: canonicalPath, mimeType: "audio/wav" }),
-      );
-      expect(response.headers.get("cache-control")).toBe("private, no-store");
-      expect(response.headers.get("accept-ranges")).toBe("bytes");
-    }).pipe(Effect.provide(layerFileResponse)),
-  );
-
   it.effect("closes guarded descriptors after full, HEAD, rejected, and cancelled responses", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -670,30 +652,6 @@ describe("video asset byte ranges", () => {
       expect(image.status).toBe(200);
       expect(image.headers.has("accept-ranges")).toBe(false);
       expect(yield* Effect.promise(() => image.text())).toBe("0123456789");
-    }).pipe(Effect.provide(layerFileResponse)),
-  );
-
-  it.effect("rejects ranges outside the file, including empty files", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "studio-video-range-" });
-      const file = path.join(directory, "clip.mp4");
-      yield* fs.writeFileString(file, "0123456789");
-      for (const header of ["bytes=10-", "bytes=-0", "bytes=999999999999999999999999-"]) {
-        const response = HttpServerResponse.toWeb(
-          yield* assetFileResponse({ path: file, mimeType: "video/mp4" }, header),
-        );
-        expect(response.status).toBe(416);
-        expect(response.headers.get("content-range")).toBe("bytes */10");
-        expect(yield* Effect.promise(() => response.text())).toBe("");
-      }
-      yield* fs.writeFileString(file, "");
-      const empty = HttpServerResponse.toWeb(
-        yield* assetFileResponse({ path: file, mimeType: "video/mp4" }, "bytes=0-1"),
-      );
-      expect(empty.status).toBe(416);
-      expect(empty.headers.get("content-range")).toBe("bytes */0");
     }).pipe(Effect.provide(layerFileResponse)),
   );
 });

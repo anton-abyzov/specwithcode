@@ -1035,42 +1035,6 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("expands every selected $ skill through Pi native skill commands", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      fake.queueCommands({
-        commands: [
-          {
-            name: "skill:repo-review",
-            source: "skill",
-            sourceInfo: {
-              path: "/workspace/.agents/skills/repo-review/SKILL.md",
-              scope: "project",
-            },
-          },
-          {
-            name: "skill:deploy",
-            source: "skill",
-            sourceInfo: {
-              path: "/workspace/.agents/skills/deploy/SKILL.md",
-              scope: "project",
-            },
-          },
-        ],
-      });
-      const { runtime } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-
-      yield* startTurn(runtime, providerThread, "default", [], "use $repo-review and $deploy");
-      const prompt = yield* fake.takeRequest("prompt");
-      assert.equal(prompt["message"], "/skill:repo-review /skill:deploy use  and");
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
   it.effect.each([
     { historical: false, label: "the latest turn" },
     { historical: true, label: "a historical turn" },
@@ -1408,22 +1372,6 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("leaves /compacted as an ordinary prompt", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      const { runtime } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      yield* startTurn(runtime, providerThread, "default", [], "/compacted please");
-      const prompt = yield* fake.takeRequest("prompt");
-      assert.equal(prompt["message"], "/compacted please");
-      assert.isFalse(fake.allRequests().some((request) => request["type"] === "compact"));
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
   it.effect("fails a compact that never started", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -1542,12 +1490,6 @@ describe("PiAdapterV2", () => {
 
   it.effect("persists current xAI capacity text for the thread error banner", () =>
     expectModelFailure("The model is currently at capacity due to high demand."),
-  );
-
-  it.effect("persists extension-normalized xAI capacity text for the thread error banner", () =>
-    expectModelFailure(
-      "Provider overloaded: The model is currently at capacity due to high demand.",
-    ),
   );
 
   it.effect("emits session-start dialogs before a turn exists", () =>

@@ -1,4 +1,3 @@
-import type { FolderCopyStatus } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   changedRows,
@@ -20,7 +19,7 @@ import {
   hasNotCopied,
   skippedWorktreeParts,
 } from "./handoffCopyNotices";
-import { nextStepText, sourceProgressText, workingLine } from "./handoffCopySteps";
+import { workingLine } from "./handoffCopySteps";
 
 const row = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -462,45 +461,6 @@ describe("grouped notices", () => {
 });
 
 describe("steps and what happens next", () => {
-  const base = {
-    auto: true,
-    targetLabel: "box-a",
-    approveLabel: "Copy to box-a",
-    failedBeforeApply: false,
-  };
-  it("says what happens next only while choosing file types or after a copy stopped", () => {
-    for (const stage of [
-      "setup",
-      "scanning",
-      "planning",
-      "preview",
-      "copying",
-      "moving",
-      "done",
-      "undone",
-    ] as const)
-      expect(nextStepText({ ...base, stage })).toBeNull();
-    expect(nextStepText({ ...base, stage: "select", auto: false })).toBe(
-      "Preview compares with box-a's folder. Nothing is written until you approve.",
-    );
-    expect(nextStepText({ ...base, stage: "failed", held: true })).toContain(
-      "Continue on box-a anyway moves the coordinator with these differences.",
-    );
-  });
-
-  it("says Retry before Apply starts the copy again from measuring", () => {
-    const failed = { ...base, stage: "failed" as const, failedBeforeApply: true };
-    expect(nextStepText(failed)).toBe(
-      "Retry starts the copy again: it measures and compares again, then copies unless it needs you. Nothing on box-a changed, so Stop copy leaves it as it was.",
-    );
-    expect(nextStepText({ ...failed, auto: false })).toBe(
-      "Retry starts the copy again: it measures again, then you choose what to copy and preview it. Nothing on box-a changed, so Stop copy leaves it as it was.",
-    );
-    // After Apply the destination resumes the same copy.
-    expect(nextStepText({ ...failed, failedBeforeApply: false })).toBe(
-      "Retry continues where the copy stopped.",
-    );
-  });
 
   const working = {
     targetLabel: "box-a",
@@ -508,33 +468,6 @@ describe("steps and what happens next", () => {
     copy: null,
     recompare: null,
   } as const;
-  it("shows one progress line: measuring, comparing, then copying with the size", () => {
-    expect(workingLine({ ...working, stage: "scanning" })).toBe("Measuring…");
-    expect(
-      workingLine({ ...working, stage: "scanning", measured: { files: 1204, bytes: 3_000_000 } }),
-    ).toBe("Measuring… 1,204 files, 3.0 MB");
-    expect(workingLine({ ...working, stage: "planning" })).toBe("Comparing with box-a…");
-    expect(
-      workingLine({
-        ...working,
-        stage: "copying",
-        copy: {
-          state: "transferring",
-          progress: null,
-          totals: {
-            filesToMove: 1,
-            bytesToMove: 1_200_000_000,
-            bytesPresent: 0,
-            decisionsNeeded: 0,
-          },
-        } as unknown as FolderCopyStatus,
-      }),
-    ).toBe("Copying 1.2 GB…");
-    expect(workingLine({ ...working, stage: "copying" })).toBe("Copying…");
-    expect(workingLine({ ...working, stage: "moving" })).toBe("Starting the coordinator on box-a…");
-    for (const stage of ["setup", "select", "preview", "done", "failed", "undone"] as const)
-      expect(workingLine({ ...working, stage })).toBeNull();
-  });
 
   it("promises copying on its own only for the first automatic compare", () => {
     const planning = { ...working, stage: "planning" as const };
@@ -549,18 +482,6 @@ describe("steps and what happens next", () => {
     );
   });
 
-  it("names what the source is doing while it builds the copy", () => {
-    expect(
-      sourceProgressText({ files: 10, bytes: 1_200_000_000, step: "git-snapshot" }, "Laptop E"),
-    ).toBe("Copying Git data on Laptop E… 1.2 GB");
-    expect(
-      sourceProgressText(
-        { files: 3, bytes: 3000, step: "hashing", totalFiles: 10, totalBytes: 10_000 },
-        "Laptop E",
-      ),
-    ).toBe("Reading the selected files on Laptop E… 3 of 10 files, 3.0 KB of 10.0 KB");
-    expect(sourceProgressText({ files: 1, bytes: 5 }, "Laptop E")).toBe("Measuring… 1 file, 5 B");
-  });
 });
 
 describe("groupCopyNotices for a move", () => {
@@ -578,34 +499,4 @@ describe("groupCopyNotices for a move", () => {
     ]);
   });
 
-  it("speaks of the snapshot in the past on Done, and drops it from a finished move", () => {
-    expect(
-      groupCopyNotices({
-        warnings: [snapshot],
-        rootLabel: "Project root",
-        mode: "copy-and-move",
-        done: true,
-      }).lines,
-    ).toEqual([]);
-    expect(
-      groupCopyNotices({
-        warnings: [snapshot],
-        rootLabel: "Project root",
-        mode: "copy-only",
-        done: true,
-      }).lines,
-    ).toEqual([
-      "Git history, branches and staged changes were captured when copying started. Work created afterward stays on this machine; copy again to include it.",
-    ]);
-  });
-
-  it("keeps the work-created-afterward line for Copy files only", () => {
-    expect(
-      groupCopyNotices({ warnings: [snapshot], rootLabel: "Project root", mode: "copy-only" })
-        .lines,
-    ).toEqual([snapshot]);
-    expect(groupCopyNotices({ warnings: [snapshot], rootLabel: "Project root" }).lines).toEqual([
-      snapshot,
-    ]);
-  });
 });

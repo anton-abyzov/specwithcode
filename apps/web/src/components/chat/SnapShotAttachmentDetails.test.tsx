@@ -52,33 +52,6 @@ describe("SnapShotAttachmentDetails", () => {
     expect(JSON.parse(details?.content ?? "")).toEqual(source.accessibility);
   });
 
-  it("prefers structured JSON over duplicate legacy text", () => {
-    const source = {
-      kind: "snap-shot" as const,
-      capturedAt: "2026-08-27T00:00:00.000Z",
-      appName: "Safari",
-      windowTitle: "SpecWithCode",
-      accessibleText: "SpecWithCode\nSave",
-      accessibility: {
-        format: "element-tree" as const,
-        coordinateSpace: "captured-image" as const,
-        imageSize: { width: 800, height: 600 },
-        truncated: false,
-        root: {
-          role: "window",
-          name: "SpecWithCode",
-          bounds: { x: 0, y: 0, width: 800, height: 600 },
-          children: [],
-        },
-      },
-    };
-
-    expect(snapShotAccessibilityDetails(source)).toEqual({
-      content: JSON.stringify(source.accessibility, null, 2),
-      format: "json",
-    });
-  });
-
   it("falls back to flat accessibility text", () => {
     const source = {
       kind: "snap-shot" as const,

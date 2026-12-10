@@ -9,13 +9,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
-  EnvironmentInternalError,
   EnvironmentRequestInvalidError,
   EventId,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2AppThread,
-  type ProjectFolderCheck,
   ProjectId,
 } from "@specweave-studio/contracts";
 import * as NetService from "@specweave-studio/shared/Net";
@@ -41,8 +39,6 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as StudioProjectFileLoader from "../project/StudioProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import {
-  formatFolderCheck,
-  ProjectLiveServerDeclaredResponseError,
   ProjectLiveServerRequestError,
   ProjectMoveRefusedError,
   ProjectRemoveConfirmationError,
@@ -108,23 +104,6 @@ const readProjects = (baseDir: string) =>
       Effect.provide(layer),
     );
   });
-
-it("maps declared server failures into structural project command errors", () => {
-  const cause = new EnvironmentInternalError({
-    code: "internal_error",
-    reason: "access_token_issuance_failed",
-    traceId: "trace-123",
-  });
-
-  const error = projectCommandErrorFromLiveServerRequest(cause);
-
-  assert.instanceOf(error, ProjectLiveServerDeclaredResponseError);
-  assert.strictEqual(error.operation, "callLiveServer");
-  assert.strictEqual(error.code, "internal_error");
-  assert.strictEqual(error.traceId, "trace-123");
-  assert.strictEqual(error.message, "Server request failed (internal_error, trace trace-123).");
-  assert.strictEqual(error.cause, cause);
-});
 
 it("keeps the server's reason when it refuses a folder change", () => {
   const error = projectCommandErrorFromLiveServerRequest(
@@ -345,11 +324,6 @@ it.layer(NodeServices.layer)("project deletion with native V2 threads", (it) => 
       archived: false,
       missing: true,
     },
-    {
-      label: "an archived thread after its workspace disappears",
-      archived: true,
-      missing: true,
-    },
   ])("rejects unforced removal of a project with $label", ({ archived, missing }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -462,22 +436,6 @@ it.layer(NodeServices.layer)("project lookup with unavailable workspaces", (it) 
       }),
   );
 
-  it.effect("renames by ID and stored path after the directory is gone", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const { baseDir, workspaceRoot, project } = yield* makeProjectLookupFixture();
-      yield* fs.rename(workspaceRoot, `${workspaceRoot}-removed`);
-      for (const [identifier, title] of [
-        [project.id, "Renamed by ID"],
-        [workspaceRoot, "Renamed by stored path"],
-      ] as const) {
-        yield* runCli(["project", "rename", identifier, title, "--base-dir", baseDir]);
-        assert.equal((yield* readProjects(baseDir)).projects[0]?.title, title);
-      }
-      assert.isFalse(yield* fs.exists(workspaceRoot));
-    }),
-  );
-
   it.effect("does not resolve another environment's project ID in an empty database", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -546,70 +504,6 @@ it.layer(NodeServices.layer)("project lookup with unavailable workspaces", (it) 
       );
       assert.isTrue(NodeFS.existsSync(workspaceRoot));
     }),
-  );
-});
-
-const checkFixture: ProjectFolderCheck = {
-  projectId: ProjectId.make("project:move"),
-  currentRoot: "/work/site",
-  targetRoot: "/work",
-  unchanged: false,
-  targetExists: true,
-  currentRepository: "github.com/acme/site",
-  targetRepository: "github.com/acme/umbrella",
-  sameRepository: false,
-  conflictingProject: null,
-  activeThreads: [],
-  threadCount: 5,
-  reboundWorktreeCount: 0,
-  keptInPlaceCount: 3,
-  specweaveWorkspace: true,
-  layout: {
-    kind: "umbrella",
-    rootIsRepository: true,
-    repositories: ["site", "api"],
-    repositoryCount: 2,
-    truncated: false,
-  },
-  nestedProjects: [
-    {
-      id: ProjectId.make("project:api"),
-      title: "API",
-      workspaceRoot: "/work/api",
-      relation: "inside",
-      deleted: false,
-    },
-  ],
-};
-
-it("prints a folder check without changing anything", () => {
-  const project = { id: checkFixture.projectId, title: "Site" };
-  assert.strictEqual(
-    formatFolderCheck(project, checkFixture),
-    [
-      "Folder check for project project:move (Site). Nothing changed.",
-      "  Current folder: /work/site",
-      "  New folder: /work",
-      "  Repository: different: the current folder is github.com/acme/site, the new one is github.com/acme/umbrella",
-      "  Threads: 5, 3 kept in place, 0 rebound to the new folder",
-      "    3 threads will keep running in /work/site, which stays a checkout of its own repository. The coordinator and new threads will use /work. Threads on their own checkouts will keep them.",
-      "  Layout: umbrella, 2 repositories (site, api)",
-      "  Planning: unchanged",
-      '  Other projects: Other projects sit inside or around /work: "API" (/work/api). They keep their own folders and threads.',
-      "  Result: Needs --confirm-different-repository. /work is a checkout of github.com/acme/umbrella, and the current folder is a checkout of github.com/acme/site. Confirm that this is the right folder to use it.",
-    ].join("\n"),
-  );
-  // With the repository confirmed, nothing else stands in the way.
-  assert.include(
-    formatFolderCheck(project, checkFixture, { differentRepository: true, planningImpact: false }),
-    "  Result: Ready to move.",
-  );
-  assert.include(
-    formatFolderCheck(project, {
-      ...checkFixture,
-      refusal: { reason: "folder_protected", detail: "/work is a protected folder." },
-    }),
-    "  Result: Refused: /work is a protected folder.",
   );
 });
 

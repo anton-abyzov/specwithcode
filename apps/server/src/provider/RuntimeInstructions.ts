@@ -155,7 +155,7 @@ const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_requests>
 SpecWithCode tracks the pull request for this thread's own branch by itself. Register any other pull request you open or work on (each stack layer, another repository) with link_pull_request when that tool is available. To monitor one, call watch_pull_request and end your turn instead of polling; call unwatch_pull_request before handing the work back.
 </pull_requests>`;
 
-export const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
+const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
 Write dates with the month name, day and year (October 17, 2026), not ISO timestamps; give times in the user's timezone when known, otherwise the source's; never guess one. Leave code, commands, paths, URLs, identifiers, data and quoted errors exactly as they are.
 Fences \`\`\`status (\`ok|warn|fail: label | detail\`), \`\`\`kv (\`key: value\`) and \`\`\`json render as cards.
 </output_formatting>`;

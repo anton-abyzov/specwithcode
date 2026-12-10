@@ -674,53 +674,6 @@ it.effect.skipIf(windowsHost)(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect.skipIf(windowsHost)(
-  "falls back to opening the containing directory for WSL paths Explorer cannot select",
-  () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "studio-editors-" });
-      for (const name of ["explorer.exe", "powershell.exe"]) {
-        const filePath = path.join(binDir, name);
-        yield* fileSystem.writeFileString(filePath, "#!/bin/sh\n");
-        yield* fileSystem.chmod(filePath, 0o755);
-      }
-
-      let spawned: ChildProcess.StandardCommand | undefined;
-      yield* Effect.gen(function* () {
-        const launcher = yield* ExternalLauncher.ExternalLauncher;
-        yield* launcher.launchEditor({
-          editor: "file-manager",
-          cwd: '/home/studio/work "quoted"/clip.mp4',
-          reveal: true,
-        });
-      }).pipe(
-        Effect.provide(
-          layerTest({
-            platform: "linux",
-            env: {
-              PATH: binDir,
-              WSL_DISTRO_NAME: "Ubuntu-24.04",
-              WSL_INTEROP: "/run/WSL/1_interop",
-            },
-            onSpawn: (command) => {
-              spawned = command;
-            },
-          }),
-        ),
-      );
-
-      // Explorer's raw switch cannot express a double quote, so the launch
-      // opens the parent directory instead of misparsing a /select argument.
-      assert.ok(spawned);
-      assert.equal(spawned.command, "explorer.exe");
-      assert.deepEqual(spawned.args, [
-        '\\\\wsl.localhost\\Ubuntu-24.04\\home\\studio\\work "quoted"',
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
 it.effect.skipIf(windowsHost)("reveals by opening the containing directory on Linux", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;

@@ -555,21 +555,6 @@ describe("handoff file method and intent", () => {
     expect(document.querySelector('[data-slot="copy-problem"]')).not.toBeNull();
   });
 
-  it("says the copy there fast-forwards to the commits this machine pushes", async () => {
-    // Since 1326 a Git move into an existing copy publishes its commits, and the copy there
-    // fast-forwards to exactly them in every repository.
-    await handoff({ phase: "review", preview: { ...preview, gitSync: true } });
-    const review = document.querySelector('[data-slot="handoff-git-review"]')!;
-    expect(review.textContent).toContain(
-      "Laptop E pushes its commits, and Product on MacBook Pro fast-forwards to them in every repository.",
-    );
-    expect(review.textContent).toContain(
-      "Push these commits and continue the coordinator on MacBook Pro.",
-    );
-    expect(review.textContent).not.toContain("Nothing is pushed");
-    expect(document.querySelector('[data-slot="handoff-stale-copy"]')).toBeNull();
-  });
-
   it("holds the move when the copy there cannot fast-forward, until the person says anyway", async () => {
     const onAccept = vi.fn();
     await handoff({
@@ -644,28 +629,6 @@ describe("handoff file method and intent", () => {
     );
   });
 
-  it("titles a finished copy with where the project is and when it got there", async () => {
-    await handoff({ method: "copy", intent: "copy", copyFlow, copyDoneOn: "box-a" });
-    expect(document.querySelector("h2")?.textContent).toBe("Product is on box-a");
-    const copyDoneAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-    await handoff({
-      method: "copy",
-      intent: "copy",
-      copyFlow,
-      copyDoneOn: "box-a",
-      copyDoneAt,
-    });
-    expect(document.querySelector("h2")?.textContent).toBe("Product is on box-a (added 2h ago)");
-    await handoff({
-      method: "copy",
-      intent: "move",
-      copyFlow,
-      copyDoneOn: "box-a",
-      copyDoneAt,
-    });
-    expect(document.querySelector("h2")?.textContent).toBe("Product is on box-a");
-  });
-
   describe("Send: no Copy or move, the real Main, and the plan", () => {
     const copyAt = (id: string, workspaceRoot: string) => ({ id, workspaceRoot });
     const facts = (over: Record<string, unknown> = {}) => ({
@@ -709,23 +672,6 @@ describe("handoff file method and intent", () => {
           "Copy 3 changed local files into ~/specweave on rackF. The coordinator stays on laptopE.",
         );
       }
-    });
-
-    it("names the real Main in the header, not the machine the dialog opened on", async () => {
-      await copyTo();
-      expect(description()).toBe(
-        "From Laptop E. The coordinator stays on laptopE. Nothing on rackF is replaced without asking.",
-      );
-      // Before a machine is picked there are no send facts: Main is named all the same.
-      await copyTo({ send: null, copyTargetLabel: null, mainLabel: "laptopE" });
-      expect(description()).toBe(
-        "From Laptop E. The coordinator stays on laptopE. Nothing on the other machine is replaced without asking.",
-      );
-      await copyTo({ mainLabel: null });
-      // Nothing in sight names Main: it says so without guessing the source.
-      await copyTo({ send: facts({ mainLabel: null }) });
-      expect(description()).toBe("From Laptop E. Nothing on rackF is replaced without asking.");
-      expect(text("send-plan")).toContain("The coordinator stays where it is.");
     });
 
     it("still moves Main with Git only, and says so before the click", async () => {

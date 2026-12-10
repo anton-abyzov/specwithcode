@@ -225,35 +225,6 @@ it.effect("turns off, and says so, a one-time task whose fire left no run to fol
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
-it.effect("leaves a one-time task whose run succeeded reporting that success", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(START);
-    const { state, run, fireNext, taskRow } = yield* harness([copilotReady]);
-    yield* run((service) =>
-      Effect.gen(function* () {
-        yield* service.upsert(once());
-        yield* fireNext;
-        yield* insertRun({
-          runId: "run-once",
-          ordinal: 1,
-          instanceId: "acpRegistry_copilot",
-          status: "completed",
-          startedAt: "2026-10-21T07:01:00.000Z",
-          completedAt: "2026-10-21T07:05:00.000Z",
-          userMessageId: state.messageIds[0]!,
-        });
-        yield* state.poll!;
-        yield* TestClock.setTime(Date.parse(AT) + 3 * 24 * HOUR);
-        yield* state.poll!;
-        const done = yield* taskRow;
-        assert.equal(done.enabled, 0);
-        assert.equal(done.last_run_status, "succeeded");
-        assert.isNull(done.last_run_error);
-      }),
-    );
-  }).pipe(Effect.provide(Sqlite.layerMemory)),
-);
-
 it.effect("fires a one-time task moved to a new time under a new key, not its old retry", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(START);

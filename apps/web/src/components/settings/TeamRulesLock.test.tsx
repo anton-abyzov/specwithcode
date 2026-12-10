@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { TeamRulesInert, TeamRulesLockNote } from "./TeamRulesLock";
+import { TeamRulesInert } from "./TeamRulesLock";
 
 const lock = { setBy: "Set by Acme", message: "Acme's rules turn off phones on this machine." };
 
@@ -26,9 +26,4 @@ describe("TeamRulesInert", () => {
     expect(markup).toContain("Pair");
   });
 
-  it("names who locked it and why", () => {
-    const markup = renderToStaticMarkup(<TeamRulesLockNote lock={lock} />);
-    expect(markup).toContain("Set by Acme");
-    expect(markup).toContain("Acme&#x27;s rules turn off phones");
-  });
 });

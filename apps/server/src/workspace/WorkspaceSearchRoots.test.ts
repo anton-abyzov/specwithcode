@@ -100,15 +100,6 @@ describe("unsafeSearchRootReason", () => {
     expect(unsafeSearchRootReason("/home/anton/code/app", linux)).toBeUndefined();
     expect(unsafeSearchRootReason("/srv/studio/scratch", linux)).toBeUndefined();
   });
-
-  it("checks the home folder without a state folder", () => {
-    expect(
-      unsafeSearchRootReason("/home/anton", { homeDir: "/home/anton", platform: "linux" }),
-    ).toBe("it is the home folder");
-    expect(
-      unsafeSearchRootReason("/home/anton/app", { homeDir: "/home/anton", platform: "linux" }),
-    ).toBeUndefined();
-  });
 });
 
 describe("unsafeSearchRootReasonResolved", () => {

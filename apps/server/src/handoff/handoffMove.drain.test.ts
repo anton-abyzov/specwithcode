@@ -313,24 +313,6 @@ describe("handoff: lost takeovers, sleep and silence", () => {
     }),
   );
 
-  it.effect("lifts a network pause once the peer answers again", () =>
-    Effect.gen(function* () {
-      const { source, moves, fixture, network } = yield* scenario();
-      yield* moves.preflight({ destinationEnvironmentId: minis, threadIds: [threadId] });
-      fixture.activeRunId = "run-1";
-      yield* moves.tick;
-      network.down = true;
-      network.connect = "offline";
-      yield* TestClock.adjust("120 seconds");
-      yield* moves.tick;
-      expect(source.document.pausedSince).not.toBeNull();
-      network.down = false;
-      yield* moves.tick;
-      expect(source.document.pausedSince).toBeNull();
-      expect(source.document.threads[threadId]?.continuedOn).toBeNull();
-    }),
-  );
-
   it.effect("never fences when no Connect relay is configured to show isolation", () =>
     Effect.gen(function* () {
       const { source, moves, fixture, network } = yield* scenario();

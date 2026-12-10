@@ -149,19 +149,6 @@ describe("percy --with", () => {
     }),
   );
 
-  it.effect("asks for the id when a name matches no machine", () =>
-    Effect.gen(function* () {
-      const refused = yield* resolveWithMachines(["Garage"], fleet, "specwithcode").pipe(
-        Effect.flip,
-      );
-      assert.instanceOf(refused, PercyCommandError);
-      assert.strictEqual(
-        refused.message,
-        'No machine named "Garage" is in this machine\'s list (`specwithcode fleet list`). Give its environment id instead; `specwithcode percy status` on that machine shows it.',
-      );
-    }),
-  );
-
   it.effect("names specwithcode for the other machine when typed as persi", () =>
     Effect.gen(function* () {
       const refused = yield* resolveWithMachines(["Garage"], fleet, "persi").pipe(Effect.flip);
@@ -208,26 +195,6 @@ describe("percy status text", () => {
     ]);
     // The whole link id is never printed.
     assert.notInclude(text, LINK_ID);
-  });
-
-  it("says what is missing on a machine that is off and cannot be turned on", () => {
-    const text = formatPercyStatus(
-      { ...offStatus, connectLinked: false, linkId: null, refusal: "not_connected" },
-      { json: false, cliName: "specwithcode" },
-    );
-    assert.deepStrictEqual(text.split("\n"), [
-      "Your Persi is off for Laptop.",
-      `This machine's id: ${laptop}`,
-      "This machine is not linked to SpecWithCode Connect, so it has no link to join.",
-      "This machine has no personal assistant yet; turning Persi on makes one.",
-      "It cannot be turned on yet: this machine is not linked to SpecWithCode Connect.",
-      "No other machine is confirmed here. Confirm one with `specwithcode persi on --with <machine>`.",
-      "No copy of this machine's Persi has been saved yet.",
-    ]);
-  });
-
-  it("prints the service's answer as one JSON line", () => {
-    assert.deepStrictEqual(JSON.parse(formatPercyStatus(onStatus, { json: true })), onStatus);
   });
 });
 

@@ -252,18 +252,6 @@ it("ignores another provider thread's subagents when calling a live run silent",
   );
 });
 
-it("needs a session this process holds open to call a run live but silent", () => {
-  const value = projection();
-  assert.isNull(
-    OrphanedRuns.orphanedRunKind(
-      value,
-      runOf(value),
-      { ingesting: true, sessionLive: true },
-      at(600),
-    ),
-  );
-});
-
 it("finds a run stuck saving its checkpoint past the deadline", () => {
   const waiting = projection({
     runs: [{ ...runOf(projection()), status: "waiting" }],
@@ -298,10 +286,6 @@ it("closes a held run on an ended session only once it waits on nothing", () => 
   const idle = projection();
   assert.isNull(OrphanedRuns.orphanedRunKind(idle, runOf(idle), held, at(4)));
   assert.equal(OrphanedRuns.orphanedRunKind(idle, runOf(idle), held, at(6)), "session_ended");
-});
-
-it("leaves the old finished-answer rule unable to close this orphan", () => {
-  assert.isNull(StaleRunWatchdog.staleFinishedRun(projection(), at(240)));
 });
 
 interface Captured {

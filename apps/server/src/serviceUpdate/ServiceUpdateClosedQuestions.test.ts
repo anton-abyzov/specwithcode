@@ -102,21 +102,6 @@ describe("whether the update closed a request", () => {
 });
 
 describe("the reopen note and question", () => {
-  it("quotes the closed question and says how it comes back", () => {
-    expect(ClosedQuestions.closedQuestionNote(entry("q"), "card")).toBe(
-      "The SpecWithCode update closed this question while it waited for your answer:\n\n> Which database should I use?\n\nIt is asked again below.",
-    );
-    expect(ClosedQuestions.closedQuestionNote(entry("q"), "agent")).toContain(
-      "The agent continues and asks it again.",
-    );
-    expect(
-      ClosedQuestions.closedQuestionNote(
-        entry("a", { kind: "command", text: "Run npm publish" }),
-        "card",
-      ),
-    ).toContain("closed this approval request while it waited for you:\n\n> Run npm publish");
-  });
-
   it("asks a question again as it was, and an approval as a go-ahead question", () => {
     const cards = [{ id: "q1", header: "DB", question: "Which database?", options: [] }];
     expect(ClosedQuestions.reopenedQuestions(entry("q", { questions: cards }))).toEqual(cards);

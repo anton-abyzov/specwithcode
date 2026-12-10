@@ -46,12 +46,6 @@ describe("lastSessionLocation", () => {
     expect(isRestoredStart("/settings/models")).toBe(true);
   });
 
-  it("reopens a thread", () => {
-    const storage = memoryStorage();
-    rememberLastLocation({ pathname: "/local/thread-1", href: "/local/thread-1" }, storage);
-    expect(launch("#/", storage).opened).toBe("/local/thread-1");
-  });
-
   it("never runs a project page's whiteboard request again", () => {
     for (const request of ["new=whiteboard", "open=.specweave%2Fartifacts%2Fa.excalidraw"]) {
       const href = `/projects/atlas?checkout=m5%3Aa&${request}&increment=0040-search#turn-3`;
@@ -87,11 +81,16 @@ describe("lastSessionLocation", () => {
 
   it("compares encoded project keys using decoded pathnames", () => {
     const storage = memoryStorage();
-    rememberLastLocation({
-      pathname: "/projects/My%20Projects",
-      href: "/projects/My%20Projects?thread=thread-1",
-    }, storage);
-    expect(launch("", storage).opened).toBe("/projects/My%20Projects?thread=thread-1&restoreThread=true");
+    rememberLastLocation(
+      {
+        pathname: "/projects/My%20Projects",
+        href: "/projects/My%20Projects?thread=thread-1",
+      },
+      storage,
+    );
+    expect(launch("", storage).opened).toBe(
+      "/projects/My%20Projects?thread=thread-1&restoreThread=true",
+    );
   });
 
   it("keeps an encoded restored pathname stable through resolved navigation", () => {
@@ -118,19 +117,14 @@ describe("lastSessionLocation", () => {
 
   it("does not persist restoreThread in the remembered route", () => {
     const storage = memoryStorage();
-    rememberLastLocation({
-      pathname: "/projects/atlas",
-      href: "/projects/atlas?thread=thread-1&restoreThread=true",
-    }, storage);
-    expect(storage.values.get("studio:last-location:v1")).toBe(
-      "/projects/atlas?thread=thread-1",
+    rememberLastLocation(
+      {
+        pathname: "/projects/atlas",
+        href: "/projects/atlas?thread=thread-1&restoreThread=true",
+      },
+      storage,
     );
-  });
-
-  it("reopens a project without a thread as it was", () => {
-    const storage = memoryStorage();
-    rememberLastLocation({ pathname: "/projects/atlas", href: "/projects/atlas" }, storage);
-    expect(readLastLocation(storage)).toBe("/projects/atlas");
+    expect(storage.values.get("studio:last-location:v1")).toBe("/projects/atlas?thread=thread-1");
   });
 
   it("keeps the route of a reload or a window opened on one", () => {

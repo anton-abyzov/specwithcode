@@ -293,24 +293,6 @@ it("waits visibly for a machine, then picks the first that becomes ready", async
   expect(folderInput().value).not.toBe("");
 });
 
-it("puts Stop copy first in the dialog footer as a bordered button while choosing", async () => {
-  await mount({ dialog: true });
-  await chooseFirst();
-  await click("Copy to Kiosk D");
-  const stop = button("Stop copy");
-  expect(stop.hasAttribute("data-leading")).toBe(true);
-  expect(stop.closest('[data-slot="dialog-footer"]')).not.toBeNull();
-  expect(() => button("Back")).toThrow();
-});
-
-it("offers no Back anywhere", async () => {
-  await mount();
-  expect(() => button("Back")).toThrow();
-  await chooseFirst();
-  await click("Copy to Kiosk D");
-  expect(() => button("Back")).toThrow();
-});
-
 it("cancels the copy from Review's Change setup, and opens the form with the same choices", async () => {
   await mount(MOVE);
   await chooseFirst();

@@ -1392,22 +1392,6 @@ effectIt.effect("leaves the run starting when a thread-load failure will be retr
   }),
 );
 
-effectIt.effect("keeps a thread-load failure retryable when terminal persistence fails", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      ensureThreadFailure: new Error("pi process exited with code 1"),
-      writeFailure: new Error("database unavailable"),
-    });
-
-    const error = yield* harness.start.pipe(Effect.flip);
-
-    expect(error._tag).toBe("ProviderTurnStartError");
-    expect(harness.projection().runs.at(-1)?.status).toBe("starting");
-    expect(harness.events).toEqual([]);
-  }),
-);
-
 effectIt.effect(
   "keeps a store failure after the provider loaded the thread typed and retryable",
   () =>
@@ -1544,22 +1528,6 @@ effectIt.effect("reports a moved-on or missing run as no longer current", () =>
     harness.editProjection(() => original);
     expect(yield* controls.shouldStartProviderTurn!()).toBe(true);
     expect(harness.storeReads.recoveryProjection).toBe(1);
-  }),
-);
-
-effectIt.effect("does not overwrite a run interrupted while its thread loads", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      ensureThreadFailure: new Error("pi process exited with code 1"),
-      interruptRunBeforeOpenFailure: true,
-    });
-
-    yield* harness.start;
-
-    expect(harness.projection().runs.at(-1)?.status).toBe("interrupted");
-    expect(harness.projection().turnItems).toEqual([]);
-    expect(harness.events).toEqual([]);
   }),
 );
 

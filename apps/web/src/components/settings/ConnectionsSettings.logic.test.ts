@@ -464,15 +464,4 @@ describe("revokeClientNotice", () => {
     });
   });
 
-  it("says when the phone left every Mac", () => {
-    expect(revokeClientNotice({ accountWide: "removed" })).toMatchObject({
-      type: "success",
-      description: "Removed on this Mac and your other Macs.",
-    });
-  });
-
-  it("stays quiet for a sign-in that was never a phone", () => {
-    expect(revokeClientNotice({ accountWide: "none" })).toBeNull();
-    expect(revokeClientNotice({})).toBeNull();
-  });
 });

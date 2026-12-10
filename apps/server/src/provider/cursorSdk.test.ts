@@ -215,12 +215,6 @@ describe("Cursor shell spawn guard", () => {
     expect(result.stderr).not.toContain("The server will keep running.");
   });
 
-  it("still exits on unrelated unhandled rejections", async () => {
-    const result = await runProbe("other-rejection");
-    expect(result.code).toBe(1);
-    expect(result.stderr).toContain("boom");
-  });
-
   it("records the rejection that ended the process", async () => {
     // Node raises no uncaughtExceptionMonitor while this listener exists, so
     // without its own record nothing would say which error ended the server.

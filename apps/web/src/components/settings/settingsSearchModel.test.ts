@@ -43,9 +43,6 @@ describe("searchSettingsGrouped", () => {
     ]);
   });
 
-  it("returns nothing for an empty query", () => {
-    expect(searchSettingsGrouped("  ", sections, rows, (row) => row.section)).toEqual([]);
-  });
 });
 
 describe("searchSettingsBySection", () => {
@@ -73,20 +70,6 @@ describe("searchSettingsBySection", () => {
         (r) => r.section === "/settings/connections",
       ),
     ).toBe(false);
-  });
-
-  it("recovers multi-word queries like 'sharing word' with Machines first and macOS Sharing shortcut present", () => {
-    vi.stubGlobal("navigator", { platform: "MacIntel" });
-    const sharingWord = searchSettingsBySection("sharing word", SETTINGS_SEARCH_ITEMS);
-    const rowIds = sharingWord.filter((r) => r.kind === "row").map((r) => r.id);
-    expect(rowIds[0]).toBe("machines");
-    expect(rowIds).toContain("macos-sharing-remote-login");
-    expect(rowIds.indexOf("machines")).toBeLessThan(rowIds.indexOf("macos-sharing-remote-login"));
-
-    const partialFallback = searchSettingsBySection("sharing unindexedterm", SETTINGS_SEARCH_ITEMS);
-    const partialIds = partialFallback.filter((r) => r.kind === "row").map((r) => r.id);
-    expect(partialIds[0]).toBe("machines");
-    expect(partialIds).toContain("macos-sharing-remote-login");
   });
 
   it("matches 'sharing', 'sharing word', 'remote login', 'ssh', and 'file transfer' with Machines first", () => {

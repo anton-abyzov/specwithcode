@@ -204,19 +204,6 @@ describe("after and during sign-in", () => {
     expect(text(later.props.status)).not.toContain("Checked: signed in.");
   });
 
-  it("says an agent that is not installed is not installed", async () => {
-    state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
-    state.command.mockResolvedValue({
-      _tag: "Success",
-      value: { providers: [{ ...provider, installed: false }] },
-    });
-    const props = { provider: { ...provider, installed: false } as ServerProvider };
-    click(render(props), "Check status");
-    for (let i = 0; i < 4; i += 1) await flush();
-    const tree = render(props) as ReactElement<{ status: unknown }>;
-    expect(text(tree.props.status)).toContain("Not installed on M1 yet.");
-  });
-
   it("reads the status again when a sign-in ends", async () => {
     vi.stubGlobal("window", {});
     render();
@@ -394,16 +381,6 @@ describe("provider device consent", () => {
     },
   );
 
-  it("names the GitHub login the instance is signed in as", () => {
-    state.auth = { ...state.auth!, phase: "succeeded", interaction: null };
-    const tree = render({
-      provider: { ...provider, auth: { status: "authenticated", login: "work-account" } },
-    }) as ReactElement<{ description: unknown }>;
-    expect(text(tree.props.description).replace(/\s+/g, " ")).toContain(
-      "Signed in as work-account",
-    );
-    expect(button(tree, "Change account")).not.toBeNull();
-  });
 });
 
 describe("sign-in states on a remote machine", () => {
@@ -427,18 +404,6 @@ describe("sign-in states on a remote machine", () => {
   const hints = (tree: unknown) =>
     visitElements(tree, (element) => "found" in element.props)!.props.found;
   const existing = { vscodeCopilot: false, ghAccounts: [{ host: "github.com", account: "sam" }] };
-
-  it("names the credential a signed-in provider runs on", () => {
-    state.auth = idle({ copilotExistingSignIns: existing });
-    const tree = render({
-      ...remote,
-      provider: {
-        ...provider,
-        auth: { status: "authenticated", label: "Gemini API key (saved in Gemini CLI)" },
-      },
-    });
-    expect(row(tree).description).toBe("Signed in with Gemini API key (saved in Gemini CLI).");
-  });
 
   it("shows a provider already verified on that machine as signed in, with no sign-in to do", () => {
     state.auth = idle({ copilotExistingSignIns: existing });

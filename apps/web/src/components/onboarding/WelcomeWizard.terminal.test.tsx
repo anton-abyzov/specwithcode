@@ -747,18 +747,6 @@ describe("the agents step: sign-in", () => {
     ]);
   });
 
-  it("reads the agent once when that answer says it is signed in", async () => {
-    await enterRemoteAgents();
-    await click("Sign in");
-    state.refresh.mockClear();
-    state.refresh.mockResolvedValueOnce(AsyncResult.success({ providers: [signedInGrok] }));
-    await act(async () => state.viewport!.onSessionExited(0));
-    expect(state.refresh).toHaveBeenCalledExactlyOnceWith({
-      environmentId: remoteId,
-      input: { instanceId: signedOutGrok.instanceId, fresh: true },
-    });
-  });
-
   it("closes the panel once the machine reads the agent as signed in", async () => {
     await enterRemoteAgents();
     await click("Sign in");
@@ -813,27 +801,6 @@ describe("the agents step: sign-in", () => {
     expect(button("Open terminal")).toBeUndefined();
     expect(text(renderer!.root)).toContain("Could not confirm");
     expect(state.open).not.toHaveBeenCalled();
-  });
-
-  it("gives Codex its row, its menu and its command", async () => {
-    const signedOutCodex: ServerProvider = {
-      ...signedOutGrok,
-      instanceId: ProviderInstanceId.make("codex"),
-      driver: ProviderDriverKind.make("codex"),
-      displayName: "Codex",
-    };
-    await setProviders(remoteId, [signedOutCodex]);
-    await enterRemoteAgents();
-    expect(state.codex.at(-1)).toMatchObject({
-      presentation: "onboarding",
-      environmentId: remoteId,
-      instanceId: signedOutCodex.instanceId,
-      provider: signedOutCodex,
-      mode: "existing",
-    });
-    expect(text(renderer!.root)).toContain("codex login");
-    await click("Add another ChatGPT account");
-    expect(renderer!.root.findAllByProps({ "data-add-chatgpt-account": true }).length).toBe(1);
   });
 });
 

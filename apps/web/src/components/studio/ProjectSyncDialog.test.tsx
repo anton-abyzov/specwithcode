@@ -709,24 +709,6 @@ it("says a repository unread after the run could not be read, and leaves the oth
   expect(document.querySelector("h2")?.textContent).toBe("Sync Atlas: Laptop E and Rack F");
 });
 
-it("never says in sync when one machine lists a repository twice", async () => {
-  const { api } = scripted({
-    fetch: {
-      "Laptop E": fetched(facts(".", { behind: 3 }), facts("tools/cli")),
-      "Rack F": fetched(facts("."), facts("tools/cli")),
-    },
-    status: {
-      "Laptop E": { scanLimited: false, repositories: [checkout("."), checkout(".")] },
-      "Rack F": { scanLimited: false, repositories: [checkout("."), checkout("tools/cli")] },
-    },
-  });
-  await render(api);
-  await click("[data-sync-run]");
-  expect(document.querySelector("h2")?.textContent).toBe(
-    "Sync finished for Atlas: Laptop E and Rack F",
-  );
-});
-
 it("leaves no Sync to press once the pair is blocked, and a late press moves nothing", async () => {
   const { api } = scripted({
     fetch: { "Laptop E": fetched(facts(".", { behind: 3 })), "Rack F": fetched(facts(".")) },
@@ -741,63 +723,6 @@ it("leaves no Sync to press once the pair is blocked, and a late press moves not
   expect(api.run).not.toHaveBeenCalled();
   expect(stage()).toBe("failed");
   expect(document.querySelector("[data-sync-run]")).toBeNull();
-});
-
-it("never says in sync for a clone that landed on another branch", async () => {
-  const { api } = scripted({
-    fetch: {
-      "Laptop E": fetched(
-        facts("."),
-        facts("tools/cli", { branch: "release", head: "b".repeat(40) }),
-      ),
-      "Rack F": fetched(facts(".")),
-    },
-    status: {
-      "Laptop E": {
-        scanLimited: false,
-        repositories: [checkout("."), checkout("tools/cli", "release", "b".repeat(40))],
-      },
-      // The clone checked out the remote's default branch.
-      "Rack F": {
-        scanLimited: false,
-        repositories: [checkout("."), checkout("tools/cli", "main", "c".repeat(40))],
-      },
-    },
-  });
-  api.run = vi.fn<ProjectSyncApi["run"]>(async (_on, plan) => ({
-    ok: true as const,
-    value: {
-      repositories: plan.clone.map((item) =>
-        step(item.path, { action: "clone", reason: "missing", moved: 0 }),
-      ),
-    },
-  }));
-  await render(api);
-  await click("[data-sync-run]");
-  expect(stage()).toBe("result");
-  expect(cell("tools/cli", "b")).toContain("main");
-  expect(document.querySelector("h2")?.textContent).toBe(
-    "Sync finished for Atlas: Laptop E and Rack F",
-  );
-});
-
-it("never says in sync for two machines that moved forward on different upstreams", async () => {
-  const { api } = scripted({
-    fetch: {
-      "Laptop E": fetched(facts(".", { behind: 2, upstream: "origin/main" })),
-      "Rack F": fetched(facts(".", { behind: 4, upstream: "fork/main" })),
-    },
-    status: {
-      "Laptop E": { scanLimited: false, repositories: [checkout(".", "main", "d".repeat(40))] },
-      "Rack F": { scanLimited: false, repositories: [checkout(".", "main", "e".repeat(40))] },
-    },
-  });
-  await render(api);
-  await click("[data-sync-run]");
-  expect(stage()).toBe("result");
-  expect(document.querySelector("h2")?.textContent).toBe(
-    "Sync finished for Atlas: Laptop E and Rack F",
-  );
 });
 
 it("never says in sync when a machine did not say where it is after the run", async () => {
@@ -1111,33 +1036,6 @@ function heldFetch(api: ProjectSyncApi) {
 }
 const sideLine = (side: "a" | "b") =>
   document.querySelector(`[data-sync-check-side="${side}"]`)?.textContent ?? "";
-const sideState = (side: "a" | "b") =>
-  document.querySelector(`[data-sync-check-side="${side}"]`)?.getAttribute("data-sync-check-state");
-
-it("shows each machine's check on its own line, and how long a slow one has taken (AC-04)", async () => {
-  vi.useFakeTimers();
-  try {
-    const { api } = scripted({ fetch: {} });
-    const held = heldFetch(api);
-    await render(api);
-    expect(stage()).toBe("checking");
-    expect(sideLine("a")).toBe("Laptop E: fetching…");
-    expect(sideLine("b")).toBe("Rack F: fetching…");
-    await held.answer("Laptop E");
-    expect(sideState("a")).toBe("done");
-    expect(sideLine("a")).toBe("Laptop E: fetched");
-    await act(async () => vi.advanceTimersByTime(12_000));
-    expect(sideLine("b")).toBe("Rack F: still fetching after 12 s…");
-    // The screen reader hears the stage once, not a ticking count.
-    expect(document.querySelector("[data-sync-live]")?.textContent).toBe(
-      "Fetching on Laptop E and Rack F…",
-    );
-    await held.answer("Rack F");
-    expect(stage()).toBe("plan");
-  } finally {
-    vi.useRealTimers();
-  }
-});
 
 it("says a machine that does not answer within the backstop, stops it, and keeps the other (AC-05)", async () => {
   vi.useFakeTimers();

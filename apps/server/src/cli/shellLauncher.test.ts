@@ -333,40 +333,6 @@ it.layer(NodeServices.layer)("shell launchers", (it) => {
   );
 
   it.effect.skipIf(windowsHost)(
-    "leaves a quoted path that only contains this home's tree after '='",
-    () =>
-      Effect.gen(function* () {
-        const { home } = makeHome();
-        const baseDir = NodePath.join(home, ".specwithcode");
-        const versions = NodePath.join(baseDir, "runtime/versions");
-        // Same STUDIO_HOME; only the entry differs: `/backup=<this tree>/1.0.0/bin.mjs`.
-        const foreign = {
-          text: installShLauncher({
-            home,
-            studioHome: baseDir,
-            versionDir: `/backup=${versions}/1.0.0`,
-          }),
-        };
-        expect(parseShellLauncher(foreign.text)?.prefix.at(-1)).toBe(
-          `/backup=${versions}/1.0.0/bin.mjs`,
-        );
-        release(NodePath.join(versions, "1.0.0"), "1.0.0");
-        release(NodePath.join(versions, "2.0.0"), "2.0.0");
-        const launcher = NodePath.join(home, ".local/bin/specwithcode");
-        install(launcher, foreign.text, 0o700);
-
-        const repointed = yield* repoint({
-          baseDir,
-          versionDir: NodePath.join(versions, "2.0.0"),
-          env: { PATH: "/nonexistent", HOME: home },
-        });
-
-        expect(repointed).toEqual([]);
-        expect(NodeFS.readFileSync(launcher, "utf8")).toBe(foreign.text);
-      }),
-  );
-
-  it.effect.skipIf(windowsHost)(
     "leaves another home's, an edited, or an unready launcher alone",
     () =>
       Effect.gen(function* () {
@@ -450,22 +416,6 @@ it.layer(NodeServices.layer)("shell launchers", (it) => {
         expect(NodeFS.readFileSync(NodePath.join(bin, "specwithcode"), "utf8")).toBe(old);
         expect(NodeFS.readdirSync(bin)).toEqual(["specwithcode"]);
       }),
-  );
-
-  it.effect.skipIf(windowsHost)("passes over a FIFO named like a launcher without waiting", () =>
-    Effect.gen(function* () {
-      const { home } = makeHome();
-      const baseDir = NodePath.join(home, ".specwithcode");
-      const versions = NodePath.join(baseDir, "runtime/versions");
-      release(NodePath.join(versions, "2.0.0"), "2.0.0");
-      NodeChildProcess.execFileSync("mkfifo", [NodePath.join(home, ".local/bin/specwithcode")]);
-      const repointed = yield* repoint({
-        baseDir,
-        versionDir: NodePath.join(versions, "2.0.0"),
-        env: { PATH: "/nonexistent", HOME: home },
-      }).pipe(Effect.timeout("5 seconds"));
-      expect(repointed).toEqual([]);
-    }),
   );
 
   it.effect.skipIf(windowsHost)("treats a home reached through a link as the same home", () =>

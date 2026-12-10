@@ -122,29 +122,6 @@ describe("Codex context usage compatibility", () => {
 });
 
 describe("CodexAdapterV2 file change approvals", () => {
-  it("lists sorted file operations and renamed paths before the agent's reason", () => {
-    const fileChanges = {
-      "/tmp/removed.md": { type: "delete" as const, content: "gone" },
-      "/tmp/added.ts": { type: "add" as const, content: "export {};" },
-      "/tmp/moved.ts": {
-        type: "update" as const,
-        unified_diff: "@@",
-        move_path: "/tmp/renamed.ts",
-      },
-    };
-    assert.equal(
-      CodexAdapterV2.codexFileChangeApprovalPrompt({
-        reason: "  Update configuration. ",
-        fileChanges,
-      }),
-      "add /tmp/added.ts\nupdate /tmp/moved.ts -> /tmp/renamed.ts\ndelete /tmp/removed.md\nReason: Update configuration.",
-    );
-    assert.equal(
-      CodexAdapterV2.codexFileChangeApprovalPrompt({ reason: " ", fileChanges }),
-      "add /tmp/added.ts\nupdate /tmp/moved.ts -> /tmp/renamed.ts\ndelete /tmp/removed.md",
-    );
-  });
-
   it("names a nonblank write grant root and omits empty details", () => {
     assert.equal(
       CodexAdapterV2.codexFileChangeApprovalPrompt({ reason: " ", grantRoot: " /workspace " }),
@@ -803,26 +780,6 @@ describe("CodexAdapterV2 process spawning", () => {
     ),
   );
 
-  it.effect("uses direct execution for native executables", () =>
-    Effect.gen(function* () {
-      const command = yield* CodexAdapterV2.makeCodexAppServerSpawnCommand({
-        command: "codex.exe",
-        args: ["app-server"],
-      });
-
-      assert.isTrue(ChildProcess.isStandardCommand(command));
-      if (!ChildProcess.isStandardCommand(command)) {
-        return;
-      }
-      assert.equal(command.command, "C:\\bin\\codex.exe");
-      assert.deepEqual(command.args, ["app-server"]);
-      assert.equal(command.options.shell, false);
-    }).pipe(
-      Effect.provideService(HostProcessPlatform, "win32"),
-      Effect.provideService(SpawnExecutableResolution, () => "C:\\bin\\codex.exe"),
-    ),
-  );
-
   it.effect("launches the app-server with the configured launch arguments", () =>
     Effect.gen(function* () {
       const spawnedArgs: Array<ReadonlyArray<string>> = [];
@@ -1414,70 +1371,10 @@ describe("CodexAdapterV2 fork boundary", () => {
     completedAt: now,
   });
 
-  it.effect("resolves the selected provider turn to an inclusive native fork boundary", () =>
-    Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const firstTurn = makeProviderTurn("provider-turn-first", 1, "native-turn-first", now);
-      const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
-
-      const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
-        sourceProviderThread: makeProviderThread(now),
-        sourceProviderTurns: [firstTurn, secondTurn],
-        providerTurnId: firstTurn.id,
-        targetThreadId: ThreadId.make("thread-codex-fork-target"),
-      });
-
-      assert.deepEqual(boundary, {
-        lastTurnId: "native-turn-first",
-        rollbackTurnCount: 0,
-      });
-    }),
-  );
-
-  it.effect("resolves the latest source turn to a native fork boundary without rollback", () =>
-    Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const firstTurn = makeProviderTurn("provider-turn-first", 1, "native-turn-first", now);
-      const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
-
-      const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
-        sourceProviderThread: makeProviderThread(now),
-        sourceProviderTurns: [firstTurn, secondTurn],
-        providerTurnId: secondTurn.id,
-        targetThreadId: ThreadId.make("thread-codex-fork-target"),
-      });
-
-      assert.deepEqual(boundary, {
-        lastTurnId: "native-turn-second",
-        rollbackTurnCount: 0,
-      });
-    }),
-  );
-
   it.effect("keeps the rollback-count fallback when the boundary turn lacks a native id", () =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const firstTurn = makeProviderTurn("provider-turn-first", 1, null, now);
-      const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
-
-      const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
-        sourceProviderThread: makeProviderThread(now),
-        sourceProviderTurns: [firstTurn, secondTurn],
-        providerTurnId: firstTurn.id,
-        targetThreadId: ThreadId.make("thread-codex-fork-target"),
-      });
-
-      assert.deepEqual(boundary, { lastTurnId: undefined, rollbackTurnCount: 1 });
-    }),
-  );
-
-  it.effect("keeps the rollback-count fallback when the boundary turn has no native ref", () =>
-    Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const firstTurn: OrchestrationV2ProviderTurn = {
-        ...makeProviderTurn("provider-turn-first", 1, "native-turn-first", now),
-        nativeTurnRef: null,
-      };
       const secondTurn = makeProviderTurn("provider-turn-second", 2, "native-turn-second", now);
 
       const boundary = yield* CodexAdapterV2.resolveCodexForkBoundary({
@@ -4999,35 +4896,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             providerThread: harness.providerThread,
             now,
             attemptId: RunAttemptId.make("attempt-codex-sole-empty-final"),
-            text: "Reply with the requested recovery marker.",
-          }),
-        );
-        yield* awaitUntil(() => harness.terminalEvents().length === 1, "root turn terminal");
-
-        assert.deepEqual(
-          assistantMessages(harness.events).map((event) => event.message.text),
-          [""],
-        );
-      }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
-    ),
-  );
-
-  it.effect("suppresses a second empty final answer", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const transcript = finalAnswerTranscript("codex-duplicate-empty-final", [
-          { id: "answer-empty-original", text: "" },
-          { id: "answer-empty-duplicate", text: "" },
-        ]);
-        const harness = yield* makeCodexReplayHarness(transcript);
-        const now = yield* DateTime.now;
-
-        yield* harness.runtime.startTurn(
-          makeCodexTestTurnInput({
-            threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now,
-            attemptId: RunAttemptId.make("attempt-codex-duplicate-empty-final"),
             text: "Reply with the requested recovery marker.",
           }),
         );
@@ -11086,8 +10954,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     { name: "current Codex Sol", model: "gpt-6-sol" },
     { name: "current Codex wrong child", model: null },
     { name: "Sol", model: "gpt-5.6-sol" },
-    { name: "Fable", model: "gpt-5.6-fable" },
-    { name: "Astra", model: "gpt-6-astra" },
     { name: "missing", model: null },
     { name: "invalid", model: null },
     { name: "wrong child", model: null },

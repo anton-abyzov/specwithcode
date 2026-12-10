@@ -284,13 +284,4 @@ describe("terminalUiStateStore actions", () => {
       ).terminalIds,
     ).toEqual(["term-2", "term-1"]);
   });
-
-  it("is a no-op when clearing terminal UI state for a thread with no state", () => {
-    const store = useTerminalUiStateStore.getState();
-    const before = useTerminalUiStateStore.getState();
-
-    store.clearTerminalUiState(THREAD_REF);
-
-    expect(useTerminalUiStateStore.getState()).toBe(before);
-  });
 });

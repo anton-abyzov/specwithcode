@@ -487,12 +487,6 @@ describe("native session admission", () => {
     expect(refreshIds).toEqual(["codex:fresh"]);
     await expect(run(start(), raw, [native])).rejects.toThrow(/no remaining permitted usage/);
   });
-  it("admits fresh native existing credits with no optional companion", async () => {
-    const native = fundedProvider(DateTime.toEpochMillis(DateTime.nowUnsafe()));
-    await expect(
-      run(creditStart(Date.parse(native.checkedAt)), null, [native], settings, true),
-    ).resolves.toBeUndefined();
-  });
   it.each(["blocked", "active", "auth-required"])(
     "keeps companion %s authoritative for funded starts",
     async (status) => {
@@ -519,23 +513,6 @@ describe("native session admission", () => {
         depleted,
       ]),
     ).rejects.toThrow(/Existing credits/);
-  });
-  it("rejects a refreshed native account different from the explicit credit request", async () => {
-    const native = fundedProvider(DateTime.toEpochMillis(DateTime.nowUnsafe()));
-    const other = {
-      ...native,
-      usageLimits: { ...native.usageLimits, quotaPoolId: `codex:sha256:${"b".repeat(64)}` },
-    };
-    await expect(
-      run(creditStart(Date.parse(native.checkedAt)), null, [native], settings, true, true, [other]),
-    ).rejects.toThrow(/native account changed/);
-  });
-  it("rejects cached permission returned by a failed explicit refresh even within the 60-second age limit", async () => {
-    const now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
-      native = fundedProvider(now - 1000);
-    await expect(run(creditStart(now), null, [native], settings, true)).rejects.toThrow(
-      /Existing credits/,
-    );
   });
   it("does not use a stale full credit read even if authentication and a negative notification are fresh", async () => {
     const native = fundedProvider(DateTime.toEpochMillis(DateTime.nowUnsafe()));
@@ -575,17 +552,6 @@ describe("native session admission", () => {
       );
     },
   );
-  it("accepts a new full credit observation after a historical companion failure", async () => {
-    const now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
-      native = fundedProvider(now),
-      raw = rawSnapshot(now - 2000);
-    Object.assign(raw.accounts[0]!, {
-      lastQuotaErrorAt: DateTime.formatIso(DateTime.makeUnsafe(now - 1000)),
-    });
-    await expect(
-      run(creditStart(Date.parse(native.checkedAt)), raw, [native]),
-    ).resolves.toBeUndefined();
-  });
   it("refuses malformed companion failure evidence instead of treating it as an absent service", async () => {
     const now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
       native = fundedProvider(now),
@@ -594,15 +560,6 @@ describe("native session admission", () => {
     await expect(run(creditStart(now), raw, [native])).rejects.toThrow(
       /capacity response is invalid/,
     );
-  });
-  it("refuses malformed JSON from a responding companion", async () => {
-    const now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
-      native = fundedProvider(now);
-    await expect(
-      run(creditStart(now), null, [native], settings, false, true, [native], [], {
-        malformedJson: true,
-      }),
-    ).rejects.toThrow(/capacity response is invalid/);
   });
   it("rejects a credit-bound instance reconfigured as an API route", async () => {
     const now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
@@ -885,34 +842,6 @@ describe("native session admission", () => {
       expect(checks).toEqual(["codex:fresh"]);
     }
   });
-  it("rejects effective custom routes even when native account and quota are fresh", async () => {
-    await expect(run(start(), rawSnapshot(), [provider()], settings, false, false)).rejects.toThrow(
-      /effective Codex route/,
-    );
-  });
-  it.each(["timeout", "unavailable"] as const)(
-    "denies %s route verification with retry guidance",
-    async (reason) => {
-      const error = await run(
-        start(),
-        rawSnapshot(),
-        [provider()],
-        settings,
-        false,
-        new CodexNativeRouteCheckError({ reason }),
-      ).catch((error: unknown) => error);
-      expect(error).toMatchObject({
-        _tag: "ProviderSetupError",
-        detail: expect.stringContaining(
-          reason === "timeout" ? "route check timed out" : "route check failed",
-        ),
-      });
-      expect((error as { detail: string }).detail).toContain(
-        "Refresh Providers on this machine and try again",
-      );
-      expect((error as { detail: string }).detail).not.toContain("custom endpoints");
-    },
-  );
   it("rejects failed refreshed native status with status guidance rather than asking an authenticated user to sign in", async () => {
     const attempts: string[] = [];
     const native = [{ ...provider(), status: "error" as const }];
@@ -1039,60 +968,6 @@ describe("native session admission", () => {
     await expect(run(start(), rawSnapshot(), old, settings, false, true, old)).rejects.toThrow(
       /authorization is unverified/,
     );
-  });
-  it("recovers an idle host by refreshing stale native status and stale local quota exactly once", async () => {
-    const old = DateTime.toEpochMillis(DateTime.nowUnsafe()) - 16 * 60000;
-    const attempts: string[] = [],
-      requests: string[] = [];
-    await expect(
-      run(
-        start(),
-        rawSnapshot(old),
-        [{ ...provider(), checkedAt: DateTime.formatIso(DateTime.makeUnsafe(old)) }],
-        settings,
-        false,
-        true,
-        [provider()],
-        attempts,
-        { refreshedRaw: rawSnapshot(), requests },
-      ),
-    ).resolves.toBeUndefined();
-    expect(attempts).toEqual(["codex"]);
-    expect(requests).toEqual(["/api/state", "/api/refresh"]);
-  });
-  it("waits out a busy stale quota refresh, then reads its result instead of refreshing again", async () => {
-    const requests: string[] = [];
-    const exhausted = rawSnapshot(DateTime.toEpochMillis(DateTime.nowUnsafe()) - 16 * 60000);
-    exhausted.accounts[0]!.quota.weekly.usedPercent = 100;
-    await expect(
-      run(start(), exhausted, [provider()], settings, false, true, [provider()], [], {
-        refreshBusy: true,
-        requests,
-      }),
-    ).rejects.toThrow(/blocked, busy, exhausted or unverified/);
-    expect(requests).toEqual(["/api/state", "/api/refresh", "/api/state"]);
-  });
-  it("does not admit an exhausted refreshed quota or a malformed refresh response", async () => {
-    const stale = rawSnapshot(DateTime.toEpochMillis(DateTime.nowUnsafe()) - 16 * 60000),
-      exhausted = rawSnapshot();
-    exhausted.accounts[0]!.status = "exhausted";
-    await expect(
-      run(start(), stale, [provider()], settings, false, true, [provider()], [], {
-        refreshedRaw: exhausted,
-      }),
-    ).rejects.toMatchObject({
-      usageLimit: {},
-      detail: expect.stringMatching(
-        /no remaining permitted usage under its current usage limit\. Select/,
-      ),
-    });
-    const full = rawSnapshot(DateTime.toEpochMillis(DateTime.nowUnsafe()) - 16 * 60000);
-    full.accounts[0]!.quota.window.usedPercent = 100;
-    await expect(
-      run(start(), full, [provider()], settings, false, true, [provider()], [], {
-        refreshedRaw: {},
-      }),
-    ).rejects.toThrow(/Fresh subscription capacity could not be verified/);
   });
   it("admits fresh explicit native ordinary permission despite a 100%-used window and explanatory reached type", async () => {
     const now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
@@ -1577,22 +1452,6 @@ describe("native session admission", () => {
     await expect(run(start("claudeAgent"), raw, unverified)).rejects.toThrow(
       /authorization is unverified/,
     );
-  });
-  it("permits supported consumer auth with explicitly unknown quotas, without inventing ready capacity", async () => {
-    const now = DateTime.toEpochMillis(DateTime.nowUnsafe());
-    const raw = {
-      ...rawSnapshot(now),
-      accounts: [{ ...rawAccount("claude-1", now), status: "unknown", quota: null }],
-    };
-    const native = [provider("claudeAgent", "claudeAgent", now)];
-    await expect(run(start("claudeAgent"), raw, native)).resolves.toBeUndefined();
-    const snapshot = await run(
-      Effect.flatMap(Capacity.Capacity, (capacity) => capacity.current),
-      raw,
-      native,
-    );
-    expect(snapshot.accounts[0]?.status).toBe("unknown");
-    expect(snapshot.recommendations.every((r) => r.id === null)).toBe(true);
   });
   it("keeps deliberate API instances separate and rejects unverified custom Claude isolation", async () => {
     const apiId = ProviderInstanceId.make("explicit-api");

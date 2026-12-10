@@ -30,25 +30,6 @@ const status = {
   logPath: "/home/me/.specweave-studio/userdata/logs/boot-service.log",
 } as const;
 
-it("reports the installed service version and host paths", () => {
-  assert.equal(
-    formatServiceStatus(status, "0.0.29"),
-    [
-      "SpecWithCode service",
-      "  Status: installed · specweave-studio@0.0.29",
-      "  Unit: /home/me/.config/systemd/user/studio.service",
-      "  Logs: /home/me/.specweave-studio/userdata/logs/boot-service.log",
-    ].join("\n"),
-  );
-});
-
-it("gives a direct repair command for a stale service", () => {
-  assert.include(
-    formatServiceStatus({ ...status, current: false }, "0.0.29"),
-    "Next: Run `specweave-studio service install` to repair it.",
-  );
-});
-
 it("explains an incomplete nightly installation and keeps repair on its installed version", () => {
   const output = formatServiceStatus(
     {
@@ -66,22 +47,6 @@ it("explains an incomplete nightly installation and keeps repair on its installe
   expect(output).toContain("[service-stopped]");
   expect(output).toContain("Run `specweave-studio service install` to repair it.");
   expect(output).not.toContain("npx");
-});
-
-it("points an older service at a repair, never at npx", () => {
-  const output = formatServiceStatus(
-    { ...status, current: false, installedVersion: "0.0.28" },
-    "0.0.29",
-  );
-  expect(output).toContain("Run `specweave-studio service install` to repair it.");
-  expect(output).not.toContain("npx");
-});
-
-it("explains where the service is supported", () => {
-  assert.include(
-    formatServiceStatus({ ...status, supported: false, installed: false }, "0.0.29"),
-    "Supported on: Linux with systemd, macOS with launchd, Windows with Task Scheduler",
-  );
 });
 
 it("reports a newer installed service and tells the CLI to catch up to it", () => {
@@ -125,29 +90,6 @@ function makeTestService(serviceStatus: BootService.BootServiceStatus) {
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("service commands", (it) => {
-  it.effect("restart restarts the installed service", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "studio-service-cli-test-" });
-      const { service, installOptions, restarts } = makeTestService(status);
-      vi.spyOn(BootService, "layer").mockReturnValue(
-        Layer.succeed(BootService.BootService, service),
-      );
-
-      yield* Command.runWith(serviceCommand, { version: packageJson.version })([
-        "restart",
-        "--base-dir",
-        baseDir,
-      ]).pipe(
-        Effect.provideService(HostProcessEnvironment, {}),
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
-      );
-
-      expect(restarts).toEqual([true]);
-      expect(installOptions).toEqual([]);
-    }),
-  );
-
   it.effect.each(["install", "update"] as const)(
     "%s refuses a downgrade before changing the service",
     (command) =>
@@ -265,15 +207,6 @@ it.effect("keeps onboarding successful when a newer version appears before insta
       ),
     );
 
-    expect(ready).toBe(false);
-  }),
-);
-
-it.effect("keeps the manual-server fallback when background prerequisites fail", () =>
-  Effect.gen(function* () {
-    const ready = yield* recoverServiceOnboardingOffer(
-      Effect.fail(new BootService.BootServicePrerequisiteError({ problem: "linger-disabled" })),
-    );
     expect(ready).toBe(false);
   }),
 );

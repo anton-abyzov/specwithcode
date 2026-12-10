@@ -69,7 +69,7 @@ import {
  * for it. Every project stores `autoResume: false` by default, so letting the
  * project value win made the global setting a no-op.
  */
-export function autoResumeByDefault(
+function autoResumeByDefault(
   projectAutoResume: boolean | undefined,
   preferences: { readonly autoResumeLimitedThreads: boolean },
 ): boolean {

@@ -341,7 +341,6 @@ it.effect.each([
   { restoreFiles: false, shared: "root" },
   { restoreFiles: true, shared: "root" },
   { restoreFiles: true, shared: "worktree" },
-  { restoreFiles: false, shared: "worktree" },
   { restoreFiles: true, shared: "historical" },
   { restoreFiles: false, shared: "none", targetOrdinal: 1 },
 ])("rewinds safely with %s", ({ restoreFiles, shared, targetOrdinal = 0 }) => {

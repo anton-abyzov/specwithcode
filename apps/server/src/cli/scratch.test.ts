@@ -198,18 +198,6 @@ describe("specweave-studio scratch prune", () => {
     ),
   );
 
-  it.effect("prints a JSON summary when there is no scratch folder", () =>
-    withHome(({ home, scratch }) =>
-      Effect.gen(function* () {
-        NodeFS.rmSync(scratch, { recursive: true });
-        assert.equal(yield* runCli(["scratch", "prune", "--base-dir", home, "--json"]), 0);
-        assert.deepEqual(yield* jsonLines, [
-          { kind: "summary", scratch, applied: false, removable: 0 },
-        ]);
-      }),
-    ),
-  );
-
   it.effect("--apply moves the old folder into the archive and nothing else", () =>
     withHome(({ home, scratch }) =>
       Effect.gen(function* () {

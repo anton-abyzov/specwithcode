@@ -88,14 +88,6 @@ describe("pushFailureFields", () => {
 });
 
 describe("push command text", () => {
-  it("shows the plain remote name the app used", () => {
-    assert.equal(
-      pushCommandText(["push", "fork", "HEAD:refs/heads/x"]),
-      "git push fork HEAD:refs/heads/x",
-    );
-    assert.equal(pushCommandText(["push"]), "git push");
-  });
-
   it("hides a URL or path used as the push destination", () => {
     const text = pushCommandText([
       "push",

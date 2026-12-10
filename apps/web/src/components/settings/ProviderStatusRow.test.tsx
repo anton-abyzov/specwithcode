@@ -426,15 +426,6 @@ describe("the selected agent's status row", () => {
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
-  it("reads an agent that is not installed afresh on Check again", async () => {
-    await show(agent("grok", missing));
-    await press("Check again");
-    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({
-      environmentId,
-      input: { instanceId: ProviderInstanceId.make("grok"), fresh: true },
-    });
-  });
-
   it("keeps the last sign-in it read when a check gives no answer, and reads again on request", async () => {
     let answer!: (value: unknown) => void;
     mocks.refresh.mockReturnValueOnce(

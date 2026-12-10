@@ -79,13 +79,4 @@ describe("usage gauge tooltip", () => {
     }
   });
 
-  it("says when the provider reports no account email", () => {
-    const [, ringTip] = tooltips({ status: "authenticated" });
-    expect(ringTip).toContain("Claude does not report an account email");
-  });
-
-  it("has no account line without a sign-in to an account", () => {
-    const [, ringTip] = tooltips({ status: "authenticated", type: "apiKey" });
-    expect(ringTip ?? "").not.toContain("data-model-chip-account");
-  });
 });

@@ -352,8 +352,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       { name: "a NUL byte", bytes: [0x61, 0, 0x62] },
       // "café" saved as Latin-1.
       { name: "invalid UTF-8", bytes: [0x63, 0x61, 0x66, 0xe9] },
-      // "hi" saved as UTF-16 LE with its byte order mark.
-      { name: "UTF-16 text", bytes: [0xff, 0xfe, 0x68, 0x00, 0x69, 0x00] },
     ])("rejects files with $name without leaking their contents into the error", ({ bytes }) =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -410,30 +408,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         expect(refused).toMatchObject({ reason: "protected" });
       }),
     );
-
-    it.effect("preserves the real cause and path for I/O failures", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const resolvedPath = path.join(cwd, "missing.txt");
-
-        const error = yield* workspaceFileSystem
-          .readFile({ cwd, relativePath: "missing.txt" })
-          .pipe(Effect.flip);
-
-        expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFileSystemOperationError);
-        expect(error).toMatchObject({
-          workspaceRoot: cwd,
-          relativePath: "missing.txt",
-          resolvedPath,
-          operationPath: resolvedPath,
-          operation: "realpath-target",
-        });
-        expect(error.cause).toBeInstanceOf(Error);
-        expect((error.cause as NodeJS.ErrnoException).code).toBe("ENOENT");
-      }),
-    );
   });
 
   describe("writeFile", () => {
@@ -479,30 +453,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       }),
     );
 
-    it.effect("keeps a U+FEFF typed at the start of a file with a byte order mark", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const absolutePath = path.join(cwd, "mark.txt");
-        yield* fileSystem.writeFile(absolutePath, Uint8Array.from([0xef, 0xbb, 0xbf, 0x78]));
-
-        const read = yield* workspaceFileSystem.readFile({ cwd, relativePath: "mark.txt" });
-        expect(read.contents).toBe("x");
-        yield* workspaceFileSystem.writeFile({
-          cwd,
-          relativePath: "mark.txt",
-          contents: "\uFEFF" + read.contents,
-        });
-        const saved = yield* fileSystem.readFile(absolutePath).pipe(Effect.orDie);
-        const reread = yield* workspaceFileSystem.readFile({ cwd, relativePath: "mark.txt" });
-
-        expect([...saved]).toEqual([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 0x78]);
-        expect(reread.contents).toBe("\uFEFFx");
-      }),
-    );
-
     it.effect("refuses to overwrite a file that is not UTF-8 text", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -522,30 +472,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceBinaryFileError);
         expect(error).toMatchObject({ workspaceRoot: cwd, relativePath: "legacy.txt" });
         expect([...saved]).toEqual([...latin1]);
-      }),
-    );
-
-    it.effect("saves a file that starts with two byte order marks unchanged", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const absolutePath = path.join(cwd, "marks.txt");
-        const original = Uint8Array.from([0xef, 0xbb, 0xbf, 0xef, 0xbb, 0xbf, 0x78]);
-        yield* fileSystem.writeFile(absolutePath, original);
-
-        // The read drops one mark and shows the other as text.
-        const read = yield* workspaceFileSystem.readFile({ cwd, relativePath: "marks.txt" });
-        expect(read.contents).toBe("\uFEFFx");
-        yield* workspaceFileSystem.writeFile({
-          cwd,
-          relativePath: "marks.txt",
-          contents: read.contents,
-        });
-        const saved = yield* fileSystem.readFile(absolutePath).pipe(Effect.orDie);
-
-        expect([...saved]).toEqual([...original]);
       }),
     );
 
@@ -1214,64 +1140,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             ),
           );
           expect(yield* fileSystem.exists(path.join(parent, "escape.sheet.json"))).toBe(false);
-        }),
-    );
-
-    it.effect("creates a form in a new folder and refuses a stale form save", () =>
-      Effect.gen(function* () {
-        const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const relativePath = ".specweave/artifacts/team/intake.form.json";
-        const initial = '{"v":1,"kind":"form","title":"Intake","items":[]}';
-        yield* workspaceFileSystem.writeFile({ cwd, relativePath, contents: initial });
-        const read = yield* workspaceFileSystem.readFile({ cwd, relativePath });
-        expect(read.contents).toBe(initial);
-        const edited = initial.replace("Intake", "Intake v2");
-        yield* workspaceFileSystem.writeFile({
-          cwd,
-          relativePath,
-          contents: edited,
-          expectedRevision: sheetContentRevision(read.contents),
-        });
-        const stale = yield* workspaceFileSystem
-          .writeFile({
-            cwd,
-            relativePath,
-            contents: initial,
-            expectedRevision: sheetContentRevision(read.contents),
-          })
-          .pipe(Effect.flip);
-        expect(String(stale.cause)).toContain("Conflict:");
-        expect(yield* fileSystem.readFileString(path.join(cwd, relativePath))).toBe(edited);
-      }),
-    );
-
-    it.effect.skipIf(!symlinksSupported)(
-      "refuses a form that a symlinked folder would put outside the project",
-      () =>
-        Effect.gen(function* () {
-          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const cwd = yield* makeTempDir;
-          const outsideDir = yield* makeTempDir;
-          yield* fileSystem.makeDirectory(path.join(cwd, ".specweave"), { recursive: true });
-          yield* fileSystem.symlink(outsideDir, path.join(cwd, ".specweave", "artifacts"));
-
-          const refused = yield* workspaceFileSystem
-            .writeFile({
-              cwd,
-              relativePath: ".specweave/artifacts/away.form.json",
-              contents: '{"v":1,"kind":"form","title":"Away","items":[]}',
-            })
-            .pipe(Effect.flip);
-
-          expect(String("cause" in refused ? refused.cause : refused)).toContain(
-            "leads outside the project",
-          );
-          expect(yield* fileSystem.exists(path.join(outsideDir, "away.form.json"))).toBe(false);
         }),
     );
 

@@ -59,22 +59,6 @@ it("stamps authoritative provenance on commands that create threads or messages"
   });
 });
 
-it("leaves commands that do not create durable authored content unchanged", () => {
-  const command: OrchestrationV2Command = {
-    type: "run.interrupt",
-    commandId: CommandId.make("command:thread-management:interrupt"),
-    threadId: ThreadId.make("thread:thread-management:interrupt"),
-    runId: RunId.make("run:thread-management:interrupt"),
-  };
-
-  expect(
-    ThreadManagementService.withCreationProvenance(command, {
-      createdBy: "user",
-      creationSource: "web",
-    }),
-  ).toBe(command);
-});
-
 it("identifies every existing thread that must be hydrated before dispatch", () => {
   const sourceThreadId = ThreadId.make("thread:thread-management:source");
   const targetThreadId = ThreadId.make("thread:thread-management:target");

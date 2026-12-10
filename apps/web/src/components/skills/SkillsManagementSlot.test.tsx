@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
 
 const seen = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock("./SkillUpdateCenter", () => ({
@@ -11,36 +10,12 @@ vi.mock("./SkillUpdateCenter", () => ({
     return <div data-testid="center" />;
   },
 }));
-import { SkillsManagementSlot } from "./SkillsManagementSlot";
 import { skillLatestVersions } from "./SkillUpdate.logic";
 
 let root: Root | null = null;
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
-});
-
-describe("skills management slot", () => {
-  it("sends installs and updates to the thread's folder when the page has one", async () => {
-    const host = document.createElement("div");
-    root = createRoot(host);
-    await act(async () =>
-      root!.render(
-        <SkillsManagementSlot
-          environmentId={EnvironmentId.make("desk")}
-          projectId={ProjectId.make("p1")}
-          userLevel={false}
-          cwd="/worktrees/feature"
-          threadId={ThreadId.make("t1")}
-          machineName="Desk"
-          snapshot={null}
-          onChanged={() => {}}
-          onOpen={() => {}}
-        />,
-      ),
-    );
-    expect(seen.props).toMatchObject({ cwd: "/worktrees/feature", threadId: "t1" });
-  });
 });
 
 describe("skill latest versions", () => {

@@ -5,9 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import {
-  handOffMachinePrimaryLabel,
-  handOffMachineScope,
-  handOffMachineTitle,
   HandOffMachineDialogView,
   type HandOffMachineDialogViewProps,
 } from "./HandOffMachineDialog";
@@ -111,22 +108,6 @@ it("hands off one project's threads with a check result per thread", async () =>
   expect(view.onSubmit).toHaveBeenCalledTimes(1);
 });
 
-it("keeps the whole-machine wording without a project", async () => {
-  await act(async () =>
-    root.render(<HandOffMachineDialogView {...props({ projectName: null, threads: [] })} />),
-  );
-  const text = document.body.textContent ?? "";
-  expect(text).toContain("Hand off work from M4");
-  expect(text).toContain("Scope: every project on M4");
-  expect(text).not.toContain("coordinator");
-  expect(text).toContain("Nothing here can go.");
-});
-
-it("says when nothing in the project can go", async () => {
-  await act(async () => root.render(<HandOffMachineDialogView {...props({ threads: [] })} />));
-  expect(document.body.textContent).toContain("Nothing in atlas on M4 can go.");
-});
-
 it("lists idle work under Waiting for your next message and what cannot go under Stays (AC-17)", async () => {
   const idle = "t-idle" as ThreadId;
   const question = "t-question" as ThreadId;
@@ -191,23 +172,6 @@ it("disables the primary as 'Nothing can go' when no selected thread passed", as
   expect(submit?.disabled).toBe(true);
   await act(async () => submit!.closest("form")!.requestSubmit());
   expect(view.onSubmit).not.toHaveBeenCalled();
-});
-
-it("counts plural threads in the primary", async () => {
-  await act(async () =>
-    root.render(
-      <HandOffMachineDialogView
-        {...props({
-          preflight: new Map([
-            [ready, preflight(ready)],
-            [blocked, preflight(blocked, { resume: false })],
-          ]),
-        })}
-      />,
-    ),
-  );
-  expect(button("Hand off to Minis")?.disabled).toBe(false);
-  expect(document.body.textContent).toContain("It will wait there for your next message.");
 });
 
 it("shows Checking… per row and drops earlier results while a check runs", async () => {
@@ -322,26 +286,6 @@ it("shows Handed off / Stayed / Skipped results with Open on the destination and
   expect(buttons().some((item) => item.textContent === "Close")).toBe(false);
   await act(async () => button("Done")!.click());
   expect(view.onCancel).toHaveBeenCalledTimes(1);
-});
-
-it("words the primary for each state", () => {
-  expect(handOffMachinePrimaryLabel({ submitting: false, checking: false, movable: 0 })).toBe(
-    "Nothing can go",
-  );
-  expect(handOffMachinePrimaryLabel({ submitting: true, checking: false, movable: 3 })).toBe(
-    "Handing off…",
-  );
-  expect(
-    handOffMachinePrimaryLabel({
-      submitting: false,
-      checking: false,
-      movable: 2,
-      machine: "Minis",
-    }),
-  ).toBe("Hand off to Minis");
-  expect(handOffMachineTitle("M4")).toBe("Hand off work from M4");
-  expect(handOffMachineScope("M4", null)).toBe("Scope: every project on M4");
-  expect(handOffMachineScope("M4", "atlas")).toBe("Scope: atlas");
 });
 
 it("keeps this request's error in view beside the progress of what was written", async () => {

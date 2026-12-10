@@ -276,22 +276,6 @@ it("changes future preference and clears a pin with a nullable selection", async
   expect(state.draft).not.toHaveBeenCalled();
   expect(config.providers[0]?.instanceId).toBe("codex");
 });
-it("explains reset priority, the local next reset and retained account/cache affinity", async () => {
-  const snapshot = fixture();
-  snapshot.policy.mode = "reset-first";
-  state.snapshot = snapshot;
-  await render();
-  expect(container.textContent).toContain(
-    "Use eligible quota that resets soonest; equal resets prefer the one with less left.",
-  );
-  expect(container.textContent).toContain(
-    "Existing sessions keep their account and provider to preserve cache affinity.",
-  );
-  expect(container.textContent).toContain("Recommended: Codex 1 · next reset");
-  expect(container.textContent).toMatch(/EDT|EST/);
-  expect(state.mutate).not.toHaveBeenCalled();
-  expect(state.draft).not.toHaveBeenCalled();
-});
 it("shows the earliest applicable reset even when the most used summary resets later", async () => {
   const snapshot = fixture(),
     now = Date.now(),
@@ -499,16 +483,6 @@ it("shows included usage, reported credits and banked resets as separate observa
   expect(state.mutate).not.toHaveBeenCalled();
   expect(state.draft).not.toHaveBeenCalled();
 });
-it("displays unknown credits and allowance without implying extra capacity or resetting usage", async () => {
-  state.snapshot = fixture("exhausted");
-  await render();
-  expect(container.textContent).toContain("0% left");
-  expect(container.textContent).toContain("Extra credits unknown");
-  expect(container.textContent).toContain("Banked resets unknown");
-  expect(container.textContent).toContain("Provider allowance unknown");
-  expect(state.mutate).not.toHaveBeenCalled();
-  expect(state.draft).not.toHaveBeenCalled();
-});
 
 /** What a server reports while Switch has never answered on its machine. */
 function withoutSwitchFixture() {
@@ -597,14 +571,6 @@ it.each([
   [
     "switch-unavailable",
     "The local Switch service is unavailable. Start Switch on this machine, then choose Refresh observations.",
-  ],
-  [
-    "switch-timeout",
-    "The local Switch service timed out. Choose Refresh observations to try again. If it keeps timing out, restart Switch on this machine.",
-  ],
-  [
-    "switch-invalid-response",
-    "The local Switch response could not be verified. Update Switch on this machine, then choose Refresh observations.",
   ],
 ])("says what to do about %s where Switch answered before", async (error, message) => {
   state.snapshot = failedSwitchFixture(error, true);

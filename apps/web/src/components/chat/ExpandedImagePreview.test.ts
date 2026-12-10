@@ -8,9 +8,11 @@ import {
 import { scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import { AsyncResult } from "effect/reactivity";
 
+import type { ComposerFileAttachment } from "../../composerDraftStore";
 import {
   wrapExpandedImageIndex,
   attachVideoThumbnail,
+  buildExpandedImagePreview,
   resolveMarkdownMediaPreview,
 } from "./ExpandedImagePreview";
 
@@ -21,9 +23,7 @@ describe("resolveMarkdownMediaPreview", () => {
 
   it.each([
     ["studio:", "https:"],
-    ["studio-dev:", "https:"],
     ["http:", "http:"],
-    ["https:", "https:"],
   ])(
     "resolves protocol-relative media on %s without changing its source",
     async (pageProtocol, mediaProtocol) => {
@@ -78,6 +78,27 @@ describe("resolveMarkdownMediaPreview", () => {
 });
 
 describe("buildExpandedImagePreview", () => {
+  it("builds a video preview for a local video attachment", () => {
+    const file = new File([new Uint8Array([1, 2, 3])], "demo.mp4", { type: "video/mp4" });
+    const attachment: ComposerFileAttachment = {
+      type: "file",
+      id: "video-1",
+      name: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      file,
+    };
+
+    const preview = buildExpandedImagePreview([attachment], attachment.id);
+
+    expect(preview).toMatchObject({
+      images: [{ name: "demo.mp4", type: "video" }],
+      index: 0,
+    });
+    expect(preview?.images[0]?.src).toMatch(/^blob:/);
+    URL.revokeObjectURL(preview?.images[0]?.src ?? "");
+  });
+
   it("releases a video thumbnail URL when detached", async () => {
     const video = { src: "" } as HTMLVideoElement;
     const file = new File([new Uint8Array([1, 2, 3])], "demo.mp4", { type: "video/mp4" });

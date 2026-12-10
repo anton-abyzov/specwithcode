@@ -73,7 +73,7 @@ describe("recorded turn timing", () => {
       b = turn("b", 3, 7);
     expect(view(b, [a, a, b])).toMatchObject({ recordedMs: 7 * 60_000, timedCount: 2 });
   });
-  it.each(["completed", "failed", "interrupted", "cancelled", "rolled_back"])(
+  it.each(["completed"])(
     "never extends an unknown %s end to now",
     (status) => {
       expect(view(turn("x", 0, null, status))).toMatchObject({

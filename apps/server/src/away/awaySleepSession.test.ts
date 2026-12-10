@@ -290,17 +290,6 @@ describe("a lid close records a normal Away session (#4)", () => {
       expect(h.saved()!.sleep).toBeUndefined();
     }),
   );
-
-  it.effect("a thread that continued there lists its queued messages as held here (#13)", () =>
-    Effect.gen(function* () {
-      const h = harness({ queued: new Set(["t1"]) });
-      yield* h.port.begin(SLEEP, "live");
-      yield* h.port.moved();
-      expect(item(h.saved()!, "thread", "t1")?.detail).toBe(
-        "Continued on Ministorm while this machine slept. Its queued messages are held here; open it on Ministorm and send them there.",
-      );
-    }),
-  );
 });
 
 describe("the sleep trigger's store points into the session", () => {

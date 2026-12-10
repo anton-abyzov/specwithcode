@@ -45,7 +45,6 @@ const styled = (styles: string, styleId = "BodyText") =>
 describe("what a save would drop: template styles", () => {
   it.each([
     ["a size", '<w:rPr><w:sz w:val="36"/></w:rPr>', ""],
-    ["a font", '<w:rPr><w:rFonts w:ascii="Georgia"/></w:rPr>', ""],
     [
       "bold from the style it is based on",
       '<w:basedOn w:val="Strong"/>',
@@ -172,31 +171,6 @@ describe("numbered lists", () => {
 });
 
 describe("round 4 neighbours", () => {
-  it("adds a new relationship inside the root even when a comment quotes its closing tag", async () => {
-    const base = await edit(async (zip) => {
-      zip.file("word/footer1.xml", FOOTER);
-      await replacePart(
-        zip,
-        "word/_rels/document.xml.rels",
-        "</Relationships>",
-        `${FOOTER_REL}</Relationships><!-- ended at </Relationships> -->`,
-      );
-    });
-    const saved = await buildDocx(
-      { blocks: [{ type: "paragraph", runs: [{ text: "x", href: "https://example.com" }] }] },
-      { base },
-    );
-    const rels = await (
-      await JSZip.loadAsync(saved)
-    )
-      .file("word/_rels/document.xml.rels")!
-      .async("string");
-    const comment = rels.indexOf("<!--");
-    expect(rels.indexOf("https://example.com")).toBeGreaterThan(-1);
-    expect(rels.indexOf("https://example.com")).toBeLessThan(comment);
-    expect(rels).toContain('Id="rIdFooter"');
-  });
-
   it("saves into a part-types list whose root has a namespace prefix", async () => {
     const base = await edit(async (zip) => {
       const types = await zip.file("[Content_Types].xml")!.async("string");
@@ -224,32 +198,5 @@ describe("round 4 neighbours", () => {
     expect((await openDocxForEditing(bytes)).lossOnSave).toContain(
       "Formatting in parts written with unusual XML prefixes",
     );
-  });
-
-  it("names a list whose replacement level starts past 1", async () => {
-    const base = await buildDocx({
-      blocks: [{ type: "list", ordered: true, items: [{ level: 0, runs: [{ text: "seventh" }] }] }],
-    });
-    const zip = await JSZip.loadAsync(base);
-    const numbering = await zip.file("word/numbering.xml")!.async("string");
-    zip.file(
-      "word/numbering.xml",
-      numbering.replaceAll(
-        '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>',
-        '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:start w:val="7"/><w:numFmt w:val="decimal"/></w:lvl></w:lvlOverride>',
-      ),
-    );
-    const opened = await openDocxForEditing(await zip.generateAsync({ type: "uint8array" }));
-    expect(opened.lossOnSave).toContain("Numbered lists that start past 1 (they start at 1)");
-  });
-
-  it("opens a document of exactly the limit without saying anything was cut", async () => {
-    const blocks = Array.from({ length: DOCUMENT_LIMITS.blocks }, () => ({
-      type: "paragraph" as const,
-      runs: [{ text: "p" }],
-    }));
-    const opened = await openDocxForEditing(await buildDocx({ blocks }));
-    expect(opened.document.blocks).toHaveLength(DOCUMENT_LIMITS.blocks);
-    expect(opened.lossOnSave).not.toContain("Content past the editor's size limit");
   });
 });

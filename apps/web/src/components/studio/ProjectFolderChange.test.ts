@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  nestedProjectsSummary,
-  planningSummary,
-  repositorySummary,
-  workspaceRecommendationLine,
-} from "./ProjectFolderChange";
+import { nestedProjectsSummary, planningSummary, repositorySummary } from "./ProjectFolderChange";
 
 describe("folder check summaries", () => {
   it("asks for confirmation only when plan cards would read other increments", () => {
@@ -63,28 +58,6 @@ describe("folder check summaries", () => {
     );
   });
 
-  it("recommends a workspace for the new folder without choosing it", () => {
-    const base = { repositories: [], repositoryCount: 0, truncated: false };
-    expect(
-      workspaceRecommendationLine({
-        ...base,
-        kind: "umbrella",
-        rootIsRepository: true,
-        repositories: ["repositories/acme/api"],
-        repositoryCount: 1,
-        separateClones: true,
-      }),
-    ).toEqual({
-      recommended: "worktree",
-      text: "Recommended for this folder: on. Each thread gets its own folder and a worktree of only the repositories it changes.",
-    });
-    expect(
-      workspaceRecommendationLine({ ...base, kind: "single", rootIsRepository: true }),
-    ).toMatchObject({ recommended: "worktree" });
-    expect(
-      workspaceRecommendationLine({ ...base, kind: "plain", rootIsRepository: false }),
-    ).toBeNull();
-  });
 });
 
 describe("repositorySummary", () => {

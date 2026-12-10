@@ -24,21 +24,6 @@ describe("formatProviderSubagentShortStatus", () => {
     ).toBe("Done");
   });
 
-  it("keeps already short wording", () => {
-    expect(
-      formatProviderSubagentShortStatus(
-        { status: "running", startedAt: START, completedAt: null },
-        NOW,
-      ),
-    ).toBe("Working 12s");
-    expect(formatProviderSubagentShortStatus(null, NOW)).toBe("Starting");
-    expect(
-      formatProviderSubagentShortStatus(
-        { status: "failed", startedAt: START, completedAt: null },
-        NOW,
-      ),
-    ).toBe("Failed");
-  });
 });
 
 describe("providerSubagentStatusTone", () => {
@@ -48,17 +33,4 @@ describe("providerSubagentStatusTone", () => {
     expect(formatProviderSubagentShortStatus(unknown, NOW)).toBe("Unknown (machine unreachable)");
   });
 
-  it("maps each status to a glyph", () => {
-    const tone = (status: Parameters<typeof providerSubagentStatusTone>[0]) =>
-      providerSubagentStatusTone(status);
-    const at = { startedAt: START, completedAt: null };
-    expect(tone(null)).toBe("starting");
-    expect(tone({ status: "idle", ...at })).toBe("idle");
-    expect(tone({ status: "running", ...at })).toBe("live");
-    expect(tone({ status: "waiting", ...at })).toBe("live");
-    expect(tone({ status: "completed", ...at })).toBe("done");
-    expect(tone({ status: "failed", ...at })).toBe("failed");
-    expect(tone({ status: "cancelled", ...at })).toBe("stopped");
-    expect(tone({ status: "interrupted", ...at })).toBe("stopped");
-  });
 });

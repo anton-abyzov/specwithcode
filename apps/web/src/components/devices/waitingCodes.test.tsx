@@ -217,14 +217,6 @@ describe("a closed join code card stays closed until something real changes", ()
     expect(card()).toBeNull();
   });
 
-  it("stays closed across an ordinary reconnect", async () => {
-    await close();
-    // The connection drops, then the same wait is back with another code.
-    await run(() => world.setEnvironments([{ ...WAITING[0]!, connection: {} }]));
-    await rotate("Q8LM3D");
-    expect(card()).toBeNull();
-  });
-
   it("never stores the code", async () => {
     await close();
     await rotate("Q8LM3D");

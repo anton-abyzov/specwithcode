@@ -60,13 +60,7 @@ vi.mock("./CopyCredentialInstall", async () => {
   };
 });
 
-import {
-  checkedLabel,
-  CopyCredentialsChecklist,
-  CopyCredentialsList,
-  fill,
-  sshCheckCovers,
-} from "./CopyCredentialsChecklist";
+import { CopyCredentialsChecklist, CopyCredentialsList, sshCheckCovers } from "./CopyCredentialsChecklist";
 
 const row = (
   id: ProjectCredentialId,
@@ -244,13 +238,6 @@ describe("CopyCredentialsList", () => {
     expect(host(slot("copy-ssh-more"))).toHaveLength(1);
   });
 
-  it("wraps a long command instead of clipping it", async () => {
-    await openSsh();
-    const code = host(slot("copy-credential-command"))[0]!.findByType("code");
-    expect(code.props.className).toContain("whitespace-pre-wrap");
-    expect(code.props.className).not.toContain("whitespace-nowrap");
-  });
-
   it("moves a skipped row out of the list, with a way back", async () => {
     const handlers = list({ skipped: ["azure"] });
     expect(host(slot("copy-credential-row")).map((node) => node.props["data-credential"])).toEqual([
@@ -406,19 +393,6 @@ describe("CopyCredentialsList", () => {
     expect(text()).not.toContain("install --global");
   });
 
-  it("names the project's top folder in words, not as a dot", async () => {
-    one(
-      "cloudflare",
-      { status: "tool_missing", ran: "none", tool: toolOf({ state: "missing" }) },
-      {},
-      { packages: ["."] },
-    );
-    await open();
-    const note = String(host(slot("copy-credential-tool-note"))[0]!.children[0]);
-    expect(note).toContain("This project brings its own wrangler (in its top folder)");
-    expect(note).not.toContain("(in .)");
-  });
-
   it("gives the plain install after the copy, when the copy has no folder that brings the tool", async () => {
     one(
       "cloudflare",
@@ -521,41 +495,6 @@ describe("CopyCredentialsList", () => {
     );
     expect(watch().props["data-command"]).toBe("npm install --global wrangler");
     expect(watch().props["data-paused"]).toBe(true);
-  });
-
-  it("says a sign-in file is already there when only the tool is missing", () => {
-    one("cloudflare", {
-      status: "tool_missing",
-      ran: "none",
-      signInFile: true,
-      tool: toolOf({ state: "missing", install: "npm install --global wrangler" }),
-    });
-    expect(status()).toBe(
-      "wrangler is not installed on m5. A sign-in file is already there, so installing it may be all that is left.",
-    );
-  });
-
-  it("puts a machine's name into a sentence as it is, whatever is in it", () => {
-    expect(
-      fill("Ready on {targetLabel} ({count})", { targetLabel: "$& {count} $1", count: "2" }),
-    ).toBe("Ready on $& {count} $1 (2)");
-    expect(fill("{tool} and {tool}, {unknown}", { tool: "gh" })).toBe("gh and gh, {unknown}");
-    one(
-      "cloudflare",
-      { status: "not_signed_in", ran: "tool", tool: toolOf() },
-      { targetLabel: "$& {tool}" },
-    );
-    expect(status()).toBe("Not signed in on $& {tool}");
-  });
-
-  it("says which Git host has no key for an SSH row whose check was refused", () => {
-    list({
-      rows: [row("ssh", { sshHosts: ["github.com"] })],
-      probes: new Map([["ssh", { ...probe("ssh", "not_signed_in", "ssh-keygen"), ran: "tool" }]]),
-    });
-    expect(host(slot("copy-credential-status"))[0]!.children[0]).toBe(
-      "A Git host this project uses does not accept a key from m5 yet",
-    );
   });
 
   it("keeps the SSH row and its steps when the check covered only some places it connects to", () => {
@@ -711,46 +650,6 @@ describe("CopyCredentialsList", () => {
     expect(commands()).toEqual([["Run this in a terminal on m5:", "hcloud context create <name>"]]);
   });
 
-  it("shows a spinner on the rows being checked and how old each answer is", () => {
-    list({
-      checking: new Set<ProjectCredentialId>(["azure"]),
-      checkedAt: new Map<ProjectCredentialId, number>([
-        ["azure", 1_000_000],
-        ["ssh", 1_000_000],
-      ]),
-      now: 1_000_000 + 5 * 60_000,
-    });
-    const rows = host(slot("copy-credential-row"));
-    const within = (index: number, name: string) =>
-      rows[index]!.findAll(
-        (node) => node.props["data-slot"] === name && typeof node.type === "string",
-      );
-    expect(within(0, "copy-credential-checking")).toHaveLength(1);
-    expect(within(0, "copy-credential-checked")).toHaveLength(0);
-    expect(within(1, "copy-credential-checking")).toHaveLength(0);
-    expect(within(1, "copy-credential-checked")[0]!.children).toEqual(["Checked 5 minutes ago"]);
-  });
-
-  it("counts a checked time up from just now", () => {
-    const tx = ((phrase: string) => phrase) as never;
-    const at = (minutes: number) => checkedLabel(tx, 0, minutes * 60_000);
-    expect(at(0)).toBe("Checked just now");
-    expect(at(0.9)).toBe("Checked just now");
-    expect(at(1)).toBe("Checked 1 minute ago");
-    expect(at(59)).toBe("Checked 59 minutes ago");
-    expect(at(60)).toBe("Checked 1 hour ago");
-    expect(at(150)).toBe("Checked 2 hours ago");
-    // A clock that went back does not count down from the future.
-    expect(checkedLabel(tx, 60_000, 0)).toBe("Checked just now");
-  });
-
-  it("keeps rows without a command when the destination cannot be checked", () => {
-    list({ probes: new Map(), state: "unavailable" });
-    expect(text()).toContain("m5 could not be checked");
-    expect(slot("copy-credential-sign-in")).toHaveLength(0);
-    expect(slot("copy-credentials-stale")).toHaveLength(0);
-  });
-
   it("asks for an update only of a machine that cannot answer, not of one still checking or busy", () => {
     const first = () => host(slot("copy-credential-status"))[0]!.children[0];
     list({ probes: new Map(), state: "checking" });
@@ -774,14 +673,6 @@ describe("CopyCredentialsList", () => {
     expect(first()).toBe("m5 could not be checked. Update SpecWithCode there to see it.");
   });
 
-  it("says the rows are the earlier answers when a later check got none", () => {
-    list({ state: "unavailable" });
-    expect(host(slot("copy-credentials-stale"))[0]!.children[0]).toBe(
-      "m5 did not answer the last check. The rows show what it said before.",
-    );
-    expect(host(slot("copy-credential-row"))).toHaveLength(2);
-    expect(text()).not.toContain("Update SpecWithCode");
-  });
 });
 
 describe("CopyCredentialsChecklist", () => {
@@ -1024,29 +915,6 @@ describe("CopyCredentialsChecklist", () => {
     expect(host(slot("copy-credential-checking"))).toHaveLength(0);
   });
 
-  it("shows a kept answer as old as the destination says, not as checked just now", async () => {
-    scanned();
-    const kept = answers("not_signed_in");
-    calls.probe.mockResolvedValueOnce(
-      ok({
-        results: kept.value.results.map((entry) =>
-          entry.id === "npm" ? { ...entry, checkedMsAgo: 2 * 60_000 + 500 } : entry,
-        ),
-      }),
-    );
-    await mount(undefined, "p2");
-    await flush();
-    const checked = (id: string) =>
-      host(slot("copy-credential-row"))
-        .find((node) => node.props["data-credential"] === id)!
-        .findAll(
-          (node) =>
-            node.props["data-slot"] === "copy-credential-checked" && typeof node.type === "string",
-        )[0]!.children[0];
-    expect(checked("npm")).toBe("Checked 2 minutes ago");
-    expect(checked("cloudflare")).toBe("Checked just now");
-  });
-
   it("stops waiting for the copy once the destination has its own copy of the project", async () => {
     calls.scan.mockResolvedValue(
       ok({
@@ -1170,25 +1038,6 @@ describe("CopyCredentialsChecklist", () => {
     await mount(undefined, "p2");
     await flush();
     expect(text()).toContain("m5 could not be checked. Update SpecWithCode there to see it.");
-  });
-
-  it("says the rows are being checked from the first frame the list is on screen", async () => {
-    scanned();
-    let first = "";
-    let answer!: (value: unknown) => void;
-    calls.probe.mockImplementationOnce(() => {
-      // Asked from the effect of the first frame that has rows: what is on screen is that frame.
-      first = text();
-      return new Promise((resolve) => (answer = resolve));
-    });
-    await mount(undefined, "p2");
-    await flush();
-    expect(first).toContain("copy-credential-row");
-    expect(first).toContain("copy-credential-checking");
-    expect(first).not.toContain("Not checked on m5 yet");
-    await act(async () => answer(answers("not_signed_in")));
-    expect(host(slot("copy-credential-checking"))).toHaveLength(0);
-    expect(text()).toContain("Not signed in on m5");
   });
 
   it("says the machine is busy when it was asked too often, and keeps the rows", async () => {

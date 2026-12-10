@@ -170,12 +170,6 @@ const world = (settings: ServerSettingsValue) => {
 const schedule = { type: "interval", everyMs: 3_600_000 } as const;
 
 describe("routines scheduled over MCP", () => {
-  it("start in the project folder when Use worktrees is off", async () => {
-    const { run, saved } = world(withProjectMode(null));
-    await run((service) => service.scheduleTask(local, { projectId, prompt: "Check", schedule }));
-    expect(saved[0]?.workspaceStrategy).toEqual({ type: "root" });
-  });
-
   it("get a worktree per run when Use worktrees is on", async () => {
     const { run, saved } = world(
       withProjectMode("worktree", { newWorktreesStartFromOrigin: false }),

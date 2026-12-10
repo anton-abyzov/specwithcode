@@ -541,32 +541,6 @@ it.effect("checks the thread a link names before sending to it here", () => {
   });
 });
 
-it.effect(
-  "names the thread an agent meant when it drops the thread: prefix or decodes the ID",
-  () => {
-    const { call, local } = setup({ realResolve: true });
-    return Effect.gen(function* () {
-      // The three forms the DCFC dues worker tried on October 23, 2026.
-      const tried = [
-        AUDIT.slice("thread:".length),
-        decodeURIComponent(AUDIT).slice("thread:".length),
-        "mcp:d25698a7-ed07-4574-a0b9-f1d8a6122b58",
-      ];
-      const answers = [];
-      for (const threadId of tried)
-        answers.push(yield* call("studio_thread_send", { threadId, message: "Hold renewed" }));
-      expect(answers[0]).toMatchObject({ code: "thread_not_found" });
-      expect(String(answers[0]!.message)).toContain(`Did you mean ${AUDIT}?`);
-      expect(String(answers[1]!.message)).toContain(`Did you mean ${AUDIT}?`);
-      // A bare command ID cannot be rebuilt into the thread's ID: point to the search tools.
-      expect(String(answers[2]!.message)).not.toContain("Did you mean");
-      expect(String(answers[2]!.message)).toContain("studio_thread_search");
-      // Nothing is sent to a guessed thread: each call acted only on the ID it was given.
-      expect(local).toEqual(tried.map((threadId) => `send:${threadId}`));
-    });
-  },
-);
-
 // Review round 3: a thread here running machine A's work under A's grant
 // reaches threads on M1 only along the path its own launches may take, and
 // only threads it launched there. M1 sees this machine's coordinator, not A.

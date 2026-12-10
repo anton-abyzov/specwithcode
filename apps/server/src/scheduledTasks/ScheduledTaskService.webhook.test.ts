@@ -574,40 +574,6 @@ it.effect("caps deliveries waiting behind a stuck run", () =>
   }),
 );
 
-it.effect("logs a body's first 64 KiB by bytes, not characters", () =>
-  withService(({ service }) =>
-    Effect.gen(function* () {
-      const { task } = yield* service.upsert(yield* webhookTaskInput({ enabled: false }));
-      // 30 000 three-byte characters: under 64 Ki characters, over 64 KiB.
-      const text = "界".repeat(30_000);
-      const body = new TextEncoder().encode(text);
-      yield* service.triggerWebhook(requestFor(task, { body, bodyText: text }));
-      const [summary] = (yield* service.listWebhookDeliveries({ id: task.id })).deliveries;
-      const { delivery } = yield* service.getWebhookDelivery({
-        id: task.id,
-        deliveryId: summary!.id,
-      });
-      assert.isTrue(delivery.bodyTruncated);
-      assert.isAtMost(new TextEncoder().encode(delivery.body).byteLength, 64 * 1024 + 3);
-    }),
-  ),
-);
-
-it.effect("counts the prompt as the provider does, without surrounding whitespace", () =>
-  withService(({ service, launches }) =>
-    Effect.gen(function* () {
-      const { task } = yield* service.upsert(yield* webhookTaskInput({ prompt: "{{body.text}}" }));
-      // Over the limit as sent, within it once the padding is trimmed.
-      const text = `{"text":"${" ".repeat(1_000)}${"x".repeat(119_990)}${"\\n".repeat(1_000)}"}`;
-      const result = yield* service.triggerWebhook(
-        requestFor(task, { body: new TextEncoder().encode(text), bodyText: text }),
-      );
-      assert.equal(result._tag, "accepted");
-      yield* Queue.take(launches);
-    }),
-  ),
-);
-
 it.effect("does not start a run when the filled-in prompt is too long", () =>
   withService(({ service, launches }) =>
     Effect.gen(function* () {

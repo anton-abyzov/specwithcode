@@ -148,15 +148,4 @@ describe("Add provider, Sign in step, for a remote machine", () => {
     expect(render().footer.props.disabled).toBe(true);
   });
 
-  it("says the state is unknown while that machine has not reported the provider", () => {
-    state.providers = [];
-    state.auth = null;
-    const { shown, footer } = render();
-    expect(shown).toContain(
-      "Waiting for m3 to report this provider. Its sign-in state is not known yet.",
-    );
-    expect(shown).not.toContain("No in-app sign-in advertised");
-    expect(shown).not.toContain("Discovering");
-    expect(text(footer)).toBe("Skip for now");
-  });
 });

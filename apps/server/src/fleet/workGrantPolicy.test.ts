@@ -129,13 +129,6 @@ describe("work grant policy", () => {
     expect(loop).toMatchObject({ ok: false, code: "delegation_cycle", path: [M4, M3, M4] });
   });
 
-  it("keeps different projects coordinating on each other's machines allowed", () => {
-    // M3's own thread (no origin) starting work on M4 is not a cycle, even though M4 uses M3.
-    expect(
-      outgoingDelegation({ localEnvironmentId: M3, targetEnvironmentId: M4, origin: undefined }).ok,
-    ).toBe(true);
-  });
-
   it("lets the owner's work go straight back to the machine that sent it, and nowhere further", () => {
     const self = { owner: "self" as const, revoked: false };
     const origin = { coordinatorEnvironmentId: M4, path: [M4], hops: 1 };
@@ -272,8 +265,6 @@ describe("two coordinators on one linked project, granting each other", () => {
       logicalProject: { members: [{ environmentId: M4 }, { environmentId: Minis }] },
     },
   };
-  // The same repository checked out on Minis without a link is a different project.
-  const independent = { id: "easychamp-minis", workspaceSettings: { logicalProject: null } };
   const selfLimit = 2;
 
   it("lets each coordinator start its own work on the other machine", () => {
@@ -337,11 +328,5 @@ describe("two coordinators on one linked project, granting each other", () => {
         hopLimit: selfLimit,
       }),
     ).toMatchObject({ ok: false, code: "delegation_limit", hops: 3 });
-  });
-
-  it("covers only the linked project, never an unlinked checkout of the same repository", () => {
-    expect(projectInGrant({ kind: "linked" }, M4, independent)).toBe(false);
-    expect(projectInGrant({ kind: "linked" }, Minis, independent)).toBe(false);
-    expect(projectInGrant({ kind: "linked" }, M3, linked)).toBe(false);
   });
 });

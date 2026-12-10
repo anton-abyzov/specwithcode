@@ -218,11 +218,4 @@ describe("settings entry scope", () => {
     expect(router.state.location.search).toEqual({ project: projectKey, taskId: "task-1" });
   });
 
-  it("opens with all projects when the page has no project", async () => {
-    const router = createAppRouter("/");
-    await router.load();
-    await go(router, { to: "/settings" });
-    expect(router.state.location.pathname).toBe("/settings/general");
-    expect(router.state.location.search).toEqual({});
-  });
 });

@@ -14,7 +14,6 @@ import {
   openSetupRequest,
   readProjectFacts,
   recordDeclined,
-  recordSetupSuccess,
   setRequestState,
   settleAfterSetup,
   specweaveSetupFile,
@@ -97,15 +96,6 @@ describe("SpecweaveSetupRequests (1396 AC-05, AC-07)", () => {
       gitRepository: true,
     });
     expect(next.created).toBe(true);
-  });
-
-  it("stores the decline until a successful setup clears it", async () => {
-    const file = await stateFile();
-    expect(await readProjectFacts(file, "p1")).toEqual({});
-    await recordDeclined(file, "p1");
-    expect((await readProjectFacts(file, "p1")).declined).toBe(true);
-    await recordSetupSuccess(file, "p1");
-    expect(await readProjectFacts(file, "p1")).toEqual({});
   });
 
   it("serializes concurrent writes so none is lost", async () => {

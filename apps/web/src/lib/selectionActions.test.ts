@@ -246,7 +246,7 @@ describe("selection action gestures", () => {
     expect(surface.onSelection).toHaveBeenCalledOnce();
   });
 
-  it.each(["Escape", "pointercancel"])(
+  it.each(["Escape", "pointercancel", "scroll"])(
     "%s dismisses pending actions and ignores a late selectionchange",
     (reason) => {
       const surface = createSelectionSurface();
@@ -326,7 +326,7 @@ describe("interactive selection actions", () => {
     expect(surface.onDismiss).not.toHaveBeenCalled();
   });
 
-  it.each(["outside press", "Escape"])(
+  it.each(["outside press", "Escape", "scroll"])(
     "%s dismisses an interactive popover without recapturing its text",
     (reason) => {
       const surface = createSelectionSurface({ interactiveActions: true });

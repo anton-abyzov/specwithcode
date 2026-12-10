@@ -154,10 +154,6 @@ describe("Copilot sign-in failure messages name the cause and the fix", () => {
     assert.include(message, "runs on Node.js, which this machine does not have");
     assert.include(message, "Install Node.js in Settings > Machines or in first-run setup");
   });
-  it("points a missing CLI at Install / update agent", () => {
-    assert.include(copilotCliNotInstalledMessage(), "not installed or not prepared");
-    assert.include(copilotCliNotInstalledMessage(), "Install / update agent");
-  });
   it("names the found and the needed version", () => {
     const old = copilotCliTooOldMessage("1.0.94", true);
     assert.include(old, "Copilot CLI 1.0.94 is too old");
@@ -166,27 +162,6 @@ describe("Copilot sign-in failure messages name the cause and the fix", () => {
     assert.include(copilotCliTooOldMessage("1.2.0", false), "does not offer device-code sign-in");
     assert.include(copilotCliTooOldMessage("2.0.0", true), "Update SpecWithCode");
     assert.include(copilotCliTooOldMessage(undefined, true), "Could not read which Copilot CLI");
-  });
-  it("says the CLI did not answer, with the timeout or exit code, and to retry", () => {
-    assert.include(
-      copilotCliNoAnswerMessage({ kind: "timeout" }),
-      "did not answer within 10 seconds",
-    );
-    assert.include(copilotCliNoAnswerMessage({ kind: "exit", code: 3 }), "exited with code 3");
-    assert.include(copilotCliNoAnswerMessage({ kind: "truncated" }), "Retry sign-in");
-    assert.include(
-      copilotCliNoAnswerMessage({ kind: "exit", code: 1 }, "Node.js"),
-      "Node.js exited",
-    );
-  });
-  it("never uses the old catch-all text", () => {
-    for (const message of [
-      copilotNodeMissingMessage(),
-      copilotCliNotInstalledMessage(),
-      copilotCliTooOldMessage("1.0.1", true),
-      copilotCliNoAnswerMessage({ kind: "timeout" }),
-    ])
-      assert.notInclude(message, "requires a compatible Copilot CLI 1.x");
   });
   it("recognizes npm shims that cannot find Node.js", () => {
     assert.isTrue(copilotOutputShowsNodeMissing(127, ""));

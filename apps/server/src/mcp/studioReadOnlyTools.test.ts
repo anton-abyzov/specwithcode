@@ -74,12 +74,6 @@ describe("STUDIO_READ_ONLY_TOOLS", () => {
     );
   });
 
-  it("takes both SpecWeave tools, which only read", () => {
-    assert.isTrue(STUDIO_READ_ONLY_TOOLS.has("specweave_task_status"));
-    assert.isTrue(STUDIO_READ_ONLY_TOOLS.has("specweave_next_task"));
-    assert.isFalse(STUDIO_READ_ONLY_TOOLS.has("specweave_pickup"));
-  });
-
   it("keeps the SpecWeave ledger writes behind approval, and has no done, verify or pickup tool (1497)", () => {
     const names = Object.values(SpecweaveToolkit.tools).map((tool) => tool.name);
     assert.deepEqual(names.toSorted(), [

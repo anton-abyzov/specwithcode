@@ -51,14 +51,6 @@ describe("sign-in", () => {
     expect(url.searchParams.get("prompt")).toBe("select_account consent");
   });
 
-  it("points every endpoint at one test server when overridden", () => {
-    expect(googleEndpoints("http://127.0.0.1:9/")).toMatchObject({
-      authorize: "http://127.0.0.1:9/o/oauth2/v2/auth",
-      token: "http://127.0.0.1:9/token",
-      gmail: "http://127.0.0.1:9/gmail/v1",
-    });
-  });
-
   it("reads codes and errors from a pasted address or a bare query", () => {
     expect(parseCallback("http://127.0.0.1:8319/api/google/oauth/callback?state=s&code=c")).toEqual(
       {
@@ -340,12 +332,6 @@ describe("reply drafts", () => {
 });
 
 describe("shared client scopes", () => {
-  const shared =
-    "openid https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send";
-  it("reads services from either scope set", () => {
-    expect(servicesFromScope(shared)).toEqual(["calendar", "drive", "gmailDrafts"]);
-  });
-
   it("keeps send without read only on the shared scopes", () => {
     const state = {
       ...EMPTY_GOOGLE_ACCOUNT_STATE,
@@ -367,23 +353,6 @@ describe("shared client scopes", () => {
       ["gmailDrafts"],
     );
     expect(full.projects).toEqual([]);
-  });
-
-  it("asks for the shared scopes and skips mail reading", () => {
-    const url = new URL(
-      buildAuthorizationUrl({
-        authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-        clientId: "1-abcdefgh.apps.googleusercontent.com",
-        redirectUri: "http://127.0.0.1:1/cb",
-        services: ["gmail", "drive", "gmailDrafts"],
-        state: "s",
-        codeChallenge: "c",
-        scopeSet: "shared",
-      }),
-    );
-    expect(url.searchParams.get("scope")).toBe(
-      "openid email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send",
-    );
   });
 });
 

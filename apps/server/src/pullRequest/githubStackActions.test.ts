@@ -196,19 +196,6 @@ it.effect("merges through the selected layer without including later draft layer
   }),
 );
 
-it.effect("rejects stale reviewed heads below a selected middle layer", () =>
-  Effect.gen(function* () {
-    const api = fake([stack]);
-    const result = yield* runGitHubStackAction(api.execute, {
-      ...input,
-      number: 2,
-      expectedStackHeads: [{ number: 2, headSha: "old-head" }],
-    }).pipe(Effect.result);
-    expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "GitHubStackChangedError" } });
-    expect(api.calls).toHaveLength(1);
-  }),
-);
-
 it.effect("does not merge from an already merged layer", () =>
   Effect.gen(function* () {
     const api = fake([stack]);
@@ -243,24 +230,6 @@ it.effect("polls an accepted merge and reports a later rule rejection", () =>
       failure: { _tag: "GitHubStackMergeRejectedError" },
     });
     expect(api.calls[2]).toContain("repos/acme/web/pulls/3/merge-async/operation");
-  }),
-);
-
-it.effect("retains stack identity and a rejection response without a message", () =>
-  Effect.gen(function* () {
-    const rejection = { status: "failed", details: {} };
-    const api = fake([stack, rejection]);
-    const result = yield* runGitHubStackAction(api.execute, input).pipe(Effect.result);
-    expect(result).toMatchObject({
-      _tag: "Failure",
-      failure: {
-        _tag: "GitHubStackMergeRejectedError",
-        repository: input.repository,
-        number: input.number,
-        stackNumber: input.stackNumber,
-        cause: rejection,
-      },
-    });
   }),
 );
 

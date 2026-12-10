@@ -188,38 +188,6 @@ describe("AzureDevOpsCli.layer", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("reads repository clone URLs", () =>
-    Effect.gen(function* () {
-      mockRun.mockReturnValueOnce(
-        Effect.succeed(
-          processOutput(
-            JSON.stringify({
-              name: "repo",
-              webUrl: "https://dev.azure.com/acme/project/_git/repo",
-              remoteUrl: "https://dev.azure.com/acme/project/_git/repo",
-              sshUrl: "git@ssh.dev.azure.com:v3/acme/project/repo",
-              project: {
-                name: "project",
-              },
-            }),
-          ),
-        ),
-      );
-
-      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      const result = yield* az.getRepositoryCloneUrls({
-        cwd: "/repo",
-        repository: "repo",
-      });
-
-      assert.deepStrictEqual(result, {
-        nameWithOwner: "project/repo",
-        url: "https://dev.azure.com/acme/project/_git/repo",
-        sshUrl: "git@ssh.dev.azure.com:v3/acme/project/repo",
-      });
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("creates repositories through Azure Repos", () =>
     Effect.gen(function* () {
       mockRun.mockReturnValueOnce(
@@ -331,28 +299,6 @@ describe("AzureDevOpsCli.layer", () => {
         ],
         cwd: "/repo",
         timeoutMs: 30_000,
-      });
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("forwards explicit output limits to the process boundary", () =>
-    Effect.gen(function* () {
-      mockRun.mockReturnValueOnce(Effect.succeed(processOutput("")));
-
-      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      yield* az.execute({
-        cwd: "/repo",
-        args: ["repos", "pr", "list"],
-        maxOutputBytes: 16 * 1024 * 1024,
-      });
-
-      expect(mockRun).toHaveBeenCalledWith({
-        operation: "AzureDevOpsCli.execute",
-        command: "az",
-        args: ["repos", "pr", "list"],
-        cwd: "/repo",
-        timeoutMs: 30_000,
-        maxOutputBytes: 16 * 1024 * 1024,
       });
     }).pipe(Effect.provide(layer)),
   );

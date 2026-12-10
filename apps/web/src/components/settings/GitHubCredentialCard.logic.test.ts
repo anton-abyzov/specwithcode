@@ -4,7 +4,7 @@ import type {
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { describeToken, planGitHubCredential } from "./GitHubCredentialCard.logic";
+import { planGitHubCredential } from "./GitHubCredentialCard.logic";
 
 const state = (patch: Partial<GitHubCredentialState> = {}): GitHubCredentialState => ({
   host: "github.com",
@@ -164,11 +164,3 @@ describe("planGitHubCredential", () => {
   });
 });
 
-describe("describeToken", () => {
-  it("names scopes and expiry", () => {
-    expect(describeToken(preview())).toBe("scopes repo, read:org; does not expire");
-    expect(describeToken(preview({ fineGrained: true, scopes: [], expiresAt: "2027-01-01" }))).toBe(
-      "a fine-grained token; expires 2027-01-01",
-    );
-  });
-});

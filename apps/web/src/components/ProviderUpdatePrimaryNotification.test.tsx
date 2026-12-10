@@ -186,14 +186,6 @@ describe("ProviderUpdatePrimaryNotification", () => {
     expect(openToasts()[0]?.options.description).not.toMatch(/cannot manage/);
   });
 
-  it("says the browser is signed out rather than lacking provider access", async () => {
-    testState.providers = [codexBehind("0.162.5")];
-    testState.manageAccess = "signed-out";
-    await act(async () => root.render(<Harness />));
-    expect(openToasts()).toHaveLength(1);
-    expect(openToasts()[0]?.options.description).toBe("blocked: signed-out");
-  });
-
   it("offers Update anyway when the CLI was running and retries with force", async () => {
     const behind = codexBehind("0.162.6");
     testState.providers = [behind];

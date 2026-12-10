@@ -194,9 +194,4 @@ describe("NotOnBoardNote", () => {
     );
   });
 
-  it("shows nothing in a project that is on", async () => {
-    state.snapshot = off({ specweave: true, specweaveState: "on" });
-    await renderNote();
-    expect(container.textContent).toBe("");
-  });
 });

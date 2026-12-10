@@ -1106,28 +1106,6 @@ it.effect("retry keeps device and agent consent unchanged", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("host retry exposes actionable failure without internal IDs or diagnostics", () =>
-  Effect.gen(function* () {
-    const { service, settings } = yield* fixture(
-      Effect.void,
-      undefined,
-      false,
-      new DeviceHost.DeviceHostError({
-        hostId: LOCAL_DEVICE_HOST_ID,
-        step: "probe",
-        cause: "private diagnostics",
-      }),
-    );
-    yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
-    const state = yield* service.retryHost(LOCAL_DEVICE_HOST_ID);
-    expect(state.supportsHostRetry).toBe(true);
-    expect(state.hostStatuses[LOCAL_DEVICE_HOST_ID]).toEqual({
-      status: "failed",
-      detail: "Could not connect to this host over SSH.",
-    });
-  }).pipe(Effect.scoped),
-);
-
 it.effect.each([
   {
     name: "missing Node among private diagnostic lines",

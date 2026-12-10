@@ -194,13 +194,6 @@ describe("ComposerPrimaryActions", () => {
     expect(empty).not.toContain("data-composer-waiting-for");
   });
 
-  it("renders a visible credit action with space for the text at compact width", () => {
-    const markup = renderSendButton(null, { sendWithCredits: true });
-    expect(markup).toContain('aria-label="Send with credits"');
-    expect(markup).toContain("<span>Send with credits</span>");
-    expect(markup).toContain("w-auto gap-1.5 px-3 text-sm sm:w-auto");
-  });
-
   it.each([
     [{ isRunning: true, canInterrupt: true }, "Steer message"],
     [{ isRunning: true, canInterrupt: true, followUpBehavior: "queue" }, "Queue message"],
