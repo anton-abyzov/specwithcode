@@ -623,7 +623,7 @@ it.live(
         subject: "cloud-connect",
         proofKeyThumbprint: phone.key.thumbprint,
         scopes: [AuthVoiceConverseScope],
-        label: "Persi Connect voice",
+        label: "SpecWithCode Connect voice",
       });
       expect(yield* approverOf(voice.token)).toBeNull();
     }).pipe(Effect.scoped, Effect.provide(layerDeviceControl())),
