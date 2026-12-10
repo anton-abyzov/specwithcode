@@ -113,8 +113,9 @@ function anchor(href: string, base = "http://127.0.0.1:9/file/page.html") {
   return { tagName: "A", href: resolved, parentElement: null, getAttribute: () => href };
 }
 
-function installLinkScript(top = false) {
+function installLinkScript(top = false, openElements: ReadonlyArray<unknown> = []) {
   const posted: unknown[] = [];
+  const timers: Array<() => void> = [];
   const parent = {
     postMessage(data: unknown) {
       posted.push(data);
@@ -128,18 +129,36 @@ function installLinkScript(top = false) {
     parent: top ? (null as unknown) : parent,
   };
   if (top) window.parent = window;
-  let listener: ((event: Record<string, unknown>) => void) | null = null;
+  const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   runInNewContext(HTML_FILE_LINK_SCRIPT, {
     window,
     parent: window.parent,
     location: window.location,
-    addEventListener: (_type: string, fn: (event: Record<string, unknown>) => void) => {
-      listener = fn;
+    document: { querySelectorAll: () => openElements },
+    setTimeout: (fn: () => void) => timers.push(fn),
+    addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
+      listeners.set(type, fn);
     },
     URL,
   });
   return {
     posted,
+    /** A key press, then the script's deferred check after the page's own handlers. */
+    key(key: string, init: Record<string, unknown> = {}) {
+      const event = {
+        key,
+        isTrusted: init.trusted ?? true,
+        isComposing: init.isComposing ?? false,
+        defaultPrevented: false,
+        metaKey: init.metaKey ?? false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      };
+      listeners.get("keydown")?.(event);
+      if (init.pageTakesIt === true) event.defaultPrevented = true;
+      timers.splice(0).forEach((fn) => fn());
+    },
     click(
       target: { tagName: string; href?: string; parentElement: unknown },
       init: Record<string, unknown> = {},
@@ -157,13 +176,39 @@ function installLinkScript(top = false) {
           this.defaultPrevented = true;
         },
       };
-      listener?.(event);
+      listeners.get("click")?.(event);
       return event;
     },
   };
 }
 
+const ESCAPE_REPORT = { jsonrpc: "2.0", method: "ui/notifications/report-escape" };
+
 describe("the link script, running", () => {
+  it("reports a plain Escape the page left alone, so the viewer can close (1777)", () => {
+    const page = installLinkScript();
+    page.key("Escape");
+    expect(page.posted).toEqual([ESCAPE_REPORT]);
+    page.key("Enter");
+    page.key("Escape", { trusted: false });
+    page.key("Escape", { metaKey: true });
+    page.key("Escape", { isComposing: true });
+    page.key("Escape", { pageTakesIt: true });
+    expect(page.posted).toHaveLength(1);
+    // An open dialog or menu on the page answers Escape itself.
+    const shown = { getClientRects: () => [{}], closest: () => null };
+    const menuPage = installLinkScript(false, [shown]);
+    menuPage.key("Escape");
+    expect(menuPage.posted).toHaveLength(0);
+    const hidden = { getClientRects: () => [], closest: () => null };
+    const plainPage = installLinkScript(false, [hidden]);
+    plainPage.key("Escape");
+    expect(plainPage.posted).toEqual([ESCAPE_REPORT]);
+    const top = installLinkScript(true);
+    top.key("Escape");
+    expect(top.posted).toHaveLength(0);
+  });
+
   it("opens the link the reader clicks and ignores the rest", () => {
     const page = installLinkScript();
     const opened = page.click(anchor("https://example.com/docs"));
@@ -244,20 +289,31 @@ function installRelay(top = false) {
     document: { querySelector: () => iframe },
   };
   if (top) window.parent = window;
-  let listener: ((event: { source: unknown; data: unknown }) => void) | null = null;
+  const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   runInNewContext(HTML_FILE_RELAY_SCRIPT, {
     window,
     parent: window.parent,
     document: window.document,
-    addEventListener: (_type: string, fn: (event: { source: unknown; data: unknown }) => void) => {
-      listener = fn;
+    addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
+      listeners.set(type, fn);
     },
   });
   return {
     childInbox,
     parentInbox,
     send(source: unknown, data: unknown) {
-      listener?.({ source, data });
+      listeners.get("message")?.({ source, data });
+    },
+    key(key: string, init: Record<string, unknown> = {}) {
+      listeners.get("keydown")?.({
+        key,
+        isTrusted: init.trusted ?? true,
+        isComposing: false,
+        metaKey: init.metaKey ?? false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+      });
     },
     child,
     parent,
@@ -265,6 +321,27 @@ function installRelay(top = false) {
 }
 
 describe("the relay, running", () => {
+  it("forwards the page's Escape report and reports Escape on the wrapper itself (1777)", () => {
+    const relay = installRelay();
+    relay.send(relay.child, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
+    expect(relay.parentInbox).toEqual([
+      { jsonrpc: "2.0", method: "ui/notifications/report-escape" },
+    ]);
+    // Only the bare notification: one with an id or from elsewhere is dropped.
+    relay.send(relay.child, { jsonrpc: "2.0", id: "x", method: "ui/notifications/report-escape" });
+    relay.send({}, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
+    expect(relay.parentInbox).toHaveLength(1);
+    relay.key("Escape");
+    relay.key("Escape", { trusted: false });
+    relay.key("Escape", { metaKey: true });
+    relay.key("Enter");
+    expect(relay.parentInbox).toHaveLength(2);
+    const top = installRelay(true);
+    top.send(top.child, { jsonrpc: "2.0", method: "ui/notifications/report-escape" });
+    top.key("Escape");
+    expect(top.parentInbox).toHaveLength(0);
+  });
+
   it("forwards a file-link open and drops everything else", () => {
     const relay = installRelay();
     relay.send(relay.child, {

@@ -37,6 +37,8 @@ export function SheetFormulaBar(props: {
         value={goTo ?? props.address}
         spellCheck={false}
         data-sheet-address
+        // Escape puts back the address and leaves the field; the next one closes the viewer.
+        data-viewer-escape="own"
         onFocus={(event) => {
           setGoTo(props.address);
           event.currentTarget.select();
@@ -62,6 +64,8 @@ export function SheetFormulaBar(props: {
         readOnly={!props.editable}
         value={live ? state.text : props.value}
         data-sheet-formula
+        // While a cell is being edited here, Escape cancels the edit first.
+        data-viewer-escape={props.editing ? "own" : undefined}
         onChange={(event) => sync(event, true)}
         onSelect={(event) => {
           if (props.editing) sync(event, false);

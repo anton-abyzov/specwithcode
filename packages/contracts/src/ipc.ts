@@ -1417,6 +1417,12 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   openMicrophoneSettings?: () => Promise<void>;
   onTrackpadScrollEnd?: (listener: () => void) => () => void;
   /**
+   * Every plain Escape pressed in the window. Chromium's PDF viewer keeps the
+   * keys pressed in it from the page, so the page answers this one only while
+   * focus is in such a frame (1777).
+   */
+  onFrameEscape?: (listener: () => void) => () => void;
+  /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so
    * `navigator.language` and the default `Intl` locale are pinned to `en-US`
