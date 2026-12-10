@@ -789,7 +789,9 @@ export const layer = HttpApiBuilder.group(
             yield* noStore;
             yield* requireGrantManager;
             const fleetConfig = yield* attempt(() => readFleetConfig(config.baseDir));
-            const target = fleetConfig?.machines.find((machine) => machine.id === payload.machineId);
+            const target = fleetConfig?.machines.find(
+              (machine) => machine.id === payload.machineId,
+            );
             if (target === undefined)
               return yield* new EnvironmentHttpBadRequestError({
                 message: new FleetError("unknown-machine").message,
@@ -826,10 +828,13 @@ export const layer = HttpApiBuilder.group(
               return yield* new EnvironmentHttpInternalServerError({
                 message: `${target.label} did not approve the code (HTTP ${String(answer.status)}). Try again.`,
               });
-            yield* Effect.logInfo("Approved this app's device on a fleet machine with its fleet key.", {
-              machineId: target.id,
-              status: decoded.value.status,
-            });
+            yield* Effect.logInfo(
+              "Approved this app's device on a fleet machine with its fleet key.",
+              {
+                machineId: target.id,
+                status: decoded.value.status,
+              },
+            );
             return decoded.value;
           }),
         )
