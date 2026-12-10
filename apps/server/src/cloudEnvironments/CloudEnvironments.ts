@@ -305,8 +305,10 @@ export const layer = Layer.effect(
           }).pipe(Effect.map((added) => added.id));
         },
         allowWorkers: (fleetMachineId) =>
-          // Once the owner has acted here (allowed at any level, or a grant that was
-          // stopped, revoked or expired), the automatic allow steps aside for good.
+          // Once a grant exists at any level (or was revoked or expired), the automatic
+          // allow steps aside for good. A Stop removes the grant, so a Stop inside the
+          // first 10 minutes after the join, before the sweep sees a manual Allow, can be
+          // allowed again; the retry window ends there (reviewed as acceptable, 1724).
           grants.status(fleetMachineId).pipe(
             Effect.flatMap((current) =>
               current.status !== "not_allowed"
