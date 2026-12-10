@@ -80,9 +80,9 @@ export function agentMemoryNotice(input: {
   const limit = formatBytes(limitBytes);
   return {
     text: [
-      `SpecWithCode ended \`${ended.command}\` (process ${ended.pid}, ${formatBytes(ended.rssBytes)})`,
+      `Persi ended \`${ended.command}\` (process ${ended.pid}, ${formatBytes(ended.rssBytes)})`,
       `because agent work on this machine reached its memory limit of ${limit}.`,
-      "The limit keeps the machine and SpecWithCode answering while checks run.",
+      "The limit keeps the machine and Persi answering while checks run.",
       "Run fewer heavy checks at once (typechecks, builds, test suites), then run it again.",
     ].join(" "),
     notification: {

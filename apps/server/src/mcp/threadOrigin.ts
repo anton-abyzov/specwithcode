@@ -11,7 +11,7 @@ import type { WorkGrantContext } from "./workGrantAccess.ts";
 
 /**
  * The app that sends fleet work between machines, as the badge names it.
- * Threads recorded as "SpecWithCode" show as Persi through `threadOriginDisplayLabel`.
+ * Threads recorded as "SpecWithCode" show as Persi through `threadOriginDisplayLabel`. (persi-rename-keep)
  */
 export { FLEET_ORIGIN_APP_LABEL };
 

@@ -352,7 +352,7 @@ vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => (state.primaryRegistered ? "primary" : null),
   useUnreachableEnvironmentIds: () =>
     new Set([...noUnreachableEnvironments, ...state.offlineHosts]),
-  // This window is not signed in to SpecWithCode Connect in these tests.
+  // This window is not signed in to Persi Connect in these tests.
   useRelayEnvironmentDiscovery: () => noRelayDiscovery,
   useEnvironment: (environmentId: string) => ({
     label: environmentId === "host" || environmentId === undefined ? "Test host" : environmentId,

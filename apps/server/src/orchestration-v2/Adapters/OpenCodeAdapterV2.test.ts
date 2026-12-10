@@ -1253,9 +1253,9 @@ describe("OpenCodeAdapterV2", () => {
       });
     const on = prompt(ADVISOR_GUIDANCE, true);
     assert.include(on, `<advisor>\n${ADVISOR_GUIDANCE}\n</advisor>`);
-    assert.include(on, "SpecWithCode orchestration");
+    assert.include(on, "Persi orchestration");
     assert.notInclude(prompt(ADVISOR_GUIDANCE, false), "<advisor>");
-    assert.notInclude(prompt(ADVISOR_GUIDANCE, false), "SpecWithCode orchestration");
+    assert.notInclude(prompt(ADVISOR_GUIDANCE, false), "Persi orchestration");
     assert.notInclude(prompt(undefined, true), "<advisor>");
   });
 

@@ -293,7 +293,7 @@ describe("LaunchAgent re-registration", () => {
     expect(next).toContain(
       "<string>/Applications/Persi.app/Contents/Resources/cli:/usr/bin</string>",
     );
-    expect(next).not.toContain("SpecWithCode");
+    expect(next).not.toContain("SpecWithCode"); // persi-rename-keep
     // A copy's executable keeps the product's name, not the copy's.
     expect(
       rewriteBundlePaths(

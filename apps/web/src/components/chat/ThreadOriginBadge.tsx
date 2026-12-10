@@ -1,6 +1,6 @@
 /**
  * Who outside this machine's own UI started a thread: an outside agent over
- * MCP ("From Claude.ai") or another machine's fleet work ("From SpecWithCode
+ * MCP ("From Claude.ai") or another machine's fleet work ("From Persi
  * · m4-studio"). Threads this machine's user or its own agents started carry
  * no origin and show nothing.
  */

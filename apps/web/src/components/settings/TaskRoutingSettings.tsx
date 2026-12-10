@@ -441,10 +441,10 @@ export function TaskRoutingSettings() {
             <AlertDialogDescription>
               {isProjectScope
                 ? tx(
-                    "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.",
+                    "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.",
                   )
                 : tx(
-                    "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.",
+                    "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.",
                   )}
             </AlertDialogDescription>
           </AlertDialogHeader>

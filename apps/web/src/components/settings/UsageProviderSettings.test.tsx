@@ -148,7 +148,7 @@ async function render(
     root.render(
       <UsageProviderSettings
         environmentId={environmentId}
-        environmentLabel="SpecWithCode Mac"
+        environmentLabel="Persi Mac"
         sources={(props.sources ?? {}) as never}
         cursorKeychainUsageEnabled={props.cursorEnabled ?? false}
         readOnly={props.readOnly ?? false}
@@ -216,7 +216,7 @@ it("offers a detected hub and adds it without the browser handling a key", async
     value: { hubs: [hub({ sourceId: "cliproxy-127.0.0.1-8317" as never })] },
   });
   await render([hub()]);
-  expect(container.textContent).toContain("CLIProxyAPI found on SpecWithCode Mac");
+  expect(container.textContent).toContain("CLIProxyAPI found on Persi Mac");
   expect(container.textContent).toContain("http://127.0.0.1:8317 · Running");
   expect(container.textContent).not.toContain("No hubs configured.");
   await act(async () => button("Add this hub")!.click());
@@ -348,12 +348,9 @@ it.each(["Copilot"])("finds agent setup by provider name %s", (query) => {
   expect(searchSettings(query)[0]).toMatchObject({ id: "providers", to: "/settings/providers" });
 });
 
-it.each(["usage providers"])(
-  "keeps quota settings discoverable under %s",
-  (query) => {
-    expect(searchSettings(query)[0]).toMatchObject({
-      id: "usage-providers",
-      title: "Usage reporting",
-    });
-  },
-);
+it.each(["usage providers"])("keeps quota settings discoverable under %s", (query) => {
+  expect(searchSettings(query)[0]).toMatchObject({
+    id: "usage-providers",
+    title: "Usage reporting",
+  });
+});

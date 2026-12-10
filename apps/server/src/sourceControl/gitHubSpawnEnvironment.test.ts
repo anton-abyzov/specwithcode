@@ -219,7 +219,7 @@ describe("spawned environments", () => {
     );
   };
 
-  it.effect("gives SpecWithCode's git the token unless the user set their own", () =>
+  it.effect("gives Persi's git the token unless the user set their own", () =>
     Effect.gen(function* () {
       setGitHubSpawnToken(TOKEN);
       const git = yield* spawnedEnv("git");

@@ -239,7 +239,7 @@ export function useVoiceDictation(
     if (!status?.supported || status.microphone !== "granted") {
       fail(
         status?.reason ??
-          "Microphone access is off for SpecWithCode. Turn it on in System Settings, then try again.",
+          "Microphone access is off for Persi. Turn it on in System Settings, then try again.",
       );
       return;
     }

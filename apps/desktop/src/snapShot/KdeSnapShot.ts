@@ -31,7 +31,7 @@ export function kdeCapturePaths(paths: KdeCapturePaths) {
 
 const KDE_CAPTURE_NAME = "Persi SnapShots";
 // Helpers installed before the rename stay valid: a name change alone never asks for an update.
-const LEGACY_KDE_CAPTURE_NAMES = ["SpecWithCode SnapShots"] as const;
+const LEGACY_KDE_CAPTURE_NAMES = ["SpecWithCode SnapShots"] as const; // persi-rename-keep
 
 export function kdeCaptureDesktopEntry(executable: string, name = KDE_CAPTURE_NAME): string {
   return [
@@ -120,8 +120,7 @@ export class KdeCaptureSetup {
       if (!bundle)
         return {
           status: "error",
-          message:
-            "The capture helper is missing from this build. Update or reinstall SpecWithCode.",
+          message: "The capture helper is missing from this build. Update or reinstall Persi.",
         };
       const current = [KDE_CAPTURE_NAME, ...LEGACY_KDE_CAPTURE_NAMES].some(
         (name) => entry.toString() === kdeCaptureDesktopEntry(executable, name),
@@ -170,7 +169,7 @@ export class KdeCaptureSetup {
       const bundle = await regularFile(this.paths.bundle);
       if (!bundle)
         throw new Error(
-          "The capture helper is missing from this build. Update or reinstall SpecWithCode.",
+          "The capture helper is missing from this build. Update or reinstall Persi.",
         );
       await NodeFSP.mkdir(directory, { recursive: true });
       await NodeFSP.mkdir(NodePath.dirname(desktop), { recursive: true });

@@ -328,12 +328,12 @@ const checkedHandlers = <Handlers>(declarations: Declarations<Handlers>): Handle
   Struct.map(declarations, checkedHandler);
 
 export const ADVISOR_CALLER_REFUSAL =
-  "This thread is an advisor: it may only call SpecWithCode tools that read, and this one changes something, starts work or reads other threads.";
+  "This thread is an advisor: it may only call Persi tools that read, and this one changes something, starts work or reads other threads.";
 
 const advisorCallerUnknown = new OrchestratorMcpFailure({
   code: "capability_denied",
   message:
-    "SpecWithCode could not confirm that the calling thread is not an advisor, so this tool was refused. Retry in a moment.",
+    "Persi could not confirm that the calling thread is not an advisor, so this tool was refused. Retry in a moment.",
 });
 
 /**
@@ -478,11 +478,11 @@ export const SINGLE_HOP_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const SINGLE_HOP_CALLER_REFUSAL =
-  "This worker was started from another machine to do one task here and report back, so of the SpecWithCode tools that change something it may only start and steer its own work and ask the user. Do the task with the files and shell this thread has, and put the result in your reply.";
+  "This worker was started from another machine to do one task here and report back, so of the Persi tools that change something it may only start and steer its own work and ask the user. Do the task with the files and shell this thread has, and put the result in your reply.";
 
 /**
  * A worker that must stay on this machine (a single-hop work origin) reads with
- * SpecWithCode's tools and changes nothing through them beyond `SINGLE_HOP_TOOLS`.
+ * Persi's tools and changes nothing through them beyond `SINGLE_HOP_TOOLS`.
  * Whatever a tool wrote for it (memory, a plan, a routine, a project's settings,
  * another thread) would act later without the limit, on this machine or on one it
  * syncs to, so the rule is one list here and not a check in each tool. A caller

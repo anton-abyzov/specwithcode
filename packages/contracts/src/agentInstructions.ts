@@ -12,7 +12,7 @@ export const AgentInstructions = Schema.String.check(
 
 /**
  * Settings > Agents starts empty: it holds only what the user writes. The
- * rules SpecWithCode needs live in the server's runtime instructions and in
+ * rules Persi needs live in the server's runtime instructions and in
  * code, so editing or clearing this text cannot remove them.
  */
 export const DEFAULT_AGENT_INSTRUCTIONS = "";
@@ -42,10 +42,10 @@ export function userAgentInstructions(value: string | undefined): string {
  * the service or lose its newest writes (M4, October 15 and 16 2026).
  */
 export const LIVE_DATABASE_INSTRUCTIONS = `<live_database>
-Never open, copy, move or delete SpecWithCode's \`userdata/statev2.sqlite*\` files (under \`~/.specwithcode/\` or \`~/.specweave-studio/\`) with any tool, even read-only: it can crash the service. Read with \`specweave-studio db query "SELECT ..."\` or copy with \`specweave-studio db snapshot <file>\`.
+Never open, copy, move or delete Persi's \`userdata/statev2.sqlite*\` files (under \`~/.specwithcode/\` or \`~/.specweave-studio/\`) with any tool, even read-only: it can crash the service. Read with \`specweave-studio db query "SELECT ..."\` or copy with \`specweave-studio db snapshot <file>\`.
 </live_database>`;
 
-/** The user's instructions followed by the rules SpecWithCode always adds. */
+/** The user's instructions followed by the rules Persi always adds. */
 export function withServiceInstructions(instructions: string): string {
   return [instructions.trim(), LIVE_DATABASE_INSTRUCTIONS].filter(Boolean).join("\n\n");
 }

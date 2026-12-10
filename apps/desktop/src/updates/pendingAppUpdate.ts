@@ -26,7 +26,7 @@ const MAC_DIFFERENTIAL_BASE_FILE = "update.zip";
 
 // update-info.json holds {fileName, sha512, isAdminRightsRequired} and no
 // version: it is read from the download's name, which the build gives as
-// Persi-${version}-${arch}.${ext} (SpecWithCode- before the rename; any prefix
+// Persi-${version}-${arch}.${ext} (SpecWithCode- before the rename; any prefix (persi-rename-keep)
 // matches, scripts/desktop-naming.ts).
 const DOWNLOAD_NAME =
   /^.+?-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+?)?)-(?:arm64|x64|x86_64|universal|ia32|armv7l|aarch64|amd64)\.[0-9A-Za-z]+$/;

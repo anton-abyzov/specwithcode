@@ -27,7 +27,7 @@ describe("branding", () => {
     expect(branding.HOSTED_APP_CHANNEL).toBe("nightly");
     expect(branding.HOSTED_APP_CHANNEL_LABEL).toBe("Nightly");
     expect(branding.APP_STAGE_LABEL).toBe("Nightly");
-    expect(branding.APP_DISPLAY_NAME).toBe("SpecWithCode (Nightly)");
+    expect(branding.APP_DISPLAY_NAME).toBe("Persi (Nightly)");
   });
 
   it("does not label the latest hosted app channel", async () => {
@@ -38,7 +38,7 @@ describe("branding", () => {
     expect(branding.HOSTED_APP_CHANNEL).toBe("latest");
     expect(branding.HOSTED_APP_CHANNEL_LABEL).toBe("Latest");
     expect(branding.APP_STAGE_LABEL).toBe("Latest");
-    expect(branding.APP_DISPLAY_NAME).toBe("SpecWithCode");
+    expect(branding.APP_DISPLAY_NAME).toBe("Persi");
   });
 
   it("ignores unknown hosted app channels", async () => {
@@ -76,22 +76,22 @@ describe("branding logic", () => {
   it("updates the display name for nightly primary server versions", () => {
     expect(
       resolveServerBackedAppDisplayName({
-        baseName: "SpecWithCode",
-        fallbackDisplayName: "SpecWithCode (Alpha)",
+        baseName: "Persi",
+        fallbackDisplayName: "Persi (Alpha)",
         fallbackStageLabel: "Alpha",
         primaryServerVersion: "0.0.28-nightly.20260616.12",
       }),
-    ).toBe("SpecWithCode (Nightly)");
+    ).toBe("Persi (Nightly)");
   });
 
   it("keeps the fallback display name for malformed nightly primary server versions", () => {
     expect(
       resolveServerBackedAppDisplayName({
-        baseName: "SpecWithCode",
-        fallbackDisplayName: "SpecWithCode (Alpha)",
+        baseName: "Persi",
+        fallbackDisplayName: "Persi (Alpha)",
         fallbackStageLabel: "Alpha",
         primaryServerVersion: "0.0.28-nightly.20260616",
       }),
-    ).toBe("SpecWithCode (Alpha)");
+    ).toBe("Persi (Alpha)");
   });
 });

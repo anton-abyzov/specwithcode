@@ -87,7 +87,7 @@ export function buildCloudInit(input: CloudInitInput): string {
   const ssh = input.origin === "ssh";
   const head = ssh
     ? `#!/bin/bash
-# SpecWithCode Connect via SSH ${input.environmentKey}.
+# Persi Connect via SSH ${input.environmentKey}.
 # Holds a single-use enrolment code only (it expires in 30 minutes).
 main() {
 set -euo pipefail
@@ -98,7 +98,7 @@ command -v apt-get >/dev/null 2>&1 || { echo "SPECWITHCODE_UNSUPPORTED: this hos
 command -v loginctl >/dev/null 2>&1 || { echo "SPECWITHCODE_UNSUPPORTED: this host has no systemd login manager (loginctl)."; exit 3; }
 `
     : `#!/bin/bash
-# SpecWithCode cloud environment ${input.environmentKey}.
+# Persi cloud environment ${input.environmentKey}.
 # Holds a single-use enrolment code only (it expires in 30 minutes).
 set -euo pipefail
 umask 077
@@ -145,7 +145,7 @@ ${
     ? `# A host already linked to Connect keeps that link: it may be another account's, and the
 # code cannot prove otherwise. Say what to do rather than replace it.
 if as_user 'specwithcode connect status --json' 2>/dev/null | grep -q '"linked": *true'; then
-  echo "SPECWITHCODE_UNSUPPORTED: this host is already linked to SpecWithCode Connect. If it is not in your fleet, run 'specwithcode connect unlink' on it as $USER_NAME, then Connect via SSH again."
+  echo "SPECWITHCODE_UNSUPPORTED: this host is already linked to Persi Connect. If it is not in your fleet, run 'specwithcode connect unlink' on it as $USER_NAME, then Connect via SSH again."
   exit 3
 fi
 `

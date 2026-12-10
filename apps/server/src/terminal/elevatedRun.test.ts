@@ -607,9 +607,7 @@ describe("administrator code-block runs", () => {
   it("tells the person at the Mac who asks and what will run", async () => {
     await run("sudo cp /Library/Preferences/a.plist /Library/Preferences/a.bak\necho second line");
     const label = NodeFS.readFileSync(NodePath.join(state, "shown-label"), "utf8");
-    expect(label).toContain(
-      "SpecWithCode wants to run a command as administrator on Anton M5MAX PRO.",
-    );
+    expect(label).toContain("Persi wants to run a command as administrator on Anton M5MAX PRO.");
     expect(label).toContain("Thread: iPhone camera missing");
     expect(label).toContain("Asked from: Anton's iPhone");
     expect(label).toContain(
@@ -3074,12 +3072,10 @@ describe("elevationPromptLabel", () => {
       elevation: { threadTitle: 'Fix "it"\r\nThread: other' },
     });
     const lines = label.split("\n");
-    expect(lines[0]).toBe(
-      "SpecWithCode wants to run a command as administrator on M5 Password accepted.",
-    );
+    expect(lines[0]).toBe("Persi wants to run a command as administrator on M5 Password accepted.");
     expect(lines).toContain('Thread: Fix "it" Thread: other');
     expect(lines).toContain(
-      "Used only by this Mac's isolated sudo authentication helper. SpecWithCode's app, server, and logs never see or store it.",
+      "Used only by this Mac's isolated sudo authentication helper. Persi's app, server, and logs never see or store it.",
     );
     const command = lines[lines.indexOf("Command:") + 1] ?? "";
     expect(command.startsWith("sudo rm -rf /Library/x")).toBe(true);
@@ -3097,7 +3093,7 @@ describe("elevationPromptLabel", () => {
     });
     expect(label).toContain("echo step 0\necho step 1\necho step 2\n");
     expect(label).toContain("…\nsudo rm -rf /Library/Important\n");
-    expect(label).toContain("more lines. Read the whole command in SpecWithCode first.");
+    expect(label).toContain("more lines. Read the whole command in Persi first.");
   });
 });
 
@@ -3129,7 +3125,7 @@ describe("the dialog's command lines", () => {
   it("says so when administrator lines do not fit", () => {
     const many = Array.from({ length: 9 }, (_, index) => `sudo rm /Library/x${index}`);
     expect(label([...filler, ...many].join("\n"))).toContain(
-      "4 of them as administrator. Read the whole command in SpecWithCode first.",
+      "4 of them as administrator. Read the whole command in Persi first.",
     );
   });
 });

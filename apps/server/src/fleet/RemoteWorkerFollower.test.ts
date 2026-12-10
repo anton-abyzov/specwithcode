@@ -751,7 +751,7 @@ describe("adopting the replaced coordinator's workers", () => {
         expect(row).toMatchObject({ state: "stopped", readOnly: true });
         expect(row.lastError).toBe("M1 did not let this machine take over its workers.");
       }
-      // An older SpecWithCode there has no claim at all.
+      // An older Persi there has no claim at all.
       delete world.tools.studio_coordinator_claim_epoch;
       // No claim there yet, so a later round asks again.
       expect((yield* adoption.adopt(input)).unclaimed).toEqual(["env-m1"]);

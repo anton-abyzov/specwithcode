@@ -113,17 +113,17 @@ describe("LimitHandoffCandidateList", () => {
         result={result({
           candidates: [
             stays("Minis", "no_reviewer", "Review stays here: no permitted reviewer on Minis"),
-            stays("M3", "update_needed", "Review stays here: update SpecWithCode on M3"),
+            stays("M3", "update_needed", "Review stays here: update Persi on M3"),
           ],
           waiting:
-            "Review stays here: no permitted reviewer on Minis. Review stays here: update SpecWithCode on M3.",
+            "Review stays here: no permitted reviewer on Minis. Review stays here: update Persi on M3.",
         })}
         onMove={noop}
       />,
     );
     expect(html).not.toContain("<button");
     expect(html).toContain("<li>Review stays here: no permitted reviewer on Minis</li>");
-    expect(html).toContain("<li>Review stays here: update SpecWithCode on M3</li>");
+    expect(html).toContain("<li>Review stays here: update Persi on M3</li>");
     // Once: the wait text above the list would repeat it, and is left out.
     expect(html.split("no permitted reviewer on Minis")).toHaveLength(2);
     expect(html).not.toContain("No other machine");
@@ -213,5 +213,4 @@ describe("LimitHandoffCandidateList", () => {
     expect(html).not.toContain("is out on every machine");
     expect(html).toContain("No other machine has room");
   });
-
 });

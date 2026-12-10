@@ -1235,7 +1235,7 @@ describe("releaseManagedTunnelOnShutdown", () => {
     );
   });
 
-  describe("SpecWithCode Connect origin", () => {
+  describe("Persi Connect origin", () => {
     const ownHost = `prod-${managedEndpointHashFor("prod", "user-123", "env_123")}.spec-weave.com`;
     const ownOrigin = `https://${ownHost}`;
     const tunnelConfig = {

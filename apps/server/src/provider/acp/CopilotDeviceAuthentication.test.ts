@@ -149,7 +149,7 @@ describe("owned Copilot terminal output", () => {
 });
 
 describe("Copilot sign-in failure messages name the cause and the fix", () => {
-  it("says Node.js is missing and where SpecWithCode installs it", () => {
+  it("says Node.js is missing and where Persi installs it", () => {
     const message = copilotNodeMissingMessage();
     assert.include(message, "runs on Node.js, which this machine does not have");
     assert.include(message, "Install Node.js in Settings > Machines or in first-run setup");
@@ -160,7 +160,7 @@ describe("Copilot sign-in failure messages name the cause and the fix", () => {
     assert.include(old, "1.0.95 or newer");
     assert.include(old, "Install / update agent");
     assert.include(copilotCliTooOldMessage("1.2.0", false), "does not offer device-code sign-in");
-    assert.include(copilotCliTooOldMessage("2.0.0", true), "Update SpecWithCode");
+    assert.include(copilotCliTooOldMessage("2.0.0", true), "Update Persi");
     assert.include(copilotCliTooOldMessage(undefined, true), "Could not read which Copilot CLI");
   });
   it("recognizes npm shims that cannot find Node.js", () => {

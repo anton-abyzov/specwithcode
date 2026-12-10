@@ -22,7 +22,7 @@ import {
 } from "./versionSkew";
 
 const MISMATCH_HINT =
-  "Version mismatch. Try syncing the client and server to the same SpecWithCode version.";
+  "Version mismatch. Try syncing the client and server to the same Persi version.";
 
 describe("versionSkew", () => {
   beforeEach(() => {

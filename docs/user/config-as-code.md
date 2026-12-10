@@ -1,6 +1,6 @@
 # Config as code
 
-A machine's SpecWithCode setup can live in one checked-in file, `.specwithcode/workspace.yaml`: its projects, model tracks, routines, connections and skills. Three commands work on it:
+A machine's Persi setup can live in one checked-in file, `.specwithcode/workspace.yaml`: its projects, model tracks, routines, connections and skills. Three commands work on it:
 
 | Command               | What it does                                                              |
 | --------------------- | ------------------------------------------------------------------------- |
@@ -8,7 +8,7 @@ A machine's SpecWithCode setup can live in one checked-in file, `.specwithcode/w
 | `specwithcode plan`   | Shows what differs between the file and this machine, and changes nothing |
 | `specwithcode apply`  | Makes this machine match the file                                         |
 
-The file is written in SpecWithCode's own terms and names models as `<provider>/<model>`, so one file can put Claude, Codex, Gemini and any other provider you have signed in side by side. Nothing in it belongs to one vendor.
+The file is written in Persi's own terms and names models as `<provider>/<model>`, so one file can put Claude, Codex, Gemini and any other provider you have signed in side by side. Nothing in it belongs to one vendor.
 
 The commands talk to the app running on this machine. They add nothing to the app: every change goes through a route, tool or call the app already offers, so the app's own checks, limits and Team rules apply to a change made from the file exactly as they do in Settings.
 

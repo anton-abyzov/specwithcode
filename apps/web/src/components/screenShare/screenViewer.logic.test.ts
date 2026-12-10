@@ -554,7 +554,7 @@ describe("control (1519)", () => {
       blocked: "secure_input",
       holder: "Terminal",
     });
-    expect(screenViewerControlWords(held.control)).toContain("its older SpecWithCode");
+    expect(screenViewerControlWords(held.control)).toContain("its older Persi");
     // Secure Keyboard Entry in Terminal also turns secure input on: no password field is claimed.
     expect(screenViewerControlWords(held.control)).toContain("macOS secure input is on");
     expect(screenViewerControlWords(held.control)).not.toContain("password field");
@@ -610,7 +610,7 @@ describe("control (1519)", () => {
     expect(screenViewerShowsControl(model)).toBe(true);
     expect(screenViewerCanRequestControl(model)).toBe(false);
     expect(screenViewerControlBlockWords(model)).toContain(
-      "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}.",
+      "On {machine}: turn on Persi in System Settings > Privacy & Security > {permission}.",
     );
     // A switch that reads as on while macOS refuses is named, with the step that fixes it.
     expect(screenViewerControlBlockWords(model)).toContain(
@@ -627,7 +627,7 @@ describe("control (1519)", () => {
     const asked = run([{ t: "request_control" }], model);
     expect(sent(asked.effects)).toEqual([]);
     const missing = run([state({ ...blocked, controlBlocked: "helper_missing" })], model).model;
-    expect(screenViewerControlBlockWords(missing)).toContain("update SpecWithCode");
+    expect(screenViewerControlBlockWords(missing)).toContain("update Persi");
     const unknown = run([state({ ...blocked, controlBlocked: "solar_flare" })], model).model;
     expect(screenViewerControlBlockWords(unknown)).toBe(
       "{machine} cannot be controlled right now.",

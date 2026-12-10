@@ -316,7 +316,7 @@ export const makeMuseRuntime = (input: {
             return yield* Effect.fail(
               failure(
                 new Error(
-                  "Muse Code currently accepts text and referenced workspace files in SpecWithCode.",
+                  "Muse Code currently accepts text and referenced workspace files in Persi.",
                 ),
               ),
             );
@@ -343,7 +343,7 @@ export const makeMuseRuntime = (input: {
             delivered = delivered.then(async () => {
               // Turn items are projected only from session updates; a parsed event alone reaches nobody.
               if (sessionUpdates.length === 0)
-                throw new Error("SpecWithCode is not listening for Muse Code output.");
+                throw new Error("Persi is not listening for Muse Code output.");
               for (const handler of sessionUpdates) await Effect.runPromise(handler(notification));
               for (const event of parseSessionUpdateEvent(notification).events) await emit(event);
             });
@@ -414,7 +414,7 @@ export const makeMuseRuntime = (input: {
             return yield* Effect.fail(
               failure(
                 new Error(
-                  "Muse Code finished the turn without a reply or tool call SpecWithCode could show. Update SpecWithCode, then retry.",
+                  "Muse Code finished the turn without a reply or tool call Persi could show. Update Persi, then retry.",
                 ),
               ),
             );

@@ -337,7 +337,7 @@ export async function probeAll(ctx: Ctx): Promise<Probes> {
  * it next opens and renames itself.
  */
 const DESKTOP_APP_NAMES = ["Persi.app", "SpecWithCode.app"];
-const DESKTOP_EXECUTABLES = ["Persi", "SpecWithCode"];
+const DESKTOP_EXECUTABLES = ["Persi", "SpecWithCode"]; // persi-rename-keep
 const DESKTOP_BUNDLE_ID = "com.specweave.studio";
 
 const DESKTOP_APPS = (home: string) =>

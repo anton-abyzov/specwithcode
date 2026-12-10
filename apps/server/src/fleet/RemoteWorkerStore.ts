@@ -28,7 +28,7 @@ const PRUNE_AFTER = Duration.days(30);
 
 /**
  * Who started a worker: a thread here, or an MCP client signed in from
- * outside SpecWithCode. Only a thread is woken when its worker finishes; a
+ * outside Persi. Only a thread is woken when its worker finishes; a
  * client follows its workers by reading and waiting on them.
  */
 export const RemoteWorkerLauncher = Schema.Union([

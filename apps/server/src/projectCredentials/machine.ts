@@ -41,7 +41,7 @@ export interface MachineSources {
   readonly home: string;
   /** The app's own folder: its `caches` holds the known Git hosts' keys. */
   readonly baseDir: string;
-  /** The folders SpecWithCode installed tools into, its commands folder first. */
+  /** The folders Persi installed tools into, its commands folder first. */
   readonly appFolders: () => Promise<ReadonlyArray<string>>;
   /** What a new Terminal window has; `fresh` asks the shell again. Null when no shell answered. */
   readonly terminal: (fresh: boolean) => Promise<TerminalEnvironment | null>;

@@ -120,7 +120,7 @@ describe("ProjectLink with no folder (1647)", () => {
       ),
     );
     expect(error.code).toBe("needs_update");
-    expect(error.message).toContain("Update SpecWithCode there");
+    expect(error.message).toContain("Update Persi there");
     // The kept copy did not adopt an identity it could not finish.
     expect(pair.m4.ownershipModes).toEqual([]);
     expect(

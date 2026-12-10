@@ -288,7 +288,7 @@ describe("status catalog", () => {
     ]);
     expect(services[0]).toMatchObject({
       level: "operational",
-      detail: "SpecWithCode 1.0.34 · up 3 hr",
+      detail: "Persi 1.0.34 · up 3 hr",
     });
   });
 
@@ -425,7 +425,7 @@ describe("status catalog", () => {
     expect(tailscale.level).toBe("operational");
     expect(tailscale.dependents).toEqual(["Remote machines (worker delegation)"]);
     expect(services.find((entry) => entry.id === "connect")).toMatchObject({
-      name: "SpecWithCode Connect",
+      name: "Persi Connect",
       level: "operational",
       dependents: ["Phone and browser access"],
     });

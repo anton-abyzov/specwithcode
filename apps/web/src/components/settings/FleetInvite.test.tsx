@@ -59,7 +59,16 @@ vi.mock("../../hooks/useCopyToClipboard", () => ({
 
 import { FleetInviteFailure } from "../../studio/fleet";
 import type { StudioFleetTailscaleStatus } from "@specweave-studio/contracts/studioFleet";
-import { FleetInvitePanel, ConnectLinkedNote, ConnectReadinessNotice, TailscaleReadinessNotice, countsAsTailscaleCheckFailure, fleetInviteManagedMachines, tailscaleReadinessView, useFleetInvite } from "./FleetInvite";
+import {
+  FleetInvitePanel,
+  ConnectLinkedNote,
+  ConnectReadinessNotice,
+  TailscaleReadinessNotice,
+  countsAsTailscaleCheckFailure,
+  fleetInviteManagedMachines,
+  tailscaleReadinessView,
+  useFleetInvite,
+} from "./FleetInvite";
 
 const m4 = EnvironmentId.make("env-m4");
 const invitation: StudioFleetInviteResult = {
@@ -163,7 +172,7 @@ describe("inviting this machine to another one", () => {
     expect(text(after)).toContain("no longer works");
   });
 
-  it("shows both addresses of a SpecWithCode Connect line and that it works once", async () => {
+  it("shows both addresses of a Persi Connect line and that it works once", async () => {
     const connectLine: StudioFleetInviteResult = {
       code: "swc-machine-synthetic-v2",
       url: "https://m4.tailnet.ts.net",
@@ -178,7 +187,7 @@ describe("inviting this machine to another one", () => {
     await render().create();
     const shown = text(panel(render()));
     expect(shown).toContain("m4.tailnet.ts.net over Tailscale");
-    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over SpecWithCode Connect");
+    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over Persi Connect");
     expect(shown).toContain("within an hour");
     // Revoked by its one-time credential, since it holds no session.
     button(panel(render()), "Revoke this line")!.props.onClick();
@@ -186,8 +195,8 @@ describe("inviting this machine to another one", () => {
   });
 
   it.each([
-    ["connect_not_linked", "SpecWithCode Connect is not linked"],
-    ["connect_unreachable", "SpecWithCode Connect is not answering"],
+    ["connect_not_linked", "Persi Connect is not linked"],
+    ["connect_unreachable", "Persi Connect is not answering"],
   ] as const)("names the Connect problem %s", async (reason, title) => {
     runtime.invite.mockRejectedValue(new FleetInviteFailure(reason, "Fixture advice."));
     await render().create();
@@ -217,7 +226,6 @@ describe("inviting this machine to another one", () => {
     expect(action?.props.disabled).toBe(true);
     expect(button(tree, "Make the line")).toBeNull();
   });
-
 });
 
 const tailscale = (
@@ -318,7 +326,7 @@ describe("Tailscale on this machine before the line", () => {
     expect(button(denied, "Manage access required")?.props.disabled).toBe(true);
   });
 
-  it("keeps the Tailscale guidance in a build without SpecWithCode Connect", () => {
+  it("keeps the Tailscale guidance in a build without Persi Connect", () => {
     cloud.configured = false;
     try {
       const tree = ConnectReadinessNotice({
@@ -364,7 +372,7 @@ describe("Tailscale on this machine before the line", () => {
       }),
     );
     expect(text(ConnectLinkedNote({ readiness: linked }))).toContain(
-      "SpecWithCode Connect is linked on this machine",
+      "Persi Connect is linked on this machine",
     );
     expect(
       ConnectLinkedNote({
@@ -439,7 +447,6 @@ describe("a join line made on a machine that already starts work on others", () 
       ),
     ).toEqual(["M1", "M3"]);
   });
-
 });
 
 describe("FleetInvitePanel main machine choice", () => {

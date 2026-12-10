@@ -224,7 +224,7 @@ export function limitHandoffStillAdmitted(
 }
 
 const needsTrackStart = (label: string, consequence: string) =>
-  `Needs update: ${label} runs a SpecWithCode from before automatic track hand offs, so ${consequence}. Update SpecWithCode on ${label} first.`;
+  `Needs update: ${label} runs a Persi from before automatic track hand offs, so ${consequence}. Update Persi on ${label} first.`;
 
 /**
  * The check an automatic track start fails for a machine that does not name
@@ -268,7 +268,7 @@ export function trackMachineReach(input: {
     case "identity_mismatch":
       return at("pair again, its identity changed");
     case "unsupported":
-      return at("update SpecWithCode there");
+      return at("update Persi there");
     default:
       break;
   }

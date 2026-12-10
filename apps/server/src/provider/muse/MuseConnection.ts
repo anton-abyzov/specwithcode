@@ -29,7 +29,7 @@ export async function connectMuse(settings: MuseSettings, env: NodeJS.ProcessEnv
     if (!museProtocolSupported(host)) {
       await host.close();
       throw new Error(
-        `Muse Code ${host.initializeResult.serverInfo.version} speaks a protocol this SpecWithCode build does not support. Update SpecWithCode.`,
+        `Muse Code ${host.initializeResult.serverInfo.version} speaks a protocol this Persi build does not support. Update Persi.`,
       );
     }
     const client = new MuseClient(host.connection, {

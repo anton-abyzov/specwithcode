@@ -80,7 +80,7 @@ export function unreadableFileText(input: {
   }
   if (input.protected) {
     return input.where
-      ? `This machine's SpecWithCode cannot open the Board's copy of ${planningPath(input.path)}.${where} Update SpecWithCode on the machine that serves this project, or open the file in its project folder.`
+      ? `This machine's Persi cannot open the Board's copy of ${planningPath(input.path)}.${where} Update Persi on the machine that serves this project, or open the file in its project folder.`
       : `${input.path} is app state this machine does not open here.`;
   }
   return input.where

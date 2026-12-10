@@ -238,7 +238,7 @@ vi.mock("../../composerDraftStore", () => ({
   useComposerDraftStore: { getState: () => ({ setModelSelection: state.setModel }) },
 }));
 vi.mock("../../env", () => ({ isElectron: false }));
-vi.mock("../../branding", () => ({ APP_DISPLAY_NAME: "SpecWithCode", APP_VERSION: "1.0.304" }));
+vi.mock("../../branding", () => ({ APP_DISPLAY_NAME: "Persi", APP_VERSION: "1.0.304" }));
 vi.mock("../WorkspacePageHeader", () => ({
   WorkspacePageHeader: ({ children }: { children: React.ReactNode }) => <header>{children}</header>,
 }));

@@ -270,9 +270,8 @@ export function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "SpecWithCode captures the active window when you use the snapshot shortcut.",
-    NSDocumentsFolderUsageDescription:
-      "SpecWithCode reads project files you open in the desktop app.",
+      "Persi captures the active window when you use the snapshot shortcut.",
+    NSDocumentsFolderUsageDescription: "Persi reads project files you open in the desktop app.",
   };
 }
 

@@ -217,8 +217,8 @@ describe("limit handoff in the fallback sweep", () => {
         expect(result.requests).toHaveLength(0);
         expect(result.held).toBe(false);
         expect(result.shown?.candidates.map((candidate) => candidate.text)).toEqual([
-          "Review stays here: update SpecWithCode on Minis",
-          "Review stays here: update SpecWithCode on M3",
+          "Review stays here: update Persi on Minis",
+          "Review stays here: update Persi on M3",
         ]);
         for (const candidate of result.shown?.candidates ?? []) {
           expect(candidate).toMatchObject({
@@ -478,7 +478,7 @@ describe("limit handoff in the fallback sweep", () => {
         "Minis: the paired machines aren't loaded yet",
       );
       expect(result.shown?.waiting).toBe(
-        "This SpecWithCode version can't hand threads to another machine yet.",
+        "This Persi version can't hand threads to another machine yet.",
       );
     }),
   );

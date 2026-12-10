@@ -672,7 +672,7 @@ it.live("1050 delegated managers cannot change their coordinator when minting ap
   ),
 );
 
-/** A request that came through this machine's SpecWithCode Connect tunnel. */
+/** A request that came through this machine's Persi Connect tunnel. */
 const MANAGED_HOST = "prod-0123456789abcdef.spec-weave.com";
 const viaConnect = (path: string, init?: RequestInit) =>
   new Request(`http://127.0.0.1${path}`, {
@@ -843,7 +843,7 @@ it.live("binds an MCP grant to the key whose proof came with the token request",
   ),
 );
 
-it.live("refuses another machine's unbound MCP grant over SpecWithCode Connect only", () =>
+it.live("refuses another machine's unbound MCP grant over Persi Connect only", () =>
   withRoutes((handler, auth) =>
     Effect.gen(function* () {
       const coordinator = yield* approvedCode(handler, auth, "coordinator");

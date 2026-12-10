@@ -1,5 +1,5 @@
 /**
- * Slows down guessing at credentials. A SpecWithCode Connect address is
+ * Slows down guessing at credentials. A Persi Connect address is
  * reachable from the internet, so every place that checks a presented
  * credential counts the failures per client and refuses that client for a
  * while once it has failed too often.
@@ -156,7 +156,7 @@ export const layer = Layer.sync(CredentialFailureLimiter, () => makeCredentialFa
 const LOOPBACK = /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|localhost)$/i;
 
 /**
- * Whether a request came in through the SpecWithCode Connect tunnel: its Host
+ * Whether a request came in through the Persi Connect tunnel: its Host
  * is a managed endpoint, or Cloudflare stamped it. A local process can fake
  * either, which only ever makes the server stricter with it.
  */

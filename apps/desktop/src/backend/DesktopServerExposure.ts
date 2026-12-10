@@ -259,7 +259,7 @@ export class DesktopTailscaleServeCommandError extends Schema.TaggedError<Deskto
 ) {
   override get message(): string {
     return this.enabled
-      ? `Tailscale could not serve SpecWithCode on HTTPS port ${this.port}. Check that Tailscale is running and HTTPS is enabled for your tailnet.`
+      ? `Tailscale could not serve Persi on HTTPS port ${this.port}. Check that Tailscale is running and HTTPS is enabled for your tailnet.`
       : `Tailscale could not stop serving HTTPS port ${this.port}.`;
   }
 }

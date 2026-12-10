@@ -132,7 +132,7 @@ export async function installSpecweave<C extends SpecweaveInstallContext>(
   if (npmCli === null)
     throw new SpecweaveInstallFailure(
       "unsupported",
-      `The Node.js at ${node} has no npm next to it. Install Node.js from nodejs.org, or let SpecWithCode install its own.`,
+      `The Node.js at ${node} has no npm next to it. Install Node.js from nodejs.org, or let Persi install its own.`,
     );
   const prefix = managedSpecweavePrefix(ctx.home, host.platform);
   const staging = `${prefix}.staging`;
@@ -206,7 +206,7 @@ export async function installSpecweave<C extends SpecweaveInstallContext>(
   log(`SpecWeave ${SPECWEAVE_VERSION} is in ${prefix}`);
   return {
     handedOff: false,
-    detail: `SpecWeave ${SPECWEAVE_VERSION} is installed for SpecWithCode.`,
+    detail: `SpecWeave ${SPECWEAVE_VERSION} is installed for Persi.`,
     pathDirs: [managedSpecweaveDir(ctx.home, host.platform)],
   };
 }

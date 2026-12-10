@@ -197,7 +197,7 @@ const reasonOf = (error: { readonly _tag: string }) =>
 // @effect-diagnostics-next-line globalDate:off -- the test clock would date the record before the process.
 const wallClockIso = () => DateTime.formatIso(DateTime.makeUnsafe(Date.now()));
 
-/** A stopped SpecWithCode home with a database holding `history`. */
+/** A stopped Persi home with a database holding `history`. */
 const makeHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

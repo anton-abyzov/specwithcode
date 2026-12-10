@@ -169,11 +169,11 @@ function ControlReadiness({
               )
             : blocked === "accessibility"
               ? tx(
-                  "Devices can view this screen but not click or type here. Turn on SpecWithCode in System Settings > Privacy & Security > {permission}. A view that is open gets Request control within about 15 seconds.",
+                  "Devices can view this screen but not click or type here. Turn on Persi in System Settings > Privacy & Security > {permission}. A view that is open gets Request control within about 15 seconds.",
                   { permission },
                 )
               : tx(
-                  "This version of SpecWithCode cannot be controlled from another device. Update SpecWithCode on this machine.",
+                  "This version of Persi cannot be controlled from another device. Update Persi on this machine.",
                 )}
         </p>
         {blocked === "accessibility" ? (
@@ -183,22 +183,22 @@ function ControlReadiness({
           >
             {wasAllowed
               ? tx(
-                  "Control worked here on an earlier version of SpecWithCode, so the switch in {permission} likely still reads as on for that version.",
+                  "Control worked here on an earlier version of Persi, so the switch in {permission} likely still reads as on for that version.",
                   { permission },
                 )
               : tx("Already on there?")}{" "}
             {resetNow === undefined
               ? tx(
-                  "Turn SpecWithCode off and on again in the list. If control is still refused, select SpecWithCode, remove it with the minus button, then add it again with the plus button.",
+                  "Turn Persi off and on again in the list. If control is still refused, select Persi, remove it with the minus button, then add it again with the plus button.",
                 )
               : tx(
-                  "Turn SpecWithCode off and on again in the list. If control is still refused, click Reset and ask again, or remove SpecWithCode with the minus button and add it again with the plus button.",
+                  "Turn Persi off and on again in the list. If control is still refused, click Reset and ask again, or remove Persi with the minus button and add it again with the plus button.",
                 )}
           </p>
         ) : null}
         {reset.kind === "done" && blocked === "accessibility" ? (
           <p className="mt-1 text-xs" role="status" data-screen-share-control-reset="done">
-            {tx("Reset. Turn on SpecWithCode in the list System Settings opened.")}
+            {tx("Reset. Turn on Persi in the list System Settings opened.")}
           </p>
         ) : null}
         {reset.kind === "failed" ? (
@@ -208,7 +208,7 @@ function ControlReadiness({
             data-screen-share-control-reset="failed"
           >
             {tx(
-              "Could not reset: {error}. In the list, remove SpecWithCode with the minus button, then add it again with the plus button.",
+              "Could not reset: {error}. In the list, remove Persi with the minus button, then add it again with the plus button.",
               { error: reset.error },
             )}
           </p>
@@ -279,13 +279,13 @@ function ScreenRecordingReadiness({
         </p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {allowed
-            ? tx("macOS lets SpecWithCode record this screen, so a device can view it.")
+            ? tx("macOS lets Persi record this screen, so a device can view it.")
             : pending
               ? tx(
-                  "macOS now lets SpecWithCode record this screen. It takes effect when SpecWithCode is quit and reopened.",
+                  "macOS now lets Persi record this screen. It takes effect when Persi is quit and reopened.",
                 )
               : tx(
-                  "Nothing can be shown until SpecWithCode may record this screen. Turn it on in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen SpecWithCode. Already on? Turn it off and on again, then quit and reopen.",
+                  "Nothing can be shown until Persi may record this screen. Turn it on in System Settings > Privacy & Security > Screen & System Audio Recording, then quit and reopen Persi. Already on? Turn it off and on again, then quit and reopen.",
                 )}
         </p>
       </div>
@@ -334,7 +334,7 @@ export function ScreenShareSettingsView({
       <SettingsSection id="screen-sharing" title={tx(SECTION_TITLE)}>
         <p className={`text-sm text-muted-foreground ${ROW}`} data-screen-share-elsewhere="">
           {tx(
-            "Turn this on at that machine. Screen sharing is switched on only in the SpecWithCode app on the machine whose screen is shown, by a person at it.",
+            "Turn this on at that machine. Screen sharing is switched on only in the Persi app on the machine whose screen is shown, by a person at it.",
           )}
         </p>
       </SettingsSection>
@@ -350,7 +350,7 @@ export function ScreenShareSettingsView({
       <SettingsSection id="screen-sharing" title={tx(SECTION_TITLE)}>
         <p className={`text-sm text-muted-foreground ${ROW}`} data-screen-share-unsupported="">
           {tx(
-            "This machine cannot show its screen yet. Screen sharing needs the SpecWithCode app on a Mac.",
+            "This machine cannot show its screen yet. Screen sharing needs the Persi app on a Mac.",
           )}
         </p>
       </SettingsSection>
@@ -437,7 +437,7 @@ export function ScreenShareSettingsView({
         {state.link === "refused" || state.link === "replaced" ? (
           <Notice>
             {tx(
-              "Another program holds this machine's screen sharing link, so no device can view this screen through SpecWithCode right now. The app tries again every minute. If you did not start that program, turn screen sharing off.",
+              "Another program holds this machine's screen sharing link, so no device can view this screen through Persi right now. The app tries again every minute. If you did not start that program, turn screen sharing off.",
             )}
           </Notice>
         ) : null}

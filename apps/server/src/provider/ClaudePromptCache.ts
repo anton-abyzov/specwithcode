@@ -8,7 +8,7 @@
  * Foundry writes 5-minute ones. Subagents and helper requests follow
  * CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL instead and stay at 5 minutes.
  *
- * SpecWithCode threads sit idle between messages for minutes at a time, so a
+ * Persi threads sit idle between messages for minutes at a time, so a
  * 5-minute cache is rewritten in full on most follow-ups. Recorded sessions put
  * that at 17% more input cost than the 1-hour cache, which costs 2x base input
  * to write instead of 1.25x but survives the wait.

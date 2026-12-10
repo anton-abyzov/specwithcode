@@ -903,7 +903,7 @@ export function DiagnosticsSettingsPanel() {
               type: "info",
               title: "Process already exited",
               description:
-                "The process is not a child of the SpecWithCode Server. It might already have exited.",
+                "The process is not a child of the Persi Server. It might already have exited.",
             });
             return;
           }
@@ -1036,7 +1036,7 @@ export function DiagnosticsSettingsPanel() {
             label={tx("CPU Time")}
             value={resourceData ? formatCpuTime(resourceData.totalCpuSecondsApprox) : "..."}
             tooltip={tx(
-              "Approximate active CPU time for the SpecWithCode server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.",
+              "Approximate active CPU time for the Persi server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.",
             )}
           />
           <StatBlock

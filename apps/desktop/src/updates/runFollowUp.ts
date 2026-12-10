@@ -64,7 +64,7 @@ export interface RunFollowUpDeps {
 
 /** While the release downloads, the record's `updatedAt` moves this often: main is at work. */
 export const APP_DOWNLOAD_BEAT = Duration.seconds(20);
-export const appDownloadingMessage = (version: string) => `Downloading SpecWithCode ${version}.`;
+export const appDownloadingMessage = (version: string) => `Downloading Persi ${version}.`;
 
 const nowMillis = Effect.map(DateTime.now, DateTime.toEpochMillis);
 
@@ -196,7 +196,7 @@ export function makeRunFollowUp(deps: RunFollowUpDeps): RunFollowUp & {
 
 const REFUSALS: Record<string, string> = {
   busy: "The app updater is busy.",
-  quitting: "SpecWithCode is already quitting.",
+  quitting: "Persi is already quitting.",
   "no-download": "The app update is not downloaded.",
   disabled: "App updates are off in this build.",
   "service-behind": "The app update waits for the service on this machine.",
@@ -234,7 +234,7 @@ export const installAppRelease =
             failed: false,
             message:
               state.message ??
-              `SpecWithCode ${version} is not downloaded yet${
+              `Persi ${version} is not downloaded yet${
                 state.availableVersion ? ` (the feed offers ${state.availableVersion})` : ""
               }.`,
           };

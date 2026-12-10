@@ -54,7 +54,7 @@ type RowState = "next" | "busy" | "done" | "later" | "problem";
 
 /**
  * The first step of setup in the desktop app: sign in, and the rest follows on
- * this one screen. The sign-in links this machine to the SpecWithCode Connect
+ * this one screen. The sign-in links this machine to the Persi Connect
  * account by itself; the account's other machines are then listed, and one
  * Allow lets the chosen one start work here. Nothing is copied between
  * machines and nothing is set in Settings. Each row shows where it stands as
@@ -255,7 +255,7 @@ export function SignInFirstStep({
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-        {tx("Sign in to SpecWithCode Connect")}
+        {tx("Sign in to Persi Connect")}
       </h1>
       <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
         {tx(
@@ -278,7 +278,7 @@ export function SignInFirstStep({
         <StepRow index={2} {...linkRow} part="link">
           {canTurnOnFromSignInFirst(link) ? (
             <Button size="sm" onClick={() => void turnOn(true)}>
-              {link.kind === "failed" ? tx("Try again") : tx("Turn on SpecWithCode Connect")}
+              {link.kind === "failed" ? tx("Try again") : tx("Turn on Persi Connect")}
             </Button>
           ) : null}
         </StepRow>
@@ -310,7 +310,7 @@ export function SignInFirstStep({
       {linked && email ? (
         <p className="mt-3 text-sm text-muted-foreground" data-testid="sign-in-first-phone">
           {tx(
-            "Your phone: get SpecWithCode at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.",
+            "Your phone: get Persi at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.",
             { account: email, machine },
           )}
         </p>
@@ -408,29 +408,26 @@ function linkRowText(
         title: tx("This {machine} could not be linked", { machine }),
         detail:
           link.message ??
-          tx(
-            "SpecWithCode Connect could not be read on this {machine}. Check its internet connection.",
-            {
-              machine,
-            },
-          ),
+          tx("Persi Connect could not be read on this {machine}. Check its internet connection.", {
+            machine,
+          }),
       };
     case "off":
       return {
         state: "next",
-        title: tx("SpecWithCode Connect is off on this {machine}", { machine }),
+        title: tx("Persi Connect is off on this {machine}", { machine }),
         detail: tx("Turn it on and your other machines can reach this one."),
       };
     case "locked":
       return {
         state: "problem",
-        title: tx("SpecWithCode Connect is off on this {machine}", { machine }),
+        title: tx("Persi Connect is off on this {machine}", { machine }),
         detail: tx("Team rules keep it off here, so your other machines cannot reach this one."),
       };
     case "no-permission":
       return {
         state: "problem",
-        title: tx("SpecWithCode Connect is off on this {machine}", { machine }),
+        title: tx("Persi Connect is off on this {machine}", { machine }),
         detail: tx("This window is not allowed to turn it on."),
       };
   }

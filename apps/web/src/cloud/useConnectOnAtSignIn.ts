@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ConnectAtSignIn } from "./connectOnboarding";
 
 /**
- * Turns SpecWithCode Connect on once for a sign-in that completed in this
+ * Turns Persi Connect on once for a sign-in that completed in this
  * session. `request` names the account; the decision is re-read as the
  * session, Team rules and link state settle, and one decision ends the request,
  * so a later render never turns it on a second time.

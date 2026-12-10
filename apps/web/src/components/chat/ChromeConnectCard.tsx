@@ -27,7 +27,7 @@ export function ChromeConnectCard({ environmentId }: { environmentId: Environmen
           <p className="text-muted-foreground">{why.always}</p>
           <p className="text-muted-foreground">
             {tx(
-              "Copy the pairing code from Settings › Chrome and paste it into the SpecWithCode Browser popup in the Chrome profile agents should use, then ask the agent to try again.",
+              "Copy the pairing code from Settings › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.",
             )}
           </p>
         </div>

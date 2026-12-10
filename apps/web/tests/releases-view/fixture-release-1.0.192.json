@@ -454,7 +454,7 @@
       "ackedAt": null,
       "installedAt": null,
       "verifiedAt": null,
-      "reason": "skipped: no SSH, and it has no SpecWithCode Connect address",
+      "reason": "skipped: no SSH, and it has no Persi Connect address",
       "notUpdatedAt": "2026-11-05T00:10:46Z"
     },
     {

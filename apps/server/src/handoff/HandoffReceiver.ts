@@ -207,7 +207,7 @@ export interface ReceiverCaller {
    */
   readonly runtimeCeiling?: RuntimeMode | null;
   /**
-   * Verified SpecWithCode Connect cloud user ID for the calling machine, when
+   * Verified Persi Connect cloud user ID for the calling machine, when
    * known. Required by `personalSyncAccess` for linked personal assistant sync.
    */
   readonly cloudUserId?: string | null;

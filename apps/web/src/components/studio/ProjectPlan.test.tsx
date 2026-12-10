@@ -186,7 +186,7 @@ describe("project planning", () => {
     expect(container.textContent).toContain("No fallback plan has been created");
     expect(button("Add a plan")).toBeUndefined();
     expect(state.configure).not.toHaveBeenCalled();
-    await click("Use an empty SpecWithCode plan");
+    await click("Use an empty Persi plan");
     expect(state.configure).toHaveBeenCalledWith({
       environmentId: "host",
       input: {

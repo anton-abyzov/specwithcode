@@ -9,7 +9,7 @@ Some tasks need that access, for example "list my Chrome profiles", "find the
 email from my landlord" or "search my Safari history for that article". Most
 coding work never does.
 
-Full Disk Access is off until you turn it on. SpecWithCode can't turn it on
+Full Disk Access is off until you turn it on. Persi can't turn it on
 for you: only you can, in System Settings.
 
 ## What it means for security
@@ -37,14 +37,14 @@ again if you no longer do.
   access** row that says whether agents there have Full Disk Access:
   - **off**: agents can't read other apps' data. **What this allows**
     explains it, and **Open System Settings** opens the right pane on this
-    Mac. On another Mac's card the row tells you to open SpecWithCode on
+    Mac. On another Mac's card the row tells you to open Persi on
     that Mac instead.
   - **allowed**: new agent runs can read protected data.
   - **allowed, restart running threads**: the grant came after some threads
     started. New runs have it; a thread that was already running gets it
     once it restarts.
 - **In a thread.** When an agent is refused one of these files, it asks with
-  a card: "*Agent* needs Full Disk Access", what it unlocks, and the
+  a card: "_Agent_ needs Full Disk Access", what it unlocks, and the
   whole-machine warning. **Open System Settings** opens the pane, and the
   card closes by itself once the agent can read the files. **Not now**
   declines it. The card has no "this session" or "always" choice, because
@@ -61,15 +61,15 @@ read your other apps' files, so none of this appears there.
 2. Drag that item into the list and turn its switch on. If the list doesn't
    take the drag, press **+** under the list and pick the same item. macOS
    may ask for your password.
-3. Come back to SpecWithCode. The row rechecks every 2 seconds for 2 minutes
+3. Come back to Persi. The row rechecks every 2 seconds for 2 minutes
    after you opened System Settings, and when the window gets focus.
 
 ### Which item to allow
 
 macOS asks about the program that runs the agents, which is not always the
-SpecWithCode window:
+Persi window:
 
-- When the app started its own background service, allow **SpecWithCode**.
+- When the app started its own background service, allow **Persi**.
 - When you started the service from a terminal app, macOS asks about that
   app, for example **Terminal**.
 - When the service runs on its own, as a launchd job you installed with
@@ -80,7 +80,7 @@ SpecWithCode window:
 
 When the service runs on a shared Node.js binary, allowing it gives Full
 Disk Access to every Node.js script you run on that Mac, not only
-SpecWithCode. A new Node.js version is a new binary and needs allowing again.
+Persi. A new Node.js version is a new binary and needs allowing again.
 
 ## Turning it off
 
@@ -90,19 +90,19 @@ run. The row in Settings › Machines then shows **off**.
 
 ## The drag panel for other permissions
 
-The same panel appears whenever SpecWithCode sends you to a privacy pane:
+The same panel appears whenever Persi sends you to a privacy pane:
 Screen Recording and Accessibility for [computer use](computer-use.md) and
 [Snap Shot](snap-shot.md), and Full Disk Access for
 [browser import](browser-import.md) and agents. It sits inside the System
 Settings window, follows it when you move it, and closes once the permission
 is on or when you close System Settings.
 
-| Pane | **+** button | Drag an item in | The panel shows |
-|---|---|---|---|
-| Screen & System Audio Recording | yes | yes | the item to drag |
-| Accessibility | yes | yes | the item to drag |
-| Full Disk Access | yes | yes | the item to drag |
-| Automation | no | no | how to turn on the row macOS added after asking |
+| Pane                            | **+** button | Drag an item in | The panel shows                                 |
+| ------------------------------- | ------------ | --------------- | ----------------------------------------------- |
+| Screen & System Audio Recording | yes          | yes             | the item to drag                                |
+| Accessibility                   | yes          | yes             | the item to drag                                |
+| Full Disk Access                | yes          | yes             | the item to drag                                |
+| Automation                      | no           | no              | how to turn on the row macOS added after asking |
 
 Automation rows appear only after macOS asks you once, so there is nothing
 to drag; the panel tells you which switch to turn on.

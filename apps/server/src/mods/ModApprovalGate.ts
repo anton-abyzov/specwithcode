@@ -19,7 +19,7 @@ import type * as StudioMods from "./StudioMods.ts";
 
 /** What a session that is not a person reads when it tries to approve a mod. */
 export const MOD_APPROVAL_PERSON_ONLY =
-  "Only a person using SpecWithCode can approve a mod. Approve it in Settings > Mods in the app on this machine, in a window or phone paired with it, or over SpecWithCode Connect.";
+  "Only a person using Persi can approve a mod. Approve it in Settings > Mods in the app on this machine, in a window or phone paired with it, or over Persi Connect.";
 
 /**
  * Approves a mod for the session that asked, which must be a person's.

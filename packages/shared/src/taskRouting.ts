@@ -666,7 +666,7 @@ export function resolveTaskRouting(input: ResolveTaskRoutingInput): TaskRoutingD
 export function routingPromptNote(decision: TaskRoutingDecision): string | null {
   if (decision.pipeline === undefined || decision.pipeline.length === 0) return null;
   return [
-    "Processing plan (SpecWithCode Auto routing):",
+    "Processing plan (Persi Auto routing):",
     ...decision.pipeline.map((step, index) => `${index + 1}. ${step}`),
     ...(decision.pipeline[0]?.startsWith("Transcribe")
       ? [

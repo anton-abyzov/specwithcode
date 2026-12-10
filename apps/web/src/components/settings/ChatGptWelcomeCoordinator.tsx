@@ -126,7 +126,7 @@ export function ChatGptWelcomeCoordinator() {
           <DialogTitle>{tx("Your ChatGPT plan is connected")}</DialogTitle>
           <DialogDescription>
             {tx(
-              "Eligible usage in SpecWithCode uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.",
+              "Eligible usage in Persi uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.",
             )}
           </DialogDescription>
           <p className="text-xs text-muted-foreground">

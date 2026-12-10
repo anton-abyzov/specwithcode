@@ -249,7 +249,7 @@ describe.skipIf(
     const fixture = await makeFixture({ platform: "linux", arch: hostArch });
     const first = await runInstaller(fixture, ["--no-service"]);
     expect(first.code, first.stderr).toBe(0);
-    expect(first.stderr).toContain("Installed SpecWithCode 1.2.3");
+    expect(first.stderr).toContain("Installed Persi 1.2.3");
     expect(first.stderr).toContain("Background service not installed: --no-service was given.");
     expect(first.stderr).toContain(
       `echo 'export PATH="${fixture.bin}:$PATH"' >> ${fixture.home}/.zshrc`,
@@ -293,7 +293,7 @@ describe.skipIf(
     const before = archives();
     const second = await runInstaller(fixture, ["--no-service"]);
     expect(second.code, second.stderr).toBe(0);
-    expect(second.stderr).toContain("SpecWithCode 1.2.3 is already downloaded.");
+    expect(second.stderr).toContain("Persi 1.2.3 is already downloaded.");
     expect(archives()).toBe(before);
     expect(await NodeFSP.readFile(NodePath.join(fixture.bin, "specwithcode"), "utf8")).toBe(
       wrapper,
@@ -409,9 +409,7 @@ describe.skipIf(
     await NodeFSP.writeFile(NodePath.join(fixture.bin, "specwithcode"), managed, { mode: 0o700 });
     const result = await runInstaller(fixture, ["--join", "--coordinator", COORDINATOR]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stderr).toContain(
-      "Nothing to install: a managed SpecWithCode install already provides",
-    );
+    expect(result.stderr).toContain("Nothing to install: a managed Persi install already provides");
     expect(result.stdout).toContain(`fleet add ${INVITE}`);
     expect(fixture.requests).toEqual([]);
     expect(NodeFS.existsSync(NodePath.join(fixture.home, ".specwithcode/runtime"))).toBe(false);
@@ -439,7 +437,7 @@ describe.skipIf(
 
     const reused = await runInstaller(fixture, ["--no-service"]);
     expect(reused.code, reused.stderr).toBe(0);
-    expect(reused.stderr).toContain("Nothing to install: the SpecWithCode desktop app");
+    expect(reused.stderr).toContain("Nothing to install: the Persi desktop app");
     expect(reused.stderr).toContain(`--version ${VERSION} was not installed`);
     expect(reused.stderr).toContain("To add this machine to your main one, run ");
     expect(reused.stderr).toContain("ELECTRON_RUN_AS_NODE=1 STUDIO_CLI_NAME=specwithcode ");
@@ -449,7 +447,7 @@ describe.skipIf(
 
     const standalone = await runInstaller(fixture, ["--standalone", "--no-service"]);
     expect(standalone.code, standalone.stderr).toBe(0);
-    expect(standalone.stderr).toContain("Installed SpecWithCode 1.2.3");
+    expect(standalone.stderr).toContain("Installed Persi 1.2.3");
     expect(NodeFS.existsSync(NodePath.join(fixture.bin, "specwithcode"))).toBe(true);
   });
 
@@ -462,9 +460,7 @@ describe.skipIf(
     );
     const result = await runInstaller(fixture, ["--no-service"]);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain(
-      "specweave-studio already exists and is not a SpecWithCode launcher",
-    );
+    expect(result.stderr).toContain("specweave-studio already exists and is not a Persi launcher");
     expect(await NodeFSP.readFile(NodePath.join(fixture.bin, "specweave-studio"), "utf8")).toBe(
       "#!/bin/sh\necho mine\n",
     );
@@ -590,14 +586,14 @@ describe.skipIf(
         expect(code).not.toBe(0);
         expect(output).toContain("500");
         expect(output).not.toContain("100%");
-        expect(output).not.toContain("Installed SpecWithCode");
+        expect(output).not.toContain("Installed Persi");
         expect(await NodeFSP.readdir(versions)).toEqual([]);
       } else {
         expect(code, output).toBe(0);
         expect(sawPartialProgress).toBe(true);
         expect(output).toContain("100%");
         expect(output).toContain("0.1 / 0.1 MB");
-        expect(output).toContain("Installed SpecWithCode 1.2.3");
+        expect(output).toContain("Installed Persi 1.2.3");
         expect(await NodeFSP.readdir(versions)).toEqual([VERSION]);
       }
     },

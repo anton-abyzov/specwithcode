@@ -60,7 +60,7 @@ describe("capTurnItemBody", () => {
     assert.isAtMost(output.length, DEFAULT_TURN_ITEM_BODY_CAP.readChars);
     assert.isTrue(output.startsWith(fileText.slice(0, 11 * 1024)));
     assert.isTrue(output.endsWith(fileText.slice(-(3 * 1024))));
-    assert.include(output, "SpecWithCode saved 16 KB of 617 KB");
+    assert.include(output, "Persi saved 16 KB of 617 KB");
     assert.deepEqual(capped.bodyCut?.fields, ["output"]);
     assert.equal(capped.bodyCut?.originalBytes, Buffer.byteLength(fileText));
     assert.equal(capped.bodyCut?.reason, "write-cap");
@@ -71,7 +71,7 @@ describe("capTurnItemBody", () => {
 
   it("caps output that quotes an earlier cut note like any other", () => {
     // A thread read or a grep can quote the note of an item cut before.
-    const quoted = `${"q".repeat(1_000_000)}\n[… SpecWithCode saved 16 KB of 617 KB here: the start and the end, 601 KB cut …]\n${"r".repeat(1_000_000)}`;
+    const quoted = `${"q".repeat(1_000_000)}\n[… Persi saved 16 KB of 617 KB here: the start and the end, 601 KB cut …]\n${"r".repeat(1_000_000)}`;
     const capped = capTurnItemBody(readItem(quoted, "mcp__studio-code__studio_thread_read"));
     if (capped.type !== "dynamic_tool") return assert.fail("dynamic_tool");
     assert.isAtMost((capped.output as string).length, DEFAULT_TURN_ITEM_BODY_CAP.readChars);
@@ -90,7 +90,7 @@ describe("capTurnItemBody", () => {
     assert.isString(output);
     assert.isAtMost(output.length, DEFAULT_TURN_ITEM_BODY_CAP.defaultChars);
     assert.isTrue(output.startsWith('{"structuredContent":{"rows":[{"id":0,'));
-    assert.include(output, "SpecWithCode saved 64 KB of");
+    assert.include(output, "Persi saved 64 KB of");
     assert.deepEqual(capped.bodyCut?.fields, ["output"]);
     assert.strictEqual(capTurnItemBody(capped), capped);
     // With an image among the strings the shape stays, images whole.
@@ -256,7 +256,7 @@ describe("tool body cap on write", () => {
       const output = item.output as string;
       assert.isTrue(output.startsWith(fileText.slice(0, 1000)));
       assert.isTrue(output.endsWith(fileText.slice(-1000)));
-      assert.include(output, "SpecWithCode saved");
+      assert.include(output, "Persi saved");
       assert.equal(item.bodyCut?.originalBytes, Buffer.byteLength(fileText));
       // The projection row holds exactly what the newest event holds.
       const fromEvent = JSON.parse(events.at(-1)?.payload_json ?? "{}") as { output: string };

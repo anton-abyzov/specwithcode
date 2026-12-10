@@ -158,13 +158,13 @@ export const checkWiring = (input: {
           warnings.push({
             path: `${at}.webhook`,
             message:
-              "this machine has no public address, so the routine gets no URL to give a sender until SpecWithCode Connect remote access is on.",
+              "this machine has no public address, so the routine gets no URL to give a sender until Persi Connect remote access is on.",
           });
         } else if (live.webhooksReachable === null) {
           warnings.push({
             path: `${at}.webhook`,
             message:
-              "the routine gets a URL to give a sender only when this machine has a public address (SpecWithCode Connect remote access). Nothing here shows yet whether it has one; plan says once the routine exists.",
+              "the routine gets a URL to give a sender only when this machine has a public address (Persi Connect remote access). Nothing here shows yet whether it has one; plan says once the routine exists.",
           });
         }
       }

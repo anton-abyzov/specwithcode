@@ -75,7 +75,7 @@ export function copilotUsageCacheKey(input: {
 /**
  * Whether an instance's usage is read from GitHub: every Copilot CLI
  * instance, including one the user installed (source "local"), which signs
- * in the same way as a SpecWithCode-managed one.
+ * in the same way as a Persi-managed one.
  */
 export const readsCopilotUsage = (config: { readonly agentId?: string | undefined }): boolean =>
   config.agentId === COPILOT_USAGE_AGENT_ID;

@@ -2,12 +2,12 @@
  * Installed pages as their own macOS apps. Each launcher is a copy of Electron's
  * app shim loader; when it starts it connects to this app's shim server, and the
  * page's window is created inside it, so the Dock, app switcher and menu bar show
- * the page instead of SpecWithCode. Any process of this user can connect, so a
+ * the page instead of Persi. Any process of this user can connect, so a
  * shim opens a window only when its bundle is an install's own launcher and the
  * running process has exactly the code hash that launcher was signed with.
  *
  * Also here: the per-page menu bar, pages reopened after a restart, launchers
- * upgraded at start, and the message for a shim that started after SpecWithCode
+ * upgraded at start, and the message for a shim that started after Persi
  * was updated on disk.
  */
 import * as Cause from "effect/Cause";
@@ -42,12 +42,12 @@ export function artifactAppShimCodeRequirement(cdHash: string): string {
   return `cdhash H"${cdHash}"`;
 }
 
-/** What a shim that started after SpecWithCode was updated on disk tells the person. */
+/** What a shim that started after Persi was updated on disk tells the person. */
 export function artifactAppVersionMismatchMessage(name: string): Electron.MessageBoxOptions {
   return {
     type: "info",
-    message: `${name} could not open because SpecWithCode was updated.`,
-    detail: `Quit and reopen SpecWithCode, then open ${name} again.`,
+    message: `${name} could not open because Persi was updated.`,
+    detail: `Quit and reopen Persi, then open ${name} again.`,
     buttons: ["OK"],
     defaultId: 0,
     noLink: true,
@@ -223,7 +223,7 @@ const make = Effect.gen(function* () {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const mainWindowSeen = yield* Deferred.make<void>();
   const launchersReady = yield* Deferred.make<void>();
-  // Hashes of shims rebuilt at this start: one already running when SpecWithCode was
+  // Hashes of shims rebuilt at this start: one already running when Persi was
   // started by it (or moved) still has the old hash and is still this install's.
   let replacedHashes: ReadonlyMap<string, string> = new Map();
   const mismatchShown = new Set<string>();
@@ -272,7 +272,7 @@ const make = Effect.gen(function* () {
       shim.quit();
     });
 
-  // The confirm shows inside the page's window: a native dialog from SpecWithCode, which
+  // The confirm shows inside the page's window: a native dialog from Persi, which
   // runs in the background here, could open behind the page. The page answers that it
   // will show it; a page that is loading, crashed or gone gets a native confirm instead,
   // as a sheet on its window when it has one.

@@ -13,12 +13,12 @@ const errno = (code: string, syscall: string, path: string) =>
 describe("design failure messages", () => {
   it("names the cause and the folder of a failed save", () => {
     expect(fileFailureDetail(errno("EACCES", "mkdir", "/work/app/.specweave/design/d_1"))).toBe(
-      "The design could not be saved: SpecWithCode may not write to /work/app/.specweave/design/d_1.",
+      "The design could not be saved: Persi may not write to /work/app/.specweave/design/d_1.",
     );
     expect(
       fileFailureDetail(errno("EACCES", "copyfile", "/work/app/.specweave/design/d_1/design.json")),
     ).toBe(
-      "The design could not be saved: SpecWithCode may not write to /work/app/.specweave/design/d_1.",
+      "The design could not be saved: Persi may not write to /work/app/.specweave/design/d_1.",
     );
     expect(fileFailureDetail(errno("ENOSPC", "write", "/work/app/a.json"))).toBe(
       "The design could not be saved: the disk holding /work/app is full.",

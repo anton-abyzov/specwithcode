@@ -193,7 +193,7 @@ it("edits directly without preview on a machine that predates managing servers",
   expect(text()).not.toContain("Enter details by hand");
   // It gets no add box either: the page says to update that machine first.
   expect(byTestId("add-server")).toEqual([]);
-  expect(text()).toContain("Update SpecWithCode on Mac to add servers from here.");
+  expect(text()).toContain("Update Persi on Mac to add servers from here.");
   // An older machine cannot preview, so the list offers no edits of its own.
   expect(labelled("Turn on: docs")).toBeUndefined();
   await compare();
@@ -406,7 +406,7 @@ it("turns a server off in two tools with one review and an Undo per tool", async
   expect(labelled("Undo: Codex")).toBeDefined();
 });
 it("keeps the failure reason and the successful tool's Undo after a partial save", async () => {
-  const file = { tool: "SpecWithCode", path: "parked.json", lines: ["Turn off linear"] };
+  const file = { tool: "Persi", path: "parked.json", lines: ["Turn off linear"] };
   const preview = {
     _tag: "Success",
     value: { ...snapshot, change: { preview: true, files: [file] } },

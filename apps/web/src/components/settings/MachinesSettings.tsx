@@ -307,7 +307,7 @@ export function MachinesSettingsPanel() {
   const workGrants = fleet.primaryEnvironmentId ? (
     <MachineWorkGrants grants={grants} changes={grantChanges} />
   ) : null;
-  // One card allows a machine of this SpecWithCode Connect account. It reads the grants itself.
+  // One card allows a machine of this Persi Connect account. It reads the grants itself.
   const joinCard = fleet.primaryEnvironmentId ? (
     <AccountJoinCard
       environmentId={fleet.primaryEnvironmentId}

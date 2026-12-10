@@ -118,7 +118,7 @@ describe("PersonalLinkSnapshot default", () => {
   );
 });
 
-/** A scratch state folder under the OS temp dir; never the live SpecWithCode data. */
+/** A scratch state folder under the OS temp dir; never the live Persi data. */
 const makeScratchBase = () =>
   Effect.acquireRelease(
     Effect.sync(() =>
@@ -290,7 +290,7 @@ describe("PersonalLinkSnapshot layerLive", () => {
           const error = yield* Effect.flip(
             (yield* PersonalLinkSnapshot).snapshot("personal-link:op-missing", PERCY_ID),
           );
-          assert.match(error.message, /No SpecWithCode database/);
+          assert.match(error.message, /No Persi database/);
           const dir = NodePath.join(config.stateDir, "backups", "personal-link");
           const written = NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir) : [];
           assert.deepStrictEqual(written, []);

@@ -31,7 +31,7 @@ const loadSettings = () =>
     }).pipe(Effect.provide(ServerSettings.layerTest())),
   );
 
-/** One SpecWithCode server: its settings and its real shared-setup route behind a web handler. */
+/** One Persi server: its settings and its real shared-setup route behind a web handler. */
 async function server(url: string, environmentId: string) {
   const settings = await loadSettings();
   // Route handlers resolve services per request, so they must stay in the built context.

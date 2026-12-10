@@ -21,8 +21,7 @@ export const guidedAddKo: PhraseCatalog = {
   "This is a program. It will run on each machine you tick, with your account's rights.":
     "이것은 프로그램입니다. 선택한 각 컴퓨터에서 내 계정 권한으로 실행됩니다.",
   "Which AI tools get it": "추가할 AI 도구",
-  "SpecWithCode cannot add web addresses to {tool}":
-    "SpecWithCode는 {tool}에 웹 주소를 추가할 수 없습니다",
+  "Persi cannot add web addresses to {tool}": "Persi는 {tool}에 웹 주소를 추가할 수 없습니다",
   "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
     "도구마다 자체 목록이 있습니다. 스레드를 실행하는 도구가 선택되어 있으면 그 스레드에서 이 서버가 보입니다. Grok Build 스레드는 Claude Code의 목록을 읽습니다.",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
@@ -39,15 +38,15 @@ export const guidedAddKo: PhraseCatalog = {
   "Not added": "추가되지 않음",
   "Where it was added": "추가된 위치",
   "One step left: sign in once in each tool": "한 단계 남음: 각 도구에서 한 번씩 로그인하세요",
-  "If {server} asks for sign-in, do it once in each tool. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server}에서 로그인을 요청하면 각 도구에서 한 번씩 로그인하세요. SpecWithCode는 로그인 여부를 볼 수 없으므로 추측하지 않습니다.",
+  "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server}에서 로그인을 요청하면 각 도구에서 한 번씩 로그인하세요. Persi는 로그인 여부를 볼 수 없으므로 추측하지 않습니다.",
   "In a terminal on {machine}, run": "{machine}의 터미널에서 실행",
   "Tools pick the change up when they next start.":
     "도구는 다음에 시작할 때 변경 사항을 반영합니다.",
   "This sign-in cannot change files on {machine}":
     "이 로그인으로는 {machine}의 파일을 변경할 수 없습니다",
-  "Update SpecWithCode on {machine} to add servers from here.":
-    "여기에서 서버를 추가하려면 {machine}의 SpecWithCode를 업데이트하세요.",
+  "Update Persi on {machine} to add servers from here.":
+    "여기에서 서버를 추가하려면 {machine}의 Persi를 업데이트하세요.",
   "None of the ticked AI tools is installed on {machine}.":
     "선택한 AI 도구 중 {machine}에 설치된 것이 없습니다.",
   "A tool on {machine} already has a server named {name}. {machine} will be skipped. Rename this one or remove that one to include it.":
@@ -71,18 +70,18 @@ export const guidedAddKo: PhraseCatalog = {
   "Save on {machines}": "{machines}에 저장",
   "This is not a web address, a command or a settings block.":
     "웹 주소, 명령, 설정 블록 중 어느 것도 아닙니다.",
-  "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.":
-    "SSE 서버입니다. SpecWithCode는 streamable HTTP를 사용하는 웹 주소를 추가합니다. 공급업체에 해당 주소를 문의하세요.",
+  "This is an SSE server. Persi adds web addresses that use streamable HTTP; ask the vendor for that address.":
+    "SSE 서버입니다. Persi는 streamable HTTP를 사용하는 웹 주소를 추가합니다. 공급업체에 해당 주소를 문의하세요.",
   "The program path {command} is relative, so it would not be the same file for every tool. Use the full path.":
     "{command} 프로그램 경로는 상대 경로여서 도구마다 같은 파일을 가리키지 않을 수 있습니다. 전체 경로를 사용하세요.",
-  "SpecWithCode cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
-    "SpecWithCode는 {cli}의 {flag} 옵션을 다른 도구로 옮길 수 없습니다. 제거하거나 “세부 정보 직접 입력”을 사용하세요.",
+  "Persi cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
+    "Persi는 {cli}의 {flag} 옵션을 다른 도구로 옮길 수 없습니다. 제거하거나 “세부 정보 직접 입력”을 사용하세요.",
   "This command uses {feature}, which a settings file cannot hold. Paste the plain command that starts the server.":
     "이 명령에 쓰인 {feature} 기능은 설정 파일에 담을 수 없습니다. 서버를 시작하는 기본 명령을 붙여넣으세요.",
-  "SpecWithCode reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
-    "SpecWithCode는 “{cli} mcp add …” 줄을 읽습니다. 이 줄은 “{cli} mcp {verb}”입니다.",
-  "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.":
-    "“{key}” 설정은 이 블록이 작성된 도구에서만 작동하므로 SpecWithCode가 다른 도구에 추가할 수 없습니다. 제거하거나 “세부 정보 직접 입력”을 사용하세요.",
+  "Persi reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
+    "Persi는 “{cli} mcp add …” 줄을 읽습니다. 이 줄은 “{cli} mcp {verb}”입니다.",
+  "The setting “{key}” only works in the tool this block was written for, so Persi cannot add it to the others. Remove it, or use “Enter details by hand”.":
+    "“{key}” 설정은 이 블록이 작성된 도구에서만 작동하므로 Persi가 다른 도구에 추가할 수 없습니다. 제거하거나 “세부 정보 직접 입력”을 사용하세요.",
   "This block has {count} servers. Paste one at a time.":
     "이 블록에는 서버가 {count}개 있습니다. 한 번에 하나씩 붙여넣으세요.",
   "Images and video. Browser sign-in, uses your Higgsfield credits.":
@@ -115,8 +114,8 @@ export const guidedAddKo: PhraseCatalog = {
     "{machine}에서는 기록하기 전에 변경 사항을 보여 줄 수 없는 버전이 실행 중입니다. 업데이트하면 이 페이지에 추가 상자가 표시됩니다.",
   "Pick one below, or paste what the server's setup page gives you.":
     "아래에서 하나를 고르거나 서버의 설치 안내 페이지에서 제공하는 내용을 붙여넣으세요.",
-  "{server} opens a browser window to sign in. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server}에서 로그인할 브라우저 창을 엽니다. SpecWithCode는 로그인 여부를 볼 수 없으므로 추측하지 않습니다.",
+  "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server}에서 로그인할 브라우저 창을 엽니다. Persi는 로그인 여부를 볼 수 없으므로 추측하지 않습니다.",
   "{machine} did not answer": "{machine}에서 응답이 없습니다",
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "로그인",

@@ -269,7 +269,7 @@ export type RenameMachineLock = "unsupported" | "no-access" | null;
 export function renameMachineLockText(lock: RenameMachineLock): string | null {
   switch (lock) {
     case "unsupported":
-      return "Update SpecWithCode on your machines to rename them.";
+      return "Update Persi on your machines to rename them.";
     case "no-access":
       return "This device can't change settings on your machines.";
     case null:

@@ -971,7 +971,7 @@ class HeldRefusalRecovery(RecoveryCase):
         self.assertIn("did not install automatically; choose Install now to retry.'", (HERE / 'update_agent_recovery.py').read_text())
         self.assertIn('did not install automatically; choose Install now to retry\\.$/', logic)
         self.assertIn("did not install; SpecWithCode stayed on %s. See the update receipt.'", (HERE / 'update_agent.py').read_text())
-        self.assertIn('did not install; SpecWithCode stayed on \\S+\\. See the update receipt\\.$/', logic)
+        self.assertIn('did not install; (?:Persi|SpecWithCode) stayed on \\S+\\. See the update receipt\\.$/', logic)
 
 
 if __name__ == '__main__':

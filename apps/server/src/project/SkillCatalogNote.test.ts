@@ -60,7 +60,7 @@ describe("the generated Skills catalog note", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("regenerates a note an earlier release wrote under the SpecWithCode marker", () =>
+  it.effect("regenerates a note an earlier release wrote under the former marker", () =>
     Effect.gen(function* () {
       const root = yield* vault();
       const file = join(root, SKILL_CATALOG_NOTE_PATH);

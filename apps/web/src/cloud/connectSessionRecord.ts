@@ -1,5 +1,5 @@
 /**
- * What this window last knew about its SpecWithCode Connect sign-in (1417,
+ * What this window last knew about its Persi Connect sign-in (1417,
  * AC-16): whose it was and when Clerk ends it. It decides whether a sign-out
  * keeps the machines reached through Connect. A sign-in that ran out, or one
  * the person is renewing, keeps them, so the window can say "Needs sign-in"

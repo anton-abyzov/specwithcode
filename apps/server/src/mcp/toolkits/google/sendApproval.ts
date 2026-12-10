@@ -87,12 +87,12 @@ export function sendQuestions(
         ),
       ),
     );
-    // A message drafted in SpecWithCode (the shared client's gmail.send) has no Gmail draft.
+    // A message drafted in Persi (the shared client's gmail.send) has no Gmail draft.
     if (isLocalDraftId(draft.draftId)) {
       return {
         id: draftQuestionId(draft.draftId, draft.snapshotId),
         header: sendHeader(draft),
-        question: `Send this exact message from ${draft.from}? It is kept in SpecWithCode, not in your Gmail drafts.\n\n${fence}text\n${draft.headers}\n\n${draft.body}\n${fence}`,
+        question: `Send this exact message from ${draft.from}? It is kept in Persi, not in your Gmail drafts.\n\n${fence}text\n${draft.headers}\n\n${draft.body}\n${fence}`,
         options: [
           {
             label: SEND_LABEL,
@@ -461,7 +461,7 @@ const callerThread = Effect.fn("mcp.google.sendCallerThread")(function* (operati
   const thread = scope.thread;
   if (thread === undefined) {
     return yield* failure(
-      `${operation} needs an agent running inside a SpecWithCode thread.`,
+      `${operation} needs an agent running inside a Persi thread.`,
       "capability_denied",
     );
   }

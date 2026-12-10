@@ -1,5 +1,5 @@
 /**
- * Whether this machine's SpecWithCode Connect link belongs to an account other
+ * Whether this machine's Persi Connect link belongs to an account other
  * than the one signed in to this window (1652).
  *
  * The window's sign-in and the machine's link are separate: signing out of one
@@ -21,4 +21,4 @@ export function isLinkedToAnotherAccount(
 }
 
 export const LINKED_TO_ANOTHER_ACCOUNT_MESSAGE =
-  "This machine is linked to another SpecWithCode Connect account. Sign in with that account to change it.";
+  "This machine is linked to another Persi Connect account. Sign in with that account to change it.";

@@ -255,7 +255,7 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
       updateCommand: null,
       canUpdate: false,
       message:
-        "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from SpecWithCode.",
+        "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from Persi.",
     });
   });
 

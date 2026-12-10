@@ -5,7 +5,7 @@
  * a fresh session reads the project context the coordinator gets every
  * turn (role, goal, memory) plus the thread's capped summary handoff
  * (`full_thread_summary`, at most the handoff token cap). Only Claude,
- * whose cache SpecWithCode asks to keep for an hour, and only when the old
+ * whose cache Persi asks to keep for an hour, and only when the old
  * session has no native work still reporting into it.
  *
  * @module coordinatorIdleRestart

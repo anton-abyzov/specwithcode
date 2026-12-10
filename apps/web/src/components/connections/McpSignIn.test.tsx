@@ -354,7 +354,7 @@ it("says so when the machine no longer has the sign-in this window shows", async
 it("shows why the check is not offered on an older machine or without the grant", async () => {
   state.supported = false;
   await mount();
-  expect(container.textContent).toContain("Update SpecWithCode on m1 to check sign-in from here.");
+  expect(container.textContent).toContain("Update Persi on m1 to check sign-in from here.");
   expect(container.textContent).not.toContain("Check sign-in");
   await act(async () => root.unmount());
   root = createRoot(container);

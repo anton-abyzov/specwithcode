@@ -135,7 +135,7 @@ it.effect("checks the release tag against the public repo and tolerates no netwo
       });
     git("init", "-q");
     git("commit", "-q", "--allow-empty", "-m", "snapshot");
-    git("tag", "-a", "v1.0.106", "-m", "SpecWithCode 1.0.106");
+    git("tag", "-a", "v1.0.106", "-m", "Persi 1.0.106");
     // A tag whose name only extends the one asked for must not count.
     git("tag", "v1.0.1060");
 

@@ -176,7 +176,7 @@ export function CloudEnvironmentConnectRows({
           : "Machine added",
         description: savedWithoutRelay.has(environment.environmentId)
           ? connectRouteDescription(environment.label)
-          : `Connecting to ${environment.label} through SpecWithCode Connect.`,
+          : `Connecting to ${environment.label} through Persi Connect.`,
       });
       return true;
     }
@@ -187,7 +187,7 @@ export function CloudEnvironmentConnectRows({
     const message =
       cause instanceof Error
         ? cause.message
-        : "Could not connect this machine through SpecWithCode Connect.";
+        : "Could not connect this machine through Persi Connect.";
     const traceId = findErrorTraceId(cause);
     console.error("[studio-connect] Could not connect environment", { message, traceId, cause });
     toastManager.add({
@@ -309,7 +309,7 @@ export function CloudEnvironmentConnectRows({
       return (
         <div className={ITEM_ROW_CLASSNAME}>
           <p className="text-sm font-medium text-destructive-foreground">
-            Could not load SpecWithCode Connect environments
+            Could not load Persi Connect environments
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{discoveryProblem}</p>
           <Button
@@ -387,11 +387,11 @@ export function CloudEnvironmentConnectRows({
         </div>
       );
     const notAdded = savedWithoutRelay.has(environment.environmentId)
-      ? "Saved without SpecWithCode Connect"
+      ? "Saved without Persi Connect"
       : "Not added";
     const statusText =
       unsupported && !savedEnvironment
-        ? `SpecWithCode Connect · ${notAdded} · Client not supported`
+        ? `Persi Connect · ${notAdded} · Client not supported`
         : waitingLabel !== null
           ? waitingLabel
           : offlineReason !== null
@@ -399,13 +399,13 @@ export function CloudEnvironmentConnectRows({
             : savedConnection
               ? savedConnection.statusText
               : availability === "online"
-                ? `SpecWithCode Connect · ${notAdded} · Online`
+                ? `Persi Connect · ${notAdded} · Online`
                 : availability === "offline"
-                  ? `SpecWithCode Connect · ${notAdded} · Offline`
+                  ? `Persi Connect · ${notAdded} · Offline`
                   : availability === "checking"
-                    ? `SpecWithCode Connect · ${notAdded} · Checking…`
+                    ? `Persi Connect · ${notAdded} · Checking…`
                     : (Option.getOrNull(error)?.message ??
-                      `SpecWithCode Connect · ${notAdded} · Status unavailable`);
+                      `Persi Connect · ${notAdded} · Status unavailable`);
     if (selection) {
       return (
         <div key={environment.environmentId}>

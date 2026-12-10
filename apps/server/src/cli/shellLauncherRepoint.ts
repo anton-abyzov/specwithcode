@@ -134,7 +134,7 @@ export const findCommandOnPath = Effect.fn("cli.update.find_command_on_path")(fu
 
 /**
  * The service launcher switches activeVersion on its own for an update it was asked for (Update
- * now, `fleet update`, SpecWithCode Connect): the CLI's `update`, which repoints the shell
+ * now, `fleet update`, Persi Connect): the CLI's `update`, which repoints the shell
  * launchers itself, never runs. The server the launcher committed does it instead, once the
  * switch is durable, and again on every later start while service-state.json still records that
  * committed update, so a crash in between heals on the next start. Best effort: it only logs, and

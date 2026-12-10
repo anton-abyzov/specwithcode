@@ -1,7 +1,7 @@
 import type { ClerkProviderProps } from "@clerk/react";
 
 /** Keeps Clerk's stock component structure while binding its color system to
- * the live SpecWithCode palette. CSS variables make theme changes propagate to
+ * the live Persi palette. CSS variables make theme changes propagate to
  * portaled sign-in and profile surfaces without remounting Clerk. */
 export const clerkAppearance = {
   variables: {

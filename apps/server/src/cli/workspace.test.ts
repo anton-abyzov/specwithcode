@@ -392,7 +392,7 @@ describe("the commands in the CLI", () => {
         for (const verb of ["plan", "apply", "export"]) {
           const run = yield* runCliAgainst(null, [verb, "--base-dir", home]);
           assert.strictEqual(run.exitCode, 1, `${verb}: ${run.out}${run.err}${run.failure}`);
-          assert.include(run.err, "SpecWithCode is not running on this machine");
+          assert.include(run.err, "Persi is not running on this machine");
         }
       } finally {
         NodeFS.rmSync(home, { recursive: true, force: true });

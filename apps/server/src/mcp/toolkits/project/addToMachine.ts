@@ -611,7 +611,7 @@ const linkCopy = Effect.fn("mcp.addToMachine.linkCopy")(function* (input: {
   const operationId = yield* randomUuidV4;
   // That machine's accept gives its coordinator up unless it says it keeps it (EC2-04).
   if (!(yield* peerRunsEqualCoordinators(remote, input.machine)))
-    return unlinked(`Update SpecWithCode on ${input.machine.label} to link projects.`);
+    return unlinked(`Update Persi on ${input.machine.label} to link projects.`);
   const linked = Effect.gen(function* () {
     const prepared = yield* link.prepare({
       operationId,

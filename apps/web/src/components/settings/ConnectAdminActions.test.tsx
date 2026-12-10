@@ -356,7 +356,7 @@ describe("Connect admin changes", () => {
     await press("Remove");
     changeAnswer = () => fail("timeout");
     await press("Remove phone", dialog());
-    expect(dialogText()).toContain("No clear answer from SpecWithCode Connect");
+    expect(dialogText()).toContain("No clear answer from Persi Connect");
     expect(dialogText()).toContain("The change may or may not have been made.");
     expect(dialogText()).not.toContain("Nothing was changed");
   });
@@ -385,7 +385,7 @@ describe("Connect admin changes", () => {
     await press("Remove");
     changeAnswer = () => fail("not_recorded", 503);
     await press("Remove phone", dialog());
-    expect(dialogText()).toContain("SpecWithCode Connect could not record the change");
+    expect(dialogText()).toContain("Persi Connect could not record the change");
     expect(dialogText()).toContain("Nothing was changed.");
   });
 
@@ -471,5 +471,4 @@ describe("Connect admin change helpers", () => {
       expect(machineLimitSettingOf({ choice: "limited", count }), count).toBeNull();
     }
   });
-
 });

@@ -246,7 +246,7 @@ export const PersonalShareStatus = Schema.Struct({
   enabled: Schema.Boolean,
   environmentId: EnvironmentId,
   machineLabel: Schema.String,
-  /** Whether this machine is linked to SpecWithCode Connect. */
+  /** Whether this machine is linked to Persi Connect. */
   connectLinked: Schema.Boolean,
   /** The account's link id (D-11); null while this machine is not linked to Connect. */
   linkId: Schema.NullOr(Schema.String),

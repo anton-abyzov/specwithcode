@@ -100,7 +100,7 @@ function makeSource(overrides: Partial<CopySourceDeps> = {}) {
 }
 
 describe("readGitHubCredentialState", () => {
-  it("shows a worker already signed in to gh, and that SpecWithCode uses that login", async () => {
+  it("shows a worker already signed in to gh, and that Persi uses that login", async () => {
     const state = await readGitHubCredentialState({
       probe: probe(ghStatus([{ login: "octo" }])),
       env: {},
@@ -119,7 +119,7 @@ describe("readGitHubCredentialState", () => {
     expect(JSON.stringify(state)).not.toContain("hunter2");
   });
 
-  it("names a copied token as what SpecWithCode uses, beside a different gh login", async () => {
+  it("names a copied token as what Persi uses, beside a different gh login", async () => {
     const copied = settingsOf({ tokens: { "github.com": TOKEN } });
     const settings = settingsOf({
       tokens: { "github.com": TOKEN },
@@ -265,7 +265,7 @@ describe("copyCredential", () => {
   it("explains a refused or old destination without the token in the error", async () => {
     for (const [status, text] of [
       [403, "may not change its settings"],
-      [404, "older SpecWithCode"],
+      [404, "older Persi"],
       [409, "Choose to replace it"],
       [500, "could not store the sign-in"],
     ] as const) {

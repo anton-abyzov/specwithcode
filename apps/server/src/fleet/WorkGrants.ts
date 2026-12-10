@@ -119,7 +119,7 @@ export class WorkGrantsError extends Schema.TaggedError<WorkGrantsError>()("Work
 }) {
   override get message(): string {
     return this.reason === "reapproval_required"
-      ? "Approve this device again in SpecWithCode."
+      ? "Approve this device again in Persi."
       : this.reason === "ended"
         ? "This machine's time limit here ended. Allow it again with a new time limit."
         : this.reason === "unknown_grant"

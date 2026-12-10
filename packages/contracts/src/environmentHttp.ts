@@ -314,7 +314,7 @@ export class EnvironmentAuthInvalidError extends Schema.TaggedError<EnvironmentA
   override get message(): string {
     if (this.teamRulesMessage !== undefined) return this.teamRulesMessage;
     return this.reason === "device_reapproval_required"
-      ? "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again."
+      ? "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again."
       : `The environment rejected this client's credentials (${this.reason}).`;
   }
 }
@@ -717,7 +717,7 @@ export const AuthClientSessionRevokeResult = Schema.Struct({
   /** Revoked on this machine. Kept under this name for older clients. */
   revoked: Schema.Boolean,
   /**
-   * For a SpecWithCode Connect phone (1690): `removed` from the account, so
+   * For a Persi Connect phone (1690): `removed` from the account, so
    * every other machine ends its access too; `pending`, kept on this machine
    * and retried until the account records it; `none`, nothing to remove
    * account-wide (not a phone, or this machine is not linked).
@@ -1271,7 +1271,7 @@ class EnvironmentStudioFleetHttpApi extends HttpApiGroup.make("studioFleet")
   )
   .add(
     /**
-     * A sign-in through this account's SpecWithCode Connect hands over another
+     * A sign-in through this account's Persi Connect hands over another
      * machine's invitation line: this machine adds it and allows its workers.
      */
     HttpApiEndpoint.post("accountJoinFleetWorkers", "/api/studio/fleet/workers/account-join", {

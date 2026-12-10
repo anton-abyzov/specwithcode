@@ -732,7 +732,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(studio-m
     color: oklch(0.2 0 0);
   }
   :root {
-    /* The original SpecWithCode artwork palettes, kept for custom themes. The
+    /* The original Persi artwork palettes, kept for custom themes. The
        default look wears the iris artwork, and built-in themes override these
        with their own pigments, both in the components layer. */
     --stage-art-top: oklch(0.782169 0.123386 240.226);

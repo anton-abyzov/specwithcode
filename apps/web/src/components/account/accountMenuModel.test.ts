@@ -43,7 +43,7 @@ describe("accountMenuPresentation", () => {
     ).toBe("ada@example.com");
     expect(
       accountMenuPresentation({ status: "signedIn", name: null, email: null }, MACHINE),
-    ).toEqual({ name: "SpecWithCode account", header: MACHINE, signIn: null });
+    ).toEqual({ name: "Persi account", header: MACHINE, signIn: null });
   });
 
   it("says Signed out, as a warning, while being signed out cuts this window off a machine", () => {
@@ -53,7 +53,7 @@ describe("accountMenuPresentation", () => {
     );
     expect(view.name).toBe("Signed out");
     expect(view.tone).toBe("warning");
-    expect(view.header).toBe(`${MACHINE} · Signed out of SpecWithCode Connect`);
+    expect(view.header).toBe(`${MACHINE} · Signed out of Persi Connect`);
     expect(view.signIn?.label).toBe("Sign in");
   });
 

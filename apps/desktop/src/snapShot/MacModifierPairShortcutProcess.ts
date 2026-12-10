@@ -12,7 +12,7 @@ const MAC_MODIFIER_PAIR_DEVICE_MASKS: Record<SnapShotModifier, readonly [number,
 };
 
 // The CoreGraphics query connects osascript to the window server, which registers it as a
-// foreground app attributed to SpecWithCode. Go background-only first so it never gets a Dock tile.
+// foreground app attributed to Persi. Go background-only first so it never gets a Dock tile.
 const POLLER_SCRIPT = `
 ObjC.import("AppKit");
 $.NSApplication.sharedApplication.setActivationPolicy($.NSApplicationActivationPolicyProhibited);

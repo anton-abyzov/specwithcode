@@ -32,7 +32,7 @@ export function useChromeWhy() {
       "They work in the live browser, in a blue tab group you can pull a tab out of. They never read Chrome's files on disk, which Full Disk Access would open to every agent.",
     ),
     /** Beside the profile list, only where it shows. */
-    list: tx("SpecWithCode reads Chrome's profile names to show this list."),
+    list: tx("Persi reads Chrome's profile names to show this list."),
     pick: tx("Pick the profile where the accounts agents need are signed in."),
     another: tx(
       "One profile is enough when everything agents need is signed in there. Pair a second one for a work account or another brand's accounts. The browser tools never reach a profile you did not pair.",

@@ -185,7 +185,7 @@ export const AGENT_CONTEXT_VERBS: ReadonlyArray<AgentContextVerb> = [
 ];
 
 export const AGENT_CONTEXT_NOTES: ReadonlyArray<string> = [
-  "Every verb above that names a tool needs SpecWithCode running on this machine, or --url and --token (SPECWITHCODE_MCP_URL, SPECWITHCODE_MCP_TOKEN) for another machine.",
+  "Every verb above that names a tool needs Persi running on this machine, or --url and --token (SPECWITHCODE_MCP_URL, SPECWITHCODE_MCP_TOKEN) for another machine.",
   "Add --json for the tool's own result. Exit codes: 0 done, 1 refused or failed, 2 timed out while waiting.",
   "Tools that act on the calling thread (preview_*, computer_*, device_*) refuse a caller outside a thread.",
   "A thread reference is a thread id or the studio://thread link a command printed.",

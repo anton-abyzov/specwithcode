@@ -7,7 +7,7 @@ import * as Electron from "electron";
 import { nativeTools, runMacSelfInstall, type SelfInstallOutcome } from "./macSelfInstall.ts";
 import { resolveSelfInstallLocale } from "./macSelfInstallCopy.ts";
 
-/** Runs the "Install SpecWithCode" step with Electron's native alert. Call after `whenReady`. */
+/** Runs the "Install Persi" step with Electron's native alert. Call after `whenReady`. */
 export function runElectronSelfInstall(input: {
   readonly platform: NodeJS.Platform;
   readonly isPackaged: boolean;

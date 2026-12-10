@@ -41,7 +41,7 @@ import { CopySshKeySteps } from "./CopySshKeySteps";
 export type CredentialProbeState =
   | "checking"
   | "ready"
-  /** The destination runs a SpecWithCode from before this check, or refused it. */
+  /** The destination runs a Persi from before this check, or refused it. */
   | "unavailable"
   /** The destination has the check and said it could not run it this time. */
   | "failed"
@@ -123,7 +123,7 @@ function statusLine(
     // Only a machine that cannot answer at all is asked to update.
     if (state === "unavailable")
       return {
-        text: on(tx("{targetLabel} could not be checked. Update SpecWithCode there to see it.")),
+        text: on(tx("{targetLabel} could not be checked. Update Persi there to see it.")),
         tone: "muted",
       };
     return state === "failed"
@@ -232,12 +232,12 @@ function ToolSteps({
         {tool.name === "npm"
           ? on(
               tx(
-                "npm comes with the Node.js that SpecWithCode installs. A new Terminal window finds it once Use these commands in Terminal is on for {targetLabel} (Settings > Machines > Updates). Until then these commands add its folder to PATH first.",
+                "npm comes with the Node.js that Persi installs. A new Terminal window finds it once Use these commands in Terminal is on for {targetLabel} (Settings > Machines > Updates). Until then these commands add its folder to PATH first.",
               ),
             )
           : on(
               tx(
-                "{tool} is in SpecWithCode's own folder on {targetLabel}, where a new Terminal window does not look, so these commands add that folder to PATH first.",
+                "{tool} is in Persi's own folder on {targetLabel}, where a new Terminal window does not look, so these commands add that folder to PATH first.",
               ),
             )}
       </p>

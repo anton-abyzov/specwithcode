@@ -77,7 +77,7 @@ const buildTimePickerKey =
  * who opens the picker page, so it is not a secret; it is still injected at build
  * time (`STUDIO_GOOGLE_PICKER_API_KEY`) instead of being committed. A runtime value
  * wins; without one, Drive files cannot be picked and the shared client's Drive
- * access only covers files SpecWithCode created.
+ * access only covers files Persi created.
  */
 export function resolveGooglePickerApiKey(
   env: Readonly<Record<string, string | undefined>>,

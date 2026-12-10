@@ -257,7 +257,7 @@ describe("the one next step", () => {
     world();
     const view = page();
     expect(view.stepKind()).toBe("sign-in");
-    expect(textOf(view.step()!)).toContain("Sign in to SpecWithCode Connect");
+    expect(textOf(view.step()!)).toContain("Sign in to Persi Connect");
     expect(view.buttons()).toEqual(["Add a device or machine", "Rename", "Sign in"]);
     view.press("Sign in");
     expect(openAuthPrompt).toHaveBeenCalledTimes(1);
@@ -285,7 +285,7 @@ describe("the one next step", () => {
     expect(view.stepKind()).toBe("turn-on");
     expect(view.facts()[0]).toBe("Connect: deregistered from another device");
     expect(textOf(byAttr(view.root, "data-machine-deregistered-elsewhere")[0]!)).toBe(
-      "This machine was deregistered from another device, so it is off SpecWithCode Connect.",
+      "This machine was deregistered from another device, so it is off Persi Connect.",
     );
     expect(view.buttons()).toContain("Turn on");
   });
@@ -363,7 +363,7 @@ describe("the one next step", () => {
     const view = page();
     expect(view.stepKind()).toBe("sign-in");
     expect(view.buttons()).toEqual(["Add a device or machine", "Rename"]);
-    expect(textOf(view.step()!)).toContain("Open SpecWithCode on Sam's MacBook Pro to do this.");
+    expect(textOf(view.step()!)).toContain("Open Persi on Sam's MacBook Pro to do this.");
   });
 
   it("offers no button without leave to manage the link", () => {
@@ -399,7 +399,7 @@ describe("the one next step", () => {
     expect(refreshLink).toHaveBeenCalledTimes(1);
   });
 
-  it("has no step and reads no account in a build without SpecWithCode Connect", () => {
+  it("has no step and reads no account in a build without Persi Connect", () => {
     world({ configured: false });
     const view = page();
     expect(view.setup().step.kind).toBe("done");

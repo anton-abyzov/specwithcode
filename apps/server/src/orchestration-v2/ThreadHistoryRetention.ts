@@ -288,7 +288,7 @@ export const runThreadHistoryRetention = (
     if (!hasMarkers && !dryRun) {
       return yield* Effect.die(
         new Error(
-          `${MARKER_TABLE} is missing: start the updated SpecWithCode once so it migrates the database.`,
+          `${MARKER_TABLE} is missing: start the updated Persi once so it migrates the database.`,
         ),
       );
     }

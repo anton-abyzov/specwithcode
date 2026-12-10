@@ -105,7 +105,7 @@ export class FleetJoinError extends Error {
           "wrong-coordinator":
             "This line was made for a different main machine, so it no longer works. On that machine choose Join one of your machines again, paste this machine's environment ID (Settings > Machines) as the main machine environment ID, and add the new line here.",
           "coordinator-unknown":
-            "Start SpecWithCode on this machine first: adding this machine needs its environment ID.",
+            "Start Persi on this machine first: adding this machine needs its environment ID.",
           "own-machine":
             "This line came from this machine, so there is nothing to add here. On the machine you want to add, choose Join one of your machines in Settings > Machines, then paste its line here.",
         }[kind],
@@ -272,7 +272,7 @@ export interface FleetAddResult {
   readonly change: "added" | "updated";
   /** The machine was configured before at another address. */
   readonly previousUrl?: string;
-  /** The machine's SpecWithCode Connect address, when the invitation carried one. */
+  /** The machine's Persi Connect address, when the invitation carried one. */
   readonly connectUrl?: string;
   /**
    * The management session a v2 line was redeemed for on that machine, so a

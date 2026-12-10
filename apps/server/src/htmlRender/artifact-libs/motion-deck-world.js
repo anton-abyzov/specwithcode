@@ -1,4 +1,4 @@
-/*! SpecWithCode motion deck runtime: worlds and type | MIT License | Copyright 2026 SpecWithCode contributors */
+/*! Persi motion deck runtime: worlds and type | MIT License | Copyright 2026 Persi contributors */
 // Part of specwithcode:motion-deck. ctx.world(scene, atmosphere) builds lit, full-frame worlds
 // from custom GLSL: a sky with sun, clouds and stars; fbm terrain; water; fields of thousands of
 // glowing tiles standing on the terrain; light arcs; drifting motes; glossy slabs with screens.

@@ -74,10 +74,10 @@ It is a JSON array of rules:
 ]
 ```
 
-SpecWithCode creates the file with its defaults and adds new defaults on later startups.
+Persi creates the file with its defaults and adds new defaults on later startups.
 New defaults do not replace commands you customized. If a new default overlaps one
 of your shortcuts, [rule order](#precedence) decides which runs.
-Invalid rules are ignored; if the file cannot be parsed, SpecWithCode uses defaults.
+Invalid rules are ignored; if the file cannot be parsed, Persi uses defaults.
 
 ## Rule shape
 

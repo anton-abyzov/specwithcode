@@ -2,7 +2,7 @@ import { connectAtSignIn } from "../../cloud/connectOnboarding";
 
 /**
  * Where the first step of setup stands on linking this machine to the
- * SpecWithCode Connect account. Each kind has one sentence and at most one
+ * Persi Connect account. Each kind has one sentence and at most one
  * button, so the step always shows what is happening and the one next action.
  */
 export type SignInFirstLink =

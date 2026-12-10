@@ -25,11 +25,11 @@ export const DEVICE_ACCESS_DETAIL = "See its screen, tap, type and install apps"
 export const IMPLICIT_ACCESS_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
- * What agents are told when they aim input at SpecWithCode: the access card
+ * What agents are told when they aim input at Persi: the access card
  * is answered there, so an agent that could click in it could allow itself.
  */
 export const SELF_CONTROL_REFUSAL =
-  "Agents cannot click or type in SpecWithCode itself, so they cannot answer their own access requests.";
+  "Agents cannot click or type in Persi itself, so they cannot answer their own access requests.";
 
 /**
  * Names the desktop app goes by: "Persi", stage builds such as "Persi

@@ -7,7 +7,7 @@ export const FLEET_ORIGIN_APP_LABEL = "Persi";
  * What fleet origins recorded before the app was called Persi. Older threads
  * keep these values, and a machine that has not updated yet still sends them.
  */
-export const LEGACY_FLEET_ORIGIN_APP_LABELS: ReadonlyArray<string> = ["SpecWithCode"];
+export const LEGACY_FLEET_ORIGIN_APP_LABELS: ReadonlyArray<string> = ["SpecWithCode"]; // persi-rename-keep
 
 /**
  * Read-only display alias for a thread origin's label: a fleet origin that

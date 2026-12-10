@@ -144,11 +144,11 @@ describe("one-click approval", () => {
 
   it("says where to start the copy when this window cannot send the secrets that stayed", () => {
     expect(secretsLeftText(1, "Laptop E", "source-only")).toBe(
-      "1 secret-like file (.env and similar) stayed on Laptop E. This window can't send them: only SpecWithCode on Laptop E can. Start the copy again there with Secrets ticked.",
+      "1 secret-like file (.env and similar) stayed on Laptop E. This window can't send them: only Persi on Laptop E can. Start the copy again there with Secrets ticked.",
     );
     // An unanswered session may turn out denied: the text names the window that always can.
     expect(secretsLeftText(1, "Laptop E", "unconfirmed")).toBe(
-      "1 secret-like file (.env and similar) stayed on Laptop E. To send them, start the copy again in SpecWithCode on Laptop E with Secrets ticked.",
+      "1 secret-like file (.env and similar) stayed on Laptop E. To send them, start the copy again in Persi on Laptop E with Secrets ticked.",
     );
     // A fresh copy would carry none of them: no action is named.
     expect(secretsLeftText(2, "Laptop E", null)).toBe(
@@ -461,7 +461,6 @@ describe("grouped notices", () => {
 });
 
 describe("steps and what happens next", () => {
-
   const working = {
     targetLabel: "box-a",
     measured: null,
@@ -481,7 +480,6 @@ describe("steps and what happens next", () => {
       "Comparing again, then copying with your choices kept and the rest replaced…",
     );
   });
-
 });
 
 describe("groupCopyNotices for a move", () => {
@@ -498,5 +496,4 @@ describe("groupCopyNotices for a move", () => {
       "Git history, branches and staged changes are captured when copying starts.",
     ]);
   });
-
 });

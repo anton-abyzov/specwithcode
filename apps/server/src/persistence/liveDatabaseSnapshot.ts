@@ -40,7 +40,7 @@ export function liveDatabaseReadOnlyUri(dbPath: string): string {
 /** A read-only connection that cannot reset the live database's `-shm` or remove its `-wal`. */
 export function openLiveDatabaseReadOnly(dbPath: string): NodeSqlite.DatabaseSync {
   if (!NodeFS.existsSync(dbPath)) {
-    throw new Error(`No SpecWithCode database at ${dbPath}.`);
+    throw new Error(`No Persi database at ${dbPath}.`);
   }
   const database = new NodeSqlite.DatabaseSync(liveDatabaseReadOnlyUri(dbPath), {
     readOnly: true,

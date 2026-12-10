@@ -207,7 +207,7 @@ export function heavyCheckBusyReason(
 }
 
 /**
- * Checks whether another SpecWithCode instance keeps a sibling state database
+ * Checks whether another Persi instance keeps a sibling state database
  * under `baseDir` (e.g. `<baseDir>/dev/statev2.sqlite` beside `userdata`).
  * Fails closed if `baseDir` cannot be read.
  */

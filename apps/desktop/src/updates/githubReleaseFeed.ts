@@ -234,16 +234,16 @@ export function isPlainAssetName(name: string): boolean {
 
 export function describeFeedError(status: number, hasToken: boolean): string {
   if ((status === 404 || status === 401) && !hasToken) {
-    return "SpecWithCode's releases are private. Sign in with `gh auth login` on this computer so updates can be read.";
+    return "Persi's releases are private. Sign in with `gh auth login` on this computer so updates can be read.";
   }
   if (status === 401) {
     return "GitHub refused the saved sign-in. Run `gh auth login` again on this computer.";
   }
   if (status === 404) {
-    return "This GitHub account cannot read SpecWithCode's releases.";
+    return "This GitHub account cannot read Persi's releases.";
   }
   if (status === 403 || status === 429) {
-    return "GitHub is rate limiting update checks. SpecWithCode will try again later.";
+    return "GitHub is rate limiting update checks. Persi will try again later.";
   }
   return `GitHub answered ${status} while looking for updates.`;
 }

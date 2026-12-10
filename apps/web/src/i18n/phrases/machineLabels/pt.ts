@@ -33,14 +33,14 @@ export const machineLabelsPt: PhraseCatalog = {
     "Não foi possível conectar a {machine}. Escolha “Conectar…” para tentar novamente.",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "Aguardando aprovação: digite {code} em {machine} ou em um dispositivo que {machine} permite",
-  "{machine} is offline on SpecWithCode Connect": "{machine} está offline no SpecWithCode Connect",
+  "{machine} is offline on Persi Connect": "{machine} está offline no Persi Connect",
   "Choose Connect… to open {machine}": "Escolha “Conectar…” para abrir {machine}",
-  "Sign in to SpecWithCode Connect on this device to open {machine}":
-    "Entre no SpecWithCode Connect neste dispositivo para abrir {machine}",
-  "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.":
-    "Longe de {machine}? Digite o código no SpecWithCode em um telefone ou computador que {machine} já permite.",
-  "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
-    "Longe de uma máquina? Digite o código dela no SpecWithCode em um telefone ou computador que essa máquina já permite.",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "Entre no Persi Connect neste dispositivo para abrir {machine}",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "Longe de {machine}? Digite o código no Persi em um telefone ou computador que {machine} já permite.",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "Longe de uma máquina? Digite o código dela no Persi em um telefone ou computador que essa máquina já permite.",
   // Machine hardware specs and live load summary (1610).
   "{cores} cores": "{cores} núcleos",
   "{memory} GB RAM": "{memory} GB de RAM",

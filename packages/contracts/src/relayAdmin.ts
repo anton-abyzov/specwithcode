@@ -1,5 +1,5 @@
 /**
- * Owner-only admin routes of the SpecWithCode Connect relay: who uses Connect,
+ * Owner-only admin routes of the Persi Connect relay: who uses Connect,
  * which machines and phones each account has, and what its machine limit is.
  * Read-only. Nothing here is a credential or lets the caller reach a machine.
  */

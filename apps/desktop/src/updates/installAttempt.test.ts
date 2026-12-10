@@ -89,7 +89,7 @@ describe("the install attempt review", () => {
       "Command pkexec exited with code 1",
     );
     expect(updaterFailureReason(new Error("Command pkexec exited with code 127"))).toMatch(
-      /^Command pkexec exited with code 127\. If no password prompt appeared, quit SpecWithCode completely, reopen it/,
+      /^Command pkexec exited with code 127\. If no password prompt appeared, quit Persi completely, reopen it/,
     );
     expect(updaterFailureReason(new Error("401 for Bearer ghp_abc123 at token gho_x"))).toBe(
       "401 for Bearer [token] at token [token]",

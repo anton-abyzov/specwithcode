@@ -366,7 +366,7 @@ const androidSdk = Effect.gen(function* () {
   const platform = yield* HostProcessPlatform;
   const windows = platform === "win32";
   const home = environment.HOME ?? environment.USERPROFILE ?? "";
-  // The folder chosen in SpecWithCode wins over the shell's variables, which this app never edits.
+  // The folder chosen in Persi wins over the shell's variables, which this app never edits.
   const explicit =
     chosen || environment.ANDROID_HOME?.trim() || environment.ANDROID_SDK_ROOT?.trim();
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));

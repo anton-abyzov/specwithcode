@@ -32,7 +32,7 @@ export const MACHINE_TOOL_DOWNLOADS: Readonly<Record<MachineReadinessToolId, str
 };
 
 /**
- * One tool's state from a check. A machine on a SpecWithCode from before
+ * One tool's state from a check. A machine on a Persi from before
  * machine readiness answers only presence for Git, Node.js and gh, and
  * nothing for SpecWeave (null).
  */
@@ -88,7 +88,7 @@ const HANDED_OFF_POLL_LIMIT = 240;
 
 export type MachineToolsCheckState =
   | { readonly kind: "checking" }
-  /** The machine runs a SpecWithCode that cannot answer, or refused the read. */
+  /** The machine runs a Persi that cannot answer, or refused the read. */
   | { readonly kind: "unavailable" }
   | { readonly kind: "ready"; readonly check: MachineToolsCheck };
 

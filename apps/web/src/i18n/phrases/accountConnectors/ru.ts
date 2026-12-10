@@ -10,8 +10,8 @@ export const accountConnectorsRu: PhraseCatalog = {
   "Claude Code on {machine} did not answer.": "Claude Code на {machine} не ответил.",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "Claude Code на {machine} не вошёл в claude.ai.",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "Обновите SpecWithCode на {machine}, чтобы увидеть коннекторы claude.ai.",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "Обновите Persi на {machine}, чтобы увидеть коннекторы claude.ai.",
   "This claude.ai account has no connectors.": "В этой учётной записи claude.ai нет коннекторов.",
   "As reported by Claude Code on {machine}, {time}": "По данным Claude Code на {machine}, {time}",
   "Sign in once": "Войдите один раз",

@@ -67,7 +67,7 @@ const importRemoved = (projectId: ProjectId) =>
     projectId,
     code: "import_blocked",
     detail:
-      "Importing a repository list was removed: threads can use every Git repository in the project folder. Update SpecWithCode on this device.",
+      "Importing a repository list was removed: threads can use every Git repository in the project folder. Update Persi on this device.",
   });
 /**
  * `machineHandoff.receive` for one connection: `session` is who it is (1550

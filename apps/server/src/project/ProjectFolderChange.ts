@@ -1155,7 +1155,7 @@ export const make = Effect.gen(function* () {
           failed.push({
             id: thread.id,
             title: thread.title,
-            message: `"${thread.title}" may still have processes running that Stop could not end. Press Stop again to retry; if it keeps failing, restart SpecWithCode on that machine.`,
+            message: `"${thread.title}" may still have processes running that Stop could not end. Press Stop again to retry; if it keeps failing, restart Persi on that machine.`,
           });
         } else if (stopTeardownPending(thread.id)) {
           // An earlier Stop is still ending its processes: not stopped until it confirms.

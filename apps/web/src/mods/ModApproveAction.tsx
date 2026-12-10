@@ -31,7 +31,7 @@ export function ModApproveAction(props: {
       {props.blocked ? (
         <span role="note" data-mod-approve-blocked="" className="text-muted-foreground text-xs">
           {tx(
-            "Only a person can approve a mod, and this window does not count as one. Approve it in the SpecWithCode desktop app on this machine, or pair this window or a phone with it first.",
+            "Only a person can approve a mod, and this window does not count as one. Approve it in the Persi desktop app on this machine, or pair this window or a phone with it first.",
           )}
         </span>
       ) : null}

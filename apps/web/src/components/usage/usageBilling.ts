@@ -34,7 +34,7 @@ export interface ProviderBilling {
 
 export interface UsageBillingPicture {
   readonly byProvider: ReadonlyMap<UsageProviderKind, ProviderBilling>;
-  /** Connected providers that keep no usage history SpecWithCode can read. */
+  /** Connected providers that keep no usage history Persi can read. */
   readonly untracked: readonly string[];
 }
 

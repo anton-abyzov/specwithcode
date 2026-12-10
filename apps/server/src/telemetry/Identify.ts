@@ -170,7 +170,7 @@ const upsertAnonymousId = Effect.gen(function* () {
 
 /**
  * getTelemetryIdentifier - an install is identified only by a random id kept at
- * <SpecWithCode root>/telemetry/anonymous-id (~/.specwithcode; legacy
+ * <Persi root>/telemetry/anonymous-id (~/.specwithcode; legacy
  * ~/.specweave-studio), hashed. Provider sign-in files (Codex auth.json,
  * Claude's .claude.json) are never read: their account ids name a person or a
  * whole team. The home directory parameter is kept for callers and tests.

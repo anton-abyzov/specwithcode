@@ -241,7 +241,7 @@ describe("specweave-studio app", () => {
           _tag: "DesktopAppUnreachableError",
           candidateAddresses: [expect.any(String)],
           workspaceRoot: yield* HostProcessWorkingDirectory,
-          message: expect.stringContaining("Could not reach the SpecWithCode desktop app."),
+          message: expect.stringContaining("Could not reach the Persi desktop app."),
           cause: { code: "ENOENT" },
         });
         expect(yield* pathExists(baseDir)).toBe(false);

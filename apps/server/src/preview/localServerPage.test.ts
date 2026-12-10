@@ -43,6 +43,12 @@ describe("extractHtmlTitle", () => {
 });
 
 describe("isSpecWithCodeDocument", () => {
+  it("recognises the application-name marker under either name", () => {
+    expect(isSpecWithCodeDocument('<meta content="Persi" name="application-name">', null)).toBe(
+      true,
+    );
+  });
+
   it("recognises older builds by title and boot script", () => {
     const html = '<script>const K = "studio:themes:v1";</script><title>SpecWithCode</title>';
     expect(isSpecWithCodeDocument(html, "SpecWithCode")).toBe(true);

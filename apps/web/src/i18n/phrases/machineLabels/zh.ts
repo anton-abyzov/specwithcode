@@ -33,14 +33,14 @@ export const machineLabelsZh: PhraseCatalog = {
     "无法连接到 {machine}。选择“连接…”重试。",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "等待批准：在 {machine} 或 {machine} 允许的设备上输入 {code}",
-  "{machine} is offline on SpecWithCode Connect": "{machine} 在 SpecWithCode Connect 上离线",
+  "{machine} is offline on Persi Connect": "{machine} 在 Persi Connect 上离线",
   "Choose Connect… to open {machine}": "选择“连接…”以打开 {machine}",
-  "Sign in to SpecWithCode Connect on this device to open {machine}":
-    "在此设备上登录 SpecWithCode Connect 以打开 {machine}",
-  "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.":
-    "不在 {machine} 旁边？在 {machine} 已允许的手机或电脑上的 SpecWithCode 中输入此代码。",
-  "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
-    "不在某台机器旁边？在该机器已允许的手机或电脑上的 SpecWithCode 中输入它的代码。",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "在此设备上登录 Persi Connect 以打开 {machine}",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "不在 {machine} 旁边？在 {machine} 已允许的手机或电脑上的 Persi 中输入此代码。",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "不在某台机器旁边？在该机器已允许的手机或电脑上的 Persi 中输入它的代码。",
   // Machine hardware specs and live load summary (1610).
   "{cores} cores": "{cores} 核",
   "{memory} GB RAM": "{memory} GB 内存",

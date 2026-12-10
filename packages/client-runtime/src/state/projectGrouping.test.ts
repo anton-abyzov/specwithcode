@@ -90,7 +90,7 @@ const repositoryIdentity = {
   provider: "github",
   owner: "studiotools",
   name: "studio",
-  displayName: "SpecWithCode",
+  displayName: "Persi",
 };
 
 function makeProject(
@@ -267,7 +267,7 @@ describe("buildProjectGroups", () => {
     ];
 
     expect(buildProjectGroups({ projects, settings: settings("repository") })[0]?.label).toBe(
-      "SpecWithCode",
+      "Persi",
     );
   });
 

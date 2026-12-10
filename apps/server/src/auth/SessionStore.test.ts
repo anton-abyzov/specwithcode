@@ -959,7 +959,7 @@ it.layer(NodeServices.layer)("SessionStore.layer", (it) => {
           subject: "local-cli-credential",
           method: "bearer-access-token",
           scopes: AuthStandardClientScopes,
-          client: { label: "SpecWithCode CLI on this machine", deviceType: "bot" },
+          client: { label: "Persi CLI on this machine", deviceType: "bot" },
           inMemory: true,
         });
         const rows = yield* sql<{

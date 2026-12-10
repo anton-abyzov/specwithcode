@@ -10,8 +10,8 @@ export const accountConnectorsPt: PhraseCatalog = {
   "Claude Code on {machine} did not answer.": "O Claude Code em {machine} não respondeu.",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "O Claude Code em {machine} não está conectado ao claude.ai.",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "Atualize o SpecWithCode em {machine} para ver os conectores do claude.ai.",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "Atualize o Persi em {machine} para ver os conectores do claude.ai.",
   "This claude.ai account has no connectors.": "Esta conta claude.ai não tem conectores.",
   "As reported by Claude Code on {machine}, {time}": "Segundo o Claude Code em {machine}, {time}",
   "Sign in once": "Entre uma vez",

@@ -469,7 +469,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
           <p className="sws-board-view-note" role="status">
             {supported
               ? "Reading the increment…"
-              : "This increment is not on the board, and the machine that serves this project needs a newer SpecWithCode to read it."}
+              : "This increment is not on the board, and the machine that serves this project needs a newer Persi to read it."}
           </p>
         ) : null}
 
@@ -502,7 +502,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
             <p className="sws-board-view-blocker-reason">
               {boardNoteText(card.pausedReason ?? "") ||
                 (card.paused === undefined
-                  ? "The reason shows after the machine that serves this project updates SpecWithCode."
+                  ? "The reason shows after the machine that serves this project updates Persi."
                   : "No reason was given.")}
             </p>
           </div>
@@ -568,7 +568,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
               Blocked
             </strong>
             <p className="sws-board-view-blocker-reason">
-              The reason shows after the machine that serves this project updates SpecWithCode.
+              The reason shows after the machine that serves this project updates Persi.
             </p>
           </div>
         ) : null}
@@ -636,8 +636,8 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
           <div className="sws-board-view-note">
             <strong>Tasks and criteria need a newer server</strong>
             <span>
-              The machine that serves this project runs an older SpecWithCode. Update it to see
-              tasks, criteria and blocker reasons here; the spec file still opens.
+              The machine that serves this project runs an older Persi. Update it to see tasks,
+              criteria and blocker reasons here; the spec file still opens.
             </span>
           </div>
         ) : null}

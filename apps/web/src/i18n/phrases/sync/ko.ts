@@ -2,12 +2,12 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Sync between machines: the Sync dialog, its results and the sync fact on machine rows. */
 export const syncKo: PhraseCatalog = {
-  'Update SpecWithCode on {machine} to sync with Git. "Compare all files…" works now.':
-    "Git으로 동기화하려면 {machine}의 SpecWithCode를 업데이트하세요. '모든 파일 비교…'는 지금도 사용할 수 있습니다.",
+  'Update Persi on {machine} to sync with Git. "Compare all files…" works now.':
+    "Git으로 동기화하려면 {machine}의 Persi를 업데이트하세요. '모든 파일 비교…'는 지금도 사용할 수 있습니다.",
   "{machine} is offline. Sync needs both machines connected.":
     "{machine}이(가) 오프라인입니다. 동기화하려면 두 컴퓨터가 모두 연결되어 있어야 합니다.",
-  "This window can only read {machine}, so it cannot sync it. Open SpecWithCode on {machine}, or connect to it with full access.":
-    "이 창은 {machine}을(를) 읽기만 할 수 있어 동기화할 수 없습니다. {machine}에서 SpecWithCode를 열거나 전체 접근 권한으로 연결하세요.",
+  "This window can only read {machine}, so it cannot sync it. Open Persi on {machine}, or connect to it with full access.":
+    "이 창은 {machine}을(를) 읽기만 할 수 있어 동기화할 수 없습니다. {machine}에서 Persi를 열거나 전체 접근 권한으로 연결하세요.",
   "{machine} does not have this project.": "{machine}에는 이 프로젝트가 없습니다.",
   "A personal project is not synced between machines.":
     "개인 프로젝트는 컴퓨터 간에 동기화되지 않습니다.",
@@ -98,8 +98,8 @@ export const syncKo: PhraseCatalog = {
     "{source}에 남습니다: {reason}. '모든 파일 비교…'로 가져올 수 있습니다.",
   'Stays on {source}: it is over a size limit. "Compare all files…" can bring it.':
     "{source}에 남습니다: 크기 제한을 넘습니다. '모든 파일 비교…'로 가져올 수 있습니다.",
-  "Stays on {source}: update SpecWithCode on {target} first.":
-    "{source}에 남습니다: 먼저 {target}의 SpecWithCode를 업데이트하세요.",
+  "Stays on {source}: update Persi on {target} first.":
+    "{source}에 남습니다: 먼저 {target}의 Persi를 업데이트하세요.",
   "Stays on {source}: {reason}.": "{source}에 남습니다: {reason}.",
   "Stays on {source}: it could not be sent.": "{source}에 남습니다: 보낼 수 없었습니다.",
   "Needs update · {version}": "업데이트 필요 · {version}",
@@ -208,8 +208,8 @@ export const syncKo: PhraseCatalog = {
     "동기화가 끝났지만 이동하거나 보내지 못한 항목이 있습니다. 이유는 각 저장소에 표시됩니다.",
   'No answer came for this repository, and it may have moved. "Check again" shows where it stands':
     "이 저장소에 대한 응답이 오지 않았으며 이동되었을 수 있습니다. '다시 확인'으로 현재 상태를 볼 수 있습니다",
-  "{machine} answered in a way this version does not read. Update SpecWithCode on this machine, then check again.":
-    "{machine}이(가) 이 버전에서 읽을 수 없는 형식으로 응답했습니다. 이 컴퓨터의 SpecWithCode를 업데이트한 뒤 다시 확인하세요.",
+  "{machine} answered in a way this version does not read. Update Persi on this machine, then check again.":
+    "{machine}이(가) 이 버전에서 읽을 수 없는 형식으로 응답했습니다. 이 컴퓨터의 Persi를 업데이트한 뒤 다시 확인하세요.",
   "Nothing was moved or sent.": "이동하거나 보낸 것이 없습니다.",
   "The rest of the extras from {machine} were not sent.":
     "{machine}의 나머지 추가 항목은 보내지 않았습니다.",
@@ -309,9 +309,9 @@ export const syncKo: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "비교할 수 없습니다: 저장소를 읽을 수 없었습니다",
   "Over your local network": "로컬 네트워크로 전송",
-  "Over SpecWithCode Connect": "SpecWithCode Connect로 전송",
-  "Partly over your local network, the rest over SpecWithCode Connect":
-    "일부는 로컬 네트워크로, 나머지는 SpecWithCode Connect로 전송",
+  "Over Persi Connect": "Persi Connect로 전송",
+  "Partly over your local network, the rest over Persi Connect":
+    "일부는 로컬 네트워크로, 나머지는 Persi Connect로 전송",
   "{machine}: fetching…": "{machine}: 가져오는 중…",
   "{machine}: still fetching after {seconds} s…": "{machine}: {seconds}초째 가져오는 중…",
   "{machine}: fetched": "{machine}: 가져옴",

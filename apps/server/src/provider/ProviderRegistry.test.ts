@@ -3188,10 +3188,7 @@ it.layer(
             );
             assert.strictEqual(cursorProvider?.enabled, false);
             assert.strictEqual(cursorProvider?.status, "disabled");
-            assert.strictEqual(
-              cursorProvider?.message,
-              "Cursor is disabled in SpecWithCode settings.",
-            );
+            assert.strictEqual(cursorProvider?.message, "Cursor is disabled in Persi settings.");
             assert.strictEqual(cursorSpawned, false);
           }).pipe(Effect.provide(runtimeServices));
         }),
@@ -3205,7 +3202,7 @@ it.layer(
         assert.strictEqual(status.enabled, false);
         assert.strictEqual(status.status, "disabled");
         assert.strictEqual(status.installed, false);
-        assert.strictEqual(status.message, "Codex is disabled in SpecWithCode settings.");
+        assert.strictEqual(status.message, "Codex is disabled in Persi settings.");
       }),
     );
   });

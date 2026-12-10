@@ -1377,7 +1377,7 @@ export const layerRpcHandlers = WsProjectLinkRpcGroup.middleware(RpcInstrumentat
             Effect.fail(
               new ProjectLinkError({
                 code: "needs_update",
-                detail: "This machine cannot move routines. Update SpecWithCode on it.",
+                detail: "This machine cannot move routines. Update Persi on it.",
               }),
             ),
           onSome: (service) => service.moveForLink(input),

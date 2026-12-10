@@ -47,17 +47,17 @@ const SupportsCreateNoFolder = Schema.Struct({
 });
 const decodeNoFolderSupport = Schema.decodeUnknownOption(SupportsCreateNoFolder);
 
-/** A machine on a SpecWithCode from before `noFolder` would make a folder instead. */
+/** A machine on a Persi from before `noFolder` would make a folder instead. */
 export const olderMachineNoFolderMessage = (label: string) =>
-  `${label} runs an older SpecWithCode that cannot create a project with no folder; it would make a folder and a Git repository instead. Update SpecWithCode on ${label}, or create the project there with a folder.`;
+  `${label} runs an older Persi that cannot create a project with no folder; it would make a folder and a Git repository instead. Update Persi on ${label}, or create the project there with a folder.`;
 
 /** Publishing uses that machine's own GitHub sign-in, which a work grant does not cover. */
 export const GRANT_GITHUB_MESSAGE =
   "Publishing to GitHub uses this machine's own GitHub sign-in, so only its user does it. Create the project without github, then ask the user on this machine to publish it.";
 
-/** The words for a machine whose SpecWithCode predates these options. */
+/** The words for a machine whose Persi predates these options. */
 export const olderMachineMessage = (label: string) =>
-  `${label} runs an older SpecWithCode that cannot create a project with a machine or parent folder. Update SpecWithCode on ${label}, then try again.`;
+  `${label} runs an older Persi that cannot create a project with a machine or parent folder. Update Persi on ${label}, then try again.`;
 
 /** What a press on the Board does, said wherever SpecWeave was left out (1396 AC-17). */
 const BOARD_PRESS =
@@ -66,9 +66,9 @@ const BOARD_PRESS =
 /** The result's word when SpecWeave was set up. */
 export const SPECWEAVE_SET_UP_NOTE = "SpecWeave set up.";
 
-/** A machine on a SpecWithCode from before `specweave`: the project is made without it. */
+/** A machine on a Persi from before `specweave`: the project is made without it. */
 export const olderMachineSpecweaveNote = (label: string) =>
-  `SpecWeave not set up: ${label} runs an older SpecWithCode that cannot set it up when it creates a project. Update SpecWithCode on ${label}; then the user can press Set up SpecWeave on the project's Board tab there.`;
+  `SpecWeave not set up: ${label} runs an older Persi that cannot set it up when it creates a project. Update Persi on ${label}; then the user can press Set up SpecWeave on the project's Board tab there.`;
 
 /**
  * What studio_project_create says about SpecWeave: "SpecWeave set up." or why

@@ -56,9 +56,7 @@ export async function prepareTerminalAppRunHandle(
     .join(" || ");
   const quotedFile = shellQuote(file);
   const quotedHandoff = shellQuote(handoffMarker);
-  const missingDirMessage = shellQuote(
-    `SpecWithCode: could not enter ${input.cwd}. Command did not run.`,
-  );
+  const missingDirMessage = shellQuote(`Persi: could not enter ${input.cwd}. Command did not run.`);
   const script = `#!${shell} -l
 /bin/rm -f -- ${quotedFile} ${quotedHandoff}
 ${folders} || { printf '%s\\n' ${missingDirMessage} >&2; exit 1; }

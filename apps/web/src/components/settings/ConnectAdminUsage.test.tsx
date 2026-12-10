@@ -114,7 +114,7 @@ describe("ConnectAdminUsage", () => {
   it("never shows a failed read as zeros, and reads again on Try again", async () => {
     state.usage = { ok: false, failure: { kind: "unavailable", status: 503, traceId: "t-1" } };
     await mount();
-    expect(pageText()).toContain("SpecWithCode Connect could not read its data");
+    expect(pageText()).toContain("Persi Connect could not read its data");
     expect(pageText()).not.toContain("Machines linked");
     // The downloads do not depend on Connect.
     expect(pageText()).toContain("Mac installer2,915");

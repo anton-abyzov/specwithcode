@@ -441,7 +441,7 @@ describe("specweave-studio pair", () => {
         const error = yield* provideCliTestLayers(
           runCli(["pair", "--base-dir", baseDir, "--ttl", "31 days"]).pipe(Effect.flip),
         );
-        assert.include(String(error), "outside what the running SpecWithCode issues");
+        assert.include(String(error), "outside what the running Persi issues");
         assert.lengthOf(links, 3);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
@@ -503,7 +503,7 @@ describe("specweave-studio pair", () => {
           const error = yield* provideCliTestLayers(
             runCli(["auth", "session", "issue", "--base-dir", baseDir]).pipe(Effect.flip),
           );
-          assert.include(String(error), "SpecWithCode is running");
+          assert.include(String(error), "Persi is running");
           assert.include(String(error), "Pair the device instead");
           assert.isFalse(NodeFS.existsSync(NodePath.join(baseDir, "userdata", "statev2.sqlite")));
         }),
@@ -535,7 +535,7 @@ describe("specweave-studio pair", () => {
         const rendered = String(
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
-        assert.include(rendered, "No running SpecWithCode server found.");
+        assert.include(rendered, "No running Persi server found.");
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -570,7 +570,7 @@ describe("specweave-studio pair", () => {
         const rendered = String(
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
-        assert.include(rendered, "No running SpecWithCode server found.");
+        assert.include(rendered, "No running Persi server found.");
         assert.equal(seen.bearers, 0);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
@@ -619,7 +619,7 @@ describe("specweave-studio pair", () => {
       const rendered = String(
         typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
       );
-      assert.include(rendered, "No running SpecWithCode server found.");
+      assert.include(rendered, "No running Persi server found.");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

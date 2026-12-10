@@ -115,6 +115,8 @@ export const make = Effect.gen(function* () {
       }
       yield* electronApp.setAboutPanelOptions({
         applicationName: environment.displayName,
+        // The one place the desktop app names its earlier brand.
+        credits: "Formerly SpecWithCode",
         applicationVersion: environment.appVersion,
         version: Option.getOrElse(commitHash, () => "unknown"),
       });

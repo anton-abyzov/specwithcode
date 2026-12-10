@@ -183,7 +183,7 @@ describe("percy status text", () => {
     assert.deepStrictEqual(text.split("\n"), [
       "Your Persi is on for Laptop.",
       `This machine's id: ${laptop}`,
-      "Link: ...76543210, the same on every machine of your SpecWithCode Connect account.",
+      "Link: ...76543210, the same on every machine of your Persi Connect account.",
       "Assistant here: Persi, linked with 1 other machine.",
       "The link starts from this machine.",
       "Other machines:",
@@ -420,7 +420,7 @@ describe("specwithcode percy", () => {
       Effect.gen(function* () {
         const baseDir = temporaryHome();
         const sentence =
-          "This machine is not linked to SpecWithCode Connect, so it cannot use your Persi.";
+          "This machine is not linked to Persi Connect, so it cannot use your Persi.";
         const service = yield* startService(baseDir, {
           setShared: () =>
             Effect.fail(new PersonalLinkError({ code: "not_connected", message: sentence })),
@@ -491,7 +491,7 @@ describe("specwithcode percy", () => {
         const baseDir = temporaryHome();
         const error = yield* runCli(["percy", "status", "--base-dir", baseDir]).pipe(Effect.flip);
         assert.instanceOf(error, PercyCommandError);
-        assert.include(error.message, "SpecWithCode is not running for");
+        assert.include(error.message, "Persi is not running for");
       }).pipe(Effect.provide(layerCliRuntime)),
     60_000,
   );

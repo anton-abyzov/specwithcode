@@ -1935,7 +1935,7 @@ for (const endStreams of [true, false]) {
           const subscription = yield* runtime.subscribeEvents!;
           // A service update's drain releases busy sessions after its last stop round.
           yield* manager.releaseIdle({
-            detail: "Closed to install the SpecWithCode update.",
+            detail: "Closed to install the Persi update.",
             includeBusy: true,
             keepMcpCredentials: true,
             ...(endStreams ? { endStreams: true } : {}),
@@ -5956,7 +5956,7 @@ it.effect(
     }),
 );
 
-const SIGN_IN_CHANGED = "Codex was signed in to another account outside SpecWithCode.";
+const SIGN_IN_CHANGED = "Codex was signed in to another account outside Persi.";
 
 it.effect(
   "ProviderSessionManagerV2 replaces a process that needs a restart once its background work ends",

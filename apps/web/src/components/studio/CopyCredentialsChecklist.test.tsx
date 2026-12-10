@@ -60,7 +60,11 @@ vi.mock("./CopyCredentialInstall", async () => {
   };
 });
 
-import { CopyCredentialsChecklist, CopyCredentialsList, sshCheckCovers } from "./CopyCredentialsChecklist";
+import {
+  CopyCredentialsChecklist,
+  CopyCredentialsList,
+  sshCheckCovers,
+} from "./CopyCredentialsChecklist";
 
 const row = (
   id: ProjectCredentialId,
@@ -604,7 +608,7 @@ describe("CopyCredentialsList", () => {
     expect(status()).toBe("Not signed in on m5");
     await open();
     const note = String(host(slot("copy-credential-tool-note"))[0]!.children[0]);
-    expect(note).toContain("npm comes with the Node.js that SpecWithCode installs");
+    expect(note).toContain("npm comes with the Node.js that Persi installs");
     expect(note).toContain("Use these commands in Terminal");
     expect(note).toContain("Settings > Machines > Updates");
     expect(note).toContain("add its folder to PATH first");
@@ -658,21 +662,20 @@ describe("CopyCredentialsList", () => {
     // The first frame, before the opening check is out, and a row being checked by itself.
     list({ probes: new Map(), state: "ready", checking: new Set<ProjectCredentialId>(["azure"]) });
     expect(first()).toBe("Checking m5…");
-    expect(text()).not.toContain("Update SpecWithCode");
+    expect(text()).not.toContain("Update Persi");
     act(() => renderer.unmount());
     list({ probes: new Map(), state: "busy" });
     expect(first()).toBe("Not checked on m5 yet");
-    expect(text()).not.toContain("Update SpecWithCode");
+    expect(text()).not.toContain("Update Persi");
     act(() => renderer.unmount());
     // A machine that has the check and could not run it this time needs no update.
     list({ probes: new Map(), state: "failed" });
     expect(first()).toBe("m5 could not be checked. Try Check again.");
-    expect(text()).not.toContain("Update SpecWithCode");
+    expect(text()).not.toContain("Update Persi");
     act(() => renderer.unmount());
     list({ probes: new Map(), state: "unavailable" });
-    expect(first()).toBe("m5 could not be checked. Update SpecWithCode there to see it.");
+    expect(first()).toBe("m5 could not be checked. Update Persi there to see it.");
   });
-
 });
 
 describe("CopyCredentialsChecklist", () => {
@@ -954,7 +957,7 @@ describe("CopyCredentialsChecklist", () => {
     await flush();
     expect(host(slot("copy-credentials-stale"))).toHaveLength(1);
     expect(host(slot("copy-credential-row"))).toHaveLength(3);
-    expect(text()).not.toContain("Update SpecWithCode");
+    expect(text()).not.toContain("Update Persi");
   });
 
   const inRow = (id: ProjectCredentialId, name: string) =>
@@ -1031,13 +1034,13 @@ describe("CopyCredentialsChecklist", () => {
     await flush();
     // The check's own "failed": that machine is current, and its project list could not be read.
     expect(text()).toContain("m5 could not be checked. Try Check again.");
-    expect(text()).not.toContain("Update SpecWithCode");
+    expect(text()).not.toContain("Update Persi");
     act(() => renderer.unmount());
     scanned();
     calls.probe.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail({ _tag: "RpcError" }) });
     await mount(undefined, "p2");
     await flush();
-    expect(text()).toContain("m5 could not be checked. Update SpecWithCode there to see it.");
+    expect(text()).toContain("m5 could not be checked. Update Persi there to see it.");
   });
 
   it("says the machine is busy when it was asked too often, and keeps the rows", async () => {

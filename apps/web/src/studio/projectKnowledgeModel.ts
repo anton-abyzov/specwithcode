@@ -210,7 +210,7 @@ export function knowledgeAccessProblem(access: KnowledgeAccess, machine: string)
     case "offline":
       return `Connect ${machine} to see this project's knowledge.`;
     case "update":
-      return `Update SpecWithCode on ${machine} to see this project's knowledge.`;
+      return `Update Persi on ${machine} to see this project's knowledge.`;
     case "permission":
       return `This app's connection to ${machine} needs permission to read files on that machine.`;
   }

@@ -569,7 +569,7 @@ function RecoveryActions({
 /**
  * Under the "Offer the fallback" rule, the provider has reached the switch
  * threshold and its reset is too far off to wait for: say that turns keep
- * running until the provider itself refuses one (SpecWithCode never stops a
+ * running until the provider itself refuses one (Persi never stops a
  * send on a reading), and offer to move the thread now. Dismissed per usage
  * window.
  */

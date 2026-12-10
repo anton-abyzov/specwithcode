@@ -190,7 +190,7 @@ export function VoiceSettings({
         return;
       }
       if (result.value.voice.provider !== value.provider) {
-        setError(`Update the SpecWithCode service on ${host} to save voice settings.`);
+        setError(`Update the Persi service on ${host} to save voice settings.`);
         return;
       }
       setApiKey("");
@@ -336,7 +336,7 @@ export function VoiceSettings({
             <>
               <p className="text-sm text-muted-foreground">
                 ElevenLabs receives reply text and charges your ElevenLabs account. Your microphone
-                audio stays on {host}. SpecWithCode does not cover these charges.
+                audio stays on {host}. Persi does not cover these charges.
               </p>
               <label className="block space-y-1 text-sm">
                 Your ElevenLabs API key
@@ -369,8 +369,8 @@ export function VoiceSettings({
                 />
               </label>
               <p className="text-xs text-muted-foreground">
-                One setting for every project. The key stays in the SpecWithCode service's secret
-                store on {host} and is never shown again or synced to other machines.
+                One setting for every project. The key stays in the Persi service's secret store on{" "}
+                {host} and is never shown again or synced to other machines.
               </p>
             </>
           )}

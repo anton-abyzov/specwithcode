@@ -33,13 +33,13 @@ describe("Chrome facts", () => {
       ".claude.json",
       JSON.stringify({
         oauthAccount: { emailAddress: "owner@example.com", accountUuid: "secret-ish" },
-        chromeExtension: { pairedDeviceId: "id", pairedDeviceName: "SpecWithCode" },
+        chromeExtension: { pairedDeviceId: "id", pairedDeviceName: "Persi" },
         claudeInChromeDefaultEnabled: true,
       }),
     );
     expect(claudeChromeFacts(paths().claudeFile)).toEqual({
       account: "owner@example.com",
-      pairedBrowserName: "SpecWithCode",
+      pairedBrowserName: "Persi",
       enabledByDefault: true,
       installed: true,
     });
@@ -63,7 +63,7 @@ describe("Chrome facts", () => {
     ]);
   });
 
-  it("says Claude threads use SpecWithCode Browser once a profile is paired", async () => {
+  it("says Claude threads use Persi Browser once a profile is paired", async () => {
     await put(".claude.json", JSON.stringify({ claudeInChromeDefaultEnabled: true }));
     const claude = claudeChromeFacts(paths().claudeFile);
     const claudeRoute = (useSpecWithCode: boolean) =>

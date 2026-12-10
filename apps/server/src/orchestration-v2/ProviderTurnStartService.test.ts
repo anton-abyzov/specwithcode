@@ -1657,7 +1657,7 @@ function answeredCard(
 }
 
 // An answer to an ask_user card is dispatched as the person's message even
-// when an agent answered it through SpecWithCode's tools.
+// when an agent answered it through Persi's tools.
 effectIt.effect.each([
   {
     case: "an agent answered",
@@ -1720,7 +1720,7 @@ effectIt.effect.each([
   {
     sender: "a tool caller",
     fields: { createdBy: "agent", creationSource: "mcp" },
-    note: "SpecWithCode's tools",
+    note: "Persi's tools",
   },
 ] as const)("names $sender to the agent before its message", ({ fields, note }) =>
   Effect.gen(function* () {
@@ -1772,7 +1772,7 @@ effectIt.effect.each([
       yield* harness.start;
 
       const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
-      expect(sent.startsWith("[SpecWithCode:")).toBe(noted);
+      expect(sent.startsWith("[Persi:")).toBe(noted);
       expect(harness.startRootRun).toHaveBeenCalledTimes(1);
       expect(sent).toContain(text);
     }),
@@ -1801,9 +1801,7 @@ effectIt.effect("tells the agent which decision is still open when a person writ
     yield* harness.start;
 
     const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
-    expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
-      true,
-    );
+    expect(sent.startsWith("[Persi: this thread still shows the user a decision")).toBe(true);
     expect(sent).toContain(JSON.stringify(OPEN_DECISION));
     expect(sent).toContain("**Blockers:** none");
     expect(sent).not.toContain("not from the user");
@@ -1832,10 +1830,8 @@ effectIt.effect("says an agent's message is not the answer to the open decision"
 
     const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
     // The open decision first, then who sent the message, then the message.
-    expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
-      true,
-    );
-    expect(sent).toContain("[SpecWithCode: the agent in thread");
+    expect(sent.startsWith("[Persi: this thread still shows the user a decision")).toBe(true);
+    expect(sent).toContain("[Persi: the agent in thread");
     expect(sent).toContain(JSON.stringify(OPEN_DECISION));
     expect(sent).toContain("not from the user");
     expect(sent.endsWith("Answer only: Persi or Persi Studio?")).toBe(true);
@@ -1904,9 +1900,7 @@ effectIt.effect.each([
       yield* harness.start;
 
       const sent = harness.startRootRun.mock.calls[0]?.[0].message.text ?? "";
-      expect(sent.startsWith("[SpecWithCode: this thread still shows the user a decision")).toBe(
-        true,
-      );
+      expect(sent.startsWith("[Persi: this thread still shows the user a decision")).toBe(true);
       expect(sent.includes("not from the user")).toBe(!person);
       // The note is in front of the questions and the answer, never between them.
       const noteEnd = sent.indexOf("]\n\n");

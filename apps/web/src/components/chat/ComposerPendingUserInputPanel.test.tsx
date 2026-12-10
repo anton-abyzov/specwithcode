@@ -50,7 +50,7 @@ describe("ComposerPendingUserInputPanel", () => {
           header: "Approval",
           question:
             'Delete the project "140 provider verification grok" and its 1 thread?\n\nThis cannot be undone.\n\nReason: Leftover test project.',
-          options: [{ label: "Approve", description: "SpecWithCode makes the change." }],
+          options: [{ label: "Approve", description: "Persi makes the change." }],
           multiSelect: false,
           allowCustomAnswer: false,
         },

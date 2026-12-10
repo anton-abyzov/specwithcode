@@ -103,11 +103,11 @@ const FLASH_FRAME_INTERVAL_MS = 16;
 const FLASH_PEAK_OPACITY = 0.08;
 const MAC_SCREEN_CAPTURE_SETTINGS_URL = MAC_PERMISSION_SETTINGS_URLS["screen-recording"];
 const MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE =
-  "Allow Screen Recording in System Settings, then restart SpecWithCode.";
+  "Allow Screen Recording in System Settings, then restart Persi.";
 const MAC_ACCESSIBILITY_PERMISSION_MESSAGE =
-  "Allow Accessibility in System Settings, then restart SpecWithCode.";
+  "Allow Accessibility in System Settings, then restart Persi.";
 const MAC_BOTH_PERMISSIONS_MESSAGE =
-  "Allow Accessibility and Screen Recording in System Settings, then restart SpecWithCode.";
+  "Allow Accessibility and Screen Recording in System Settings, then restart Persi.";
 const MAC_PERMISSION_MESSAGES = new Set([
   MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE,
   MAC_ACCESSIBILITY_PERMISSION_MESSAGE,
@@ -189,7 +189,7 @@ export class DesktopSnapShot extends Context.Service<
       shortcut: SnapShotShortcut,
     ) => Effect.Effect<DesktopSnapShotShortcutAvailability>;
     readonly setShortcutSuppressed: (suppressed: boolean) => Effect.Effect<void>;
-    /** Capture the foreground window in place, including SpecWithCode itself. */
+    /** Capture the foreground window in place, including Persi itself. */
     readonly capture: Effect.Effect<void, DesktopSnapShotError>;
     readonly listPending: Effect.Effect<
       ReadonlyArray<DesktopPendingSnapShot>,
@@ -892,7 +892,7 @@ export const make = Effect.gen(function* () {
       const capturedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
       if (snapshot.linuxActivationFailure) {
         yield* Effect.logWarning(
-          "The compositor could not activate SpecWithCode after the snapshot",
+          "The compositor could not activate Persi after the snapshot",
           snapshot.linuxActivationFailure.cause,
         );
       }
@@ -1012,7 +1012,7 @@ export const make = Effect.gen(function* () {
     if (mode === "portal" && niriSocketPath()) {
       return {
         available: false,
-        message: "Configure the capture shortcut in your Niri config, not in SpecWithCode.",
+        message: "Configure the capture shortcut in your Niri config, not in Persi.",
       };
     }
     if (mode === "portal" && isHyprlandCaptureSession()) {
@@ -1162,7 +1162,7 @@ export const make = Effect.gen(function* () {
         const { startNiriCaptureShortcut } = await import("./NiriCaptureShortcut.ts");
         return startNiriCaptureShortcut(linuxAppId, onCurrentShortcut, () => {
           void runPromise(
-            setShortcutFailure("The Niri capture endpoint disconnected. Restart SpecWithCode."),
+            setShortcutFailure("The Niri capture endpoint disconnected. Restart Persi."),
           ).catch(() => undefined);
         });
       }).pipe(
@@ -1184,7 +1184,7 @@ export const make = Effect.gen(function* () {
         shortcutActionRegistered: registered,
         shortcutMessage: registered
           ? "Set up the shortcut to add it to your Niri config."
-          : "Could not start the Niri capture endpoint. Another SpecWithCode instance may be using it.",
+          : "Could not start the Niri capture endpoint. Another Persi instance may be using it.",
         message: null,
       });
       return;

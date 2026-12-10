@@ -48,7 +48,7 @@ const shellRow = {
 
 const fleetOrigin = {
   kind: "fleet_machine",
-  label: "SpecWithCode",
+  label: "Persi",
   machineLabel: "m4-studio",
   environmentId: "env-coordinator",
   parentThreadRef: { environmentId: "env-coordinator", threadId: "parent-thread" },

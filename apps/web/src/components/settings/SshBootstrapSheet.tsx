@@ -87,7 +87,7 @@ export function SshBootstrapSheet({
         {open ? (
           <p className="text-muted-foreground">
             {tx(
-              "A Linux server you reach over SSH: the app installs SpecWithCode there with your own key and adds it to your fleet.",
+              "A Linux server you reach over SSH: the app installs Persi there with your own key and adds it to your fleet.",
             )}
           </p>
         ) : null}
@@ -209,7 +209,7 @@ function SshPlanView({ plan }: { plan: SshBootstrapPlan }) {
   return (
     <div className="space-y-2" data-ssh-plan="">
       <p className="text-foreground">
-        {tx("This machine runs, with SpecWithCode {version}:", { version: plan.version })}
+        {tx("This machine runs, with Persi {version}:", { version: plan.version })}
       </p>
       <CodeLine value={plan.sshCommand.join(" ")} label={tx("SSH command")} />
       <ol className="list-decimal space-y-1 ps-4 text-muted-foreground">

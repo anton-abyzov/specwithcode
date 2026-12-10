@@ -35,7 +35,7 @@ import {
 import { SettingsRow, TeamRulesLabel } from "./settingsLayout";
 
 /**
- * The phones signed in to this SpecWithCode Connect account, each removable.
+ * The phones signed in to this Persi Connect account, each removable.
  * A removed phone is signed out and stays cut off until it signs in again.
  * Rows inside "Your phone", shown only while this window is signed in to Connect.
  * With no phone yet it draws nothing: the card's steps already say how to add one.

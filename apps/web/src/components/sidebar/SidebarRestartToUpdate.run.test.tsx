@@ -292,7 +292,7 @@ describe("Update now as one run", () => {
     expect(label()).toBe("Installing, 2:05 left…");
     expect(lastToast()).toMatchObject({
       type: "loading",
-      title: "Installing SpecWithCode 1.0.70",
+      title: "Installing Persi 1.0.70",
       actionProps: { children: null },
     });
     expect(lastToast().description).toBe("1:10 elapsed, about 2:05 left.");

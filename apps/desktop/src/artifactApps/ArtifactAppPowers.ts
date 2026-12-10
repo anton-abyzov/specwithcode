@@ -85,7 +85,7 @@ export function artifactAppConsentDialog(input: {
     detail: [
       ...input.powers.map((power) => `• ${artifactAppPowerLabel(power, input.platform)}`),
       "",
-      "This is for this version of the page only. SpecWithCode asks again when the page changes. It still can't reach your files or run programs.",
+      "This is for this version of the page only. Persi asks again when the page changes. It still can't reach your files or run programs.",
     ].join("\n"),
     buttons: ["Allow", "Cancel"],
     defaultId: 1,

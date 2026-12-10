@@ -1,5 +1,5 @@
 /**
- * The one account in the app is SpecWithCode Connect, and it is optional. The
+ * The one account in the app is Persi Connect, and it is optional. The
  * button shows that account when this window is signed in, and says so plainly
  * when it is not. Only a build without Connect shows just the machine. A Google
  * account connected for agents is an integration on one machine, so it never
@@ -56,7 +56,7 @@ export function accountMenuPresentation(
         header: `${machine} · Sign-in did not load`,
         signIn: {
           label: "Reload to sign in",
-          hint: `This window could not load your SpecWithCode Connect account. Reloading tries again.${
+          hint: `This window could not load your Persi Connect account. Reloading tries again.${
             account.linked
               ? " This machine is still linked, so work from your main machine reaches it."
               : ""
@@ -67,7 +67,7 @@ export function accountMenuPresentation(
       if (account.cutsOff === true)
         return {
           name: "Signed out",
-          header: `${machine} · Signed out of SpecWithCode Connect`,
+          header: `${machine} · Signed out of Persi Connect`,
           tone: "warning",
           signIn: {
             label: "Sign in",
@@ -80,21 +80,21 @@ export function accountMenuPresentation(
             header: `${machine} · Linked to Connect`,
             signIn: {
               label: "Sign in here",
-              hint: "This machine is linked to SpecWithCode Connect, and work from your main machine reaches it without signing in. Sign in here to see and open your other machines from this window.",
+              hint: "This machine is linked to Persi Connect, and work from your main machine reaches it without signing in. Sign in here to see and open your other machines from this window.",
             },
           }
         : {
             name: "Not signed in",
             header: `${machine} · Not signed in`,
             signIn: {
-              label: "Sign in to SpecWithCode Connect",
-              hint: "Optional. Sign in to see and open your machines from this window, or to link this machine to SpecWithCode Connect. Work from your main machine does not need it.",
+              label: "Sign in to Persi Connect",
+              hint: "Optional. Sign in to see and open your machines from this window, or to link this machine to Persi Connect. Work from your main machine does not need it.",
             },
           };
     case "signedIn": {
       const label = account.email ?? account.name;
       const header = label ? `${label} · ${machine}` : machine;
-      const name = account.name ?? account.email ?? "SpecWithCode account";
+      const name = account.name ?? account.email ?? "Persi account";
       if (account.sessionEndsIn !== undefined)
         return {
           name: `Sign-in ends in ${account.sessionEndsIn}`,
@@ -103,7 +103,7 @@ export function accountMenuPresentation(
           tone: "warning",
           signIn: {
             label: "Sign in again now",
-            hint: "SpecWithCode Connect ends every sign-in after 7 days. Signing in again now starts a new one, and this window keeps your machines.",
+            hint: "Persi Connect ends every sign-in after 7 days. Signing in again now starts a new one, and this window keeps your machines.",
           },
         };
       return { name, header, signIn: null };

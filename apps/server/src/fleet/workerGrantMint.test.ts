@@ -293,7 +293,7 @@ describe("worker grant minting", () => {
   });
 });
 
-describe("worker grants over SpecWithCode Connect", () => {
+describe("worker grants over Persi Connect", () => {
   const dirs: string[] = [];
   afterEach(async () => {
     await Promise.all(

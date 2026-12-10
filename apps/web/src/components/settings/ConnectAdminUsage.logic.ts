@@ -19,7 +19,7 @@ export interface UsageRow {
 
 /**
  * The rows of the usage table: people from Clerk first, when Clerk was read,
- * then what SpecWithCode Connect itself recorded.
+ * then what Persi Connect itself recorded.
  */
 export function usageRows(
   tx: TranslatePhrase,

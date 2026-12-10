@@ -63,7 +63,7 @@ export function DeviceApprovalCode({
   return (
     <div data-device-approval-code={machine}>
       <p className="text-sm font-medium" data-device-waiting-line>
-        {tx("Open SpecWithCode on {machine} and type this code:", { machine })}
+        {tx("Open Persi on {machine} and type this code:", { machine })}
       </p>
       <div className="mt-3 flex items-center gap-3">
         <output
@@ -78,7 +78,7 @@ export function DeviceApprovalCode({
       {/* 1517 D-01: away from {machine}, a phone or computer it already allows can type it. */}
       <p className="mt-2 text-xs text-muted-foreground" data-device-waiting-elsewhere="">
         {tx(
-          "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.",
+          "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.",
           { machine },
         )}
       </p>

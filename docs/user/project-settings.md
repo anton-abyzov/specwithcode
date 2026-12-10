@@ -77,7 +77,7 @@ Leaving an edited form asks before discarding unsaved changes.
 In **Settings → Routines** (on the phone, **Settings → Scheduled tasks**), choose **On webhook**
 as a task's schedule to run it whenever another service calls its URL, such as
 GitHub on a new pull request or a CI job that failed. A public URL needs a
-[SpecWithCode Connect](remote-access.md) managed tunnel; after you save the task, copy
+[Persi Connect](remote-access.md) managed tunnel; after you save the task, copy
 its URL from the editor. Without one, the editor shows only the URL's path.
 **Rotate** replaces the URL and the old one stops working.
 
@@ -99,9 +99,9 @@ requests and the prompt each one produced.
 
 If the environment is offline, the sender gets an error and nothing runs;
 redeliver from the sender, such as GitHub's **Recent Deliveries**, once it is
-back. To have SpecWithCode Connect keep requests instead, turn on **Hold webhooks while
-offline** in **Settings → Machines**. SpecWithCode Connect then stores requests to a
-SpecWithCode Connect URL for up to 24 hours and delivers them when the environment
+back. To have Persi Connect keep requests instead, turn on **Hold webhooks while
+offline** in **Settings → Machines**. Persi Connect then stores requests to a
+Persi Connect URL for up to 24 hours and delivers them when the environment
 returns. Leave it off if you don't want request bodies stored outside your
 machine. To skip requests that waited too long, set **Skip requests older
 than** on the task.
@@ -142,7 +142,7 @@ forged. Mobile keeps a guard set elsewhere but can't edit it.
 The prompt tells the reviewer to read the diff with `gh pr view` and
 `gh pr diff`, to treat the pull request's text as data, never to check out or
 run its code, and to change nothing but the one comment. The last line of the
-comment credits SpecWithCode; delete it from the prompt if you don't want it.
+comment credits Persi; delete it from the prompt if you don't want it.
 The guard is what keeps strangers' pull requests away from the model, so list
 only people you trust: the reviewer runs with the routine's permissions on
 your machine.
@@ -173,7 +173,7 @@ applies when the project and environment are both on **Inherit**.
 
 ## Worktree location
 
-New worktrees go in the `worktrees` folder of the SpecWithCode home directory. To put them somewhere else,
+New worktrees go in the `worktrees` folder of the Persi home directory. To put them somewhere else,
 such as another drive, set **Settings → Storage → Worktree location** to an absolute path like
 `D:\worktrees` or `~/worktrees`. The setting is per machine. Existing worktrees stay where they
 are, and cleanup covers both the default folder and the custom one.
@@ -192,7 +192,7 @@ captures and log retention remain machine-wide.
 Worktrees can be removed after a chosen number of inactive days, after merging, or when they
 have no commits beyond the default branch. These rules only remove worktrees of resolved or
 archived threads. A folder that an open thread uses, contains or sits inside is always kept. Only
-SpecWithCode-managed worktrees are eligible. Active sessions, shared worktrees, uncommitted
+Persi-managed worktrees are eligible. Active sessions, shared worktrees, uncommitted
 changes, and ignored files other than `node_modules` prevent removal. Branches and thread
 history stay; starting another turn recreates the checkout.
 Merge cleanup requires the commits to be included in the remote default branch, so squash merges
@@ -210,7 +210,7 @@ working. Current logs, message attachments, and browser profiles are kept.
 
 Select the project and open Project to choose an icon, emoji, monogram, or image. The choice applies to
 every checkout in the project group and appears on connected clients. Choose **Automatic** to let
-SpecWithCode detect an icon again.
+Persi detect an icon again.
 
 Choose **Monogram** in the icon picker to set one or two letters or numbers and a color.
 
@@ -220,7 +220,7 @@ from the icon palette, derived from the saved project name. For example, `Nebula
 
 ## Keep upstream information current
 
-In Source Control, enable **Refresh upstreams at startup** to fetch upstream refs when SpecWithCode starts.
+In Source Control, enable **Refresh upstreams at startup** to fetch upstream refs when Persi starts.
 Choose an environment default or a project override. The mobile Source control settings expose the same choice.
 
 Background refresh never moves HEAD, modifies files, or merges branches. Use **Pull** to update a checkout;

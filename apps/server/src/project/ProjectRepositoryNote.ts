@@ -38,7 +38,7 @@ export function renderRepositoryNote(repositories: ReadonlyArray<ProjectNestedRe
   return [
     "# Repositories",
     "",
-    "The Git repositories this project uses, besides its own folder. SpecWithCode keeps this",
+    "The Git repositories this project uses, besides its own folder. Persi keeps this",
     "list from the coordinator's project folder and shares it with every machine the project",
     "is on. A machine may keep a clone anywhere in its copy; one it lacks is cloned from the",
     "remote below. Delete a line to drop a repository the folder no longer holds.",

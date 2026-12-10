@@ -167,7 +167,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         },
         message: settings.enabled
           ? "Checking Antigravity availability."
-          : "Antigravity is disabled in SpecWithCode settings.",
+          : "Antigravity is disabled in Persi settings.",
       },
     }),
     setup: { canAuthenticate: true, canInstall: true },

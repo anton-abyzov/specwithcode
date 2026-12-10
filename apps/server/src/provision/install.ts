@@ -424,7 +424,7 @@ export async function installServer(ctx: Ctx) {
   const sums = await host.fetchText(`${base}/v${version}/SHA256SUMS`);
   if (!sums.ok)
     throw new Error(
-      `SpecWithCode ${version} has no SHA256SUMS at ${base}/v${version} (HTTP ${sums.status}).`,
+      `Persi ${version} has no SHA256SUMS at ${base}/v${version} (HTTP ${sums.status}).`,
     );
   const sha = /^([0-9a-f]{64}) [ *]install\.sh$/mu.exec(sums.text)?.[1];
   if (!sha) throw new Error(`SHA256SUMS for ${version} does not list install.sh.`);

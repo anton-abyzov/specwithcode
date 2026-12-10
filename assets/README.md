@@ -1,6 +1,6 @@
 # Brand icons
 
-Every SpecWithCode icon and mark comes from four files in `brand/`. To change the icon, replace them and run one command:
+Every Persi icon and mark comes from four files in `brand/`. To change the icon, replace them and run one command:
 
 ```sh
 vp run brand:rollout

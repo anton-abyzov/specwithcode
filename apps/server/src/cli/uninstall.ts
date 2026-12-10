@@ -261,7 +261,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   }
   if (platform !== "win32") yield* removeTerminalCommands(input.baseDir);
   yield* Console.log("");
-  yield* Console.log("specweave-studio is uninstalled. Thanks for trying SpecWithCode.");
+  yield* Console.log("specweave-studio is uninstalled. Thanks for trying Persi.");
 });
 
 /** The Terminal block and the commands folder it lists; a file that refused is named, not fatal. */

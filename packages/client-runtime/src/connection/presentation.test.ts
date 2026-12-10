@@ -91,13 +91,13 @@ describe("connection presentation", () => {
     expect(connection.connectSignInRequired).toBeUndefined();
   });
 
-  it("says when a blocked connection needs a SpecWithCode Connect sign-in", () => {
+  it("says when a blocked connection needs a Persi Connect sign-in", () => {
     const connection = presentConnectionState(
       supervisorState({
         phase: "blocked",
         lastFailure: new ConnectionBlockedError({
           reason: "authentication",
-          detail: "Sign in to SpecWithCode Connect to connect this environment.",
+          detail: "Sign in to Persi Connect to connect this environment.",
           connectSignInRequired: true,
         }),
       }),
@@ -112,7 +112,7 @@ describe("connection presentation", () => {
         phase: "backoff",
         lastFailure: new ConnectionBlockedError({
           reason: "authentication",
-          detail: "Sign in to SpecWithCode Connect to connect this environment.",
+          detail: "Sign in to Persi Connect to connect this environment.",
           connectSignInRequired: true,
         }),
       }),

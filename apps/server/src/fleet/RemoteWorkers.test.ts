@@ -90,7 +90,7 @@ describe("RemoteWorkers", () => {
         remote.toolCalls.find((call) => call.name === "studio_thread_launch")?.args.delegation,
       ).toEqual({ path: ["env-m4"], hops: 1 });
       // A worker from before grants had scopes neither refuses loops nor limits projects.
-      expect(older.machineNotice).toContain("older SpecWithCode");
+      expect(older.machineNotice).toContain("older Persi");
       answer = { ...launchAnswer, threadId: "b-thread-2", delegationChecked: true };
       const current = yield* workers.launch(launchInput({ commandId: "command-2" }));
       expect(current.machineNotice).toBeUndefined();

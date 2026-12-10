@@ -1238,7 +1238,7 @@ it.effect("refuses denied parents with New folder's words, links to them include
       for (const parentPath of [path.join(homedir(), ".ssh"), config.stateDir]) {
         const { failure, wire } = yield* createFailure({ name: "Example", parentPath });
         assert.deepEqual(wire, { reason: "refused", folder: parentPath });
-        assert.equal(failure.message, `SpecWithCode does not make folders in '${parentPath}'.`);
+        assert.equal(failure.message, `Persi does not make folders in '${parentPath}'.`);
         // The picker's footer agrees: no "Creates" for a parent the create refuses.
         assert.isTrue(Option.isNone(yield* previewFor({ name: "Example", parentPath })));
       }
