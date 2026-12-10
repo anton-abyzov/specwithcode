@@ -462,4 +462,21 @@ import SWCWire
     try await Task.sleep(for: .milliseconds(30))
     #expect(world.released == [.unreachable])
   }
+
+  @Test func aRefusedLoginIsNotLostToAnEarlierOpenStillUnwinding() async throws {
+    let (relay, world) = make(startLimit: .milliseconds(80))
+    world.locked = true
+    var held: CheckedContinuation<Void, Never>?
+    world.whileOpening = { await withCheckedContinuation { held = $0 } }
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    // The Mac refuses the login on a second start while the first open unwinds.
+    world.whileOpening = nil
+    world.openError = LiveUnavailable.needsUnlock
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .needsUnlock)
+    #expect(world.released.isEmpty, "The first open is still in flight")
+    held?.resume()
+    let deadline = ContinuousClock.now + .seconds(3)
+    while world.released.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(world.released == [.needsUnlock])
+  }
 }
