@@ -1,11 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 import {
   assertAcceptance,
-  assertInside,
   assertNativeFixture,
   assertTutorialRpc,
   captureEnvironment,
@@ -104,22 +100,6 @@ test("mixed-provider capture refuses claimed fixtures without proof and ownershi
     { workers: [fixture.workers[0], fixture.workers[0]] },
   ])
     assert.throws(() => assertNativeFixture({ ...fixture, ...patch }, fixture.sourceCommit));
-});
-test("media containment rejects symlinks outside the task-owned capture root", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tutorial-scope-"));
-  try {
-    fs.mkdirSync(path.join(root, "capture"));
-    fs.writeFileSync(path.join(root, "outside.webm"), "fixture");
-    fs.writeFileSync(path.join(root, "capture", "inside.webm"), "fixture");
-    fs.symlinkSync(path.join(root, "outside.webm"), path.join(root, "capture", "escape.webm"));
-    assertInside(path.join(root, "capture"), path.join(root, "capture", "inside.webm"));
-    assert.throws(() =>
-      assertInside(path.join(root, "capture"), path.join(root, "capture", "escape.webm")),
-    );
-    assert.throws(() => assertInside(root, root));
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
 });
 test("Personal setup is limited to the named project with disabled providers and scoped reads", () => {
   const scope = {

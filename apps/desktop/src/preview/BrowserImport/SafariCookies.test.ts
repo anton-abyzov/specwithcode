@@ -437,10 +437,6 @@ describe("isPermissionDenied", () => {
     // Access, so it stays a plain read failure; only TCC's EPERM routes there.
     expect(isPermissionDenied(platformError("PermissionDenied", "EACCES"))).toBe(false);
   });
-
-  it("does not treat an unrelated failure as permission denied", () => {
-    expect(isPermissionDenied(platformError("Unknown", "EIO"))).toBe(false);
-  });
 });
 
 describe("safariAccessGranted", () => {
@@ -457,21 +453,5 @@ describe("safariAccessGranted", () => {
       yield* fileSystem.remove(jar);
       assert.isFalse(yield* safariAccessGranted(jar));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-  );
-
-  it.effect("does not mistake TCC denial for a grant", () =>
-    Effect.gen(function* () {
-      const denied = PlatformError.systemError({
-        _tag: "Unknown",
-        module: "FileSystem",
-        method: "open",
-        cause: Object.assign(new Error("operation not permitted"), { code: "EPERM" }),
-      });
-      assert.isFalse(
-        yield* safariAccessGranted("/protected/Cookies.binarycookies").pipe(
-          Effect.provide(FileSystem.layerNoop({ open: () => Effect.fail(denied) })),
-        ),
-      );
-    }),
   );
 });

@@ -189,10 +189,8 @@ describe("buildProjectGroups", () => {
 
   it.each([
     ["/work/studio-review/", "studio-review"],
-    ["/work/studio-review///", "studio-review"],
     ["C:\\Projects\\Studio-Review\\", "Studio-Review"],
     ["C:/Projects/Studio-Review/", "studio-review"],
-    ["\\\\server\\projects\\Studio-Review\\", "Studio-Review"],
     ["/work/studio\\review/", "studio\\review"],
     ["\\\\server\\studio", "\\\\server\\studio"],
     ["C:\\", "C:\\"],

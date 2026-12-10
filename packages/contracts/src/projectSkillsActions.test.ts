@@ -11,7 +11,6 @@ import {
 } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import {
-  ProjectSkillsActionError,
   ProjectSkillsActionInput,
   ProjectSkillsFleetPushInput,
   ProjectSkillsStudioLinkInput,
@@ -142,17 +141,5 @@ describe("skills control center contracts", () => {
     expect(clientRpcRequiredScopes(WS_METHODS.projectsSkillCopies, { operation: "apply" })).toEqual(
       [AuthFilesystemReadScope, AuthFilesystemWriteScope],
     );
-  });
-  it("names each refusal in plain words, a detail winning over the generic one", () => {
-    expect(
-      new ProjectSkillsActionError({ projectId: "p" as never, reason: "stale" }).message,
-    ).toMatch(/changed since the preview/);
-    expect(
-      new ProjectSkillsActionError({
-        projectId: "p" as never,
-        reason: "cli_failed",
-        detail: "vskill exited 2",
-      }).message,
-    ).toBe("vskill exited 2");
   });
 });

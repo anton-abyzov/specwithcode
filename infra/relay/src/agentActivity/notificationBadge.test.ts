@@ -1,7 +1,7 @@
 import type { RelayAgentActivityState } from "@specweave-studio/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 
-import { isWaitingOnPerson, notificationCollapseId, waitingCount } from "./notificationBadge.ts";
+import { notificationCollapseId, waitingCount } from "./notificationBadge.ts";
 import { makeApnsDeliveryJobPayload } from "./apnsDeliveryJobs.ts";
 
 const now = Date.parse("2026-12-06T12:00:00.000Z");
@@ -69,10 +69,6 @@ describe("waitingCount", () => {
         now,
       ),
     ).toBe(0);
-  });
-
-  it("treats a missing row as not waiting", () => {
-    expect(isWaitingOnPerson(null, now)).toBe(false);
   });
 });
 

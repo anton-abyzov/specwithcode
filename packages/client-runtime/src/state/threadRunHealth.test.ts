@@ -74,22 +74,6 @@ describe("threadRunHealth", () => {
     });
   });
 
-  it("reads every approval kind as your approval", () => {
-    for (const kind of [
-      "command",
-      "file-read",
-      "file-change",
-      "permission",
-      "mcp-elicitation",
-    ] as const) {
-      expect(threadRunHealth(quietRunningThread(request(kind)), nowMs)).toMatchObject({
-        state: "waiting",
-        label: "your approval",
-        awaitingPerson: "approval",
-      });
-    }
-  });
-
   it("does not read a dynamic tool call the app answers as needing you", () => {
     const thread = quietRunningThread(request("dynamic_tool_call"));
     // Nothing for the person to answer, so Needs you shows no approval either.

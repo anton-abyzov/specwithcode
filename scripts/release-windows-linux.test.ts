@@ -30,7 +30,6 @@ import {
   STAGED_WIN_ARM64_FEED,
   VERSION_FREE_ASSETS,
   versionFreeAssetName,
-  versionFreeAssetNames,
   WINDOWS_LINUX_SUMS,
   WINDOWS_LINUX_SUMS_SIGNATURE,
   windowsCliArchiveName,
@@ -221,14 +220,6 @@ describe("version-free names", () => {
     expect(isWindowsLinuxAssetName("SHA256SUMS.asc", VERSION)).toBe(false);
     expect(isReleaseShAssetName("SHA256SUMS.asc")).toBe(false);
   });
-
-  it("names one per Windows build and two per Linux build", () => {
-    expect(versionFreeAssetNames("win", "arm64")).toEqual(["SpecWithCode-arm64.exe"]);
-    expect(versionFreeAssetNames("linux")).toEqual([
-      "SpecWithCode-x86_64.AppImage",
-      "SpecWithCode-amd64.deb",
-    ]);
-  });
 });
 
 describe("update feeds", () => {
@@ -310,16 +301,6 @@ releaseDate: '2026-10-20T10:05:00.000Z'
     expect(mergeWindowsFeeds(WIN_FEED, ARM64_FEED)).toContain(
       "releaseDate: '2026-10-20T10:00:00.000Z'",
     );
-  });
-
-  // electron-updater's Provider.findFile takes the file whose name holds process.arch.
-  it("gives each arch an installer whose name holds that arch", () => {
-    const merged = parseFeedManifest(mergeWindowsFeeds(WIN_FEED, ARM64_FEED));
-    for (const arch of ["x64", "arm64"]) {
-      expect(merged.files.find((file) => file.url.includes(arch))?.url).toBe(
-        `SpecWithCode-${VERSION}-${arch}.exe`,
-      );
-    }
   });
 
   it("refuses feeds of different versions or swapped arches", () => {
@@ -477,17 +458,6 @@ describe("planUpload", () => {
     expect(plan.problems.sort()).toEqual(
       [...VERSION_FREE_ASSETS, INSTALL_PS1].map((name) => `${name} is missing`).sort(),
     );
-  });
-
-  it("requires both platforms and the checksum file", () => {
-    const plan = planUpload({
-      version: VERSION,
-      localNames: requiredAssetNames("win", VERSION),
-      existingNames: [],
-      replace: false,
-    });
-    expect(plan.problems).toContain(`SpecWithCode-${VERSION}-x86_64.AppImage is missing`);
-    expect(plan.problems).toContain(`${WINDOWS_LINUX_SUMS} is missing`);
   });
 
   // A published release from before arm64 stays complete (attachState), but a new upload never

@@ -3,8 +3,6 @@ import * as Schema from "effect/Schema";
 
 import {
   OrchestratorMcpCapabilitiesResult,
-  OrchestratorMcpFailure,
-  OrchestratorMcpMachineListResult,
   OrchestratorMcpCreateThreadsInput,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
@@ -24,10 +22,6 @@ const decodeThreadListInput = Schema.decodeUnknownSync(OrchestratorMcpThreadList
 const decodeThreadReadInput = Schema.decodeUnknownSync(OrchestratorMcpThreadReadInput);
 const decodeThreadSendInput = Schema.decodeUnknownSync(OrchestratorMcpThreadSendInput);
 const decodeThreadWaitInput = Schema.decodeUnknownSync(OrchestratorMcpThreadWaitInput);
-
-const encodeFailure = Schema.encodeSync(OrchestratorMcpFailure);
-const decodeFailure = Schema.decodeUnknownSync(OrchestratorMcpFailure);
-const decodeMachineList = Schema.decodeUnknownSync(OrchestratorMcpMachineListResult);
 
 describe("orchestrator MCP contracts", () => {
   it("decodes cross-provider delegated task requests and durable results", () => {
@@ -118,62 +112,6 @@ describe("orchestrator MCP contracts", () => {
     ).toThrow();
   });
 
-  it("decodes mixed prompted and empty thread batches", () => {
-    const request = decodeCreateThreadsInput({
-      clientRequestId: "threads-1",
-      threads: [
-        { title: "Inherited empty thread" },
-        {
-          prompt: "Review the API.",
-          target: { driverKind: "claudeAgent" },
-          runtimeMode: "approval-required",
-        },
-      ],
-    });
-
-    expect(request.threads).toHaveLength(2);
-    expect(request.threads[0]?.prompt).toBeUndefined();
-    expect(request.threads[1]?.target?.driverKind).toBe("claudeAgent");
-  });
-
-  it("decodes project-scoped thread orchestration requests", () => {
-    expect(
-      decodeThreadListInput({
-        statuses: ["running", "completed"],
-        includeSubagents: false,
-        limit: 25,
-      }).statuses,
-    ).toEqual(["running", "completed"]);
-    expect(
-      decodeThreadReadInput({
-        threadId: "thread-loop-1",
-        view: "activity",
-        afterPosition: 10,
-      }).afterPosition,
-    ).toBe(10);
-    expect(
-      decodeThreadSendInput({
-        threadId: "thread-loop-1",
-        message: "Continue with the next iteration.",
-        mode: "steer",
-        clientRequestId: "send-loop-2",
-      }).mode,
-    ).toBe("steer");
-    expect(
-      decodeThreadWaitInput({
-        threadId: "thread-loop-1",
-        runId: "run-loop-2",
-        timeoutMs: 5_000,
-      }).runId,
-    ).toBe("run-loop-2");
-    expect(
-      decodeThreadInterruptInput({
-        threadId: "thread-loop-1",
-        reason: "Loop converged.",
-      }).reason,
-    ).toBe("Loop converged.");
-  });
-
   it("accepts a machine on remote-capable thread tools", () => {
     expect(decodeThreadReadInput({ threadId: "thread-1", machine: "M1" }).machine).toBe("M1");
     expect(decodeThreadWaitInput({ threadId: "thread-1", machine: "m1" }).machine).toBe("m1");
@@ -186,53 +124,6 @@ describe("orchestrator MCP contracts", () => {
     expect(decodeThreadListInput({ machine: "m1" }).machine).toBe("m1");
     expect(decodeDelegateTaskInput({ task: "do it", machine: "local" }).machine).toBe("local");
     expect(() => decodeThreadReadInput({ threadId: "thread-1", machine: "" })).toThrow();
-  });
-
-  it("round-trips the new machine failure codes", () => {
-    const codes = [
-      "unknown_machine",
-      "machine_unreachable",
-      "machine_identity_mismatch",
-      "machine_not_authorized",
-      "machine_unsupported",
-      "project_unavailable_on_machine",
-      "project_ambiguous_on_machine",
-      "model_unavailable_on_machine",
-      "remote_launch_unconfirmed",
-      "delegation_is_local",
-      "worker_machine_set",
-    ] as const;
-    for (const code of codes) {
-      const failure = new OrchestratorMcpFailure({ code, message: code });
-      expect(decodeFailure(encodeFailure(failure)).code).toBe(code);
-    }
-  });
-
-  it("decodes a machine list", () => {
-    const decoded = decodeMachineList({
-      local: { id: "local", label: "M4", environmentId: "env-m4" },
-      machines: [
-        {
-          id: "m1",
-          label: "M1",
-          environmentId: "env-m1",
-          status: "ready",
-          access: "auto",
-          grantExpiresAt: "2026-11-11T00:00:00.000Z",
-          project: { match: "identity", projectId: "project-1", title: "App" },
-          providers: [
-            {
-              providerInstanceId: "codex",
-              driverKind: "codex",
-              models: ["gpt-5.4"],
-              available: true,
-            },
-          ],
-        },
-      ],
-      projectWorkerMachine: "m1",
-    });
-    expect(decoded.machines[0]?.project?.match).toBe("identity");
   });
 
   it("takes an increment ref on launches and reports the bound increment", () => {

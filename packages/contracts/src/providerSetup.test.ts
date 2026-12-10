@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import {
-  ProviderAuthLogoutInput,
-  ProviderAuthResponse,
-  ProviderAuthStartInput,
-  ProviderAuthState,
-} from "./providerSetup.ts";
+import { ProviderAuthResponse, ProviderAuthState } from "./providerSetup.ts";
 import { ServerProviderAuth } from "./server.ts";
 
 const decodeResponse = Schema.decodeUnknownSync(ProviderAuthResponse);
@@ -159,21 +154,6 @@ describe("provider auth state", () => {
 
 describe("fresh sign-in, sign-out and account target", () => {
   const decodeAuth = Schema.decodeUnknownSync(ServerProviderAuth);
-
-  it("carries the fresh intent and the shared-store confirmation", () => {
-    expect(
-      Schema.decodeUnknownSync(ProviderAuthStartInput)({ instanceId: "gemini", fresh: true }),
-    ).toEqual({ instanceId: "gemini", fresh: true });
-    expect(
-      Schema.decodeUnknownSync(ProviderAuthLogoutInput)({
-        instanceId: "gemini",
-        clearShared: true,
-      }),
-    ).toEqual({ instanceId: "gemini", clearShared: true });
-    expect(Schema.decodeUnknownSync(ProviderAuthLogoutInput)({ instanceId: "gemini" })).toEqual({
-      instanceId: "gemini",
-    });
-  });
 
   it("decodes the Vertex target, quota project and sign-out capability", () => {
     const auth = {

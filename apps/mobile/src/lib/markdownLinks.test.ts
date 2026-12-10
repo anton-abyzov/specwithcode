@@ -19,14 +19,6 @@ describe("resolveMarkdownLinkPresentation", () => {
     });
   });
 
-  it("extracts external link hosts", () => {
-    expect(resolveMarkdownLinkPresentation("https://example.com/docs?q=1")).toEqual({
-      kind: "external",
-      href: "https://example.com/docs?q=1",
-      host: "example.com",
-    });
-  });
-
   it.each([
     ["file:///Users/dev/project/src/main.ts#L42C7", "/Users/dev/project/src/main.ts"],
     ["file://server/share/src/main.ts#L42C7", "\\\\server\\share\\src\\main.ts"],

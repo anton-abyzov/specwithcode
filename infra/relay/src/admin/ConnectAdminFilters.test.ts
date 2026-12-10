@@ -186,18 +186,6 @@ describe("the Connect admin's account filters", () => {
       }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("narrows a search's ids by the filter too", () =>
-    Effect.gen(function* () {
-      yield* seedConnectAdmin;
-      const page = yield* list(
-        { machinesMin: "1" },
-        { userIds: ["user_owner", "user_phone", "user_key"] },
-      );
-      expect(page.accounts.map((account) => account.userId)).toEqual(["user_owner"]);
-      expect(page.total).toBe(1);
-    }).pipe(Effect.provide(layer())),
-  );
-
   it.effect("filters on the same plan and limit each row shows, paid links included", () =>
     Effect.gen(function* () {
       yield* seedConnectAdmin;

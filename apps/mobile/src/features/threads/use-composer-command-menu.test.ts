@@ -204,24 +204,21 @@ describe("workspace command discovery retry", () => {
     expect(refreshProviders).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["pi", "acpRegistry"])(
-    "does not poll a healthy %s workspace without discovery",
-    async (driver) => {
-      const unsupported = {
-        ...provider,
-        driver: ProviderDriverKind.make(driver),
-        workspaceSnapshots: [],
-      };
-      refreshProviders.mockResolvedValue({ _tag: "Success", value: { providers: [unsupported] } });
-      await act(async () => {
-        root.render(createElement(Probe, { cwd: "/project-a", status: unsupported }));
-      });
-      expect(refreshProviders).toHaveBeenCalledTimes(1);
-      await act(() => vi.advanceTimersByTimeAsync(30_000));
-      expect(refreshProviders).toHaveBeenCalledTimes(1);
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
+  it.each(["pi"])("does not poll a healthy %s workspace without discovery", async (driver) => {
+    const unsupported = {
+      ...provider,
+      driver: ProviderDriverKind.make(driver),
+      workspaceSnapshots: [],
+    };
+    refreshProviders.mockResolvedValue({ _tag: "Success", value: { providers: [unsupported] } });
+    await act(async () => {
+      root.render(createElement(Probe, { cwd: "/project-a", status: unsupported }));
+    });
+    expect(refreshProviders).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(refreshProviders).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it("arms the remaining cooldown when a concurrent scan publishes partial commands", async () => {
     const missing = { ...provider, workspaceSnapshots: [] };

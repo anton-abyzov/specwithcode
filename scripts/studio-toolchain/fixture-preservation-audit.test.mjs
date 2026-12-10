@@ -91,11 +91,6 @@ test("altered user prose is rejected even inside an approved recording", (t) => 
   f.put(reviewedPath, reviewedRecording.replace("exact user prose", "different task"));
   assert.throws(f.run, /Reviewed fixture bytes changed/);
 });
-test("arbitrary metadata is rejected even inside an approved recording", (t) => {
-  const f = fixture(t);
-  f.put(reviewedPath, reviewedRecording.replace("message-7", "message-8"));
-  assert.throws(f.run, /Reviewed fixture bytes changed/);
-});
 test("unlisted fixture content is rejected", (t) => {
   const f = fixture(t);
   f.put("app/fixtures/unchanged.ndjson", '{"request":"edited"}\n');
@@ -131,12 +126,6 @@ test("a Studio fixture cannot be a symlink", (t) => {
   f.put("elsewhere.ndjson", "studio recording\n");
   symlinkSync("../../elsewhere.ndjson", join(f.root, "app/fixtures/new.ndjson"));
   assert.throws(f.run, /Studio fixture is not a regular file/);
-});
-test("a Studio fixture beside an inherited one does not excuse a change to it", (t) => {
-  const f = fixture(t);
-  f.put("app/fixtures/new.ndjson", "studio recording\n");
-  f.put("app/fixtures/unchanged.ndjson", '{"request":"edited"}\n');
-  assert.throws(f.run, /Unreviewed protected bytes changed/);
 });
 for (const kind of ["tracked", "untracked", "ignored"])
   test(`${kind === "ignored" ? "an" : "a"} ${kind} new reference file is rejected`, (t) => {

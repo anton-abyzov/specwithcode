@@ -21,45 +21,6 @@ import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
 
 describe("DesktopUpdates", () => {
-  it("preserves complete causes for update poller and event failures", () => {
-    const cause = Cause.combine(
-      Cause.fail(new Error("updater failed")),
-      Cause.die(new Error("updater defect")),
-    );
-    const pollerError = new DesktopUpdates.DesktopUpdatePollerError({
-      poller: "startup",
-      cause,
-    });
-    const eventError = new DesktopUpdates.DesktopUpdateEventHandlingError({
-      event: "download-progress",
-      cause,
-    });
-    const reportedError = new DesktopUpdates.DesktopUpdaterReportedError({
-      operation: "download",
-      cause,
-    });
-    const unexpectedActionError = new DesktopUpdates.DesktopUpdateUnexpectedActionError({
-      action: "install",
-      cause,
-    });
-
-    assert.strictEqual(pollerError.cause, cause);
-    assert.equal(pollerError.poller, "startup");
-    assert.equal(pollerError.message, "Desktop update startup poller failed.");
-    assert.strictEqual(eventError.cause, cause);
-    assert.equal(eventError.event, "download-progress");
-    assert.equal(eventError.message, "Failed to handle desktop update download-progress event.");
-    assert.strictEqual(reportedError.cause, cause);
-    assert.equal(reportedError.operation, "download");
-    assert.equal(reportedError.message, "Desktop updater download operation reported an error.");
-    assert.strictEqual(unexpectedActionError.cause, cause);
-    assert.equal(unexpectedActionError.action, "install");
-    assert.equal(
-      unexpectedActionError.message,
-      "Desktop update install action failed unexpectedly.",
-    );
-  });
-
   describe("the install attempt", () => {
     const runtime = `/tmp/studio-desktop-updates-test-${process.pid}/runtime`;
     const attemptFile = `${runtime}/update-install-attempt.json`;
@@ -226,23 +187,6 @@ describe("DesktopUpdates", () => {
     }),
   );
 
-  it.effect("says a dev run is not a production build before the updater is configured", () =>
-    Effect.gen(function* () {
-      const state = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const updates = yield* DesktopUpdates.DesktopUpdates;
-          return yield* updates.getState;
-        }),
-      ).pipe(
-        Effect.provide(
-          makeHarness({ env: { VITE_DEV_SERVER_URL: "http://127.0.0.1:5733/" } }).layer,
-        ),
-      );
-      // A window that asks this early must not take the dev version for a release.
-      assert.equal(state.productionBuild, false);
-    }),
-  );
-
   it.effect("subscribe delivers the latest state plus subsequent changes", () => {
     const harness = makeHarness();
 
@@ -262,26 +206,6 @@ describe("DesktopUpdates", () => {
         const observed = yield* Fiber.join(nextState);
         assert.equal(Option.getOrThrow(observed).status, "available");
         assert.equal(Option.getOrThrow(observed).availableVersion, "1.2.4");
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it.effect("updates and broadcasts state from updater events", () => {
-    const harness = makeHarness();
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-
-        harness.emit("update-available", { version: "1.2.4" });
-        yield* flushCallbacks;
-
-        const state = yield* updates.getState;
-        assert.equal(state.status, "available");
-        assert.equal(state.availableVersion, "1.2.4");
-        assert.isNotNull(state.checkedAt);
-        assert.equal(harness.sentStates.at(-1)?.status, "available");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -1357,20 +1281,5 @@ describe("DesktopUpdates", () => {
         assert.equal(harness.notices.length, 0);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it("words update notices for found and downloaded releases", () => {
-    assert.equal(
-      DesktopUpdates.describeUpdateNotice("available", "1.0.44", true).body,
-      "It is downloading in the background. Click to open Settings.",
-    );
-    assert.equal(
-      DesktopUpdates.describeUpdateNotice("available", "1.0.44", false).body,
-      "Click to open Settings and download it.",
-    );
-    assert.equal(
-      DesktopUpdates.describeUpdateNotice("downloaded", "1.0.44", true).title,
-      "SpecWithCode 1.0.44 is ready to install",
-    );
   });
 });

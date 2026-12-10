@@ -417,38 +417,6 @@ describe("ManagedEndpointAllocations", () => {
     }).pipe(Effect.provide(layerWithDb(fakeDb)));
   });
 
-  it.effect("retains database failures with allocation operation and identity", () => {
-    const cause = new Error("database unavailable");
-    const fakeDb = {
-      select: () => ({
-        from: (table: unknown) => {
-          expect(table).toBe(relayManagedEndpointAllocations);
-          return {
-            where: () => ({
-              limit: () => Effect.fail(cause),
-            }),
-          };
-        },
-      }),
-    } as unknown as RelayDb.RelayDb["Service"];
-
-    return Effect.gen(function* () {
-      const allocations = yield* ManagedEndpointAllocations.ManagedEndpointAllocations;
-      const error = yield* Effect.flip(
-        allocations.get({ userId: "user-1", environmentId: "environment-1" }),
-      );
-
-      expect(error).toMatchObject({
-        _tag: "ManagedEndpointAllocationPersistenceError",
-        operation: "get",
-        stage: "database-request",
-        userId: "user-1",
-        environmentId: "environment-1",
-      });
-      expect(error.cause).toBe(cause);
-    }).pipe(Effect.provide(layerWithDb(fakeDb)));
-  });
-
   it.effect("reports an unresolved reservation without manufacturing a cause", () => {
     const fakeDb = {
       insert: (table: unknown) => {

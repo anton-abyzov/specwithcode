@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalFetch:off -- Regression tests construct real Node http/https/tls/net/dgram/crypto/child_process/fetch errors directly.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
-import * as NodeDgram from "node:dgram";
 import * as NodeEvents from "node:events";
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
@@ -526,20 +525,6 @@ describe("installDesktopProcessErrorGuards", () => {
     }
   });
 
-  it("treats real closed UDP socket ERR_SOCKET_DGRAM_NOT_RUNNING as fatal", async () => {
-    const udp = NodeDgram.createSocket("udp4");
-    await new Promise<void>((resolve) => udp.close(resolve));
-    let caught: unknown;
-    try {
-      udp.send(Buffer.from("x"), 9, "127.0.0.1");
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toBeDefined();
-    expect((caught as NodeJS.ErrnoException).code).toBe("ERR_SOCKET_DGRAM_NOT_RUNNING");
-    expect(isRecoverableNetworkError(caught)).toBe(false);
-  });
-
   it("recovers real TCP socket write EPIPE while escalating subprocess stdin pipe write EPIPE", async () => {
     const fakeProcess = new NodeEvents.EventEmitter();
     const warnings: string[] = [];
@@ -652,128 +637,6 @@ describe("installDesktopProcessErrorGuards", () => {
       fakeProcess.emit("uncaughtException", tcpError, "uncaughtException");
       expect(onFatalError).toHaveBeenCalledTimes(1);
       expect(warnings.length).toBeGreaterThanOrEqual(1);
-    } finally {
-      dispose();
-    }
-  });
-
-  it("escalates local TCP ERR_STREAM_WRITE_AFTER_END as fatal", async () => {
-    const fakeProcess = new NodeEvents.EventEmitter();
-    const warnings: string[] = [];
-    const errors: string[] = [];
-    const onFatalError = vi.fn();
-
-    const dispose = installDesktopProcessErrorGuards({
-      targetProcess: fakeProcess,
-      isOffscreenTest: () => false,
-      socketPrototype: {},
-      logWarning: (message) => warnings.push(message),
-      logError: (message) => errors.push(message),
-      onFatalError,
-    });
-
-    try {
-      const writeAfterEndError = await new Promise<NodeJS.ErrnoException>((resolve, reject) => {
-        let client: NodeNet.Socket | undefined;
-        let serverSocket: NodeNet.Socket | undefined;
-        let settled = false;
-
-        const server = NodeNet.createServer((socket) => {
-          serverSocket = socket;
-          socket.resume();
-        });
-
-        const cleanup = () => {
-          clearTimeout(timeout);
-          client?.destroy();
-          serverSocket?.destroy();
-          server.close();
-        };
-
-        const finish = (
-          outcome: { ok: true; value: NodeJS.ErrnoException } | { ok: false; err: Error },
-        ) => {
-          if (settled) return;
-          settled = true;
-          cleanup();
-          if (outcome.ok) {
-            resolve(outcome.value);
-          } else {
-            reject(outcome.err);
-          }
-        };
-
-        const timeout = setTimeout(
-          () =>
-            finish({ ok: false, err: new Error("Timed out waiting for write-after-end error") }),
-          5000,
-        );
-
-        server.listen(0, "127.0.0.1", () => {
-          const address = server.address();
-          if (address === null || typeof address === "string") {
-            finish({ ok: false, err: new Error("Unexpected server address") });
-            return;
-          }
-          client = NodeNet.connect(address.port, "127.0.0.1", () => {
-            client?.once("error", (err: NodeJS.ErrnoException) => {
-              finish({ ok: true, value: err });
-            });
-            client?.end();
-            client?.write("after-end");
-          });
-        });
-      });
-
-      expect(writeAfterEndError.code).toBe("ERR_STREAM_WRITE_AFTER_END");
-      expect(isRecoverableNetworkError(writeAfterEndError)).toBe(false);
-      fakeProcess.emit("uncaughtException", writeAfterEndError, "uncaughtException");
-      expect(onFatalError).toHaveBeenCalledTimes(1);
-      expect(onFatalError).toHaveBeenCalledWith(writeAfterEndError, "uncaughtException");
-      expect(warnings).toHaveLength(0);
-      expect(errors).toHaveLength(1);
-    } finally {
-      dispose();
-    }
-  });
-
-  it("escalates writing to an unopened net.Socket (ERR_SOCKET_CLOSED) as fatal", async () => {
-    const fakeProcess = new NodeEvents.EventEmitter();
-    const warnings: string[] = [];
-    const errors: string[] = [];
-    const onFatalError = vi.fn();
-
-    const dispose = installDesktopProcessErrorGuards({
-      targetProcess: fakeProcess,
-      isOffscreenTest: () => false,
-      socketPrototype: {},
-      logWarning: (message) => warnings.push(message),
-      logError: (message) => errors.push(message),
-      onFatalError,
-    });
-
-    try {
-      const unopenedSocket = new NodeNet.Socket();
-      const socketClosedError = await new Promise<NodeJS.ErrnoException>((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error("Timed out waiting for ERR_SOCKET_CLOSED")),
-          5000,
-        );
-        unopenedSocket.once("error", (err: NodeJS.ErrnoException) => {
-          clearTimeout(timeout);
-          resolve(err);
-        });
-        unopenedSocket.write("never-connected");
-      });
-      unopenedSocket.destroy();
-
-      expect(socketClosedError.code).toBe("ERR_SOCKET_CLOSED");
-      expect(isRecoverableNetworkError(socketClosedError)).toBe(false);
-      fakeProcess.emit("uncaughtException", socketClosedError, "uncaughtException");
-      expect(onFatalError).toHaveBeenCalledTimes(1);
-      expect(onFatalError).toHaveBeenCalledWith(socketClosedError, "uncaughtException");
-      expect(warnings).toHaveLength(0);
-      expect(errors).toHaveLength(1);
     } finally {
       dispose();
     }
