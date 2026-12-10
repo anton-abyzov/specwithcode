@@ -1,4 +1,3 @@
-
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -94,7 +93,6 @@ describe("projectReportsFromRows", () => {
 });
 
 describe("readProjectReportRows", () => {
-
   effectIt.effect(
     "lists completed html_render pages of the project's live threads on this machine",
     () =>
@@ -158,8 +156,8 @@ describe("readProjectReportRows", () => {
         );
 
         const rows = yield* readProjectReportRows("p1");
-      const onDisk = new Set(present);
-      const reports = projectReportsFromRows(rows, (id) => onDisk.has(id));
+        const onDisk = new Set(present);
+        const reports = projectReportsFromRows(rows, (id) => onDisk.has(id));
         expect(reports).toEqual([
           {
             threadId: "live",
