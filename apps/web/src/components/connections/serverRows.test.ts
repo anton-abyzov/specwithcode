@@ -1,7 +1,16 @@
 import type { NativeConnectionsSnapshot } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterServerRows, serverListRows, serverRowSteps, snapshotIncomplete } from "./serverRows";
+import {
+  collapsedServerGroups,
+  filterServerRows,
+  filterServerRowsByState,
+  serverListRows,
+  serverRowGroup,
+  serverRowSteps,
+  snapshotIncomplete,
+  type ServerListRow,
+} from "./serverRows";
 
 const base: NativeConnectionsSnapshot = {
   observedAt: "2026-11-18T00:00:00Z",
@@ -144,5 +153,52 @@ describe("list helpers", () => {
         sources: [{ id: "codex-user", provider: "codex", scope: "user", status: "missing" }],
       }),
     ).toBe(false);
+  });
+});
+
+describe("server groups and the state filter", () => {
+  const row = (name: string, origin: ServerListRow["entries"][number]["origin"], off = false) =>
+    ({
+      name,
+      kind: "http",
+      off,
+      thisProject: origin.kind === "project",
+      entries: [
+        {
+          tool: "codex",
+          id: name,
+          state: off ? "disabled" : "configured",
+          origin,
+          editable: origin.kind === "own",
+          canTurnOn: true,
+        },
+      ],
+    }) satisfies ServerListRow;
+  const own = row("own", { kind: "own" });
+  const project = row("project", { kind: "project" });
+  const plugin = row("plugin", { kind: "plugin", plugin: "P" }, true);
+  const folder = row("folder", { kind: "folder", folder: "~/x" });
+
+  it("puts a row with any entry of the owner's own in the owner's group", () => {
+    expect([own, project, plugin, folder].map(serverRowGroup)).toEqual([
+      "own",
+      "project",
+      "plugin",
+      "folder",
+    ]);
+    expect(serverRowGroup({ ...plugin, entries: [...plugin.entries, ...own.entries] })).toBe("own");
+  });
+  it("keeps Added and Off apart", () => {
+    const rows = [own, plugin, folder];
+    expect(filterServerRowsByState(rows, "all")).toEqual(rows);
+    expect(filterServerRowsByState(rows, "off")).toEqual([plugin]);
+    expect(filterServerRowsByState(rows, "added")).toEqual([own, folder]);
+  });
+  it("collapses plugins and other folders only on a long list with servers of the owner's", () => {
+    const plugins = Array.from({ length: 9 }, (_, index) => ({ ...plugin, name: `p${index}` }));
+    expect([...collapsedServerGroups([own, ...plugins])]).toEqual(["plugin", "folder"]);
+    expect([...collapsedServerGroups([project, ...plugins])]).toEqual(["plugin", "folder"]);
+    expect([...collapsedServerGroups(plugins)]).toEqual([]);
+    expect([...collapsedServerGroups([own, ...plugins.slice(0, 7)])]).toEqual([]);
   });
 });

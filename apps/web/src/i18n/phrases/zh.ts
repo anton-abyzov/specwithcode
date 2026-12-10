@@ -23,6 +23,7 @@ import { starNoticeZh } from "./starNotice/zh";
 import { allowedDevicesZh } from "./allowedDevices/zh";
 import { featureLoadZh } from "./featureLoad/zh";
 import { connectAdminFiltersZh } from "./connectAdminFilters/zh";
+import { serverListZh } from "./serverList/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
@@ -40,6 +41,7 @@ export const zh: PhraseCatalog = {
   ...allowedDevicesZh,
   ...featureLoadZh,
   ...connectAdminFiltersZh,
+  ...serverListZh,
   ...handoffZh,
   ...iphoneZh,
   ...machineLabelsZh,
