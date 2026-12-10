@@ -23,6 +23,7 @@ import { starNoticeFr } from "./starNotice/fr";
 import { allowedDevicesFr } from "./allowedDevices/fr";
 import { featureLoadFr } from "./featureLoad/fr";
 import { connectAdminFiltersFr } from "./connectAdminFilters/fr";
+import { serverListFr } from "./serverList/fr";
 
 /** French Settings titles and labels. "fil" for thread, as in the message catalog. */
 export const fr: PhraseCatalog = {
@@ -40,6 +41,7 @@ export const fr: PhraseCatalog = {
   ...allowedDevicesFr,
   ...featureLoadFr,
   ...connectAdminFiltersFr,
+  ...serverListFr,
   ...handoffFr,
   ...iphoneFr,
   ...machineLabelsFr,

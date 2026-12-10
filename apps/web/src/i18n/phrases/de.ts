@@ -23,6 +23,7 @@ import { starNoticeDe } from "./starNotice/de";
 import { allowedDevicesDe } from "./allowedDevices/de";
 import { featureLoadDe } from "./featureLoad/de";
 import { connectAdminFiltersDe } from "./connectAdminFilters/de";
+import { serverListDe } from "./serverList/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
@@ -40,6 +41,7 @@ export const de: PhraseCatalog = {
   ...allowedDevicesDe,
   ...featureLoadDe,
   ...connectAdminFiltersDe,
+  ...serverListDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,

@@ -23,6 +23,7 @@ import { starNoticeKo } from "./starNotice/ko";
 import { allowedDevicesKo } from "./allowedDevices/ko";
 import { featureLoadKo } from "./featureLoad/ko";
 import { connectAdminFiltersKo } from "./connectAdminFilters/ko";
+import { serverListKo } from "./serverList/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
@@ -40,6 +41,7 @@ export const ko: PhraseCatalog = {
   ...allowedDevicesKo,
   ...featureLoadKo,
   ...connectAdminFiltersKo,
+  ...serverListKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,
