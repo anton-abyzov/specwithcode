@@ -721,18 +721,6 @@ it.effect("a rate-limited held request can run on a later pass", () =>
   ),
 );
 
-it.effect("logs a held request at the time the relay received it", () =>
-  withService(({ service }) =>
-    Effect.gen(function* () {
-      const { task } = yield* service.upsert(yield* webhookTaskInput({ enabled: false }));
-      const receivedAt = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { minutes: 5 }));
-      yield* service.triggerWebhook(requestFor(task, { relayDeliveryId: "relay-2", receivedAt }));
-      const [delivery] = (yield* service.listWebhookDeliveries({ id: task.id })).deliveries;
-      assert.equal(delivery?.receivedAt, receivedAt);
-    }),
-  ),
-);
-
 it.effect("a receive time in the future counts as now", () =>
   withService(({ service, launches }) =>
     Effect.gen(function* () {

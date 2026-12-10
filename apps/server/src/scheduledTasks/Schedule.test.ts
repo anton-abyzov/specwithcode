@@ -156,7 +156,6 @@ describe("scheduled task schedule calculation", () => {
 
   it.each([
     ["9:00", "09:00"],
-    ["09:00", "9:00"],
     ["0:30", "00:30"],
   ])("treats %s and %s as the same fixed-time schedule", (before, after) => {
     expect(

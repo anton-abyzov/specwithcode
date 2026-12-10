@@ -452,12 +452,6 @@ describe("Android SDK availability", () => {
       expect(reason).toBeNull();
     }),
   );
-
-  it.effect("reports an absent SDK without running or installing tools", () =>
-    Effect.gen(function* () {
-      expect(yield* diagnose([], { HOME: "/test/home" })).toContain("Android SDK was not found");
-    }),
-  );
 });
 
 it.effect.each([

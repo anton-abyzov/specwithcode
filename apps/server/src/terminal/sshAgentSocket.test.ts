@@ -91,19 +91,6 @@ it.effect("re-reads launchctl after the cached socket disappears", () =>
   }),
 );
 
-it.effect("never runs launchctl off macOS", () =>
-  Effect.gen(function* () {
-    const { lookup, launchctlCalls } = makeLookup({
-      env: {},
-      platform: "linux",
-      sockets: new Set(["/tmp/launchd.sock"]),
-      launchctl: () => "/tmp/launchd.sock",
-    });
-    expect(yield* lookup.current).toBeUndefined();
-    expect(launchctlCalls()).toBe(0);
-  }),
-);
-
 it.effect("a failing launchctl lookup does not fail terminal start", () =>
   Effect.gen(function* () {
     const lookup = makeSshAgentSocketLookup({

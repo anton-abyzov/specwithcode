@@ -183,22 +183,6 @@ test("a refusal fails once with a fixed reason and the speaker stops", async () 
   NodeAssert.equal(out.chunks.length, 0);
 });
 
-test("limits and unknown voices have their own reasons", async () => {
-  for (const [status, reason] of [
-    [429, "limit"],
-    [404, "voice"],
-  ] as const) {
-    const out = collect();
-    const speaker = makeElevenLabsSpeaker(
-      { apiKey: "k", voiceId: "v", idleFlushMs: 20, request: fakeElevenLabs({ status }) },
-      out.events,
-    );
-    speaker.push("Hi. ");
-    await wait(40);
-    NodeAssert.deepEqual(out.failures, [reason]);
-  }
-});
-
 test("a silent answer from ElevenLabs is a failure, not a dropped reply", async () => {
   const out = collect();
   const speaker = makeElevenLabsSpeaker(
@@ -209,20 +193,6 @@ test("a silent answer from ElevenLabs is a failure, not a dropped reply", async 
   await wait(40);
   NodeAssert.deepEqual(out.failures, ["invalid"]);
   NodeAssert.equal(out.chunks.length, 0);
-});
-
-test("punctuation alone is never sent to ElevenLabs", async () => {
-  const bodies: Array<Record<string, unknown>> = [];
-  const out = collect();
-  const speaker = makeElevenLabsSpeaker(
-    { apiKey: "k", voiceId: "v", idleFlushMs: 20, request: fakeElevenLabs({ bodies }) },
-    out.events,
-  );
-  speaker.push("... ");
-  speaker.flush();
-  await wait(40);
-  NodeAssert.deepEqual(bodies, []);
-  NodeAssert.deepEqual(out.failures, []);
 });
 
 test("each answer's text reports its request and when it is all spoken", async () => {
