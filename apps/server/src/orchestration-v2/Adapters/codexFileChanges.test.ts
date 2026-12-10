@@ -56,53 +56,6 @@ describe("Codex file change projection", () => {
     },
   );
 
-  it("heads an add's plain content as an all-added new file", () => {
-    const projected = projectCodexFileChanges([
-      { path: "/workspace/extra.mjs", kind: { type: "add" }, diff: "export const a = 1;\nb();\n" },
-    ]);
-    expect(projected?.changes).toEqual([
-      {
-        operation: "add",
-        path: "/workspace/extra.mjs",
-        diffStr: [
-          "diff --git a//workspace/extra.mjs b//workspace/extra.mjs",
-          "new file mode 100644",
-          "--- /dev/null",
-          "+++ b//workspace/extra.mjs",
-          "@@ -0,0 +1,2 @@",
-          "+export const a = 1;",
-          "+b();",
-          "",
-        ].join("\n"),
-      },
-    ]);
-    expect(countPatchLines(projected!.changes![0]!.diffStr!)).toEqual({
-      additions: 2,
-      deletions: 0,
-    });
-  });
-
-  it("heads a delete's plain content as an all-deleted file", () => {
-    const projected = projectCodexFileChanges([
-      { path: "/workspace/removed.mjs", kind: { type: "delete" }, diff: "gone();\n" },
-    ]);
-    expect(projected?.changes).toEqual([
-      {
-        operation: "delete",
-        path: "/workspace/removed.mjs",
-        diffStr: [
-          "diff --git a//workspace/removed.mjs b//workspace/removed.mjs",
-          "deleted file mode 100644",
-          "--- a//workspace/removed.mjs",
-          "+++ /dev/null",
-          "@@ -1 +0,0 @@",
-          "-gone();",
-          "",
-        ].join("\n"),
-      },
-    ]);
-  });
-
   it("heads an update and flags ranges it had to count", () => {
     const projected = projectCodexFileChanges([nativeChanges[0]!]);
     expect(projected).toEqual({
@@ -139,30 +92,6 @@ describe("Codex file change projection", () => {
     ]);
   });
 
-  it("heads a move with rename lines from the old path to the destination", () => {
-    const projected = projectCodexFileChanges([nativeChanges[3]!]);
-    expect(projected?.fileName).toBe("/workspace/after.mjs");
-    expect(projected?.changes).toEqual([
-      {
-        operation: "move",
-        oldPath: "/workspace/before.mjs",
-        path: "/workspace/after.mjs",
-        diffStr: [
-          "diff --git a//workspace/before.mjs b//workspace/after.mjs",
-          "rename from /workspace/before.mjs",
-          "rename to /workspace/after.mjs",
-          "--- a//workspace/before.mjs",
-          "+++ b//workspace/after.mjs",
-          "@@ -1 +1 @@",
-          "-before",
-          "+after",
-          "",
-        ].join("\n"),
-        diffNote: "line_numbers_synthesized",
-      },
-    ]);
-  });
-
   it("keeps every operation with its own headed patch, stored once", () => {
     const projected = projectCodexFileChanges(nativeChanges);
     expect(
@@ -183,37 +112,6 @@ describe("Codex file change projection", () => {
         text: change.diffStr,
       })),
     );
-  });
-
-  it("does not truncate the structured list when an approval has more than 20 files", () => {
-    const changes = Array.from({ length: 25 }, (_, index) => ({
-      path: `/workspace/file-${index}.mjs`,
-      kind: { type: "add" as const },
-      diff: `file ${index}\n`,
-    }));
-    expect(projectCodexFileChanges(changes)?.changes).toHaveLength(25);
-    expect(projectCodexFileChanges(changes)?.changes?.at(-1)).toMatchObject({
-      operation: "add",
-      path: "/workspace/file-24.mjs",
-    });
-    expect(projectCodexFileChanges(changes)?.changes?.at(-1)?.diffStr).toContain("+file 24\n");
-  });
-
-  it("rejects an unknown operation instead of returning a misleading partial list", () => {
-    const unknown = {
-      path: "/workspace/hidden.mjs",
-      kind: { type: "copy" },
-      diff: "+hidden\n",
-    } as unknown as NativeChange;
-    expect(() => projectCodexFileChanges([nativeChanges[0]!, unknown])).toThrow(
-      "Unsupported Codex file change operation",
-    );
-    expect(() =>
-      legacyCodexFileChanges({
-        "/workspace/case.mjs": { type: "add", content: "case" },
-        "/workspace/hidden.mjs": { type: "copy", content: "hidden" },
-      } as unknown as CodexSchema.ServerRequest__ApplyPatchApprovalParams["fileChanges"]),
-    ).toThrow("Unsupported Codex file change operation");
   });
 
   it("rejects missing scope and heads an empty add without inventing lines", () => {

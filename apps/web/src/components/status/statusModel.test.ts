@@ -18,7 +18,7 @@ const service = (overrides: Partial<StatusService>): StatusService => ({
   group: "app",
   name: "Local service",
   level: "operational",
-  detail: "SpecWithCode 1.0.35",
+  detail: "Persi 1.0.35",
   checkedAt: null,
   source: "This Mac",
   sourceUrl: null,
@@ -37,7 +37,7 @@ describe("status model", () => {
     ]);
     expect(headline).toMatchObject({
       level: "degraded",
-      title: "SpecWithCode is operational",
+      title: "Persi is operational",
       description: "Claude reports issues.",
     });
   });

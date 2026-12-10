@@ -61,7 +61,7 @@ export function BuiltInToolsList({ facts }: { readonly facts: BuiltInToolFacts }
     >
       <div>
         <h3 id="built-in-tools-title" className="text-sm font-medium">
-          {tx("Built into SpecWithCode")}
+          {tx("Built into Persi")}
         </h3>
         <p className="text-xs text-muted-foreground">
           {tx(

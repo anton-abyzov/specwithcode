@@ -66,7 +66,7 @@ export interface McpSessionRegistryShape {
    * session (a provider the thread switched away from, whose background
    * agents may still be working) keeps its credential: calls it makes are
    * checked against who runs the thread now and refused with a reason, not
-   * with a 401 that makes its MCP client drop SpecWithCode's tools for good.
+   * with a 401 that makes its MCP client drop Persi's tools for good.
    */
   readonly revokeThreadInstance: (
     threadId: ThreadId,

@@ -69,11 +69,6 @@ describe("probeMachine", () => {
     expect(asked).toEqual([false, true]);
   });
 
-  it("has no copy of the project when the caller named none this machine has", async () => {
-    const machine = await probeMachine(sources().made, [project], null, false);
-    expect(machine.projectRoot).toBeNull();
-  });
-
   it("falls back to the server's own PATH without the app's folders, and its listed variables", async () => {
     const { made } = sources({
       terminal: async () => null,

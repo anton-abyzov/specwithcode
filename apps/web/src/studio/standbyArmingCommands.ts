@@ -120,7 +120,7 @@ export const liveStandbyArmingCommands: StandbyArmingCommands = {
       ),
       "Could not read who may run work on this machine.",
     ),
-  // Tailscale when it works, else a line over SpecWithCode Connect.
+  // Tailscale when it works, else a line over Persi Connect.
   invite: (environmentId, input) =>
     inviteStudioFleetMachine(environmentId, { ...input, via: "auto" }),
   add: (environmentId, invitation) => addStudioFleetMachine(environmentId, invitation),

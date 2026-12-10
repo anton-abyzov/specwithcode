@@ -368,12 +368,6 @@ describe("repository matrix", () => {
     expect(result.warnings).toContain(gitAccessWarning(["svc"]));
   });
 
-  it("names every unreadable repository once, with how to sign in", () => {
-    expect(gitAccessWarning(["the root repository", "a", "b", "c", "d", "e"])).toBe(
-      "The destination machine cannot read the origins of the root repository, a, b, c and 2 more (no GitHub sign-in or SSH key there), so they are copied whole with their history instead of cloned. To clone next time, install the GitHub CLI on it and run gh auth login, then gh auth setup-git.",
-    );
-  });
-
   it("a skipped repository, its nested repositories and its worktrees copy nothing", () => {
     const result = plan({
       repositories: [

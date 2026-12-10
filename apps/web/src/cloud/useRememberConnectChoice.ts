@@ -12,7 +12,7 @@ import {
 } from "./connectOnboarding";
 
 /**
- * Saves the owner's own switch of SpecWithCode Connect for the signed-in
+ * Saves the owner's own switch of Persi Connect for the signed-in
  * account, on this device. Off holds a later sign-in back from turning it on
  * again; on forgets that. Signed out there is no account to save it for.
  *

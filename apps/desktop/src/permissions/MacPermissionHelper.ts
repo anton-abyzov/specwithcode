@@ -34,6 +34,14 @@ export function macAppBundlePath(executable: string): string | undefined {
   return /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(executable)?.[1];
 }
 
+/**
+ * The name System Settings lists the running app under: its bundle's file name.
+ * An app updated in place may still sit at SpecWithCode.app until it renames itself.
+ */
+export function macAppBundleName(bundlePath: string): string {
+  return bundlePath.slice(bundlePath.lastIndexOf("/") + 1).replace(/\.app$/u, "") || "Persi";
+}
+
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => {
     switch (character) {
@@ -50,7 +58,7 @@ const escapeHtml = (value: string) =>
     }
   });
 
-export function helperHtml(permission: MacPermission, icon: string, itemName = "SpecWithCode") {
+export function helperHtml(permission: MacPermission, icon: string, itemName = "Persi") {
   const title = MAC_PERMISSION_TITLES[permission];
   const name = escapeHtml(itemName);
   const body = MAC_PERMISSION_ACCEPTS_DRAG[permission]
@@ -114,7 +122,7 @@ export class MacPermissionHelper {
     const appIcon = iconPaths
       .map((iconPath) => Electron.nativeImage.createFromPath(iconPath))
       .find((image) => !image.isEmpty());
-    if (!appIcon) throw new Error("The packaged SpecWithCode icon is missing.");
+    if (!appIcon) throw new Error("The packaged Persi icon is missing.");
     // A bare executable shows Finder's own icon for it, so the row matches System Settings.
     const itemIcon =
       dragItem === undefined
@@ -224,7 +232,7 @@ export class MacPermissionHelper {
     window.webContents.on("will-navigate", (event) => event.preventDefault());
     try {
       await window.loadURL(
-        `data:text/html;charset=utf-8,${encodeURIComponent(helperHtml(permission, icon.toDataURL(), dragItem?.name ?? "SpecWithCode"))}`,
+        `data:text/html;charset=utf-8,${encodeURIComponent(helperHtml(permission, icon.toDataURL(), dragItem?.name ?? macAppBundleName(appBundle)))}`,
       );
       if (!window.isDestroyed()) {
         stopTracking = watchMacSettingsWindow(

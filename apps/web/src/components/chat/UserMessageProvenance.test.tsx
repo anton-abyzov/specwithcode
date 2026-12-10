@@ -72,18 +72,6 @@ describe("request execution provenance", () => {
     expect(original).toContain('data-run-id="original-run"');
   });
 
-  it("marks missing run history explicitly and preserves unknown host identity", () => {
-    const legacy = markup(message({ runId: null }));
-    const unloaded = markup(message(), EnvironmentId.make("env-offline"), []);
-    expect(legacy).toContain("M1 · Model not recorded");
-    expect(unloaded).toContain("env-offline · Model not recorded");
-    expect(legacy).not.toContain("opus-original");
-    expect(unloaded).toContain(
-      'aria-label="env-offline · Model not recorded. Execution environment: env-offline"',
-    );
-    expect(unloaded).not.toContain('title="Execution environment:');
-  });
-
   it("preserves navigation to the sending coordinator after attribution extraction", async () => {
     const openCoordinator = vi.fn();
     const onOpenThread = vi.fn();

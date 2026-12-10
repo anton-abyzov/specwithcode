@@ -147,8 +147,8 @@ export function MachineReadinessChecklist({
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [signingIn, setSigningIn] = useState<string | null>(null);
-  // What SpecWithCode uses there for GitHub, from the card; a saved, copied or variable
-  // token signs SpecWithCode in even while gh itself is not.
+  // What Persi uses there for GitHub, from the card; a saved, copied or variable
+  // token signs Persi in even while gh itself is not.
   const [gitHubAccess, setGitHubAccess] = useState<GitHubCredentialState | null>(null);
   const started = useRef(false);
 
@@ -165,7 +165,7 @@ export function MachineReadinessChecklist({
       setError(
         cause instanceof Error && cause.message
           ? cause.message
-          : `${environmentLabel} could not be checked. It may run an older SpecWithCode.`,
+          : `${environmentLabel} could not be checked. It may run an older Persi.`,
       );
       return;
     }
@@ -205,7 +205,7 @@ export function MachineReadinessChecklist({
               ? "token saved in Settings"
               : gitHubAccess?.environmentVariables.join(", ")
         })`;
-  // gh auth login is only suggested where nothing signs SpecWithCode in and gh holds no login.
+  // gh auth login is only suggested where nothing signs Persi in and gh holds no login.
   const suggestGhLogin =
     tokenAccess === null &&
     (gitHubAccess === null || gitHubAccess.ghAccounts.length === 0) &&

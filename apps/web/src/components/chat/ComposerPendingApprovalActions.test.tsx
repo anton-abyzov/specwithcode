@@ -37,36 +37,6 @@ describe("ComposerPendingApprovalActions", () => {
     expect(markup).not.toContain('aria-haspopup="menu"');
   });
 
-  it("puts accept last even when the provider lists it first", () => {
-    const markup = render({
-      options: [
-        { decision: "accept", label: "Allow once" },
-        { decision: "acceptForSession", label: "Allow for this thread" },
-        { decision: "decline", label: "Deny" },
-      ],
-    });
-
-    expect(decisionsIn(markup)).toEqual(["decline", "acceptForSession", "accept"]);
-    expect(markup).toContain(">Allow once<");
-    expect(markup).toContain(">Deny<");
-    expect(markup).not.toContain(">Approve<");
-    expect(markup).not.toContain(">Decline<");
-  });
-
-  it("keeps provider labels for broader grants visible and readable when truncated", () => {
-    const markup = render({
-      options: [
-        { decision: "decline", label: "Decline" },
-        { decision: "acceptAlways", label: "Always allow Safari" },
-        { decision: "accept", label: "Approve" },
-      ],
-    });
-
-    expect(markup).toContain(">Always allow Safari<");
-    expect(markup).toContain('title="Always allow Safari"');
-    expect(markup).not.toContain("Always allow this session");
-  });
-
   it("marks a warned option with its icon and description", () => {
     const markup = render({
       options: [

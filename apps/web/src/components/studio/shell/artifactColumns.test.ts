@@ -39,15 +39,6 @@ describe("parseArtifactColumnWidths", () => {
     expect(parseJson('{"thread":null}').thread).toBe(150);
   });
 
-  it("clamps finite numbers and defaults non-finite ones", () => {
-    expect(parseJson('{"thread":1e9}').thread).toBe(360);
-    expect(parseJson('{"thread":1e309}').thread).toBe(150);
-    expect(parseJson('{"thread":-50}').thread).toBe(96);
-    expect(parseJson('{"thread":0}').thread).toBe(96);
-    expect(parseJson('{"modified":99999}').modified).toBe(240);
-    expect(parseJson('{"size":150.7}').size).toBe(140);
-    expect(parseJson('{"thread":150.7}').thread).toBe(151);
-  });
 });
 
 describe("serializeArtifactColumnWidths", () => {

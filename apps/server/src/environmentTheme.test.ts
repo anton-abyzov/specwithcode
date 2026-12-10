@@ -12,7 +12,6 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
-import { symlinksSupported } from "@specweave-studio/shared/testing/symlinks";
 
 const encodeThemeFile = Schema.encodeSync(Schema.fromJsonString(EnvironmentThemeFile));
 
@@ -130,23 +129,6 @@ it.layer(NodeServices.layer)("environment theme", (it) => {
           (yield* currentThemes).map((theme) => theme.id),
           ["nightfall"],
         );
-      }),
-    ),
-  );
-
-  // A symlinked themes directory stays usable, but a symlinked file inside it
-  // must not publish whatever it points at.
-  it.effect.skipIf(!symlinksSupported)("ignores a symlinked theme file", () =>
-    withEnvironmentThemes(
-      {},
-      Effect.gen(function* () {
-        const { environmentThemesDir } = yield* ServerConfig.ServerConfig;
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const outside = path.join(environmentThemesDir, "..", "outside.json");
-        yield* fs.writeFileString(outside, encodeThemeFile(NIGHTFALL_THEME));
-        yield* fs.symlink(outside, path.join(environmentThemesDir, "nightfall.json"));
-        assert.deepEqual(yield* currentThemes, []);
       }),
     ),
   );

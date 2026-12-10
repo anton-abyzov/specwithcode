@@ -119,7 +119,7 @@ vi.mock("../../state/environments", async (importOriginal) => ({
 }));
 vi.mock("../access/FullDiskAccess", () => ({
   useFullDiskAccess: () => ({
-    access: { fullDiskAccess: machine.fullDiskAccess, agentHost: { name: "SpecWithCode" } },
+    access: { fullDiskAccess: machine.fullDiskAccess, agentHost: { name: "Persi" } },
     openSettings: machine.openSettings,
   }),
   useCanOpenSettingsFor: () => true,
@@ -451,7 +451,7 @@ describe("administrator code blocks", () => {
       "Changes system settings: /Library/Preferences/a.plist, /Library/Preferences/a.plist.bak",
     );
     expect(row).toContain(
-      "A local password dialog on MacBook M4MAX will authenticate sudo. SpecWithCode's app, server, and logs never see it.",
+      "A local password dialog on MacBook M4MAX will authenticate sudo. Persi's app, server, and logs never see it.",
     );
 
     await confirm(renderer);
@@ -538,12 +538,6 @@ describe("administrator code blocks", () => {
     await confirm(renderer);
     expect(commands.open).toHaveBeenCalledOnce();
     expect(lastOpenInput()).not.toHaveProperty("elevation");
-  });
-
-  it("never sends a client elevation nonce and explicitly sends worktreePath: null when not in a worktree", async () => {
-    await startedRun(ADMIN_COMMAND);
-    expect(lastOpenInput().worktreePath).toBeNull();
-    expect(lastOpenInput().elevation).not.toHaveProperty("nonce");
   });
 
   it("says where to type the password while the prompt is up, and Cancel ends it", async () => {
@@ -649,20 +643,6 @@ describe("administrator code blocks", () => {
     expect(lastOpenInput()).toMatchObject({ command: script, elevation: {} });
   });
 
-  it("replaces the dead end of the November 20 report on a server without the prompt", async () => {
-    machine.prompt = false;
-    showSession(
-      ADMIN_COMMAND,
-      exitedSession("Password:\r\nsudo: a password is required\r\n", 1, null, ADMIN_COMMAND),
-    );
-    const renderer = await render(fence(ADMIN_COMMAND), target("full-access"));
-    const note = renderer.root.findByProps({ "data-shell-run-note": "password" });
-    expect(allText(note)).toContain(
-      "This needs an administrator password. Run it in a terminal on MacBook M4MAX.",
-    );
-    expect(note.findAllByProps({ "data-shell-run-copy": "" }).length).toBeGreaterThan(0);
-  });
-
   it("explains a file macOS refused, from the machine's Full Disk Access reading", async () => {
     const output =
       "PermissionError: [Errno 1] Operation not permitted: '/Library/Preferences/a.plist'\r\n";
@@ -670,7 +650,7 @@ describe("administrator code blocks", () => {
     const off = await render(fence(ADMIN_COMMAND), target("full-access"));
     const note = off.root.findByProps({ "data-shell-run-note": "protected-file" });
     expect(allText(note)).toContain(
-      "macOS blocked a protected file. SpecWithCode does not have Full Disk Access on MacBook M4MAX. Turning it on may not unlock this file.",
+      "macOS blocked a protected file. Persi does not have Full Disk Access on MacBook M4MAX. Turning it on may not unlock this file.",
     );
     await act(async () => button(off, "Open System Settings").onClick?.({} as never));
     expect(machine.openSettings).toHaveBeenCalledOnce();

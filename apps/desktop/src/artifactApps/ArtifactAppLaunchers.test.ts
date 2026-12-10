@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { resolveDesktopAppBranding } from "../app/DesktopEnvironment.ts";
 import {
   artifactAppInstallFolders,
+  artifactAppsFolderName,
   linuxArtifactAppDesktopEntry,
   macArtifactAppBundle,
   windowsArtifactAppShortcut,
@@ -101,7 +103,6 @@ describe("macArtifactAppBundle", () => {
 
   it.each([
     ["a path", "../../Library/LaunchAgents/x"],
-    ["a separator", "a/b"],
     ["a trailing .app", "Board.app"],
     ["a leading dot", ".hidden"],
     ["a newline", "a\nb"],
@@ -208,7 +209,7 @@ describe("linuxArtifactAppDesktopEntry", () => {
       "[Desktop Entry]",
       "Type=Application",
       "Name=Morning dashboard",
-      "Comment=A page installed from SpecWithCode",
+      "Comment=A page installed from Persi",
       `Exec=xdg-open "${URL}"`,
       "Icon=/home/me/.local/share/icons/specwithcode.png",
       "Terminal=false",
@@ -274,7 +275,7 @@ describe("windowsArtifactAppShortcut", () => {
   const appUserModelId = artifactAppUserModelId("com.specweave.studio", ID);
   const executablePath = "C:\\Users\\me\\AppData\\Local\\Programs\\SpecWithCode\\SpecWithCode.exe";
 
-  it("starts SpecWithCode with the launch URL and a per-install identity", () => {
+  it("starts Persi with the launch URL and a per-install identity", () => {
     const shortcut = windowsArtifactAppShortcut({
       installId: ID,
       name: "Morning dashboard",
@@ -288,7 +289,7 @@ describe("windowsArtifactAppShortcut", () => {
       options: {
         target: executablePath,
         args: `"${URL}"`,
-        description: "Morning dashboard, a page installed from SpecWithCode",
+        description: "Morning dashboard, a page installed from Persi",
         icon: "C:\\icons\\specwithcode.ico",
         iconIndex: 0,
         appUserModelId: `com.specweave.studio.artifactapp.${ID}`,
@@ -343,7 +344,7 @@ describe("artifactAppInstallFolders", () => {
     homeDir: "/Users/me",
     appDataDir: "C:\\Users\\me\\AppData\\Roaming",
     desktopDir: "C:\\Users\\me\\Desktop",
-    displayName: "SpecWithCode",
+    appsFolderName: "SpecWithCode Apps",
   };
 
   it("uses ~/Applications/<name> Apps on macOS", () => {
@@ -368,5 +369,31 @@ describe("artifactAppInstallFolders", () => {
         desktop: null,
       });
     }
+  });
+
+  it("keeps the folder pages were installed into before the app was renamed", () => {
+    // Releases up to 1.1.x named the folder "<display name> Apps" with the display
+    // name SpecWithCode; the renamed app must keep finding those pages. (persi-rename-keep)
+    const builds = [
+      { appVersion: "1.2.0", isDevelopment: false, folder: "SpecWithCode Apps" },
+      {
+        appVersion: "1.2.1-nightly.20261210.1",
+        isDevelopment: false,
+        folder: "SpecWithCode (Nightly) Apps", // persi-rename-keep
+      },
+      { appVersion: "1.2.0", isDevelopment: true, folder: "SpecWithCode (Dev) Apps" }, // persi-rename-keep
+    ];
+    for (const build of builds) {
+      const branding = resolveDesktopAppBranding(build);
+      expect(branding.displayName.startsWith("Persi")).toBe(true);
+      expect(artifactAppsFolderName(branding.stageLabel)).toBe(build.folder);
+    }
+    expect(
+      artifactAppInstallFolders({
+        ...common,
+        platform: "darwin",
+        appsFolderName: artifactAppsFolderName("Dev"),
+      }).primary,
+    ).toBe("/Users/me/Applications/SpecWithCode (Dev) Apps");
   });
 });

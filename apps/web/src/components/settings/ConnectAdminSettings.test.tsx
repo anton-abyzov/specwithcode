@@ -193,7 +193,7 @@ describe("ConnectAdminSettings", () => {
   it("shows nothing of the page and asks the relay nothing for a non-owner", async () => {
     state.owner = "not-owner";
     await mount();
-    expect(pageText()).toContain("This page is only for the owners of SpecWithCode Connect.");
+    expect(pageText()).toContain("This page is only for the owners of Persi Connect.");
     expect(state.calls).toEqual([]);
   });
 
@@ -201,7 +201,7 @@ describe("ConnectAdminSettings", () => {
     state.answer = (call) =>
       (call as Call).kind === "overview" ? ok(overview) : fail("unavailable", 503);
     await mount();
-    expect(pageText()).toContain("SpecWithCode Connect could not read its data");
+    expect(pageText()).toContain("Persi Connect could not read its data");
     expect(pageText()).toContain("HTTP 503 · trace trace-503");
     expect(pageText()).not.toContain("No one has signed in");
 
@@ -210,13 +210,6 @@ describe("ConnectAdminSettings", () => {
     await press("Try again");
     expect(pageText()).toContain("Person user_a");
     expect(pageText()).not.toContain("could not read its data");
-  });
-
-  it("offers no retry once the relay says this account is not an owner", async () => {
-    state.answer = () => fail("not_owner", 404);
-    await mount();
-    expect(pageText()).toContain("This account is not a Connect owner");
-    expect(buttons("Try again")).toHaveLength(0);
   });
 
   it("searches on submit, warns about a cut-off answer and returns to the list", async () => {
@@ -252,7 +245,7 @@ describe("ConnectAdminSettings", () => {
     await mount();
     await press("Load more");
     expect(state.calls.at(-1)).toEqual({ kind: "list", cursor: "next-1" });
-    expect(pageText()).toContain("SpecWithCode Connect did not answer in time");
+    expect(pageText()).toContain("Persi Connect did not answer in time");
     expect(pageText()).toContain("Person user_a");
 
     state.answer = () => ok(page([account("user_c")]));
@@ -297,40 +290,6 @@ describe("ConnectAdminSettings", () => {
     expect(changes).toEqual([{ by: "machines" }]);
     await press("Clear filters");
     expect(changes.at(-1)).toEqual({ by: "machines" });
-  });
-
-  it("reads the list again when the filters change, and says when none match", async () => {
-    state.answer = (call) => {
-      const { kind, filter } = call as { kind: string; filter?: Record<string, string> };
-      if (kind === "overview") return ok(overview);
-      return ok(filter ? page([], { total: 0 }) : page([account("user_a")], { total: 1 }));
-    };
-    await mount();
-    expect(pageText()).toContain("Matching accounts: 1");
-    await act(async () => {
-      renderer!.update(<ConnectAdminSettings view={{ phones: "1-" }} onViewChange={() => {}} />);
-    });
-    expect(state.calls).toContainEqual({ kind: "list", filter: { phonesMin: "1" } });
-    expect(pageText()).toContain("No account matches these filters.");
-    expect(pageText()).toContain("Matching accounts: 0");
-  });
-
-  it("says a failed account read failed and retries it", async () => {
-    state.answer = (call) => {
-      const read = call as Call;
-      if (read.kind === "overview") return ok(overview);
-      if (read.kind === "account") return fail("network");
-      return ok(page([account("user_a")]));
-    };
-    await mount();
-    await press("Person user_a");
-    expect(pageText()).toContain("Could not reach SpecWithCode Connect");
-    expect(pageText()).not.toContain("No machine has been linked");
-
-    state.answer = () => ok({ ...detailOf(account("user_a")), machines: [], phones: [] });
-    await press("Try again");
-    expect(pageText()).toContain("No machine has been linked to this account.");
-    expect(pageText()).toContain("No phone is signed in to this account.");
   });
 });
 

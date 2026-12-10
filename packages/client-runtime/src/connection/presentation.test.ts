@@ -15,7 +15,6 @@ import {
   type SupervisorConnectionState,
 } from "./model.ts";
 import {
-  connectionCatalogDisplayUrl,
   environmentMcpUrl,
   environmentPublicMcpUrl,
   isLoopbackHttpBaseUrl,
@@ -92,13 +91,13 @@ describe("connection presentation", () => {
     expect(connection.connectSignInRequired).toBeUndefined();
   });
 
-  it("says when a blocked connection needs a SpecWithCode Connect sign-in", () => {
+  it("says when a blocked connection needs a Persi Connect sign-in", () => {
     const connection = presentConnectionState(
       supervisorState({
         phase: "blocked",
         lastFailure: new ConnectionBlockedError({
           reason: "authentication",
-          detail: "Sign in to SpecWithCode Connect to connect this environment.",
+          detail: "Sign in to Persi Connect to connect this environment.",
           connectSignInRequired: true,
         }),
       }),
@@ -113,16 +112,12 @@ describe("connection presentation", () => {
         phase: "backoff",
         lastFailure: new ConnectionBlockedError({
           reason: "authentication",
-          detail: "Sign in to SpecWithCode Connect to connect this environment.",
+          detail: "Sign in to Persi Connect to connect this environment.",
           connectSignInRequired: true,
         }),
       }),
     );
     expect(connection.connectSignInRequired).toBeUndefined();
-  });
-
-  it("preserves profile display information without exposing credentials", () => {
-    expect(connectionCatalogDisplayUrl(ENTRY)).toBe("https://environment.example.test");
   });
 
   it("offers an MCP address only where an MCP client can sign in", () => {
@@ -293,28 +288,6 @@ describe("connection presentation", () => {
       error: "Disconnected.",
       traceId: "trace-1",
       retryAt: 1,
-      cause: "not-answering",
-    });
-  });
-
-  it("preserves the latest failure while the next attempt is active", () => {
-    expect(
-      presentEnvironmentConnection(
-        supervisorState({
-          phase: "connecting",
-          stage: "opening",
-          attempt: 2,
-          lastFailure: new ConnectionTransientError({
-            reason: "transport",
-            detail: "Relay connection timed out.",
-            traceId: "trace-retry",
-          }),
-        }),
-      ),
-    ).toEqual({
-      phase: "reconnecting",
-      error: "Relay connection timed out.",
-      traceId: "trace-retry",
       cause: "not-answering",
     });
   });

@@ -12,7 +12,8 @@
 //
 // --app   Windows: %LOCALAPPDATA%\Programs\SpecWithCode\SpecWithCode.exe
 //         Linux:   /opt/SpecWithCode/specweave-studio-desktop (or an extracted AppImage binary)
-//         macOS:   /Applications/SpecWithCode.app/Contents/MacOS/SpecWithCode
+//         macOS:   /Applications/Persi.app/Contents/MacOS/Persi (SpecWithCode.app/Contents/MacOS/SpecWithCode
+//                  before the rename)
 // --out   Directory for results.json, screenshots and logs.
 //
 // Needs playwright-core (resolved from apps/server/node_modules) and its

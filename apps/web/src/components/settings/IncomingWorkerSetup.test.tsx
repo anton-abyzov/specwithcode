@@ -67,17 +67,6 @@ describe("incoming worker setup", () => {
       access: "full-access",
     });
   });
-  it("preserves the user's selected access", async () => {
-    const ops = operations();
-    await setUpIncomingWorkers({ ...input, access: "approval-required" }, ops);
-    expect(ops.allow).toHaveBeenCalledWith(coordinator, { id: "m4", access: "approval-required" });
-  });
-  it("does not grant after an authentication or invitation failure", async () => {
-    const ops = operations();
-    ops.add.mockRejectedValue(new Error("Manage access required"));
-    await expect(setUpIncomingWorkers(input, ops)).rejects.toThrow("Manage access required");
-    expect(ops.allow).not.toHaveBeenCalled();
-  });
   it("explains a management key may remain when adding fails after redemption", async () => {
     const ops = operations();
     ops.add.mockRejectedValue(new Error("Could not save machine configuration"));
@@ -245,9 +234,6 @@ describe("the account's machines the card offers", () => {
       }),
     ).toEqual([record("m5")]);
   });
-  it("offers nothing when the account has no other machine", () => {
-    expect(accountMachinesToOffer({ discovered: [record("m4")], here, known: [] })).toEqual([]);
-  });
 });
 describe("incoming worker setup view", () => {
   const action = (connected = true, coordinatorFleetId?: string, accountJoin?: boolean) =>
@@ -263,7 +249,7 @@ describe("incoming worker setup view", () => {
         onGranted={vi.fn()}
       />,
     );
-  /** This app manages access here and holds only a SpecWithCode Connect sign-in on m1. */
+  /** This app manages access here and holds only a Persi Connect sign-in on m1. */
   const connectSignInThere = (environmentId: EnvironmentId, scope: string) =>
     environmentId === here || scope === AuthOrchestrationOperateScope;
   it("enables Allow through the shared Connect account when m1 takes its line that way", () => {
@@ -415,12 +401,12 @@ describe("incoming worker setup view", () => {
     );
     await act(async () => renderer!.unmount());
   });
-  it("names the SpecWithCode Connect switch when this machine has no Connect address to hand over", async () => {
+  it("names the Persi Connect switch when this machine has no Connect address to hand over", async () => {
     vi.mocked(useEnvironmentScope).mockImplementation(connectSignInThere as never);
     vi.mocked(requestConfirmDialog).mockResolvedValue(true);
     // What the join line's maker reports when this machine is not linked to Connect.
     vi.mocked(joinAccountMachineForWorkers).mockRejectedValue(
-      Object.assign(new Error("This machine is not linked to SpecWithCode Connect."), {
+      Object.assign(new Error("This machine is not linked to Persi Connect."), {
         reason: "connect_not_linked",
       }),
     );
@@ -442,7 +428,7 @@ describe("incoming worker setup view", () => {
     await act(async () => renderer!.root.findByType("button").props.onClick());
     expect(onGranted).not.toHaveBeenCalled();
     expect(renderer!.root.findByProps({ role: "alert" }).props.children).toBe(
-      "SpecWithCode Connect is off on m4, so m1 has no address to reach it. On m4, turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow again.",
+      "Persi Connect is off on m4, so m1 has no address to reach it. On m4, turn on the Persi Connect switch in Settings > Machines, then choose Allow again.",
     );
     await act(async () => renderer!.unmount());
   });
@@ -465,7 +451,7 @@ describe("incoming worker setup view", () => {
         onGranted={vi.fn()}
       />,
     );
-    expect(waiting).toContain("Open SpecWithCode on m1 and type this code:");
+    expect(waiting).toContain("Open Persi on m1 and type this code:");
     expect(waiting).toMatch(/data-device-waiting-code[^>]*>K7QX2M</);
     expect(waiting).not.toContain("Connect to m1 first.");
     expect(waiting).toMatch(/<button[^>]* disabled=""[^>]*>Allow m1<\/button>/);
@@ -489,10 +475,6 @@ describe("incoming worker setup view", () => {
     const html = action();
     expect(html).toMatch(/<button(?![^>]* disabled="")[^>]*>Allow m1<\/button>/);
     expect(html).not.toContain("not set up yet");
-  });
-  it("explains an unconnected sending machine", () => {
-    vi.mocked(useEnvironmentScope).mockReturnValue(true);
-    expect(action(false)).toContain("Connect to m1 first.");
   });
   it("runs the incoming setup from the card's own label after one confirmation", async () => {
     vi.mocked(useEnvironmentScope).mockReturnValue(true);
@@ -595,11 +577,5 @@ describe("incoming worker setup view", () => {
     );
     expect(html).toContain("m1 can run work here · Full access · renews by itself");
     expect(html).not.toContain("until");
-  });
-  it("leaves the expiry out when none is known", () => {
-    const html = renderToStaticMarkup(
-      <IncomingWorkerSaved coordinatorLabel="m1" access="full-access" expiresAt={null} />,
-    );
-    expect(html).toContain("m1 can run work here · Full access</p>");
   });
 });

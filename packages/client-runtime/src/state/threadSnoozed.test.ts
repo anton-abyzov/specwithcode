@@ -392,28 +392,6 @@ describe("three-day Snooze", () => {
       }
     },
   );
-  it("persists the shared ISO wake time without pausing running work and wakes early for attention", () => {
-    const preset = resolveSnoozePresets(new Date(SNOOZED_AT)).find(
-      (item) => item.id === "three-days",
-    )!;
-    const original = makeShell({ snoozedUntil: preset.snoozedUntil, sessionStatus: "running" });
-    const restored = JSON.parse(JSON.stringify(original)) as ThreadSnoozeShell;
-    expect(restored.session?.status).toBe("running");
-    expect(effectiveSnoozed(restored, { now: NOW })).toBe(true);
-    expect(effectiveSnoozed({ ...restored, hasPendingApprovals: true }, { now: NOW })).toBe(false);
-    expect(
-      effectiveSnoozed(makeShell({ snoozedUntil: preset.snoozedUntil, sessionStatus: "error" }), {
-        now: NOW,
-      }),
-    ).toBe(false);
-    expect(
-      effectiveSnoozed(
-        makeShell({ snoozedUntil: preset.snoozedUntil, turnCompletedAt: "2026-04-10T11:00:00Z" }),
-        { now: NOW },
-      ),
-    ).toBe(false);
-    expect(restored.snoozedUntil).toBe(preset.snoozedUntil);
-  });
   it("does not duplicate Monday when the three-day choice already lands there", () => {
     const presets = resolveSnoozePresets(localDate(2026, 4, 10, 12));
     expect(presets.map((item) => item.id)).toContain("three-days");

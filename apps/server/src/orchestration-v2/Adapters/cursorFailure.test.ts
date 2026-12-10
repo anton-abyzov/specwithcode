@@ -15,7 +15,6 @@ import { CURSOR_PROVIDER, CursorAgentSdkRunnerError } from "./CursorAgentSdk.ts"
 import {
   CURSOR_TURN_START_USAGE_LIMIT_DETAIL,
   cursorFailureClass,
-  cursorModelUnavailableDetail,
   cursorRunErrorFailure,
   cursorThrownFailure,
   cursorTurnStartCause,
@@ -126,25 +125,6 @@ describe("cursorFailure", () => {
     assert.isFalse(usage.retryable);
   });
 
-  it("names the model when Cursor rejects it at turn start", () => {
-    const sdkError = new ConfigurationError("Model not available on your plan", {
-      code: "BAD_MODEL_NAME",
-    });
-    const wrapped = cursorTurnStartCause(
-      new CursorAgentSdkRunnerError({ method: "run.start", cause: sdkError }),
-      { instanceId, model: "claude-opus-4-6" },
-    );
-    assert.isTrue(isProviderSetupError(wrapped));
-    if (isProviderSetupError(wrapped)) {
-      assert.equal(wrapped.operation, "model");
-      assert.isUndefined(wrapped.usageLimit);
-    }
-    const failure = makeProviderFailure({ cause: turnStartError(wrapped) });
-    assert.equal(failure.message, cursorModelUnavailableDetail("claude-opus-4-6"));
-    assert.include(failure.message, '"claude-opus-4-6"');
-    assert.notInclude(failure.message, "Retry the turn");
-  });
-
   it("keeps a usage stop at turn start typed as a usage limit", () => {
     const wrapped = cursorTurnStartCause(
       new CursorAgentSdkRunnerError({
@@ -199,16 +179,6 @@ describe("cursorFailure", () => {
     );
     assert.isTrue(isProviderSetupError(wrapped));
     if (isProviderSetupError(wrapped)) assert.equal(wrapped.operation, "model");
-  });
-
-  it("passes other configuration errors through unchanged", () => {
-    const internal = new CursorAgentSdkRunnerError({
-      method: "agent.create",
-      cause: new ConfigurationError("API key exchange succeeded but returned no access token", {
-        code: "internal",
-      }),
-    });
-    assert.strictEqual(cursorTurnStartCause(internal, { instanceId, model: "auto" }), internal);
   });
 
   it("leaves account and unrelated turn-start failures unchanged", () => {

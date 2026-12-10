@@ -258,7 +258,7 @@ export function ProjectPlan({
                 <h3>Repair the configured source</h3>
                 <p>
                   The configured source could not be read. Restore its files and reload, or
-                  explicitly start an empty SpecWithCode plan. No fallback plan has been created.
+                  explicitly start an empty Persi plan. No fallback plan has been created.
                 </p>
                 <code>
                   {authorityQuery.data.authority.root}/.specweave/increments/
@@ -291,7 +291,7 @@ export function ProjectPlan({
                       );
                   }}
                 >
-                  Use an empty SpecWithCode plan
+                  Use an empty Persi plan
                 </Button>
               </section>
             )}
@@ -302,7 +302,7 @@ export function ProjectPlan({
                 <div className="project-section-title">
                   <span className="project-muted">
                     {snapshot.authority.kind === "native"
-                      ? "SpecWithCode plan"
+                      ? "Persi plan"
                       : "SpecWeave source · Read only"}{" "}
                     · Revision {snapshot.revision}
                   </span>
@@ -357,9 +357,9 @@ export function ProjectPlan({
                   <section className="project-plan-source" aria-label="Plan source">
                     <h3>One authoritative plan</h3>
                     <p className="project-muted">
-                      Use SpecWithCode without any CLI, or explicitly connect an existing SpecWeave
-                      increment. Connected files are read only; SpecWithCode never takes existing
-                      claims or creates a second ledger.
+                      Use Persi without any CLI, or explicitly connect an existing SpecWeave
+                      increment. Connected files are read only; Persi never takes existing claims or
+                      creates a second ledger.
                     </p>
                     {snapshot.authority.kind === "specweave" ? (
                       <>
@@ -368,8 +368,7 @@ export function ProjectPlan({
                           {snapshot.authority.incrementId}
                         </code>
                         <p>
-                          Switching to SpecWithCode starts an empty plan. Source files remain
-                          untouched.
+                          Switching to Persi starts an empty plan. Source files remain untouched.
                         </p>
                         <Button
                           variant="outline"
@@ -394,7 +393,7 @@ export function ProjectPlan({
                             )
                           }
                         >
-                          Use an empty SpecWithCode plan
+                          Use an empty Persi plan
                         </Button>
                       </>
                     ) : (
@@ -426,8 +425,8 @@ export function ProjectPlan({
                             checked={discard}
                             onChange={(event) => setDiscard(event.target.checked)}
                           />
-                          Replace the saved SpecWithCode plan with this read-only source. Release
-                          all assignments first.
+                          Replace the saved Persi plan with this read-only source. Release all
+                          assignments first.
                         </label>
                         <Button
                           variant="outline"
@@ -727,7 +726,7 @@ export function ProjectPlan({
                         />
                       </section>
                       <p className="project-notice">
-                        External ledger statuses are reported by their owners. SpecWithCode has not
+                        External ledger statuses are reported by their owners. Persi has not
                         independently verified their tests.
                       </p>
                       {snapshot.external.tasks.map((task) => (

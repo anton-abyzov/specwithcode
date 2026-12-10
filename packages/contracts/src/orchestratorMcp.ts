@@ -141,7 +141,7 @@ export const ORCHESTRATOR_MCP_DELEGATION_MAX_PATH = 16;
 /**
  * Which machines a remote launch came through, oldest first, ending with the
  * machine that sends it, and how many machine hops it has made. Set by
- * SpecWithCode itself on launches between machines; the receiving machine
+ * Persi itself on launches between machines; the receiving machine
  * refuses a launch whose path already names it or whose hops exceed what it
  * allows the sender.
  */
@@ -156,7 +156,7 @@ export const OrchestratorMcpDelegation = Schema.Struct({
   carried: Schema.optional(TeamRulesCarried),
 }).annotate({
   description:
-    "Set by SpecWithCode between machines; agents never pass it. The machines this launch came through and its hop count.",
+    "Set by Persi between machines; agents never pass it. The machines this launch came through and its hop count.",
 });
 export type OrchestratorMcpDelegation = typeof OrchestratorMcpDelegation.Type;
 
@@ -173,7 +173,7 @@ export const OrchestratorMcpOriginHint = Schema.Struct({
   projectLabel: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
 }).annotate({
   description:
-    "Set by SpecWithCode between machines; agents never pass it. Who on the sending machine started this launch, shown on the new thread.",
+    "Set by Persi between machines; agents never pass it. Who on the sending machine started this launch, shown on the new thread.",
 });
 export type OrchestratorMcpOriginHint = typeof OrchestratorMcpOriginHint.Type;
 
@@ -580,7 +580,7 @@ export type OrchestratorMcpThreadStatus = typeof OrchestratorMcpThreadStatus.Typ
 const OrchestratorMcpProjectTarget = Schema.optional(
   ProjectId.annotate({
     description:
-      "Project to act on. Omit for the calling thread's project; required when the caller is not a SpecWithCode thread.",
+      "Project to act on. Omit for the calling thread's project; required when the caller is not a Persi thread.",
   }),
 );
 
@@ -1333,7 +1333,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   /** For webhook tasks: the public Studio Connect URL. Absent when this environment has no managed tunnel. */
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
-      "Public URL to give the sender. Absent when this environment has no SpecWithCode Connect managed tunnel; the user must enable SpecWithCode Connect remote access first.",
+      "Public URL to give the sender. Absent when this environment has no Persi Connect managed tunnel; the user must enable Persi Connect remote access first.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])).annotate({
     description: "Whether requests must carry a valid signature.",
@@ -1357,7 +1357,7 @@ export const OrchestratorMcpListScheduledTasksInput = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "Only list this project's tasks. Omit for the calling thread's project, or for every project when the caller is not a SpecWithCode thread.",
+        "Only list this project's tasks. Omit for the calling thread's project, or for every project when the caller is not a Persi thread.",
     }),
   ),
 });

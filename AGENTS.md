@@ -1,4 +1,4 @@
-# SpecWithCode
+# Persi
 
 Independent, MIT-licensed workbench for native coding agents. SpecWeave owns portable intent, claims and handoffs; the app owns sessions and control on each machine.
 
@@ -6,7 +6,7 @@ Independent, MIT-licensed workbench for native coding agents. SpecWeave owns por
 
 - Public repository: never commit secrets, personal paths, machine names, customer data or private reports; keep them under `~/.specwithcode` or another folder outside the repository.
 - Third-party code keeps its own license. Keep `THIRD_PARTY_NOTICES.md` and the notices in Settings complete; `node scripts/studio-brand-audit.mjs` checks it.
-- In anything a person reads, say SpecWithCode, then "the app"; never "Studio". Code identifiers stay literal (`docs/studio/naming.md`).
+- In anything a person reads, say Persi, then "the app"; never "Studio". Code identifiers stay literal (`docs/studio/naming.md`).
 - `.repos/` holds read-only reference trees: never edit, import, package or bulk-transform them.
 - Production runs on Node 22.20.0 with pnpm 11.10.0; some builds need a separately scoped Node 24. Never change shared toolchains or provider installs to fix a build.
 - Tests never touch live stores, credential folders or OAuth tokens: use a new private test home and a scratch repository. A check that must drive the live app creates its project with `origin: "automated"` and deletes it after.

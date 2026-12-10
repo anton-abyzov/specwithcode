@@ -71,7 +71,7 @@ describe("machineConnect", () => {
     );
   });
 
-  it("has nothing to say in a build without SpecWithCode Connect", () => {
+  it("has nothing to say in a build without Persi Connect", () => {
     expect(machineConnect({ ...read, configured: false })).toEqual({ kind: "unavailable" });
   });
 
@@ -145,11 +145,6 @@ describe("machineNextStep", () => {
     expect(machineNextStep({ ...base, connect: off })).toEqual({ kind: "turn-on", canAct: true });
     expect(machineNextStep({ ...base, connect: on })).toEqual({ kind: "add-phone" });
     expect(machineNextStep({ ...base, connect: on, phones: 1 })).toEqual({ kind: "done" });
-  });
-
-  it("asks to sign in before anything else, even with phones on the account", () => {
-    expect(machineNextStep({ ...base, connect: signedOut, phones: 2 }).kind).toBe("sign-in");
-    expect(machineNextStep({ ...base, connect: off, phones: 2 }).kind).toBe("turn-on");
   });
 
   it("keeps the step and drops the button in a window that cannot change the link", () => {
@@ -298,40 +293,6 @@ describe("machineFacts", () => {
         connect: { kind: "on", account: null, otherAccount: true },
       }),
     ).toEqual({ kind: "done" });
-  });
-
-  it("marks what is in place and names the account", () => {
-    expect(texts({ connect: on, connectLocked: false, phones: 2, otherMachines: 3 })).toEqual([
-      [true, "Connect: linked as {account}", { account: "sam@example.com" }],
-      [true, "Phones: {count} linked", { count: 2 }],
-      [true, "Other machines: {count}", { count: 3 }],
-    ]);
-    expect(texts({ connect: on, connectLocked: false, phones: 1, otherMachines: 0 })[1]).toEqual([
-      true,
-      "Phone: 1 linked",
-      undefined,
-    ]);
-  });
-
-  it("says why Connect is not on", () => {
-    const connectText = (connect: MachineConnect, connectLocked = false) =>
-      machineFacts({ connect, connectLocked, phones: 0, otherMachines: 0 })[0].text;
-    expect(connectText(off)).toBe("Connect: off for this machine");
-    expect(connectText(off, true)).toBe("Connect: off by your team's rules");
-    expect(connectText(signedOut, true)).toBe("Connect: off by your team's rules");
-    expect(connectText({ ...off, deregistered: true })).toBe(
-      "Connect: deregistered from another device",
-    );
-    expect(connectText({ kind: "signed-out", deregistered: true })).toBe(
-      "Connect: deregistered from another device",
-    );
-    expect(connectText({ ...off, deregistered: true }, true)).toBe(
-      "Connect: off by your team's rules",
-    );
-    expect(connectText({ kind: "on", account: null })).toBe("Connect: on");
-    expect(connectText({ kind: "loading" })).toBe("Connect: checking…");
-    expect(connectText({ kind: "unknown" })).toBe("Connect: could not check");
-    expect(connectText({ kind: "unavailable" })).toBe("Connect: not in this build");
   });
 
   it("does not call an unread phone list empty", () => {

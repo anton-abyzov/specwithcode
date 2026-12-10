@@ -1,7 +1,7 @@
 /**
  * The one shape both sides of a plan are reduced to: what a manifest asks for
  * and what the running app has. Everything here is plain data in
- * SpecWithCode's own terms (projects, tracks, routines, connections, skills),
+ * Persi's own terms (projects, tracks, routines, connections, skills),
  * with nothing specific to one model vendor.
  *
  * @module configAsCode/model

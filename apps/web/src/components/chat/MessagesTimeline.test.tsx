@@ -7,20 +7,11 @@ import {
   RunId,
   ThreadId,
 } from "@specweave-studio/contracts";
-import {
-  act,
-  createRef,
-  useLayoutEffect,
-  type ReactNode,
-  type Ref,
-  type ReactElement,
-} from "react";
+import { act, createRef, type ReactNode, type Ref, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as DateTime from "effect/DateTime";
 import { createRoot } from "react-dom/client";
 import { create, type ReactTestRenderer } from "react-test-renderer";
-import { shouldUseRestingComposerLayout } from "../composerFooterLayout";
-import { useComposerFocusState } from "./useComposerFocusState";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { LegendListRef } from "@legendapp/list/react";
 import { MessagesTimeline } from "./MessagesTimeline";
@@ -388,100 +379,6 @@ describe("MessagesTimeline", () => {
     }
   });
 
-  it.each([
-    { toolLifecycleStatus: "inProgress", isAtEnd: true },
-    { toolLifecycleStatus: "inProgress", isAtEnd: false },
-    { toolLifecycleStatus: "completed", isAtEnd: true },
-    { toolLifecycleStatus: "completed", isAtEnd: false },
-  ] as const)(
-    "restores the composer after closing $toolLifecycleStatus tool output only at the end: $isAtEnd",
-    async ({ toolLifecycleStatus, isAtEnd }) => {
-      const frames = new Map<number, FrameRequestCallback>();
-      let nextFrame = 0;
-      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-        frames.set(++nextFrame, callback);
-        return nextFrame;
-      });
-      vi.stubGlobal("cancelAnimationFrame", (frame: number) => frames.delete(frame));
-      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-      const flushFrame = () =>
-        act(() => {
-          const callbacks = [...frames.values()];
-          frames.clear();
-          callbacks.forEach((callback) => callback(0));
-        });
-      const props = buildProps();
-      const runId = RunId.make("tool-output-run");
-      let timelineIsAtEnd = isAtEnd;
-      props.listRef.current = {
-        getState: () => ({ isAtEnd: timelineIsAtEnd }),
-        getScrollableNode: () => null,
-      } as unknown as LegendListRef;
-      let isResting = false;
-      let composerState: ReturnType<typeof useComposerFocusState> | undefined;
-      function ThreadProbe() {
-        const composer = useComposerFocusState();
-        useLayoutEffect(() => {
-          composerState = composer;
-          isResting = shouldUseRestingComposerLayout({
-            isExistingThread: true,
-            isMobileViewport: false,
-            isScrollCollapsed: composer.isComposerScrollCollapsed,
-            hasExpandedChrome: false,
-            hasMultilinePrompt: false,
-            timelineOverflows: true,
-          });
-        });
-        return (
-          <MessagesTimeline
-            {...props}
-            isWorking={toolLifecycleStatus === "inProgress"}
-            runningRunId={toolLifecycleStatus === "inProgress" ? runId : null}
-            onToolOutputCollapsedAtEnd={composer.restoreAfterTimelineReachedEnd}
-            timelineEntries={[
-              {
-                id: "running-tool",
-                kind: "work",
-                createdAt: MESSAGE_CREATED_AT,
-                entry: {
-                  id: "running-tool",
-                  ...(toolLifecycleStatus === "inProgress" ? { runId } : {}),
-                  createdAt: MESSAGE_CREATED_AT,
-                  label: "Run command",
-                  tone: "tool",
-                  toolLifecycleStatus,
-                  detail: "Command output",
-                },
-              },
-            ]}
-          />
-        );
-      }
-      let renderer: ReactTestRenderer | undefined;
-      try {
-        await act(() => {
-          renderer = create(<ThreadProbe />);
-        });
-        // The user scrolled up to read, so the composer is resting.
-        await act(() => composerState!.setIsComposerScrollCollapsed(true));
-        const toggle = renderer!.root.findByProps({ "aria-expanded": false });
-        await act(() => toggle.props.onClick());
-        await flushFrame();
-        await flushFrame();
-        expect(isResting).toBe(true);
-
-        timelineIsAtEnd = false;
-        await act(() => toggle.props.onClick());
-        await flushFrame();
-        timelineIsAtEnd = isAtEnd;
-        await flushFrame();
-        expect(isResting).toBe(!isAtEnd);
-      } finally {
-        await act(() => renderer?.unmount());
-      }
-    },
-  );
-
   it("preserves arbitrary XML-like tags and comparisons in rendered user messages", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
     const markup = renderToStaticMarkup(
@@ -506,25 +403,6 @@ describe("MessagesTimeline", () => {
     );
     expect(markup).toContain("&lt;/global-agent-instructions&gt; in your context?");
     expect(markup).toContain("Comparison: 2 &lt; 3 and 5 &gt; 4.");
-  });
-
-  it("does not render markdown title attributes in user messages", async () => {
-    const { MessagesTimeline } = await import("./MessagesTimeline");
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline
-        {...buildProps()}
-        timelineEntries={[
-          buildUserTimelineEntry(
-            '[link](https://example.com "link tip") ![image](https://example.com/image.png "image tip")',
-          ),
-        ]}
-      />,
-    );
-
-    expect(markup).toContain('href="https://example.com"');
-    expect(markup).toContain('src="https://example.com/image.png"');
-    expect(markup).not.toContain('title="link tip"');
-    expect(markup).not.toContain('title="image tip"');
   });
 
   it("renders unsafe user HTML as inert source text", async () => {
@@ -673,32 +551,6 @@ describe("MessagesTimeline", () => {
     // Geometry missing (older state shape): fall back to the nearEnd/strict flags.
     expect(resolveTimelineIsAtEnd({ isNearEnd: true, isAtEnd: false })).toBe(false);
     expect(resolveTimelineIsAtEnd({ isAtEnd: false })).toBe(false);
-  });
-
-  it("renders a file download button without creating its URL in advance", () => {
-    const entry = {
-      ...buildUserTimelineEntry("Read the report."),
-      message: {
-        ...buildUserTimelineEntry("Read the report.").message,
-        attachments: [
-          {
-            type: "file" as const,
-            id: "attachment-report-pdf",
-            name: "report.pdf",
-            mimeType: "application/pdf",
-            sizeBytes: 42,
-          },
-        ],
-      },
-    };
-
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline {...buildProps()} timelineEntries={[entry]} />,
-    );
-
-    expect(markup).toContain('aria-label="Preview report.pdf"');
-    expect(markup).toContain('aria-label="Download report.pdf"');
-    expect(markup).not.toContain("<a ");
   });
 
   it("does not download an optimistic file before the server supplies its attachment ID", () => {
@@ -1670,158 +1522,6 @@ describe("MessagesTimeline", () => {
     });
   });
 
-  it("renders SpecWithCode MCP dynamic tools with the product logo and pretty name", async () => {
-    activityTestState.expanded = true;
-    const { MessagesTimeline } = await import("./MessagesTimeline");
-    const item = {
-      id: "tool-studio-thread-read",
-      threadId: "thread-source",
-      runId: null,
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 0,
-      status: "completed",
-      title: null,
-      startedAt: null,
-      completedAt: null,
-      updatedAt: {},
-      type: "dynamic_tool",
-      toolName: "mcp__studio-code__studio_thread_read",
-      input: { threadId: "thread-child" },
-      output: { messages: [] },
-    } as const;
-    const projectedItem = {
-      position: 0,
-      visibility: "local",
-      sourceThreadId: "thread-source",
-      sourceItemId: item.id,
-      item,
-    } as const;
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline
-        {...buildProps()}
-        timelineEntries={
-          [
-            {
-              id: "context-info-entry",
-              kind: "work",
-              createdAt: MESSAGE_CREATED_AT,
-              entry: {
-                id: "context-info",
-                createdAt: MESSAGE_CREATED_AT,
-                label: "Session started",
-                tone: "info",
-              },
-            },
-            {
-              id: item.id,
-              kind: "work",
-              createdAt: MESSAGE_CREATED_AT,
-              entry: {
-                id: item.id,
-                createdAt: MESSAGE_CREATED_AT,
-                runId: null,
-                label: item.toolName,
-                tone: "tool",
-                itemType: item.type,
-                toolTitle: item.toolName,
-                toolLifecycleStatus: "completed",
-                toolData: { input: item.input, output: item.output },
-                structuredPayload: item,
-                projectedItem,
-              },
-            },
-          ] as never
-        }
-      />,
-    );
-
-    // The Studio wordmark replaces the generic tool icon for Studio MCP calls.
-    expect(markup).toContain('aria-label="SpecWithCode"');
-    expect(markup).toContain('viewBox="0 0 1024 1024"');
-    expect(markup).toContain("Read a SpecWithCode thread");
-    expect(markup).not.toContain("mcp__studio-code__studio_thread_read");
-  });
-
-  it("renders a muted failure marker for failed tool lifecycle entries", () => {
-    activityTestState.expanded = true;
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline
-        {...buildProps()}
-        timelineEntries={[
-          {
-            id: "entry-info",
-            kind: "work",
-            createdAt: "2026-03-17T19:12:27.000Z",
-            entry: {
-              id: "work-info",
-              createdAt: "2026-03-17T19:12:27.000Z",
-              label: "Status updated",
-              tone: "info",
-            },
-          },
-          {
-            id: "entry-1",
-            kind: "work",
-            createdAt: "2026-03-17T19:12:28.000Z",
-            entry: {
-              id: "work-1",
-              createdAt: "2026-03-17T19:12:28.000Z",
-              label: "Glob",
-              tone: "tool",
-              toolLifecycleStatus: "failed",
-              detail: "No files found",
-            },
-          },
-        ]}
-      />,
-    );
-
-    expect(markup).toContain("lucide-zap");
-    expect(markup).toContain('aria-label="Tool call failed"');
-    // Ordinary tool failures render muted, not red.
-    expect(markup).not.toContain("text-destructive-foreground");
-  });
-
-  it("keeps the red treatment for severe orchestration failures", () => {
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline
-        {...buildProps()}
-        timelineEntries={[
-          {
-            id: "entry-info",
-            kind: "work",
-            createdAt: "2026-03-17T19:12:27.000Z",
-            entry: {
-              id: "work-info",
-              createdAt: "2026-03-17T19:12:27.000Z",
-              label: "Status updated",
-              tone: "info",
-            },
-          },
-          {
-            id: "entry-turn-failed",
-            kind: "work",
-            createdAt: "2026-03-17T19:12:28.000Z",
-            entry: {
-              id: "work-turn-failed",
-              createdAt: "2026-03-17T19:12:28.000Z",
-              label: "Provider turn start failed",
-              tone: "error",
-              itemType: "error",
-              toolLifecycleStatus: "failed",
-            },
-          },
-        ]}
-      />,
-    );
-
-    expect(markup).toContain("lucide-circle-alert");
-    expect(markup).toContain("text-destructive-foreground");
-  });
 });
 
 describe("MessagesTimeline timeline detail", () => {

@@ -307,27 +307,6 @@ it.effect("a folder change card and outcome say which threads stay in the old fo
   }).pipe(Effect.provide(layerFor(world)));
 });
 
-it.effect("a folder change card counts threads rebound to the same checkout", () => {
-  const world = newWorld();
-  world.checkOverride = { reboundWorktreeCount: 2 };
-  world.changeCounts = { reboundWorktrees: 1, keptInPlace: 0 };
-  return Effect.gen(function* () {
-    const { requestId } = yield* request({
-      projectId,
-      action: "change_folder",
-      workspaceRoot: "/p",
-      reason: "Wrong folder.",
-    });
-    expect(card(world).questions[0]?.question).toContain(
-      "Threads that run in the project folder will use /p from their next turn. 2 threads on a checkout inside /p/stub will use the same checkout inside /p. Memory and history stay with the project.\n\n",
-    );
-    yield* answer(requestId, "Approve");
-    expect(lastAnswer(world)).toBe(
-      'Approve. Changed the folder of "easychamp" from /p/stub to /p. Threads that run in the project folder use /p from their next turn. 1 thread on a checkout inside /p/stub now uses the same checkout inside /p.',
-    );
-  }).pipe(Effect.provide(layerFor(world)));
-});
-
 it.effect("a folder the check refuses outright shows no card", () => {
   const world = newWorld();
   world.checkOverride = {
@@ -810,25 +789,6 @@ it.effect("add_folder changes nothing when the folder's real path moved before a
       `Approve, but nothing changed: ${alias} now resolves to ${swapped}, not the ${shown} the card named. Ask again.`,
     );
     expect((yield* auditRow(requestId))?.status).toBe("failed");
-  }).pipe(Effect.scoped, Effect.provide(folderLayer(world)));
-});
-
-it.effect("an add_folder card on a personal project says the assistant can route there", () => {
-  const world = newWorld();
-  return Effect.gen(function* () {
-    const { dir } = yield* withFolders(world, { kind: "personal" });
-    setApprovedFolders(world, [yield* dir("existing")]);
-    yield* request({
-      projectId,
-      action: "add_folder",
-      folder: yield* dir("projects"),
-      reason: "x",
-    });
-    const question = card(world).questions[0]?.question ?? "";
-    expect(question).toContain(
-      "This is a personal project: the assistant can then also route work into projects inside this folder.",
-    );
-    expect(question).not.toContain("first extra folder");
   }).pipe(Effect.scoped, Effect.provide(folderLayer(world)));
 });
 

@@ -63,7 +63,7 @@ export function missingSecrets(draft: ServerDraft): ReadonlyArray<string> {
 
 export interface ToolChoice {
   readonly tool: NativeTool;
-  /** False when SpecWithCode cannot write this kind of server for the tool. */
+  /** False when Persi cannot write this kind of server for the tool. */
   readonly accepted: boolean;
 }
 
@@ -106,7 +106,7 @@ export function machineRefusal(facts: MachineFacts): Phrase | null {
   if (facts.failed) return { text: "{machine} did not answer", values };
   if (facts.snapshot === null) return { text: "Checking {machine}…", values };
   if (!canPreview(facts.snapshot))
-    return { text: "Update SpecWithCode on {machine} to add servers from here.", values };
+    return { text: "Update Persi on {machine} to add servers from here.", values };
   return null;
 }
 

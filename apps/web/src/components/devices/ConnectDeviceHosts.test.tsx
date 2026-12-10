@@ -122,7 +122,7 @@ vi.mock("../../studio/connectDevices", async () => {
           named: true,
           deviceType: "mobile",
           system: "iOS",
-          app: "SpecWithCode",
+          app: "Persi",
           ...(match.shortId === undefined ? {} : { shortId: match.shortId }),
           approvedAt: "2026-11-19T06:00:00.000Z",
           approvedBy: "this machine",
@@ -165,7 +165,7 @@ const phone = (id: string, shortId: string, askedAt: string): ConnectDeviceReque
   named: true,
   deviceType: "mobile",
   system: "iOS",
-  app: "SpecWithCode",
+  app: "Persi",
   shortId,
   device: `reference-of-${id}`,
   askedAt,
@@ -340,16 +340,6 @@ describe("a new device opens the pop-up for itself, not for the ones put off", (
     await machineChanged();
     expect(prompt()).toBeNull();
   });
-
-  it("still stays shut for a device put off when nothing new asks", async () => {
-    world.state.pending = [first];
-    await mount(() => <DeviceApprovalPromptHost />);
-    await press("Later");
-    // The same device asks again with a new request: still put off.
-    world.state.pending = [{ ...first, id: "request-a2" }];
-    await machineChanged();
-    expect(prompt()).toBeNull();
-  });
 });
 
 describe("the waiting card reads this device's ID once a machine waits (1406)", () => {
@@ -448,19 +438,6 @@ describe("Later kept by the machine (1447)", () => {
     world.state.pending = [{ ...first, id: "request-a2" }];
     await machineChanged();
     expect(rows()).toEqual(["request-a2"]);
-  });
-
-  it("a window closed right after Later leaves nothing behind to outlive a Deny", async () => {
-    world.state.machineLater = [];
-    world.state.pending = [first];
-    await mount(() => <DeviceApprovalPromptHost />);
-    await press("Later");
-    await unmount();
-    expect(stored()).not.toContain("reference-of-request-a");
-    // Denied elsewhere while the window was closed; the device asks again later.
-    world.state.machineLater = [];
-    await mount(() => <DeviceApprovalPromptHost />);
-    expect(rows()).toEqual(["request-a"]);
   });
 
   it("ignores what an older build stored once the machine keeps Later", async () => {

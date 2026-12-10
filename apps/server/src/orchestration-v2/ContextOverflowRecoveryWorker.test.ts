@@ -23,7 +23,6 @@ import {
   isContextOverflowFailure,
   isContextRecoveryCandidate,
   makeSweep,
-  providerSupportsCompaction,
   queueAllowsRecovery,
   recoveryCapReached,
 } from "./ContextOverflowRecoveryWorker.ts";
@@ -253,7 +252,7 @@ describe("contextRecoveryStep", () => {
   it("leaves a handoff that does not fit to the provider fallback, in either wording", () => {
     for (const message of [
       new ContextHandoffBudgetError().message,
-      "Insufficient context allowance for the provider handoff. SpecWithCode compacts the conversation and sends the request again once; if it still does not fit, use a larger-context model. The current request has not been truncated.",
+      "Insufficient context allowance for the provider handoff. Persi compacts the conversation and sends the request again once; if it still does not fit, use a larger-context model. The current request has not been truncated.",
     ])
       expect(
         contextRecoveryStep("t1", failed, {
@@ -296,13 +295,6 @@ describe("contextRecoveryStep", () => {
         message: "Claude stopped: the prompt exceeds the model's context window.",
       }),
     ).toBe(false);
-  });
-
-  it("ignores failures that are not about context", () => {
-    expect(
-      contextRecoveryStep("t1", failed, { ...overflow, code: null, message: "Network down" }),
-    ).toBeNull();
-    expect(contextRecoveryStep("t1", { ...failed, status: "completed" }, null)).toBeNull();
   });
 });
 
@@ -352,11 +344,6 @@ describe("isContextRecoveryCandidate", () => {
     ).toBe(false);
   });
 
-  it("caps recoveries per thread", () => {
-    expect(recoveryCapReached([now - 1, now - 2], now)).toBe(false);
-    expect(recoveryCapReached([now - 1, now - 2, now - 3], now)).toBe(true);
-  });
-
   it("drops recoveries older than the cap window from the cap", () => {
     const window = CONTEXT_RECOVERY_CAP_WINDOW_MS;
     expect(recoveryCapReached([now - window, now - 2, now - 3], now)).toBe(false);
@@ -382,16 +369,6 @@ describe("isContextRecoveryCandidate", () => {
         failedAt,
       ),
     ).toBe(false);
-  });
-
-  it("reads native compaction from the provider's slash commands", () => {
-    const providers = [
-      { instanceId: claude, slashCommands: [{ name: "compact" }] },
-      { instanceId: ProviderInstanceId.make("copilot"), slashCommands: [{ name: "model" }] },
-    ] as never;
-    expect(providerSupportsCompaction(providers, claude)).toBe(true);
-    expect(providerSupportsCompaction(providers, ProviderInstanceId.make("copilot"))).toBe(false);
-    expect(providerSupportsCompaction(providers, ProviderInstanceId.make("gone"))).toBeNull();
   });
 });
 

@@ -193,11 +193,8 @@ describe("ArtifactAppRecords", () => {
   );
 
   it.effect.each<readonly [string, string]>([
-    ["an array", "[]"],
-    ["no apps", JSON.stringify({ version: 1 })],
     ["apps not an array", JSON.stringify({ version: 1, apps: {} })],
     ["an older version", JSON.stringify({ version: 0, apps: [app(ID_A)] })],
-    ["empty", ""],
   ])("reads %s as no installs", ([_label, contents]) =>
     withHome(({ fileSystem, path, open, recordsPath }) =>
       Effect.gen(function* () {

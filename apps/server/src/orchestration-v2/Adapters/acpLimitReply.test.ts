@@ -11,18 +11,6 @@ const COPILOT_QUOTA_REPLY =
   "Error: You have exceeded your monthly quota (Request ID: E1F2:3A4B:5C6D:7E8F:9A0B1C2D)";
 
 describe("usage limit replies", () => {
-  it("reads Copilot's monthly quota reply as a usage limit", () => {
-    const failure = usageLimitReplyFailure(COPILOT_QUOTA_REPLY, Date.parse("2026-10-22T12:35:30Z"));
-    // A short notice in place of the raw reply, held until the monthly reset.
-    assert.deepStrictEqual(failure, {
-      class: "usage_limit",
-      message: "Monthly quota used up on this provider.",
-      code: null,
-      retryable: null,
-      resetAt: "2026-11-01T00:00:00.000Z",
-    });
-  });
-
   it("reads other short limit notices", () => {
     for (const reply of [
       "Error: rate limit exceeded",

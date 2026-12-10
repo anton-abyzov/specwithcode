@@ -1,5 +1,5 @@
 /**
- * ManagedProjectFolders - the project folders SpecWithCode makes for the user under
+ * ManagedProjectFolders - the project folders Persi makes for the user under
  * its data dir, rather than ones the user picks:
  *
  * - `<baseDir>/scratch`: the Scratch project ("No project"), with a folder of
@@ -382,7 +382,7 @@ function namedProjectReadme(name: string): string {
     "",
     `# ${name}`,
     "",
-    "Created in [SpecWithCode](https://specwithcode.com).",
+    "Created in [Persi](https://specwithcode.com).",
     "",
   ].join("\n");
 }

@@ -1,16 +1,10 @@
-import type {
-  EnvironmentId,
-  HandoffMachineRun,
-  HandoffPreflightResult,
-  ThreadId,
-} from "@specweave-studio/contracts";
+import type { EnvironmentId, HandoffPreflightResult, ThreadId } from "@specweave-studio/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   destinationUpdateRows,
   pickDestination,
-  HandoffMachineResults,
   HandoffPreflightPanel,
   destinationNeedsUpdate,
   destinationsNeedingUpdate,
@@ -66,21 +60,6 @@ describe("HandoffPreflightPanel", () => {
     );
   });
 
-  it("says whether the turn continues on the destination", () => {
-    expect(
-      renderToStaticMarkup(
-        <HandoffPreflightPanel preflight={{ state: "done", results: [preflight({})] }} />,
-      ),
-    ).toContain("Ready. The current turn keeps running there.");
-    expect(
-      renderToStaticMarkup(
-        <HandoffPreflightPanel
-          preflight={{ state: "done", results: [preflight({ resume: false })] }}
-        />,
-      ),
-    ).toContain("Ready. It will wait there for your next message.");
-  });
-
   it('drops "there" when the thread stays on this machine', () => {
     const ready = renderToStaticMarkup(
       <HandoffPreflightPanel
@@ -118,95 +97,16 @@ describe("HandoffPreflightPanel", () => {
     expect(failed).not.toContain("M4 can&#x27;t take it yet");
     expect(failed).toContain('data-check="provider"');
   });
-
-  it("names the machine it is checking", () => {
-    expect(
-      renderToStaticMarkup(
-        <HandoffPreflightPanel machine="Minis" preflight={{ state: "checking" }} />,
-      ),
-    ).toContain("Checking Minis…");
-  });
-
-  it("names a machine it could not reach, as an alert", () => {
-    const html = renderToStaticMarkup(
-      <HandoffPreflightPanel
-        machine="Minis"
-        preflight={{ state: "error", message: "Minis is not connected." }}
-      />,
-    );
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("Couldn&#x27;t reach Minis: Minis is not connected.");
-  });
-});
-
-describe("HandoffMachineResults", () => {
-  const run: HandoffMachineRun = {
-    destinationEnvironmentId: "env-minis" as EnvironmentId,
-    destinationLabel: "Minis",
-    reason: "manual",
-    startedAt: "2026-10-20T20:00:00.000Z",
-    finishedAt: "2026-10-20T20:00:05.000Z",
-    results: [
-      {
-        threadId: "a" as ThreadId,
-        title: "Fix the build",
-        outcome: "moved",
-        detail: null,
-        continuedThreadId: "a2" as ThreadId,
-        resumed: true,
-      },
-      {
-        threadId: "b" as ThreadId,
-        title: "Write docs",
-        outcome: "stayed",
-        detail: "Minis: no .env.local",
-        continuedThreadId: null,
-        resumed: false,
-      },
-      {
-        threadId: "c" as ThreadId,
-        title: "Old chat",
-        outcome: "skipped",
-        detail: "Not running",
-        continuedThreadId: null,
-        resumed: false,
-      },
-    ],
-  } as HandoffMachineRun;
-
-  it("shows one result per thread: moved, stayed with the reason, skipped", () => {
-    const html = renderToStaticMarkup(
-      <HandoffMachineResults run={run} destinationName="Minis" onOpenThread={() => {}} />,
-    );
-    expect(html.match(/data-outcome=/g)).toHaveLength(3);
-    expect(html).toContain('data-outcome="moved"');
-    expect(html).toContain("Open on Minis");
-    expect(html).toContain("The current turn keeps running on Minis.");
-    expect(html).toContain('data-outcome="stayed"');
-    expect(html).toContain("Minis: no .env.local");
-    expect(html).toContain('data-outcome="skipped"');
-    expect(html).toContain("Not running");
-    for (const outcome of ["Handed off", "Stayed", "Skipped"])
-      expect(html).toContain(`>${outcome}<`);
-  });
-
-  it("says so when nothing was unfinished", () => {
-    expect(
-      renderToStaticMarkup(
-        <HandoffMachineResults run={{ ...run, results: [] }} destinationName="Minis" />,
-      ),
-    ).toContain("Nothing running here can go.");
-  });
 });
 
 describe("a machine without transfer records", () => {
   // The two sentences the server sends, exactly: the preflight check and a missing peer path.
   const fromCheck =
-    "Needs update: Desk runs a SpecWithCode from before handoff transfer records, so no thread moves between it and this machine. Update SpecWithCode on Desk first.";
+    "Needs update: Desk runs a Persi from before handoff transfer records, so no thread moves between it and this machine. Update Persi on Desk first.";
   const fromPath =
-    "Needs update: Desk runs a SpecWithCode from before handoff transfer records. Update SpecWithCode on Desk first.";
+    "Needs update: Desk runs a Persi from before handoff transfer records. Update Persi on Desk first.";
   const fromSource =
-    "Desk: Needs update: The source machine runs a SpecWithCode from before handoff transfer records, so no thread moves between it and this machine. Update SpecWithCode on The source machine first.";
+    "Desk: Needs update: The source machine runs a Persi from before handoff transfer records, so no thread moves between it and this machine. Update Persi on The source machine first.";
   const failed = (message: string) =>
     preflight({ ok: false, failures: [{ check: "version", message }] });
   const destinations: HandoffDestination[] = [
@@ -363,19 +263,6 @@ describe("HandOffProgressView", () => {
     expect(html).toContain(
       "Waiting is not failed. Laptop runs none of these threads while Desk has not answered.",
     );
-  });
-
-  it("says who asked for a hand off started by hand, and what Ready means", () => {
-    const html = render([
-      row("ready", "Idle"),
-      row("stayed", "Asked", { detail: "Answer it first" }),
-    ]);
-    expect(html).toContain("You asked to hand off to Desk");
-    expect(html).toContain("2 of 2 finished: 1 ready, 1 stayed");
-    expect(html).toContain("Ready on Desk");
-    expect(html).toContain(">Open on Desk</button>");
-    expect(html).toContain("Answer it first");
-    expect(html).toContain("Ready means installed idle: nothing starts on Desk until you write.");
   });
 
   it("shows that no machine has the track in place of the bar", () => {

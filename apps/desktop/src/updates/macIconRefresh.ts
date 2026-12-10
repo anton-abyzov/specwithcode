@@ -119,7 +119,7 @@ export interface IconRefreshPrompt {
 }
 
 export const DOCK_RESTART_PROMPT: IconRefreshPrompt = {
-  title: "SpecWithCode has a new icon",
+  title: "Persi has a new icon",
   detail:
     "The Dock may keep showing the old icon until it reloads. Reload the Dock now? It disappears for a moment; your windows and apps stay open.",
   buttons: ["Reload Dock", "Not Now"],

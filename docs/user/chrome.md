@@ -1,7 +1,7 @@
 # Chrome for agents
 
 Agents can work in your own Chrome, signed in as you: open a site, read a
-page, fill a form, check an account. They do it through the **SpecWithCode
+page, fill a form, check an account. They do it through the **Persi
 Browser** extension, and only in a Chrome profile you pair with this
 computer.
 
@@ -41,7 +41,7 @@ Work profile"), so give each one a name you can tell apart.
    Chrome**. To add a profile when one is already paired, press **Pair
    another profile**.
 2. In first-run setup in the desktop app, pick the Chrome profile from the
-   list. SpecWithCode reads Chrome's profile names to show this list, and none
+   list. Persi reads Chrome's profile names to show this list, and none
    starts picked: **Add to Chrome** waits until you pick one. With one profile
    there is no list. Press **Add to Chrome**: the Chrome Web Store page opens
    in that profile. In Settings > Chrome, in a browser tab, or when the list
@@ -49,7 +49,7 @@ Work profile"), so give each one a name you can tell apart.
    last. To pair another, switch to it in Chrome first.
 3. Add the extension in Chrome. On a first install it opens its own pairing
    page in that profile, with the code field ready.
-4. Back in SpecWithCode, press **Copy code**. One press copies the pairing
+4. Back in Persi, press **Copy code**. One press copies the pairing
    code without showing it. Press **Show** if you need to type it by hand.
 5. Paste the code in the extension's page. Pick a name (**Personal**,
    **Work**, **Agents**, or your own) and press Enter or **Pair this

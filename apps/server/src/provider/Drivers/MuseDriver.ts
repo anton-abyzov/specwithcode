@@ -49,7 +49,7 @@ import { withGitHubSpawnEnvironment } from "../../sourceControl/gitHubSpawnEnvir
 
 const driver = ProviderDriverKind.make("muse");
 
-/** How SpecWithCode threads drive Muse; the driver and its adapter tests share it. */
+/** How Persi threads drive Muse; the driver and its adapter tests share it. */
 export const museAdapterFlavor = (
   settings: MuseSettings,
   environment: NodeJS.ProcessEnv,

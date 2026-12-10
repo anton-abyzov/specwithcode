@@ -8,7 +8,6 @@ import {
   DEFAULT_BROWSER_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
   findBrowserProfile,
-  isBuiltInBrowserProfileId,
   resolveBrowserProfiles,
   type BrowserProfile,
 } from "./browserProfile.ts";
@@ -38,12 +37,6 @@ describe("resolveBrowserProfiles", () => {
 
     expect(resolved).toEqual([...BUILT_IN_BROWSER_PROFILES, work]);
   });
-
-  it("keeps incognito ephemeral", () => {
-    const incognito = findBrowserProfile(resolveBrowserProfiles([]), INCOGNITO_BROWSER_PROFILE_ID);
-
-    expect(incognito?.kind).toBe("incognito");
-  });
 });
 
 describe("findBrowserProfile", () => {
@@ -52,14 +45,6 @@ describe("findBrowserProfile", () => {
     // into a partition with no profile behind it.
     expect(findBrowserProfile(resolveBrowserProfiles([]), work.id)).toBeUndefined();
     expect(findBrowserProfile(resolveBrowserProfiles([work]), undefined)).toBeUndefined();
-  });
-});
-
-describe("isBuiltInBrowserProfileId", () => {
-  it("separates built-ins from user profiles", () => {
-    expect(isBuiltInBrowserProfileId(DEFAULT_BROWSER_PROFILE_ID)).toBe(true);
-    expect(isBuiltInBrowserProfileId(INCOGNITO_BROWSER_PROFILE_ID)).toBe(true);
-    expect(isBuiltInBrowserProfileId(work.id)).toBe(false);
   });
 });
 

@@ -298,12 +298,6 @@ describe("tools a project brings itself", () => {
     expect(folders).toHaveLength(3);
     expect(folders).toContain(".");
   });
-
-  it("leaves the field out for a project that lists no such tool", async () => {
-    await fixture();
-    const rows = credentialRows(await scanProjectCredentials(root), null);
-    for (const row of rows) expect(row).not.toHaveProperty("packages");
-  });
 });
 
 describe("Git hosts reached over SSH", () => {

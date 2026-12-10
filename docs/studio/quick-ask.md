@@ -1,6 +1,6 @@
 # Quick ask
 
-A small window that opens over any app, so a question reaches an agent without switching to SpecWithCode first. Press the shortcut, type or speak, press Enter. The answer arrives in the same window, which grows to show it.
+A small window that opens over any app, so a question reaches an agent without switching to Persi first. Press the shortcut, type or speak, press Enter. The answer arrives in the same window, which grows to show it.
 
 ## Shortcut
 
@@ -23,7 +23,7 @@ Capture's shortcut and this one go through one registry (`apps/desktop/src/quick
 - **Persi**, the personal assistant, when this machine has one. Persi remembers you and your work.
 - **Plain chat**: a chat with no memory and no project.
 
-The window never creates or joins a personal assistant. Without one on the chosen machine it sends to a plain chat and says so on the chip. Conversations started here are ordinary threads: "Open in SpecWithCode" shows the same one in the main window, with everything the window has.
+The window never creates or joins a personal assistant. Without one on the chosen machine it sends to a plain chat and says so on the chip. Conversations started here are ordinary threads: "Open in Persi" shows the same one in the main window, with everything the window has.
 
 The machine is this one unless another is chosen in Settings; a machine that is offline falls back to this one.
 

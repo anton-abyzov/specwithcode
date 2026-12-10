@@ -859,7 +859,7 @@ const make = Effect.gen(function* () {
                 inUseBy: null,
                 remote: null,
                 detail:
-                  "Another SpecWithCode process may still be cloning into this folder, so it was left alone.",
+                  "Another Persi process may still be cloning into this folder, so it was left alone.",
                 moved: 0,
                 downgraded: false,
               });

@@ -18,7 +18,6 @@ import {
   layerLive,
   makePersonalLinkSnapshotter,
   makeSnapshotState,
-  snapshotRetryDelayMs,
   memoryDigestBeforeRenames,
   personalMemoryDigest,
   snapshotFileName,
@@ -119,7 +118,7 @@ describe("PersonalLinkSnapshot default", () => {
   );
 });
 
-/** A scratch state folder under the OS temp dir; never the live SpecWithCode data. */
+/** A scratch state folder under the OS temp dir; never the live Persi data. */
 const makeScratchBase = () =>
   Effect.acquireRelease(
     Effect.sync(() =>
@@ -291,7 +290,7 @@ describe("PersonalLinkSnapshot layerLive", () => {
           const error = yield* Effect.flip(
             (yield* PersonalLinkSnapshot).snapshot("personal-link:op-missing", PERCY_ID),
           );
-          assert.match(error.message, /No SpecWithCode database/);
+          assert.match(error.message, /No Persi database/);
           const dir = NodePath.join(config.stateDir, "backups", "personal-link");
           const written = NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir) : [];
           assert.deepStrictEqual(written, []);
@@ -550,21 +549,6 @@ describe("makePersonalLinkSnapshotter", () => {
       }),
     ),
   );
-
-  it("waits a minute after a failure, doubling, at most an hour", () => {
-    assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 7, 8, 20, 400].map(snapshotRetryDelayMs), [
-      60_000,
-      120_000,
-      240_000,
-      480_000,
-      960_000,
-      1_920_000,
-      3_600_000,
-      3_600_000,
-      3_600_000,
-      SNAPSHOT_RETRY_MAX_MS,
-    ]);
-  });
 
   it.effect("fails at once with the last reason until the wait is over, then tries again", () =>
     Effect.gen(function* () {

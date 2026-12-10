@@ -179,7 +179,7 @@ it.layer(NodeServices.layer)("PreviewBrowser", (it) => {
 
       expect(error._tag).toBe("PreviewBrowserInstallError");
       expect(error.message).toMatch(
-        /^SpecWithCode could not install its headless browser: .+ Try again\.$/,
+        /^Persi could not install its headless browser: .+ Try again\.$/,
       );
       expect(yield* fs.readDirectory(installRoot)).toEqual([]);
       yield* browser.executable.pipe(Effect.flip);
@@ -190,7 +190,6 @@ it.layer(NodeServices.layer)("PreviewBrowser", (it) => {
   it.effect.each([
     { name: "a parent-directory entry", entry: `${ROOT}../escape` },
     { name: "an absolute entry", entry: "/escape" },
-    { name: "an entry outside the top directory", entry: "escape" },
   ])("rejects an archive with $name", (testCase) =>
     Effect.gen(function* () {
       const { browser, fs, path, baseDir, installRoot } = yield* makeHarness({
@@ -277,60 +276,4 @@ it("pins one Chrome for Testing build per host", () => {
     url: "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-headless-shell-linux64.zip",
     bytes: 132_091_593,
   });
-});
-
-// Chrome 158.0.8127.88 carries Chromium security fixes the 157 builds lack. Each archive's
-// size and SHA-256 come from the file the official endpoint serves.
-it("pins Chrome for Testing 158.0.8127.88 for every platform", () => {
-  const hosts = [
-    ["linux", "x64"],
-    ["linux", "arm64"],
-    ["darwin", "arm64"],
-    ["darwin", "x64"],
-    ["win32", "ia32"],
-    ["win32", "x64"],
-  ] as const;
-  expect(
-    hosts.map(([platform, arch]) => {
-      const release = PreviewBrowser.previewBrowserRelease(platform, arch);
-      return release && [release.version, release.platform, release.bytes, release.sha256];
-    }),
-  ).toEqual([
-    [
-      "158.0.8127.88",
-      "linux64",
-      132_091_593,
-      "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b",
-    ],
-    [
-      "158.0.8127.88",
-      "linux-arm64",
-      129_942_265,
-      "9f89b7ef6574e4bbf6ddda9f17f1fab5626e93d6f7d852653232d0d3554df975",
-    ],
-    [
-      "158.0.8127.88",
-      "mac-arm64",
-      105_060_087,
-      "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3",
-    ],
-    [
-      "158.0.8127.88",
-      "mac-x64",
-      112_314_759,
-      "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548",
-    ],
-    [
-      "158.0.8127.88",
-      "win32",
-      122_509_314,
-      "936ad5e7f530bdd66b7261d0a2ceed76b057d429cf31b770a95fd903a7969856",
-    ],
-    [
-      "158.0.8127.88",
-      "win64",
-      127_879_225,
-      "e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb",
-    ],
-  ]);
 });

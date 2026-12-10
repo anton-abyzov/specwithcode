@@ -341,7 +341,7 @@ describe("runProvision", () => {
     expect(byId(readback.items, "server").status).toBe("failed");
     for (const id of ["service", "legacy-names"]) {
       const item = byId(readback.items, id);
-      if (item.status !== "ok") expect(item.detail).toMatch(/^Waits for the SpecWithCode server/u);
+      if (item.status !== "ok") expect(item.detail).toMatch(/^Waits for the Persi server/u);
     }
     expect(host.calls.some((call) => /service install/u.test(call))).toBe(false);
   });
@@ -509,6 +509,32 @@ describe("runProvision", () => {
 
     const standalone = await runProvision(host, options({ dryRun: true, standalone: true }));
     expect(byId(standalone.items, "server").status).toBe("planned");
+  });
+
+  // An earlier release's own updater installs a Persi release at its own path: SpecWithCode.app then
+  // holds the Persi executable until it next opens and renames itself to Persi.app.
+  it.each([
+    ["Persi.app", "Persi", "com.specweave.studio", "1.0.62"],
+    ["SpecWithCode.app", "Persi", "com.specweave.studio", "1.0.62"],
+    ["Persi.app", "Persi", "com.example.other", null],
+  ])("finds the desktop app as %s running %s (bundle id %s)", async (bundle, executable, id, found) => {
+    const host = fakeHost("darwin");
+    host.answers.set("sw_vers -productVersion", out("15.4"));
+    host.answers.set("xcode-select -p", out("/Library/Developer/CommandLineTools"));
+    program(host, "/usr/bin/git", "2.50.1");
+    host.files.set(`/Applications/${bundle}/Contents/MacOS/${executable}`, { text: "", mode: 0o755 });
+    host.files.set(`/Applications/${bundle}/Contents/Info.plist`, {
+      text: `<dict><key>CFBundleExecutable</key>\n<string>${executable}</string><key>CFBundleIdentifier</key>\n<string>${id}</string><key>CFBundleShortVersionString</key>\n<string>1.0.62</string></dict>`,
+      mode: 0o644,
+    });
+    const server = byId((await runProvision(host, options({ dryRun: true }))).items, "server");
+    if (found === null) {
+      expect(server.status).toBe("planned");
+    } else {
+      expect(server.status).toBe("user-action");
+      expect(server.found).toBe(found);
+      expect(server.detail).toContain(`/Applications/${bundle}`);
+    }
   });
 });
 
@@ -693,7 +719,7 @@ describe("optional Tailscale", () => {
     expect(tailscale.status).toBe("skipped");
     expect(tailscale.label).toBe("Tailscale (optional)");
     expect(tailscale.detail).toBe(
-      "Not needed: this machine is reached through SpecWithCode Connect. Install Tailscale only if you also want a direct tailnet route.",
+      "Not needed: this machine is reached through Persi Connect. Install Tailscale only if you also want a direct tailnet route.",
     );
     expect(readback.rootStep).toBeNull();
     expect(readback.ok).toBe(true);

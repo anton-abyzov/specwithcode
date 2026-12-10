@@ -1,6 +1,6 @@
 # Merged review and scratch clones
 
-With worktrees off, agents clone a project's repository to review or verify a pull request. Those clones used to stay after the pull request merged: 16 were removed by hand on one machine (9.7 GiB), one of them inside a project root where the search index walked it. SpecWithCode now removes them itself.
+With worktrees off, agents clone a project's repository to review or verify a pull request. Those clones used to stay after the pull request merged: 16 were removed by hand on one machine (9.7 GiB), one of them inside a project root where the search index walked it. Persi now removes them itself.
 
 ## What is looked at
 

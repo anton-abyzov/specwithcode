@@ -296,7 +296,7 @@ describe("summarizeToolGroup", () => {
 });
 
 describe("resolveWorkEntryToolPresentation", () => {
-  it("presents and summarizes every SpecWithCode tool using the same structured identity", () => {
+  it("presents and summarizes every Persi tool using the same structured identity", () => {
     for (const tool of STUDIO_MCP_TOOL_NAMES) {
       const entry: WorkLogPresentationEntry = {
         id: tool,
@@ -306,14 +306,14 @@ describe("resolveWorkEntryToolPresentation", () => {
         toolData: { server: "studio-code", tool },
         toolLifecycleStatus: "completed",
         itemType: "dynamic_tool",
-        toolSource: { key: "studio-code", name: "SpecWithCode", kind: "integration" },
+        toolSource: { key: "studio-code", name: "Persi", kind: "integration" },
       };
       const presentation = resolveWorkEntryToolPresentation(entry);
       expect(presentation, tool).not.toBeNull();
       // "Asked the advisor" names the tool because the tool is named after what it asks.
       if (tool !== "advisor") expect(presentation?.displayName, tool).not.toContain(tool);
       const summary = summarizeToolGroup([entry]);
-      expect(summary.summary, tool).not.toMatch(/Used (?:1 tool|SpecWithCode integration)/);
+      expect(summary.summary, tool).not.toMatch(/Used (?:1 tool|Persi integration)/);
       expect(summary.hasFailure, tool).toBe(false);
       const failed = { ...entry, toolLifecycleStatus: "failed" as const };
       expect(resolveWorkEntryToolPresentation(failed)?.displayName, tool).toMatch(/^Failed to /);
@@ -372,7 +372,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     });
   });
 
-  it("does not summarize a foreign structured identity as SpecWithCode work", () => {
+  it("does not summarize a foreign structured identity as Persi work", () => {
     const entry: WorkLogPresentationEntry = {
       id: "foreign",
       createdAt: "2026-09-19T00:00:00.000Z",
@@ -501,7 +501,7 @@ describe("resolveWorkEntryToolPresentation", () => {
     ).toBe(completed);
   });
 
-  it("keeps SpecWithCode branding for non-browser tools and falls back to the original tool label", () => {
+  it("keeps Persi branding for non-browser tools and falls back to the original tool label", () => {
     expect(
       resolveWorkEntryToolPresentation({
         label: "mcp__studio_code__task_status",
@@ -903,7 +903,7 @@ describe("pull request tool presentation", () => {
       tone: "tool",
       itemType: "dynamic_tool",
       toolLifecycleStatus: "completed",
-      toolSource: { key: "studio-code", name: "SpecWithCode", kind: "integration" },
+      toolSource: { key: "studio-code", name: "Persi", kind: "integration" },
     };
     const list: WorkLogPresentationEntry = {
       ...link,
@@ -967,7 +967,7 @@ describe("device group summaries", () => {
     expect(workEntryViewedImagePath(entry)).toBe("/workspace/device.png");
   });
 
-  it("does not classify another server's tools as SpecWithCode device controls", () => {
+  it("does not classify another server's tools as Persi device controls", () => {
     expect(
       summarizeToolGroup([
         {
@@ -993,7 +993,7 @@ describe("workEntryReportsChromeDisconnected", () => {
     ).toBe(true);
   });
 
-  it("reads the SpecWithCode Browser extension's message", () => {
+  it("reads the Persi Browser extension's message", () => {
     expect(
       workEntryReportsChromeDisconnected({
         toolData: {
@@ -1063,13 +1063,13 @@ describe("workEntryComputerUsePermission", () => {
     expect(
       workEntryComputerUsePermission({
         detail:
-          "SpecWithCode needs Screen Recording to see the screen, and the user did not allow it within two minutes.",
+          "Persi needs Screen Recording to see the screen, and the user did not allow it within two minutes.",
       }),
     ).toBe("screen-recording");
     expect(
       workEntryComputerUsePermission({
         toolData: {
-          content: [{ type: "text", text: "SpecWithCode needs Accessibility to click and type" }],
+          content: [{ type: "text", text: "Persi needs Accessibility to click and type" }],
         },
       }),
     ).toBe("accessibility");
@@ -1084,6 +1084,11 @@ describe("workEntryComputerUsePermission", () => {
         },
       }),
     ).toBe("screen-recording");
+    expect(
+      workEntryComputerUsePermission({
+        detail: "SpecWithCode needs Accessibility to click and type",
+      }),
+    ).toBe("accessibility");
   });
 
   it("ignores other failures", () => {
@@ -1306,7 +1311,7 @@ describe("tool group failure counts", () => {
     ["Codex nonzero exit", command("c", { exitCode: 2 })],
     ["provider error", entry("d", { tone: "error", label: "Provider error" })],
     [
-      "SpecWithCode tool error",
+      "Persi tool error",
       entry("e", {
         itemType: "dynamic_tool",
         toolData: { toolName: "Studio-code.studio_project_clone", rawOutput: { isError: true } },

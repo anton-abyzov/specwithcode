@@ -107,7 +107,7 @@ describe("threadActiveInWindow", () => {
 describe("rankProjectsByMeaning", () => {
   const projects = [
     { key: "p-umb", name: "specweave-umb" },
-    { key: "p-app", name: "SpecWithCode app" },
+    { key: "p-app", name: "Persi app" },
     { key: "p-football", name: "Football sim" },
   ];
   const rank = (query: string, matches: ReadonlyArray<FinderContentMatch> = []) =>
@@ -156,8 +156,8 @@ describe("applyMeaningRanks", () => {
 
 describe("filterByFinderQuery", () => {
   const rows = [
-    { title: "Android build cache", project: "SpecWithCode app" },
-    { title: "Fix iPhone notification badge", project: "SpecWithCode app" },
+    { title: "Android build cache", project: "Persi app" },
+    { title: "Fix iPhone notification badge", project: "Persi app" },
     { title: "Morning triage", project: "specweave-umb" },
   ];
   const find = (query: string, contentTitles: ReadonlyArray<string> = []) =>
@@ -264,7 +264,7 @@ describe("a date alone (T-10)", () => {
   const local = [yesterdayThread, lastWeekThread, oldThread];
   const projects = [
     { key: "p-umb", name: "specweave-umb" },
-    { key: "p-app", name: "SpecWithCode app" },
+    { key: "p-app", name: "Persi app" },
     { key: "p-football", name: "Football sim" },
   ];
   const rankProjects = (

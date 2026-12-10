@@ -212,12 +212,12 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         return yield* desktopAppUpdate.run(reportProgress);
       }
       return yield* failWith(
-        "This server is managed by the SpecWithCode desktop app on its machine; update the desktop app to update it.",
+        "This server is managed by the Persi desktop app on its machine; update the desktop app to update it.",
       );
     }
     if (capability === null) {
       return yield* failWith(
-        "Remote updates require the SpecWithCode background service. Run `specweave-studio service install` on the server machine.",
+        "Remote updates require the Persi background service. Run `specweave-studio service install` on the server machine.",
       );
     }
 

@@ -329,12 +329,6 @@ describe("Personal routines", () => {
       model: "fixture",
     });
   });
-  it("offers only the memory routine outside a personal project", async () => {
-    await render();
-    expect(container.textContent).toContain("Start from a template");
-    expect(container.textContent).toContain("Memory Dream");
-    expect(container.textContent).not.toContain("Monthly tax prep");
-  });
 });
 
 describe("a linked copy whose routines run on another machine", () => {

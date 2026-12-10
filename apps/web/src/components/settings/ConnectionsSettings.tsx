@@ -349,12 +349,12 @@ const PAIRING_SCOPE_OPTIONS: ReadonlyArray<{
   {
     scope: AuthRelayReadScope,
     title: "View Connect",
-    description: "See whether SpecWithCode Connect reaches this machine.",
+    description: "See whether Persi Connect reaches this machine.",
   },
   {
     scope: AuthRelayWriteScope,
     title: "Manage Connect",
-    description: "Turn SpecWithCode Connect on or off for this machine.",
+    description: "Turn Persi Connect on or off for this machine.",
   },
 ];
 
@@ -804,7 +804,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
           ) : shareablePairingUrl === null ? (
             <p className="text-2xs text-muted-foreground">
               {tx(
-                "No address another machine can open yet. Turn on SpecWithCode Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.",
+                "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.",
               )}
             </p>
           ) : null}
@@ -1875,7 +1875,7 @@ function EmptyRemoteEnvironments({ cloudEnabled = true }: { readonly cloudEnable
         <EmptyDescription>
           {cloudEnabled
             ? tx(
-                "Click “Add connection” to pair another machine, or connect one from SpecWithCode Connect.",
+                "Click “Add connection” to pair another machine, or connect one from Persi Connect.",
               )
             : tx("Click “Add connection” to pair another machine.")}
         </EmptyDescription>
@@ -2932,7 +2932,7 @@ export function ConnectionsSettings({
         <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
           <p className="text-xs text-muted-foreground">
             {tx(
-              "This machine is on your SpecWithCode Connect account. This app can open it through Connect too.",
+              "This machine is on your Persi Connect account. This app can open it through Connect too.",
             )}
           </p>
           <Button
@@ -2941,7 +2941,7 @@ export function ConnectionsSettings({
             disabled={isAddingSavedBackend}
             onClick={() => void addRelayRoute()}
           >
-            {tx("Add SpecWithCode Connect")}
+            {tx("Add Persi Connect")}
           </Button>
         </div>
       ) : null}
@@ -3436,7 +3436,7 @@ export function ConnectionsSettings({
         {desktopWslState.enabled ? (
           <SettingsRow
             title="WSL only"
-            description="Run only the WSL backend. Turn off and the Windows backend runs beside it again. SpecWithCode restarts when this changes."
+            description="Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes."
             className="bg-muted/20 pl-7 sm:pl-8"
             control={
               <Switch
@@ -3474,7 +3474,7 @@ export function ConnectionsSettings({
     switch (rowState.kind) {
       case "unchecked":
         description =
-          "SpecWithCode reads Tailscale only when you ask, because macOS may ask for permission first.";
+          "Persi reads Tailscale only when you ask, because macOS may ask for permission first.";
         control = checkButton("Check");
         break;
       case "not-found":
@@ -3485,8 +3485,8 @@ export function ConnectionsSettings({
         break;
       case "outside-studio":
         description = desktopServerExposureState?.localServiceAttached
-          ? `${rowState.endpoint.httpBaseUrl} is served by Tailscale Serve for the SpecWithCode service on this computer.`
-          : `${rowState.endpoint.httpBaseUrl} is served by a Tailscale Serve route set up outside SpecWithCode.`;
+          ? `${rowState.endpoint.httpBaseUrl} is served by Tailscale Serve for the Persi service on this computer.`
+          : `${rowState.endpoint.httpBaseUrl} is served by a Tailscale Serve route set up outside Persi.`;
         control = (
           <Button
             size="xs"
@@ -3580,7 +3580,7 @@ export function ConnectionsSettings({
             }
           />
         ) : desktopServerExposureState?.localServiceAttached ? (
-          "Limited to this machine by the SpecWithCode service. Other devices, like your phone, can use SpecWithCode Connect or Tailscale HTTPS."
+          "Limited to this machine by the Persi service. Other devices, like your phone, can use Persi Connect or Tailscale HTTPS."
         ) : desktopServerExposureState ? (
           "Limited to this machine. Turning this on serves the app over unencrypted HTTP."
         ) : (
@@ -3593,7 +3593,7 @@ export function ConnectionsSettings({
         ) : isLocalBackendNetworkAccessible ? (
           <span className="block text-warning-foreground">
             {tx(
-              "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use SpecWithCode Connect or Tailscale HTTPS.",
+              "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.",
             )}
           </span>
         ) : null
@@ -3792,10 +3792,10 @@ export function ConnectionsSettings({
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
                     ? tx(
-                        "Let your other devices connect to SpecWithCode over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use SpecWithCode Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.",
+                        "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.",
                       )
                     : tx(
-                        "Devices connected over your local network will disconnect. Existing tunnels, such as SpecWithCode Connect or Tailscale HTTPS, keep working. SpecWithCode will restart.",
+                        "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.",
                       )}
                 </AlertDialogDescription>
               </AlertDialogHeader>
@@ -3853,14 +3853,14 @@ export function ConnectionsSettings({
                   {pendingWslChange?.kind === "disable"
                     ? pendingWslChange.wasWslOnly
                       ? tx(
-                          "SpecWithCode will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.",
+                          "Persi will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.",
                         )
                       : tx(
-                          "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in SpecWithCode until you re-enable WSL.",
+                          "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Persi until you re-enable WSL.",
                         )
                     : pendingWslChange?.kind === "distro"
                       ? tx(
-                          "SpecWithCode will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.",
+                          "Persi will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.",
                         )
                       : pendingWslChange?.kind === "enable"
                         ? tx(
@@ -3868,10 +3868,10 @@ export function ConnectionsSettings({
                           )
                         : pendingWslChange?.nextValue
                           ? tx(
-                              "SpecWithCode will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.",
+                              "Persi will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.",
                             )
                           : tx(
-                              "SpecWithCode will restart and bring the Windows backend back up alongside WSL.",
+                              "Persi will restart and bring the Windows backend back up alongside WSL.",
                             )}
                 </AlertDialogDescription>
               </AlertDialogHeader>
@@ -3959,9 +3959,9 @@ export function ConnectionsSettings({
                 <AlertDialogTitle>{tx("Disable Tailscale HTTPS?")}</AlertDialogTitle>
                 <AlertDialogDescription>
                   {tailscaleServeRestartsBackend
-                    ? tx("SpecWithCode will restart the local backend without Tailscale Serve.")
+                    ? tx("Persi will restart the local backend without Tailscale Serve.")
                     : tx(
-                        "Tailscale will stop serving HTTPS for the SpecWithCode service on this computer.",
+                        "Tailscale will stop serving HTTPS for the Persi service on this computer.",
                       )}
                 </AlertDialogDescription>
               </AlertDialogHeader>
@@ -4004,10 +4004,10 @@ export function ConnectionsSettings({
                 <DialogDescription>
                   {tailscaleServeRestartsBackend
                     ? tx(
-                        "SpecWithCode will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.",
+                        "Persi will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.",
                       )
                     : tx(
-                        "Tailscale will serve HTTPS on your tailnet and forward it to the SpecWithCode service on this computer.",
+                        "Tailscale will serve HTTPS on your tailnet and forward it to the Persi service on this computer.",
                       )}
                 </DialogDescription>
               </DialogHeader>

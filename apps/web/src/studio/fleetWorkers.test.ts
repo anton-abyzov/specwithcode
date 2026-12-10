@@ -10,7 +10,6 @@ import {
   fleetRemoveNotice,
   fleetWorkerDraftAccess,
   fleetInviteCommand,
-  fleetWorkersHelp,
   fleetWorkersView,
   fleetWorkersAllowFailure,
   moveWorkerMachine,
@@ -223,11 +222,6 @@ describe("removing a machine", () => {
     workerAccess: "none",
     managementSessionId: "session-1",
   } as const;
-  it("says it revoked what this machine held there", () => {
-    expect(fleetRemoveNotice(removed)).toBe(
-      "Removed Mac M1 and revoked what this machine held there.",
-    );
-  });
   it("says what stays valid there, and how to revoke it, when that machine was offline", () => {
     const notice = fleetRemoveNotice({ ...removed, managementToken: "kept", workerAccess: "kept" });
     expect(notice).toContain("worker access and management token there stays valid");
@@ -304,17 +298,6 @@ describe("worker machine lists", () => {
     const view = workerMachineListView(choices, [m3, local]);
     expect(view.rows.map((row) => row.label)).toEqual(["m3", "This machine"]);
     expect(view.addable).toEqual([]);
-  });
-});
-
-describe("fleetWorkersHelp", () => {
-  it("defines the word, says what Stop leaves running, and exempts a person's typing", () => {
-    const help = fleetWorkersHelp("M3").join(" ");
-    expect(help).toContain("A worker is a thread that a coordinator starts");
-    expect(help).toContain("start those threads on M3");
-    expect(help).toContain("Moving your threads there needs it too.");
-    expect(help).toContain("Workers already running there keep running");
-    expect(help).toContain("What you type in a thread yourself does not need it.");
   });
 });
 

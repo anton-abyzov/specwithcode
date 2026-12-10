@@ -300,7 +300,7 @@ export const updateCommand = Command.make("update", {
     Effect.gen(function* () {
       if (process.env.STUDIO_ENABLE_SELF_UPDATE !== "true") {
         yield* Console.log(
-          "SpecWithCode self-update is disabled. Install a verified SpecWithCode build explicitly.",
+          "Persi self-update is disabled. Install a verified Persi build explicitly.",
         );
         return;
       }
@@ -545,8 +545,8 @@ const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       : executableCurrent
         ? `Updating the background service ${serviceVersion ?? "(unknown version)"} -> ${targetVersion} (${targetChannel}).`
         : alreadyOnDisk
-          ? "Switching SpecWithCode"
-          : "Updating SpecWithCode",
+          ? "Switching Persi"
+          : "Updating Persi",
     executableCurrent
       ? ""
       : `${currentVersion} → ${targetVersion}${targetChannel === "stable" ? "" : ` (${targetChannel})`}`,
@@ -554,7 +554,7 @@ const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   let restartService = false;
   if (serviceInstalled && !serviceCurrent) {
     yield* Console.log(
-      "  A background service is installed for this SpecWithCode home. Restarting it interrupts anything running in it: agent turns, terminals, remote clients.",
+      "  A background service is installed for this Persi home. Restarting it interrupts anything running in it: agent turns, terminals, remote clients.",
     );
     if (input.assumeYes) {
       restartService = true;
@@ -734,7 +734,7 @@ const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     });
   }
 
-  progress.success(`Installed SpecWithCode ${targetVersion}`);
+  progress.success(`Installed Persi ${targetVersion}`);
   if (Option.isSome(repointed) || repointedScripts.length > 0) {
     yield* Console.log("  Run specweave-studio to get started.\n");
   } else {
@@ -750,7 +750,7 @@ const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     );
   } else if (status.installed && !servesThisHome) {
     yield* Console.log(
-      `  The background service serves ${status.installedBaseDir ?? "another SpecWithCode home"} and was left unchanged.`,
+      `  The background service serves ${status.installedBaseDir ?? "another Persi home"} and was left unchanged.`,
     );
   }
   if (foreground !== undefined) {

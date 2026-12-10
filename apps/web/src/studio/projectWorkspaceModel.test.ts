@@ -568,7 +568,7 @@ describe("Project admission and retry", () => {
     );
     expect(refused).toMatchObject({
       tone: "busy",
-      headline: "SpecWithCode on this machine is busy",
+      headline: "Persi on this machine is busy",
       detail: [],
     });
   });
@@ -716,10 +716,10 @@ describe("Project admission and retry", () => {
       const reason = projectAdmissionReason(settings, false, true, { phase }, thisDevice);
       // Nothing queues a refused send, so the text must not promise one.
       expect(reason).toBe(
-        "SpecWithCode on this machine is busy. You can send once it catches up; your draft is kept.",
+        "Persi on this machine is busy. You can send once it catches up; your draft is kept.",
       );
       expect(reason).not.toMatch(/messages send/i);
-      }
+    }
     expect(
       projectAdmissionReason(
         settings,

@@ -21,8 +21,7 @@ export const guidedAddPt: PhraseCatalog = {
   "This is a program. It will run on each machine you tick, with your account's rights.":
     "Isto é um programa. Ele será executado em cada computador que você marcar, com os direitos da sua conta.",
   "Which AI tools get it": "Quais ferramentas de IA o recebem",
-  "SpecWithCode cannot add web addresses to {tool}":
-    "O SpecWithCode não pode adicionar endereços web a {tool}",
+  "Persi cannot add web addresses to {tool}": "O Persi não pode adicionar endereços web a {tool}",
   "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
     "Cada ferramenta mantém sua própria lista. Uma thread vê este servidor quando a ferramenta em que ela roda está marcada. As threads do Grok Build leem a lista do Claude Code.",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
@@ -39,15 +38,15 @@ export const guidedAddPt: PhraseCatalog = {
   "Not added": "Não adicionado",
   "Where it was added": "Onde foi adicionado",
   "One step left: sign in once in each tool": "Falta um passo: entre uma vez em cada ferramenta",
-  "If {server} asks for sign-in, do it once in each tool. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "Se {server} pedir login, faça isso uma vez em cada ferramenta. O SpecWithCode não consegue ver se você está conectado, então não tenta adivinhar.",
+  "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
+    "Se {server} pedir login, faça isso uma vez em cada ferramenta. O Persi não consegue ver se você está conectado, então não tenta adivinhar.",
   "In a terminal on {machine}, run": "Em um terminal em {machine}, execute",
   "Tools pick the change up when they next start.":
     "As ferramentas aplicam a alteração na próxima vez que iniciarem.",
   "This sign-in cannot change files on {machine}":
     "Este login não pode alterar arquivos em {machine}",
-  "Update SpecWithCode on {machine} to add servers from here.":
-    "Atualize o SpecWithCode em {machine} para adicionar servidores daqui.",
+  "Update Persi on {machine} to add servers from here.":
+    "Atualize o Persi em {machine} para adicionar servidores daqui.",
   "None of the ticked AI tools is installed on {machine}.":
     "Nenhuma das ferramentas de IA marcadas está instalada em {machine}.",
   "A tool on {machine} already has a server named {name}. {machine} will be skipped. Rename this one or remove that one to include it.":
@@ -72,18 +71,18 @@ export const guidedAddPt: PhraseCatalog = {
   "Save on {machines}": "Salvar em {machines}",
   "This is not a web address, a command or a settings block.":
     "Isto não é um endereço web, um comando nem um bloco de configurações.",
-  "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.":
-    "Este é um servidor SSE. O SpecWithCode adiciona endereços web que usam streamable HTTP; peça esse endereço ao fornecedor.",
+  "This is an SSE server. Persi adds web addresses that use streamable HTTP; ask the vendor for that address.":
+    "Este é um servidor SSE. O Persi adiciona endereços web que usam streamable HTTP; peça esse endereço ao fornecedor.",
   "The program path {command} is relative, so it would not be the same file for every tool. Use the full path.":
     "O caminho do programa {command} é relativo, então não seria o mesmo arquivo para todas as ferramentas. Use o caminho completo.",
-  "SpecWithCode cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
-    "O SpecWithCode não consegue levar a opção {flag} do {cli} para outras ferramentas. Remova-a ou use “Inserir detalhes manualmente”.",
+  "Persi cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
+    "O Persi não consegue levar a opção {flag} do {cli} para outras ferramentas. Remova-a ou use “Inserir detalhes manualmente”.",
   "This command uses {feature}, which a settings file cannot hold. Paste the plain command that starts the server.":
     "Este comando usa {feature}, algo que um arquivo de configurações não comporta. Cole o comando simples que inicia o servidor.",
-  "SpecWithCode reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
-    "O SpecWithCode lê linhas “{cli} mcp add …”. Esta é “{cli} mcp {verb}”.",
-  "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.":
-    "A configuração “{key}” só funciona na ferramenta para a qual este bloco foi escrito, então o SpecWithCode não pode adicioná-la às outras. Remova-a ou use “Inserir detalhes manualmente”.",
+  "Persi reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
+    "O Persi lê linhas “{cli} mcp add …”. Esta é “{cli} mcp {verb}”.",
+  "The setting “{key}” only works in the tool this block was written for, so Persi cannot add it to the others. Remove it, or use “Enter details by hand”.":
+    "A configuração “{key}” só funciona na ferramenta para a qual este bloco foi escrito, então o Persi não pode adicioná-la às outras. Remova-a ou use “Inserir detalhes manualmente”.",
   "This block has {count} servers. Paste one at a time.":
     "Este bloco tem {count} servidores. Cole um de cada vez.",
   "Images and video. Browser sign-in, uses your Higgsfield credits.":
@@ -116,8 +115,8 @@ export const guidedAddPt: PhraseCatalog = {
     "{machine} executa uma versão que não consegue mostrar uma alteração antes de ela ser gravada. Depois da atualização, esta página mostra a caixa de adição.",
   "Pick one below, or paste what the server's setup page gives you.":
     "Escolha um abaixo ou cole o que a página de instalação do servidor fornece.",
-  "{server} opens a browser window to sign in. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server} abre uma janela do navegador para o login. O SpecWithCode não consegue ver se você está conectado, então não tenta adivinhar.",
+  "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server} abre uma janela do navegador para o login. O Persi não consegue ver se você está conectado, então não tenta adivinhar.",
   "{machine} did not answer": "{machine} não respondeu",
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "Login",

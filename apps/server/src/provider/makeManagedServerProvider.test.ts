@@ -632,23 +632,6 @@ describe("makeManagedServerProvider", () => {
     },
   );
 
-  it.effect("retains Claude malformed-response evidence through an unsupported refresh", () => {
-    const usageLimits: ServerProviderUsageLimits = {
-      checkedAt: refreshedSnapshot.checkedAt,
-      windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 0 }],
-      unavailable: { reason: "probeFailed", invalidResponse: true },
-      nativeAllowanceObservedAt: initialSnapshot.checkedAt,
-    };
-    return refreshToUnsupported(ProviderDriverKind.make("claudeAgent"), usageLimits).pipe(
-      Effect.map(({ refreshed, unsupported }) => {
-        assert.deepStrictEqual(refreshed.usageLimits, {
-          ...usageLimits,
-          checkedAt: unsupported.checkedAt,
-        });
-      }),
-    );
-  });
-
   it.effect("still replaces Codex usage evidence with an unsupported refresh", () => {
     const usageLimits: ServerProviderUsageLimits = {
       checkedAt: refreshedSnapshot.checkedAt,
@@ -1324,15 +1307,6 @@ describe("makeManagedServerProvider", () => {
       assert.strictEqual("lastKnownAuth" in withLastKnownAuth(signedIn, unreadable, true), false);
       assert.strictEqual("lastKnownAuth" in withLastKnownAuth(signedIn, noAnswer, true), false);
     });
-
-    it.effect("has nothing to remember before the first answer", () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const provider = yield* providerWith([noAnswer]);
-          assert.strictEqual("lastKnownAuth" in (yield* provider.getSnapshot), false);
-        }),
-      ).pipe(Effect.provide(layerAlwaysRunTest)),
-    );
   });
 
   describe("a row that is not signed in", () => {

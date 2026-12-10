@@ -20,8 +20,8 @@ export const skillInstallScopeZh: PhraseCatalog = {
   "For this project only.": "仅限此项目。",
   "Adding it on other machines works for skills installed for you in every project.":
     "添加到其他机器适用于为你安装到所有项目的技能。",
-  "{machine} runs an older SpecWithCode, so installs there follow the open view. Update it to choose.":
-    "{machine} 运行的是旧版 SpecWithCode，因此那里的安装会跟随当前打开的视图。更新后即可选择。",
+  "{machine} runs an older Persi, so installs there follow the open view. Update it to choose.":
+    "{machine} 运行的是旧版 Persi，因此那里的安装会跟随当前打开的视图。更新后即可选择。",
   "The install did not answer. Check the skill list, then try again.":
     "安装没有响应。请检查技能列表，然后重试。",
   "Where skills install": "技能安装位置",

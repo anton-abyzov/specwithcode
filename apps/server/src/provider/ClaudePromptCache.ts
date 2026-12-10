@@ -8,7 +8,7 @@
  * Foundry writes 5-minute ones. Subagents and helper requests follow
  * CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL instead and stay at 5 minutes.
  *
- * SpecWithCode threads sit idle between messages for minutes at a time, so a
+ * Persi threads sit idle between messages for minutes at a time, so a
  * 5-minute cache is rewritten in full on most follow-ups. Recorded sessions put
  * that at 17% more input cost than the 1-hour cache, which costs 2x base input
  * to write instead of 1.25x but survives the wait.
@@ -16,8 +16,8 @@
 
 export type ClaudePromptCacheTtl = "1h" | "5m" | "off";
 
-export const CLAUDE_PROMPT_CACHE_1H_TTL_MS = 60 * 60_000;
-export const CLAUDE_PROMPT_CACHE_5M_TTL_MS = 5 * 60_000;
+const CLAUDE_PROMPT_CACHE_1H_TTL_MS = 60 * 60_000;
+const CLAUDE_PROMPT_CACHE_5M_TTL_MS = 5 * 60_000;
 
 export function claudePromptCacheTtlMs(ttl: ClaudePromptCacheTtl): number {
   if (ttl === "1h") return CLAUDE_PROMPT_CACHE_1H_TTL_MS;

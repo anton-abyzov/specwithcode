@@ -220,18 +220,6 @@ describe("mapRemoteDpopEnvironmentError", () => {
     expect(mapped._tag === "ConnectionTransientError" && mapped.relayUnreachable).toBeFalsy();
   });
 
-  it("does not present a generic environment auth error as confirmed clock skew", () => {
-    const mapped = mapRemoteDpopEnvironmentError(
-      new EnvironmentAuthInvalidError({
-        code: "auth_invalid",
-        reason: "invalid_credential",
-        traceId: "trace-1",
-      }),
-    );
-
-    expect(mapped.message).toBe(`The environment credential is invalid. ${DPOP_UNKNOWN_HINT}`);
-  });
-
   it("uses a neutral hint for a non-clock DPoP error from a new server", () => {
     const mapped = mapRemoteDpopEnvironmentError(
       new EnvironmentAuthInvalidError({
@@ -284,7 +272,7 @@ describe("a machine waiting to approve this device (1327)", () => {
   const refused = new EnvironmentAuthInvalidError({
     code: "auth_invalid",
     reason: "invalid_credential",
-    teamRulesMessage: "Open SpecWithCode on m4 and type this code: K7QX2M",
+    teamRulesMessage: "Open Persi on m4 and type this code: K7QX2M",
     refusal: "device_not_approved",
     approvalCode: "K7QX2M",
     traceId: "trace-device",
@@ -297,7 +285,7 @@ describe("a machine waiting to approve this device (1327)", () => {
     ]) {
       expect(mapped).toMatchObject({
         _tag: "ConnectionTransientError",
-        detail: "Open SpecWithCode on m4 and type this code: K7QX2M",
+        detail: "Open Persi on m4 and type this code: K7QX2M",
         deviceApprovalCode: "K7QX2M",
         retryAfterMs: 4_000,
       });

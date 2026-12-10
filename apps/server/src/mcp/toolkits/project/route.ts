@@ -366,7 +366,7 @@ const routeFailure = (error: ProjectWorkspaceError, target: string) => {
     case "update_in_progress":
       return failure(
         "orchestration_error",
-        "SpecWithCode is installing an update. Route the message again once it finishes; it will be delivered once.",
+        "Persi is installing an update. Route the message again once it finishes; it will be delivered once.",
       );
     case "conflict":
       return failure(

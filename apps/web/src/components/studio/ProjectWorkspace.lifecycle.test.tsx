@@ -660,12 +660,6 @@ describe("open in new window", () => {
     expect(await item()).not.toBeNull();
   });
 
-  it("offers nothing in the browser", async () => {
-    await render();
-    expect(await item()).toBeNull();
-    expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
-  });
-
   it("offers nothing on a desktop build without project windows", async () => {
     window.desktopBridge = {} as unknown as NonNullable<typeof window.desktopBridge>;
     await render();

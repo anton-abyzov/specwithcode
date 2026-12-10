@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
  * Access). macOS judges the process that is responsible for the agents, not
  * the window: SpecWithCode.app when the app started the service, otherwise
  * the service's own executable (a launchd job). Only the user can grant it,
- * in System Settings; SpecWithCode never edits TCC itself.
+ * in System Settings; Persi never edits TCC itself.
  */
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 

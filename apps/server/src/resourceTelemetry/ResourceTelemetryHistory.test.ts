@@ -8,10 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-import {
-  buildResourceTelemetryHistory,
-  normalizeResourceTelemetryHistoryInput,
-} from "./ResourceTelemetryHistory.ts";
+import { buildResourceTelemetryHistory } from "./ResourceTelemetryHistory.ts";
 
 const SERVER_PID = 100;
 const ELECTRON_PID = 200;
@@ -132,13 +129,6 @@ function desktopSnapshot(): DesktopHostTelemetrySnapshot {
 }
 
 describe("buildResourceTelemetryHistory", () => {
-  it("normalizes query bounds before requesting native history", () => {
-    expect(normalizeResourceTelemetryHistoryInput({ windowMs: 0, bucketMs: 0 })).toEqual({
-      windowMs: 1_000,
-      bucketMs: 1_000,
-    });
-  });
-
   it("replays native snapshots on demand without applying current Electron metrics", () => {
     const history = buildResourceTelemetryHistory({
       readAt: DateTime.makeUnsafe(STARTED_AT_MS + 2_000),

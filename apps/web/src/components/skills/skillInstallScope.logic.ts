@@ -73,7 +73,7 @@ export const PROJECT_ROLLOUT_NOTE =
   "Adding it on other machines works for skills installed for you in every project.";
 
 export const OLDER_SERVER_NOTE =
-  "{machine} runs an older SpecWithCode, so installs there follow the open view. Update it to choose.";
+  "{machine} runs an older Persi, so installs there follow the open view. Update it to choose.";
 
 /** The settings write that makes `scope` the default at `level`; null clears the project's own. */
 export function skillInstallScopeDefaultPatch(input: {

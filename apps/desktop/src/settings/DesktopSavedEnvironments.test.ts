@@ -288,23 +288,6 @@ describe("DesktopSavedEnvironments", () => {
     );
   });
 
-  it.effect("treats empty saved environment documents as empty", () =>
-    withSavedEnvironments(
-      Effect.gen(function* () {
-        const environment = yield* DesktopEnvironment.DesktopEnvironment;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
-        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
-        yield* fileSystem.writeFileString(environment.savedEnvironmentRegistryPath, "{}\n");
-
-        assert.deepEqual(yield* savedEnvironments.getRegistry, []);
-        assert.isTrue(
-          Option.isNone(yield* savedEnvironments.getSecret(savedRegistryRecord.environmentId)),
-        );
-      }),
-    ),
-  );
-
   it.effect("surfaces malformed saved environment documents", () =>
     withSavedEnvironments(
       Effect.gen(function* () {

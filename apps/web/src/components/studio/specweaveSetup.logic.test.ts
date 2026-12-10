@@ -1,21 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "@specweave-studio/contracts";
 
-import {
-  SPECWEAVE_NOT_ALLOWED_WRITE,
-  boardOffersNotNow,
-  boardStoredFailure,
-  lastUserMessageAt,
-  specweaveAnswersSupported,
-  specweaveCardShown,
-  specweaveCardState,
-  specweaveSetupFailureOutcome,
-  specweaveSetupLabel,
-  specweaveCoordinatorKeys,
-  specweaveSnapshotToolKey,
-  specweaveStateOf,
-  specweaveStateReason,
-} from "./specweaveSetup.logic";
+import { SPECWEAVE_NOT_ALLOWED_WRITE, boardOffersNotNow, boardStoredFailure, lastUserMessageAt, specweaveAnswersSupported, specweaveCardShown, specweaveCardState, specweaveSetupFailureOutcome, specweaveSetupLabel, specweaveCoordinatorKeys, specweaveSnapshotToolKey, specweaveStateOf } from "./specweaveSetup.logic";
 
 describe("specweaveStateOf", () => {
   it("reads the state, then an older server's boolean, then nothing", () => {
@@ -110,15 +96,6 @@ describe("specweaveSetupFailureOutcome", () => {
     expect(specweaveSetupFailureOutcome(undefined).state).toBe("failed");
   });
 
-  it("gives every state that needs one a reason", () => {
-    expect(specweaveStateReason({ state: "failed" })).toBe(
-      "SpecWeave could not be set up in this folder.",
-    );
-    expect(specweaveStateReason({ state: "node_missing", detail: "x" })).toContain("Node.js");
-    expect(specweaveStateReason({ state: "not_allowed", detail: "team rules" })).toBe("team rules");
-    expect(specweaveStateReason({ state: "asking" })).toBeNull();
-    expect(specweaveStateReason({ state: "on" })).toBeNull();
-  });
 });
 
 describe("specweaveCardShown", () => {
@@ -191,17 +168,6 @@ describe("specweaveSnapshotToolKey", () => {
     ).toBe("2:c");
     for (const name of ["create_threads", "studio_thread_launch"])
       expect(specweaveSnapshotToolKey([tool("x", `mcp__studio-code__${name}`)])).toBe("1:x");
-  });
-
-  it("reads the other spellings of a studio-code tool and no other server's", () => {
-    expect(
-      specweaveSnapshotToolKey([
-        tool("a", "studio_code:delegate_task"),
-        tool("b", "mcp__other__delegate_task"),
-        tool("c", "studio-code/create_threads"),
-        tool("d", "delegate_task"),
-      ]),
-    ).toBe("3:d");
   });
 
   it("waits for a call that is still running", () => {

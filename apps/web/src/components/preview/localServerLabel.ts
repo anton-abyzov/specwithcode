@@ -12,7 +12,7 @@
 import type { DiscoveredLocalServer } from "@specweave-studio/contracts";
 import { isLoopbackHost } from "@specweave-studio/shared/preview";
 
-export const SPEC_WITH_CODE_SERVER_LABEL = "SpecWithCode";
+export const SPEC_WITH_CODE_SERVER_LABEL = "Persi";
 export const UNNAMED_LOCAL_SERVER_LABEL = "Local server";
 
 const FRIENDLY_PROCESS_NAMES: Readonly<Record<string, string>> = {
@@ -65,7 +65,7 @@ type LabelledServer = Pick<
 
 /**
  * Title: the page title, else a friendly process name, else "Local server".
- * A SpecWithCode page is always called "SpecWithCode", whatever its title.
+ * A Persi page is always called "Persi", whatever its title.
  * Description: `localhost:PORT · <process>`, keeping the raw name visible for
  * whoever needs to find the process.
  */
@@ -107,7 +107,7 @@ export function isCurrentAppServer(
 }
 
 /**
- * Drops this app's own server and moves other SpecWithCode instances (another
+ * Drops this app's own server and moves other Persi instances (another
  * machine's service reached over an SSH tunnel, say) below the project's own
  * servers, keeping the incoming order otherwise.
  */

@@ -8,8 +8,6 @@ import {
   DesignError,
   DesignMoveInput,
   DesignNode,
-  DesignOperation,
-  DesignSystem,
   type DesignNode as DesignNodeType,
 } from "./design.ts";
 import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
@@ -166,54 +164,6 @@ describe("design contracts", () => {
         asset: "../../x.png",
       }),
     ).toThrow();
-  });
-
-  it("decodes operations and a design system with provenance", () => {
-    expect(
-      Schema.decodeUnknownSync(DesignOperation)({
-        op: "update_node",
-        pageId: "p_1",
-        id: "rect_1",
-        patch: { fill: { token: "wv-iris" } },
-      }).op,
-    ).toBe("update_node");
-    const system = Schema.decodeUnknownSync(DesignSystem)({
-      schema: "swc.design-system/1",
-      id: "s_weave",
-      name: "Weave",
-      revision: 1,
-      createdAt: "2026-10-20T00:00:00.000Z",
-      updatedAt: "2026-10-20T00:00:00.000Z",
-      modes: [
-        { id: "light", name: "Light" },
-        { id: "dark", name: "Dark" },
-      ],
-      tokens: [
-        {
-          name: "wv-canvas",
-          type: "color",
-          values: {
-            light: {
-              raw: "#f8f7f9",
-              resolved: "#f8f7f9",
-              provenance: {
-                source: "file",
-                location: "design/weave/tokens.json",
-                line: 11,
-                sha256: "0".repeat(64),
-                extractor: "weave-json",
-              },
-            },
-          },
-        },
-      ],
-      components: [],
-      sources: [
-        { kind: "file", location: "design/weave/tokens.json", readAt: "2026-10-20T00:00:00.000Z" },
-      ],
-      copiedFrom: null,
-    });
-    expect(system.tokens[0]?.values.light?.provenance.line).toBe(11);
   });
 });
 

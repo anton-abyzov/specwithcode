@@ -1705,7 +1705,7 @@ const make = Effect.gen(function* () {
         : Effect.fail(
             failure(
               "target_required",
-              "Pass projectId: this MCP client is not running inside a SpecWithCode thread.",
+              "Pass projectId: this MCP client is not running inside a Persi thread.",
             ),
           );
 
@@ -1733,7 +1733,7 @@ const make = Effect.gen(function* () {
       if (parent === undefined)
         return yield* failure(
           "invalid_request",
-          "forwardMessageId needs a caller running inside a SpecWithCode thread.",
+          "forwardMessageId needs a caller running inside a Persi thread.",
         );
       const { messages } = yield* threadManagement
         .getThreadRecords(parent.thread.id, ["messages"], { messageIds: [messageId] })
@@ -2927,7 +2927,7 @@ const make = Effect.gen(function* () {
         return noRun("This MCP credential does not grant orchestration, which a consult needs.");
       if (callerScope.thread === undefined)
         return noRun(
-          "The advisor reviews a SpecWithCode thread's work, so only an agent running inside a thread can consult it.",
+          "The advisor reviews a Persi thread's work, so only an agent running inside a thread can consult it.",
         );
       const scope = callerScope as McpThreadInvocationScope;
       const parent = yield* loadThreadKinds(scope.thread.threadId, ["runs", "subagents"]);
@@ -3324,7 +3324,7 @@ const make = Effect.gen(function* () {
           return yield* failure(
             "invalid_request",
             parent === undefined
-              ? "bindToCurrentThread needs an agent running inside a SpecWithCode thread."
+              ? "bindToCurrentThread needs an agent running inside a Persi thread."
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }
@@ -3457,7 +3457,7 @@ const make = Effect.gen(function* () {
           return yield* failure(
             "invalid_request",
             parent === undefined
-              ? "bindToCurrentThread needs an agent running inside a SpecWithCode thread."
+              ? "bindToCurrentThread needs an agent running inside a Persi thread."
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }

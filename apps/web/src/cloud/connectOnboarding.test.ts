@@ -23,7 +23,7 @@ const fresh: ConnectAtSignInInput = {
   phoneCardPending: false,
 };
 
-describe("SpecWithCode Connect at sign-in", () => {
+describe("Persi Connect at sign-in", () => {
   it("turns Connect on for a machine that is not linked yet", () => {
     expect(connectAtSignIn(fresh)).toBe("turn-on");
   });

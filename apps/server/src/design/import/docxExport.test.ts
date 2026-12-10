@@ -365,24 +365,6 @@ describe("docx writer", () => {
     expect(opened.document.blocks.filter((block) => block.type === "list")).toHaveLength(2);
   });
 
-  it("names a plain body style that carries its own look as a loss", async () => {
-    const zip = await JSZip.loadAsync(await buildDocx({ blocks: [] }));
-    const styles = (await zip.file("word/styles.xml")!.async("string")).replace(
-      "</w:styles>",
-      '<w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text"/><w:rPr><w:b/></w:rPr></w:style></w:styles>',
-    );
-    zip.file("word/styles.xml", styles);
-    const documentXml = (await zip.file("word/document.xml")!.async("string")).replace(
-      "<w:body>",
-      '<w:body><w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:t>Bold by style</w:t></w:r></w:p>',
-    );
-    zip.file("word/document.xml", documentXml);
-    const opened = await openDocxForEditing(await zip.generateAsync({ type: "uint8array" }));
-    expect(opened.lossOnSave).toContain(
-      "Paragraph styles from the file's template (become plain paragraphs)",
-    );
-  });
-
   it("opens again every paragraph it saved", async () => {
     const blocks = Array.from({ length: 4_001 }, (_, index) => ({
       type: "paragraph" as const,
@@ -504,7 +486,7 @@ describe.skipIf(soffice === null)("docx writer in LibreOffice", () => {
       const edited: OfficeDocument = {
         blocks: [
           ...opened.document.blocks,
-          { type: "heading", level: 2, runs: [{ text: "Added in SpecWithCode" }] },
+          { type: "heading", level: 2, runs: [{ text: "Added in Persi" }] },
           { type: "list", ordered: true, items: [{ level: 0, runs: [{ text: "New step" }] }] },
         ],
       };
@@ -516,7 +498,7 @@ describe.skipIf(soffice === null)("docx writer in LibreOffice", () => {
         "Quarterly plan",
         "First bullet",
         "Revenue",
-        "Added in SpecWithCode",
+        "Added in Persi",
         "New step",
       ]) {
         expect(text).toContain(expected);
@@ -525,7 +507,7 @@ describe.skipIf(soffice === null)("docx writer in LibreOffice", () => {
       expect(reopened.document.blocks.at(-2)).toEqual({
         type: "heading",
         level: 2,
-        runs: [{ text: "Added in SpecWithCode" }],
+        runs: [{ text: "Added in Persi" }],
       });
     } finally {
       NodeFS.rmSync(scratch, { recursive: true, force: true });

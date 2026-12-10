@@ -1,6 +1,6 @@
 /**
  * "Use my Persi on this machine" (1448 D-12): the owner's switch that lets
- * this machine join the one personal assistant of its SpecWithCode Connect
+ * this machine join the one personal assistant of its Persi Connect
  * account, what the machine knows about that link, and undo.
  *
  * The switch is the server setting `personalAssistantShared`. Only this
@@ -47,7 +47,7 @@ import * as ProjectService from "./ProjectService.ts";
 
 /** Said when the switch is turned on on a machine that is not linked to Connect. */
 export const PERSONAL_SHARE_NOT_CONNECTED_MESSAGE =
-  "This machine is not linked to SpecWithCode Connect, so it cannot use your Persi. Link it in Settings > Machines > SpecWithCode Connect (or run `specwithcode connect` in a terminal), then turn Persi on.";
+  "This machine is not linked to Persi Connect, so it cannot use your Persi. Link it in Settings > Machines > Persi Connect (or run `specwithcode connect` in a terminal), then turn Persi on.";
 
 /** Said when the switch is turned on while Settings keeps the assistant off. */
 export const PERSONAL_SHARE_ASSISTANT_OFF_MESSAGE =

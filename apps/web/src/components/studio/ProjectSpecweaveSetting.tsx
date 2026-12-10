@@ -101,7 +101,7 @@ export function ProjectSpecweaveSetting({
         <p className="project-muted">
           {specweave
             ? "On. Threads plan work as SpecWeave increments, with specs, tasks and handoffs kept in the repository."
-            : "Off. SpecWithCode's own plan and memory are used, and nothing is added to your repository."}
+            : "Off. Persi's own plan and memory are used, and nothing is added to your repository."}
         </p>
         {confirming && !specweave ? (
           <p className="project-muted">

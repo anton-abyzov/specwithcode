@@ -7,7 +7,7 @@ development commands, tests, and platform-specific desktop packaging prerequisit
 
 ## Read this first
 
-SpecWithCode is open source under the [MIT License](LICENSE), and contributions are welcome. The
+Persi is open source under the [MIT License](LICENSE), and contributions are welcome. The
 easiest way in is an issue labelled
 [good first issue](https://github.com/anton-abyzov/specwithcode/labels/good%20first%20issue): each one
 names the files to change and how to test it. Everyone taking part follows the

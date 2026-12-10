@@ -153,7 +153,7 @@ describe("manual sidebar update checks", () => {
     expect(state.addToast).toHaveBeenCalledExactlyOnceWith({
       type: "success",
       title: "No newer update available",
-      description: "SpecWithCode 1.0.10 is installed.",
+      description: "Persi 1.0.10 is installed.",
     });
   });
 
@@ -209,7 +209,7 @@ describe("manual sidebar update checks", () => {
     expect(state.addToast).toHaveBeenCalledExactlyOnceWith({
       type: "success",
       title: "No newer update available",
-      description: "SpecWithCode 1.0.10 is installed.",
+      description: "Persi 1.0.10 is installed.",
     });
     expect(renderer!.root.findByType("button").props["aria-disabled"]).toBeUndefined();
   });
@@ -335,7 +335,7 @@ describe("manual sidebar update checks", () => {
     expect(state.addToast).toHaveBeenCalledExactlyOnceWith({
       type: "info",
       title: "Update downloaded",
-      description: "Quit and reopen SpecWithCode to install it.",
+      description: "Quit and reopen Persi to install it.",
     });
     expect(bridge.checkForUpdate).not.toHaveBeenCalled();
   });

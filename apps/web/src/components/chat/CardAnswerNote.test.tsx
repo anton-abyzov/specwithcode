@@ -24,7 +24,7 @@ import { DecisionCard, type AnsweredQuestionItem } from "./DecisionCard";
 import { McpElicitationForm } from "./McpElicitationForm";
 import { McpElicitationUrlCard } from "./McpElicitationUrlCard";
 
-const NOTE = "Answer this over SpecWithCode Connect or in Desk&#x27;s own app.";
+const NOTE = "Answer this over Persi Connect or in Desk&#x27;s own app.";
 
 const onTailnet = (node: ReactNode) =>
   renderToStaticMarkup(<PersonOnlyAnswerContext value="Desk">{node}</PersonOnlyAnswerContext>);
@@ -86,7 +86,7 @@ describe("person-only cards on a fleet-paired tailnet window (1550 AC-06)", () =
     ).toContain(NOTE);
     expect(
       renderToStaticMarkup(<ComposerPendingApprovalPanel approval={approval} pendingCount={1} />),
-    ).not.toContain("SpecWithCode Connect");
+    ).not.toContain("Persi Connect");
   });
 
   it("makes a form's Submit unavailable and keeps Decline and Cancel", () => {
@@ -263,7 +263,7 @@ describe("the access card on a fleet-paired tailnet window (1550 AC-06)", () => 
       <AccessRequestPrompt item={accessItem()} agentLabel="Claude" onAnswer={answerAccess} />,
     );
     expect(Object.values(accessDecisions(markup))).toEqual([false, false, false]);
-    expect(markup).not.toContain("SpecWithCode Connect");
+    expect(markup).not.toContain("Persi Connect");
   });
 
   it("makes a sign-in card's Allow unavailable and keeps Not now", () => {
@@ -356,7 +356,7 @@ describe("project-action and Gmail-send cards on a fleet-paired tailnet window (
   it("leaves an ordinary question open to every answer", () => {
     const markup = renderQuestion(question("ask-user:1", ["Yes", "No"]), "Desk");
     expect(optionStates(markup)).toEqual({ A: false, B: false });
-    expect(markup).not.toContain("SpecWithCode Connect");
+    expect(markup).not.toContain("Persi Connect");
   });
 
   it("leaves a project-action card open elsewhere", () => {

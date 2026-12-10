@@ -31,6 +31,12 @@ describe("reconcileEnvFile", () => {
     expect(reconcileEnvFile("A=old\nKEEP=1\nA=older\n", { A: "new" })).toBe("A=new\nKEEP=1\n");
   });
 
+  it("recognises every assignment form parseEnv accepts", () => {
+    expect(reconcileEnvFile("A=old\n  export A = stale\nexport  A=older\n", { A: "new" })).toBe(
+      "A=new\n",
+    );
+  });
+
   it("replaces a quoted multi-line value whole", () => {
     expect(reconcileEnvFile('A="one\ntwo"\nKEEP=1\n', { A: "new" })).toBe("A=new\nKEEP=1\n");
     expect(reconcileEnvFile("A='x'\nKEEP=1\n", { A: "new" })).toBe("A=new\nKEEP=1\n");

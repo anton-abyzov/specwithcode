@@ -7,7 +7,6 @@ import {
   getDesktopUpdateActionError,
   getDesktopUpdateBusyNotice,
   getDesktopUpdateButtonTooltip,
-  getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
@@ -188,12 +187,6 @@ describe("desktop update UI helpers", () => {
   it("omits the release URL when the updater does not report a version", () => {
     expect(getDesktopUpdateReleaseUrl(null)).toBeNull();
     expect(getDesktopUpdateReleaseUrl("  ")).toBeNull();
-  });
-
-  it("builds the release history URL", () => {
-    expect(getDesktopUpdateReleaseHistoryUrl()).toBe(
-      "https://github.com/anton-abyzov/specwithcode/releases",
-    );
   });
 
   it("toasts only for actionable updater errors", () => {

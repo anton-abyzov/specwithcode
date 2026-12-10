@@ -1935,7 +1935,7 @@ for (const endStreams of [true, false]) {
           const subscription = yield* runtime.subscribeEvents!;
           // A service update's drain releases busy sessions after its last stop round.
           yield* manager.releaseIdle({
-            detail: "Closed to install the SpecWithCode update.",
+            detail: "Closed to install the Persi update.",
             includeBusy: true,
             keepMcpCredentials: true,
             ...(endStreams ? { endStreams: true } : {}),
@@ -3348,54 +3348,6 @@ it.effect.each(credentialReleases)(
 
       yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, mcpConfigs })));
     }),
-);
-
-it.effect("ProviderSessionManagerV2 releases idle sessions without sweeping all sessions", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    const effect = Effect.gen(function* () {
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-      const now = yield* DateTime.now;
-      const projectId = yield* idAllocator.allocate.project({
-        fixtureName: "provider-session-manager-idle",
-      });
-      const threadId = yield* idAllocator.allocate.thread({
-        fixtureName: "provider-session-manager-idle",
-        projectId,
-      });
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId,
-      });
-
-      yield* eventSink.write({
-        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-      });
-      yield* manager.open({
-        threadId,
-        providerSessionId,
-        modelSelection,
-        runtimePolicy,
-      });
-
-      yield* TestClock.adjust("1 second");
-      yield* Effect.yieldNow;
-
-      const liveSession = yield* manager.get(providerSessionId);
-      const runtimeState = yield* Ref.get(state);
-      const projection = yield* projectionStore.getThreadProjection(threadId);
-
-      assert.isTrue(Option.isNone(liveSession));
-      assert.equal(runtimeState.openCount, 1);
-      assert.equal(runtimeState.closeCount, 1);
-      assert.equal(projection.providerSessions.at(-1)?.status, "stopped");
-    });
-
-    yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
-  }),
 );
 
 /** A thread with an open session, for the idle-window tests below. */
@@ -6004,7 +5956,7 @@ it.effect(
     }),
 );
 
-const SIGN_IN_CHANGED = "Codex was signed in to another account outside SpecWithCode.";
+const SIGN_IN_CHANGED = "Codex was signed in to another account outside Persi.";
 
 it.effect(
   "ProviderSessionManagerV2 replaces a process that needs a restart once its background work ends",

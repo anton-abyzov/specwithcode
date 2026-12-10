@@ -15,7 +15,7 @@ const SIGN_IN_AGAIN = "then sign in again.";
 
 /** Copilot CLI is an npm package: without Node.js it can be neither installed nor run. */
 export const copilotNodeMissingMessage = (): string =>
-  "Copilot CLI runs on Node.js, which this machine does not have. SpecWithCode can install it: use Install Node.js in Settings > Machines or in first-run setup, " +
+  "Copilot CLI runs on Node.js, which this machine does not have. Persi can install it: use Install Node.js in Settings > Machines or in first-run setup, " +
   SIGN_IN_AGAIN;
 
 /**
@@ -29,7 +29,7 @@ export const copilotCliNotInstalledMessage = (): string =>
   `Copilot CLI is not installed or not prepared on this machine. ${USE_INSTALL} ${SIGN_IN_AGAIN}`;
 
 export const copilotLoginUnrecognizedMessage = (): string =>
-  `This Copilot CLI offers a sign-in command SpecWithCode does not recognize. ${USE_INSTALL} ${SIGN_IN_AGAIN}`;
+  `This Copilot CLI offers a sign-in command Persi does not recognize. ${USE_INSTALL} ${SIGN_IN_AGAIN}`;
 
 /** The version found (if any) and whether `login --help` lists `--device-code`. */
 export function copilotCliTooOldMessage(found: string | undefined, hasDeviceCode: boolean): string {
@@ -39,7 +39,7 @@ export function copilotCliTooOldMessage(found: string | undefined, hasDeviceCode
     return `Could not read which Copilot CLI version is installed. Sign-in needs Copilot CLI ${needed}. ${update}`;
   const major = Number(/^(\d+)\./u.exec(found)?.[1]);
   if (major > 1)
-    return `Copilot CLI ${found} is newer than this SpecWithCode supports for sign-in (1.x, ${needed}). Update SpecWithCode, ${SIGN_IN_AGAIN}`;
+    return `Copilot CLI ${found} is newer than this Persi supports for sign-in (1.x, ${needed}). Update Persi, ${SIGN_IN_AGAIN}`;
   if (supportsCopilotDeviceLogin(found, "--device-code") && !hasDeviceCode)
     return `Copilot CLI ${found} does not offer device-code sign-in, which sign-in needs (Copilot CLI ${needed}). ${update}`;
   return `Copilot CLI ${found} is too old: sign-in needs Copilot CLI ${needed}. ${update}`;
@@ -64,7 +64,7 @@ export function copilotCliNoAnswerMessage(
         : reason.kind === "truncated"
           ? `${program} printed more output than expected`
           : `${program}'s answer could not be read`;
-  return `${what} while SpecWithCode checked it before sign-in. Retry sign-in; if it keeps failing, use ${COPILOT_INSTALL_ACTION} (here or in Settings > Providers).`;
+  return `${what} while Persi checked it before sign-in. Retry sign-in; if it keeps failing, use ${COPILOT_INSTALL_ACTION} (here or in Settings > Providers).`;
 }
 
 /** An npm shim that cannot find Node.js (`env: node: No such file…`, `'node' is not recognized…`). */

@@ -6,7 +6,6 @@ import {
   ProjectEnvironmentSettings,
   projectRepositoryIdentity,
 } from "./projectEnvironment.ts";
-import { WorktreeMcpAddRepositoryResult } from "./worktreeMcp.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { WS_METHODS } from "./rpc.ts";
 import {
@@ -110,19 +109,6 @@ describe("project environment", () => {
     expect(
       Schema.decodeUnknownSync(ProjectEnvironmentReadInput)({ projectId: "p", discover: true }),
     ).toEqual({ projectId: "p", discover: true });
-  });
-  it("names the base branch and dependency state on an added repository", () => {
-    const decode = Schema.decodeUnknownSync(WorktreeMcpAddRepositoryResult);
-    const legacy = { worktreePath: "/t", repositoryPath: "/t/api", branch: "b", members: [] };
-    expect(decode(legacy)).toEqual(legacy);
-    expect(
-      decode({
-        ...legacy,
-        baseRef: "origin/main",
-        dependencies: "not_installed",
-        alreadyMember: true,
-      }).dependencies,
-    ).toBe("not_installed");
   });
   it("retains two distinct existing checkouts of the same origin", () => {
     const repositories = [

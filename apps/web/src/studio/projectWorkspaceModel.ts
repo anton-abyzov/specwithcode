@@ -199,7 +199,7 @@ type HostPhase = EnvironmentConnectionPresentation["phase"] | undefined;
 type HostConnection = {
   readonly phase: string;
   readonly blockedReason?: string;
-  /** Refused because this window has no SpecWithCode Connect sign-in (1417). */
+  /** Refused because this window has no Persi Connect sign-in (1417). */
   readonly connectSignInRequired?: boolean;
 };
 
@@ -228,7 +228,7 @@ export type HostAdmissionContext = {
   readonly accessPending?: boolean;
   /** What the machine reads as now (`machineReach`); judged by phase when omitted. */
   readonly reach?: MachineReachState;
-  /** The fleet says the machine's address now answers as a different SpecWithCode. */
+  /** The fleet says the machine's address now answers as a different Persi. */
   readonly identityMismatch?: boolean;
   /** This window already knows a send will be refused once the machine is back. */
   readonly sendKnownRefused?: boolean;
@@ -239,7 +239,7 @@ const REMOTE_PAST_GRACE: HostAdmissionContext = { isThisDevice: false, graceElap
 // Sends are refused while it catches up (nothing queues them), so the text
 // says when sending works again and that the draft is kept.
 export const THIS_DEVICE_BUSY_ADMISSION =
-  "SpecWithCode on this machine is busy. You can send once it catches up; your draft is kept.";
+  "Persi on this machine is busy. You can send once it catches up; your draft is kept.";
 
 /** A short status for a host that is not connected, naming why where it is known. */
 export function hostDisconnectedLabel(
@@ -305,8 +305,7 @@ const UNNAMED_HOST_HEADLINE: Record<MachineReachState, string> = {
   "not-connected": "This host is not connected",
 };
 
-const UNNAMED_IDENTITY_MISMATCH_HEADLINE =
-  "This host's address now answers as a different SpecWithCode";
+const UNNAMED_IDENTITY_MISMATCH_HEADLINE = "This host's address now answers as a different Persi";
 
 // The message box's placeholder says the draft is kept; the detail does not repeat it.
 const UNREACHABLE_DETAIL = [
@@ -338,14 +337,14 @@ export function composerHostStatus(
       return {
         ...base,
         tone: "offline",
-        headline: "SpecWithCode on this machine stopped answering",
+        headline: "Persi on this machine stopped answering",
         action: "Quit and reopen the app to continue.",
       };
     return context.graceElapsed
       ? {
           ...base,
           tone: "busy",
-          headline: "SpecWithCode on this machine is busy",
+          headline: "Persi on this machine is busy",
           // Not on a project that refuses the send anyway: the promise would be untrue.
           detail: context.sendKnownRefused
             ? []
@@ -359,7 +358,7 @@ export function composerHostStatus(
       ...base,
       tone: "signed-out",
       headline: named ? "Sign in to reach {machine}" : "Sign in to reach this machine",
-      action: "Sign in to SpecWithCode Connect to reach it from this window.",
+      action: "Sign in to Persi Connect to reach it from this window.",
     };
   if (connection?.blockedReason === "authentication")
     return {
@@ -516,15 +515,15 @@ export function projectAdmissionReason(
       // The desktop window loads its UI from this same server, so reloading
       // while it is stalled gives a blank page: never suggest it here.
       if (connection?.blockedReason === "authentication") {
-        return "This window is signed out of SpecWithCode on this machine. Quit and reopen the app to sign in again.";
+        return "This window is signed out of Persi on this machine. Quit and reopen the app to sign in again.";
       }
       if (connection?.phase === "error" || connection?.phase === "unsupported") {
-        return "SpecWithCode on this machine stopped answering. Quit and reopen the app to continue.";
+        return "Persi on this machine stopped answering. Quit and reopen the app to continue.";
       }
       return context.graceElapsed ? THIS_DEVICE_BUSY_ADMISSION : "Catching up…";
     }
     if (needsConnectSignIn(connection, context)) {
-      return "This window is signed out of SpecWithCode Connect. Sign in to reach this machine.";
+      return "This window is signed out of Persi Connect. Sign in to reach this machine.";
     }
     if (connection?.blockedReason === "authentication") {
       return "This browser is signed out of this host. Reload the page to sign in again.";

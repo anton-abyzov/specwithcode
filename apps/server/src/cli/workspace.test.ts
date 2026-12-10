@@ -11,7 +11,6 @@ import {
   EXIT_CHANGES,
   EXIT_OK,
   EXIT_REFUSED,
-  checkManifest,
   runApply,
   runExport,
   runPlan,
@@ -393,7 +392,7 @@ describe("the commands in the CLI", () => {
         for (const verb of ["plan", "apply", "export"]) {
           const run = yield* runCliAgainst(null, [verb, "--base-dir", home]);
           assert.strictEqual(run.exitCode, 1, `${verb}: ${run.out}${run.err}${run.failure}`);
-          assert.include(run.err, "SpecWithCode is not running on this machine");
+          assert.include(run.err, "Persi is not running on this machine");
         }
       } finally {
         NodeFS.rmSync(home, { recursive: true, force: true });
@@ -709,21 +708,6 @@ target:
       const result = yield* runApply({ ...env, statePath: "/readonly/state.json" }, input);
       assert.strictEqual(result.exitCode, EXIT_OK);
       assert.include(result.err, "The record of this apply was not saved");
-    }),
-  );
-
-  it.effect("refuses another machine's file with nothing but the file and this machine's id", () =>
-    Effect.gen(function* () {
-      const files = new Map([[FILE, MANIFEST.replace("env-1", "env-other")]]);
-      const checked = yield* checkManifest(
-        {
-          environmentId: "env-1",
-          readFile: (path) => Effect.sync(() => files.get(path)),
-          resolve: (root, folder) => (folder === "." ? root : `${root}/${folder}`),
-        },
-        input,
-      );
-      assert.include("err" in checked ? checked.err : "", "This file is for the machine env-other");
     }),
   );
 

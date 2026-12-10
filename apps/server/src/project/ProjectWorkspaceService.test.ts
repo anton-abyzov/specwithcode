@@ -492,7 +492,7 @@ it("teaches the personal assistant its one proactive briefing, which sends only 
   assert.include(text, "titled 'Proactive briefing'");
   assert.include(text, "prompt '/proactive-briefing'");
   assert.include(text, "never a second");
-  assert.include(text, "SpecWithCode sets up");
+  assert.include(text, "Persi sets up");
   assert.include(text, "studio_google_gmail_propose_send");
   const project = Workspace.projectContextText({
     projectId: "p",

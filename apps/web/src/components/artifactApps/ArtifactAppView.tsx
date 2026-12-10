@@ -447,7 +447,7 @@ function ArtifactAppMessage({ state }: { readonly state: ArtifactAppViewState })
         ? {
             title: tx("This page's thread is not available"),
             description: tx(
-              "Its machine may be offline, or the thread was deleted. Open SpecWithCode to check.",
+              "Its machine may be offline, or the thread was deleted. Open Persi to check.",
             ),
           }
         : state === "page-missing"

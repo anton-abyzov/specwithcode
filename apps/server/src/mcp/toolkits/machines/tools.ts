@@ -60,10 +60,10 @@ const ClaimEpochResult = Schema.Struct({
   ),
 });
 
-/** Called between SpecWithCode machines when a coordinator takes over; agents never need it. */
+/** Called between Persi machines when a coordinator takes over; agents never need it. */
 const ClaimEpochTool = Tool.make("studio_coordinator_claim_epoch", {
   description:
-    "Internal, between SpecWithCode machines. A machine that took over as a linked project's coordinator claims its epoch here. Agents never call this.",
+    "Internal, between Persi machines. A machine that took over as a linked project's coordinator claims its epoch here. Agents never call this.",
   parameters: ClaimEpochInput,
   success: ClaimEpochResult,
   failure: OrchestratorMcpFailure,

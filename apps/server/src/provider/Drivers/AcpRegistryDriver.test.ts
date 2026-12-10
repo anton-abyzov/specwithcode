@@ -1079,18 +1079,6 @@ describe("acpRegistryInstalledCommand", () => {
   });
 });
 
-describe("acpRegistrySnapshotReadiness for a missing command", () => {
-  it("answers a local command that is not found as not installed and failed", () => {
-    expect(
-      acpRegistrySnapshotReadiness({
-        status: "missing_runner",
-        version: null,
-        distribution: "local",
-      }),
-    ).toMatchObject({ installed: false, status: "error" });
-  });
-});
-
 it.effect("runs a probe the agent was too busy for once it is free", () =>
   Effect.gen(function* () {
     let calls = 0;

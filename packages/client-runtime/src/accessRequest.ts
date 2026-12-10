@@ -154,7 +154,7 @@ const joinNames = (names: ReadonlyArray<string>) =>
     ? (names[0] ?? "")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
-/** "Claude wants to use SpecWithCode", "Codex wants to control iPhone 17 Pro". */
+/** "Claude wants to use Persi", "Codex wants to control iPhone 17 Pro". */
 export function accessRequestHeadline(
   agentLabel: string | null | undefined,
   subjects: ReadonlyArray<SubjectLike>,

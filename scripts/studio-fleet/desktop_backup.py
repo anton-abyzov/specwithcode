@@ -12,7 +12,9 @@ This is the only supported way to keep a desktop rollback copy:
   a folder without the `.app` suffix that Launch Services does not take for an
   app. Where APFS cannot clone it there (another volume, another file system)
   it zips the bundle with `ditto` into <version>-<timestamp>.zip instead;
-- `restore COPY` puts either kind of copy back as an app in /Applications;
+- `restore COPY` puts either kind of copy back as an app in /Applications, under
+  the name it had, and only while no installed copy of the app sits there under
+  any of its names (Persi.app, SpecWithCode.app), so two apps never share the id;
 - `prune` keeps the most recently made copies of either kind (one by default);
 - `migrate` copies every loose `.app` that earlier release sessions left under
   backups/ (and any `--extra` paths), removes the loose copy and drops it from
@@ -43,6 +45,9 @@ BUNDLE_ID = 'com.specweave.studio'
 ARCHIVE_NAME = re.compile(
     r'(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?-(\d{8}T\d{6}Z)(?:-\d+)?\.(zip|noindex)')
 BUNDLE_NAME = re.compile(r'[0-9A-Za-z][0-9A-Za-z ()._-]{0,63}')
+# The installed app's names, newest first (release-desktop.sh DESKTOP_APP_NAMES). The Nightly app shares
+# the bundle id under its own names and is a separate install.
+INSTALLED_NAMES = ('Persi.app', 'SpecWithCode.app', 'SpecWeave Studio (Alpha).app')
 
 
 def backups_root(home):
@@ -192,15 +197,33 @@ def restored_name(archive):
         if len(bundles) != 1 or not BUNDLE_NAME.fullmatch(bundles[0][:-4]):
             raise ValueError('%s holds no single app bundle' % archive)
         return bundles[0]
-    name = bundle_info(archive).get('CFBundleName')
-    return '%s.app' % (name if isinstance(name, str) and BUNDLE_NAME.fullmatch(name) else 'SpecWithCode')
+    info = bundle_info(archive)
+    for key in ('CFBundleName', 'CFBundleExecutable'):
+        name = info.get(key)
+        if isinstance(name, str) and BUNDLE_NAME.fullmatch(name):
+            return '%s.app' % name
+    return INSTALLED_NAMES[0]
+
+
+def installed_copies(destination):
+    """The app installed in `destination` under any of INSTALLED_NAMES: the bundle id, or none to read
+    (an install cut short)."""
+    found = []
+    for name in INSTALLED_NAMES:
+        path = pathlib.Path(destination) / name
+        if path.is_symlink() or (path.exists() and bundle_id(path) in (None, BUNDLE_ID)):
+            found.append(path)
+    return found
 
 
 def restore(archive, destination='/Applications'):
     """Puts a rollback copy back as an app in `destination` and returns its path.
 
     Refuses when that app already exists: quit it and move it to the Trash
-    first, as extracting over it would mix both versions.
+    first, as extracting over it would mix both versions. A copy of the
+    installed app is also refused while the app sits there under another of
+    its names: a SpecWithCode.app copy beside Persi.app would be a second app
+    with the same bundle id, which the newer app moves to the Trash.
     """
     archive = pathlib.Path(archive)
     if not is_archive(archive):
@@ -209,6 +232,10 @@ def restore(archive, destination='/Applications'):
     target = destination / restored_name(archive)
     if target.exists() or target.is_symlink():
         raise ValueError('%s exists; move it to the Trash first' % target)
+    if target.name in INSTALLED_NAMES:
+        for installed in installed_copies(destination):
+            raise ValueError('%s is installed; quit it and move it to the Trash first, so one app with the '
+                             'bundle id %s stays' % (installed, BUNDLE_ID))
     if archive.suffix == '.zip':
         subprocess.run(['/usr/bin/ditto', '-x', '-k', str(archive), str(destination)],
                        check=True, timeout=1800)

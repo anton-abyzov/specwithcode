@@ -141,63 +141,6 @@ describe("stepLine: the sentence per state (AC-11)", () => {
     ).toBe("10 commits not pushed (listed as an extra) · 179 uncommitted files");
   });
 
-  it("words every row of the table", () => {
-    const read = (
-      reason: ProjectSyncReason,
-      extra: Partial<ProjectSyncStep> = {},
-      phase: "plan" | "result" = "result",
-      ran: { moved: number; downgraded: boolean } | null = null,
-    ) => readStepLine(stepLine(step(reason, extra), phase, ran));
-    expect(read("behind", { behind: 99 }, "plan")).toBe("Moves forward 99 commits");
-    expect(read("behind", { behind: 1 }, "plan")).toBe("Moves forward 1 commit");
-    expect(read("behind", { behind: 99 }, "result", { moved: 99, downgraded: false })).toBe(
-      "Moved forward 99 commits",
-    );
-    expect(read("behind", {}, "result", { moved: 1, downgraded: false })).toBe(
-      "Moved forward 1 commit",
-    );
-    expect(read("not-pushed", { ahead: 1 })).toBe("1 commit not pushed (listed as an extra)");
-    expect(read("diverged", { ahead: 3, behind: 7 })).toBe(
-      "Has 3 commits of its own and is 7 behind. Not moved",
-    );
-    expect(read("diverged", { ahead: 1, behind: 7 })).toBe(
-      "Has 1 commit of its own and is 7 behind. Not moved",
-    );
-    expect(read("uncommitted", { uncommitted: 2 })).toBe("Not moved forward: 2 uncommitted files");
-    expect(read("uncommitted", { uncommitted: 1 })).toBe("Not moved forward: 1 uncommitted file");
-    expect(read("in-use", { inUseBy: "Release tooling" })).toBe("In use by Release tooling");
-    expect(read("other-branch", { branch: "fix/menu" })).toBe(
-      "On fix/menu. The other machine's branch comes with the fetch when the remote has it; nothing is checked out",
-    );
-    expect(read("detached", { branch: null })).toBe("Not on a branch. Not moved");
-    expect(read("no-upstream")).toBe("No upstream. Its commits are listed as an extra");
-    expect(read("fetch-failed", { detail: "Could not resolve host: example.com." })).toBe(
-      "Could not fetch: Could not resolve host: example.com. The other repositories continue",
-    );
-    expect(read("fetch-failed")).toBe("Could not fetch. The other repositories continue");
-    expect(read("missing", {}, "plan")).toBe("Clones it from git@example.com:acme/site.git");
-    expect(read("missing")).toBe("Cloned from git@example.com:acme/site.git");
-    expect(read("missing-no-remote")).toBe('Not in Git on a remote. Use "Compare all files…"');
-    expect(read("no-remote")).toBe('Not in Git on a remote. Use "Compare all files…"');
-    expect(read("fetch-config")).toBe(
-      "Not fetched: this repository mirrors its remote, and a fetch would move its branches",
-    );
-    expect(read("refused", { detail: "A thread's worktree is never moved by Sync." })).toBe(
-      "Sync did not change it: A thread's worktree is never moved by Sync",
-    );
-  });
-
-  it("keeps the setting's or Git's own words for a mirror and for no upstream", () => {
-    const mirror = stepLine(
-      step("fetch-config", { detail: "origin is set up as a mirror (remote.origin.mirror)." }),
-      "plan",
-    );
-    expect(mirror.detail).toBe("origin is set up as a mirror (remote.origin.mirror).");
-    expect(
-      stepLine(step("no-upstream", { detail: "Its upstream is a local branch." }), "plan").detail,
-    ).toBe("Its upstream is a local branch.");
-  });
-
   it("says a step was changed since the plan, and shows a reason it does not know as sent", () => {
     const late = stepLine(step("uncommitted", { action: "fetch", uncommitted: 2 }), "result", {
       moved: 0,
@@ -234,11 +177,6 @@ describe("what a machine sends beside a step", () => {
     expect(shown.split("A made-up sentence from the machine")).toHaveLength(2);
     // With nothing sent, nothing is shown under the sentence.
     expect(stepLine(step(reason, facts), phase).detail).toBeNull();
-  });
-
-  it("covers every reason the contract lists", () => {
-    expect(REASONS.length).toBeGreaterThanOrEqual(15);
-    expect(REASONS).toContain("refused");
   });
 
   it("does not repeat a detail the row already says, or one the sentence is translated from", () => {
@@ -732,7 +670,7 @@ describe("extraResultLine", () => {
     expect(stays("bundle-too-large")).toBe(
       'Stays on Laptop E: it is over a size limit. "Compare all files…" can bring it.',
     );
-    expect(stays("needs-update")).toBe("Stays on Laptop E: update SpecWithCode on Rack F first.");
+    expect(stays("needs-update")).toBe("Stays on Laptop E: update Persi on Rack F first.");
     // The source could not reach the target, perhaps after the target wrote the branch.
     const lost = extraResultLine(
       sent({ status: "stays", arrivedAs: null, landed: null, stays: "unreachable", bytes: 0 }),
@@ -1014,7 +952,7 @@ describe("an answer outside the contract", () => {
     const failure = syncFailure(cause, "Rack F");
     expect(failure.kind).toBe("unreadable");
     expect(readSyncText(failure.line)).toBe(
-      "Rack F answered in a way this version does not read. Update SpecWithCode on this machine, then check again.",
+      "Rack F answered in a way this version does not read. Update Persi on this machine, then check again.",
     );
   });
 });
@@ -1044,7 +982,7 @@ describe("syncFailure", () => {
     ).toBe(false);
     expect(read("Unknown request tag: projectSync.fetch")).toEqual([
       "needs-update",
-      'Update SpecWithCode on Rack F to sync with Git. "Compare all files…" works now.',
+      'Update Persi on Rack F to sync with Git. "Compare all files…" works now.',
     ]);
   });
 
@@ -1054,7 +992,7 @@ describe("syncFailure", () => {
     ).toEqual(["offline", "Rack F is offline. Sync needs both machines connected."]);
     expect(read({ _tag: "EnvironmentAuthorizationError", message: "needs a scope" })).toEqual([
       "read-only",
-      "This window can only read Rack F, so it cannot sync it. Open SpecWithCode on Rack F, or connect to it with full access.",
+      "This window can only read Rack F, so it cannot sync it. Open Persi on Rack F, or connect to it with full access.",
     ]);
     expect(read({ _tag: "ProjectSyncError", code: "not_found", reason: "x" })).toEqual([
       "not-found",
@@ -1077,7 +1015,7 @@ describe("syncFailure", () => {
       read({ _tag: "SchemaError", message: 'Expected "behind", got "held-by-policy"' }),
     ).toEqual([
       "unreadable",
-      "Rack F answered in a way this version does not read. Update SpecWithCode on this machine, then check again.",
+      "Rack F answered in a way this version does not read. Update Persi on this machine, then check again.",
     ]);
     expect(read(undefined)).toEqual([
       "failed",

@@ -14,7 +14,7 @@ import {
   machineReachWords,
 } from "./machineStatus";
 
-const HEADLINE = "{machine}'s address now answers as a different SpecWithCode";
+const HEADLINE = "{machine}'s address now answers as a different Persi";
 const ACTION = "Open Settings > Machines to fix it.";
 const DOWN = ["not-answering", "offline", "cant-reach", "stopped", "not-connected"] as const;
 const NOT_DOWN = ["connected", "catching-up", "connecting", "reconnecting"] as const;
@@ -64,7 +64,7 @@ describe("identity-mismatch words", () => {
     expect(identityMismatchShown(undefined, true)).toBe(false);
   });
 
-  it("name the address answering as another SpecWithCode, with the fix and no retry", () => {
+  it("name the address answering as another Persi, with the fix and no retry", () => {
     const words = machineReachWords("offline", "reconnecting", true);
     expect(words.short).toBe("Different machine at address");
     expect(words.next).toBeNull();
@@ -104,10 +104,10 @@ describe("the chat banner for a machine at a mismatched address", () => {
     reach: "offline" as const,
   };
 
-  it("says the address answers as a different SpecWithCode and how to fix it, with no retry", () => {
+  it("says the address answers as a different Persi and how to fix it, with no retry", () => {
     const banner = environmentUnavailableBanner({ ...input, identityMismatch: true });
     expect(banner.calm).toBe(false);
-    expect(banner.title).toBe("linux-mini's address now answers as a different SpecWithCode");
+    expect(banner.title).toBe("linux-mini's address now answers as a different Persi");
     const detail = banner.describe(null, Date.now());
     expect(detail).toBe("Open Settings > Machines to fix it");
     expect(detail).not.toContain("Retrying by itself");

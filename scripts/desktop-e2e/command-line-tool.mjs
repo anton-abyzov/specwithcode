@@ -31,12 +31,26 @@ const { values } = NodeUtil.parseArgs({
   },
 });
 const resources = values.resources;
+/** The executable a macOS bundle's Contents folder names in its Info.plist, as a list of none or one. */
+const bundleExecutable = (contents) => {
+  try {
+    const plist = NodeFS.readFileSync(NodePath.join(contents, "Info.plist"), "utf8");
+    const name = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/u.exec(plist)?.[1];
+    return name && !name.includes("/") ? [NodePath.join(contents, "MacOS", name)] : [];
+  } catch {
+    return [];
+  }
+};
 /** "auto": what the bundle's own CLI reports when started directly, without the shim. */
 const directVersion = (dir) => {
   const root = NodePath.dirname(dir);
   const candidates =
     HOST_PLATFORM === "darwin"
-      ? [
+      ? // The bundle's own CFBundleExecutable first: Persi from the rename on, SpecWithCode before it.
+        [
+          ...bundleExecutable(root),
+          NodePath.join(root, "MacOS", "Persi"),
+          NodePath.join(root, "MacOS", "Persi (Nightly)"),
           NodePath.join(root, "MacOS", "SpecWithCode"),
           NodePath.join(root, "MacOS", "SpecWithCode (Nightly)"),
         ]

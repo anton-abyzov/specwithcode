@@ -86,7 +86,7 @@ const serviceWaiting: StudioServiceUpdateState = {
 
 // A refusal Update now gets past: update.py restarts the service for a held request.
 const LOG_DELETED =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Restart Persi, then update";
 
 describe("restart to update", () => {
   it("stays hidden until an update has downloaded", () => {
@@ -108,7 +108,7 @@ describe("restart to update", () => {
     const off = getRestartToUpdateView(appIdle, downloaded, { installAutomatically: false });
     expect(off?.label).toBe("Update now");
     expect(off?.description).toBe(
-      `SpecWithCode 0.2.5 is downloaded. ${SERVICE_UPDATE_WAITS_FOR_BUTTON} ${SERVICE_UPDATE_NOW_DESCRIPTION}`,
+      `Persi 0.2.5 is downloaded. ${SERVICE_UPDATE_WAITS_FOR_BUTTON} ${SERVICE_UPDATE_NOW_DESCRIPTION}`,
     );
     expect(SERVICE_UPDATE_WAITS_FOR_BUTTON).toContain("Install automatically is off");
     expect(SERVICE_UPDATE_WAITS_FOR_BUTTON).toContain("until you press Update now");
@@ -116,7 +116,7 @@ describe("restart to update", () => {
     // Only a known "off" is said: on, not read yet, or no desktop bridge keep the old text.
     for (const options of [{ installAutomatically: true }, { installAutomatically: null }, {}]) {
       expect(getRestartToUpdateView(appIdle, downloaded, options)?.description).toBe(
-        `SpecWithCode 0.2.5 is downloaded. ${SERVICE_UPDATE_NOW_DESCRIPTION}`,
+        `Persi 0.2.5 is downloaded. ${SERVICE_UPDATE_NOW_DESCRIPTION}`,
       );
     }
     // The agent is already waiting to install it: nothing is stuck.
@@ -148,7 +148,7 @@ describe("restart to update", () => {
         serviceVersion: null,
         label: "Restart to update",
       });
-      expect(view?.description).toContain("SpecWithCode 0.2.5 is downloaded.");
+      expect(view?.description).toContain("Persi 0.2.5 is downloaded.");
       expect(view?.description).toContain("Restarts the app to install it.");
     }
   });
@@ -187,7 +187,7 @@ describe("restart to update", () => {
     expect(view).toMatchObject({ app: false, service: true, label: "Update now" });
     expect(view?.description).toContain(SERVICE_UPDATE_NOW_DESCRIPTION);
     expect(SERVICE_UPDATE_NOW_DESCRIPTION).toBe(
-      "Stops running work, closes terminals and restarts SpecWithCode. You can continue interrupted tasks afterwards.",
+      "Stops running work, closes terminals and restarts Persi. You can continue interrupted tasks afterwards.",
     );
     expect(
       getRestartToUpdateView(appIdle, { ...serviceWaiting, status: "downloaded" })?.label,
@@ -197,12 +197,12 @@ describe("restart to update", () => {
   it("names the machine the update acts on (1427 AC-05)", () => {
     const view = getRestartToUpdateView(appIdle, serviceWaiting, { machine: "M5" });
     expect(view?.description).toContain(
-      "Stops running work on M5, closes terminals and restarts SpecWithCode there.",
+      "Stops running work on M5, closes terminals and restarts Persi there.",
     );
     expect(view?.description).not.toContain("this machine");
     const appUpdated = { ...appIdle, currentVersion: "0.2.5" };
     const behind = getRestartToUpdateView(appUpdated, serviceUpToDate, { machine: "M5" });
-    expect(behind?.description).toContain("The SpecWithCode service on M5 still runs");
+    expect(behind?.description).toContain("The Persi service on M5 still runs");
   });
 
   it("does both when the app and the service each have an update", () => {
@@ -235,7 +235,7 @@ describe("restart to update", () => {
       label: "Update now",
     });
     expect(view?.description).toContain(
-      "The SpecWithCode service on this machine still runs 0.2.4; this installs 0.2.5.",
+      "The Persi service on this machine still runs 0.2.4; this installs 0.2.5.",
     );
     expect(view?.description).not.toContain("is downloaded");
     // The same release on both: nothing to offer.
@@ -465,7 +465,7 @@ describe("restart to update", () => {
     // M4, 2026-10-19: the agent reported an error forever and only an app restart was offered.
     const recovering: StudioServiceUpdateState = {
       ...serviceWaiting,
-      message: "Restarting SpecWithCode to recover its database",
+      message: "Restarting Persi to recover its database",
     };
     expect(isServiceUpdateReady(recovering)).toBe(true);
     expect(getRestartToUpdateView(appIdle, recovering)).toMatchObject({
@@ -478,7 +478,7 @@ describe("restart to update", () => {
       recovering,
     );
     expect(serviceUpdateToast(waiting, false).description).toBe(
-      `The SpecWithCode service on this machine still runs ${recovering.installedVersion}. Restarting SpecWithCode to recover its database`,
+      `The Persi service on this machine still runs ${recovering.installedVersion}. Restarting Persi to recover its database`,
     );
   });
 
@@ -502,9 +502,9 @@ describe("service update skew (M4, October 19, 2026: About said 1.0.58 while the
     expect(start).toMatchObject({ targetVersion: "0.2.5", fromVersion: "0.2.1" });
     const waiting = advanceServiceUpdateProgress({ ...start, phase: "requesting" }, skewed);
     const toast = serviceUpdateToast(waiting, true);
-    expect(toast.title).toBe("Waiting to install SpecWithCode 0.2.5");
+    expect(toast.title).toBe("Waiting to install Persi 0.2.5");
     expect(toast.description).toBe(
-      `The SpecWithCode service on this machine still runs 0.2.1. ${skewed.message}`,
+      `The Persi service on this machine still runs 0.2.1. ${skewed.message}`,
     );
     expect(toast.action).toBe("update-now");
   });
@@ -617,7 +617,7 @@ describe("service update progress", () => {
       expect(done).toMatchObject({ phase: "restarting", message: completed.message });
       expect(serviceUpdateToast(done, false)).toMatchObject({
         type: "success",
-        title: "Updated to SpecWithCode 0.2.5",
+        title: "Updated to Persi 0.2.5",
         action: null,
       });
       expect(serviceUpdateToast(done, false).description).toContain(completed.message);
@@ -695,7 +695,7 @@ describe("service update progress", () => {
       }),
     ).toMatchObject({
       phase: "failed",
-      message: "The update was rolled back; SpecWithCode stayed on 0.2.1.",
+      message: "The update was rolled back; Persi stayed on 0.2.1.",
     });
     // Before installing, the same state is only the agent not having run yet.
     expect(
@@ -724,7 +724,7 @@ describe("service update progress", () => {
         }),
       ).toMatchObject({
         phase: "failed",
-        message: "SpecWithCode 0.2.5 is not available to the service on this machine yet.",
+        message: "Persi 0.2.5 is not available to the service on this machine yet.",
       });
     }
     // Written before the request, or with no time at all: not its answer yet.
@@ -765,17 +765,17 @@ describe("service update progress", () => {
       ...serviceUpToDate,
       status: "downloading" as const,
       availableVersion: "0.2.5",
-      message: "Downloading SpecWithCode 0.2.5",
+      message: "Downloading Persi 0.2.5",
     };
     const shown = advanceServiceUpdateProgress(requested, downloading);
-    expect(shown).toMatchObject({ phase: "requesting", message: "Downloading SpecWithCode 0.2.5" });
+    expect(shown).toMatchObject({ phase: "requesting", message: "Downloading Persi 0.2.5" });
     // Nothing new: the same progress, so the toast is not redrawn.
     expect(advanceServiceUpdateProgress(shown, downloading)).toBe(shown);
     expect(advanceServiceUpdateProgress(requested, { ...downloading, message: null }).message).toBe(
-      "Downloading SpecWithCode 0.2.5…",
+      "Downloading Persi 0.2.5…",
     );
     expect(serviceUpdateToast(shown, false, { now: 0 }).description).toBe(
-      "The SpecWithCode service on this machine still runs 0.2.4. Downloading SpecWithCode 0.2.5",
+      "The Persi service on this machine still runs 0.2.4. Downloading Persi 0.2.5",
     );
     // Once installing, a late download state changes nothing.
     const installing = { ...requested, phase: "installing" as const };
@@ -810,7 +810,7 @@ describe("service update progress", () => {
       availableVersion: "0.2.5",
       updatedAt: new Date(10_500).toISOString(),
     });
-    expect(fetching.message).toBe("Downloading SpecWithCode 0.2.5…");
+    expect(fetching.message).toBe("Downloading Persi 0.2.5…");
     expect(
       advanceServiceUpdateProgress(fetching, {
         ...serviceWaiting,
@@ -828,9 +828,9 @@ describe("service update progress", () => {
         ...serviceUpToDate,
         status: "downloading",
         availableVersion: "0.2.5",
-        message: "Downloading SpecWithCode 0.2.5",
+        message: "Downloading Persi 0.2.5",
       }),
-    ).toMatchObject({ phase: "waiting", message: "Downloading SpecWithCode 0.2.5" });
+    ).toMatchObject({ phase: "waiting", message: "Downloading Persi 0.2.5" });
   });
 
   it("does not call an agent turned off during the install a rollback", () => {
@@ -853,7 +853,7 @@ describe("service update progress", () => {
       pendingInstall: null,
     });
     expect(unavailable.message).toBe(
-      "SpecWithCode 0.2.5 is not available to the service on this machine yet.",
+      "Persi 0.2.5 is not available to the service on this machine yet.",
     );
     expect(isReleaseUnavailableFailure(unavailable)).toBe(true);
     expect(isReleaseUnavailableFailure({ ...asked, phase: "failed" })).toBe(false);
@@ -913,7 +913,7 @@ describe("service update progress", () => {
         }),
       ).toMatchObject({
         phase: "failed",
-        message: "SpecWithCode 0.2.5 is not available to the service on this machine yet.",
+        message: "Persi 0.2.5 is not available to the service on this machine yet.",
         unavailable: true,
       });
     }
@@ -986,7 +986,7 @@ describe("service update progress", () => {
         status: "installed",
         installedVersion: "0.0.1",
       }),
-    ).toMatchObject({ phase: "failed", message: "SpecWithCode stayed on 0.0.1." });
+    ).toMatchObject({ phase: "failed", message: "Persi stayed on 0.0.1." });
   });
 
   it("names what still runs, most important first, and always offers to update now", () => {
@@ -1047,22 +1047,22 @@ describe("service update progress", () => {
     const waiting = {
       ...requested,
       phase: "waiting" as const,
-      message: "Waiting for open SpecWithCode terminals and agent processes to close",
+      message: "Waiting for open Persi terminals and agent processes to close",
     };
     expect(serviceUpdateToast(waiting, false)).toEqual({
       type: "loading",
-      title: "Preparing to install SpecWithCode 0.2.5",
+      title: "Preparing to install Persi 0.2.5",
       description:
-        "The SpecWithCode service on this machine still runs 0.2.4. Waiting for open SpecWithCode terminals and agent processes to close",
+        "The Persi service on this machine still runs 0.2.4. Waiting for open Persi terminals and agent processes to close",
       action: "update-now",
       cancel: true,
     });
     expect(serviceUpdateToast({ ...waiting, message: null }, false).description).toBe(
-      "The SpecWithCode service on this machine still runs 0.2.4. Waiting for the last work to finish…",
+      "The Persi service on this machine still runs 0.2.4. Waiting for the last work to finish…",
     );
     expect(serviceUpdateToast(requested, false)).toMatchObject({
       description:
-        "The SpecWithCode service on this machine still runs 0.2.4. Asking the update agent to install it…",
+        "The Persi service on this machine still runs 0.2.4. Asking the update agent to install it…",
       action: "update-now",
       cancel: true,
     });
@@ -1112,29 +1112,29 @@ describe("service update progress", () => {
     const forced = { ...requested, startedAt: at, holdUntil: at + 15 * 60_000 };
     expect(serviceUpdateToast(forced, false, { now: at + 67_000 })).toEqual({
       type: "loading",
-      title: "Updating to SpecWithCode 0.2.5 · 1:07",
+      title: "Updating to Persi 0.2.5 · 1:07",
       description:
-        "The SpecWithCode service on this machine still runs 0.2.4. Checking that nothing is running, then installing…",
+        "The Persi service on this machine still runs 0.2.4. Checking that nothing is running, then installing…",
       action: null,
       cancel: true,
     });
     // The agent's own check is not a wait, however long it takes.
     expect(serviceUpdateToast(forced, true, { now: at + 67_000 })).toMatchObject({
       type: "loading",
-      title: "Updating to SpecWithCode 0.2.5 · 1:07",
+      title: "Updating to Persi 0.2.5 · 1:07",
     });
     // Work that keeps running is.
     expect(
       serviceUpdateToast({ ...forced, phase: "waiting" }, true, { now: at + 67_000 }),
     ).toMatchObject({
       type: "warning",
-      title: "Waiting to install SpecWithCode 0.2.5 · 1:07",
+      title: "Waiting to install Persi 0.2.5 · 1:07",
       action: null,
       cancel: true,
     });
     // After the hold the agent stops retrying: Update now comes back.
     expect(serviceUpdateToast(forced, false, { now: at + 15 * 60_000 })).toMatchObject({
-      title: "Preparing to install SpecWithCode 0.2.5 · 15:00",
+      title: "Preparing to install Persi 0.2.5 · 15:00",
       action: "update-now",
       cancel: true,
     });
@@ -1146,16 +1146,16 @@ describe("service update progress", () => {
     expect(
       serviceUpdateToast({ ...started, phase: "stopping" }, false, { now: at + 4_000 }),
     ).toMatchObject({
-      title: "Updating to SpecWithCode 0.2.5 · 0:04",
+      title: "Updating to Persi 0.2.5 · 0:04",
     });
     expect(
       serviceUpdateToast({ ...started, phase: "installing" }, false, { now: at + 125_000 }),
-    ).toMatchObject({ title: "Installing SpecWithCode 0.2.5 · 2:05" });
+    ).toMatchObject({ title: "Installing Persi 0.2.5 · 2:05" });
     expect(
       serviceUpdateToast({ ...started, phase: "restarting" }, false, { now: at + 150_000 }),
     ).toMatchObject({
       type: "success",
-      title: "Updated to SpecWithCode 0.2.5 in 2:30",
+      title: "Updated to Persi 0.2.5 in 2:30",
       description: "Reloading this window…",
     });
     // When the app installs its own update next, the window does not reload.
@@ -1166,14 +1166,14 @@ describe("service update progress", () => {
       }),
     ).toMatchObject({
       type: "success",
-      title: "Updated the service to SpecWithCode 0.2.5 in 2:30",
+      title: "Updated the service to Persi 0.2.5 in 2:30",
       description: "Restarting the app to finish the update…",
     });
     // No press time (an adopted update): no clock.
     expect(
       serviceUpdateToast({ ...requested, phase: "installing" }, false, { now: at }),
     ).toMatchObject({
-      title: "Installing SpecWithCode 0.2.5",
+      title: "Installing Persi 0.2.5",
     });
   });
 
@@ -1410,7 +1410,7 @@ describe("service update progress", () => {
   });
 
   it("without the agent's write time, compares with the state seen before the request", () => {
-    const before = { ...serviceWaiting, message: "Waiting for open SpecWithCode terminals" };
+    const before = { ...serviceWaiting, message: "Waiting for open Persi terminals" };
     const retry = { ...requested, staleFailure: serviceFailureKey(before), requestedAt: 1_000 };
     expect(advanceServiceUpdateProgress(retry, before, 2_000)).toBe(retry);
     expect(advanceServiceUpdateProgress(retry, before, 1_000 + STALE_FAILURE_MS).phase).toBe(
@@ -1445,10 +1445,10 @@ describe("describeAppRestartWarning", () => {
       ),
     ).toBe(
       [
-        "Restart to install SpecWithCode 1.0.21?",
+        "Restart to install Persi 1.0.21?",
         "3 running in 2 threads. Restarting interrupts this work.",
         "Still running: 1 running task in “Fix login”; 2 running tasks in “Docs”.",
-        "Wait until quiet lets it finish first: SpecWithCode restarts once nothing runs, or after the wait set in Settings, and the stopped work continues after the restart.",
+        "Wait until quiet lets it finish first: Persi restarts once nothing runs, or after the wait set in Settings, and the stopped work continues after the restart.",
       ].join("\n"),
     );
   });
@@ -1467,7 +1467,7 @@ describe("describeAppRestartWarning", () => {
       describeAppRestartWarning({ blockers: [request] }, { version: "1.0.70", listed: true }),
     ).toBe(
       [
-        "Restart to install SpecWithCode 1.0.70?",
+        "Restart to install Persi 1.0.70?",
         "2 questions waiting in 1 thread. Restarting interrupts this work.",
       ].join("\n"),
     );
@@ -1482,7 +1482,7 @@ describe("describeAppRestartWarning", () => {
       ),
     ).toBe(
       [
-        "Restart to install SpecWithCode 1.0.70?",
+        "Restart to install Persi 1.0.70?",
         "2 questions waiting in 1 thread. Restarting interrupts this work.",
       ].join("\n"),
     );
@@ -1505,7 +1505,7 @@ describe("describeAppRestartWarning", () => {
     const check = { blockers: [blocker("run", 1, "Fix login"), ...paused("Proactive briefing")] };
     expect(describeAppRestartWarning(check, { version: "1.0.207", listed: true })).toBe(
       [
-        "Restart to install SpecWithCode 1.0.207?",
+        "Restart to install Persi 1.0.207?",
         "1 running in 1 thread. Restarting interrupts this work.",
       ].join("\n"),
     );

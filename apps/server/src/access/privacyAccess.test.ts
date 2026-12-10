@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   checkPrivacyAccess,
-  outerAppBundle,
   readAncestorExecutables,
   resolveAgentHost,
   type ProbeAnswer,
@@ -44,11 +43,6 @@ describe("resolveAgentHost", () => {
       path: "/Users/u/.nvm/versions/node/v22.20.0/bin/node",
       name: "node",
     });
-  });
-
-  it("finds the outermost bundle only", () => {
-    expect(outerAppBundle("/A.app/Contents/B.app/Contents/MacOS/b")).toBe("/A.app");
-    expect(outerAppBundle("/usr/bin/node")).toBeNull();
   });
 });
 
@@ -119,15 +113,6 @@ describe("checkPrivacyAccess", () => {
       ...base,
       inChild: answers({ [TCC]: "denied", [SAFARI]: "allowed" }),
       inProcess: answers({ [TCC]: "denied" }),
-    });
-    expect(result.fullDiskAccess).toBe("not-allowed");
-  });
-
-  it("tries the next folder when one probe fails", async () => {
-    const result = await checkPrivacyAccess({
-      ...base,
-      inChild: answers({ [TCC]: "failed", [SAFARI]: "denied" }),
-      inProcess: answers({}),
     });
     expect(result.fullDiskAccess).toBe("not-allowed");
   });

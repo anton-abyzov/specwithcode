@@ -14,7 +14,7 @@ const announced = new Set<string>();
 
 /**
  * Tells the owner that another of their machines joined this one through
- * their SpecWithCode Connect account, once its app was approved here (1327).
+ * their Persi Connect account, once its app was approved here (1327).
  */
 export function FleetJoinNotice() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();

@@ -62,7 +62,7 @@ export interface SettingsNavVisibility {
 /**
  * Whether a page has a tab. Advanced connections opens from Machines. Skills
  * also has a machine-wide view, so it shows without a project; the Project
- * page does not. An owner-only page shows only once SpecWithCode Connect
+ * page does not. An owner-only page shows only once Persi Connect
  * confirmed that this account is an owner.
  */
 export function isSettingsNavItemShown(to: SettingsPath, state: SettingsNavVisibility) {

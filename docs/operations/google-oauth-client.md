@@ -1,6 +1,6 @@
-# SpecWithCode's Google OAuth client
+# Persi's Google OAuth client
 
-Settings > Google account connects Gmail, Calendar and Drive with one click when the SpecWithCode build carries a Google OAuth client. This page is for whoever cuts releases.
+Settings > Google account connects Gmail, Calendar and Drive with one click when the Persi build carries a Google OAuth client. This page is for whoever cuts releases.
 
 ## Two scope sets
 
@@ -13,19 +13,19 @@ The shared client that ships in the app asks only for scopes Google reviews with
 | `gmailDrafts`             | `gmail.send` (sensitive): drafts kept in the app            | `gmail.compose` (restricted)  |
 | `gmail`                   | not offered                                                 | `gmail.readonly` (restricted) |
 
-Each saved account records the set it signed in with (`scopeSet`): an own client always signs in with the full set, the built-in client with the shared set. On the shared set, `gmailDrafts` stands alone: agents write a message with `studio_google_gmail_compose`, SpecWithCode keeps it in memory for two days, and `messages.send` runs only for the immutable copy the person chose **Send** for on the reply card. Nothing is saved in the mailbox. The own-client path is unchanged: drafts live in Gmail and Gmail read is required.
+Each saved account records the set it signed in with (`scopeSet`): an own client always signs in with the full set, the built-in client with the shared set. On the shared set, `gmailDrafts` stands alone: agents write a message with `studio_google_gmail_compose`, Persi keeps it in memory for two days, and `messages.send` runs only for the immutable copy the person chose **Send** for on the reply card. Nothing is saved in the mailbox. The own-client path is unchanged: drafts live in Gmail and Gmail read is required.
 
 Accounts that connected through the built-in client before this change are narrowed when the service starts: they keep Calendar and sending approved mail, and Gmail read and Drive search show a note pointing to the own-client setup.
 
 ## How the flow works
 
 1. The person picks services and clicks **Connect Google**.
-2. The SpecWithCode service builds a Google authorization URL with PKCE (S256), a single-use state that expires after 15 minutes, `access_type=offline`, `openid`, `email` and the scopes of the client's set above.
+2. The Persi service builds a Google authorization URL with PKCE (S256), a single-use state that expires after 15 minutes, `access_type=offline`, `openid`, `email` and the scopes of the client's set above.
 3. Google's consent screen opens in the browser. Google sends the browser back to `http://127.0.0.1:<service port>/api/google/oauth/callback`. When the browser runs on another machine, the person pastes the address it landed on.
 4. The service exchanges the code, keeps the refresh token in its secret store and never returns it or the client secret to any client.
 5. No project can read anything until the person turns a service on for it.
 
-Tokens never leave the machine running the SpecWithCode service.
+Tokens never leave the machine running the Persi service.
 
 ## Google Picker (shared client Drive access)
 
@@ -35,9 +35,9 @@ The Picker needs a browser API key from the same Cloud project, restricted to th
 
 ## Creating the client (once)
 
-1. In Google Cloud Console, create or pick a project for SpecWithCode (production: `specweave-studio`).
+1. In Google Cloud Console, create or pick a project for Persi (production: `specweave-studio`).
 2. Enable the Gmail API, Google Calendar API, Google Drive API and Google Picker API.
-3. Google Auth Platform > Branding: app name `SpecWithCode`, support email, home page `https://spec-weave.com/studio/`, privacy policy `https://spec-weave.com/privacy/`, terms `https://spec-weave.com/terms/`.
+3. Google Auth Platform > Branding: app name `Persi`, support email, home page `https://spec-weave.com/studio/`, privacy policy `https://spec-weave.com/privacy/`, terms `https://spec-weave.com/terms/`.
 4. Audience: External. Publish the app to **In production**. In Testing status Google expires refresh tokens after 7 days.
 5. Data access: `calendar.readonly`, `drive.file`, `gmail.send`. Do not add `gmail.readonly`, `drive.readonly` or `gmail.compose`; they would need a CASA audit.
 6. Clients > Create client > **Desktop app**, with **Use this client for an AI-powered agent** ticked. Copy the client ID and secret.
@@ -61,7 +61,7 @@ Google documents that an installed app's client secret cannot be kept secret, so
 
 `calendar.readonly` and `gmail.send` are sensitive, so the shared client needs Google's sensitive-scope verification (about ten business days by Google's estimate) and no CASA assessment. Until Google approves:
 
-- People see "Google hasn't verified this app" and continue through **Advanced > Go to SpecWithCode**.
+- People see "Google hasn't verified this app" and continue through **Advanced > Go to Persi**.
 - At most 100 Google accounts can ever connect.
 
 The submission needs the justifications per scope and an unlisted English demo video showing the consent screen with the app name, the client ID in the address bar, and each scope in use (Calendar read, a file picked in Google Picker, a reply sent after the Send click).

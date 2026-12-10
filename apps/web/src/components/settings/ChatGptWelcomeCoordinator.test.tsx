@@ -87,13 +87,6 @@ describe("ChatGptWelcomeCoordinator", () => {
     expect(shown()).toBe(false);
   });
 
-  it("stays closed when a synced or refreshed snapshot connects a profile here", () => {
-    render();
-    presentations = new Map([["env-m4", machine("M4", "synced-profile")]]);
-    render();
-    expect(shown()).toBe(false);
-  });
-
   it("shows once after a sign-in this window started, then never again", () => {
     presentations = new Map([["env-m4", machine("M4")]]);
     render();

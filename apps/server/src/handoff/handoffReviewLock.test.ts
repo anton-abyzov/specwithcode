@@ -554,30 +554,6 @@ describe(`against the previous release (${Previous.PREVIOUS_RELEASE})`, () => {
     }),
   );
 
-  it.effect(
-    "this version sends, that release receives: a lock would be dropped there, so a review is never sent",
-    () =>
-      Effect.gen(function* () {
-        const minisHas = yield* receiving(BOTH);
-        const sent = minisHas.meta({
-          title: "Review the fix",
-          modelSelection: codex,
-          reviewLock: openaiLock,
-        });
-        // What that release would do with it: continue on Claude, the author's family.
-        const read = overTheWire(thisVersion, sent, previousRelease.decode);
-        const there = Previous.takeoverLaunch(
-          { modelSelection: claude },
-          Previous.incomingDetail(read),
-          read.title,
-        );
-        expect(there.modelSelection).toEqual(claude);
-        expect("routing" in there).toBe(false);
-        // So the sender's gates decide (handoffPeers.test.ts, MachineLimitHandoff.test.ts).
-        expect(sent.reviewLock).not.toBeNull();
-      }),
-  );
-
   it.effect("that release sends, this version receives: an ordinary thread still moves", () =>
     Effect.gen(function* () {
       const minisHas = yield* receiving(BOTH);

@@ -1,15 +1,15 @@
-# SpecWithCode docs
+# Persi docs
 
-## Using SpecWithCode
+## Using Persi
 
-- [Install SpecWithCode](./user/install.md)
+- [Install Persi](./user/install.md)
 - [Welcome wizard](./user/welcome-wizard.md)
 - [Using the app](./user/using-the-app.md)
 - [Messages and context](./user/composer.md)
 - [Files in question answers](./user/question-attachments.md)
 - [Opening files and links](./user/opening-files-and-links.md)
 - [Working with threads](./user/thread-sidebar.md)
-- [Threads from older SpecWithCode versions](./user/thread-migration.md)
+- [Threads from older Persi versions](./user/thread-migration.md)
 - [Permission modes](./user/permission-modes.md)
 - [Team rules](./user/team-rules.md)
 - [Terminal history](./user/terminal.md)
@@ -41,12 +41,12 @@
 - [Linux worker on your own VPS](./user/linux-worker.md)
 - [Provision a machine](./user/provision-a-machine.md)
 - [Running in the background](./user/background-service.md)
-- [Updating SpecWithCode](./user/updating.md)
+- [Updating Persi](./user/updating.md)
 - Provider guides: [Codex](./user/providers-codex.md) · [Claude](./user/providers-claude.md) · [OpenCode](./user/providers-opencode.md) · [Antigravity](./user/providers-antigravity.md) · [Pi](./user/providers-pi.md) · [ACP](./user/providers-acp.md) · [Open models](./studio/open-models.md)
 
 ---
 
-## Working on SpecWithCode
+## Working on Persi
 
 Start with the [development runbook](./operations/development.md) and
 [contribution policy](../CONTRIBUTING.md).
@@ -66,7 +66,7 @@ source alone does not explain. Most code changes do not need an internal documen
 - [Resource telemetry](./internals/resource-telemetry.md)
 - [Product analytics](./internals/product-analytics.md)
 - [Environment auth](./internals/environment-auth.md)
-- [SpecWithCode Connect](./internals/studio-connect.md)
+- [Persi Connect](./internals/studio-connect.md)
 - [Assistant citations](./internals/assistant-citations.md)
 - [Mobile navigation](./internals/mobile-navigation.md)
 - [Mobile development lifecycle](./internals/mobile-development.md)
@@ -77,7 +77,7 @@ source alone does not explain. Most code changes do not need an internal documen
 ### Runbooks
 
 - [Development and local builds](./operations/development.md)
-- [SpecWithCode Connect setup](./operations/connect-setup.md)
+- [Persi Connect setup](./operations/connect-setup.md)
 - [Release](./operations/release.md)
 - [Observability](./operations/observability.md)
 - [The live database](./operations/live-database.md)

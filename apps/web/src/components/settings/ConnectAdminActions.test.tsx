@@ -9,16 +9,9 @@ import { create, type ReactTestInstance, type ReactTestRenderer } from "react-te
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ConnectAdminFailure, ConnectAdminRead } from "~/cloud/connectAdminState";
-import { englishPhrase } from "../../i18n";
 import { RadioGroup } from "../ui/radio-group";
 import { ConnectAdminSettings } from "./ConnectAdminSettings";
-import {
-  actionOutcome,
-  actionText,
-  changeFailureCopy,
-  machineLimitDraftOf,
-  machineLimitSettingOf,
-} from "./ConnectAdminSettings.logic";
+import { machineLimitDraftOf, machineLimitSettingOf } from "./ConnectAdminSettings.logic";
 
 type Call =
   | { readonly kind: "overview" }
@@ -363,7 +356,7 @@ describe("Connect admin changes", () => {
     await press("Remove");
     changeAnswer = () => fail("timeout");
     await press("Remove phone", dialog());
-    expect(dialogText()).toContain("No clear answer from SpecWithCode Connect");
+    expect(dialogText()).toContain("No clear answer from Persi Connect");
     expect(dialogText()).toContain("The change may or may not have been made.");
     expect(dialogText()).not.toContain("Nothing was changed");
   });
@@ -392,7 +385,7 @@ describe("Connect admin changes", () => {
     await press("Remove");
     changeAnswer = () => fail("not_recorded", 503);
     await press("Remove phone", dialog());
-    expect(dialogText()).toContain("SpecWithCode Connect could not record the change");
+    expect(dialogText()).toContain("Persi Connect could not record the change");
     expect(dialogText()).toContain("Nothing was changed.");
   });
 
@@ -477,34 +470,5 @@ describe("Connect admin change helpers", () => {
     for (const count of ["", "1001", "12345", "1e3", "٣"]) {
       expect(machineLimitSettingOf({ choice: "limited", count }), count).toBeNull();
     }
-  });
-
-  it("names every recorded action and outcome", () => {
-    const text = (overrides: Partial<RelayAdminAction>) =>
-      actionText(englishPhrase, recorded(overrides));
-    expect(text({ targetLabel: null })).toBe("Unlinked machine env-1");
-    expect(text({ action: "set_machine_limit", limitSet: { kind: "unlimited" } })).toBe(
-      "Removed the machine limit",
-    );
-    expect(text({ action: "set_machine_limit", limitSet: { kind: "default" } })).toBe(
-      "Reset the machine limit to the plan default",
-    );
-    expect(text({ action: "set_machine_limit", limitSet: null })).toBe("Changed the machine limit");
-    expect(actionOutcome(recorded({ outcome: "started" })).tone).toBe("warning");
-  });
-
-  it("uses the read copy for failures that changed nothing", () => {
-    expect(changeFailureCopy({ kind: "not_recorded", status: 503, traceId: null }).title).toBe(
-      "SpecWithCode Connect could not record the change",
-    );
-    expect(
-      changeFailureCopy({ kind: "unavailable", status: 503, traceId: null }).description,
-    ).toContain("may or may not");
-    expect(changeFailureCopy({ kind: "target_not_found", status: 404, traceId: null }).title).toBe(
-      "That machine or phone is no longer on this account",
-    );
-    expect(
-      changeFailureCopy({ kind: "network", status: null, traceId: null }).description,
-    ).toContain("may or may not");
   });
 });

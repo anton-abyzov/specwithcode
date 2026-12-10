@@ -19,10 +19,10 @@ const home = () => {
   return dir;
 };
 afterEach(() => homes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
-describe("SpecWithCode storage", () => {
+describe("Persi storage", () => {
   it("uses the public name for fresh installations", () => {
     const dir = home();
-    expect(STUDIO_NAME).toBe("SpecWithCode");
+    expect(STUDIO_NAME).toBe("Persi");
     expect(studioDefaultHome(dir)).toBe(join(dir, ".specwithcode"));
   });
   it.each(["userdata", "dev"])(
@@ -69,7 +69,7 @@ describe("SpecWithCode storage", () => {
   });
 });
 
-describe("SpecWithCode install directory", () => {
+describe("Persi install directory", () => {
   const legacyInstall = (dir: string) => join(dir, ".local", "share", "specweave-studio");
   it("uses <root>/install on a fresh machine", () => {
     const dir = home();
@@ -100,7 +100,7 @@ describe("SpecWithCode install directory", () => {
   });
 });
 
-describe("SpecWithCode identity homes", () => {
+describe("Persi identity homes", () => {
   it("uses the branded identity home by default", () => {
     const dir = home();
     expect(studioIdentityHome(dir, "m4")).toBe(join(dir, ".specwithcode", "m4"));

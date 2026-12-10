@@ -28,7 +28,6 @@ import {
   threadRepositoryPullRequest,
 } from "./BranchToolbar.logic";
 
-
 describe("resolvePreviousWorktreeSeed", () => {
   it("picks the most recently updated worktree thread", () => {
     expect(
@@ -677,6 +676,10 @@ describe("shouldIncludeBranchPickerItem", () => {
 describe("sanitizeNewRefName", () => {
   it("replaces a space with a dash", () => {
     expect(sanitizeNewRefName("new branch")).toBe("new-branch");
+  });
+
+  it("collapses a run of whitespace into a single dash", () => {
+    expect(sanitizeNewRefName("new   branch")).toBe("new-branch");
   });
 
   it("trims surrounding whitespace instead of turning it into dashes", () => {

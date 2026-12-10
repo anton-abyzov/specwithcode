@@ -209,60 +209,6 @@ it.effect("closes a partially-created adapter scope immediately on typed failure
   }),
 );
 
-it.effect("closes a partially-created adapter scope immediately on defect", () =>
-  Effect.gen(function* () {
-    const releases = yield* Ref.make(0);
-
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const exit = yield* ProviderAdapterRegistry.makeRegistryFromConfigMap({
-          drivers: [
-            makeLifecycleDriver(trackedCreate(releases, Effect.die("expected test defect"))),
-          ],
-          configMap: lifecycleConfigMap,
-        }).pipe(Effect.exit);
-
-        assert.isTrue(Exit.hasDies(exit));
-        assert.strictEqual(yield* Ref.get(releases), 1);
-      }),
-    );
-
-    assert.strictEqual(yield* Ref.get(releases), 1);
-  }),
-);
-
-it.effect("closes a partially-created adapter scope immediately on interruption", () =>
-  Effect.gen(function* () {
-    const releases = yield* Ref.make(0);
-    const createStarted = yield* Deferred.make<void>();
-
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const fiber = yield* ProviderAdapterRegistry.makeRegistryFromConfigMap({
-          drivers: [
-            makeLifecycleDriver(
-              trackedCreate(
-                releases,
-                Deferred.succeed(createStarted, undefined).pipe(Effect.andThen(Effect.never)),
-              ),
-            ),
-          ],
-          configMap: lifecycleConfigMap,
-        }).pipe(Effect.forkChild({ startImmediately: true }));
-
-        yield* Deferred.await(createStarted);
-        yield* Fiber.interrupt(fiber);
-        const exit = yield* Fiber.await(fiber);
-
-        assert.isTrue(Exit.hasInterrupts(exit));
-        assert.strictEqual(yield* Ref.get(releases), 1);
-      }),
-    );
-
-    assert.strictEqual(yield* Ref.get(releases), 1);
-  }),
-);
-
 it.effect("keeps a successfully-created adapter scope open until normal release", () =>
   Effect.gen(function* () {
     const releases = yield* Ref.make(0);

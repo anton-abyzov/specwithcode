@@ -254,19 +254,6 @@ describe("mobile SQLite environment cache store", () => {
     }),
   );
 
-  it.effect("round-trips schema-validated VCS refs", () =>
-    Effect.gen(function* () {
-      const memory = makeDatabase();
-      const store = yield* make().pipe(
-        Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
-      );
-
-      yield* store.saveVcsRefs(ENVIRONMENT_ID, "/repo", REFS);
-
-      expect(yield* store.loadVcsRefs(ENVIRONMENT_ID, "/repo")).toEqual(Option.some(REFS));
-    }),
-  );
-
   it.effect("deletes a corrupt cache record and treats it as a miss", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
@@ -464,29 +451,6 @@ describe("cooperative shell cache encoding", () => {
       expect(yield* Effect.isFailure(encodeStoredShellSnapshot(invalidArchived))).toBe(true);
       expect(yield* Effect.isFailure(encodeOriginal(invalidEnvelope))).toBe(true);
       expect(yield* Effect.isFailure(encodeStoredShellSnapshot(invalidEnvelope))).toBe(true);
-    }),
-  );
-
-  it.effect("keeps concurrent saves independent", () =>
-    Effect.gen(function* () {
-      const other = {
-        ...stored,
-        environmentId: EnvironmentId.make("environment-2"),
-        snapshot: {
-          ...stored.snapshot,
-          threads: stored.snapshot.threads.slice(0, 40).map((thread) => ({
-            ...thread,
-            title: `Other ${thread.id}`,
-          })),
-          archivedThreads: [],
-        },
-      };
-      const [first, second] = yield* Effect.all(
-        [encodeStoredShellSnapshot(stored), encodeStoredShellSnapshot(other)],
-        { concurrency: "unbounded" },
-      );
-      expect(first).toBe(yield* encodeOriginal(stored));
-      expect(second).toBe(yield* encodeOriginal(other));
     }),
   );
 

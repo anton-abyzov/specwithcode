@@ -3,7 +3,7 @@
  *
  * The cost basis is the Cost tab's, as in UsageMachineReport: transcript
  * records, each tied to the app thread that owns its native session, plus the
- * turns SpecWithCode recorded for drivers that keep no transcript, priced with
+ * turns Persi recorded for drivers that keep no transcript, priced with
  * the same table, overrides and aliases. Threads are tied to SpecWeave
  * increments through ThreadIncrementProgressService (the plan card's
  * resolver); increments closed, merged or with tasks done in the range are
@@ -304,7 +304,7 @@ const make = Effect.gen(function* () {
           return { owned, projects, threads, turns };
         }),
       )
-      .pipe(Effect.mapError(failed("SpecWithCode's own records could not be read.")));
+      .pipe(Effect.mapError(failed("Persi's own records could not be read.")));
 
     const sessionThread = new Map<string, string>();
     for (const row of snapshot.owned) {

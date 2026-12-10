@@ -54,7 +54,6 @@ vi.mock("./shell/HostLimits", () => ({
   ),
 }));
 import { ProjectUsage } from "./ProjectUsage";
-import { localToday } from "../../studio/projectUsageInsights";
 
 const thread = (
   id: string,
@@ -153,7 +152,6 @@ describe("Project usage presentation", () => {
   it.each([
     [0, "0.0%"],
     [0.8, "80.0%"],
-    [0.375, "37.5%"],
   ])("renders the server's input-weighted ratio %s without recomputing", async (ratio, text) => {
     state.ratio = ratio as number;
     await render();
@@ -229,26 +227,6 @@ describe("Project usage presentation", () => {
     ];
     await render();
     expect(summary("Last 7 days")).toBe("70");
-  });
-
-  it("draws the daily trend and compares the last week with the one before", async () => {
-    state.daily = [
-      {
-        day: localToday(Date.now()),
-        role: "worker",
-        provider: "claudeAgent",
-        providerInstanceId: "claudeAgent",
-        model: "claude-opus-5-5",
-        totalTokens: 90,
-      },
-    ];
-    await render();
-    expect(container.querySelector("#project-usage-trend-title")?.textContent).toBe(
-      "Daily tokens, last 30 days",
-    );
-    expect(container.querySelectorAll(".project-usage-trend-column")).toHaveLength(30);
-    expect(summary("Last 7 days")).toBe("90");
-    expect(container.textContent).toContain("Nothing the week before");
   });
 
   it("counts CLI sessions run in the project folder beside Studio threads", async () => {

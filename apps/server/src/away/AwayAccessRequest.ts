@@ -492,7 +492,7 @@ export const make = Effect.gen(function* () {
       if (answer.status === 404) {
         return yield* new AwayError({
           code: "failed",
-          message: `${target.label} runs an older SpecWithCode. Update it, then try again.`,
+          message: `${target.label} runs an older Persi. Update it, then try again.`,
         });
       }
       if (!answer.ok) {

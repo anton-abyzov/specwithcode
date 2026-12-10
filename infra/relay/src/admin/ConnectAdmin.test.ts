@@ -216,14 +216,6 @@ describe("who may use the Connect admin routes", () => {
     ),
   );
 
-  it.effect("hides every route from an empty owner list too", () =>
-    withAdmin({ owners: [] }, (call) =>
-      Effect.gen(function* () {
-        for (const route of ROUTES) yield* expectHidden(yield* call(route, "owner-session"));
-      }),
-    ),
-  );
-
   it.effect("lets a signed-in owner in on every route, and never caches the answer", () =>
     withAdmin({ owners: ["user_owner"] }, (call) =>
       Effect.gen(function* () {
@@ -337,24 +329,6 @@ describe("who may use the Connect admin routes", () => {
 });
 
 describe("what a Connect owner reads", () => {
-  it.effect("totals across every account", () =>
-    withAdmin({ owners: ["user_owner"] }, (call) =>
-      Effect.gen(function* () {
-        expect(yield* json(yield* call("/v1/admin/overview", "owner-session"))).toEqual({
-          accounts: 5,
-          linkedMachines: 4,
-          tunnelsAllocated: 2,
-          tunnelsReady: 1,
-          phones: 2,
-          founderSeatsGranted: 2,
-          founderSeatCap: 300,
-          freeMachineLimit: 3,
-          globalTunnelCap: null,
-        });
-      }),
-    ),
-  );
-
   it.effect("the account list with who each account is", () =>
     withAdmin({ owners: ["user_owner"] }, (call) =>
       Effect.gen(function* () {

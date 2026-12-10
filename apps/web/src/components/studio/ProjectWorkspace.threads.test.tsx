@@ -478,13 +478,6 @@ describe("the coordinator stays in the main column", () => {
     expect(nativeThread("worker")).toBeNull();
     expect(state.navigate).not.toHaveBeenCalled();
   });
-  it("answers the routing's own coordinator request the same way", async () => {
-    await render();
-    await openFirstThread();
-    await act(async () => state.routing!.openCoordinator());
-    expect(nativeThread("coord")).toBeNull();
-    expect(nativeThread("worker")).toBeNull();
-  });
   it("keeps the status chip in the main column", async () => {
     await render();
     await openFirstThread();

@@ -55,7 +55,7 @@ export const TOOL_LABELS: Record<EditableTool, string> = {
   windsurf: "Windsurf",
   antigravity: "Antigravity",
 };
-/** Tools with their own off switch; the others park the entry in SpecWithCode's state. */
+/** Tools with their own off switch; the others park the entry in Persi's state. */
 const NATIVE_SWITCH = new Set<EditableTool>(["codex", "opencode"]);
 
 /** A configuration file as read: null text when it does not exist yet. */
@@ -70,7 +70,7 @@ export interface FileState {
 export interface ManageContext {
   readonly tools: Readonly<Partial<Record<EditableTool, FileState>>>;
   readonly claudeSettings: FileState;
-  /** SpecWithCode's store of turned-off entries; null when this host has no state folder. */
+  /** Persi's store of turned-off entries; null when this host has no state folder. */
   readonly parked: FileState | null;
   readonly digest: (name: string) => string;
   /** Skills each Codex plugin name ships across its cached installs, local or account. */
@@ -225,7 +225,7 @@ export function plan(input: NativeConnectionApplyInput, context: ManageContext):
       : null;
   };
   const parkedFile = (entries: ReadonlyArray<unknown>, line: string): PlannedFile => ({
-    label: "SpecWithCode",
+    label: "Persi",
     path: context.parked!.path,
     before: context.parked!.text,
     after: serializeParked(entries),

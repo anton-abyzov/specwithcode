@@ -420,7 +420,7 @@ export function NativeConnectionsPanel({
                 data-testid="add-server-update"
               >
                 <p className="text-sm font-medium">
-                  {tx("Update SpecWithCode on {machine} to add servers from here.", { machine })}
+                  {tx("Update Persi on {machine} to add servers from here.", { machine })}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {tx(
@@ -450,7 +450,7 @@ export function NativeConnectionsPanel({
               <div className="space-y-1 pt-2">
                 <p>
                   {tx(
-                    "SpecWithCode reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.",
+                    "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.",
                     { machine },
                   )}
                 </p>

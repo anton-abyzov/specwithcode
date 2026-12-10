@@ -323,7 +323,7 @@ function AddToMachineBody({
   const blocker = !connected
     ? `${destName} is not connected. Connect it, then try again.`
     : !checksSupported
-      ? `${destName} needs a newer SpecWithCode to add projects. Update SpecWithCode on ${destName}, then try again.`
+      ? `${destName} needs a newer Persi to add projects. Update Persi on ${destName}, then try again.`
       : !urls
         ? tx(
             "This project has no Git remote, so {machine} has nothing to clone from. Copy its folder there instead: the machine menu > Add to another machine… > Copy the whole folder.",
@@ -748,7 +748,7 @@ function SetupFields(props: {
           <p className="text-muted-foreground text-xs" data-slot="add-consolidate">
             {props.linkSupported
               ? `That folder is already a checkout of this repository. Link and consolidate brings your changes from ${props.sourceName} into it, shows you a preview first, and can be undone.`
-              : `That folder is already a checkout of this repository, but linking needs a newer SpecWithCode on both machines.`}
+              : `That folder is already a checkout of this repository, but linking needs a newer Persi on both machines.`}
           </p>
         )}
       </div>

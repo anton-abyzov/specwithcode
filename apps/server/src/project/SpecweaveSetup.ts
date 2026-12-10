@@ -1,7 +1,7 @@
 /**
  * SpecweaveSetup - turns SpecWeave on for a project folder, and only when the
  * person asks: the "Use SpecWeave" box on a new project, or "Set up
- * SpecWeave" in Project settings. SpecWithCode never runs it on its own.
+ * SpecWeave" in Project settings. Persi never runs it on its own.
  *
  * It runs the person's own `specweave` CLI (`specweave init --quick --adapter
  * claude`), or the current 3.x release through npx when none is installed.
@@ -49,8 +49,8 @@ const NPM_PREFIX_TIMEOUT = Duration.seconds(10);
 /** Why nothing ran, and a fix that needs no sudo and no reinstall. */
 export const specweaveUnavailableDetail = (platform: NodeJS.Platform): string =>
   platform === "win32"
-    ? "SpecWeave needs Node.js, and SpecWithCode found neither specweave nor npx on this machine. Install Node.js from nodejs.org, then try again."
-    : 'SpecWeave needs Node.js, and SpecWithCode found neither specweave nor npx on this machine (it looked on its PATH, in ~/.local/bin and in the fnm, nvm, volta and npm folders). Install Node.js, or if a terminal already has it run: mkdir -p ~/.local/bin && ln -sf "$(command -v node)" "$(command -v npx)" ~/.local/bin/ and try again.';
+    ? "SpecWeave needs Node.js, and Persi found neither specweave nor npx on this machine. Install Node.js from nodejs.org, then try again."
+    : 'SpecWeave needs Node.js, and Persi found neither specweave nor npx on this machine (it looked on its PATH, in ~/.local/bin and in the fnm, nvm, volta and npm folders). Install Node.js, or if a terminal already has it run: mkdir -p ~/.local/bin && ln -sf "$(command -v node)" "$(command -v npx)" ~/.local/bin/ and try again.';
 
 /** The refusal older clients get for a folder outside Git, word for word. */
 export const NOT_A_REPOSITORY_DETAIL =

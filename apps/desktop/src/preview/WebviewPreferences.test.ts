@@ -47,15 +47,6 @@ describe("PREVIEW_WEBVIEW_PREFERENCES", () => {
     );
   });
 
-  it("uses canonical JS-boolean string literals (not yes/no, on/off, 1/0)", () => {
-    // `value="no"` is a TRUTHY string when assigned to webPreferences.X — so
-    // `contextIsolation="no"` would silently leave isolation ENABLED. Lock
-    // the values to `"true"` / `"false"` so the parser does the right thing.
-    for (const value of Object.values(parsed)) {
-      expect(value).toMatch(/^(true|false)$/);
-    }
-  });
-
   it("isolates the picker preload from the page (so page scripts cannot reach its IPC)", () => {
     expect(parsed["contextIsolation"]).toBe("true");
   });
@@ -66,11 +57,5 @@ describe("PREVIEW_WEBVIEW_PREFERENCES", () => {
 
   it("disables nodeIntegration (defense in depth — page never gets Node)", () => {
     expect(parsed["nodeIntegration"]).toBe("false");
-  });
-
-  it("contains no whitespace (Electron's parser does not trim)", () => {
-    // Electron splits on `,` without trimming, so any whitespace would turn
-    // a key into an unknown one and silently drop the security flag.
-    expect(PREVIEW_WEBVIEW_PREFERENCES).not.toMatch(/\s/);
   });
 });

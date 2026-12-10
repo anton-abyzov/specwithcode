@@ -21,7 +21,7 @@ done
 resources=$(cd "$(dirname "$self")/.." && pwd -P)
 root=$(dirname "$resources")
 exe=''
-for candidate in "$root/MacOS/SpecWithCode" "$root/MacOS/SpecWithCode (Nightly)" "$root/specweave-studio-desktop"; do
+for candidate in "$root/MacOS/Persi" "$root/MacOS/Persi (Nightly)" "$root/MacOS/SpecWithCode" "$root/MacOS/SpecWithCode (Nightly)" "$root/specweave-studio-desktop"; do
   if [ -f "$candidate" ] && [ -x "$candidate" ]; then
     exe=$candidate
     break

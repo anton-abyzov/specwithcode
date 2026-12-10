@@ -419,7 +419,7 @@ const shipSet = (input: {
         return yield* new HandoffPeerError({
           code: "invalid",
           check: "version",
-          message: `Needs update: this thread works in ${members.length} repositories, and ${input.destinationLabel} runs a SpecWithCode that moves one repository per thread. Update SpecWithCode on ${input.destinationLabel} first. Nothing was sent.`,
+          message: `Needs update: this thread works in ${members.length} repositories, and ${input.destinationLabel} runs a Persi that moves one repository per thread. Update Persi on ${input.destinationLabel} first. Nothing was sent.`,
           uncertain: false,
           needsUpdate: true,
         });

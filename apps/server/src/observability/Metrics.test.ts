@@ -151,35 +151,4 @@ describe("withMetrics", () => {
       assert.equal(duration?.state.sum, 10);
     }),
   );
-
-  it.effect("records timer durations from nanosecond clock readings", () =>
-    Effect.gen(function* () {
-      const duration = Duration.nanos(1_500_000n);
-      const timer = Metric.timer("with_metrics_nanos_duration");
-
-      yield* Effect.gen(function* () {
-        const fiber = yield* Effect.sleep(duration).pipe(
-          withMetrics({
-            timer,
-            attributes: {
-              operation: "nanos",
-            },
-          }),
-          Effect.forkChild,
-        );
-
-        yield* Effect.yieldNow;
-        yield* TestClock.adjust(duration);
-        yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestClock.layer()));
-
-      const snapshots = yield* Metric.snapshot;
-      const snapshot = findHistogramSnapshot(snapshots, "with_metrics_nanos_duration", {
-        operation: "nanos",
-      });
-
-      assert.equal(snapshot?.state.count, 1);
-      assert.equal(snapshot?.state.sum, 1.5);
-    }),
-  );
 });

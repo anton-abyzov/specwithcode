@@ -84,7 +84,7 @@ it.effect("a new device waits with one 6-character code until the owner types it
       const code = refusedCode(first);
       expect(code).toMatch(CODE);
       expect(first).toMatchObject({
-        message: `Open SpecWithCode on this machine and type this code: ${code}`,
+        message: `Open Persi on this machine and type this code: ${code}`,
       });
       // One request per key: asking again shows the same code.
       expect(refusedCode(yield* trust.check(connect("phone-key")))).toBe(code);
@@ -393,7 +393,7 @@ it.effect("a waiting device is named from its session, never by the pairing link
         label: "A Mac",
         named: false,
         system: "macOS",
-        app: "SpecWithCode 1.0.338",
+        app: "Persi 1.0.338",
       });
       // The device sends its own name later: the request follows it.
       yield* trust.check({ ...session, clientLabel: "M5" });
@@ -409,7 +409,7 @@ it.effect("a waiting device is named from its session, never by the pairing link
         label: "M5",
         named: true,
         system: "macOS",
-        app: "SpecWithCode 1.0.338",
+        app: "Persi 1.0.338",
       });
       expect(approved.device?.firstSeenAt).toBe(waiting?.askedAt);
       const listed = JSON.stringify(yield* trust.snapshot);
@@ -872,7 +872,7 @@ it.effect("a list written before short IDs loads unchanged and is listed with th
             deviceType: "mobile",
             named: false,
             system: "iOS",
-            app: "SpecWithCode",
+            app: "Persi",
             firstSeenAt: "2026-11-17T23:39:59.000Z",
             approvedAt: "2026-11-17T23:42:28.000Z",
             approvedBy: "the update",

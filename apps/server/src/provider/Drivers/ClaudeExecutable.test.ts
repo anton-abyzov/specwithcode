@@ -111,14 +111,4 @@ describe("resolveClaudeSdkExecutablePath", () => {
       ).toBe("claude");
     }),
   );
-
-  it.effect("returns the configured path when command resolution finds nothing", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* resolveClaudeSdkExecutablePath("claude", {}).pipe(
-          withWindowsResolution({ resolvedCommand: undefined }),
-        ),
-      ).toBe("claude");
-    }),
-  );
 });

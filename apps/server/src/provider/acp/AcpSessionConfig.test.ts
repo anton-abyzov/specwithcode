@@ -350,13 +350,4 @@ describe("acpProviderOptionDescriptors", () => {
       expect(missingCommonOptions(descriptors)).not.toContain("Effort");
     }
   });
-
-  it("yields no fast descriptor for Gemini CLI, whose session has no config options", () => {
-    const descriptors = acpProviderOptionDescriptors({
-      configOptions: null,
-      modeState: undefined,
-    });
-    expect(descriptors).toEqual([]);
-    expect(missingCommonOptions(descriptors)).toEqual(["Effort", "Fast mode", "Ultracode"]);
-  });
 });

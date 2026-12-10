@@ -5,7 +5,7 @@ import type { TrendDay } from "../../studio/projectUsageInsights";
 import { niceScale } from "../usage/UsageProviderChart";
 
 const SERIES = [
-  { key: "threads", label: "SpecWithCode threads", color: "var(--usage-series-threads)" },
+  { key: "threads", label: "Persi threads", color: "var(--usage-series-threads)" },
   { key: "cli", label: "CLI sessions", color: "var(--usage-series-cli)" },
 ] as const;
 

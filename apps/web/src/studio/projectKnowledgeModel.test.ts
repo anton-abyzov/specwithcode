@@ -224,7 +224,7 @@ describe("project knowledge presentation", () => {
     expect(knowledgeAccess({ ...ready, files: "denied" })).toBe("permission");
     expect(knowledgeAccess({ ...ready, read: "unknown" })).toBe("unknown");
     expect(knowledgeAccessProblem("update", "Mac mini")).toBe(
-      "Update SpecWithCode on Mac mini to see this project's knowledge.",
+      "Update Persi on Mac mini to see this project's knowledge.",
     );
     expect(knowledgeAccessProblem("permission", "Mac mini")).toContain("read files");
     expect(knowledgeAccessProblem("ready", "Mac mini")).toBeNull();

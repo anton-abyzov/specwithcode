@@ -543,7 +543,7 @@ describe("project folder placement", () => {
   it("sets SpecWeave up only after the person confirms what it adds", async () => {
     state.specweaveSetUp.mockResolvedValue({ _tag: "Success", value: { alreadySetUp: false } });
     await render("general", true, { kind: "code" });
-    expect(container.textContent).toContain("Off. SpecWithCode's own plan and memory are used");
+    expect(container.textContent).toContain("Off. Persi's own plan and memory are used");
     await click("Set up SpecWeave");
     expect(state.specweaveSetUp).not.toHaveBeenCalled();
     expect(container.textContent).toContain("AGENTS.md");

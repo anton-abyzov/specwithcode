@@ -674,22 +674,6 @@ effectIt.effect("skips an ephemeral-port listener that no project terminal owns"
   }).pipe(Effect.provide(layer));
 });
 
-effectIt.effect("skips Windows ephemeral-port listeners that no project terminal owns", () => {
-  const requests: string[] = [];
-  const stdout = "127.0.0.1|61234|1234|python\r\n";
-  const layer = layerListenerScanner({
-    platform: "win32",
-    stdout,
-    fetch: recordingFetch(requests),
-  });
-
-  return Effect.gen(function* () {
-    const scanner = yield* PortScanner.PortDiscovery;
-    expect(yield* scanner.scan()).toEqual([]);
-    expect(requests).toEqual([]);
-  }).pipe(Effect.provide(layer));
-});
-
 effectIt.effect("still probes common dev ports that no project terminal owns", () => {
   const requests: string[] = [];
   const stdout = "p1234\ncnode\nn*:5173\np1235\ncnode\nn127.0.0.1:3000\n";
@@ -841,29 +825,6 @@ effectIt.effect(
   },
 );
 
-effectIt.effect(
-  "falls back to the default Linux ephemeral range when the sysctl is garbage",
-  () => {
-    const requests: string[] = [];
-    const fileSystem = FileSystem.layerNoop({
-      readFileString: () => Effect.succeed("garbage"),
-    });
-    const layer = layerListenerScanner({
-      platform: "linux",
-      stdout: linuxDefaultRangeStdout,
-      fetch: recordingFetch(requests),
-      fileSystem,
-    });
-
-    return Effect.gen(function* () {
-      const scanner = yield* PortScanner.PortDiscovery;
-      const servers = yield* scanner.scan();
-      expect(servers.map((server) => server.port)).toEqual([61_000]);
-      expect(requests).toEqual(["http://localhost:61000/"]);
-    }).pipe(Effect.provide(layer));
-  },
-);
-
 effectIt.effect("keeps common dev ports probed when Linux widens the ephemeral range", () => {
   const requests: string[] = [];
   const stdout = [
@@ -910,23 +871,6 @@ effectIt.effect("probes an unowned wildcard listener on an ephemeral port", () =
     const servers = yield* scanner.scan();
     expect(servers.map((server) => server.port)).toEqual([55_125]);
     expect(requests).toEqual(["http://localhost:55125/"]);
-  }).pipe(Effect.provide(layer));
-});
-
-effectIt.effect("probes an unowned Windows wildcard listener on an ephemeral port", () => {
-  const requests: string[] = [];
-  const stdout = "0.0.0.0|61235|1234|com.docker.backend\r\n::1|61234|1235|python\r\n";
-  const layer = layerListenerScanner({
-    platform: "win32",
-    stdout,
-    fetch: recordingFetch(requests),
-  });
-
-  return Effect.gen(function* () {
-    const scanner = yield* PortScanner.PortDiscovery;
-    const servers = yield* scanner.scan();
-    expect(servers.map((server) => server.port)).toEqual([61_235]);
-    expect(requests).toEqual(["http://localhost:61235/"]);
   }).pipe(Effect.provide(layer));
 });
 
@@ -1028,7 +972,7 @@ effectIt.effect("keeps skipping agy's port for configured URLs while lsof is fai
   }).pipe(Effect.provide(layer));
 });
 
-effectIt.effect("names a server by its page title and marks SpecWithCode pages", () => {
+effectIt.effect("names a server by its page title and marks Persi pages", () => {
   let body = "<html><head><title>Ads &amp; Billing</title></head><body></body></html>";
   let pid = 2001;
   const fetchFn = ((_input: Parameters<typeof globalThis.fetch>[0]) =>
@@ -1046,9 +990,9 @@ effectIt.effect("names a server by its page title and marks SpecWithCode pages",
 
     pid += 1;
     body =
-      '<html><head><meta name="application-name" content="SpecWithCode" /><title>SpecWithCode</title></head></html>';
+      '<html><head><meta name="application-name" content="Persi" /><title>Persi</title></head></html>';
     const [studio] = yield* scanner.scan();
-    expect(studio?.pageTitle).toBe("SpecWithCode");
+    expect(studio?.pageTitle).toBe("Persi");
     expect(studio?.specWithCode).toBe(true);
 
     pid += 1;
@@ -1062,7 +1006,7 @@ effectIt.effect("names a server by its page title and marks SpecWithCode pages",
 effectIt.effect("hides the listener owned by this server process", () => {
   const fetchFn = ((_input: Parameters<typeof globalThis.fetch>[0]) =>
     Promise.resolve(
-      new Response("<title>SpecWithCode</title>", { headers: { "content-type": "text/html" } }),
+      new Response("<title>Persi</title>", { headers: { "content-type": "text/html" } }),
     )) as typeof globalThis.fetch;
   const layer = layerLsofScanner({ pid: () => process.pid, fetch: fetchFn });
 

@@ -49,7 +49,7 @@ export function designLinkReach(link: string): {
   return isLoopbackHostname(hostname)
     ? {
         loopback: true,
-        text: "This link opens on this computer only. On a paired device, open the design from SpecWithCode there.",
+        text: "This link opens on this computer only. On a paired device, open the design from Persi there.",
       }
     : { loopback: false, text: "Works on this machine and your paired devices." };
 }

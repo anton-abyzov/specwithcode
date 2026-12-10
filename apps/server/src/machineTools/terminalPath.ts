@@ -42,6 +42,7 @@ const COMMANDS = [
   "gh",
   "specwithcode",
   "specweave-studio",
+  "persi",
 ] as const;
 
 /** The commands the commands folder links: the block's commands plus npx. */
@@ -283,8 +284,8 @@ export function terminalPathBlock(dirs: ReadonlyArray<string>, home: string): st
   if (listed.length === 0) return null;
   return [
     TERMINAL_PATH_START,
-    "# Lets Terminal run claude, codex, specweave and the tools SpecWithCode installed.",
-    "# Turn it off in SpecWithCode: Settings > General > Use these commands in Terminal.",
+    "# Lets Terminal run claude, codex, specweave and the tools Persi installed.",
+    "# Turn it off in Persi: Settings > General > Use these commands in Terminal.",
     `${LOOP_START}${listed.map((dir) => shellWord(dir, home)).join(" ")}${LOOP_END}`,
     '  case ":$PATH:" in *":$_swc_dir:"*) ;; *) PATH="$PATH:$_swc_dir" ;; esac',
     "done",

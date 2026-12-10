@@ -204,7 +204,7 @@ const AddDeviceDialog = lazyFeature(() =>
  * Settings, Usage and Pull Requests live in its menu, along with the add
  * dialog for a phone or a computer and the way to Settings > Machines. On Settings, Usage or
  * Pull Requests it shrinks to its avatar beside the Back button. `connect` is
- * null in builds without SpecWithCode Connect.
+ * null in builds without Persi Connect.
  */
 export function AccountMenu({
   compact,

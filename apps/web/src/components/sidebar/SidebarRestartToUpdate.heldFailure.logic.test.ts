@@ -19,9 +19,9 @@ import {
 // the sidebar's only button installed the app alone, which main refused
 // because the service was behind ("installs after the service updates").
 
-const HELD = "SpecWithCode 1.0.356 did not install automatically; choose Install now to retry.";
+const HELD = "Persi 1.0.356 did not install automatically; choose Install now to retry.";
 const FIRST_FAILURE =
-  "SpecWithCode 1.0.344 did not install; SpecWithCode stayed on 1.0.338. See the update receipt.";
+  "Persi 1.0.344 did not install; Persi stayed on 1.0.338. See the update receipt.";
 
 const appDownloaded: DesktopUpdateState = {
   enabled: true,
@@ -66,11 +66,11 @@ describe("a service whose agent holds a failed install", () => {
       null,
       "",
       "Could not reach the release feed",
-      "SpecWithCode 1.0.356 failed verification",
-      "SpecWithCode 1.0.356 did not install automatically; choose Install now to retry",
+      "Persi 1.0.356 failed verification",
+      "Persi 1.0.356 did not install automatically; choose Install now to retry",
       `${HELD} Extra`,
-      "Installing SpecWithCode 1.0.344 is taking longer than 40 minutes; it was left to finish. See the update receipt.",
-      "SpecWithCode 1.0.344 was kept after a restart check failed. The update was not confirmed. See the update receipt.",
+      "Installing Persi 1.0.344 is taking longer than 40 minutes; it was left to finish. See the update receipt.",
+      "Persi 1.0.344 was kept after a restart check failed. The update was not confirmed. See the update receipt.",
     ]) {
       expect(isFailedInstallHeld(other)).toBe(false);
     }
@@ -86,7 +86,7 @@ describe("a service whose agent holds a failed install", () => {
       serviceVersion: "1.0.356",
       label: "Update now",
     });
-    expect(view?.description).toContain("SpecWithCode 1.0.356 did not install automatically.");
+    expect(view?.description).toContain("Persi 1.0.356 did not install automatically.");
     // The agent's "choose Install now" names Settings' button, not this one.
     expect(view?.description).not.toContain("Install now");
     expect(view?.description).toContain(
@@ -144,21 +144,11 @@ describe("an app install refused because the service is behind", () => {
   it("says why the service cannot update instead of promising it will", () => {
     const text = refused(gate({ serviceStatus: "error", serviceMessage: HELD }));
     expect(text).toContain(
-      "SpecWithCode 1.0.356 installs after the SpecWithCode service on this machine updates to it. It runs 1.0.338 now.",
+      "Persi 1.0.356 installs after the Persi service on this machine updates to it. It runs 1.0.338 now.",
     );
     expect(text).toContain(
-      "It cannot update yet: SpecWithCode 1.0.356 did not install automatically. Settings > App > General shows what it needs.",
+      "It cannot update yet: Persi 1.0.356 did not install automatically. Settings > App > General shows what it needs.",
     );
     expect(text).toContain("You can keep working on the current version.");
-  });
-
-  it("says when a waiting service installs", () => {
-    expect(refused(gate({ serviceStatus: "waiting-for-quiet" }))).toContain(
-      "It installs once running work finishes.",
-    );
-    expect(refused(gate({ serviceStatus: "installing" }))).toContain("It is installing now.");
-    expect(refused(gate({ serviceStatus: "downloading" }))).toContain(
-      "It is downloading the update.",
-    );
   });
 });

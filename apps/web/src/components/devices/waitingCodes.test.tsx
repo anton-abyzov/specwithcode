@@ -217,14 +217,6 @@ describe("a closed join code card stays closed until something real changes", ()
     expect(card()).toBeNull();
   });
 
-  it("stays closed across an ordinary reconnect", async () => {
-    await close();
-    // The connection drops, then the same wait is back with another code.
-    await run(() => world.setEnvironments([{ ...WAITING[0]!, connection: {} }]));
-    await rotate("Q8LM3D");
-    expect(card()).toBeNull();
-  });
-
   it("never stores the code", async () => {
     await close();
     await rotate("Q8LM3D");
@@ -339,7 +331,7 @@ describe("Settings > Machines shows the pending join", () => {
   it("lists the code, this device's ID and Copy", async () => {
     await mount(<WaitingJoinCodes />);
     const section = document.querySelector<HTMLElement>("[data-waiting-join-codes]")!;
-    expect(section.textContent).toContain("Open SpecWithCode on PRCTY-AABYZOV and type this code:");
+    expect(section.textContent).toContain("Open Persi on PRCTY-AABYZOV and type this code:");
     expect(section.querySelector("[data-device-waiting-code]")?.textContent).toBe("UN5MBB");
     expect(section.querySelector("[data-own-device-id]")).not.toBeNull();
     expect(

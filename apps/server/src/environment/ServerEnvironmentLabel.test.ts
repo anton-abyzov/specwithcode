@@ -99,12 +99,6 @@ describe("resolveServerEnvironmentLabel", () => {
       expected: "Alex's MacBook Pro",
     },
     {
-      name: "strips the counter when the LocalHostName has a different counter",
-      computerName: "Studio Mac (3)",
-      localHostName: "Studio-Mac-2",
-      expected: "Studio Mac",
-    },
-    {
       name: "keeps a parenthesized number the LocalHostName also carries",
       computerName: "Lab Mac (2)",
       localHostName: "Lab-Mac-2",

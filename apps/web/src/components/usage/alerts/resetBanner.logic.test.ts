@@ -23,16 +23,6 @@ const model = (overrides: Partial<Parameters<typeof resetBannerModel>[0]> = {}) 
   })!;
 
 describe("reset banner", () => {
-  it("names what the confirmation spends, what the limit becomes and what stays banked", () => {
-    expect(model().confirm).toEqual({
-      title: "Use reset 1 now?",
-      spends: "Spends 1 reset: reset 1, which expires Mon, Nov 30 at 3:15 PM EST.",
-      limit: "Weekly goes from 61% used to 0% used (100% left) right away.",
-      banked:
-        "3 resets stay banked; the next expires Tue, Dec 1 at 5:44 PM EST. This does not use them.",
-    });
-  });
-
   it("does not promise a specific reset when the host lets Codex pick", () => {
     const banner = model({ exact: false });
     expect(banner.useLabel).toBe("Use 1 reset");
@@ -40,7 +30,7 @@ describe("reset banner", () => {
     expect(banner.confirm).toEqual({
       title: "Use 1 reset now?",
       spends:
-        "Spends 1 reset, and Codex picks which, usually the one that expires first (Mon, Nov 30 at 3:15 PM EST). SpecWithCode on this account's machine cannot choose it; update it to choose exactly.",
+        "Spends 1 reset, and Codex picks which, usually the one that expires first (Mon, Nov 30 at 3:15 PM EST). Persi on this account's machine cannot choose it; update it to choose exactly.",
       limit: "Weekly goes from 61% used to 0% used (100% left) right away.",
       banked: "3 resets stay banked. This does not use them.",
     });

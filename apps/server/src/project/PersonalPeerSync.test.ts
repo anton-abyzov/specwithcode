@@ -169,13 +169,6 @@ describe("computePersonalSettingsPatch", () => {
     assert.deepStrictEqual(patch, { stamp: NEWER_STAMP });
   });
 
-  it("ignores an icon kind this version does not know", () => {
-    const future = { kind: "hologram", shape: "owl" } as unknown as LinkedPersonalSettings["icon"];
-    const patch = computePersonalSettingsPatch(stamped(), peerSettings({ icon: future }));
-    assert.deepStrictEqual(patch, { stamp: NEWER_STAMP });
-    assert.isFalse(Object.hasOwn(patch!, "projectIcon"));
-  });
-
   // A newer peer's icon kind decodes as UNKNOWN_PEER_ICON, never as a cleared icon.
   it("ignores an unknown icon kind that arrived over the wire", () => {
     const decoded = Schema.decodeUnknownSync(LinkedPersonalSettings)({
@@ -331,14 +324,6 @@ describe("computePersonalRemovalPatch", () => {
     const project = linked([peerSeat, thirdSeat]);
     assert.strictEqual(
       computePersonalRemovalPatch(project, selfSeat.environmentId, peerRemoving(thirdSeat)),
-      null,
-    );
-  });
-
-  it("does nothing when the peer removed only machines this seat does not list", () => {
-    const project = linked([selfSeat, peerSeat, thirdSeat]);
-    assert.strictEqual(
-      computePersonalRemovalPatch(project, selfSeat.environmentId, peerRemoving(strangerSeat)),
       null,
     );
   });

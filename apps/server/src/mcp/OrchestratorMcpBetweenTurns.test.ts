@@ -1,5 +1,5 @@
 // A provider's own background agents and workflows (Claude Code's background
-// Agent and Workflow tools, Codex subagents) keep calling SpecWithCode's MCP
+// Agent and Workflow tools, Codex subagents) keep calling Persi's MCP
 // tools after the turn that started them ended. These run the real
 // orchestrator and MCP service against a coordinator whose turn completed.
 import { fixtureProjectDatabase, projectFixture } from "../project/ProjectWorkspace.testkit.ts";

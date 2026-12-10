@@ -31,7 +31,7 @@ const ACTIONS: ReadonlyArray<{ readonly id: ServerRowAction; readonly label: str
 
 const toolLabel = (tool: NativeTool) => toolLabels[tool];
 
-/** Where the entries SpecWithCode does not edit come from, one line per source. */
+/** Where the entries Persi does not edit come from, one line per source. */
 function originLines(row: ServerListRow, tx: ReturnType<typeof useTx>): ReadonlyArray<string> {
   const lines = new Set<string>();
   for (const entry of row.entries) {

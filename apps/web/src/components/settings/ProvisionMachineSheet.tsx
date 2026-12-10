@@ -116,7 +116,7 @@ function Readback({
           <p className="text-xs text-muted-foreground">
             {renderRich(
               tx(
-                "SpecWithCode never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.",
+                "Persi never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.",
               ),
               { environmentLabel: environmentLabel },
             )}
@@ -191,7 +191,7 @@ export function ProvisionMachineSheet({
       setPreviewError(
         cause instanceof Error && cause.message
           ? cause.message
-          : `${environmentLabel} could not be checked. It may run an older SpecWithCode.`,
+          : `${environmentLabel} could not be checked. It may run an older Persi.`,
       );
       return;
     }
@@ -223,7 +223,7 @@ export function ProvisionMachineSheet({
           <SheetDescription>
             {renderRich(
               tx(
-                "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the SpecWithCode server there, signs in, allows workers or turns on billing.",
+                "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the Persi server there, signs in, allows workers or turns on billing.",
               ),
               { environmentLabel: environmentLabel },
             )}

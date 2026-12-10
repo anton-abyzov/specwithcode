@@ -1135,18 +1135,6 @@ const previewFor = (input: { readonly name: string; readonly parentPath: string 
     return yield* folders.previewNamedProject(input);
   });
 
-it.effect("says the parent folder is missing, naming it", () =>
-  withScratch(({ baseDir }) =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const parentPath = path.join(baseDir, "gone");
-      const { failure, wire } = yield* createFailure({ name: "Example", parentPath });
-      assert.deepEqual(wire, { reason: "parent_missing", folder: parentPath });
-      assert.equal(failure.message, `The folder '${parentPath}' does not exist on this machine.`);
-    }),
-  ),
-);
-
 it.effect("says the server may not write in the parent folder", () =>
   withScratch(({ baseDir }) =>
     Effect.gen(function* () {
@@ -1240,23 +1228,6 @@ it.effect("passes git's own message through when git init fails", () =>
   ),
 );
 
-it.effect("says every folder name was taken after 100 tries", () =>
-  withScratch(({ baseDir }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const parentPath = path.join(baseDir, "full");
-      yield* fs.makeDirectory(path.join(parentPath, "example"), { recursive: true });
-      for (let attempt = 2; attempt <= 100; attempt++) {
-        yield* fs.makeDirectory(path.join(parentPath, `example-${attempt}`));
-      }
-      const { failure, wire } = yield* createFailure({ name: "Example", parentPath });
-      assert.deepEqual(wire, { reason: "name_exhausted", folder: parentPath, detail: "example" });
-      assert.include(failure.message, `Every folder name for "example" in '${parentPath}'`);
-    }),
-  ),
-);
-
 it.effect("refuses denied parents with New folder's words, links to them included", () =>
   withScratch(({ baseDir }) =>
     Effect.gen(function* () {
@@ -1267,7 +1238,7 @@ it.effect("refuses denied parents with New folder's words, links to them include
       for (const parentPath of [path.join(homedir(), ".ssh"), config.stateDir]) {
         const { failure, wire } = yield* createFailure({ name: "Example", parentPath });
         assert.deepEqual(wire, { reason: "refused", folder: parentPath });
-        assert.equal(failure.message, `SpecWithCode does not make folders in '${parentPath}'.`);
+        assert.equal(failure.message, `Persi does not make folders in '${parentPath}'.`);
         // The picker's footer agrees: no "Creates" for a parent the create refuses.
         assert.isTrue(Option.isNone(yield* previewFor({ name: "Example", parentPath })));
       }

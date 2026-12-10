@@ -86,7 +86,10 @@ const until = async (what, timeoutMs, read) => {
 let feed = { version: "0.0.0", file: null, signature: null };
 const sha512 = (file) => createHash("sha512").update(readFileSync(file)).digest("base64");
 const setFeed = (version, file, signature = null) => {
-  feed = { version, file, signature, name: `SpecWithCode-${version}-amd64.deb`, sha: sha512(file) };
+  // Named as the candidate's release names its .deb: Persi-<v>-amd64.deb from the rename on,
+  // SpecWithCode-<v>-amd64.deb before it.
+  const prefix = /^(Persi|SpecWithCode)-/u.exec(basename(candidateDeb))?.[1] ?? "SpecWithCode";
+  feed = { version, file, signature, name: `${prefix}-${version}-amd64.deb`, sha: sha512(file) };
 };
 const server = createServer((request, response) => {
   const name = basename(new URL(request.url, "http://x").pathname);

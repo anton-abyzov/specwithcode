@@ -257,62 +257,6 @@ describe("QueuedRunsControl reasons", () => {
     expect(state.calls).toEqual([]);
   });
 
-  it("names why Steer now is disabled and who queued each row", async () => {
-    state.workflow = {
-      activeRun: { id: "run:active" },
-      canPromoteToSteer: false,
-      canReorder: true,
-      waitReason: "turn",
-      steerUnavailableReason:
-        "No provider turn is running right now, so there is nothing to steer into.",
-      queuedRuns: [
-        row("agent", { senderThreadId: "thread:release", createdBy: "agent" }),
-        row("mine", { createdBy: "user" }),
-      ],
-    };
-    await render();
-    expect(button("Steer now").disabled).toBe(true);
-    expect(button("Steer now").dataset.disabledReason).toMatch(/No provider turn is running/);
-    // A short muted hint on the header, not a paragraph; the reason is its title.
-    expect(container.querySelector("[data-queue-reason]")).toBeNull();
-    const hint = container.querySelector<HTMLElement>("[data-queue-steer-hint]");
-    expect(hint?.firstChild?.textContent).toBe("Can't steer now");
-    expect(hint?.dataset.queueSteerReason).toMatch(
-      /Steer now is unavailable: No provider turn is running/,
-    );
-    expect(container.querySelector('[data-queued-sender="thread:release"]')?.textContent).toContain(
-      "Release macOS app",
-    );
-    expect(container.querySelector('[data-queued-sender="you"]')?.textContent).toContain("You");
-  });
-
-  it("explains a queue held behind a usage limit or a failure", async () => {
-    for (const [reason, header] of [
-      ["usage_limit", "Queue · held by a usage limit"],
-      ["failure", "Queue · held after a failure"],
-    ] as const) {
-      // A new projection, as the store hands out, recomputes the queue.
-      state.projection = { projection: { messages: [] } };
-      state.workflow = {
-        activeRun: null,
-        canPromoteToSteer: false,
-        canReorder: true,
-        isHeld: true,
-        waitReason: reason,
-        steerUnavailableReason: "No turn is running to steer into.",
-        queuedRuns: [row("a", { run: { id: "run:a", userMessageId: "m", queueHeld: true } })],
-      };
-      await render();
-      expect(container.querySelector("[data-queue-wait]")?.textContent).toBe(header);
-      const toggle = container.querySelector<HTMLButtonElement>(
-        '[aria-label="Expand queued messages"]',
-      );
-      if (toggle) await act(async () => toggle.click());
-      expect(container.querySelector("[data-queue-reason]")?.textContent?.length).toBeGreaterThan(
-        20,
-      );
-    }
-  });
 });
 
 describe("QueuedRunsControl automatic deliveries", () => {

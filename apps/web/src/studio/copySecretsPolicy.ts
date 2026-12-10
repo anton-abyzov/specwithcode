@@ -18,7 +18,7 @@ import { secretsBlocked, sourceDeniesSecrets } from "./copySecretsRoute";
 
 /** What a window that may not send secrets says when it cannot take staged ones off. */
 export const stagedSecretsText = (source: string): string =>
-  `Secrets are still set to go from ${source}, and this window can't take them off. Untick Secrets in the SpecWithCode window on ${source}, or update SpecWithCode on ${source}, then copy again.`;
+  `Secrets are still set to go from ${source}, and this window can't take them off. Untick Secrets in the Persi window on ${source}, or update Persi on ${source}, then copy again.`;
 
 /**
  * Before approval, a window that may not send secrets takes off any staged earlier: the

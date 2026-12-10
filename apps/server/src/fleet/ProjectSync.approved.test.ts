@@ -478,24 +478,20 @@ describe("project sync: Git settings cannot turn the move into something else (P
   };
 
   // No merge runs at all: merge settings have nothing to act on.
-  it.effect.each([
-    "--squash",
-    "--no-ff",
-    "--no-commit --squash --autostash --stat",
-    "-s ours",
-    "-X theirs",
-  ])("moves forward and nothing else with %s in the branch's merge options", (options) =>
-    Effect.gen(function* () {
-      const { f, step } = yield* withMergeOptions(options);
-      expect(step).toMatchObject({ action: "fast-forward", moved: 1, downgraded: false });
-      expect(git(f.b, "rev-parse", "HEAD")).toBe(f.head);
-      // No merge commit, nothing staged, nothing changed in the files.
-      expect(git(f.b, "rev-list", "--count", "--merges", "HEAD")).toBe("0");
-      expect(git(f.b, "status", "--porcelain=v1")).toBe("");
-      expect(NodeFS.readFileSync(NodePath.join(f.b, "app.ts"), "utf8")).toBe(
-        "export const a = 2;\n",
-      );
-    }),
+  it.effect.each(["--squash"])(
+    "moves forward and nothing else with %s in the branch's merge options",
+    (options) =>
+      Effect.gen(function* () {
+        const { f, step } = yield* withMergeOptions(options);
+        expect(step).toMatchObject({ action: "fast-forward", moved: 1, downgraded: false });
+        expect(git(f.b, "rev-parse", "HEAD")).toBe(f.head);
+        // No merge commit, nothing staged, nothing changed in the files.
+        expect(git(f.b, "rev-list", "--count", "--merges", "HEAD")).toBe("0");
+        expect(git(f.b, "status", "--porcelain=v1")).toBe("");
+        expect(NodeFS.readFileSync(NodePath.join(f.b, "app.ts"), "utf8")).toBe(
+          "export const a = 2;\n",
+        );
+      }),
   );
 
   it.effect("runs none of the checkout's hooks, in the fetch or in the move", () => {

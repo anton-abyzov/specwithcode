@@ -10,8 +10,8 @@ export const accountConnectorsJa: PhraseCatalog = {
   "Claude Code on {machine} did not answer.": "{machine} の Claude Code が応答しませんでした。",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "{machine} の Claude Code は claude.ai にサインインしていません。",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "claude.ai コネクタを表示するには、{machine} の SpecWithCode を更新してください。",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "claude.ai コネクタを表示するには、{machine} の Persi を更新してください。",
   "This claude.ai account has no connectors.":
     "この claude.ai アカウントにはコネクタがありません。",
   "As reported by Claude Code on {machine}, {time}": "{machine} の Claude Code による報告、{time}",

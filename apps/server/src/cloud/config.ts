@@ -33,7 +33,7 @@ export const CLOUD_LINKED_ENVIRONMENT_ID = "cloud-linked-environment-id";
  * so the link watch records it on an older link once rather than every run.
  */
 export const CLOUD_HARDWARE_IDENTITY_RECORDED = "cloud-hardware-identity-recorded";
-/** This environment's public SpecWithCode Connect origin (https://<managed host>), for fleet invitations. */
+/** This environment's public Persi Connect origin (https://<managed host>), for fleet invitations. */
 export const CLOUD_ENDPOINT_PUBLIC_ORIGIN = "cloud-endpoint-public-origin";
 /**
  * When the relay told this machine its link was gone: the owner deregistered
@@ -239,7 +239,7 @@ const productionRelayBaseDomain = (relayUrl: string): string | null => {
 };
 
 /**
- * This environment's validated SpecWithCode Connect origin, or null. Only a
+ * This environment's validated Persi Connect origin, or null. Only a
  * managed link with a Cloudflare tunnel runtime has one. The stored value
  * wins; a link made before it was stored gets the production address derived
  * the way the relay names it, when its relay is `relay.<base domain>`.

@@ -22,7 +22,7 @@ import { pairCommand } from "./cli/pair.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { invokedCliName, type StudioCliName } from "./cli/cliName.ts";
-import { percyCommand } from "./cli/percy.ts";
+import { persiCommand } from "./cli/percy.ts";
 import { projectCommand } from "./cli/project.ts";
 import { provisionCommand } from "./cli/provision.ts";
 import { skillsCommand } from "./cli/skills.ts";
@@ -54,7 +54,7 @@ const layerCliRuntime = Layer.mergeAll(
 );
 
 const connectPublicConfigMissingMessage =
-  "SpecWithCode Connect commands are unavailable: this build is missing SpecWithCode Connect public configuration.";
+  "Persi Connect commands are unavailable: this build is missing Persi Connect public configuration.";
 
 class ConnectPublicConfigMissingError extends CliError.UserError {
   override get message() {
@@ -65,9 +65,7 @@ class ConnectPublicConfigMissingError extends CliError.UserError {
 const connectUnavailableCommand = Command.make("connect", {
   command: Argument.String("command").pipe(Argument.variadic),
 }).pipe(
-  Command.withDescription(
-    "SpecWithCode Connect is unavailable in builds without public configuration.",
-  ),
+  Command.withDescription("Persi Connect is unavailable in builds without public configuration."),
   Command.unlisted,
   Command.withHandler(() =>
     Effect.fail(
@@ -86,7 +84,7 @@ export const makeCli = <const Name extends StudioCliName = "specweave-studio">({
 }: { readonly cloudEnabled?: boolean; readonly name?: Name } = {}) =>
   Command.make(name, { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run the SpecWithCode server. For bounded Anthropic API workflows, see specweave-studio managed-agents --help (beta).",
+      "Run the Persi server. For bounded Anthropic API workflows, see specweave-studio managed-agents --help (beta).",
     ),
     Command.withHandler(runDefaultServerCommand),
     Command.withSubcommands([
@@ -113,7 +111,7 @@ export const makeCli = <const Name extends StudioCliName = "specweave-studio">({
       applyCommand,
       exportCommand,
       makeAgentContextCommand({ cli: name, version: packageJson.version }),
-      percyCommand,
+      persiCommand,
       skillsCommand,
       serviceCommand,
       updateCommand,

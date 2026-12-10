@@ -4,7 +4,7 @@
  * kind of access backs it. Built from the same checks the automatic switch
  * makes (`providerFallback.ts`), so the view and the switch never disagree.
  *
- * Access is only what SpecWithCode can observe: a usage reading, a provider
+ * Access is only what Persi can observe: a usage reading, a provider
  * that reports none, or billing per token. Credits held elsewhere (GitHub
  * Actions minutes, an X subscription, startup credits) are not model access
  * here and are never inferred.
@@ -79,7 +79,7 @@ export type FallbackOptionStatus =
   /** An agent whose billing is unknown: used only when the user names it. */
   | "named-only";
 
-/** What backs the access, as far as SpecWithCode can see. */
+/** What backs the access, as far as Persi can see. */
 export type FallbackOptionAccess =
   /** A usage reading from the provider: a subscription or plan with known room. */
   | "usage-read"

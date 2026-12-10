@@ -43,7 +43,7 @@ export const OrchestratorMcpMachineLoadSample = Schema.Struct({
   memoryAvailableGiB: Schema.optionalKey(Schema.Number),
   /** Used memory ratio (0..1); telemetry only. */
   memoryUsedRatio: Schema.optionalKey(Schema.Number),
-  /** Free disk space in GiB on the SpecWithCode state volume. */
+  /** Free disk space in GiB on the Persi state volume. */
   diskFreeGiB: Schema.optionalKey(Schema.Number),
   /** Actively working thread runs on this machine (excluding runs waiting on user input). */
   activeRuns: NonNegativeInt,
@@ -118,7 +118,7 @@ export const StudioFleetWorkers = Schema.Struct({
 });
 export type StudioFleetWorkers = typeof StudioFleetWorkers.Type;
 
-/** How a coordinator reaches a machine: its Tailscale name or its SpecWithCode Connect address. */
+/** How a coordinator reaches a machine: its Tailscale name or its Persi Connect address. */
 export const FleetTransport = Schema.Literals(["tailnet", "connect"]);
 export type FleetTransport = typeof FleetTransport.Type;
 export const StudioFleetMachine = Schema.Struct({
@@ -126,7 +126,7 @@ export const StudioFleetMachine = Schema.Struct({
   label: Schema.String,
   environmentId: EnvironmentId,
   url: Schema.String,
-  /** Second address over SpecWithCode Connect, beside a Tailscale `url`. Absent from older servers. */
+  /** Second address over Persi Connect, beside a Tailscale `url`. Absent from older servers. */
   connectUrl: Schema.optionalKey(Schema.String),
   /** The address that answered the last check. Absent when unreachable and from older servers. */
   transport: Schema.optionalKey(FleetTransport),
@@ -155,7 +155,7 @@ export const StudioFleetInvalidEntry = Schema.Struct({
   reason: Schema.String,
 });
 export type StudioFleetInvalidEntry = typeof StudioFleetInvalidEntry.Type;
-/** A machine that joined this one through the owner's SpecWithCode Connect account. */
+/** A machine that joined this one through the owner's Persi Connect account. */
 export const StudioFleetAccountJoin = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
@@ -223,7 +223,7 @@ export const StudioFleetWorkersSelfAllowInput = exactStruct({
 export type StudioFleetWorkersSelfAllowInput = typeof StudioFleetWorkersSelfAllowInput.Type;
 
 /**
- * Another machine of the same SpecWithCode Connect account hands this one its
+ * Another machine of the same Persi Connect account hands this one its
  * invitation line: this machine adds it and lets its own agents work there.
  */
 export const StudioFleetWorkersAccountJoinInput = exactStruct({
@@ -268,7 +268,7 @@ export const StudioFleetAddResult = Schema.Struct({
   id: StudioFleetMachineId,
   label: Schema.String,
   url: Schema.String,
-  /** The machine's SpecWithCode Connect address, when the invitation carried one. */
+  /** The machine's Persi Connect address, when the invitation carried one. */
   connectUrl: Schema.optionalKey(Schema.String),
   environmentId: EnvironmentId,
   /** updated: a configured machine got a new address or token. */
@@ -291,7 +291,7 @@ export const StudioFleetInviteInput = exactStruct({
   /** How long the other machine may use the invitation. Default 365. */
   days: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
   /**
-   * Which address the line carries: Tailscale, SpecWithCode Connect, or
+   * Which address the line carries: Tailscale, Persi Connect, or
    * whatever works here (`auto`, both when both do). Absent: the original
    * Tailscale-only line with a management token, for older apps.
    */
@@ -302,7 +302,7 @@ export type StudioFleetInviteInput = typeof StudioFleetInviteInput.Type;
 /**
  * The invitation line holds a credential: shown once, never cached or logged.
  * A Tailscale-only line holds a management token, named by `sessionId` so it
- * can be revoked. A line with a SpecWithCode Connect address holds a one-time
+ * can be revoked. A line with a Persi Connect address holds a one-time
  * credential instead, named by `pairingId`, which the other machine must use
  * by `redeemBy`; it then holds a token bound to its own key.
  */
@@ -312,7 +312,7 @@ export const StudioFleetInviteResult = Schema.Struct({
   label: Schema.String,
   expiresAt: IsoDateTime,
   sessionId: Schema.optionalKey(AuthSessionId),
-  /** The SpecWithCode Connect address the line carries beside a Tailscale `url`. */
+  /** The Persi Connect address the line carries beside a Tailscale `url`. */
   connectUrl: Schema.optionalKey(Schema.String),
   /** The one-time credential's pairing link, for revoking an unused line. */
   pairingId: Schema.optionalKey(Schema.String),
@@ -353,9 +353,9 @@ export const StudioFleetInviteProblem = Schema.Literals([
   "dev_server_not_proxiable",
   "tailscale_needs_admin",
   "tailscale_sign_in_failed",
-  /** Asked for SpecWithCode Connect, and this machine is not linked to it. */
+  /** Asked for Persi Connect, and this machine is not linked to it. */
   "connect_not_linked",
-  /** Linked to SpecWithCode Connect, and its address does not answer as this machine. */
+  /** Linked to Persi Connect, and its address does not answer as this machine. */
   "connect_unreachable",
   /** The main machine named is this machine itself. */
   "coordinator_is_this_machine",
@@ -383,7 +383,7 @@ export const StudioFleetTailscaleStatus = Schema.Struct({
   platform: Schema.String,
   /** Whether Homebrew is installed here, so `brew install --cask tailscale` would work. */
   homebrew: Schema.Boolean,
-  /** Whether an invitation can carry this machine's SpecWithCode Connect address instead. */
+  /** Whether an invitation can carry this machine's Persi Connect address instead. */
   connect: Schema.optionalKey(
     Schema.Struct({ linked: Schema.Boolean, origin: Schema.NullOr(Schema.String) }),
   ),

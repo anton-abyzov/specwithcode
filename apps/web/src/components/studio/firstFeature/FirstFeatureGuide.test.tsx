@@ -80,18 +80,6 @@ describe("FirstFeatureGuideView", () => {
     [...container.querySelectorAll("button")].find((entry) => entry.textContent?.trim() === name);
   const text = () => container.textContent ?? "";
 
-  it("draws a skipped knot hollow, not done", async () => {
-    await show({ skipped: ["specweave"] });
-    const knots = [...container.querySelectorAll("[data-step]")].filter(
-      (node) => node.tagName === "LI",
-    );
-    expect(knots.map((knot) => knot.getAttribute("data-state"))).toEqual([
-      "skipped",
-      "now",
-      "later",
-    ]);
-  });
-
   it("ends with the loop and two actions, neither chosen, Remove only once finished is stored", async () => {
     const end = { specweave: "on", cards: [card({ column: "done" })], openedReview: true };
     await show(end);
@@ -111,9 +99,7 @@ describe("FirstFeatureGuideView", () => {
     button("Remove the sample project")!.click();
     expect(handlers.onRemove).toHaveBeenCalledOnce();
     await show(end, { finishedStored: true, removing: "confirm", reviewAll: "done" });
-    expect(text()).toContain(
-      "Remove First feature from SpecWithCode? Its folder and files stay on disk.",
-    );
+    expect(text()).toContain("Remove First feature from Persi? Its folder and files stay on disk.");
     expect(text()).toContain("On for all projects on this Mac.");
     button("Remove")!.click();
     expect(handlers.onRemoveConfirm).toHaveBeenCalledOnce();

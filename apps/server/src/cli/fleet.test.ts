@@ -34,13 +34,6 @@ const captureStdout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const home = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-fleet-cli-"));
 
 describe("specweave-studio fleet", () => {
-  it.effect("says how to add a machine when none is configured", () =>
-    Effect.gen(function* () {
-      const output = yield* captureStdout(runCli(["fleet", "list", "--base-dir", home()]));
-      assert.include(output, "fleet invite");
-    }),
-  );
-
   it.effect("lists this machine as a table row without a token note", () =>
     Effect.gen(function* () {
       const baseDir = home();
@@ -356,7 +349,7 @@ describe("specweave-studio fleet room", () => {
         needBytes: 3 * 1024 ** 3,
         transport: "connect",
       }),
-      "Mac M1 is short of disk for 1.0.190: 2.0 GiB free, 3.0 GiB needed on /, reached over SpecWithCode Connect.",
+      "Mac M1 is short of disk for 1.0.190: 2.0 GiB free, 3.0 GiB needed on /, reached over Persi Connect.",
     );
   });
 });

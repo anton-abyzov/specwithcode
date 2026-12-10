@@ -169,7 +169,7 @@ function isInteractiveShell(command: string | undefined) {
 
 /**
  * True when `pid` descends from `selfPid` with no interactive shell strictly between them,
- * so the process is SpecWithCode's own session and not one the user runs in a terminal tab.
+ * so the process is Persi's own session and not one the user runs in a terminal tab.
  */
 function ownedByServer(
   pid: number | null,
@@ -200,7 +200,7 @@ function commandTokens(command: string): string[] {
 
 /**
  * Processes that would hold this installer's files. `commands` is `ps -o pid=,ppid=,command=`
- * output. `selfPid` (this server) and its descendants, such as SpecWithCode's own provider
+ * output. `selfPid` (this server) and its descendants, such as Persi's own provider
  * sessions, never count, unless an interactive shell (a terminal tab's pty) sits between.
  */
 export function findProviderProcessesInUse(

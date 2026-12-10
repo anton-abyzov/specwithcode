@@ -135,7 +135,7 @@ export function failureCopy(failure: ConnectAdminFailure): {
   switch (failure.kind) {
     case "signed_out":
       return {
-        title: "Sign in to SpecWithCode Connect",
+        title: "Sign in to Persi Connect",
         description: "This page needs a Connect session in this window.",
       };
     case "session_unread":
@@ -146,7 +146,7 @@ export function failureCopy(failure: ConnectAdminFailure): {
     case "not_owner":
       return {
         title: "This account is not a Connect owner",
-        description: "SpecWithCode Connect does not list this account as an owner.",
+        description: "Persi Connect does not list this account as an owner.",
       };
     case "account_not_found":
       return {
@@ -160,12 +160,12 @@ export function failureCopy(failure: ConnectAdminFailure): {
       };
     case "unavailable":
       return {
-        title: "SpecWithCode Connect could not read its data",
+        title: "Persi Connect could not read its data",
         description: "Nothing was changed. Try again in a moment.",
       };
     case "not_recorded":
       return {
-        title: "SpecWithCode Connect could not record the change",
+        title: "Persi Connect could not record the change",
         description: "Nothing was changed. Try again in a moment.",
       };
     case "action_failed":
@@ -175,17 +175,17 @@ export function failureCopy(failure: ConnectAdminFailure): {
       };
     case "timeout":
       return {
-        title: "SpecWithCode Connect did not answer in time",
+        title: "Persi Connect did not answer in time",
         description: "Nothing was changed. Try again in a moment.",
       };
     case "network":
       return {
-        title: "Could not reach SpecWithCode Connect",
+        title: "Could not reach Persi Connect",
         description: "Check this computer's connection, then try again.",
       };
     case "failed":
       return {
-        title: "SpecWithCode Connect sent an answer this page could not read",
+        title: "Persi Connect sent an answer this page could not read",
         description: "Nothing was changed. Try again in a moment.",
       };
   }
@@ -208,7 +208,7 @@ export function changeFailureCopy(failure: ConnectAdminFailure): {
     failure.kind === "unavailable"
   ) {
     return {
-      title: "No clear answer from SpecWithCode Connect",
+      title: "No clear answer from Persi Connect",
       description: "The change may or may not have been made. Close this and check the account.",
     };
   }

@@ -1,6 +1,6 @@
 # Persi and project conversations
 
-SpecWithCode keeps the personal assistant's conversation separate from project chats.
+Persi keeps the personal assistant's conversation separate from project chats.
 Mentioning a project does not ask Persi to post into it. Discussion stays in Persi;
 requested status, feedback and reports use read tools. Requests to start, change,
 stop or steer project work go through `studio_project_route`.

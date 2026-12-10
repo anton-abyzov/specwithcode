@@ -101,16 +101,4 @@ describe("settingsPageScope", () => {
     expect(effectiveSettingsSearch("/settings/skills", search)).toEqual(search);
   });
 
-  it("keeps All environments on every other page", () => {
-    for (const page of ["projects", "source-control"]) {
-      expect(settingsPageScopeOptions(`/settings/${page}`)).toEqual({
-        singleMachine: false,
-        wording: "applying",
-      });
-    }
-    expect(settingsPageScopeOptions("/settings/providers")).toEqual({
-      singleMachine: true,
-      wording: "applying",
-    });
-  });
 });

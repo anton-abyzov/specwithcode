@@ -898,7 +898,7 @@ function corePart(title: string | undefined, now: Date): string {
 const APP_PART =
   XML_HEADER +
   '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">' +
-  "<Application>SpecWithCode</Application></Properties>";
+  "<Application>Persi</Application></Properties>";
 
 const SETTINGS_PART =
   XML_HEADER +

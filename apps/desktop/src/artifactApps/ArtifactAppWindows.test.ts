@@ -42,7 +42,7 @@ describe("isArtifactAppQuitShortcut", () => {
       ArtifactAppWindows.isArtifactAppQuitShortcut(key({ meta: true, key: "й" }), "darwin"),
     );
     assert.isFalse(ArtifactAppWindows.isArtifactAppQuitShortcut(key({ control: true }), "darwin"));
-    // Windows and Linux: Control-Q closes the page (on Linux it would otherwise quit SpecWithCode).
+    // Windows and Linux: Control-Q closes the page (on Linux it would otherwise quit Persi).
     assert.isTrue(ArtifactAppWindows.isArtifactAppQuitShortcut(key({ control: true }), "win32"));
     assert.isTrue(ArtifactAppWindows.isArtifactAppQuitShortcut(key({ control: true }), "linux"));
     assert.isTrue(
@@ -280,6 +280,7 @@ const setup = (input: {
           DesktopEnvironment.DesktopEnvironment.of({
             platform: input.platform ?? "darwin",
             isDevelopment: false,
+            displayName: "Persi",
             preloadPath: "/app/preload.js",
             appUserModelId: "com.specweave.studio",
             linuxApplicationsDir: LINUX_APPLICATIONS,
@@ -708,7 +709,7 @@ describe("ArtifactAppWindows", () => {
     return Effect.gen(function* () {
       const windows = yield* ArtifactAppWindows.ArtifactAppWindows;
       yield* windows.open(ID);
-      // No launcher, or not this install's: the window stays SpecWithCode's rather
+      // No launcher, or not this install's: the window stays Persi's rather
       // than an unknown app.
       yield* windows.open(idFor(1));
       yield* windows.open(idFor(2));
@@ -755,6 +756,7 @@ describe("ArtifactAppWindows", () => {
       yield* Effect.yieldNow;
       assert.equal(fixture.messages.length, 1);
       assert.equal(fixture.messages[0]?.message, "Too many installed pages are open");
+      assert.equal(fixture.messages[0]?.title, "Persi");
 
       // Closing one makes room.
       fixture.created[0]?.window.close();
@@ -792,7 +794,7 @@ describe("ArtifactAppWindows in app shims", () => {
       emit(fake.windowListeners, "ready-to-show");
       yield* Effect.yieldNow;
       assert.equal(fake.shown, 1);
-      // Shown by the shim, never through app.focus, which would bring SpecWithCode forward.
+      // Shown by the shim, never through app.focus, which would bring Persi forward.
       assert.deepEqual(fixture.revealed, []);
       assert.deepEqual(yield* windows.shimInstallIds, [ID]);
 

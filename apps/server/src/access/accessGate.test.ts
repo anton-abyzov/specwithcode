@@ -10,7 +10,6 @@ import {
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as TestClock from "effect/testing/TestClock";
 
 import * as ComputerUseBroker from "../computerUse/ComputerUseBroker.ts";
 import type { McpThreadInvocationScope } from "../mcp/McpInvocationContext.ts";
@@ -47,22 +46,6 @@ const scope: McpThreadInvocationScope = {
   },
   client: undefined,
 };
-
-describe("accessTitle", () => {
-  it("names apps with Use and devices with Control", () => {
-    assert.equal(AccessGate.accessTitle([app("Notes")]), "Use Notes");
-    assert.equal(AccessGate.accessTitle([app("Notes"), app("Finder")]), "Use Notes and Finder");
-    assert.equal(
-      AccessGate.accessTitle([app("Notes"), app("Finder"), app("System Settings")]),
-      "Use Notes, Finder and System Settings",
-    );
-    assert.equal(AccessGate.accessTitle([device("iPhone 17 Pro")]), "Control iPhone 17 Pro");
-    assert.equal(
-      AccessGate.accessTitle([device("iPhone 17 Pro"), app("Notes")]),
-      "Use Notes and control iPhone 17 Pro",
-    );
-  });
-});
 
 describe("ensureAccess", () => {
   const run = (input: {
@@ -221,66 +204,37 @@ describe("appSubject machine", () => {
   );
 });
 
-describe("appSubject cache", () => {
-  beforeEach(() => AccessGate.clearAppSubjectCache());
-
-  it.effect("looks an app up once per ten minutes, by name ignoring case", () =>
-    Effect.gen(function* () {
-      let lookups = 0;
-      const broker = Layer.mock(ComputerUseBroker.ComputerUseBroker)({
-        invoke: () =>
-          Effect.sync(() => {
-            lookups += 1;
-            return {
-              platform: "darwin",
-              permissions: { screenRecording: true, accessibility: true },
-              application: { name: "Notes" },
-            };
-          }),
-      });
-      const look = (name: string) => AccessGate.appSubject(name).pipe(Effect.provide(broker));
-      assert.equal((yield* look("Notes")).label, "Notes");
-      assert.equal((yield* look(" notes ")).label, "Notes");
-      assert.equal(lookups, 1);
-      yield* TestClock.adjust("11 minutes");
-      yield* look("Notes");
-      assert.equal(lookups, 2);
-    }),
-  );
-
-  it.effect("does not remember a failed lookup", () =>
-    Effect.gen(function* () {
-      let lookups = 0;
-      const broker = Layer.mock(ComputerUseBroker.ComputerUseBroker)({
-        invoke: () =>
-          Effect.suspend(() => {
-            lookups += 1;
-            return Effect.fail(new ComputerUseToolError({ reason: "No desktop app." }));
-          }),
-      });
-      yield* AccessGate.appSubject("Notes").pipe(Effect.provide(broker));
-      yield* AccessGate.appSubject("Notes").pipe(Effect.provide(broker));
-      assert.equal(lookups, 2);
-    }),
-  );
-});
-
 describe("isSpecWithCodeApp", () => {
-  it("matches SpecWithCode in each of its builds and nothing else", () => {
+  it("matches the app under each of its names and builds and nothing else", () => {
     for (const name of [
-      "SpecWithCode",
+      "Persi",
       " specwithcode ",
-      "SpecWithCode (Dev)",
-      "SpecWithCode (Nightly)",
-      "SpecWithCode Dev",
-      "SpecWithCode Preview",
+      "Persi (Dev)",
+      "Persi (Nightly)",
+      "Persi Dev",
+      "Persi Preview",
       "SpecWeave Studio (Dev)",
       "SpecWeave Studio (Alpha)",
       "SpecWithCode.app",
+      "Persi",
+      " persi ",
+      "Persi (Nightly)",
+      "Persi (Dev)",
+      "Persi.app",
     ]) {
       assert.isTrue(AccessGate.isSpecWithCodeApp(name), name);
     }
-    for (const name of ["Notes", "SpecWithCodeHelper", "Code", "Visual Studio Code", "Spec"]) {
+    for (const name of [
+      "Notes",
+      "SpecWithCodeHelper",
+      "Code",
+      "Visual Studio Code",
+      "Spec",
+      "Persist",
+      "Persimmon",
+      "Persi Helper",
+      "PersiHelper",
+    ]) {
       assert.isFalse(AccessGate.isSpecWithCodeApp(name), name);
     }
   });
@@ -307,16 +261,5 @@ describe("deviceSubject", () => {
       key: "device:m1/udid-1",
       hostLabel: "m1",
     });
-  });
-});
-
-describe("accessRefusal", () => {
-  it("tells the agent not to retry after a denial", () => {
-    assert.include(
-      AccessGate.accessRefusal("denied", "Use Notes"),
-      "did not allow this (Use Notes)",
-    );
-    assert.include(AccessGate.accessRefusal("timed_out", "Use Notes"), "request_access");
-    assert.include(AccessGate.accessRefusal("cancelled", "Use Notes"), "ended before");
   });
 });

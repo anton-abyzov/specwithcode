@@ -23,7 +23,8 @@
 # once its whole process group is gone), server-wait waits for a suite still running and names
 # only its own run's flakes, and every retry is in retries.jsonl and the timing table. And the
 # desktop stage: it waits for the app's own update (its swap, or Squirrel.Mac's ShipIt) and moves
-# aside, without a snapshot, an app on the release that fails its signature check. And the Linux
+# aside, without a snapshot, an app on the release that fails its signature check; a Persi build
+# replaces SpecWithCode.app as Persi.app and leaves no second copy (release-self-test-desktop.sh). And the Linux
 # workers last (fleet-linux, after merge), skipped with --ci, whose failure only warns. And the
 # update rehearsal: in the background after stage 1, waited on before drafts, a failure stopping
 # the release before drafts and rerun by --resume, skipped with --ci. And the candidate channel
@@ -157,7 +158,7 @@ use_machine() {  # use_machine ROOT VERSION
   STUB_LOG="$STAGE/stub.log"
   STUB_ENV=(HOME="$root/home" RELEASE_STUB=1 RELEASE_STAGING_ROOT="$STAGING" RELEASE_TREES="$root/trees.noindex"
     RELEASE_ENV="$root/secrets/release.env" NVM_DIR="$root/nvm" STUDIO_FLEET_HOSTS="$root/fleet/hosts.json"
-    STUDIO_PUBLIC_RULES="$root/public-rules/rules.json" RELEASE_DESKTOP_APP="$root/Applications/SpecWithCode.app"
+    STUDIO_PUBLIC_RULES="$root/public-rules/rules.json" RELEASE_DESKTOP_APP_DIR="$root/Applications"
     RELEASE_STUB_PREVIOUS=1.1.0 RELEASE_STUB_SHA="$SHA_A" RELEASE_STUB_FAIL= RELEASE_STUB_FAIL_ONCE=
     RELEASE_STUB_STATUS= RELEASE_STUB_OUTPUT= RELEASE_JOBS=2 RELEASE_FLEET_SSH=
     RELEASE_PRIVATE_REPO=example/specwithcode-private)  # Two repositories, unless a case sets one.
@@ -397,11 +398,12 @@ candidates_pruned() {
 }
 check 'a published release removes the folders of candidates it replaced, never the published one' candidates_pruned
 uploads_ok() {
-  awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -q 'SpecWithCode-1.2.0-arm64.dmg' &&
-    ! awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -q '/SpecWithCode-arm64.dmg' &&
+  awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -q 'Persi-1.2.0-arm64.dmg' &&
+    ! awk -F '\t' '$2 == "upload-private"' "$STUB_LOG" | grep -qE '/(Persi|SpecWithCode)-arm64\.dmg' &&
+    awk -F '\t' '$2 == "upload-public"' "$STUB_LOG" | grep -q '/Persi-arm64.dmg' &&
     awk -F '\t' '$2 == "upload-public"' "$STUB_LOG" | grep -q '/SpecWithCode-arm64.dmg'
 }
-check 'the private draft gets every asset but the version-free DMG; the public one gets it too' uploads_ok
+check 'the private draft gets every asset but the version-free DMGs; the public one gets both names too' uploads_ok
 stub_set RELEASE_STUB_OUTPUT=
 
 BEFORE="$(lines)"
@@ -1246,6 +1248,10 @@ desktop_shipit_ok() {
 check "the desktop stage waits for the app's own ShipIt and stops while it runs; another app's ShipIt is ignored" desktop_shipit_ok
 stub_set RELEASE_STUB_OUTPUT=
 
+# The desktop stage across the app's names: Persi.app, SpecWithCode.app and the state between them.
+# shellcheck source=release-self-test-desktop.sh
+. "$HERE/release-self-test-desktop.sh"
+
 # ---------------------------------------------------------------- timing comparison
 
 T="$WORK/timing"
@@ -1325,7 +1331,7 @@ verify_order_ok() {
   stage_line verify verify-prev-app | grep -q '^gh release download v1\.1\.0 .* -p SpecWithCode-1\.1\.0-arm64\.zip ' &&
     stage_line verify verify-prev-app-sums | grep -q -- "--digests $STAGE/prev/assets.json SpecWithCode-1.1.0-arm64.zip$" || return 1
   case "$(stage_line verify verify-app)" in
-    "env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN PWDEBUG=0 PLAYWRIGHT_HTML_OPEN=never node scripts/release/verify-built-app.mjs --mode all --archive $STAGE/assets-aaaaaaaaaaaa/SpecWithCode-1.7.0-arm64.zip --version 1.7.0 --out $STAGE/app-verify-aaaaaaaaaaaa --previous-archive $STAGE/prev/SpecWithCode-1.1.0-arm64.zip --fixture-out $STAGE/verify/state-fixture.tar.gz") ;;
+    "env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN PWDEBUG=0 PLAYWRIGHT_HTML_OPEN=never node scripts/release/verify-built-app.mjs --mode all --archive $STAGE/assets-aaaaaaaaaaaa/Persi-1.7.0-arm64.zip --version 1.7.0 --out $STAGE/app-verify-aaaaaaaaaaaa --previous-archive $STAGE/prev/SpecWithCode-1.1.0-arm64.zip --fixture-out $STAGE/verify/state-fixture.tar.gz") ;;
     *) return 1 ;;
   esac
   [ "$(cat "$STAGE/markers/verify")" = "$SHA_A" ] && [ -f "$STAGE/markers/drafts" ]
@@ -1401,7 +1407,8 @@ single_repo_ok() {
   stage_line drafts draft-public | grep -qF -- "-R anton-abyzov/specwithcode --draft --target $SHA_A " &&
     stage_line drafts draft-public | grep -qF 'notes-public.md' &&
     stage_line drafts upload-public | grep -qF '/SpecWithCode-arm64.dmg' &&
-    stage_line drafts upload-public | grep -qF 'SpecWithCode-1.6.2-arm64.dmg' &&
+    stage_line drafts upload-public | grep -qF '/Persi-arm64.dmg' &&
+    stage_line drafts upload-public | grep -qF 'Persi-1.6.2-arm64.dmg' &&
     stage_line publish-private notes-public | grep -qF 'notes-public.md' &&
     stage_line publish-private publish-public | grep -qF 'v1.6.2 -R anton-abyzov/specwithcode --draft=false' &&
     case "$(labels_of publish-public)" in *fetch-sums* | *publish-* | *notes*) false ;; esac &&

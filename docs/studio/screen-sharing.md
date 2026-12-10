@@ -1,6 +1,6 @@
 # Screen sharing
 
-See the screen of one of your own machines from another of your own devices, through SpecWithCode
+See the screen of one of your own machines from another of your own devices, through Persi
 Connect. The machine being viewed must be a Mac. A device that views it can also ask to control it
 (pointer, scroll and keys), which a person at the Mac allows separately. Windows and Linux machines
 and the phone viewer come in later versions.
@@ -12,7 +12,7 @@ Screen sharing is off on every machine until a person turns it on at that machin
 1. At the Mac you want to view, open Settings > Machines and find this Mac's card.
 2. Turn on "Screen sharing". macOS asks for Touch ID or your account password. That is the app
    checking that a person is at the machine; a click alone never turns it on.
-3. The first time, macOS also asks for Screen Recording for SpecWithCode
+3. The first time, macOS also asks for Screen Recording for Persi
    (System Settings > Privacy & Security > Screen & System Audio Recording). Without it there is
    nothing to show, and the card says so.
 
@@ -29,7 +29,7 @@ what is missing and ask that person, nothing more.
   control needs Device Control and Data Access on Mac Studio". Below it are the steps in the order
   they are done, each starting "On Mac Studio: ...". The line reads again every 30 seconds while the
   page is visible and when the window comes back to the front. A Mac whose app is older than this
-  reads "Update SpecWithCode on Mac Studio to see what screen sharing needs there".
+  reads "Update Persi on Mac Studio to see what screen sharing needs there".
 - **Ask Mac Studio to set up** puts one quiet notification on that Mac: "Work laptop wants to view
   or control this Mac". Clicking it opens Settings > Machines > Screen sharing there. The ask turns
   nothing on, grants nothing and starts no session. One device can ask a Mac at most once every 10
@@ -40,13 +40,13 @@ what is missing and ask that person, nothing more.
   opens the pane. For Screen Recording the app cannot read whether macOS has asked yet, so it asks
   once (its own first capture attempt, which calls `CGRequestScreenCaptureAccess`), remembers that in a `screen-recording-asked` file in its
   user data folder, and opens the pane on every later press; Reset clears the file. A Mac whose list
-  already held SpecWithCode before this change gets no prompt on the first press: press again for
+  already held Persi before this change gets no prompt on the first press: press again for
   the pane. Screen Recording also has **Quit and reopen**, because macOS applies a new grant
   only after the app restarts. The rows read again every 5 seconds and at once when you come back to
   the window.
-- **A switch that reads as on but does not work.** First turn SpecWithCode off and on again in the
-  list. For control, if it is still refused, use **Reset and ask again** or remove SpecWithCode with
-  the minus button and add it again. Do not remove SpecWithCode from Screen & System Audio Recording:
+- **A switch that reads as on but does not work.** First turn Persi off and on again in the
+  list. For control, if it is still refused, use **Reset and ask again** or remove Persi with
+  the minus button and add it again. Do not remove Persi from Screen & System Audio Recording:
   macOS may not ask again until the Mac restarts. Turn it off and on, then quit and reopen.
 - **After an update**, if control worked on the earlier version and macOS refuses it now, the Mac
   shows one notification for that version ("Screen control needs you again"), only while sharing is
@@ -59,7 +59,7 @@ else: no names, paths, devices or history. Only a person's approved device can r
 
 ## View a machine
 
-On another of your devices that is signed in to SpecWithCode Connect and on that machine's approved
+On another of your devices that is signed in to Persi Connect and on that machine's approved
 list, open Settings > Machines and press "View screen" on the machine's card.
 
 In the desktop app the screen opens in a window of its own, titled "Screen of <machine>". Each
@@ -173,12 +173,12 @@ While a device controls the Mac:
   the viewer stops telling about is ended on the Mac after half a second, and with every let-go.
   A Mac older than this sends and reads pixels only.
 
-Control needs SpecWithCode turned on in the Mac's list of apps that may control it (System
+Control needs Persi turned on in the Mac's list of apps that may control it (System
 Settings > Privacy & Security > Device Control and Data Access on macOS 27; Accessibility on
 older macOS) and the input helper in the app. The Mac says which name its macOS uses, so the viewer
 names the list as that Mac shows it; a Mac older than this gets both names. While a view is live
 the Mac checks every 3 seconds whether control could work, and tells the viewer why not:
-**Request control** shows disabled with "On Mac Studio: turn on SpecWithCode in System Settings >
+**Request control** shows disabled with "On Mac Studio: turn on Persi in System Settings >
 Privacy & Security > Device Control and Data Access", or asks to update the app there, and turns on
 by itself once it can (within about 15 seconds: a grant this app does not see yet is checked in a
 new process at most every 10 seconds). Asking while it is blocked answers at once; nobody at the
@@ -187,7 +187,7 @@ Mac is asked.
 macOS ties the switch to the build of the app that first asked. A switch made for another build (a
 local development build, an older copy signed another way) can read as on while this app is still
 refused, so the viewer and Settings both say so and give the fix: turn it off and on again, then, if
-control is still refused, remove SpecWithCode from the list with the minus button and add it again
+control is still refused, remove Persi from the list with the minus button and add it again
 with the plus button. Settings > Machines > Screen sharing
 on the Mac has **Open System Settings** and **Reset and ask again**, which clears the app's own
 entry and asks macOS again. Keys are sent as physical keys
@@ -262,7 +262,7 @@ text only to a Mac that announced `text` and whose controlling state says `text`
 sets only while the helper running there said in its ready line that it posts text. It drops text
 from a record for any other: an older Mac ends the session on an event it does not know, and a
 helper built before `text` (a mixed development build) would lose it. Against an older Mac both menu items are disabled
-and the menu says to update SpecWithCode there. An older viewer never sends text and ignores the
+and the menu says to update Persi there. An older viewer never sends text and ignores the
 newer fields.
 
 The Mac's helper tells its input source when control starts and whenever it changes: the name its

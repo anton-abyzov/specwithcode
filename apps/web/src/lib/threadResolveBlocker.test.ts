@@ -6,7 +6,7 @@ const NOW = Date.parse("2026-10-15T15:00:00.000Z");
 
 function shell(overrides: Partial<Parameters<typeof describeThreadResolveBlocker>[0]> = {}) {
   return {
-    title: "SpecWithCode logo",
+    title: "Persi logo",
     runtime: null,
     hasPendingApprovals: false,
     ...overrides,

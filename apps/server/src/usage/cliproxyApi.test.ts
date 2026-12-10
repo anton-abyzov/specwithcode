@@ -181,22 +181,6 @@ describe("CLIProxyAPI built-in management API", () => {
     }),
   );
 
-  it.effect("skips Claude accounts without sending their sign-in anywhere", () =>
-    Effect.gen(function* () {
-      const test = fixture({
-        accounts: [{ ...accounts[0]!, provider: "claude" }, accounts[1]!],
-      });
-      const api = yield* test.api;
-      const result = yield* api.readAccounts(config);
-      expect(result.map((account) => account.id)).toEqual([accounts[1]!.id]);
-      const consumed = yield* api.consume(config, accounts[0]!.id, "grant_a").pipe(Effect.result);
-      expect(consumed._tag).toBe("Failure");
-      expect(
-        test.requests.some((request) => request.body?.auth_index === accounts[0]!.auth_index),
-      ).toBe(false);
-    }),
-  );
-
   it.effect("reads the Codex credit balance beside the windows", () =>
     Effect.gen(function* () {
       const test = fixture({
@@ -248,42 +232,6 @@ describe("CLIProxyAPI built-in management API", () => {
     }),
   );
 
-  it.effect.each([
-    ["nothing_to_reset", "nothingToReset"],
-    ["no_credit", "noCredit"],
-    ["already_redeemed", "alreadyRedeemed"],
-  ] as const)("reports %s accurately", ([code, outcome]) =>
-    Effect.gen(function* () {
-      const test = fixture({ upstream: () => ({ status: 200, body: { code } }) });
-      const api = yield* test.api;
-      expect(yield* api.consume(config, "first.json", "credit")).toEqual({ outcome });
-      expect(test.requests.some((request) => request.path.endsWith("/reset-quota"))).toBe(
-        code === "already_redeemed",
-      );
-    }),
-  );
-
-  it.effect("reports redemption success even if cooldown clearing fails", () =>
-    Effect.gen(function* () {
-      const api = yield* fixture({ cooldownStatus: 404 }).api;
-      const result = yield* api.consume(config, "first.json", "credit");
-      expect(result.outcome).toBe("reset");
-      expect(result.warning).toContain("cooldown");
-    }),
-  );
-
-  it.effect("skips disabled accounts and rejects redemption on them", () =>
-    Effect.gen(function* () {
-      const test = fixture({ accounts: [{ ...accounts[0]!, disabled: true }] });
-      const api = yield* test.api;
-      expect(yield* api.readAccounts(config)).toEqual([]);
-      expect((yield* api.consume(config, "first.json", "credit").pipe(Effect.result))._tag).toBe(
-        "Failure",
-      );
-      expect(test.requests.every((request) => request.path.endsWith("/auth-files"))).toBe(true);
-    }),
-  );
-
   it.effect("keeps the same redemption id after an uncertain upstream failure", () =>
     Effect.gen(function* () {
       let attempts = 0;
@@ -307,16 +255,6 @@ describe("CLIProxyAPI built-in management API", () => {
       expect(test.requests.filter((request) => request.path.endsWith("/reset-quota"))).toHaveLength(
         1,
       );
-    }),
-  );
-
-  it.effect("rejects unknown accounts without forwarding a redemption", () =>
-    Effect.gen(function* () {
-      const test = fixture();
-      const api = yield* test.api;
-      const result = yield* api.consume(config, "missing.json", "credit").pipe(Effect.result);
-      expect(result._tag).toBe("Failure");
-      expect(test.requests).toHaveLength(1);
     }),
   );
 

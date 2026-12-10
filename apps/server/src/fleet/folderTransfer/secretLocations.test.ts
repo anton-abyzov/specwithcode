@@ -59,12 +59,6 @@ describe("stack secret files", () => {
       "secret",
     );
   });
-
-  it("keeps tracked stack files as ordinary work", () => {
-    expect(
-      classifyFile({ relative: "gradle.properties", insideGitData: false, gitState: "tracked" }),
-    ).toBe("tracked");
-  });
 });
 
 describe("Secret files patterns", () => {

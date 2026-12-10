@@ -685,7 +685,7 @@ export const make = Effect.gen(function* () {
       header: "Approval",
       question,
       options: [
-        { label: APPROVE, description: "SpecWithCode makes the change and tells the agent." },
+        { label: APPROVE, description: "Persi makes the change and tells the agent." },
         { label: DECLINE, description: "Nothing changes." },
       ],
       allowCustomAnswer: false,

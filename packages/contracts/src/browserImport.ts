@@ -1,6 +1,6 @@
 /**
  * Browser import - pulling cookies from a browser already installed on the
- * machine into a SpecWithCode browser profile.
+ * machine into a Persi browser profile.
  *
  * Only cookies are imported. They carry the logged-in sessions, which is what
  * makes an imported profile useful; saved passwords are deliberately out of
@@ -108,7 +108,7 @@ export type BrowserImportSource = typeof BrowserImportSource.Type;
 export const BrowserImportInput = Schema.Struct({
   sourceId: BrowserImportSourceId,
   sourceProfileDirectory: TrimmedNonEmptyString,
-  /** SpecWithCode profile the cookies are written into. */
+  /** Persi profile the cookies are written into. */
   targetProfileId: BrowserProfileId,
 });
 export type BrowserImportInput = typeof BrowserImportInput.Type;
@@ -145,7 +145,7 @@ const BROWSER_IMPORT_UNAVAILABLE_COPY: Readonly<Record<BrowserImportUnavailableR
   keychainItemMissing:
     "No encryption key in your Keychain — sign in to that browser once, then retry.",
   needsFullDiskAccess:
-    "Give SpecWithCode Full Disk Access in System Settings → Privacy & Security, then retry.",
+    "Give Persi Full Disk Access in System Settings → Privacy & Security, then retry.",
   browserRunning: "Quit the browser first so its cookie database can be read.",
   unsupportedPlatform: "Importing from this browser isn't possible on this platform.",
 };

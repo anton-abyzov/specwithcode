@@ -86,7 +86,7 @@ function MachineToolInstallDialog({
           {state.kind === "unavailable" ? (
             <p className="text-sm text-muted-foreground">
               {tx(
-                "This machine runs an older SpecWithCode that cannot install it. Update SpecWithCode there, or install it yourself.",
+                "This machine runs an older Persi that cannot install it. Update Persi there, or install it yourself.",
               )}
             </p>
           ) : check === null ? (

@@ -195,7 +195,7 @@ describe("a service that is starting after an update", () => {
       cause: new HttpClientError.HttpClientError({
         reason: new HttpClientError.TransportError({
           request,
-          cause: new Error("SpecWithCode is installing an update."),
+          cause: new Error("Persi is installing an update."),
           description: DESKTOP_LOGIN_UNAVAILABLE,
         }),
       }),

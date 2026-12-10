@@ -2,7 +2,7 @@
 
 An open-model route runs Claude Code against a model that is not Anthropic's. Claude Code talks to the vendor's own Anthropic-compatible endpoint with your API key, or to a model runtime you run yourself. The thread keeps Claude Code's tools, skills, approvals and settings; only the endpoint and the model change.
 
-SpecWithCode never sells, pools or resells model access. Your key goes from this machine straight to the vendor, and the vendor bills it.
+Persi never sells, pools or resells model access. Your key goes from this machine straight to the vendor, and the vendor bills it.
 
 ## Presets
 

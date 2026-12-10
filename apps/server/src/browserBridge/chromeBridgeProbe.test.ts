@@ -62,7 +62,7 @@ describe("browser MCP check", () => {
       list_connected_browsers: JSON.stringify([
         {
           deviceId: "d1",
-          name: "SpecWithCode",
+          name: "Persi",
           platform: "macOS",
           onThisComputer: true,
           inUse: true,
@@ -75,7 +75,7 @@ describe("browser MCP check", () => {
     expect(check.tabCount).toBe(2);
     expect(check.browsers).toEqual([
       {
-        name: "SpecWithCode",
+        name: "Persi",
         deviceId: "d1",
         platform: "macOS",
         onThisComputer: true,

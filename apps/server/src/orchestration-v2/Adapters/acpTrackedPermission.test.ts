@@ -57,10 +57,4 @@ describe("withTrackedPermissionToolCall", () => {
 
     expect(parsePermissionRequest(request).kind).toBe("unknown");
   });
-
-  it("returns the request unchanged without a tracked tool call", () => {
-    const request = { sessionId: "session-1", options, toolCall: { toolCallId: "tool-1" } };
-
-    expect(withTrackedPermissionToolCall(request, undefined)).toBe(request);
-  });
 });

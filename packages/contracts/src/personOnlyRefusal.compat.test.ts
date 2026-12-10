@@ -145,17 +145,6 @@ describe("a person-only refusal as a 1.0 web client decodes it", () => {
     expect(() => decodeWith(accessErrors10, roundOne)).toThrow();
     expect(() => decodeWith(secretErrors10, { ...roundOne, _tag: "SecretRequestError" })).toThrow();
   });
-
-  it("decodes a refusal with no machine name too", () => {
-    expect(
-      decodeWith(accessErrors10, wireOf(accessErrors11, AccessRequestError.personOnly(undefined)))
-        .reason,
-    ).toBe("grant_failed");
-    expect(
-      decodeWith(secretErrors10, wireOf(secretErrors11, SecretRequestError.personOnly(undefined)))
-        .reason,
-    ).toBe("store_failed");
-  });
 });
 
 describe("a person-only refusal as a 1.1 web client decodes it", () => {

@@ -1058,7 +1058,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "chrome-browser-extension",
-    title: "SpecWithCode Browser extension",
+    title: "Persi Browser extension",
     to: "/settings/chrome",
     targetId: "chrome-browser-extension",
     searchTerms: [
@@ -1126,7 +1126,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "studio-connect",
     localEnvironmentOnly: true,
-    title: "SpecWithCode Connect",
+    title: "Persi Connect",
     to: "/settings/machines",
     targetId: "connections-environment",
     searchTerms: [

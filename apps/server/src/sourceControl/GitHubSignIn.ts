@@ -25,7 +25,7 @@ export const GH_OUTDATED_MESSAGE =
   "The GitHub CLI on this machine is too old to report its sign-in. Update gh there (specwithcode provision updates it), then sign in.";
 
 export const GH_HELD_LOGIN_MESSAGE =
-  "gh on this machine holds a github.com login that no longer works. SpecWithCode leaves it as it is; run gh auth login there to replace it, or copy a sign-in instead.";
+  "gh on this machine holds a github.com login that no longer works. Persi leaves it as it is; run gh auth login there to replace it, or copy a sign-in instead.";
 
 export const GH_ALREADY_SIGNED_IN_MESSAGE =
   "gh on this machine already holds a GitHub login, so it was left as it is.";

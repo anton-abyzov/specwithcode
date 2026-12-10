@@ -53,7 +53,7 @@ export function buildInitialCursorProviderSnapshot(
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: "Cursor is disabled in SpecWithCode settings.",
+          message: "Cursor is disabled in Persi settings.",
         },
       });
     }
@@ -266,7 +266,7 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Cursor is disabled in SpecWithCode settings.",
+        message: "Cursor is disabled in Persi settings.",
       },
     });
   }

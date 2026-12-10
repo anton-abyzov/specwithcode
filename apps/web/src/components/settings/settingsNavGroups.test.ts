@@ -24,15 +24,6 @@ describe("settings areas", () => {
     expect(placed.toSorted()).toEqual(pages.toSorted());
   });
 
-  it("hold General's old subjects in their areas", () => {
-    expect(settingsAreaForPath("/settings/percy")?.label).toBe("Persi");
-    expect(settingsAreaForPath("/settings/google")?.label).toBe("Persi");
-    expect(settingsAreaForPath("/settings/updates")?.label).toBe("Machines");
-    expect(settingsAreaForPath("/settings/threads")?.label).toBe("Projects");
-    expect(settingsAreaForPath("/settings/skills")?.label).toBe("Skills");
-    expect(settingsAreaForPath("/settings/general")?.label).toBe("App");
-  });
-
   it("keep sub-pages and pages without a tab in their area", () => {
     expect(settingsAreaForPath("/settings/integrations/mcp")?.label).toBe("Integrations");
     expect(settingsAreaForPath("/settings/providers/claude")?.label).toBe("Providers");

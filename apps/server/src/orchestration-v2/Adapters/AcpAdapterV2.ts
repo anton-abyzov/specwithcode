@@ -81,6 +81,7 @@ import {
   applyAcpAgentTerminalUpdate,
   acpContentBlockDisplayText,
   acpToolOutputKeptTailChars,
+  COMMAND_FROM_TITLE_KEY,
   embeddedTerminalIdsFromSessionUpdate,
   extractMcpToolCallIdentity,
   mergeToolCallState,
@@ -1721,7 +1722,7 @@ export function acpTurnStartShouldPreserveContinuation(input: {
   return !input.isContinuationTurn && input.continuationRequested && input.wakeBufferLength > 0;
 }
 
-export function acpPostSettleMonitorPromptShouldSuppress(
+function acpPostSettleMonitorPromptShouldSuppress(
   mutation:
     | {
         readonly taskId: string;
@@ -3885,6 +3886,11 @@ export function makeAcpAdapterV2(
             (typeof rawInputRecord?.command === "string" && rawInputRecord.command.trim().length > 0
               ? rawInputRecord.command.trim()
               : undefined) ?? outputCommand;
+          // A command read from the title may be a label; one the agent reported wins.
+          const commandInput =
+            toolCall.data[COMMAND_FROM_TITLE_KEY] === true
+              ? (monitorCommand ?? toolCall.command)
+              : (toolCall.command ?? monitorCommand);
           const outputIsBashResult =
             typeof rawOutputRecord?.type === "string" &&
             rawOutputRecord.type.trim().toLowerCase() === "bash" &&
@@ -4028,7 +4034,7 @@ export function makeAcpAdapterV2(
                 turnItem = {
                   ...base,
                   type: "command_execution",
-                  input: toolCall.command ?? monitorCommand ?? toolCall.title ?? "Command",
+                  input: commandInput ?? toolCall.title ?? "Command",
                   ...(textFromUnknown(rawOutput) === undefined
                     ? {}
                     : { output: textFromUnknown(rawOutput) }),
@@ -4076,8 +4082,7 @@ export function makeAcpAdapterV2(
                     ...base,
                     type: "command_execution",
                     input:
-                      toolCall.command ??
-                      monitorCommand ??
+                      commandInput ??
                       toolCall.title ??
                       (inputVariant === "monitor" ? "Monitor" : "Command"),
                     ...(textFromUnknown(rawOutput) === undefined
@@ -6121,8 +6126,8 @@ export function makeAcpAdapterV2(
               Effect.fail(
                 EffectAcpErrors.AcpRequestError.internalError(
                   disposition === "ask"
-                    ? `The active SpecWithCode runtime policy requires approval for ${operation}. Request permission with session/request_permission before retrying.`
-                    : `The active SpecWithCode runtime policy does not allow ${operation}.`,
+                    ? `The active Persi runtime policy requires approval for ${operation}. Request permission with session/request_permission before retrying.`
+                    : `The active Persi runtime policy does not allow ${operation}.`,
                 ),
               ),
             ),

@@ -5,7 +5,7 @@
  * whether another machine copied it here), and git's credential helpers by
  * program name. No token value, helper command line or password is read into
  * the result. `inUse` follows GitHubCredentials' order, so it names what
- * SpecWithCode's GitHub features use here.
+ * Persi's GitHub features use here.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";

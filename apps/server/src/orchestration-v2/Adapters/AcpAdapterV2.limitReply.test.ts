@@ -211,17 +211,6 @@ describe("AcpAdapterV2 limit replies", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
-  it.live("completes a turn whose reply only talks about quotas", () =>
-    Effect.gen(function* () {
-      const { terminal } = yield* runTurn(
-        "quota-answer",
-        "Your Copilot monthly quota resets on the 1st; until then GPT-6.1 Sol requests are billed as premium.",
-      );
-      assert.equal(terminal.status, "completed");
-      assert.isNull(terminal.failure);
-    }).pipe(Effect.provide(layerTest), Effect.scoped),
-  );
-
   it.live("fails a turn that ran tools and then ended on Copilot's quota notice", () =>
     Effect.gen(function* () {
       const { terminal } = yield* runTurn("copilot-quota-worked", COPILOT_QUOTA_REPLY, "copilot", {

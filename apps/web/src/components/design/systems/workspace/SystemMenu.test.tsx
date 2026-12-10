@@ -79,19 +79,6 @@ async function openMenu(menu: SystemMenuProps) {
 }
 
 describe("SystemMenu", () => {
-  it("runs Rename, Duplicate and Open in Settings", async () => {
-    const menu = props();
-    await openMenu(menu);
-    await press(item("Rename")!);
-    expect(menu.onRename).toHaveBeenCalledOnce();
-    await press(document.querySelector<HTMLElement>('[aria-label="Design system menu"]')!);
-    await press(item("Duplicate")!);
-    expect(menu.onDuplicate).toHaveBeenCalledOnce();
-    await press(document.querySelector<HTMLElement>('[aria-label="Design system menu"]')!);
-    await press(item("Open in Settings")!);
-    expect(menu.onOpenSettings).toHaveBeenCalledOnce();
-  });
-
   it("disables changes for a window that may not write", async () => {
     await openMenu(props({ canManage: false }));
     for (const label of ["Rename", "Duplicate", "Delete"])

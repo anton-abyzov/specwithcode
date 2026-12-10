@@ -137,7 +137,7 @@ function ChatRouteGlobalShortcuts() {
             stackedThreadToast({
               type: "info",
               title: "Preview is desktop-only",
-              description: "Open SpecWithCode in the desktop app to use the in-app preview.",
+              description: "Open Persi in the desktop app to use the in-app preview.",
             }),
           );
           return;

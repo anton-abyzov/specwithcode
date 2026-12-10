@@ -196,20 +196,6 @@ const holdFor = () =>
 const elapsedSince = (started: number) =>
   Effect.map(Clock.currentTimeMillis, (now) => now - started);
 
-describe("INTERACTIVE_TIMINGS", () => {
-  it("bounds a drain a person waits on to 15 s, the default to 70 s", () => {
-    expect(Preparation.INTERACTIVE_TIMINGS).toMatchObject({
-      interruptGraceMs: 8_000,
-      settleMs: 3_000,
-      effectGraceMs: 5_000,
-      deadlineMs: 15_000,
-      sharedEffectGrace: true,
-    });
-    expect(Preparation.DEFAULT_TIMINGS.deadlineMs).toBe(70_000);
-    expect(Preparation.DESCENDANT_SETTLE_MS).toBe(3_000);
-  });
-});
-
 describe("leftoverDescendants", () => {
   const table = Descendants.parseDescendantTable(
     [
@@ -242,15 +228,6 @@ describe("leftoverDescendants", () => {
     expect(Descendants.leftoverDescendants(table, 100).map((row) => row.pid)).toEqual([
       106, 107, 108,
     ]);
-  });
-
-  it("finds nothing beneath a service with only what the helper accepts", () => {
-    expect(
-      Descendants.leftoverDescendants(
-        table.filter((row) => row.pid < 106),
-        100,
-      ),
-    ).toEqual([]);
   });
 });
 

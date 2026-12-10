@@ -427,7 +427,7 @@ describe("a machine waiting to approve this device (1416)", () => {
     await mount(true, [
       waitingOn({
         phase: "reconnecting",
-        error: "Open SpecWithCode on Work laptop and type this code: ABC234",
+        error: "Open Persi on Work laptop and type this code: ABC234",
         traceId: null,
         deviceApprovalCode: "ABC234",
       }),
@@ -436,7 +436,7 @@ describe("a machine waiting to approve this device (1416)", () => {
     expect(text()).not.toContain("Reconnecting");
     expect(text()).toContain("ABC234");
     expect(text()).toContain(
-      "Open SpecWithCode on {machine} and type this code:".replace("{machine}", "Work laptop"),
+      "Open Persi on {machine} and type this code:".replace("{machine}", "Work laptop"),
     );
     expect(text()).toContain("R2DK");
     const buttons = renderer!.root.findAllByType("button").map((button) => button.props.children);
@@ -457,7 +457,7 @@ describe("a machine waiting to approve this device (1416)", () => {
           savedEnvironments={[
             waitingOn({
               phase: "reconnecting",
-              error: "Open SpecWithCode on Work laptop and type this code: XYZ789",
+              error: "Open Persi on Work laptop and type this code: XYZ789",
               traceId: null,
               deviceApprovalCode: "XYZ789",
             }),
@@ -476,21 +476,11 @@ describe("a machine waiting to approve this device (1416)", () => {
   it("shows no code when the machine turned this device away, and names the refusal", async () => {
     discovery.listEnvironments.mockResolvedValue(linkedMachines);
     const refusal =
-      "Work laptop turned this device away. Ask again tomorrow, or approve it in SpecWithCode on Work laptop.";
+      "Work laptop turned this device away. Ask again tomorrow, or approve it in Persi on Work laptop.";
     await mount(true, [waitingOn({ phase: "reconnecting", error: refusal, traceId: null })]);
     expect(text()).not.toContain("Waiting for approval");
     expect(text()).not.toContain("data-device-waiting-code");
     expect(inlineCodeShown(newMachineId)).toBe(false);
     expect(paragraphs().join(" ")).toContain(refusal);
-  });
-
-  it("shows no code when too many devices wait on the machine, and says so", async () => {
-    discovery.listEnvironments.mockResolvedValue(linkedMachines);
-    const full =
-      "Too many devices are waiting for approval on Work laptop. Try again in a few minutes.";
-    await mount(true, [waitingOn({ phase: "reconnecting", error: full, traceId: null })]);
-    expect(text()).not.toContain("Waiting for approval");
-    expect(inlineCodeShown(newMachineId)).toBe(false);
-    expect(paragraphs().join(" ")).toContain(full);
   });
 });

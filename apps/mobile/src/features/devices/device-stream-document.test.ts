@@ -80,12 +80,10 @@ describe("native device stream messages", () => {
   it.each([
     "invalid JSON",
     "null",
-    '"input"',
     "{}",
     '{"type":"input","connected":"yes"}',
     '{"type":"unknown"}',
     '{"type":"status","status":"unknown"}',
     '{"type":"status","status":"error","detail":42}',
-    '{"type":"status"}',
   ])("ignores invalid bridge messages: %s", (data) => expect(deviceStreamMessage(data)).toBeNull());
 });

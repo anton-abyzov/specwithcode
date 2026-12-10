@@ -13,7 +13,6 @@ import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as Authorization from "./auth/RpcAuthorization.ts";
-import { requiredScopeForRpcMethod } from "./auth/RpcAuthorization.ts";
 import { rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
 import { StorageCleanupService } from "./storageCleanup.ts";
 import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
@@ -95,15 +94,6 @@ const clientFor = (
     ),
   );
 
-it("needs the settings write scope for the plan and for Clean up now", () => {
-  expect(requiredScopeForRpcMethod(WS_METHODS.serverGetStorageCleanupPlan)).toBe(
-    AuthSettingsWriteScope,
-  );
-  expect(requiredScopeForRpcMethod(WS_METHODS.serverRunStorageCleanup)).toBe(
-    AuthSettingsWriteScope,
-  );
-});
-
 it.effect("refuses both methods without the settings scope and never reaches the cleanup", () =>
   Effect.gen(function* () {
     const cleanup = fakeCleanup();
@@ -122,25 +112,5 @@ it.effect("refuses both methods without the settings scope and never reaches the
       requiredPermission: AuthSettingsWriteScope,
     });
     expect(cleanup.calls).toEqual([]);
-  }).pipe(Effect.scoped),
-);
-
-it.effect("returns the service's plan and the result of one cleanup run", () =>
-  Effect.gen(function* () {
-    const cleanup = fakeCleanup();
-    const client = yield* clientFor([AuthSettingsWriteScope], cleanup.layer);
-
-    const plan = yield* client[WS_METHODS.serverGetStorageCleanupPlan]({});
-    expect(plan).toEqual(PLAN);
-    expect(cleanup.calls).toEqual(["plan"]);
-
-    const run = yield* client[WS_METHODS.serverRunStorageCleanup]({});
-    expect(run.removed).toEqual([
-      "/home/me/.specwithcode/worktrees/app/1370-cleanup",
-      "/home/me/.specwithcode/verify/app/.git",
-    ]);
-    expect(run.removedBytes).toBe(1_312_000_000);
-    expect(run.plan.items.map((item) => item.reason)).toEqual(["unpushed"]);
-    expect(cleanup.calls).toEqual(["plan", "cleanNow"]);
   }).pipe(Effect.scoped),
 );

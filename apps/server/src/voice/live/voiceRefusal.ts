@@ -8,8 +8,8 @@ import { VoiceConverseError, type VoiceConverseReason } from "@specweave-studio/
 
 const MESSAGES: Record<VoiceConverseReason, string> = {
   "percy-off": "Persi is turned off on this machine. Turn it on in Settings.",
-  "percy-missing": "This machine has no Persi yet. Open SpecWithCode on the Mac to set one up.",
-  "percy-not-started": "Persi has not started on this machine yet. Open it once in SpecWithCode.",
+  "percy-missing": "This machine has no Persi yet. Open Persi on the Mac to set one up.",
+  "percy-not-started": "Persi has not started on this machine yet. Open it once in Persi.",
   "no-live-key": "Live voice needs an OpenAI key saved on this machine.",
   "monthly-cap":
     "Persi's live voice reached this month's spend limit. The built-in voice still works.",

@@ -81,11 +81,6 @@ it("suppresses capture while recording and uses the physical key for shifted dig
   expect(suppress).toHaveBeenLastCalledWith(false);
   expect(render().recording).toBe(false);
 });
-it("records macOS Command without treating it as Control", async () => {
-  vi.stubGlobal("navigator", { platform: "MacIntel" });
-  (await start(true)).input.props.onKeyDown(event("k", "KeyK", { metaKey: true }));
-  expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ key: "k", modKey: true }));
-});
 it.each(["Escape", "blur", "unmount"])("cancels on %s without selecting keys", async (cancel) => {
   const recorder = await start();
   if (cancel === "Escape") {

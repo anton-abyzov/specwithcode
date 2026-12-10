@@ -1,5 +1,5 @@
 name: Question
-description: Ask how something works or whether SpecWithCode can do something.
+description: Ask how something works or whether Persi can do something.
 title: "[Question]: "
 labels: ["question", "needs-triage"]
 body:

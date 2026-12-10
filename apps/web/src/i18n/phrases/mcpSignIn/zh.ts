@@ -35,8 +35,8 @@ export const mcpSignInZh: PhraseCatalog = {
     "该工具发送其配置中的密钥，而不是登录。",
   "This address may imitate another site. Check {host} before you sign in.":
     "此地址可能在模仿其他网站。登录前请核对 {host}。",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "在 {machine} 上更新 SpecWithCode，才能在这里检查登录。",
+  "Update Persi on {machine} to check sign-in from here.":
+    "在 {machine} 上更新 Persi，才能在这里检查登录。",
   "Uses a key": "使用密钥",
   "{tool} on {machine} is signed in to {name}.": "{machine} 上的 {tool} 已登录 {name}。",
   "{tool} sign-in to {name}": "{tool} 登录 {name}",

@@ -313,7 +313,7 @@ export const RelayEnvironmentConfigRequest = Schema.Struct({
   /**
    * The managed endpoint the relay assigned, as the client received it with the
    * link. Optional: older clients omit it. The environment keeps it as its
-   * SpecWithCode Connect origin only when the hostname hash matches its own link.
+   * Persi Connect origin only when the hostname hash matches its own link.
    */
   endpoint: Schema.optional(RelayManagedEndpoint),
 });
@@ -438,7 +438,7 @@ export const RelayEnvironmentLinkRequest = Schema.Struct({
   notificationsEnabled: Schema.Boolean,
   liveActivitiesEnabled: Schema.Boolean,
   managedTunnelsEnabled: Schema.Boolean,
-}).annotate({ description: "Links an authenticated cloud user to a SpecWithCode environment." });
+}).annotate({ description: "Links an authenticated cloud user to a Persi environment." });
 export type RelayEnvironmentLinkRequest = typeof RelayEnvironmentLinkRequest.Type;
 
 export const RelayEnvironmentLinkResponse = Schema.Struct({
@@ -686,7 +686,7 @@ export class RelayEnvironmentLinkLimitExceededError extends Schema.TaggedError<R
 ) {
   override get message(): string {
     return this.reason === "service_capacity"
-      ? "Relay managed tunnel capacity reached: SpecWithCode Connect is not accepting new machines right now"
+      ? "Relay managed tunnel capacity reached: Persi Connect is not accepting new machines right now"
       : `Relay managed tunnel limit reached: this account allows at most ${this.maxTunnels} tunnels`;
   }
 }
@@ -804,7 +804,7 @@ export class RelayEnvironmentPrincipal extends Context.Service<
 const RelayClientBearerAuthorization = HttpApiSecurity.http({ scheme: "bearer" }).pipe(
   HttpApiSecurity.annotate(
     OpenApi.Description,
-    "Clerk session or OAuth bearer token for the signed-in SpecWithCode Connect user.",
+    "Clerk session or OAuth bearer token for the signed-in Persi Connect user.",
   ),
 );
 
@@ -977,7 +977,7 @@ export type RelayEnvironmentStatusValue = typeof RelayEnvironmentStatusValue.Typ
 /**
  * Why an environment is offline, when the relay knows more than "the host
  * did not answer". `tunnel_released`: the relay deleted the environment's
- * idle tunnel, and the host needs a current SpecWithCode build to get a new one.
+ * idle tunnel, and the host needs a current Persi build to get a new one.
  */
 const RelayEnvironmentOfflineReason = Schema.Literals(["tunnel_released"]);
 type RelayEnvironmentOfflineReason = typeof RelayEnvironmentOfflineReason.Type;
@@ -1560,10 +1560,10 @@ export const RelayApi = HttpApi.make("RelayApi")
     RelayAdminGroup,
     RelayAdminActionsGroup,
   )
-  .annotate(OpenApi.Title, "SpecWithCode Relay API")
+  .annotate(OpenApi.Title, "Persi Relay API")
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(
     OpenApi.Description,
-    "Control-plane API for linking SpecWithCode environments, connecting authorized clients, and publishing agent activity.",
+    "Control-plane API for linking Persi environments, connecting authorized clients, and publishing agent activity.",
   );
 export type RelayApi = typeof RelayApi;

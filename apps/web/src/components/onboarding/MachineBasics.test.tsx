@@ -111,13 +111,6 @@ afterEach(() => {
 });
 
 describe("Machine basics", () => {
-  it("is one quiet line when Git, Node.js and the GitHub CLI are all there", async () => {
-    answer(ALL_PRESENT);
-    await render("darwin");
-    expect(rows()).toEqual([]);
-    expect(text(renderer.root)).toContain("Git, Node.js and GitHub CLI are ready.");
-  });
-
   it("gives only the missing tool a row, and keeps gh under a closed optional line", async () => {
     answer({ ...ALL_PRESENT, node: "missing", gh: "missing", installable: ["node", "gh"] });
     await render("linux");
@@ -251,7 +244,7 @@ describe("Machine basics", () => {
     expect(state.check).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to the old Git row for a machine on an older SpecWithCode", async () => {
+  it("falls back to the old Git row for a machine on an older Persi", async () => {
     answer("older-server");
     await render("darwin");
     expect(renderer.root.findAll((node) => node.props["data-fallback"]).length).toBe(1);

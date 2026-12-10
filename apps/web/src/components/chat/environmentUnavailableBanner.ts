@@ -49,7 +49,7 @@ export function environmentUnavailableBanner(input: {
   readonly isThisMachine: boolean;
   /** What the machine reads as now (`machineReach`); judged by phase when omitted. */
   readonly reach?: MachineReachState | undefined;
-  /** The fleet says its address now answers as a different SpecWithCode. */
+  /** The fleet says its address now answers as a different Persi. */
   readonly identityMismatch?: boolean | undefined;
   /** Why it is out of reach beyond its reach state ("Needs sign-in"). */
   readonly note?: HostDownNote | null | undefined;

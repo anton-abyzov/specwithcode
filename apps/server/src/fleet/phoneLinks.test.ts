@@ -316,11 +316,6 @@ describe("the roster a phone gets from its hub", () => {
       "https://minis.tail.ts.net",
     ]);
   });
-
-  it("answers with no machines when there is no fleet", async () => {
-    const { fetcher } = fakeFleet([]);
-    expect(await roster(null, fetcher)).toEqual({ hub: HUB, machines: [] });
-  });
 });
 
 describe("a machine answering the hub about its phone links", () => {

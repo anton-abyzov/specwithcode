@@ -76,7 +76,7 @@ export class ServicePrepareUpdateNotRunningError extends Schema.TaggedError<Serv
   { baseDir: Schema.String },
 ) {
   override get message(): string {
-    return `No running SpecWithCode service owns ${this.baseDir}.`;
+    return `No running Persi service owns ${this.baseDir}.`;
   }
 }
 
@@ -213,8 +213,8 @@ export function formatPrepareResult(
   if (options.json) return JSON.stringify(result);
   const lines = [
     result.held === true
-      ? `SpecWithCode is held for the update${result.holdUntil === undefined ? "" : ` until ${result.holdUntil}`}.`
-      : "SpecWithCode is not held for an update.",
+      ? `Persi is held for the update${result.holdUntil === undefined ? "" : ` until ${result.holdUntil}`}.`
+      : "Persi is not held for an update.",
     `Stopped ${count(result.stoppedThreads, "thread", "threads")}, interrupted ${count(result.interruptedRuns, "turn", "turns")}, ${count(result.openTerminals, "terminal", "terminals")} open or closed.`,
     result.idle
       ? "Nothing the update waits for is left."

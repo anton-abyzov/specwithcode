@@ -52,7 +52,7 @@ const refuse = (text: string, values?: Record<string, string>): PasteResult => (
 });
 const UNREADABLE = "This is not a web address, a command or a settings block.";
 const SSE =
-  "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.";
+  "This is an SSE server. Persi adds web addresses that use streamable HTTP; ask the vendor for that address.";
 const MAX_TEXT = 20_000;
 
 /** A name the files accept; the reserved names are refused in any letter case, since names are lowercased. */
@@ -246,7 +246,7 @@ function stdioServer(
 
 const unknownFlag = (flag: string, cli: string) =>
   refuse(
-    "SpecWithCode cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.",
+    "Persi cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.",
     { cli, flag },
   );
 
@@ -359,7 +359,7 @@ function commandLine(text: string): PasteResult {
   const words = split.words;
   if (words[1] === "mcp" && (words[0] === "claude" || words[0] === "codex")) {
     if (words[2] !== "add")
-      return refuse("SpecWithCode reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.", {
+      return refuse("Persi reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.", {
         cli: words[0],
         verb: words[2] ?? "",
       });
@@ -423,7 +423,7 @@ function entryServer(name: string, entry: ObjectValue): PasteResult {
     if (key === "enabled" || key === "disabled")
       return refuse("This block turns the server off. Remove “{key}” to add it.", { key });
     return refuse(
-      "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.",
+      "The setting “{key}” only works in the tool this block was written for, so Persi cannot add it to the others. Remove it, or use “Enter details by hand”.",
       { key },
     );
   }

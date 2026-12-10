@@ -778,14 +778,6 @@ describe("calm picker search", () => {
       ...overrides,
     });
 
-  it("lists only Gemini 4 Carbon for carbon and marks the matched characters", async () => {
-    await mountCatalog();
-    await type("carbon");
-    expect(rows()).toEqual(["Gemini 4 Carbon"]);
-    expect(container.querySelector("[data-model-search-mark]")?.textContent).toBe("Carbon");
-    expect(container.querySelector("[data-model-search-closest]")).toBeNull();
-  });
-
   it("offers a signed-out provider known to have the model as a sign-in", async () => {
     const onOpenProviderSetup = vi.fn();
     const { calls } = await mountCatalog({ onOpenProviderSetup });

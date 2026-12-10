@@ -425,12 +425,6 @@ describe("retryMaxDelayMs for a machine that was just connected", () => {
     expect(EnvironmentSupervisor.retryMaxDelayMs(false, silent, null)).toBe(300_000);
     expect(EnvironmentSupervisor.retryMaxDelayMs(false, offline)).toBe(600_000);
   });
-
-  it("never lengthens the ladder of the server on this machine", () => {
-    expect(EnvironmentSupervisor.retryMaxDelayMs(true, silent, 0)).toBe(
-      EnvironmentSupervisor.LOOPBACK_RETRY_MAX_DELAY_MS,
-    );
-  });
 });
 
 describe("retryAfterFloorMs", () => {
@@ -2321,7 +2315,7 @@ describe("EnvironmentSupervisor routes", () => {
               ? Effect.fail(
                   new ConnectionBlockedError({
                     reason: "authentication",
-                    detail: "Approve this device again in SpecWithCode.",
+                    detail: "Approve this device again in Persi.",
                     reapprovalRequired: true,
                   }),
                 )

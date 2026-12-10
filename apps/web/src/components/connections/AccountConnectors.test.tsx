@@ -169,7 +169,7 @@ describe("AccountConnectors", () => {
   it("asks nothing of a machine that cannot answer, and says to update it", async () => {
     state.supported = false;
     await mount();
-    expect(text()).toContain("Update SpecWithCode on Desk to see its claude.ai connectors.");
+    expect(text()).toContain("Update Persi on Desk to see its claude.ai connectors.");
     expect(state.requests).toEqual([]);
     expect(host.querySelectorAll("button")).toHaveLength(0);
   });

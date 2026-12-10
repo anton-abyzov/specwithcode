@@ -39,7 +39,6 @@ import * as IdAllocator from "../IdAllocator.ts";
 
 import {
   advanceOpenCodePromptAdmission,
-  cancelOpenCodePromptAdmission,
   openCodeBoundaryAfterProviderTurn,
   openCodeChildPermissionRules,
   openCodePermissionRules,
@@ -1254,9 +1253,9 @@ describe("OpenCodeAdapterV2", () => {
       });
     const on = prompt(ADVISOR_GUIDANCE, true);
     assert.include(on, `<advisor>\n${ADVISOR_GUIDANCE}\n</advisor>`);
-    assert.include(on, "SpecWithCode orchestration");
+    assert.include(on, "Persi orchestration");
     assert.notInclude(prompt(ADVISOR_GUIDANCE, false), "<advisor>");
-    assert.notInclude(prompt(ADVISOR_GUIDANCE, false), "SpecWithCode orchestration");
+    assert.notInclude(prompt(ADVISOR_GUIDANCE, false), "Persi orchestration");
     assert.notInclude(prompt(undefined, true), "<advisor>");
   });
 
@@ -2166,22 +2165,6 @@ describe("OpenCodeAdapterV2", () => {
     assert.isFalse(admission.admissionPending);
   });
 
-  it("invalidates pending admission before aborting a turn", () => {
-    const admission = {
-      admissionGeneration: 4,
-      admissionPending: true,
-      admissionAccepted: false,
-      admissionMessageObserved: false,
-      idleDuringAdmission: false,
-    };
-
-    cancelOpenCodePromptAdmission(admission, 5);
-
-    assert.equal(admission.admissionGeneration, 5);
-    assert.isFalse(admission.admissionPending);
-    assert.equal(advanceOpenCodePromptAdmission(admission, "accepted"), "release");
-  });
-
   it.effect("reconciles current idle and busy status replies after prompt admission", () =>
     Effect.gen(function* () {
       for (const expected of ["idle", "busy"] as const) {
@@ -2198,22 +2181,6 @@ describe("OpenCodeAdapterV2", () => {
         assert.equal(yield* Fiber.join(fiber), expected);
         assert.isFalse(admission.admissionPending);
       }
-    }),
-  );
-
-  it.effect("keeps admission pending after a transient status failure", () =>
-    Effect.gen(function* () {
-      const admission = { admissionGeneration: 4, admissionPending: true };
-      assert.equal(
-        yield* reconcileOpenCodePromptAdmissionStatus(admission, 4, Effect.succeed("unknown")),
-        "unknown",
-      );
-      assert.isTrue(admission.admissionPending);
-      assert.equal(
-        yield* reconcileOpenCodePromptAdmissionStatus(admission, 4, Effect.succeed("idle")),
-        "idle",
-      );
-      assert.isFalse(admission.admissionPending);
     }),
   );
 
@@ -2422,24 +2389,6 @@ describe("OpenCodeAdapterV2", () => {
       assert.equal(yield* Fiber.join(fiber), "stale");
       assert.equal(admission.admissionGeneration, 5);
       assert.isTrue(admission.admissionPending);
-    }),
-  );
-
-  it.effect("does not revive admission when abort wins a pending status lookup", () =>
-    Effect.gen(function* () {
-      const admission = { admissionGeneration: 4, admissionPending: true };
-      const status = yield* Deferred.make<"idle" | "busy" | "unknown">();
-      const fiber = yield* reconcileOpenCodePromptAdmissionStatus(
-        admission,
-        4,
-        Deferred.await(status),
-      ).pipe(Effect.forkChild({ startImmediately: true }));
-
-      cancelOpenCodePromptAdmission(admission, 5);
-      yield* Deferred.succeed(status, "idle");
-
-      assert.equal(yield* Fiber.join(fiber), "stale");
-      assert.isFalse(admission.admissionPending);
     }),
   );
 

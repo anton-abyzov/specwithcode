@@ -54,7 +54,7 @@ import { resetServiceUpdateFlowForTests } from "../serviceUpdateFlow";
 import { requestRestartToUpdate } from "./restartToUpdateRequests";
 import { SidebarRestartToUpdate } from "./SidebarRestartToUpdate";
 
-const HELD = "SpecWithCode 0.2.5 did not install automatically; choose Install now to retry.";
+const HELD = "Persi 0.2.5 did not install automatically; choose Install now to retry.";
 const STOP_AND_INSTALL = ["prepare:false", "prepare:true+hold", "installServiceUpdate:force"];
 const IDLE: ServerPrepareServiceUpdateResult = { idle: true, stoppedThreads: 0, blockers: [] };
 
@@ -251,7 +251,7 @@ describe("Restart to update while the agent holds a failed install", () => {
     render();
     expect(label()).toBe("Update now");
     const description = String(button()?.props["aria-label"]);
-    expect(description).toContain("SpecWithCode 0.2.5 did not install automatically.");
+    expect(description).toContain("Persi 0.2.5 did not install automatically.");
     expect(description).not.toContain("Install now");
     expect(description).toContain("The service updates first, then the app restarts on its own.");
   });

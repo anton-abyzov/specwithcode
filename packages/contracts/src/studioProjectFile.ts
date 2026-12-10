@@ -27,10 +27,10 @@ const trimmedNonEmpty = (annotations: { readonly description: string }, maxLengt
 
 export const StudioProjectFileScript = Schema.Struct({
   name: trimmedNonEmpty({
-    description: "Display name for the script, shown in the SpecWithCode scripts menu.",
+    description: "Display name for the script, shown in the Persi scripts menu.",
   }),
   command: trimmedNonEmpty({
-    description: "Shell command executed in a SpecWithCode terminal at the project root.",
+    description: "Shell command executed in a Persi terminal at the project root.",
   }),
   icon: Schema.optionalKey(
     ProjectScriptIcon.annotate({
@@ -62,7 +62,7 @@ export const StudioProjectFileScript = Schema.Struct({
     }),
   ),
 }).annotate({
-  description: "A project script that team members can import into SpecWithCode.",
+  description: "A project script that team members can import into Persi.",
 });
 export type StudioProjectFileScript = typeof StudioProjectFileScript.Type;
 
@@ -84,27 +84,26 @@ export const StudioProjectFile = Schema.Struct({
   defaultThreadEnvMode: Schema.optionalKey(
     ThreadEnvMode.annotate({
       description:
-        'Where new threads start for this repository: "worktree" for a fresh git worktree, "local" for the current checkout. A per-project setting in SpecWithCode overrides this; when neither is set, new threads start in the current checkout.',
+        'Where new threads start for this repository: "worktree" for a fresh git worktree, "local" for the current checkout. A per-project setting in Persi overrides this; when neither is set, new threads start in the current checkout.',
     }),
   ),
   worktreeSubmodules: Schema.optionalKey(
     WorktreeSubmodules.annotate({
       description:
-        'How new worktrees populate git submodules: "recursive" (the default) initializes nested submodules too, "top-level" initializes only those declared by this repository, and "none" leaves every submodule empty for a setup script to handle. A project or environment setting in SpecWithCode overrides this.',
+        'How new worktrees populate git submodules: "recursive" (the default) initializes nested submodules too, "top-level" initializes only those declared by this repository, and "none" leaves every submodule empty for a setup script to handle. A project or environment setting in Persi overrides this.',
     }),
   ),
   scripts: Schema.optionalKey(
     Schema.Array(StudioProjectFileScript)
       .annotate({
-        description:
-          "Project scripts shared with everyone who opens this repository in SpecWithCode.",
+        description: "Project scripts shared with everyone who opens this repository in Persi.",
       })
       .check(Schema.isMaxLength(STUDIO_PROJECT_FILE_MAX_SCRIPTS)),
   ),
 }).annotate({
-  title: "SpecWithCode project file",
+  title: "Persi project file",
   description:
-    "Checked-in project configuration for SpecWithCode (specweave-studio.json at the repository root). See https://studio.invalid for documentation.",
+    "Checked-in project configuration for Persi (specweave-studio.json at the repository root). See https://studio.invalid for documentation.",
 });
 export type StudioProjectFile = typeof StudioProjectFile.Type;
 

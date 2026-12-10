@@ -92,7 +92,7 @@ export const APPARMOR_PROFILE_PATH = "/etc/apparmor.d/studio-chrome-headless-she
  * the user namespace Chrome's sandbox runs in. Modelled on the profile Ubuntu
  * ships for Google Chrome; `unconfined` adds nothing beyond `userns`.
  */
-export const APPARMOR_PROFILE = `# Written by \`specweave-studio browser setup\`: lets SpecWithCode's headless browser use Chrome's sandbox.
+export const APPARMOR_PROFILE = `# Written by \`specweave-studio browser setup\`: lets Persi's headless browser use Chrome's sandbox.
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -133,7 +133,7 @@ export class PreviewBrowserSandboxError extends Schema.TaggedError<PreviewBrowse
   { setupCommand: Schema.String },
 ) {
   override get message(): string {
-    return `This host blocks the sandbox SpecWithCode's browser runs in (AppArmor on Ubuntu 23.10+). Run \`${this.setupCommand}\` on the host once to allow it, then try again.`;
+    return `This host blocks the sandbox Persi's browser runs in (AppArmor on Ubuntu 23.10+). Run \`${this.setupCommand}\` on the host once to allow it, then try again.`;
   }
 }
 
@@ -142,7 +142,7 @@ export class PreviewBrowserLibrariesError extends Schema.TaggedError<PreviewBrow
   { setupCommand: Schema.String, libraries: Schema.Array(Schema.String) },
 ) {
   override get message(): string {
-    return `This host is missing libraries SpecWithCode's browser needs (${this.libraries.join(", ")}). Run \`${this.setupCommand}\` on the host to install them, then try again.`;
+    return `This host is missing libraries Persi's browser needs (${this.libraries.join(", ")}). Run \`${this.setupCommand}\` on the host to install them, then try again.`;
   }
 }
 
@@ -152,7 +152,7 @@ export class PreviewBrowserGpuError extends Schema.TaggedError<PreviewBrowserGpu
   { lastError: Schema.String, sandboxOff: Schema.Boolean },
 ) {
   override get message(): string {
-    const quit = `SpecWithCode's browser quit because its GPU process could not start (Chrome: "${this.lastError}")`;
+    const quit = `Persi's browser quit because its GPU process could not start (Chrome: "${this.lastError}")`;
     const why =
       "This happens when the server runs inside another sandbox, such as sandbox-exec or a locked-down container.";
     return this.sandboxOff

@@ -157,8 +157,8 @@ export function missingWorktreeBranchMessage(input: {
   readonly branch: string;
 }): string {
   return (
-    `This thread's folder ${input.worktreePath} was deleted outside SpecWithCode, ` +
-    `and its branch ${input.branch} no longer exists, so SpecWithCode can't restore it. ` +
+    `This thread's folder ${input.worktreePath} was deleted outside Persi, ` +
+    `and its branch ${input.branch} no longer exists, so Persi can't restore it. ` +
     "Sending again or switching models will fail the same way. " +
     `To continue here, recreate the branch at the commit it was on (git branch ${input.branch} <commit>) ` +
     "and send again. Otherwise continue the work in a new thread."

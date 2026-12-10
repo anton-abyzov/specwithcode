@@ -3,7 +3,7 @@
 <defs><linearGradient id="canvas" x2="1" y2="1"><stop stop-color="#0b1020"/><stop offset="1" stop-color="#16204a"/></linearGradient></defs>
 <rect width="640" height="432" fill="url(#canvas)"/>
 <svg x="300" y="24" width="40" height="40" viewBox="0 0 1024 1024"><defs><linearGradient id="specwithcode-tile" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6E7DFF"/><stop offset="1" stop-color="#4A58E8"/></linearGradient></defs><rect width="1024" height="1024" rx="230.4" fill="url(#specwithcode-tile)"/><path fill="#FFFFFF" d="M318.38 331.459L484.38 477.459A46 46 0 0 1 484.38 546.541L318.38 692.541A46 46 0 0 1 257.62 623.459L384.348 512L257.62 400.541A46 46 0 0 1 318.38 331.459ZM544 506H756A42 42 0 0 1 756 590H544A42 42 0 0 1 544 506ZM544 630H692A42 42 0 0 1 692 714H544A42 42 0 0 1 544 630Z"/></svg>
-<text x="320" y="94" fill="#eef1ff" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Double-click SpecWithCode to install.</text>
+<text x="320" y="94" fill="#eef1ff" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Double-click Persi to install.</text>
 <path d="M270 204Q320 179 370 204M358 190L370 204L351 209" stroke="#6E7DFF" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="320" y="367" fill="#b9c2e6" font-family="Helvetica" font-size="12" text-anchor="middle">Or drag it into Applications.</text>
 </svg>

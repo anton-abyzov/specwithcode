@@ -3,9 +3,9 @@
  *
  * Reads the same transcripts as the usage summary, names each record's account
  * from the spans this service keeps (which account every provider instance was
- * signed in to, and when), and marks a session as SpecWithCode's when a thread
+ * signed in to, and when), and marks a session as Persi's when a thread
  * owns its native id. Providers that keep no transcript are read from the turns
- * SpecWithCode recorded. Clients merge the reports of every machine they reach.
+ * Persi recorded. Clients merge the reports of every machine they reach.
  *
  * The spans are kept in `<stateDir>/usage-account-spans.json`, written at most
  * once a minute and on shutdown, with the limit readings that name the time
@@ -454,7 +454,7 @@ export const make = Effect.gen(function* () {
           return { owned, projects, turns };
         }),
       )
-      .pipe(Effect.mapError(failed("SpecWithCode's own records could not be read.")));
+      .pipe(Effect.mapError(failed("Persi's own records could not be read.")));
 
     const ownedSessions = new Map<string, string | null>();
     for (const row of snapshot.owned) {

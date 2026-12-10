@@ -33,15 +33,14 @@ export const machineLabelsFr: PhraseCatalog = {
     "Impossible de se connecter à {machine}. Choisissez « Connecter… » pour réessayer.",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "En attente d’approbation : saisissez {code} sur {machine} ou sur un appareil que {machine} autorise",
-  "{machine} is offline on SpecWithCode Connect":
-    "{machine} est hors ligne sur SpecWithCode Connect",
+  "{machine} is offline on Persi Connect": "{machine} est hors ligne sur Persi Connect",
   "Choose Connect… to open {machine}": "Choisissez « Connecter… » pour ouvrir {machine}",
-  "Sign in to SpecWithCode Connect on this device to open {machine}":
-    "Connectez-vous à SpecWithCode Connect sur cet appareil pour ouvrir {machine}",
-  "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.":
-    "Loin de {machine} ? Saisissez le code dans SpecWithCode sur un téléphone ou un ordinateur que {machine} autorise déjà.",
-  "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
-    "Loin d’une machine ? Saisissez son code dans SpecWithCode sur un téléphone ou un ordinateur que cette machine autorise déjà.",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "Connectez-vous à Persi Connect sur cet appareil pour ouvrir {machine}",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "Loin de {machine} ? Saisissez le code dans Persi sur un téléphone ou un ordinateur que {machine} autorise déjà.",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "Loin d’une machine ? Saisissez son code dans Persi sur un téléphone ou un ordinateur que cette machine autorise déjà.",
   // Machine hardware specs and live load summary (1610).
   "{cores} cores": "{cores} cœurs",
   "{memory} GB RAM": "{memory} Go de RAM",

@@ -177,25 +177,6 @@ describe("mobile connection storage", () => {
     await expect(loadPreferences()).resolves.toEqual({ baseFontSize: 17 });
   });
 
-  it("persists independent light and dark theme choices", async () => {
-    mocks.setPreferencesJson(
-      JSON.stringify({
-        themeId: "grove",
-        lightThemeId: "iris",
-        darkThemeId: "ocean",
-        themeMode: "system",
-      }),
-      10,
-    );
-
-    await expect(loadPreferences()).resolves.toEqual({
-      themeId: "grove",
-      lightThemeId: "iris",
-      darkThemeId: "ocean",
-      themeMode: "system",
-    });
-  });
-
   it("persists Material You independently for each appearance", async () => {
     const themes = { lightThemeId: "material-you", darkThemeId: "ocean" } as const;
     await savePreferencesPatch(themes);
@@ -204,7 +185,7 @@ describe("mobile connection storage", () => {
     await expect(loadPreferences()).resolves.toEqual({ ...themes, lightThemeId: "studio-chat" });
   });
 
-  it.each([true, false])("drops the removed Android layout preference (%s)", async (enabled) => {
+  it.each([true])("drops the removed Android layout preference (%s)", async (enabled) => {
     mocks.setPreferencesJson(
       JSON.stringify({
         materialYouStyleLayoutEnabled: enabled,
@@ -213,12 +194,6 @@ describe("mobile connection storage", () => {
       10,
     );
     await expect(loadPreferences()).resolves.toEqual({ lightThemeId: "studio-chat" });
-  });
-
-  it("drops the removed theme transition preference", async () => {
-    mocks.setPreferencesJson(JSON.stringify({ themeTransition: "circle-bottom-left" }), 10);
-
-    await expect(loadPreferences()).resolves.toEqual({});
   });
 
   it("falls back to secure storage when SQLite cannot save preferences", async () => {

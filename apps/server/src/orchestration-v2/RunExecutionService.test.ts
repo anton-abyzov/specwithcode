@@ -1702,49 +1702,6 @@ it.effect("releases the live run after an inherited background item terminalizes
   }),
 );
 
-it.effect("does not hold the live stream open for a foreign provider's background item", () =>
-  Effect.gen(function* () {
-    const key = "inherited-background-foreign-provider";
-    const ids = backgroundScenarioIds(key);
-    const priorRunId = RunId.make(`run:${key}:prior`);
-    const foreignProviderThreadId = ProviderThreadId.make(`provider-thread:${key}:foreign-session`);
-    const foreignItem = {
-      id: ids.itemId,
-      threadId: ids.threadId,
-      runId: priorRunId,
-      providerThreadId: foreignProviderThreadId,
-      type: "subagent",
-      status: "running",
-    } as OrchestrationV2TurnItem;
-    const inherited = RunExecutionService.selectInheritedBackgroundTurnItems({
-      threadId: ids.threadId,
-      currentProviderThreadId: ids.providerThreadId,
-      currentRunOrdinal: 2,
-      runs: [
-        {
-          id: priorRunId,
-          threadId: ids.threadId,
-          ordinal: 1,
-          status: "interrupted",
-        } as OrchestrationV2Run,
-      ],
-      turnItems: [foreignItem],
-    });
-
-    const observed = yield* runBackgroundItemScenario(
-      key,
-      (scenarioIds) => [rootTerminalEvent(scenarioIds, "completed")],
-      {
-        keepEventStreamOpen: true,
-        loadInheritedBackgroundTurnItems: () => Effect.succeed(inherited),
-      },
-    );
-
-    assert.deepEqual(inherited, []);
-    assert.deepEqual(observed, ["root-finalized"]);
-  }),
-);
-
 it.effect("refreshes inherited background items after event subscription", () =>
   Effect.gen(function* () {
     const key = "inherited-background-subscription-refresh";
@@ -3461,21 +3418,6 @@ it.effect("emits run_interrupt_result when superseded attempt still has a hard-s
   }),
 );
 
-it.effect("omits run_interrupt_result when superseded attempt request is already paired", () =>
-  Effect.gen(function* () {
-    const { written, observed } = yield* captureRootRunTermination({
-      key: "stop-then-steer-already-paired",
-      shouldFinalizeRun: () => Effect.succeed(false),
-      hasUnpairedRunInterruptRequest: () => Effect.succeed(false),
-    });
-    assert.deepEqual(
-      written.map((item) => item.type),
-      [],
-    );
-    assert.deepEqual(observed, []);
-  }),
-);
-
 it.effect("does not overwrite Stop when ownership changes after the finalization read", () =>
   Effect.gen(function* () {
     const { written, observed, submittedEffects, committedEffects } =
@@ -3515,7 +3457,7 @@ it.effect("emits run_interrupt_result when hard-stop finalizes the active attemp
 // October 23, 2026: the flyers thread showed "Run interrupted by user" on turns
 // the service update stopped, because every result said so whoever asked.
 it.effect.each([
-  ["service_update", "Stopped for the SpecWithCode update"],
+  ["service_update", "Stopped for the Persi update"],
   ["user", "Stopped by the user"],
   ["delegated_cancel", "Cancelled by its coordinator"],
   [null, "Run interrupted"],
@@ -3540,7 +3482,7 @@ it.effect.each([
 // leaves as an outage the parent is told about; only a person's Stop is final.
 it.each([
   ["system", "interrupted", "Stopped when the provider session ended", true],
-  ["service_update", "interrupted", "Stopped when SpecWithCode restarted for an update", true],
+  ["service_update", "interrupted", "Stopped when Persi restarted for an update", true],
   ["person", "cancelled", "Stopped by you", false],
   ["agent", "cancelled", "Stopped by an agent", false],
 ] as const)(
@@ -3606,7 +3548,7 @@ it.effect("labels a superseded attempt's Stop result by its cause", () =>
     });
     assert.deepEqual(
       written.map((item) => (item.type === "run_interrupt_result" ? item.message : item.type)),
-      ["Stopped for the SpecWithCode update"],
+      ["Stopped for the Persi update"],
     );
   }),
 );

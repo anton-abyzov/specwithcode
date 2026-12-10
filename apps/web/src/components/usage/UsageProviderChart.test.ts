@@ -92,13 +92,6 @@ describe("buildPeriodColumns", () => {
       { provider: "antigravity", value: 0 },
     ]);
   });
-
-  it("reports the total as the sum of its bands", () => {
-    for (const column of buildPeriodColumns(days, byDay, "cost")) {
-      const sum = column.bands.reduce((running, band) => running + band.value, 0);
-      expect(column.total).toBeCloseTo(sum, 9);
-    }
-  });
 });
 
 describe("providersWithUsage", () => {

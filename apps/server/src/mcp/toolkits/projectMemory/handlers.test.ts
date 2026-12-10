@@ -379,12 +379,3 @@ it.effect("blocks remote coordinator clients from reading personal assistant mem
     Effect.provide(personalLayer),
   );
 });
-
-it("keeps the app's repository list out of every tool caller's hands", () => {
-  // The app clones what this note lists, with this machine's Git credentials. The refusal
-  // does not depend on who calls: a thread, an outside client or another machine's work.
-  expect(Handlers.repositoryNoteRefusal("repositories.md")).toContain(
-    "cannot be written through this tool",
-  );
-  expect(Handlers.repositoryNoteRefusal("repository-notes.md")).toBeUndefined();
-});

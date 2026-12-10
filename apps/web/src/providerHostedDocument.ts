@@ -1,7 +1,7 @@
 /**
  * Pages that live on a provider's site rather than in the project: a claude.ai
  * artifact, a ChatGPT share or Codex task, a Gemini share, a Cursor agent, a
- * Devin session. A reply links SpecWithCode reports instead; a link to one of
+ * Devin session. A reply links Persi reports instead; a link to one of
  * these that still reaches a reply shows as an outside document, never as a
  * branded link, because it opens only for the account that made it.
  */
@@ -141,7 +141,7 @@ export function providerHostedDocumentNoun(document: ProviderHostedDocument): st
 
 /** What the chip's tip says: where the page lives and who can open it. */
 export function providerHostedDocumentExplanation(document: ProviderHostedDocument): string {
-  return `Made in ${document.provider}, outside SpecWithCode. It lives on ${document.provider}'s site and opens only for the account that made it. Save it to this project to keep it with the work.`;
+  return `Made in ${document.provider}, outside Persi. It lives on ${document.provider}'s site and opens only for the account that made it. Save it to this project to keep it with the work.`;
 }
 
 /**

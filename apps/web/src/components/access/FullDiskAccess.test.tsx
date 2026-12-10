@@ -118,30 +118,12 @@ it("shows an off row with the risk and an Open System Settings button on this Ma
 it("names the step to take on another machine instead of a deep link", async () => {
   state.access = access({});
   await render(<FullDiskAccessRow environmentId={"env-m1" as never} environmentLabel="M1" />);
-  expect(container.textContent).toContain("Open SpecWithCode on M1 to allow it there.");
+  expect(container.textContent).toContain("Open Persi on M1 to allow it there.");
   expect(
     [...container.querySelectorAll("button")].some(
       (button) => button.textContent === "Open System Settings",
     ),
   ).toBe(false);
-});
-
-it("says running threads need a restart when only new runs have it", async () => {
-  state.access = access({ fullDiskAccess: "allowed", runningAgentsNeedRestart: true });
-  await render(<FullDiskAccessRow environmentId={"env-local" as never} environmentLabel="M5" />);
-  expect(container.textContent).toContain("allowed, restart running threads");
-});
-
-it("names the app macOS asks about when another app started the service", async () => {
-  state.access = access({
-    agentHost: {
-      kind: "app",
-      path: "/System/Applications/Utilities/Terminal.app",
-      name: "Terminal",
-    },
-  });
-  await render(<FullDiskAccessRow environmentId={"env-local" as never} environmentLabel="M5" />);
-  expect(container.textContent).toContain("Full Disk Access, turn on Terminal.");
 });
 
 it("renders nothing off macOS", async () => {

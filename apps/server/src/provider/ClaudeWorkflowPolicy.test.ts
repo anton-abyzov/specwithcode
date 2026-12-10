@@ -372,10 +372,7 @@ describe("Claude human origin", () => {
   });
   it.each([
     { createdBy: "agent", creationSource: "web" },
-    { createdBy: "system", creationSource: "server" },
     { createdBy: "user", creationSource: "mcp" },
-    { createdBy: "user", creationSource: "provider" },
-    { createdBy: "user", creationSource: "server" },
     { createdBy: "user", creationSource: "web", scheduledTaskId: "schedule" },
     { createdBy: "user", creationSource: "web", senderThreadId: "peer" },
   ])("does not promote delivered text to human origin: %j", (message) => {

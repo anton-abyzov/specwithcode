@@ -625,7 +625,7 @@ const voiceScopeDecision = (
 };
 
 export const VOICE_PHONE_NOT_APPROVED_MESSAGE =
-  "This phone is no longer approved on this machine. Unlock it and sign in to SpecWithCode Connect again.";
+  "This phone is no longer approved on this machine. Unlock it and sign in to Persi Connect again.";
 
 /**
  * A voice-only call goes on only while this machine approves the phone now

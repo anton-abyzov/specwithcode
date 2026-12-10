@@ -152,13 +152,13 @@ interface SelfView {
 
 const OWN_REFUSAL_DETAIL: Readonly<Record<PersonalShareRefusalReason, string>> = {
   switch_off:
-    "Persi is off on this machine, or it is not linked to SpecWithCode Connect, or the assistant is turned off.",
+    "Persi is off on this machine, or it is not linked to Persi Connect, or the assistant is turned off.",
   not_confirmed:
     "This machine has not confirmed the other one. Run `specwithcode percy on --with <machine>` here.",
   legacy_grant: "The only access between the two machines is an older kind. Pair them again.",
   no_grant:
     "Neither machine holds access it may use on the other. Press Allow on its row in Settings > Persi > Use my Persi.",
-  other_account: "The other machine is linked to another SpecWithCode Connect account.",
+  other_account: "The other machine is linked to another Persi Connect account.",
   older_version: "The other machine runs a version without the shared Persi. Update it.",
 };
 const PEER_REFUSAL_DETAIL: Readonly<Record<PersonalShareRefusalReason, string>> = {
@@ -167,7 +167,7 @@ const PEER_REFUSAL_DETAIL: Readonly<Record<PersonalShareRefusalReason, string>> 
     "The other machine has not confirmed this one. Run `specwithcode percy on --with <machine>` there.",
   legacy_grant: "The other machine has only an older kind of access for this one. Pair them again.",
   no_grant: "The other machine refused this machine's access.",
-  other_account: "The other machine is linked to another SpecWithCode Connect account.",
+  other_account: "The other machine is linked to another Persi Connect account.",
   older_version: "The other machine says this one runs an older version. Update it.",
 };
 const FOREIGN_LINK_DETAIL =
@@ -175,7 +175,7 @@ const FOREIGN_LINK_DETAIL =
 const REMOVED_DETAIL =
   "This machine was removed from Persi here, or left it. It joins again once Persi is turned on there again.";
 const PAUSED_DETAIL =
-  "Paused: this machine could not read its SpecWithCode Connect sign-in or settings. Nothing changed.";
+  "Paused: this machine could not read its Persi Connect sign-in or settings. Nothing changed.";
 
 const isShareLinkError = Schema.is(PersonalShareLinkError);
 
@@ -515,8 +515,7 @@ export const makePersonalShareEngine = (deps: PersonalShareEngineDeps) =>
           return yield* new HandoffRefusal({
             status: 503,
             code: "unreachable",
-            message:
-              "This machine could not read its SpecWithCode Connect sign-in; try again later.",
+            message: "This machine could not read its Persi Connect sign-in; try again later.",
           });
         }
         // Both the header and the body must name this account: either alone is the caller's word.

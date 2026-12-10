@@ -3,7 +3,7 @@
 The Device panel shows a live iOS Simulator or Android Emulator next to a
 thread, so you can watch an agent verify mobile work and tap the device
 yourself. Agents get the same device through `device_*` tools and the
-`agent-device` command line, which SpecWithCode sets up for them.
+`agent-device` command line, which Persi sets up for them.
 
 ## Open a device
 
@@ -28,7 +28,7 @@ emulators may run at once on each device host, the server's own machine and
 every SSH host alike. Starting another one, from the panel or an agent's
 device tools, fails with a message naming the running devices until you shut
 one down. Physical devices do not count, and simulators started outside
-SpecWithCode are counted but not stopped.
+Persi are counted but not stopped.
 Turn off the device hub in **Settings → Integrations → Devices** to stop the
 helper processes; simulators and emulators keep running until you power them
 off.
@@ -36,7 +36,7 @@ off.
 Simulators run on the machine that hosts the environment server. iOS needs
 macOS with Xcode. Android needs the SDK Platform-Tools, Android Emulator,
 and Command-line Tools (latest), plus a virtual device created in Android
-SpecWithCode's Device Manager. SpecWithCode detects standard SDK locations; set
+Persi's Device Manager. Persi detects standard SDK locations; set
 `ANDROID_HOME` for a custom location. The panel explains missing dependencies.
 After installing SDK tools, restart the environment server and refresh devices.
 
@@ -86,7 +86,7 @@ If the thread has several devices open, choose one in the viewer. Closing the
 viewer stops streaming and leaves the device available to the agent. Device
 activity also appears in the thread timeline.
 
-Agents drive the device through the `agent-device` command line. SpecWithCode
+Agents drive the device through the `agent-device` command line. Persi
 installs and starts it when **Agent device access** is on, or when you allow a
 device on an access request card. iOS
 taps build a small test runner on first use, which takes a couple of minutes
@@ -119,7 +119,7 @@ installs and launches the app.
 ## Remote connections
 
 The device stream goes through the environment server, so it works over the
-SpecWithCode Connect, the local network and Tailscale. Live video needs a secure page
+Persi Connect, the local network and Tailscale. Live video needs a secure page
 (HTTPS or localhost); on a plain-HTTP remote origin iOS falls back to a slower
 still-image stream and Android cannot show video.
 
@@ -136,22 +136,22 @@ anything, with a result for each selected environment. Targets that resolve to
 the environment’s own machine are skipped, since its devices are already local.
 The first device listing installs pinned device tools on the host.
 Node 22 or newer and npm must be available to non-interactive SSH commands.
-SpecWithCode checks common Homebrew and Android SDK locations; custom installations need
+Persi checks common Homebrew and Android SDK locations; custom installations need
 the appropriate PATH and ANDROID_HOME on the host. Android emulator video needs
 `ffmpeg` with libx264 on that host; physical Android devices use scrcpy and do
 not need ffmpeg.
 
 The picker identifies devices by host when several hosts are configured.
 Connections recover after interruptions. Removing a host closes its device
-sessions and stops its SpecWithCode helpers when reachable; simulators keep running.
+sessions and stops its Persi helpers when reachable; simulators keep running.
 
-SpecWithCode provides discovery, streaming, and control. Arrange app builds,
+Persi provides discovery, streaming, and control. Arrange app builds,
 installation, and connectivity to development servers such as Metro separately.
 A simulator on another machine cannot reach Metro through your environment's
 localhost without forwarding or another reachable address.
 
 ## Device tool updates
 
-The connected SpecWithCode server manages the device hub and agent tools on its own machine and configured SSH hosts. Required versions install automatically the next time those tools are used. Settings → Integrations → Check device tool versions reads installed versions without installing tools or starting devices.
+The connected Persi server manages the device hub and agent tools on its own machine and configured SSH hosts. Required versions install automatically the next time those tools are used. Settings → Integrations → Check device tool versions reads installed versions without installing tools or starting devices.
 
-To receive newer tool versions on a remote environment, update that environment's SpecWithCode server. Updating only the browser or mobile app does not update the remote server. An offline host keeps its installed files, but an update needs network access before device support can start; SpecWithCode does not fall back to an older version. Reconnect the host and use Retry if installation fails. Existing device and agent-access settings are preserved.
+To receive newer tool versions on a remote environment, update that environment's Persi server. Updating only the browser or mobile app does not update the remote server. An offline host keeps its installed files, but an update needs network access before device support can start; Persi does not fall back to an older version. Reconnect the host and use Retry if installation fails. Existing device and agent-access settings are preserved.

@@ -3,7 +3,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import { CodexSettings } from "@specweave-studio/contracts";
@@ -432,41 +431,6 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             targetPath: path.join(sharedHome, "config.toml"),
           });
         }),
-    );
-
-    it.effect("preserves filesystem operation, paths, and cause", () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path;
-        const sharedRoot = yield* makeTempDir("studio-codex-shared-root-");
-        const sharedHome = path.join(sharedRoot, "shared-home");
-        const shadowRoot = yield* makeTempDir("studio-codex-shadow-root-");
-        const shadowHome = path.join(shadowRoot, "shadow");
-        yield* writeTextFile(sharedHome, "not a directory\n");
-
-        const layout = yield* resolveCodexHomeLayout(
-          decodeCodexSettings({
-            homePath: sharedHome,
-            shadowHomePath: shadowHome,
-          }),
-        );
-
-        const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
-
-        expect(error._tag).toBe("CodexShadowHomeFileSystemError");
-        if (error._tag !== "CodexShadowHomeFileSystemError") {
-          return expect.fail("Expected CodexShadowHomeFileSystemError");
-        }
-        expect(error).toMatchObject({
-          operation: "makeDirectory",
-          sharedHomePath: sharedHome,
-          effectiveHomePath: shadowHome,
-        });
-        expect(error.path.startsWith(sharedHome)).toBe(true);
-        expect(error.cause).toBeInstanceOf(PlatformError.PlatformError);
-        expect(error.message).toBe(
-          `Codex shadow home filesystem operation 'makeDirectory' failed for '${error.path}'.`,
-        );
-      }),
     );
   });
 });

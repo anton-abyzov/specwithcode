@@ -8,7 +8,7 @@
  * so instances people built by hand with their own base URL behave as before.
  *
  * Endpoints, key variables and model ids come from each vendor's Claude Code
- * guide, read on {@link OPEN_MODEL_PRESETS_CHECKED_ON}. SpecWithCode never
+ * guide, read on {@link OPEN_MODEL_PRESETS_CHECKED_ON}. Persi never
  * sells, pools or resells model access: the user's key goes from this machine
  * straight to the vendor.
  *

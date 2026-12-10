@@ -1552,6 +1552,11 @@ describe("shouldRefocusComposerOnWindowFocus", () => {
     };
   }
 
+  it("refocuses when nothing or the body holds focus", () => {
+    expect(shouldRefocusComposerOnWindowFocus(null)).toBe(true);
+    expect(shouldRefocusComposerOnWindowFocus(element("BODY"))).toBe(true);
+  });
+
   it("leaves other text fields alone", () => {
     expect(shouldRefocusComposerOnWindowFocus(element("INPUT"))).toBe(false);
     expect(shouldRefocusComposerOnWindowFocus(element("TEXTAREA"))).toBe(false);
@@ -1946,7 +1951,7 @@ describe("environmentUnavailableBanner", () => {
       });
       expect(banner.calm).toBe(true);
       expect(banner.variant).toBe("info");
-      expect(banner.title).toBe("SpecWithCode on this machine is busy");
+      expect(banner.title).toBe("Persi on this machine is busy");
       expect(banner.status.reason).toBeNull();
       expect(banner.status.retryable).toBe(false);
       expect(banner.waitsForGrace).toBe(true);

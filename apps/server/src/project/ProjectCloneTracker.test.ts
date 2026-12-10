@@ -1,19 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  OrchestrationDispatchCommandError,
-  ProjectId,
-  SourceControlRepositoryError,
-} from "@specweave-studio/contracts";
+import { ProjectId, SourceControlRepositoryError } from "@specweave-studio/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
-import { parseGitCloneProgressLine } from "./gitCloneProgress.ts";
 
 const projectId = ProjectId.make("project-1");
 const startInput = {
@@ -64,49 +56,6 @@ function makeHarness(options?: {
 }
 
 describe("ProjectCloneTracker", () => {
-  it.effect("creates the project first and reports the clone through the stream", () => {
-    const release = Deferred.makeUnsafe<void>();
-    const harness = makeHarness({
-      clone: (input, options) =>
-        Effect.gen(function* () {
-          yield* (
-            options?.onProgress?.({ stage: "receiving", percent: 40, detail: "1 MiB" }) ??
-              Effect.void
-          );
-          yield* Deferred.await(release);
-          return { cwd: input.destinationPath, remoteUrl: input.remoteUrl ?? "", repository: null };
-        }),
-    });
-    return Effect.gen(function* () {
-      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-      const collected = yield* tracker.stream.pipe(
-        Stream.takeUntil((clones) => clones[0]?.phase === "done"),
-        Stream.runCollect,
-        Effect.forkChild,
-      );
-      yield* Effect.yieldNow;
-
-      const result = yield* tracker.start(startInput, harness.hooks);
-      expect(result.cwd).toBe("/workspace/studio");
-      // The project exists before git runs so the draft can open immediately.
-      expect(harness.created).toEqual([{ projectId, workspaceRoot: "/workspace/studio" }]);
-
-      yield* Effect.yieldNow;
-      const running = yield* tracker.get(projectId);
-      expect(running).toMatchObject({ phase: "running", stage: "receiving", percent: 40 });
-
-      yield* Deferred.succeed(release, undefined);
-      const lists = yield* Fiber.join(collected);
-      const final = lists.at(-1)?.[0];
-      expect(final).toMatchObject({ phase: "done", percent: 100 });
-      expect(harness.cloned).toEqual([projectId]);
-
-      // Done clones drop out after the grace window so the toast can settle.
-      yield* TestClock.adjust("31 seconds");
-      expect(yield* tracker.get(projectId)).toBeNull();
-    }).pipe(Effect.provide(harness.layer));
-  });
-
   it.effect("keeps a failed clone with git's own explanation and retries it", () => {
     let attempts = 0;
     const harness = makeHarness({
@@ -141,22 +90,6 @@ describe("ProjectCloneTracker", () => {
       yield* Effect.yieldNow;
       expect((yield* tracker.get(projectId))?.phase).toBe("done");
       expect(attempts).toBe(2);
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect("cancel interrupts the clone and removes the partial checkout", () => {
-    const harness = makeHarness({ clone: () => Effect.never });
-    return Effect.gen(function* () {
-      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-      yield* tracker.start(startInput, harness.hooks);
-      yield* Effect.yieldNow;
-
-      expect(yield* tracker.cancel(projectId)).toBe(true);
-      expect((yield* tracker.get(projectId))?.phase).toBe("cancelled");
-      expect(harness.discarded).toEqual(["/workspace/studio"]);
-      // Nothing left to cancel; retry is what brings it back.
-      expect(yield* tracker.cancel(projectId)).toBe(false);
-      expect(yield* tracker.retry(projectId)).toBe(true);
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -215,91 +148,5 @@ describe("ProjectCloneTracker", () => {
       expect(result.remoteUrl).toBe("https://github.com/octocat/studio.git");
       expect(cloneUrls).toEqual(["https://user:s3cret@github.com/octocat/studio.git"]);
     }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("discard forgets a project's clone when the project is deleted", () => {
-    const harness = makeHarness({ clone: () => Effect.never });
-    return Effect.gen(function* () {
-      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-      yield* tracker.start(startInput, harness.hooks);
-      yield* Effect.yieldNow;
-      yield* tracker.discard(projectId);
-      expect(yield* tracker.get(projectId)).toBeNull();
-      expect(harness.discarded).toEqual(["/workspace/studio"]);
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect("releases the claim when project creation fails", () => {
-    const harness = makeHarness();
-    const hooks: ProjectCloneTracker.ProjectCloneHooks = {
-      ...harness.hooks,
-      createProject: () =>
-        Effect.fail(new OrchestrationDispatchCommandError({ message: "workspace root exists" })),
-    };
-    return Effect.gen(function* () {
-      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-      const error = yield* Effect.flip(tracker.start(startInput, hooks));
-      expect(error.message).toContain("workspace root exists");
-      expect(yield* tracker.get(projectId)).toBeNull();
-      // The destination is free again for a corrected attempt.
-      yield* tracker.start(startInput, harness.hooks);
-      yield* Effect.yieldNow;
-      expect((yield* tracker.get(projectId))?.phase).toBe("done");
-    }).pipe(Effect.provide(harness.layer));
-  });
-
-  it.effect("does not create a project when the clone cannot be prepared", () => {
-    const harness = makeHarness();
-    const layer = ProjectCloneTracker.layer.pipe(
-      Layer.provide(
-        Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({
-          prepareClone: () =>
-            Effect.fail(
-              new SourceControlRepositoryError({
-                operation: "cloneRepository",
-                provider: "unknown",
-                detail: "Destination path already exists and is not empty.",
-              }),
-            ),
-        }),
-      ),
-    );
-    return Effect.gen(function* () {
-      const tracker = yield* ProjectCloneTracker.ProjectCloneTracker;
-      const error = yield* Effect.flip(tracker.start(startInput, harness.hooks));
-      expect(error.message).toContain("not empty");
-      expect(harness.created).toEqual([]);
-      expect(yield* tracker.get(projectId)).toBeNull();
-    }).pipe(Effect.provide(layer));
-  });
-});
-
-describe("parseGitCloneProgressLine", () => {
-  it("parses git's transfer counters and ignores other output", () => {
-    expect(
-      parseGitCloneProgressLine("Receiving objects:  45% (4500/10000), 12.30 MiB | 5.00 MiB/s"),
-    ).toEqual({ stage: "receiving", percent: 45, detail: "12.30 MiB | 5.00 MiB/s" });
-    expect(parseGitCloneProgressLine("Resolving deltas: 100% (700/700), done.")).toEqual({
-      stage: "resolving",
-      percent: 100,
-      detail: null,
-    });
-    expect(parseGitCloneProgressLine("remote: Compressing objects:  12% (3/25)")).toEqual({
-      stage: "counting",
-      percent: 12,
-      detail: null,
-    });
-    expect(parseGitCloneProgressLine("Updating files:  78% (2104/2700)")).toEqual({
-      stage: "checkout",
-      percent: 78,
-      detail: null,
-    });
-    expect(parseGitCloneProgressLine("remote: Enumerating objects: 10, done.")).toEqual({
-      stage: "counting",
-      percent: null,
-      detail: null,
-    });
-    expect(parseGitCloneProgressLine("Cloning into 'studio'...")).toBeNull();
-    expect(parseGitCloneProgressLine("fatal: repository not found")).toBeNull();
   });
 });

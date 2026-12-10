@@ -11,7 +11,11 @@ test("runtime bundle package registers both command names on the one entry", () 
   assert.equal(pkg.name, "specweave-studio");
   assert.equal(pkg.version, "0.2.7");
   assert.equal(pkg.license, "MIT");
-  assert.deepEqual(pkg.bin, { "specweave-studio": "./bin.mjs", specwithcode: "./bin.mjs" });
+  assert.deepEqual(pkg.bin, {
+    "specweave-studio": "./bin.mjs",
+    specwithcode: "./bin.mjs",
+    persi: "./bin.mjs",
+  });
   verifyRuntimeBins(pkg);
 });
 
@@ -147,6 +151,15 @@ test("bundle verification rejects a runtime package without the specwithcode bin
     }),
   );
   assert.throws(() => verifyRuntimeBins({ name: "specweave-studio" }));
+  // The 1.1 bundle shape: two names, no persi.
+  assert.throws(
+    () =>
+      verifyRuntimeBins({
+        name: "specweave-studio",
+        bin: { "specweave-studio": "./bin.mjs", specwithcode: "./bin.mjs" },
+      }),
+    /persi/,
+  );
 });
 
 test("bundle.mjs writes the shared runtime package and verify-bundle checks its bins", () => {

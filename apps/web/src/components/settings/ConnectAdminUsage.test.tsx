@@ -114,7 +114,7 @@ describe("ConnectAdminUsage", () => {
   it("never shows a failed read as zeros, and reads again on Try again", async () => {
     state.usage = { ok: false, failure: { kind: "unavailable", status: 503, traceId: "t-1" } };
     await mount();
-    expect(pageText()).toContain("SpecWithCode Connect could not read its data");
+    expect(pageText()).toContain("Persi Connect could not read its data");
     expect(pageText()).not.toContain("Machines linked");
     // The downloads do not depend on Connect.
     expect(pageText()).toContain("Mac installer2,915");
@@ -128,6 +128,27 @@ describe("ConnectAdminUsage", () => {
     });
     expect(state.usageReads).toBe(2);
     expect(rowText("Machines linked")).toBe("3827");
+  });
+
+  it("reads again when the page refreshes, keeping the numbers on screen meanwhile", async () => {
+    await mount();
+    let release: () => void = () => {};
+    state.usage = new Promise((resolve) => {
+      release = () =>
+        resolve({
+          ok: true,
+          value: { ...usage, connect: { ...usage.connect, machinesLinked: usage.connect.active } },
+        });
+    });
+    await act(async () => {
+      renderer!.update(<ConnectAdminUsage refreshKey={1} locale="en" />);
+    });
+    expect(state.usageReads).toBe(2);
+    expect(state.downloadReads).toBe(2);
+    expect(pageText()).not.toContain("Loading usage…");
+    expect(rowText("Machines linked")).toBe("3827");
+    await act(async () => release());
+    expect(rowText("Machines linked")).toBe("61519");
   });
 
   it("offers no retry to an account that is not an owner", async () => {

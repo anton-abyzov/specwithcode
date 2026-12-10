@@ -689,7 +689,7 @@ export function UpdatesSettingsPanel() {
               serverScoped
               settingKeys={["terminalCommands"]}
               {...searchableSetting("terminal-commands")}
-              description="Lets a new Terminal window run claude, codex, specweave and the tools SpecWithCode installed, through one marked block in your shell startup file. Your own installs stay first. Off removes the block. macOS and Linux."
+              description="Lets a new Terminal window run claude, codex, specweave and the tools Persi installed, through one marked block in your shell startup file. Your own installs stay first. Off removes the block. macOS and Linux."
               resetAction={
                 settings.terminalCommands !== DEFAULT_UNIFIED_SETTINGS.terminalCommands ? (
                   <SettingResetButton

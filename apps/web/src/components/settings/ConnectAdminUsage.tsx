@@ -99,9 +99,7 @@ function UsageNumbers({
     <div className={`${ROW} space-y-4`} data-testid="connect-admin-usage">
       {signUps === null ? (
         <p className={MUTED} role="status">
-          {tx(
-            "Sign-ups could not be read from Clerk. The numbers from SpecWithCode Connect are shown.",
-          )}
+          {tx("Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.")}
         </p>
       ) : (
         <dl>
@@ -157,7 +155,7 @@ function UsageNumbers({
       </div>
       <p className={MUTED}>
         {tx(
-          "These numbers count people signed in to SpecWithCode Connect. The app sends no usage data, so use without signing in is not counted.",
+          "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.",
         )}{" "}
         {tx("As of {time}", { time: formatAdminTime(usage.generatedAt, locale) })}
       </p>

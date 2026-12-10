@@ -25,14 +25,14 @@ export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 export const isMcpCapability = (value: string): value is McpCapability =>
   (ALL_MCP_CAPABILITIES as ReadonlyArray<string>).includes(value);
 
-/** A provider session SpecWithCode launched for one thread. */
+/** A provider session Persi launched for one thread. */
 export interface McpThreadCaller {
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
 }
 
-/** An agent SpecWithCode did not launch, signed in through MCP OAuth. */
+/** An agent Persi did not launch, signed in through MCP OAuth. */
 export interface McpClientCaller {
   readonly principal?: AuthPrincipal;
   readonly sessionId: string;
@@ -139,7 +139,7 @@ export const requireThreadMcpCapability = <const C extends "preview" | "device" 
 const threadCallerRequired = (operation: string) =>
   new OrchestratorMcpFailure({
     code: "thread_credential_required",
-    message: `${operation} acts as the calling SpecWithCode thread, so it needs an agent running inside SpecWithCode. This MCP client signed in from outside a thread.`,
+    message: `${operation} acts as the calling Persi thread, so it needs an agent running inside Persi. This MCP client signed in from outside a thread.`,
   });
 
 /** A scope with a thread caller, for tools whose whole surface acts as the caller. */

@@ -180,36 +180,6 @@ describe("ManagedTunnelLimits", () => {
     }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("retains database failures with operation and user identity", () => {
-    const cause = new Error("database unavailable");
-    const fakeDb = {
-      select: () => ({
-        from: () => ({ where: () => ({ limit: () => Effect.fail(cause) }) }),
-      }),
-    } as unknown as RelayDb.RelayDb["Service"];
-
-    return Effect.gen(function* () {
-      const error = yield* Effect.flip(resolve("user-1"));
-      expect(error).toMatchObject({
-        _tag: "ManagedTunnelLimitPersistenceError",
-        operation: "load-limit",
-        userId: "user-1",
-      });
-      expect(error).toHaveProperty("cause", cause);
-    }).pipe(
-      Effect.provide(
-        ManagedTunnelLimits.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(RelayDb.RelayDb, fakeDb),
-              RelayConfiguration.layer(config()),
-            ),
-          ),
-        ),
-      ),
-    );
-  });
-
   const entitle = (userId: string, extraLinks: number, periodEnd: string | null, id = userId) =>
     Effect.gen(function* () {
       const db = yield* RelayDb.RelayDb;

@@ -25,21 +25,22 @@ export const DEVICE_ACCESS_DETAIL = "See its screen, tap, type and install apps"
 export const IMPLICIT_ACCESS_TIMEOUT_MS = 5 * 60 * 1000;
 
 /**
- * What agents are told when they aim input at SpecWithCode: the access card
+ * What agents are told when they aim input at Persi: the access card
  * is answered there, so an agent that could click in it could allow itself.
  */
 export const SELF_CONTROL_REFUSAL =
-  "Agents cannot click or type in SpecWithCode itself, so they cannot answer their own access requests.";
+  "Agents cannot click or type in Persi itself, so they cannot answer their own access requests.";
 
 /**
- * Names the desktop app goes by: "SpecWithCode", stage builds such as
- * "SpecWithCode (Dev)" or "SpecWithCode (Nightly)", and older "SpecWeave
- * Studio" builds (see apps/desktop DesktopEnvironment and electron-launcher).
+ * Names the desktop app goes by: "Persi", stage builds such as "Persi
+ * (Nightly)", and the earlier "SpecWithCode" and "SpecWeave Studio" builds,
+ * which a machine still runs until it updates or the bundle renames itself
+ * (see apps/desktop DesktopEnvironment, macBundleName and electron-launcher).
  */
 const SELF_APP_NAME =
-  /^(specwithcode|specweave studio)(\s*\([^)]*\)|\s+(dev|nightly|alpha|beta|preview|desktop))?$/;
+  /^(persi|specwithcode|specweave studio)(\s*\([^)]*\)|\s+(dev|nightly|alpha|beta|preview|desktop))?$/;
 
-/** Whether an app name is SpecWithCode itself, in any of its builds. */
+/** Whether an app name is the app itself (Persi, formerly SpecWithCode), in any of its builds. */
 export function isSpecWithCodeApp(name: string): boolean {
   return SELF_APP_NAME.test(
     name

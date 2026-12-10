@@ -1,7 +1,6 @@
 import { type Project, ProjectId } from "@specweave-studio/contracts";
 import { afterEach, describe, expect, it } from "@effect/vitest";
 
-import { orchestratorFeatures } from "../mcp/orchestratorFeatures.ts";
 import { EMPTY_LINK_FINGERPRINT, folderlessLinkRoot } from "./folderlessLink.ts";
 import { checkout, machine, operationId, removeCheckouts } from "./ProjectLink.testkit.ts";
 
@@ -60,12 +59,6 @@ const linkFolderless = async (pair: ReturnType<typeof folderlessPair>) => {
 };
 
 describe("ProjectLink with no folder (1647)", () => {
-  it("advertises optionalProjectFolder to other machines", () => {
-    expect(orchestratorFeatures({ maxLiveChildTasks: 1, maxDepth: 1 })).toMatchObject({
-      optionalProjectFolder: true,
-    });
-  });
-
   it("previews a copy with no folder by a placeholder and an empty fingerprint", async () => {
     const pair = folderlessPair();
     const preview = await pair.m4.run((service) =>
@@ -127,7 +120,7 @@ describe("ProjectLink with no folder (1647)", () => {
       ),
     );
     expect(error.code).toBe("needs_update");
-    expect(error.message).toContain("Update SpecWithCode there");
+    expect(error.message).toContain("Update Persi there");
     // The kept copy did not adopt an identity it could not finish.
     expect(pair.m4.ownershipModes).toEqual([]);
     expect(

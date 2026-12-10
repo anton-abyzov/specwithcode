@@ -605,10 +605,10 @@ export function ProjectDefaultsSettings({
             description={
               isProjectScope
                 ? tx(
-                    "Fetches this project's upstream refs when SpecWithCode starts. Use Pull to update the checkout.",
+                    "Fetches this project's upstream refs when Persi starts. Use Pull to update the checkout.",
                   )
                 : tx(
-                    "Fetches upstream refs when SpecWithCode starts. Use Pull to update checkouts. Projects can override it.",
+                    "Fetches upstream refs when Persi starts. Use Pull to update checkouts. Projects can override it.",
                   )
             }
             resetAction={
@@ -800,7 +800,7 @@ export function ProjectDefaultsSettings({
               description={
                 computerUseLock?.message ??
                 tx(
-                  "Let agents on this machine, in every project and with every provider, see and control its desktop through the SpecWithCode app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for SpecWithCode; allow them below. Applies when an agent session next starts.",
+                  "Let agents on this machine, in every project and with every provider, see and control its desktop through the Persi app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for Persi; allow them below. Applies when an agent session next starts.",
                 )
               }
               status={
@@ -855,10 +855,10 @@ export function ProjectDefaultsSettings({
               description={
                 isProjectScope
                   ? tx(
-                      "The SpecWithCode browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.",
+                      "The Persi browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.",
                     )
                   : tx(
-                      "The SpecWithCode browser profile agents open pages in, with its saved logins. Projects can choose their own.",
+                      "The Persi browser profile agents open pages in, with its saved logins. Projects can choose their own.",
                     )
               }
               resetAction={

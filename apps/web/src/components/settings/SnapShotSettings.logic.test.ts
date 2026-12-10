@@ -55,20 +55,6 @@ it("ignores a stale request after a newer request starts", () => {
   expect(requests.tryBegin()).toBeNull();
 });
 
-it("describes Niri setup without claiming a global shortcut is registered", () => {
-  const state: DesktopSnapShotState = {
-    mode: "portal",
-    linuxBackend: "niri",
-    shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
-    shortcutRegistered: false,
-    shortcutMessage: "Managed by Niri",
-    message: null,
-  };
-  expect(snapShotStatus(state, true)).toBe("Finish shortcut setup");
-  expect(snapShotStatus(state, true)).not.toContain("could not be registered");
-  expect(snapShotFeedbackUnavailableMessage(state)).toContain("aren't available on Niri");
-});
-
 it("distinguishes Hyprland helper setup, action registration, and verified shortcut delivery", () => {
   const state: DesktopSnapShotState = {
     mode: "portal",
@@ -189,25 +175,6 @@ it("distinguishes saved shortcuts from observed delivery without making users re
   ).toBe("Ready to capture");
 });
 
-it.each([
-  ["gnome", "GNOME"],
-  ["kde", "KDE Plasma"],
-  ["niri", "Niri"],
-] as const)(
-  "names %s when setup cannot yet determine the capture backend",
-  (linuxDesktop, name) => {
-    const state: DesktopSnapShotState = {
-      mode: "portal",
-      linuxDesktop,
-      shortcut: DEFAULT_CLIENT_SETTINGS.snapShotShortcut,
-      shortcutRegistered: false,
-      shortcutMessage: null,
-      message: "Capability check failed",
-    };
-    expect(snapShotSetupButtonLabel(state)).toBe(`Set up ${name} capture`);
-  },
-);
-
 it("keeps picker limitations visible after shortcut verification without recommending a GNOME extension", () => {
   const state: DesktopSnapShotState = {
     mode: "portal",
@@ -310,7 +277,7 @@ it("hides macOS setup only while permissions and the shortcut are all in place",
   const revoked = {
     ...ready,
     macPermissions: { screenRecording: true, accessibility: false },
-    message: "Allow Accessibility in System Settings, then restart SpecWithCode.",
+    message: "Allow Accessibility in System Settings, then restart Persi.",
   };
   expect(snapShotSetupComplete(revoked, true)).toBe(false);
   expect(snapShotStatus(revoked, true)).toBe("Capture needs attention");

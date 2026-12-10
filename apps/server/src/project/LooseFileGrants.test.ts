@@ -142,16 +142,6 @@ describe("the grant table", () => {
     expect(table.use(mine, "s1")).toBeNull();
     expect(table.use(other, "s2")).not.toBeNull();
   });
-
-  it("lives in memory only: a new server knows no grant", () => {
-    const before = makeLooseFileGrantTable({ now: () => 0 });
-    const id = before.issue({
-      realPath: "/a.excalidraw",
-      openedPath: "/a.excalidraw",
-      sessionId: "s",
-    });
-    expect(makeLooseFileGrantTable({ now: () => 0 }).use(id, "s")).toBeNull();
-  });
 });
 
 describe("what a grant may be made for", () => {

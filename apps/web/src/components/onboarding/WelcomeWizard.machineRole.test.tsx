@@ -221,7 +221,7 @@ const tailscaleRunning = {
   magicDns: true,
   platform: "darwin",
   homebrew: true,
-  // A server that knows SpecWithCode Connect, so the request names `via`.
+  // A server that knows Persi Connect, so the request names `via`.
   connect: { linked: false, origin: null },
 };
 

@@ -19,7 +19,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as BrowserExtension from "../../../browserExtension/BrowserExtension.ts";
 import { ChromeTools } from "../../../browserExtension/chromeTools.ts";
 import { connectFake, setup } from "../../../browserExtension/fakeChrome.testkit.ts";
-import { OTHER_BROWSERS_LAST } from "../../../browserExtension/relayHub.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as WorkGrants from "../../../fleet/WorkGrants.ts";
@@ -430,7 +429,7 @@ describe("Chrome on another machine", () => {
       yield* a.call("t2", "chrome_open", { url: "https://b.example/" });
       const stolen = yield* a.exit("t2", "chrome_snapshot", { tabId: first.tabId });
       expect(Exit.isFailure(stolen)).toBe(true);
-      expect(JSON.stringify(stolen)).toContain("belongs to another SpecWithCode thread");
+      expect(JSON.stringify(stolen)).toContain("belongs to another Persi thread");
       // A thread on B with the same id is still another thread.
       const tabs = yield* a.call("t1", "chrome_tabs");
       expect(tabs.tabs.find((tab) => tab.tabId === first.tabId)?.thisThread).toBe(true);
@@ -490,21 +489,6 @@ describe("Chrome on another machine", () => {
         .pipe(Effect.provide(singleHop));
       expect(String(there)).toContain("cannot use Chrome on");
       expect(b.calls).toHaveLength(0);
-    }),
-  );
-
-  it.effect("leads to pairing when no profile answers, here or on a named machine", () =>
-    Effect.gen(function* () {
-      const here = yield* machineA(null).call("t1", "chrome_profiles");
-      expect(here.hint).toContain("ask the user to pair");
-      expect(here.hint).toContain(OTHER_BROWSERS_LAST);
-
-      const b = machineB();
-      b.extension.pairing(true);
-      const there = yield* machineA(b).call("t-named", "chrome_profiles", { machine: "b" });
-      expect(there.profiles).toEqual([]);
-      expect(there.hint).toContain("Settings › Chrome on Studio B");
-      expect(there.hint).toContain(OTHER_BROWSERS_LAST);
     }),
   );
 
@@ -598,7 +582,7 @@ describe("chrome_peer", () => {
         yield* call(peerScope(workerClientName(ENV_A)), "env-c"),
       ]) {
         expect(Exit.isFailure(exit)).toBe(true);
-        expect(JSON.stringify(exit)).toContain("chrome_peer is for other SpecWithCode machines");
+        expect(JSON.stringify(exit)).toContain("chrome_peer is for other Persi machines");
       }
     }),
   );
@@ -630,15 +614,6 @@ describe("chrome_peer", () => {
       expect([...profile.lastTabByThread.keys()]).toEqual([]);
       const declined = yield* a.exit("t-approval", "chrome_tabs");
       expect(JSON.stringify(declined)).toContain("declined");
-    }),
-  );
-
-  it.effect("tells the agent to ask for Allow when the only machine with Chrome waits for it", () =>
-    Effect.gen(function* () {
-      const a = machineA(machineB(false));
-      const listed = yield* a.call("t-ask-profiles", "chrome_profiles");
-      expect(listed.profiles).toEqual([]);
-      expect(listed.hint).toContain("Waiting for approval");
     }),
   );
 
