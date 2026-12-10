@@ -1,16 +1,17 @@
 <p align="center">
-  <img src="assets/readme/persi-icon.png" width="96" height="96" alt="Persi 应用图标" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/persi-lockup-dark.png" />
+    <img src="assets/readme/persi-lockup-light.png" width="340" alt="Persi" />
+  </picture>
 </p>
 
-<h1 align="center">Persi</h1>
-
-<p align="center"><sub>Persi（原名 SpecWithCode），来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。</sub></p><!-- persi-rename-keep -->
+<p align="center"><sub>来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。</sub></p>
 
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
 <p align="center"><sub>本页内容落后于<a href="README.md">英文版</a>（2026 年 12 月 9 日更新），以英文版为准。</sub></p>
 
-<p align="center"><b>你的个人助理和软件工厂。</b><br/>Persi 让你已经在用的 Claude Code、Codex 和 Copilot 在你自己的电脑上组成一个团队并行工作。每天早上，它还会汇总需要回复的邮件和当天日程，并且只发送你批准的回复。协调者把一个目标拆成多个并行任务；某个订阅到达上限时，线程可以按项目规则切换到另一个符合条件、已登录且仍有额度的服务继续（<a href="docs/user/usage.md#when-a-provider-runs-out">条件</a>）。</p>
+<p align="center"><b>One SI for all your work.</b><br/>Persi 让你已经在用的 Claude Code、Codex 和 Copilot 在你自己的电脑上组成一个团队并行工作。每天早上，它还会汇总需要回复的邮件和当天日程，并且只发送你批准的回复。协调者把一个目标拆成多个并行任务；某个订阅到达上限时，线程可以按项目规则切换到另一个符合条件、已登录且仍有额度的服务继续（<a href="docs/user/usage.md#when-a-provider-runs-out">条件</a>）。</p>
 
 <p align="center">MIT 开源，无需注册账号。使用你自己的订阅或 API Key，Persi 不出售任何模型额度。</p>
 
@@ -22,8 +23,6 @@
 > 这是英文 README 的简要译本。内容如有出入，以 [英文版](README.md) 为准。
 
 ## 安装
-
-当前安装包、应用商店条目和文件名仍使用旧名称 SpecWithCode，改名后的应用将在后续版本发布。<!-- persi-rename-keep -->
 
 1. 在 [Releases](https://github.com/anton-abyzov/specwithcode/releases/latest) 下载安装包。macOS 版需要 Apple 芯片和 macOS 13 或更高版本，已签名并公证；不支持 Intel Mac。Windows 10/11 安装包由 EasyChamp, Inc. 签名；Linux 安装包附带独立的 GPG 签名，校验方法见[安装说明](docs/user/install.md)。
 2. 安装并登录至少一个编程智能体，例如 Claude Code 或 Codex。还需要 git。
