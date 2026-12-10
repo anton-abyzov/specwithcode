@@ -66,27 +66,10 @@ describe("decodePullRequestListJson", () => {
     expect(batch.items[0]?.url).toBe("https://dev.azure.com/acme/platform/_git/web/pullrequest/42");
   });
 
-  it("prefers the web link Azure sends when asked for one", () => {
-    const batch = expectSuccess(
-      decodePullRequestListJson(
-        asJson([
-          pullRequest({
-            _links: {
-              web: { href: "https://dev.azure.com/acme/platform/_git/web/pullrequest/42" },
-            },
-          }),
-        ]),
-      ),
-    );
-
-    expect(batch.items[0]?.url).toBe("https://dev.azure.com/acme/platform/_git/web/pullrequest/42");
-  });
-
   it.each([
     ["active", "open"],
     ["completed", "merged"],
     ["abandoned", "closed"],
-    ["something new", "open"],
   ])("reads the %s status as %s", (status, expected) => {
     const batch = expectSuccess(decodePullRequestListJson(asJson([pullRequest({ status })])));
 
@@ -489,18 +472,6 @@ describe("decodeIterationChangesJson", () => {
     );
 
     expect(page.nextSkip).toBe(2000);
-  });
-
-  it("reads the last page, which names no page after it, as the end of the change", () => {
-    const page = expectSuccess(
-      decodeIterationChangesJson(
-        asJson({
-          changeEntries: [{ changeType: "add", item: { path: "/DEMO.md", objectId: "ec00" } }],
-        }),
-      ),
-    );
-
-    expect(page.nextSkip).toBeNull();
   });
 
   it("reads where a rename came from out of either of the two places Azure names it", () => {

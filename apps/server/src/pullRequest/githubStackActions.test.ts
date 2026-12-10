@@ -281,6 +281,7 @@ it.effect("refuses a changed stack before performing any mutation", () =>
 
 it.effect("refuses the entire rebase before mutation when a later fork denies write access", () =>
   Effect.gen(function* () {
+    gitCalls = [];
     const api = fake([
       stack,
       {
@@ -301,11 +302,14 @@ it.effect("refuses the entire rebase before mutation when a later fork denies wr
       failure: { _tag: "GitHubStackPermissionError" },
     });
     expect(api.calls).toHaveLength(2);
+    // Every layer's write access is checked before any git runs.
+    expect(gitCalls).toEqual([]);
   }),
 );
 
 it.effect("allows a fork that explicitly permits maintainer updates", () =>
   Effect.gen(function* () {
+    gitCalls = [];
     const api = fake([
       stack,
       {
@@ -370,24 +374,5 @@ it.effect("rebases the open layers bottom to top in a scratch clone, each onto t
         "new-sha:refs/heads/top",
       ],
     ]);
-  }),
-);
-
-it.effect("checks every layer's write access before any git runs", () =>
-  Effect.gen(function* () {
-    gitCalls = [];
-    const api = fake([
-      stack,
-      {
-        data: {
-          repository: {
-            ...access.data.repository,
-            pr3: { headRepository: { viewerPermission: "READ" }, maintainerCanModify: false },
-          },
-        },
-      },
-    ]);
-    yield* Effect.flip(runGitHubStackAction(api.execute, { ...input, action: "update-branch" }));
-    expect(gitCalls).toEqual([]);
   }),
 );

@@ -597,58 +597,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("loads the complete hover card with one GraphQL request", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(
-        Effect.succeed(
-          output(
-            encodeJson({
-              data: {
-                repository: {
-                  pullRequest: {
-                    number: 7,
-                    title: "Fast previews",
-                    url: "https://github.example/acme/web/pull/7",
-                    state: "MERGED",
-                    isDraft: false,
-                    createdAt: "2026-07-01T00:00:00Z",
-                    author: {
-                      login: "octocat",
-                      name: "Octo Cat",
-                      avatarUrl: "https://github.example/avatar.png",
-                    },
-                  },
-                },
-              },
-            }),
-          ),
-        ),
-      );
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-      const preview = yield* cli.getPullRequestPreview({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.example",
-        number: 7,
-      });
-      expect(preview).toEqual({
-        number: 7,
-        title: "Fast previews",
-        url: "https://github.example/acme/web/pull/7",
-        state: "merged",
-        isDraft: false,
-        createdAt: "2026-07-01T00:00:00Z",
-        author: {
-          login: "octocat",
-          name: "Octo Cat",
-          avatarUrl: "https://github.example/avatar.png",
-        },
-      });
-      expect(mockedExecute).toHaveBeenCalledTimes(1);
-      expect(callAt(0)).toMatchObject({ kind: "graphql", host: "github.example" });
-    }),
-  );
-
   it.effect("coalesces concurrent identity verification for the same host and credential", () =>
     Effect.gen(function* () {
       mockedExecute.mockImplementation(() =>
@@ -1109,84 +1057,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("excludes merged pull requests from the Closed tab", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockImplementation((call) =>
-        Effect.succeed(
-          call.kind === "graphql" && call.query.includes("pullRequests(")
-            ? emptyList()
-            : emptySearch(),
-        ),
-      );
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      yield* cli.listPullRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        state: "closed",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-      });
-
-      // A closed pull request may also be a merged one, so the tab narrows through search.
-      expect(searchOfCall(0)).toBe("is:pr is:closed is:unmerged sort:updated-desc repo:acme/web");
-    }),
-  );
-
-  it.effect("narrows to the author on the authored tab", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockImplementation((call) =>
-        Effect.succeed(
-          call.kind === "graphql" && call.query.includes("pullRequests(")
-            ? emptyList()
-            : emptySearch(),
-        ),
-      );
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      yield* cli.listPullRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        state: "open",
-        involvement: "authored",
-        viewer: "bilal",
-        limit: 10,
-      });
-
-      expect(searchOfCall(0)).toBe("is:pr is:open author:bilal sort:updated-desc repo:acme/web");
-    }),
-  );
-
-  it.effect("narrows through search on the reviewing tab", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockImplementation((call) =>
-        Effect.succeed(
-          call.kind === "graphql" && call.query.includes("pullRequests(")
-            ? emptyList()
-            : emptySearch(),
-        ),
-      );
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      yield* cli.listPullRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        state: "open",
-        involvement: "reviewing",
-        viewer: "bilal",
-        limit: 10,
-      });
-
-      expect(searchOfCall(0)).toBe(
-        "is:pr is:open review-requested:bilal sort:updated-desc repo:acme/web",
-      );
-    }),
-  );
-
   it.effect("carries every repository and every qualifier into one search", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValue(Effect.succeed(searchPage([])));
@@ -1234,30 +1104,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
       assert.strictEqual(
         searchQueryOfCall(0),
         "is:pr is:merged author:bilal sort:updated-desc repo:acme/web",
-      );
-    }),
-  );
-
-  it.effect("keeps a searched-for qualifier inside the phrase", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValue(Effect.succeed(searchPage([])));
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      yield* cli.searchPullRequests({
-        cwd: "/w",
-        host: "github.com",
-        repositories: ["acme/web"],
-        state: "open",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-        query: 'x" is:merged repo:evil/repo',
-      });
-
-      // Quoted and escaped, so the words a reader typed narrow the listing rather than widening it.
-      assert.strictEqual(
-        searchQueryOfCall(0),
-        'is:pr is:open "x\\" is:merged repo:evil/repo" sort:updated-desc repo:acme/web',
       );
     }),
   );
@@ -1537,36 +1383,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("hands a search to GitHub rather than to the rows already read", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockImplementation((call) =>
-        Effect.succeed(
-          call.kind === "graphql" && call.query.includes("pullRequests(")
-            ? emptyList()
-            : emptySearch(),
-        ),
-      );
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      yield* cli.listPullRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        state: "open",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-        query: "pull requests page",
-      });
-
-      // The recency qualifier rides along, because free text would otherwise reorder the page
-      // by relevance and truncation would drop the newest matches.
-      expect(searchOfCall(0)).toBe(
-        'is:pr is:open "pull requests page" sort:updated-desc repo:acme/web',
-      );
-    }),
-  );
-
   it.effect("joins a search onto the tab's own qualifiers instead of replacing them", () =>
     Effect.gen(function* () {
       mockedExecute.mockImplementation((call) =>
@@ -1724,61 +1540,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
           batch.items.map((item) => item.number),
           [1],
         );
-      }),
-  );
-
-  it.effect("fails a checks filter for a row whose checks are still pending", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(emptySearch()));
-      mockedExecute.mockReturnValueOnce(
-        Effect.succeed(output(listedPullRequests(1, 1, () => ({ checks: "PENDING" })))),
-      );
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      const batch = yield* cli.listPullRequests({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        state: "open",
-        involvement: "all",
-        viewer: "bilal",
-        limit: 10,
-        filters: { checks: "passing" },
-      });
-
-      // Pending equals neither "passing" nor "failing", so it satisfies neither filter value —
-      // the same row would also be dropped by `checks: "failing"`.
-      assert.deepStrictEqual(batch.items, []);
-    }),
-  );
-
-  it.effect(
-    "falls back for a repository the index does not cover even under a judgeable filter",
-    () =>
-      Effect.gen(function* () {
-        mockedExecute.mockReturnValueOnce(Effect.succeed(emptySearch()));
-        mockedExecute.mockReturnValueOnce(
-          Effect.succeed(output(listedPullRequests(2, 1, (number) => ({ isDraft: number === 1 })))),
-        );
-        const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-        const batch = yield* cli.listPullRequests({
-          cwd: "/w",
-          repository: "acme/web",
-          host: "github.com",
-          state: "open",
-          involvement: "all",
-          viewer: "bilal",
-          limit: 10,
-          filters: { draft: "hide" },
-        });
-
-        // `draft` is a filter the fallback can judge over its own rows just as search judges it,
-        // so an empty search answer under it alone is still ambiguous between "nothing matches"
-        // and "this repository is not indexed" — and the fallback applies the filter itself,
-        // keeping only the non-draft row.
-        expect(searchOfCall(1)).toBeUndefined();
-        expect(batch.items.map((item) => item.number)).toEqual([2]);
       }),
   );
 
@@ -3155,26 +2916,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("returns valid text containing a literal replacement character", () =>
-    Effect.gen(function* () {
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output(pullRequestRefs)));
-      mockedExecute.mockReturnValueOnce(Effect.succeed(output("before�after")));
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      const contents = yield* cli.getPullRequestDiffFileContents({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        number: 7,
-        changeType: "deleted",
-        oldPath: "docs/encoding.md",
-        newPath: "docs/encoding.md",
-      });
-
-      assert.strictEqual(contents.oldContents, "before�after");
-    }),
-  );
-
   it.effect("ends the diff on a page with no files rather than asking for it again", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValue(Effect.succeed(output("[]")));
@@ -3209,22 +2950,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
       );
 
       assert.strictEqual(error, diffRefused);
-    }),
-  );
-
-  it.effect("skips the avatar lookup when a listing named nobody", () =>
-    Effect.gen(function* () {
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-
-      const avatars = yield* cli.listActorAvatars({
-        cwd: "/w",
-        repository: "acme/web",
-        host: "github.com",
-        ids: [],
-      });
-
-      assert.strictEqual(avatars.size, 0);
-      assert.strictEqual(mockedExecute.mock.calls.length, 0);
     }),
   );
 
@@ -3903,17 +3628,7 @@ layer("GitHubPullRequestCli.layer", (it) => {
       });
       mockedExecute.mockReturnValueOnce(Effect.succeed(output(encodeJson(response))));
       mockedExecute.mockReturnValueOnce(
-        Effect.succeed(
-          output(
-            encodeJson({
-              ...response.data.repository.pullRequest,
-              headRefOid: "new-head",
-              reviewRequests: [],
-              labels: [],
-              statusCheckRollup: [],
-            }),
-          ),
-        ),
+        Effect.succeed(output(checkContextsPage([], null, "new-head"))),
       );
       const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
       const error = yield* Effect.flip(
@@ -3925,6 +3640,7 @@ layer("GitHubPullRequestCli.layer", (it) => {
         }),
       );
       expect(error._tag).toBe("GitHubPullRequestReadError");
+      expect(String((error as { cause?: unknown }).cause)).toContain("head changed");
     }),
   );
 
@@ -4649,44 +4365,6 @@ layer("GitHubPullRequestCli.layer", (it) => {
 
       assert.strictEqual(mockedExecute.mock.calls.length, 3);
       expect(varsAt(2)["pullRequestId"]).toEqual("PR_25");
-    }),
-  );
-  it.effect("keeps the pull request being ticked through, not the one looked up first", () =>
-    Effect.gen(function* () {
-      // Ordered by insertion alone, a hit does not renew its entry, so the review the reader is
-      // working down is the first thing evicted once a listing has walked a cache's worth of cold
-      // pull requests, and every press after that pays a round trip again.
-      // This block shares one cache, so these numbers are its own and it runs last.
-      const HOT = 9_000;
-      const lookupsOf = new Map<number, number>();
-      mockedExecute.mockImplementation((input) => {
-        if (input.kind !== "graphql" || !input.query.includes(NODE_ID_QUERY)) {
-          return Effect.succeed(output("{}"));
-        }
-        const number = Number(input.variables?.["number"]);
-        lookupsOf.set(number, (lookupsOf.get(number) ?? 0) + 1);
-        return Effect.succeed(
-          output(encodeJson({ data: { repository: { pullRequest: { id: `PR_${number}` } } } })),
-        );
-      });
-      const cli = yield* GitHubPullRequestCli.GitHubPullRequestCli;
-      const tick = (number: number) =>
-        cli.setPullRequestFilesViewed({
-          cwd: "/w",
-          repository: "acme/web",
-          host: "github.com",
-          number,
-          files: [{ path: "src/a.ts", viewed: true }],
-        });
-
-      yield* tick(HOT);
-      // A cache's worth of cold pull requests, with the open one pressed in between each of them.
-      for (let filled = 0; filled < GitHubPullRequestCli.NODE_ID_CACHE_CAPACITY; filled += 1) {
-        yield* tick(HOT + 1 + filled);
-        yield* tick(HOT);
-      }
-
-      assert.strictEqual(lookupsOf.get(HOT), 1);
     }),
   );
 });

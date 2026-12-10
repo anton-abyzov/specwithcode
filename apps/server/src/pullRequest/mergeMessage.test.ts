@@ -106,49 +106,40 @@ describe("removeAgentCredits", () => {
 });
 
 describe("credit parsing on hostile text", () => {
-  // Pull request titles and bodies come from anyone who can open one, so parsing them must
-  // stay linear: each of these took seconds or more with backtracking patterns.
-  const within = (limitMs: number, run: () => unknown) => {
-    const started = performance.now();
-    run();
-    return performance.now() - started < limitMs;
-  };
+  // Pull request titles and bodies come from anyone who can open one, so parsing them must stay
+  // linear. These inputs are a million characters: a linear scan reads each in milliseconds, while
+  // a backtracking pattern (each took seconds at a twentieth of this size) cannot finish within
+  // the project's test timeout. No clock is read; the timeout is the bound.
+  const MILLION = 1_000_000;
 
   it("reads a co-author line padded with whitespace in linear time", () => {
-    const line = `Co-authored-by: ${" ".repeat(2_500)}x`;
-    expect(within(100, () => isAgentCreditLine(line))).toBe(true);
+    const line = `Co-authored-by: ${" ".repeat(MILLION)}x`;
     expect(isAgentCreditLine(line)).toBe(false);
   });
 
   it("handles a long run of blank-looking lines in linear time", () => {
-    const run = "\n ".repeat(40_000);
+    const run = "\n ".repeat(MILLION / 2);
     // Blank-looking lines that do not end the message must not be rescanned from each one.
     const inside = `Body${run}\nEnd\nCo-authored-by: Claude <noreply@anthropic.com>`;
-    let cleaned = "";
-    expect(within(100, () => (cleaned = removeAgentCredits(inside)))).toBe(true);
-    expect(cleaned).toBe(`Body${run}\nEnd`);
+    expect(removeAgentCredits(inside)).toBe(`Body${run}\nEnd`);
     // Ones that do end it are dropped.
     const trailing = `Body\nCo-authored-by: Claude <noreply@anthropic.com>${run}`;
-    expect(within(100, () => (cleaned = removeAgentCredits(trailing)))).toBe(true);
-    expect(cleaned).toBe("Body");
+    expect(removeAgentCredits(trailing)).toBe("Body");
   });
 
   it("scans a run of unmatched brackets in linear time", () => {
-    const line = `${"[".repeat(40_000)}](https://claude.ai`;
-    expect(within(100, () => isAgentCreditLine(line))).toBe(true);
+    const line = `${"[".repeat(MILLION)}](https://claude.ai`;
     expect(isAgentCreditLine(line)).toBe(false);
   });
 
   it("scans a line of unclosed agent links in linear time", () => {
-    const body = `Body\n${"[a](https://claude.ai/".repeat(10_000)}`;
-    let cleaned = "";
-    expect(within(100, () => (cleaned = removeAgentCredits(body)))).toBe(true);
-    expect(cleaned).toBe(body);
+    const body = `Body\n${"[a](https://claude.ai/".repeat(MILLION / 20)}`;
+    expect(removeAgentCredits(body)).toBe(body);
   });
 
   it("reads a long fence marker followed by a line separator in linear time", () => {
-    const body = `Body\n${"`".repeat(40_000)}\u2028tail\nCo-authored-by: Claude <noreply@anthropic.com>`;
-    expect(within(100, () => removeAgentCredits(body))).toBe(true);
+    const body = `Body\n${"`".repeat(MILLION)}\u2028tail\nCo-authored-by: Claude <noreply@anthropic.com>`;
+    expect(typeof removeAgentCredits(body)).toBe("string");
   });
 
   it("still recognizes credits with unusual spacing and case", () => {
