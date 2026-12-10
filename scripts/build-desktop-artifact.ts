@@ -40,6 +40,8 @@ import {
 } from "./desktop-naming.ts";
 import {
   BRAND_ASSET_PATHS,
+  LINUX_ICON_SIZES,
+  linuxIconFileName,
   resolveWebAssetBrandForChannel,
   type WebAssetBrand,
 } from "./lib/brand-assets.ts";
@@ -78,7 +80,6 @@ import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "com.specweave.studio";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
@@ -134,6 +135,8 @@ interface DesktopBuildIconAssets {
   // later need to draw the icon full size instead of inside a grey tile.
   readonly macIconComposerProject: string;
   readonly linuxIconPng: string;
+  // Ready Linux sizes to copy instead of resizing linuxIconPng.
+  readonly linuxFittedIconDir?: string;
   readonly windowsIconIco: string;
 }
 
@@ -2719,15 +2722,23 @@ export const stageDesktopDmgBackground = Effect.fn("stageDesktopDmgBackground")(
   }
 });
 
-function stageLinuxIcons(stageResourcesDir: string, sourcePng: string, verbose: boolean) {
+function stageLinuxIcons(
+  stageResourcesDir: string,
+  sourcePng: string,
+  fittedIconDir: string | undefined,
+  verbose: boolean,
+) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    if (!(yield* fs.exists(sourcePng))) {
-      return yield* new DesktopIconSourceMissingError({
-        platform: "linux",
-        sourcePath: sourcePng,
-      });
+    const fittedSources =
+      fittedIconDir === undefined
+        ? []
+        : LINUX_ICON_SIZES.map((size) => path.join(fittedIconDir, linuxIconFileName(size)));
+    for (const sourcePath of [sourcePng, ...fittedSources]) {
+      if (!(yield* fs.exists(sourcePath))) {
+        return yield* new DesktopIconSourceMissingError({ platform: "linux", sourcePath });
+      }
     }
 
     const iconPath = path.join(stageResourcesDir, "icon.png");
@@ -2735,13 +2746,15 @@ function stageLinuxIcons(stageResourcesDir: string, sourcePng: string, verbose: 
 
     const iconsDir = path.join(stageResourcesDir, "icons");
     yield* fs.makeDirectory(iconsDir, { recursive: true });
-    for (const iconSize of LINUX_ICON_SIZES) {
-      yield* stageLinuxIconSize(
-        sourcePng,
-        path.join(iconsDir, `${iconSize}x${iconSize}.png`),
-        iconSize,
-        verbose,
-      );
+    for (const [index, iconSize] of LINUX_ICON_SIZES.entries()) {
+      const targetPng = path.join(iconsDir, linuxIconFileName(iconSize));
+      // Ready sizes keep their pixel-fitted small cuts; a resize would blur them.
+      const fittedSource = fittedSources[index];
+      if (fittedSource !== undefined) {
+        yield* fs.copyFile(fittedSource, targetPng);
+      } else {
+        yield* stageLinuxIconSize(sourcePng, targetPng, iconSize, verbose);
+      }
     }
   });
 }
@@ -2957,6 +2970,7 @@ export function resolveDesktopBuildIconAssets(version: string): DesktopBuildIcon
     macIconPng: BRAND_ASSET_PATHS.productionMacIconPng,
     macIconComposerProject: BRAND_ASSET_PATHS.productionIconComposerProject,
     linuxIconPng: BRAND_ASSET_PATHS.productionLinuxIconPng,
+    linuxFittedIconDir: BRAND_ASSET_PATHS.productionLinuxFittedIconDir,
     windowsIconIco: BRAND_ASSET_PATHS.productionWindowsIconIco,
   };
 }
@@ -3339,7 +3353,12 @@ const assertPlatformBuildResources = Effect.fn("assertPlatformBuildResources")(f
   }
 
   if (platform === "linux") {
-    yield* stageLinuxIcons(stageResourcesDir, iconAssets.linuxIconPng, verbose);
+    yield* stageLinuxIcons(
+      stageResourcesDir,
+      iconAssets.linuxIconPng,
+      iconAssets.linuxFittedIconDir,
+      verbose,
+    );
     return;
   }
 
@@ -4160,6 +4179,9 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
       macIconPng: path.join(repoRoot, iconAssets.macIconPng),
       macIconComposerProject: path.join(repoRoot, iconAssets.macIconComposerProject),
       linuxIconPng: path.join(repoRoot, iconAssets.linuxIconPng),
+      ...(iconAssets.linuxFittedIconDir
+        ? { linuxFittedIconDir: path.join(repoRoot, iconAssets.linuxFittedIconDir) }
+        : {}),
       windowsIconIco: path.join(repoRoot, iconAssets.windowsIconIco),
     },
     options.verbose,

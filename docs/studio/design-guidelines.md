@@ -57,18 +57,22 @@ Every step follows `--radius`, which is smaller on Windows and Linux so corners 
 
 Colors come from the semantic tokens in `index.css`, which every theme and both light and dark modes redefine.
 
-| Meaning              | Text                      | Fill or dot      |
-| -------------------- | ------------------------- | ---------------- |
-| Default text         | `text-foreground`         |                  |
-| Secondary text       | `text-muted-foreground`   | `bg-muted`       |
-| Lines                | `border-border`           |                  |
-| Accent, selection    | `text-primary`            | `bg-primary`     |
-| Done, healthy        | `text-success-foreground` | `bg-success`     |
-| Waiting, caution     | `text-warning-foreground` | `bg-warning`     |
-| Failed               | `text-error-foreground`   | `bg-error`       |
-| Destructive action   | `text-destructive`        | `bg-destructive` |
-| Information, running | `text-info-foreground`    | `bg-info`        |
-| New, update, merged  | `text-update-foreground`  | `bg-update`      |
+| Meaning              | Text                        | Fill or dot      |
+| -------------------- | --------------------------- | ---------------- |
+| Default text         | `text-foreground`           |                  |
+| Secondary text       | `text-muted-foreground`     | `bg-muted`       |
+| Lines                | `border-border`             |                  |
+| Actions, links       | `text-primary`              | `bg-primary`     |
+| Done, healthy        | `text-success-foreground`   | `bg-success`     |
+| Waiting, caution     | `text-warning-foreground`   | `bg-warning`     |
+| Failed               | `text-error-foreground`     | `bg-error`       |
+| Destructive action   | `text-destructive`          | `bg-destructive` |
+| Information, running | `text-info-foreground`      | `bg-info`        |
+| New, update, merged  | `text-update-foreground`    | `bg-update`      |
+| Active, selected     | `text-gold`                 | `bg-gold`        |
+| Gold badge           | `text-gold-fill-foreground` | `bg-gold-fill`   |
+
+- Iris (`--primary`) is for actions, links and focus. Gold (`--gold`, Weave's `wv-accent`) is for active, selected and highlighted states, badges and markers; never a button, a link or a status. A selected row may sit on `bg-gold-surface` with `text-foreground`, and a gold label on it uses `text-gold-strong`. In light mode `--gold-fill` is only a badge ground under `text-gold-fill-foreground`: it is under 3:1 on light surfaces, so markers and text use `--gold`.
 
 - No raw palette classes (`text-emerald-600`, `bg-amber-500`) and no hex for a status or a tone. A token already switches between light and dark, so no `dark:` pair is needed.
 - A wash is the token with alpha: `bg-success/12`, or `color-mix(in oklab, var(--primary) 8%, transparent)` in CSS.

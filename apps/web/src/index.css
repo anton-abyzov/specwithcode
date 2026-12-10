@@ -76,6 +76,17 @@
   --update: var(--primary);
   --update-foreground: var(--primary);
   --update-surface: color-mix(in srgb, var(--update) 12%, transparent);
+  /* Weave gold (wv-accent*): active, selected and highlighted states, badges
+     and markers. Iris (--primary) stays the colour of actions, links and
+     focus; gold is never an action, a link or a status, and it is yellower
+     than --warning so it never reads as waiting. Light uses the deep tone for
+     text and markers; --gold-fill is a badge ground under
+     --gold-fill-foreground only (under 3:1 on light surfaces). */
+  --gold: #7a5800;
+  --gold-strong: #574000;
+  --gold-surface: #fbf2cc;
+  --gold-fill: #ffd15c;
+  --gold-fill-foreground: #241a00;
   /* Access request card (chat and macOS permissions): a blue shield tile, a
      near-black answer button, an amber scope tag and a green granted tag. */
   --access-card: var(--card);
@@ -140,6 +151,11 @@
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: color-mix(in oklab, var(--primary) 70%, var(--color-white));
     --update-surface: color-mix(in srgb, var(--update) 18%, transparent);
+    --gold: #ffd15c;
+    --gold-strong: #ffe08f;
+    --gold-surface: #332e12;
+    --gold-fill: #ffd15c;
+    --gold-fill-foreground: #241a00;
     --access-card: color-mix(in srgb, var(--background) 93%, white);
     --access-tile: #4a86f0;
     --access-primary: var(--color-white);
@@ -1070,8 +1086,8 @@ code {
 }
 
 .viewer-thread-artifact[aria-current="true"] {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary);
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
 }
 
 .viewer-thread-artifact .artifact-card-thumb {
@@ -1389,7 +1405,7 @@ video.artifact-viewer-media {
 
 .report-outline-dash[data-active="true"] {
   width: 1.25rem;
-  background-color: var(--primary);
+  background-color: var(--gold);
 }
 
 .report-outline-list {

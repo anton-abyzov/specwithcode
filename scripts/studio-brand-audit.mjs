@@ -113,8 +113,12 @@ check("CLI package and alpha version", () => {
   const p = JSON.parse(read("apps/server/package.json"));
   assert.equal(p.name, STUDIO_CLI);
   assert.equal(p.version, expectedVersion);
-  // `specwithcode` is a display-name alias for the same entry; the CLI keeps its name.
-  assert.deepEqual(p.bin, { [STUDIO_CLI]: "./dist/bin.mjs", specwithcode: "./dist/bin.mjs" });
+  // `specwithcode` and `persi` are display-name aliases for the same entry; the CLI keeps its name.
+  assert.deepEqual(p.bin, {
+    [STUDIO_CLI]: "./dist/bin.mjs",
+    specwithcode: "./dist/bin.mjs",
+    persi: "./dist/bin.mjs",
+  });
   assert.match(read("apps/server/src/config.ts"), /DEFAULT_PORT = STUDIO_DEFAULT_PORT/);
   assert.match(read("apps/server/src/os-jank.ts"), /studioDefaultHome\(NodeOS.homedir\(\)\)/);
 });
