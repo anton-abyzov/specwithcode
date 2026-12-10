@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Persistence from "../persistence/Sqlite.ts";
 import {
   projectReportsFromRows,
+  PROJECT_REPORT_ROWS_PER_THREAD,
   readProjectReportRows,
   type ProjectReportRow,
 } from "./ProjectReports.ts";
@@ -82,6 +83,18 @@ describe("projectReportsFromRows", () => {
       () => true,
     );
     expect(reports).toEqual([]);
+  });
+
+  it("accepts a provider's suffixed tool name and only html page ids", () => {
+    const reports = projectReportsFromRows(
+      [
+        row("t1", pageId("t1", 1), "Suffixed", "2026-12-10T03:00:00.000Z", {}, `${TOOL} completed`),
+        row("t1", pageId("t1", 2).replace(/-html$/, "-pdf"), "Weekly", "2026-12-10T02:00:00.000Z"),
+        row("t1", pageId("t1", 3), "Weekly", "2026-12-10T01:00:00.000Z"),
+      ],
+      () => true,
+    );
+    expect(reports.map((report) => report.attachmentId)).toEqual([pageId("t1", 1), pageId("t1", 3)]);
   });
 
   it("stops at the limit", () => {
@@ -167,5 +180,26 @@ describe("readProjectReportRows", () => {
           },
         ]);
       }).pipe(Effect.provide(Persistence.layerMemory)),
+  );
+
+  effectIt.effect("lets one thread spend at most its share of rows", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      for (const id of ["busy", "quiet"])
+        yield* sql`INSERT INTO orchestration_v2_projection_threads
+          (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode, created_at, updated_at, deleted_at, payload_json)
+          VALUES (${id}, 'p1', 'T', 'codex', 'full-access', 'default', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', NULL, '{}')`;
+      const insert = (threadId: string, n: number, at: string) =>
+        sql`INSERT INTO orchestration_v2_projection_turn_items
+          (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
+          VALUES (${`${threadId}-${n}`}, ${threadId}, ${n}, 'dynamic_tool', 'completed', ${at},
+            ${JSON.stringify({ toolName: TOOL, completedAt: at, output: { htmlRender: { attachmentId: `${threadId}-${n}`, title: `P${n}`, height: 400 } } })})`;
+      yield* insert("quiet", 1, "2026-12-09T00:00:00.000Z");
+      for (let n = 1; n <= PROJECT_REPORT_ROWS_PER_THREAD + 5; n += 1)
+        yield* insert("busy", n, `2026-12-10T${String(n % 24).padStart(2, "0")}:00:00.000Z`);
+      const rows = yield* readProjectReportRows("p1");
+      expect(rows.filter((r) => r.threadId === "busy")).toHaveLength(PROJECT_REPORT_ROWS_PER_THREAD);
+      expect(rows.some((r) => r.threadId === "quiet")).toBe(true);
+    }).pipe(Effect.provide(Persistence.layerMemory)),
   );
 });

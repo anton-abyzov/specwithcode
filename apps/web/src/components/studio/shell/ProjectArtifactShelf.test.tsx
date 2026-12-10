@@ -360,7 +360,11 @@ describe("a thread's report (1776)", () => {
       },
       designs: [],
       threadArtifacts: [],
-      threadOf: (id) => ({ environmentId: env, threadId: id as ThreadId, title: "Shelf thread" }),
+      reportThreadOf: (id) => ({
+        environmentId: env,
+        threadId: id as ThreadId,
+        title: "Shelf thread",
+      }),
       pinned: new Set(),
     });
   const install = vi.fn(async () => ({ status: "cancelled" as const }));

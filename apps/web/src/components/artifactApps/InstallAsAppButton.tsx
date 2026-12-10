@@ -3,6 +3,7 @@ import { AppWindowIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { useTx, type TranslatePhrase } from "../../i18n";
+import { ARTIFACT_APPS_CHANGED_EVENT } from "../../studio/useInstalledArtifactApps";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
@@ -115,6 +116,9 @@ export function announceInstallResult(
   result: DesktopArtifactAppInstallResult,
   tx: TranslatePhrase,
 ): void {
+  if (result.status === "installed" && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(ARTIFACT_APPS_CHANGED_EVENT));
+  }
   switch (result.status) {
     case "installed":
       toastManager.add({

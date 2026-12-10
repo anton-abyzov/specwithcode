@@ -9,8 +9,8 @@ import {
   PROJECT_LIBRARY_REPORT_LIMIT,
   type ProjectLibraryReport,
 } from "@specweave-studio/contracts";
-import { HTML_RENDER_TOOL_NAME } from "@specweave-studio/shared/htmlRender";
 import { htmlRenderFromToolItem } from "@specweave-studio/shared/toolOutput";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -23,7 +23,13 @@ import {
 } from "../attachmentStore.ts";
 
 /** Rows read before deduplication; a thread that republished one title often spends several. */
-export const PROJECT_REPORT_ROW_LIMIT = 1000;
+export const PROJECT_REPORT_ROW_LIMIT = 2000;
+/** Rows one thread may spend, so a thread that publishes all day cannot crowd out the rest. */
+export const PROJECT_REPORT_ROWS_PER_THREAD = 50;
+/** How long one read is reused: the Library is read again every few seconds while it is open. */
+export const PROJECT_REPORT_CACHE_MS = 30_000;
+/** Only an `html_render` page: `<thread segment>-<uuid>-html`, as `HtmlRender.publish` mints it. */
+const HTML_PAGE_ID = /-html$/;
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -52,7 +58,11 @@ export function projectReportsFromRows(
     const page = htmlRenderFromToolItem({ toolName: row.toolName, output });
     if (!page || page.kind === "visual") continue;
     const segment = toSafeThreadAttachmentSegment(row.threadId);
-    if (segment === null || parseThreadSegmentFromAttachmentId(page.attachmentId) !== segment) {
+    if (
+      segment === null ||
+      !HTML_PAGE_ID.test(page.attachmentId) ||
+      parseThreadSegmentFromAttachmentId(page.attachmentId) !== segment
+    ) {
       continue;
     }
     const key = `${row.threadId}\u0000${page.title}`;
@@ -70,40 +80,68 @@ export function projectReportsFromRows(
   return reports;
 }
 
-/** The project's completed `html_render` items, newest first, before deduplication. */
+/**
+ * The project's completed `html_render` items, newest first, before deduplication. The tool
+ * name is checked by `htmlRenderFromToolItem`, which also accepts a provider's suffixed name;
+ * the `htmlRender` substring is a cheap filter before any JSON is read.
+ */
 export const readProjectReportRows = (projectId: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     return yield* sql<ProjectReportRow>`
-      SELECT
-        item.thread_id AS "threadId",
-        json_extract(item.payload_json, '$.toolName') AS "toolName",
-        json_extract(item.payload_json, '$.output') AS "output",
-        COALESCE(json_extract(item.payload_json, '$.completedAt'), item.updated_at) AS "publishedAt"
-      FROM orchestration_v2_projection_threads AS thread
-      JOIN orchestration_v2_projection_turn_items AS item ON item.thread_id = thread.thread_id
-      WHERE thread.project_id = ${projectId}
-        AND thread.deleted_at IS NULL
-        AND item.type = 'dynamic_tool'
-        AND item.status = 'completed'
-        AND json_extract(item.payload_json, '$.toolName') LIKE ${`%${HTML_RENDER_TOOL_NAME}`}
-      ORDER BY "publishedAt" DESC
+      SELECT "threadId", "toolName", "output", "publishedAt"
+      FROM (
+        SELECT
+          item.thread_id AS "threadId",
+          json_extract(item.payload_json, '$.toolName') AS "toolName",
+          json_extract(item.payload_json, '$.output') AS "output",
+          COALESCE(json_extract(item.payload_json, '$.completedAt'), item.updated_at) AS "publishedAt",
+          item.ordinal AS "ordinal",
+          ROW_NUMBER() OVER (
+            PARTITION BY item.thread_id
+            ORDER BY COALESCE(json_extract(item.payload_json, '$.completedAt'), item.updated_at) DESC,
+              item.ordinal DESC
+          ) AS "threadRank"
+        FROM orchestration_v2_projection_threads AS thread
+        JOIN orchestration_v2_projection_turn_items AS item ON item.thread_id = thread.thread_id
+        WHERE thread.project_id = ${projectId}
+          AND thread.deleted_at IS NULL
+          AND item.type = 'dynamic_tool'
+          AND item.status = 'completed'
+          AND item.payload_json LIKE '%htmlRender%'
+      )
+      WHERE "threadRank" <= ${PROJECT_REPORT_ROWS_PER_THREAD}
+      ORDER BY "publishedAt" DESC, "ordinal" DESC
       LIMIT ${PROJECT_REPORT_ROW_LIMIT}
     `;
   });
 
-/** The project's reports on this machine, newest first. */
+const reportCache = new Map<
+  string,
+  { readonly at: number; readonly reports: ReadonlyArray<ProjectLibraryReport> }
+>();
+
+/** Drops the cached reads; tests start clean with it. */
+export function forgetProjectReports(): void {
+  reportCache.clear();
+}
+
+/** The project's reports on this machine, newest first; one read serves for {@link PROJECT_REPORT_CACHE_MS}. */
 export const readProjectReports = (input: {
   readonly projectId: string;
   readonly attachmentsDir: string;
 }) =>
-  readProjectReportRows(input.projectId).pipe(
-    Effect.map((rows) =>
-      projectReportsFromRows(
-        rows,
-        (attachmentId) =>
-          resolveAttachmentPathById({ attachmentsDir: input.attachmentsDir, attachmentId }) !==
-          null,
-      ),
-    ),
-  );
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const key = `${input.attachmentsDir}\u0000${input.projectId}`;
+    const cached = reportCache.get(key);
+    if (cached && now - cached.at < PROJECT_REPORT_CACHE_MS) return cached.reports;
+    const rows = yield* readProjectReportRows(input.projectId);
+    const reports = projectReportsFromRows(
+      rows,
+      (attachmentId) =>
+        resolveAttachmentPathById({ attachmentsDir: input.attachmentsDir, attachmentId }) !== null,
+    );
+    reportCache.set(key, { at: now, reports });
+    return reports;
+  });

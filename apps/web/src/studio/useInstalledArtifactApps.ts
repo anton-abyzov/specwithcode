@@ -10,6 +10,9 @@ import type { ProjectArtifactApp } from "./projectArtifacts";
 
 const NO_APPS: ReadonlyArray<ProjectArtifactApp> = [];
 
+/** Sent after this window installs a page, so its lists read the apps again at once. */
+export const ARTIFACT_APPS_CHANGED_EVENT = "studio:artifact-apps-changed";
+
 export function useInstalledArtifactApps(): ReadonlyArray<ProjectArtifactApp> {
   const [apps, setApps] = useState<ReadonlyArray<ProjectArtifactApp>>(NO_APPS);
   useEffect(() => {
@@ -27,9 +30,11 @@ export function useInstalledArtifactApps(): ReadonlyArray<ProjectArtifactApp> {
     };
     read();
     window.addEventListener("focus", read);
+    window.addEventListener(ARTIFACT_APPS_CHANGED_EVENT, read);
     return () => {
       live = false;
       window.removeEventListener("focus", read);
+      window.removeEventListener(ARTIFACT_APPS_CHANGED_EVENT, read);
     };
   }, []);
   return apps;

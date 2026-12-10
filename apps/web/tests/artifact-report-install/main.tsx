@@ -56,7 +56,7 @@ const artifacts = collectProjectArtifacts({
   },
   designs: [],
   threadArtifacts: [],
-  threadOf: (id) => ({
+  reportThreadOf: (id) => ({
     environmentId: env,
     threadId: id as ThreadId,
     title: "cyber-security coordinator",

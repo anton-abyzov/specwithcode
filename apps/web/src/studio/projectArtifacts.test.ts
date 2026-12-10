@@ -634,7 +634,7 @@ describe("reports from the project's threads (1776)", () => {
       ]),
       designs: [],
       threadArtifacts: [],
-      threadOf,
+      reportThreadOf: threadOf,
       pinned: new Set(),
     });
     expect(report).toMatchObject({
@@ -657,10 +657,37 @@ describe("reports from the project's threads (1776)", () => {
       ]),
       designs: [],
       threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(artifacts).toEqual([]);
+  });
+
+  it("lists no report without a lookup for the Library's own machine", () => {
+    const artifacts = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([{ threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at }]),
+      designs: [],
+      threadArtifacts: [],
       threadOf,
       pinned: new Set(),
     });
     expect(artifacts).toEqual([]);
+  });
+
+  it("keeps the newer page when one report is named twice", () => {
+    const [report] = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+        { threadId: "t1", attachmentId: page("t1", 2), title: "Weekly", publishedAt: "2026-12-10T12:00:00.000Z" },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(report!.report!.attachmentId).toBe(page("t1", 2));
   });
 
   it("shows an installed report once, as its app", () => {
@@ -671,7 +698,7 @@ describe("reports from the project's threads (1776)", () => {
       ]),
       designs: [],
       threadArtifacts: [],
-      threadOf,
+      reportThreadOf: threadOf,
       pinned: new Set(),
       apps: [
         {

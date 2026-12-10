@@ -119,6 +119,11 @@ export interface ProjectArtifactsInput {
   readonly pinned: ReadonlySet<string>;
   /** Pages from this project's threads installed as apps on this computer. */
   readonly apps?: ReadonlyArray<ProjectArtifactApp> | undefined;
+  /**
+   * Looks up a live thread on the machine whose Library listed the reports; a
+   * report of any other thread is dropped. Without it no report is listed.
+   */
+  readonly reportThreadOf?: ((threadId: string) => ProjectArtifactThread | null) | undefined;
 }
 
 const SOURCE_RANK: Record<ProjectArtifactSource, number> = {
@@ -263,7 +268,13 @@ function merge(current: Draft, next: Draft): Draft {
     byteLength: lead.byteLength ?? other.byteLength,
     thread: lead.thread ?? other.thread,
     increment: lead.increment ?? other.increment,
-    report: lead.report ?? other.report,
+    // The newer version of a page, whichever source named it first.
+    report:
+      lead.report && other.report
+        ? (other.updatedAt ?? -Infinity) > (lead.updatedAt ?? -Infinity)
+          ? other.report
+          : lead.report
+        : (lead.report ?? other.report),
     // The hub's flag is a live check of the disk; only another live listing
     // (an output the server just found) overrides it. A thread's mention is
     // not evidence the file is still there.
@@ -328,7 +339,7 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
     (input.apps ?? []).map((app) => `${app.environmentId}\u0000${app.threadId}\u0000${app.title}`),
   );
   for (const report of input.library?.reports ?? []) {
-    const thread = input.threadOf?.(report.threadId) ?? null;
+    const thread = input.reportThreadOf?.(report.threadId) ?? null;
     // Only this project's threads, and only a page id that thread could have minted.
     if (thread === null || !isThreadPageId(report.threadId, report.attachmentId)) continue;
     if (installed.has(`${thread.environmentId}\u0000${thread.threadId}\u0000${report.title}`)) {
