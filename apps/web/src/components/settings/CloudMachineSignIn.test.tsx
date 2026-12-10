@@ -94,6 +94,16 @@ describe("CloudMachineSignIn", () => {
     expect(host?.querySelector('[data-code-for="env-vm"]')?.textContent).toBe("PJ2SEV");
   });
 
+  it("says why and offers Retry when the connection stopped for good", async () => {
+    vi.mocked(useEnvironment).mockReturnValue(saved({ phase: "error", error: null }));
+    mount();
+    await open();
+    expect(host?.querySelector("[data-cloud-claude-failed]")?.textContent).toContain(
+      "Could not open build-box through Persi Connect",
+    );
+    expect(host?.textContent).not.toContain("Opening build-box");
+  });
+
   it("runs Claude Code's sign-in on the VM once it is connected", async () => {
     vi.mocked(useEnvironment).mockReturnValue(saved({ phase: "connected" }));
     providers = [

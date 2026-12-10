@@ -5,7 +5,7 @@
  * inlineApprovalCode so the cards that show a code stay light on imports.
  */
 import { AuthAccessWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { useTx } from "../../i18n";
@@ -40,6 +40,9 @@ export function ApproveFromFleetMachine({
   const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
   // A new code is a new request: what was said about the last one no longer holds.
   const [shownFor, setShownFor] = useState(code);
+  // The code on screen now: an answer about an older code is dropped.
+  const currentCode = useRef(code);
+  currentCode.current = code;
   if (shownFor !== code) {
     setShownFor(code);
     setOutcome({ kind: "idle" });
@@ -53,11 +56,13 @@ export function ApproveFromFleetMachine({
 
   const approve = async () => {
     setOutcome({ kind: "busy" });
+    const asked = code;
     try {
       const answer = await approveDeviceOnFleetMachine(primaryEnvironmentId, {
         machineId: target.id,
-        code,
+        code: asked,
       });
+      if (currentCode.current !== asked) return;
       if (answer.status === "approved") {
         setOutcome({ kind: "approved" });
         // Ask again now instead of waiting for the next beat.
@@ -79,6 +84,7 @@ export function ApproveFromFleetMachine({
               : tx("{machine} cannot approve its own code.", { machine }),
       });
     } catch (error) {
+      if (currentCode.current !== asked) return;
       setOutcome({
         kind: "said",
         text: error instanceof Error ? error.message : tx("Could not approve this device."),

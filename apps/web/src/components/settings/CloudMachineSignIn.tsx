@@ -91,6 +91,21 @@ export function CloudMachineSignIn({
         </div>
       ) : code !== undefined ? (
         <InlineDeviceApprovalCode environmentId={environmentId} machine={label} code={code} />
+      ) : !opening &&
+        saved !== null &&
+        (saved.connection.phase === "error" || saved.connection.phase === "unsupported") ? (
+        // A connection that stopped for good says why, instead of "Opening…" forever.
+        <div className="flex items-center gap-2" data-cloud-claude-failed="">
+          <p role="alert" className="text-destructive-foreground">
+            {saved.connection.error ?? tx(
+                "Could not open {label} through Persi Connect. Check that it is online, then choose it again.",
+                { label },
+              )}
+          </p>
+          <Button size="xs" variant="outline" onClick={() => void start()}>
+            {tx("Retry")}
+          </Button>
+        </div>
       ) : opening || saved === null || saved.connection.phase !== "connected" ? (
         <p role="status" className="text-muted-foreground">
           {tx("Opening {label} through Persi Connect…", { label })}
