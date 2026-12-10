@@ -7,6 +7,9 @@ export const BRAND_ASSET_PATHS = {
   productionIosIconPng: "assets/prod/black-ios-1024.png",
   productionMacIconPng: "assets/prod/black-macos-1024.png",
   productionLinuxIconPng: "assets/prod/black-universal-1024.png",
+  // The Persi kit's Linux sizes, named <size>x<size>.png, with the pixel-fitted
+  // 16 to 64 px cuts that a resize of the 1024 PNG would lose.
+  productionLinuxFittedIconDir: "assets/prod/persi-linux",
   productionWindowsIconIco: "assets/prod/studio-black-windows.ico",
   productionWebFaviconIco: "assets/prod/studio-black-web-favicon.ico",
   productionWebFavicon16Png: "assets/prod/studio-black-web-favicon-16x16.png",
@@ -30,6 +33,13 @@ export const BRAND_ASSET_PATHS = {
   developmentWebFavicon32Png: "assets/dev/blueprint-web-favicon-32x32.png",
   developmentWebAppleTouchIconPng: "assets/dev/blueprint-web-apple-touch-180.png",
 } as const;
+
+// Every size the Linux desktop build ships in resources/icons.
+export const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
+
+export function linuxIconFileName(size: number): string {
+  return `${size}x${size}.png`;
+}
 
 export type WebAssetBrand = "development" | "nightly" | "production";
 
