@@ -1,6 +1,6 @@
 // Headless screenshots of the model picker's provider names (1761). Run after building:
 //   node node_modules/vite-plus/bin/vp build --config apps/web/tests/model-picker-names/vite.config.ts
-//   node apps/web/tests/model-picker-names/verify.mjs /absolute/owned/report-dir [name-prefix]
+//   node apps/web/tests/model-picker-names/verify.mjs /absolute/owned/report-dir [name-prefix] [antigravity-label]
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeModule from "node:module";
@@ -13,6 +13,8 @@ const { chromium } = process.env.STUDIO_PLAYWRIGHT_MODULE
 const site = NodePath.resolve(".artifacts/model-picker-names/site");
 const output = NodePath.resolve(process.argv[2] ?? ".artifacts/model-picker-names/evidence");
 const prefix = process.argv[3] ?? "model-picker";
+// The Antigravity method label a host sends; older hosts send "Agent Platform".
+const label = process.argv[4];
 await NodeFSP.mkdir(output, { recursive: true });
 const MIME = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 const server = NodeHttp.createServer(async (req, res) => {
@@ -35,7 +37,7 @@ for (const theme of ["light", "dark"]) {
   const page = await browser.newPage({ viewport: { width: 700, height: 680 }, deviceScaleFactor: 2 });
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
-  await page.goto(`${origin}/?theme=${theme}`);
+  await page.goto(`${origin}/?theme=${theme}${label ? `&label=${encodeURIComponent(label)}` : ""}`);
   const search = page.locator("input").first();
   await search.waitFor({ timeout: 15_000 });
   // The picker holds the height it had when the search started, as in the app.
