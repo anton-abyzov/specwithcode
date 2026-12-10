@@ -49,7 +49,10 @@ use_machine "$DN" 1.8.2
 stub_set "RELEASE_STUB_OUTPUT=desktop-pids=4242 desktop-command=$DN/Applications/SpecWithCode.app/Contents/MacOS/Persi" \
   RELEASE_STUB_STATUS=desktop-running=1
 desktop_mid_state_quit_ok() {
-  run 0 1.8.2 --stop-after desktop || return 1
+  # The running app's bundle is there: the quit stage checks it is this app's before killing.
+  mkdir -p "$DN/Applications/SpecWithCode.app/Contents/MacOS"
+  run 0 1.8.2 --stop-after desktop || { rm -rf "$DN/Applications"; return 1; }
+  rm -rf "$DN/Applications"
   stage_line quit-desktop quit-desktop | grep -qxF 'kill -TERM 4242' || return 1
   use_machine "$DN" 1.8.3
   stub_set RELEASE_STUB_STATUS=desktop-running=1 \
