@@ -90,6 +90,7 @@ describe("projectReportsFromRows", () => {
       [
         row("t1", pageId("t1", 1), "Suffixed", "2026-12-10T03:00:00.000Z", {}, `${TOOL} completed`),
         row("t1", pageId("t1", 2).replace(/-html$/, "-pdf"), "Weekly", "2026-12-10T02:00:00.000Z"),
+        row("t1", pageId("t1", 4).replace("0000-4000", "0000-4ABC"), "Weekly", "2026-12-10T01:30:00.000Z"),
         row("t1", pageId("t1", 3), "Weekly", "2026-12-10T01:00:00.000Z"),
       ],
       () => true,
@@ -198,13 +199,18 @@ describe("readProjectReportRows", () => {
           VALUES (${`${threadId}-${n}`}, ${threadId}, ${n}, 'dynamic_tool', 'completed', ${at},
             ${JSON.stringify({ toolName: TOOL, completedAt: at, output: { htmlRender: { attachmentId: `${threadId}-${n}`, title: `P${n}`, height: 400 } } })})`;
       yield* insert("quiet", 1, "2026-12-09T00:00:00.000Z");
+      // A diagram carries htmlRender too, but spends none of a thread's share.
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items
+        (turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('visual-1', 'quiet', 0, 'dynamic_tool', 'completed', '2026-12-11T00:00:00.000Z',
+          ${JSON.stringify({ toolName: "mcp__studio-code__show_visual", output: { htmlRender: { attachmentId: "quiet-v", title: "D", height: 1, kind: "visual" } } })})`;
       for (let n = 1; n <= PROJECT_REPORT_ROWS_PER_THREAD + 5; n += 1)
         yield* insert("busy", n, `2026-12-10T${String(n % 24).padStart(2, "0")}:00:00.000Z`);
       const rows = yield* readProjectReportRows("p1");
       expect(rows.filter((r) => r.threadId === "busy")).toHaveLength(
         PROJECT_REPORT_ROWS_PER_THREAD,
       );
-      expect(rows.some((r) => r.threadId === "quiet")).toBe(true);
+      expect(rows.filter((r) => r.threadId === "quiet")).toHaveLength(1);
     }).pipe(Effect.provide(Persistence.layerMemory)),
   );
 });

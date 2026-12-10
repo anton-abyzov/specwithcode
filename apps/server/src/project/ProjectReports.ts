@@ -30,6 +30,8 @@ export const PROJECT_REPORT_ROWS_PER_THREAD = 50;
 export const PROJECT_REPORT_CACHE_MS = 30_000;
 /** Only an `html_render` page: `<thread segment>-<uuid>-html`, as `HtmlRender.publish` mints it. */
 const HTML_PAGE_ID = /-html$/;
+/** `html_render` with any provider prefix or suffix; `!` escapes the underscore. */
+const HTML_RENDER_NAME_PATTERN = "%html!_render%";
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -110,7 +112,7 @@ export const readProjectReportRows = (projectId: string) =>
           AND thread.deleted_at IS NULL
           AND item.type = 'dynamic_tool'
           AND item.status = 'completed'
-          AND json_extract(item.payload_json, '$.toolName') LIKE '%html\_render%' ESCAPE '\'
+          AND json_extract(item.payload_json, '$.toolName') LIKE ${HTML_RENDER_NAME_PATTERN} ESCAPE '!'
       )
       WHERE "threadRank" <= ${PROJECT_REPORT_ROWS_PER_THREAD}
       ORDER BY "publishedAt" DESC, "ordinal" DESC
