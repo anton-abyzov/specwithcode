@@ -14,6 +14,7 @@ import type { RelayManagedEndpointRuntimeConfig } from "@specweave-studio/contra
 import * as Clock from "effect/Clock";
 import * as Random from "effect/Random";
 import * as Semaphore from "effect/Semaphore";
+import * as BackupRetention from "./homeUsage/backupRetention.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
 import * as CloudEnvironments from "./cloudEnvironments/CloudEnvironments.ts";
@@ -965,6 +966,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Settings > Machines > Storage uses the sweeps' own cleanup service: never a second sweeper.
   StorageCleanupRpc.layerRpcHandlers.pipe(
     Layer.provideMerge(StorageCleanup.layerStart),
+    Layer.provide(BackupRetention.layer.pipe(Layer.provide(ProcessRunner.layer))),
     Layer.provide(ProjectionStoreV2.layer),
   ),
   // Cloud environments (1648): Settings > Machines, the VM broker's service, idle sleep.

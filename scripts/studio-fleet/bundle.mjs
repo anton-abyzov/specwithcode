@@ -25,6 +25,7 @@ import { sourceVersion } from "../studio-projects/version.mjs";
 import { generateThirdPartyLicenseManifest } from "../lib/third-party-licenses.ts";
 import { runtimePackage } from "./runtime-package.mjs";
 import { MAC_SERVICE_UPDATER_FILES } from "../lib/studio-service-updater.ts";
+import { BACKUP_PRUNE_FILES } from "../lib/studio-backup-prune.ts";
 import { DISK_ROOM_FILES } from "../lib/studio-disk-room.ts";
 
 assert.equal(process.versions.node.split(".")[0], "22", "Use the supported Node22 toolchain");
@@ -104,6 +105,15 @@ for (const file of DISK_ROOM_FILES) {
   assert.ok(
     lstatSync(source).isFile() && !lstatSync(source).isSymbolicLink(),
     "Unsafe disk room helper source",
+  );
+  cpSync(source, join(updater, file));
+}
+// The hourly prune of pre-update database copies (backupRetention.ts).
+for (const file of BACKUP_PRUNE_FILES) {
+  const source = join(root, "scripts/studio-fleet", file);
+  assert.ok(
+    lstatSync(source).isFile() && !lstatSync(source).isSymbolicLink(),
+    "Unsafe backup prune helper source",
   );
   cpSync(source, join(updater, file));
 }

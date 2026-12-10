@@ -46,6 +46,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "./config.ts";
 import { elapsedMs, olderThan } from "./failClosedAge.ts";
 import * as GitManager from "./git/GitManager.ts";
+import { BackupRetention } from "./homeUsage/backupRetention.ts";
 import { makeHomeUsageGuard } from "./homeUsage/guard.ts";
 import { listProcessCwds } from "./homeUsage/processCwds.ts";
 import {
@@ -522,6 +523,7 @@ export const make = Effect.gen(function* () {
   // Measures the app folder every few hours and runs scratch retention from
   // that walk; folders any owner uses are kept by the orphan sweep's own check.
   const diskSpace = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
+  const backupRetention = yield* Effect.serviceOption(BackupRetention);
   const platform = yield* HostProcessPlatform;
   const homeUsage = yield* makeHomeUsageGuard({
     baseDir: config.baseDir,
@@ -1175,6 +1177,8 @@ export const make = Effect.gen(function* () {
     yield* cleanFiles(config.logsDir, settings.logsAfterDays, now, true).pipe(
       Effect.catch((error) => Effect.logWarning("rotated log cleanup failed", { error })),
     );
+    // Old pre-update database copies, hourly (1767): logs what it removed and what it left.
+    if (Option.isSome(backupRetention)) yield* backupRetention.value.pruneWhenDue;
     // Last: it measures what the cleanups above left.
     yield* homeUsage
       .run(serverSettings, now)

@@ -283,17 +283,23 @@ class StateBackupPrune(updater_base.ApplyRecovery):
   self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[p.name for p in old])
   self.assertTrue(new.is_dir())
  def test_foreign_or_symlink_backup_reference_never_authorizes_local_deletion(self):
-  old=self.old_copies(2);new=self.verified_receipt(old)
+  old=self.old_copies(3);new=self.verified_receipt(old)
   source=self.output.parent/'update-old-1.json'
+  (self.output.parent/'update-old-2.json').write_text(json.dumps({'phase':'restart-requested','stateBackup':str(old[1]/'statev2.sqlite')}))
+  # A receipt naming a copy outside the backups root holds the local folder of that name; the rest go.
   source.write_text(json.dumps({'phase':'verified','stateBackup':str(self.home/'outside'/old[0].name/'statev2.sqlite')}))
-  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[])
-  self.assertTrue(all(p.is_dir() for p in old))
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[2].name])
+  self.assertTrue(old[0].is_dir() and old[1].is_dir())
+  self.assertEqual(json.loads(self.output.read_text())['stateBackupPruneSkipped'],
+                   [{'name':old[0].name,'reason':'outside-backups-root','receipt':'update-old-1.json'}])
   source.write_text(json.dumps({'phase':'verified','stateBackup':str(old[0]/'statev2.sqlite')}))
   outside=self.home/'unrelated.sqlite';outside.write_bytes(b'private')
   (old[0]/'statev2.sqlite').unlink();(old[0]/'statev2.sqlite').symlink_to(outside)
-  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[])
+  (self.output.parent/'update-old-2.json').write_text(json.dumps({'phase':'verified','stateBackup':str(old[1]/'statev2.sqlite')}))
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[1].name])
   self.assertEqual(outside.read_bytes(),b'private')
-  self.assertTrue(old[1].is_dir() and new.is_dir())
+  self.assertTrue(old[0].is_dir() and (old[0]/'statev2.sqlite').is_symlink() and new.is_dir())
+  self.assertEqual(json.loads(self.output.read_text())['stateBackupPruneSkipped'][0]['reason'],'database-is-a-link')
  def test_archived_links_hold_their_names_without_blocking_verified_local_pruning(self):
   old=self.old_copies(6);new=self.verified_receipt(old)
   archive_links=[]
@@ -310,19 +316,69 @@ class StateBackupPrune(updater_base.ApplyRecovery):
   held,finished=release_retention.state_backup_references(self.home)
   self.assertTrue({p.name for p,_ in archive_links}<=held)
   self.assertFalse({p.name for p,_ in archive_links}&finished)
- def test_unknown_directory_link_keeps_every_local_copy(self):
+ def linked_elsewhere(self,folder,destination):
+  for entry in folder.iterdir():entry.unlink()
+  folder.rmdir();folder.symlink_to(destination)
+ def test_a_copy_moved_behind_an_unknown_link_is_held_and_the_rest_are_still_pruned(self):
+  # M4, December 5 (1767): the 1.1.19 receipt's copy became a link to /Volumes/Work/..., not the
+  # Archive layout. Every update after it pruned nothing, without a word; six copies, 91 GB.
+  old=self.old_copies(4);new=self.verified_receipt(old)
+  volume=self.home/'Volumes-Work'/'specwithcode-db-backups'/old[0].name;volume.mkdir(parents=True);database(volume/'statev2.sqlite')
+  kept=(volume/'statev2.sqlite').read_bytes()
+  self.linked_elsewhere(old[0],volume)
+  failed=self.output.parent/'update-1.1.43-20261003T000000Z.json'  # An unread failed install names old[2].
+  failed.write_text(json.dumps({'phase':'restart-requested','result':'update-failed','rollback':'held-for-safe-review','stateBackup':str(old[2]/'statev2.sqlite')}))
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[1].name,old[3].name])
+  self.assertTrue(old[0].is_symlink() and os.readlink(old[0])==str(volume));self.assertEqual((volume/'statev2.sqlite').read_bytes(),kept)
+  self.assertEqual(sorted(p.name for p in self.root.iterdir()),sorted([old[0].name,old[2].name,new.name]))
+  receipt=json.loads(self.output.read_text())
+  self.assertEqual(receipt['stateBackupPruneSkipped'],[{'name':old[0].name,'reason':'folder-is-a-link','receipt':'update-old-1.json'}])
+  self.assertNotIn('stateBackupPruneError',receipt)
+  held,finished=release_retention.state_backup_references(self.home)
+  self.assertIn(old[0].name,held);self.assertNotIn(old[0].name,finished)
+ def test_archive_link_with_different_backup_name_is_held_and_never_followed(self):
   old=self.old_copies(2);new=self.verified_receipt(old)
-  for entry in old[0].iterdir():entry.unlink()
-  old[0].rmdir();old[0].symlink_to(self.home/'unknown-archive')
-  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[])
-  self.assertTrue(old[0].is_symlink() and old[1].is_dir() and new.is_dir())
- def test_archive_link_with_different_backup_name_is_not_trusted(self):
+  self.linked_elsewhere(old[0],'/Volumes/Archive/Archive/specwithcode/db-backups-20261028/'+old[1].name)
+  self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[old[1].name])
+  self.assertTrue(old[0].is_symlink() and new.is_dir())
+ def test_a_scan_that_stops_says_why_in_the_receipt(self):
   old=self.old_copies(2);new=self.verified_receipt(old)
-  for entry in old[0].iterdir():entry.unlink()
-  old[0].rmdir()
-  old[0].symlink_to('/Volumes/Archive/Archive/specwithcode/db-backups-20261028/'+old[1].name)
+  broken=self.output.parent/'update-0.0.1-20261001T000000Z.json';broken.write_text('{partial')
   self.assertEqual(state_backup_prune.after_install('m4',self.home,self.output),[])
-  self.assertTrue(old[1].is_dir() and new.is_dir())
+  self.assertEqual(json.loads(self.output.read_text())['stateBackupPruneError'],'receipt-unreadable: '+str(broken))
+  self.assertTrue(all(p.is_dir() for p in old))
+ def test_the_hourly_pass_keeps_the_two_newest_and_every_held_copy(self):
+  old=self.old_copies(5);studio_paths.install_root(self.home).mkdir(parents=True,exist_ok=True)
+  for folder in old:(folder/'statev2.sqlite').unlink();database(folder/'statev2.sqlite');os.utime(folder,(time.time()-DAY,)*2)
+  volume=self.home/'elsewhere'/old[0].name;volume.mkdir(parents=True);database(volume/'statev2.sqlite')
+  self.linked_elsewhere(old[0],volume)
+  (self.output.parent/'update-1.1.43-20261002T000000Z.json').write_text(json.dumps({'phase':'restart-requested','result':'update-failed','rollback':'held-for-safe-review','stateBackup':str(old[1]/'statev2.sqlite')}))
+  planned=state_backup_prune.prune_now(self.home,'m4',plan=True)
+  self.assertEqual((planned['removed'],planned['plan'],planned['error'],planned['busy']),([old[2].name],True,None,False))
+  self.assertGreater(planned['removableBytes'],0);self.assertEqual(len(list(self.root.iterdir())),5)
+  with installation_lock(self.home):
+   self.assertEqual({key:state_backup_prune.prune_now(self.home,'m4')[key] for key in ('removed','busy')},{'removed':[],'busy':True})
+  result=state_backup_prune.prune_now(self.home,'m4')
+  self.assertEqual(result['removed'],[old[2].name])
+  self.assertEqual(sorted(result['kept']),sorted([old[1].name,old[3].name,old[4].name]))
+  self.assertEqual(result['skipped'],[{'name':old[0].name,'reason':'folder-is-a-link','receipt':'update-old-1.json'}])
+  self.assertEqual(sorted(p.name for p in self.root.iterdir()),sorted(p.name for p in old if p!=old[2]))
+  self.assertTrue((volume/'statev2.sqlite').is_file())
+ def test_the_hourly_pass_leaves_a_copy_written_in_the_last_hour_and_reports_a_stop(self):
+  old=self.old_copies(4);studio_paths.install_root(self.home).mkdir(parents=True,exist_ok=True)
+  os.utime(old[0],None)
+  self.assertEqual(state_backup_prune.prune_now(self.home,'m4')['removed'],[old[1].name])
+  (self.output.parent/'update-0.0.1-20261001T000000Z.json').write_text('[]')
+  os.utime(old[0],(time.time()-DAY,)*2)
+  result=state_backup_prune.prune_now(self.home,'m4')
+  self.assertEqual((result['removed'],result['error'].split(':')[0]),([],'receipt-unreadable'));self.assertTrue(old[0].is_dir())
+ def test_the_command_prints_json_and_refuses_an_unsafe_identity(self):
+  env={'HOME':str(self.home),'PATH':'/usr/bin:/bin'};studio_paths.install_root(self.home).mkdir(parents=True,exist_ok=True)
+  value=subprocess.run([sys.executable,'-B','-E','-s',str(HERE/'state_backup_prune.py'),'--prune','--plan','--identity','m4'],env=env,capture_output=True,timeout=60)
+  self.assertEqual(value.returncode,0,value.stderr.decode()[-2000:])
+  self.assertEqual(json.loads(value.stdout)['removed'],[])
+  value=subprocess.run([sys.executable,'-B','-E','-s',str(HERE/'state_backup_prune.py'),'--prune','--identity','../x'],env=env,capture_output=True,timeout=60)
+  self.assertNotEqual(value.returncode,0)
 class Spawn(unittest.TestCase):
  def setUp(self):
   # spawn never waits for its child to exit (it runs on after the helper): no warning for that here.

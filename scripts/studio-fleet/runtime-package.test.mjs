@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -168,4 +168,75 @@ test("bundle.mjs writes the shared runtime package and verify-bundle checks its 
   assert.doesNotMatch(bundle, /bin: \{ 'specweave-studio': '\.\/bin\.mjs' \}/);
   const verify = readFileSync(new URL("./verify-bundle.mjs", import.meta.url), "utf8");
   assert.match(verify, /verifyRuntimeBins\(runtimePackageJson\)/);
+});
+
+test("runtime packages the hourly backup prune with every module it imports", () => {
+  const read = (file) => readFileSync(new URL(`../lib/${file}`, import.meta.url), "utf8");
+  const names = (file) => [...read(file).matchAll(/"([a-z_]+\.py)"/g)].map((match) => match[1]);
+  const others = [...names("studio-service-updater.ts"), ...names("studio-disk-room.ts")];
+  const prune = names("studio-backup-prune.ts");
+  const fleet = new URL("./", import.meta.url);
+  const local = new Set(readdirSync(fleet).filter((name) => name.endsWith(".py")));
+  const required = new Set();
+  const pending = ["state_backup_prune.py"];
+  while (pending.length) {
+    const name = pending.pop();
+    if (required.has(name)) continue;
+    required.add(name);
+    const content = readFileSync(new URL(name, fleet), "utf8");
+    for (const match of content.matchAll(/^(?:import|from) ([a-z_]+)\b/gm)) {
+      if (local.has(`${match[1]}.py`)) pending.push(`${match[1]}.py`);
+    }
+  }
+  assert.deepEqual(
+    prune.toSorted(),
+    [...required].filter((name) => !others.includes(name)).toSorted(),
+    "the backup prune list is exactly what its closure needs beyond the other shipped files",
+  );
+  const bundle = readFileSync(new URL("./bundle.mjs", import.meta.url), "utf8");
+  assert.match(bundle, /for \(const file of BACKUP_PRUNE_FILES\)/);
+  assert.ok(
+    bundle.indexOf("for (const file of BACKUP_PRUNE_FILES)") < bundle.indexOf("indexTree(output);"),
+    "backup prune copies must precede the archive's hashed file inventory",
+  );
+  // Only the shipped files, in a home with nothing in it: the command still answers.
+  const isolated = mkdtempSync(join(tmpdir(), "studio-backup-prune-graph-"));
+  try {
+    const scripts = join(isolated, "studio-updater");
+    const home = join(isolated, "home");
+    mkdirSync(scripts);
+    mkdirSync(join(home, ".specwithcode", "install"), { recursive: true });
+    for (const name of required) cpSync(new URL(name, fleet), join(scripts, name));
+    const printed = execFileSync(
+      "/usr/bin/python3",
+      [
+        "-B",
+        "-E",
+        "-s",
+        join(scripts, "state_backup_prune.py"),
+        "--prune",
+        "--plan",
+        "--identity",
+        "m1",
+      ],
+      {
+        cwd: isolated,
+        encoding: "utf8",
+        env: { HOME: home, PATH: "/usr/bin:/bin", PYTHONDONTWRITEBYTECODE: "1" },
+      },
+    );
+    assert.deepEqual(JSON.parse(printed), {
+      removed: [],
+      kept: [],
+      skipped: [],
+      error: null,
+      busy: false,
+      removableBytes: 0,
+      keptBytes: 0,
+      plan: true,
+    });
+    assert.deepEqual(readdirSync(scripts).toSorted(), [...required].toSorted());
+  } finally {
+    rmSync(isolated, { recursive: true, force: true });
+  }
 });

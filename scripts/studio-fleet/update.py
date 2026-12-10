@@ -749,10 +749,12 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
     # (state_backup_prune), not while the service is held; copies a failed or hand-run update left
     # go here, all but the newest and the newest whole one (an update killed mid-copy leaves a
     # partial newest), which removes nothing after a verified update.
+    prune_report = {}
     try:
-        pruned_state_backups, prune_error = prune_state_backups(
+        pruned_state_backups = prune_state_backups(
             home, keep=held_state_backups(own) + [state_backup_prune.newest_complete_copy(home)],
-            keep_newest=state_backup_prune.KEPT_BEFORE_COPY), None
+            keep_newest=state_backup_prune.KEPT_BEFORE_COPY, report=prune_report)
+        prune_error = state_backup_prune.stop_reason(prune_report)
     except Exception as error:  # Pruning never fails an update.
         pruned_state_backups, prune_error = [], type(error).__name__
     # A disk too full for the copy refuses here, before staging, a pointer or a stop. The prune
@@ -887,6 +889,8 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
                 'diskIoPolicy': install_progress.disk_io_policy(), 'releaseStagedAhead': staged_ahead, **page_report}
     if prune_error:
         progress['stateBackupPruneError'] = prune_error
+    if prune_report.get('skipped'):
+        progress['stateBackupPruneSkipped'] = prune_report['skipped']
     progress['readDeltaMisses'] = delta_misses  # The same list: later receipts carry later misses.
     progress['timings'] = timings  # The phases done when each receipt below is written.
     output.write_text(json.dumps(progress, indent=2) + '\n')

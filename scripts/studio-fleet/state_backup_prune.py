@@ -27,7 +27,7 @@ import sys
 import tempfile
 import time
 
-from installation_descriptor import installation_lock
+from installation_descriptor import installation_lock, validate_identity
 from release_retention import (FAILURE_COPY_READ_KEY, FAILURE_READ_FILE, STATE_BACKUP_NAME, _receipt_stamp,
                                failed_install, failure_read_through, held_state_backups, prune_state_backups)
 import studio_paths
@@ -40,6 +40,9 @@ READY = b'ready\n'
 # stays, the previous update's rollback copy; after a verified update only that update's own copy.
 KEPT_BEFORE_COPY = 1
 KEPT_AFTER_VERIFIED = 0
+# The hourly pass (prune_now) is the backstop for whatever the update passes left: it keeps the
+# two newest copies and every held one, so a Mac never holds six 15 GB copies again (M4, 1767).
+KEPT_HOURLY = 2
 SQLITE_HEADER = b'SQLite format 3\x00'
 
 
@@ -184,11 +187,13 @@ def after_install(identity, home, receipt, wait=LOCK_WAIT_SECONDS, sleep=time.sl
                         and value.get('phase') == 'verified' and isinstance(value.get('stateBackup'), str)):
                     return None
                 try:
+                    report = {}
                     if not complete_copy(value['stateBackup']):
                         removed, error = [], 'CurrentCopyIncomplete'  # Keep every older copy.
                     else:
-                        removed, error = prune_state_backups(home, keep=held_state_backups(own) + [value['stateBackup']] + newer_copies(home, value['stateBackup']),
-                                                             keep_newest=KEPT_AFTER_VERIFIED, verified_install=True), None
+                        removed = prune_state_backups(home, keep=held_state_backups(own) + [value['stateBackup']] + newer_copies(home, value['stateBackup']),
+                                                      keep_newest=KEPT_AFTER_VERIFIED, verified_install=True, report=report)
+                        error = stop_reason(report)
                 except Exception as failure:  # prune_state_backups never raises; recorded if it does.
                     removed, error = [], type(failure).__name__
                 value['prunedStateBackups'] = list(value.get('prunedStateBackups') or []) + removed
@@ -196,12 +201,54 @@ def after_install(identity, home, receipt, wait=LOCK_WAIT_SECONDS, sleep=time.sl
                                                          'at': datetime.datetime.now(datetime.timezone.utc).isoformat()}
                 if error:
                     value['stateBackupPruneError'] = error
+                if report.get('skipped'):
+                    value['stateBackupPruneSkipped'] = report['skipped']
                 _write_receipt(receipt, value)
                 return removed
         except AssertionError as error:
             if str(error) != LOCK_BUSY or clock() >= deadline:
                 return None
         sleep(0.5)
+
+
+def stop_reason(report):
+    """Why a prune removed nothing at all, as one string for a receipt, or None."""
+    error = report.get('error')
+    return error['reason'] + ': ' + error['path'] if error else None
+
+
+def prune_now(home, identity, plan=False):
+    """The hourly pass, outside any update: keeps the KEPT_HOURLY newest copies, every held copy
+    of every identity, the newest whole copy and anything written in the last hour. Returns what
+    the server logs and shows: {removed, kept, skipped, error, busy, removableBytes, keptBytes}.
+    With `plan` nothing is deleted and `removed` lists what would go. An install or update in
+    progress (the installation lock) makes it do nothing: busy. Never raises."""
+    result = {'removed': [], 'kept': [], 'skipped': [], 'error': None, 'busy': False,
+              'removableBytes': 0, 'keptBytes': 0, 'plan': bool(plan)}
+    report = {}
+    try:
+        own = studio_paths.identity_home(home, identity)
+        with installation_lock(home):
+            keep = held_state_backups(own) + [newest_complete_copy(home)]
+            result['removed'] = prune_state_backups(home, keep=keep, keep_newest=KEPT_HOURLY, report=report, plan=plan)
+    except AssertionError as error:
+        if str(error) == LOCK_BUSY:
+            result['busy'] = True
+        else:
+            result['error'] = str(error)
+    except Exception as error:
+        result['error'] = type(error).__name__
+    result['error'] = result['error'] or stop_reason(report)
+    result['skipped'] = report.get('skipped', [])
+    going = set(result['removed'])
+    for copy in report.get('copies', []):
+        if copy['name'] in going:
+            result['removableBytes'] += copy['bytes']
+        else:
+            # A planned removal that failed stays in `kept`.
+            result['kept'].append(copy['name'])
+            result['keptBytes'] += copy['bytes']
+    return result
 
 
 def mark_read(home, receipt, now=None):
@@ -238,10 +285,21 @@ def mark_read(home, receipt, now=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Release a failed install's kept state copy once it has been read.")
-    parser.add_argument('--mark-read', type=pathlib.Path, required=True, metavar='RECEIPT',
+    parser = argparse.ArgumentParser(description="Release a failed install's kept state copy once it has been read, "
+                                                 'or prune old pre-update state copies now.')
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument('--mark-read', type=pathlib.Path, metavar='RECEIPT',
                         help='the failed install receipt (updates/receipts/update-<version>-<stamp>.json)')
+    action.add_argument('--prune', action='store_true',
+                        help='remove old copies now (the app runs this hourly); prints what it did as JSON')
+    parser.add_argument('--identity', help='with --prune: the identity whose held copies to keep')
+    parser.add_argument('--plan', action='store_true', help='with --prune: delete nothing, list what would go')
     args = parser.parse_args(argv)
+    if args.prune:
+        assert args.identity, '--prune needs --identity'
+        validate_identity(args.identity)
+        print(json.dumps(prune_now(pathlib.Path.home(), args.identity, plan=args.plan)))
+        return
     stamp = mark_read(pathlib.Path.home(), args.mark_read)
     print(json.dumps({'receipt': str(args.mark_read), FAILURE_COPY_READ_KEY: stamp}))
 
