@@ -86,7 +86,11 @@ function Fixture() {
         open={() => undefined}
         onOpenThread={() => undefined}
         extraItems={(artifact) =>
-          installProjectFileMenuItem(artifact, { environmentId: env, projectId: "security" }, (text) => text)
+          installProjectFileMenuItem(
+            artifact,
+            { environmentId: env, projectId: "security" },
+            (text) => text,
+          )
         }
       />
     </div>
