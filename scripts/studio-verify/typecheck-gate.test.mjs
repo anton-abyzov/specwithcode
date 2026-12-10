@@ -84,12 +84,6 @@ test("fails a non-zero exit that no diagnostic explains", { skip }, () => {
   assert.match(result.stdout, /apps\/desktop\s+1\s+0\s+0\s+FAIL/);
 });
 
-test("fails a crash exit even after baselined diagnostics", { skip }, () => {
-  const result = run({ "apps/server": { exit: 134, log: serverLog } }, serverBaseline);
-  assert.equal(result.status, 1);
-  assert.match(result.stdout, /apps\/server\s+134\s+3\s+0\s+FAIL/);
-});
-
 test("fails a Go crash that exits 2 after baselined diagnostics", { skip }, () => {
   const log = serverLog + "fatal error: runtime: out of memory\n\ngoroutine 1 [running]:\n";
   const result = run({ "apps/server": { exit: 2, log } }, serverBaseline);

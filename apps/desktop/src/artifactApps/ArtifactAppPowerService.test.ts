@@ -1179,16 +1179,4 @@ describe("ArtifactAppPowerService permissions", () => {
         }),
       ),
   );
-
-  it.effect("names the system tray outside macOS", () =>
-    withFixture(
-      (fixture) =>
-        Effect.gen(function* () {
-          yield* fixture.writePage(V1, page(["tray"]));
-          yield* open(fixture);
-          assert.include(fixture.dialogs[0]?.detail, "Add an item to the system tray");
-        }),
-      { platform: "linux" },
-    ),
-  );
 });

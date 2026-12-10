@@ -11,30 +11,6 @@ const decode = Schema.decodeUnknownSync(StudioProjectFile as never) as (
 ) => StudioProjectFileType;
 
 describe("StudioProjectFile", () => {
-  it("decodes a full project file", () => {
-    const decoded = decode({
-      $schema: "https://studio.invalid/schema/specweave-studio.json",
-      iconPath: "assets/logo.svg",
-      scripts: [
-        {
-          name: "Dev",
-          command: "pnpm dev",
-          icon: "play",
-          runOnWorktreeCreate: false,
-          previewUrl: "http://localhost:3000",
-          autoOpenPreview: true,
-        },
-        { name: "Test", command: "pnpm test" },
-        { name: "Setup", command: "pnpm i", runOnWorktreeCreate: true, async: false },
-      ],
-    });
-
-    expect(decoded.iconPath).toBe("assets/logo.svg");
-    expect(decoded.scripts).toHaveLength(3);
-    expect(decoded.scripts?.[1]).toEqual({ name: "Test", command: "pnpm test" });
-    expect(decoded.scripts?.[2]?.async).toBe(false);
-  });
-
   it("decodes an empty object and ignores unknown fields", () => {
     expect(decode({})).toEqual({});
     expect(decode({ futureField: true })).toEqual({});

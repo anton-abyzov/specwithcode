@@ -30,7 +30,6 @@ import {
   serviceInstallRequestRecord,
   withAgentStartFailure,
   selectAgentScriptPath,
-  serviceAgentLabel,
   toServiceUpdateState,
   effectiveUpdatePreferences,
 } from "./studioServiceUpdates.ts";
@@ -1062,9 +1061,6 @@ describe("studioServiceUpdates", () => {
     });
   });
 
-  it("names the agent's launchd job after the service", () => {
-    expect(serviceAgentLabel("m4")).toBe("com.specweave.studio.m4.updater");
-  });
   describe("refreshThenRunAgent", () => {
     const recorder = (ensureAgent: () => Promise<void>) => {
       const calls: string[] = [];

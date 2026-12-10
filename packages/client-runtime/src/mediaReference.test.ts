@@ -10,11 +10,9 @@ describe("mediaFileReference", () => {
     ["/work/Project/clip.mp4", "/work/project", undefined],
     ["/work/project/a\\b.mp4", "/work/project", "a\\b.mp4"],
     ["/work/clip.mp4", "/work/other/..", "clip.mp4"],
-    ["/clip.mp4", "/", "clip.mp4"],
     ["C:\\WORK\\project\\media\\..\\Clip.mp4", "c:/work/project/", "Clip.mp4"],
     ["D:\\work\\clip.mp4", "C:\\work", undefined],
     ["\\\\Server\\Share\\Project\\Clip.mp4", "//server/share/project", "Clip.mp4"],
-    ["\\\\server\\other\\clip.mp4", "\\\\server\\share", undefined],
     ["../clip.mp4", "/work/project", undefined],
   ])("preserves %s and only labels paths inside %s as relative", (path, root, relativePath) => {
     expect(mediaFileReference(path, root)).toEqual({

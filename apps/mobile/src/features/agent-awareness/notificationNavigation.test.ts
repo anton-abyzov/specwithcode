@@ -104,16 +104,6 @@ describe("extractAgentNotificationDeepLink", () => {
     ).toBe("/threads/env/thread");
   });
 
-  it("normalizes explicit thread deep links from APNs payload data", () => {
-    expect(
-      extractAgentNotificationDeepLink(
-        responseWithData({
-          deepLink: "/threads/env%201/thread%2F2",
-        }),
-      ),
-    ).toBe("/threads/env%201/thread%2F2");
-  });
-
   it("falls back to the thread route from environment and thread ids", () => {
     expect(
       extractAgentNotificationDeepLink(

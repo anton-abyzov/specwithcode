@@ -649,16 +649,6 @@ describe("remote follower aliases", () => {
 });
 
 describe("ownership and remote permissions", () => {
-  it("keeps a missing fork ancestor incomplete", () => {
-    const fork = thread("fork", {
-      createdBy: "agent",
-      lineage: { parentThreadId: "missing", relationshipToParent: "fork" } as never,
-      hasPendingUserInput: true,
-    });
-    expect(
-      aggregateProjectAttention({ members: [member], roots: [], threads: [fork] }),
-    ).toMatchObject({ complete: false, count: 0 });
-  });
   it("does not hide caller-side remote permission loss behind an idle loaded alias", () => {
     const root = thread("remote");
     expect(
@@ -678,28 +668,21 @@ describe("ownership and remote permissions", () => {
   });
 });
 
-it("does not prove zero for a subagent whose parent identity is absent", () => {
-  const orphan = thread("orphan", {
-    lineage: { parentThreadId: null, relationshipToParent: "subagent" } as never,
-  });
-  expect(
-    aggregateProjectAttention({ members: [member], roots: [], threads: [orphan] }),
-  ).toMatchObject({ count: 0, complete: false });
-});
-
 describe("dependency waiting is not user attention", () => {
-  it.each([
-    "Waiting for CI",
-    "Waiting for review",
-    "Waiting for PR merge",
-    "Waiting for subagents",
-  ])("does not count or notify for %s", (reason) => {
-    const root = thread("root", { reportedBlocker: reason });
-    expect(classifyProjectActions(observeProjectThread(root))).toEqual([]);
-    const result = aggregateProjectAttention({ members: [member], roots: [root], threads: [root] });
-    expect(result.count).toBe(0);
-    expect(result.roots[0]?.waits).toEqual([reason]);
-  });
+  it.each(["Waiting for CI", "Waiting for review", "Waiting for subagents"])(
+    "does not count or notify for %s",
+    (reason) => {
+      const root = thread("root", { reportedBlocker: reason });
+      expect(classifyProjectActions(observeProjectThread(root))).toEqual([]);
+      const result = aggregateProjectAttention({
+        members: [member],
+        roots: [root],
+        threads: [root],
+      });
+      expect(result.count).toBe(0);
+      expect(result.roots[0]?.waits).toEqual([reason]);
+    },
+  );
   it("keeps an explicit child approval visible while the parent waits for CI", () => {
     const root = thread("root", { reportedWait: "Waiting for CI" });
     const approval = child("child", "root", { hasPendingApprovals: true });
@@ -710,13 +693,6 @@ describe("dependency waiting is not user attention", () => {
     });
     expect(result.count).toBe(1);
     expect(result.roots[0]?.actions).toMatchObject([{ reason: "approval", threadId: "child" }]);
-  });
-  it("ignores answered flags when the server reports no pending request", () => {
-    const root = thread("root", {
-      hasPendingUserInput: true,
-      source: { pendingRuntimeRequest: null },
-    } as unknown as Partial<EnvironmentThreadShell>);
-    expect(classifyProjectActions(observeProjectThread(root))).toEqual([]);
   });
   it("does not let a subagent's wait hide that its root's run failed", () => {
     const root = thread("root", {

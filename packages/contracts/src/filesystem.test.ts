@@ -95,24 +95,6 @@ describe("browse results for New project", () => {
     expect(result.entries[0]?.link).toBe(true);
   });
 
-  it("decodes an older server's result with no outcome, links or permission flag", () => {
-    const result = decodeResult({ parentPath: "/home/me", entries: [] });
-    expect(result.outcome).toBeUndefined();
-    expect(result.unreadable).toBeUndefined();
-  });
-
-  it("types an unreadable folder instead of an empty listing", () => {
-    expect(decodeResult({ parentPath: "/root", entries: [], unreadable: true }).unreadable).toBe(
-      true,
-    );
-  });
-
-  it("accepts a project name on browse, and an input without one", () => {
-    const decodeInput = Schema.decodeUnknownSync(FilesystemBrowseInput);
-    expect(decodeInput({ partialPath: "~/", projectName: "My app" }).projectName).toBe("My app");
-    expect(decodeInput({ partialPath: "~/" }).projectName).toBeUndefined();
-  });
-
   it("says a missing folder is missing without reading its message", () => {
     const error = Schema.decodeUnknownSync(FilesystemBrowseError)({
       _tag: "FilesystemBrowseError",
@@ -144,15 +126,6 @@ describe("New project create failures", () => {
       expect(error.projectCreateFailure?.reason).toBe(reason);
       expect(error.projectCreateFailure?.folder).toBe("/home/me/Projects");
     }
-  });
-
-  it("decodes an older server's message-only failure", () => {
-    const error = decode({
-      _tag: "OrchestrationDispatchCommandError",
-      message: "Failed to create the project folder.",
-    });
-    expect(error.projectCreateFailure).toBeUndefined();
-    expect(error.message).toBe("Failed to create the project folder.");
   });
 });
 

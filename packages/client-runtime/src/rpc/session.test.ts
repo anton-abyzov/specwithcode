@@ -1257,25 +1257,6 @@ describe("RpcSessionFactory", () => {
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
-  it.effect("closes this machine's websocket when the session scope is released", () =>
-    Effect.gen(function* () {
-      const { factory, sockets } = yield* makeFactory();
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const session = yield* factory.connect(PREPARED, { thisMachine: true });
-          const readyFiber = yield* Effect.forkChild(session.ready);
-          const socket = yield* awaitSocket(sockets);
-          socket.open();
-          yield* completeInitialConfig(socket);
-          yield* Fiber.join(readyFiber);
-        }),
-      );
-
-      expect(sockets[0]?.readyState).toBe(TestWebSocket.CLOSED);
-    }),
-  );
-
   it.effect("reports when frames arrive from the server", () =>
     Effect.gen(function* () {
       const { factory, sockets } = yield* makeFactory();

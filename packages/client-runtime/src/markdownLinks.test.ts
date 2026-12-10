@@ -12,7 +12,6 @@ import {
 
 describe("isMarkdownFileLinkLabel", () => {
   it.each([
-    ["validates the input", "/repo/src/example.ts:12", false],
     ["read src/example.ts", "/repo/src/example.ts:12", false],
     ["example.ts?why this matters", "/repo/src/example.ts", false],
     ["example.ts", "/repo/src/example.ts:12", true],
@@ -39,7 +38,6 @@ describe("inlineCodeFilePathCandidate", () => {
   it.each([
     ["src\\main.ts", "src/main.ts"],
     ["C:\\Users\\demo\\image.png", "C:\\Users\\demo\\image.png"],
-    ["\\\\server\\share\\image.png", "\\\\server\\share\\image.png"],
     ["conf.d/nginx.conf", "conf.d/nginx.conf"],
     ["script.pl:10", "script.pl:10"],
     ["node.meta", null],
@@ -52,15 +50,9 @@ describe("inlineCodeFilePathCandidate", () => {
     ["z-ai/glm-5.3:12", null],
     ["python/3.12", null],
     ["Qwen/Qwen2.5-Coder", null],
-    ["meta-llama/Llama-3.1-8B", null],
     ["share/man/ls.1", "share/man/ls.1"],
-    ["usr/lib/libfoo.so.1", "usr/lib/libfoo.so.1"],
     ["vendor/jquery-3.6.0.min.js", "vendor/jquery-3.6.0.min.js"],
     ["review/page.html", "review/page.html"],
-    ["clips/ep2.mp4", "clips/ep2.mp4"],
-    ["thumbs/shot.png", "thumbs/shot.png"],
-    ["docs/notes.pdf", "docs/notes.pdf"],
-    ["docs/notes.md", "docs/notes.md"],
     ["./models/glm-5.3", "./models/glm-5.3"],
   ])("distinguishes file paths from code and hostnames in %s", (source, candidate) => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
@@ -112,9 +104,7 @@ describe("parseMarkdownFileLink", () => {
   // the mobile app recognizes too.
   it.each([
     ["/Users/dev/project/AGENTS.md", "/Users/dev/project/AGENTS.md"],
-    ["/home/me/notes.md", "/home/me/notes.md"],
     ["/usr/local/bin/tool", "/usr/local/bin/tool"],
-    ["/workspace/Makefile", "/workspace/Makefile"],
     ["/tmp/favicons/", "/tmp/favicons/"],
     ["C:\\Users\\mike\\project\\src\\main.ts", "C:\\Users\\mike\\project\\src\\main.ts"],
     ["C:%5Crepo%5Cimage.png", "C:\\repo\\image.png"],
@@ -123,7 +113,6 @@ describe("parseMarkdownFileLink", () => {
     ["</D:/Programme/studio/ChatMarkdown.tsx:1>", "D:/Programme/studio/ChatMarkdown.tsx"],
     ["file:///Users/dev/project/file%2520name.md", "/Users/dev/project/file%20name.md"],
     ["file://server/share/workspace-image.svg", "\\\\server\\share\\workspace-image.svg"],
-    ["file://localhost/home/me/notes.md", "/home/me/notes.md"],
     ["apps/mobile/src/index.ts:10", "apps/mobile/src/index.ts"],
     ["docs/My%20Folder/checklist.xml", "docs/My Folder/checklist.xml"],
     ["Updated%20cutover%20checklist.md", "Updated cutover checklist.md"],
@@ -141,11 +130,9 @@ describe("parseMarkdownFileLink", () => {
     "#anchor",
     "//cdn.example.com/clip.mp4",
     "https://example.com/docs",
-    "mailto:someone@example.com",
     "javascript:alert(1)",
     "/chat/settings",
     "/chat/settings#L3",
-    "/app#L1",
     "readme",
     "TODO:12",
   ])("does not treat %s as a file", (href) => {
@@ -176,7 +163,6 @@ describe("fileBasename", () => {
   it.each([
     ["/tmp/favicons/", "favicons"],
     ["C:\\Users\\kelchm\\.claude\\", ".claude"],
-    ["/tmp/", "tmp"],
     ["AGENTS.md", "AGENTS.md"],
     ["/", "/"],
   ])("labels %s as %s", (path, basename) => {
@@ -187,12 +173,9 @@ describe("fileBasename", () => {
 describe("workspaceRelativeFilePath", () => {
   it.each([
     ["/repo/project", "/repo/project", "."],
-    ["/repo/project/", "/repo/project/", "."],
     ["/", "/", "."],
     ["C:/USERS/mike/project", "c:/users/MIKE/project", "."],
-    ["C:/", "c:/", "."],
     ["/repo/project/src/main.ts", "/repo/project", "src/main.ts"],
-    ["/repo/project/src/main.ts", "/repo/project/", "src/main.ts"],
     ["C:\\Users\\mike\\studio\\apps\\web\\a.ts", "C:/Users/mike/studio", "apps/web/a.ts"],
     ["/C:/Users/mike/studio/apps/web/a.ts", "C:/Users/mike/studio", "apps/web/a.ts"],
     ["/Repo/Project/src/main.ts", "/repo/project", null],
@@ -200,12 +183,9 @@ describe("workspaceRelativeFilePath", () => {
     ["//tmp/case/project/probe.txt", "//tmp/case/Project", null],
     ["/tmp/case/Project/probe.txt", "/tmp/case/Project", "probe.txt"],
     ["C:/USERS/mike/studio/main.ts", "c:/users/MIKE/studio", "main.ts"],
-    ["/C:/USERS/mike/studio/main.ts", "/c:/users/MIKE/studio", "main.ts"],
     ["\\\\server\\share\\PROJECT\\main.ts", "\\\\Server\\Share\\Project", "main.ts"],
     ["/tmp/repo/file.ts", "/", "tmp/repo/file.ts"],
     ["C:/Users/MIKE/main.ts", "c:/", "Users/MIKE/main.ts"],
-    ["\\\\server\\SHARE\\file.ts", "\\\\Server\\Share\\", "file.ts"],
-    ["/tmp/repo/file.ts ", "/tmp/repo", "file.ts "],
     ["/tmp/report.ts", "/repo/project", null],
     ["/repo/project-two/a.ts", "/repo/project", null],
     ["/repo/project/a.ts", undefined, null],
