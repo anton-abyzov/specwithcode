@@ -179,11 +179,12 @@ function stampedPages(root) {
     hash.update(FS.readFileSync(Path.join(root, "assets/brand/tab", name)));
   }
   const stamp = hash.digest("hex").slice(0, 8);
+  // A link that lost its stamp gets it back, so `--check` fails on one instead of passing it.
   return STAMPED_PAGES.map((file) => [
     file,
     FS.readFileSync(Path.join(root, file), "utf8").replace(
-      /((?:favicon[^"?]*|apple-touch-icon\.png|manifest\.webmanifest)\?v=)[0-9a-f]{8}/g,
-      `$1${stamp}`,
+      /(["'(]\/?(?:favicon(?:\.ico|\.svg|-\d+x\d+\.png)|apple-touch-icon\.png|manifest\.webmanifest))(?:\?v=[^"')\s]*)?(?=["')])/g,
+      `$1?v=${stamp}`,
     ),
   ]);
 }

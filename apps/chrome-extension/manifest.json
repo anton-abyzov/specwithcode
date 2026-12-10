@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Persi Browser",
   "short_name": "Persi",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Let the coding agents you run in Persi use this Chrome profile and attach files to pages, on this computer only.",
   "minimum_chrome_version": "120",
   "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],

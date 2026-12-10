@@ -66,11 +66,15 @@ export const FILE_RULES = [
   [/^apps\/desktop\/package\.json$/, "b", "productName names the bundle and executable"],
   [/^apps\/desktop\/src\/artifactApps\/ArtifactAppName(\.test)?\.ts$/, "b", "reserved app names"],
   [
-    /^apps\/desktop\/(src|resources)\/cli\//,
+    /^apps\/desktop\/resources\/cli\/(persi|specwithcode)(\.cmd)?$|^apps\/desktop\/src\/cli\/commandLine(Tool|Shim)(\.test)?\.ts$/,
     "b",
     "command shim: executable names and the marker lines it wrote into shell startup files",
   ],
-  [/^apps\/desktop\/src\/voice\//, "b", "speech recognition terms"],
+  [
+    /^apps\/desktop\/src\/voice\/(productVocabulary|vocabulary\.test)\.ts$/,
+    "b",
+    "speech recognition terms",
+  ],
 ];
 
 /** A line that names something an install depends on. */
