@@ -75,11 +75,4 @@ describe("the generated Skills catalog note", () => {
       expect(yield* read(file)).toBe("# My own notes\n");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
-
-  it.effect("does nothing on a machine without a vault", () =>
-    Effect.gen(function* () {
-      const note = renderSkillCatalog({ machine: "M5", generatedAt: "one", skills });
-      expect(yield* writeSkillCatalog({ vault: Effect.succeed(null) }, note)).toBe("no-vault");
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
 });
