@@ -1860,3 +1860,36 @@ describe("embeddedTerminalIdsFromSessionUpdate", () => {
     ).toBeUndefined();
   });
 });
+
+describe("execute titles as commands", () => {
+  const commandOf = (title: string) =>
+    parseSessionUpdateEvent({
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "exec-title",
+        kind: "execute",
+        title,
+        status: "in_progress",
+      },
+    } as EffectAcpSchema.SessionNotification).events.flatMap((event) =>
+      event._tag === "ToolCallUpdated" ? [event.toolCall.command] : [],
+    )[0];
+
+  it("reads Gemini CLI's full command title, backticks and all", () => {
+    expect(commandOf("git status --short")).toBe("git status --short");
+    const script = "node -e 'const cases = [`cmd /c git push`]; console.log(cases)'";
+    expect(commandOf(script)).toBe(script);
+  });
+
+  it("takes the backtick span of a labelled title", () => {
+    expect(commandOf("`cat package.json`")).toBe("cat package.json");
+    expect(commandOf("Run `npm test`")).toBe("npm test");
+    expect(commandOf("Ran command: `ls -la`")).toBe("ls -la");
+  });
+
+  it("finds no command in a generic title", () => {
+    expect(commandOf("Terminal")).toBeUndefined();
+    expect(commandOf("Ran command")).toBeUndefined();
+  });
+});

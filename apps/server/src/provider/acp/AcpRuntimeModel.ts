@@ -523,12 +523,38 @@ function normalizeCommandValue(value: unknown): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
+/** Execute titles that name the tool, not the command it ran. */
+const GENERIC_EXECUTE_TITLES = new Set([
+  "terminal",
+  "tool call",
+  "tool",
+  "shell",
+  "bash",
+  "run command",
+  "ran command",
+  "running command",
+  "execute",
+  "run_command",
+  "run_shell_command",
+]);
+
+/**
+ * The command an execute tool's title carries. A label with the command in
+ * backticks at its end ("Run `npm test`", "`cat package.json`") gives the span.
+ * Any other title is the command line itself: Gemini CLI titles a shell call
+ * with the full command, which may hold backticks of its own, so a backtick
+ * span inside it is never taken for the command.
+ */
 function extractCommandFromTitle(title: string | undefined): string | undefined {
-  if (!title) {
+  const trimmed = title?.trim();
+  if (!trimmed || GENERIC_EXECUTE_TITLES.has(trimmed.toLowerCase())) {
     return undefined;
   }
-  const match = /`([^`]+)`/.exec(title);
-  return match?.[1]?.trim() || undefined;
+  const labelled = /^(?:[A-Za-z][\w-]*(?: [A-Za-z][\w-]*){0,2}:? )?`([^`]+)`$/.exec(trimmed);
+  if (labelled) {
+    return labelled[1]?.trim() || undefined;
+  }
+  return trimmed;
 }
 
 function extractToolCallCommand(
