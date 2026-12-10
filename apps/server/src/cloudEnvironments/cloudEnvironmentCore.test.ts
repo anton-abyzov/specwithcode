@@ -362,12 +362,18 @@ describe("cloud environment lifecycle (mocked Hetzner)", () => {
 
   it.live("a failed allow keeps the VM running and the sweep retries until it works", () =>
     Effect.gen(function* () {
-      const t = yield* setup({ allowAnswers: [{ fail: "the machine answered unreachable." }, "allowed"] });
+      const t = yield* setup({
+        allowAnswers: [{ fail: "the machine answered unreachable." }, "allowed"],
+      });
       yield* t.core.create({ label: "Build box", sizeId: "cpx22", location: "hel1" });
       yield* enrolVm(t);
       yield* t.core.settle;
       const failed = t.file().environments[0]!;
-      expect(failed).toMatchObject({ state: "running", fleetMachineId: "vm-1", workersPending: true });
+      expect(failed).toMatchObject({
+        state: "running",
+        fleetMachineId: "vm-1",
+        workersPending: true,
+      });
       expect(failed.detail).toContain("Allow workers");
       t.advance(60_000);
       yield* t.core.idleSweep;
