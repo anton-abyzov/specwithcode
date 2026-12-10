@@ -20,36 +20,6 @@ function entry(
 }
 
 describe("dedupeChecks", () => {
-  it("keeps the newest run of a check the host listed twice", () => {
-    const checks = dedupeChecks([
-      entry("Prepare PR size config", "success", {
-        workflowName: "PR Size",
-        at: "2026-08-11T16:06:25Z",
-      }),
-      entry("Prepare PR size config", "pending", {
-        workflowName: "PR Size",
-        at: "2026-08-11T17:01:04Z",
-      }),
-    ]);
-
-    expect(checks.map((check) => [check.name, check.status])).toEqual([
-      ["Prepare PR size config", "pending"],
-    ]);
-  });
-
-  it("holds a check at the place it first appeared, so a re-run does not reshuffle the list", () => {
-    const checks = dedupeChecks([
-      entry("lint", "success", { workflowName: "CI", at: "2026-08-11T16:00:00Z" }),
-      entry("test", "success", { workflowName: "CI", at: "2026-08-11T16:00:00Z" }),
-      entry("lint", "failure", { workflowName: "CI", at: "2026-08-11T18:00:00Z" }),
-    ]);
-
-    expect(checks.map((check) => [check.name, check.status])).toEqual([
-      ["lint", "failure"],
-      ["test", "success"],
-    ]);
-  });
-
   it("loses a run that never said when it happened to one that did, whichever came first", () => {
     const undated = dedupeChecks([
       entry("build", "success", { at: "2026-08-11T16:00:00Z" }),

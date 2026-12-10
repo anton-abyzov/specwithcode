@@ -144,6 +144,13 @@ describe("isSshRemoteUrl", () => {
     expect(isSshRemoteUrl("deploy@bitbucket.org:workspace/repo.git")).toBe(true);
   });
 
+  it("recognises ssh:// URLs with any case", () => {
+    expect(isSshRemoteUrl("ssh://git@gitlab.example.com/group/project.git")).toBe(true);
+    expect(isSshRemoteUrl("ssh://git@gitlab.example.com:22/group/project.git")).toBe(true);
+    expect(isSshRemoteUrl("SSH://git@gitlab.example.com/group/project.git")).toBe(true);
+    expect(isSshRemoteUrl("SsH://git@gitlab.example.com/group/project.git")).toBe(true);
+  });
+
   it("returns false for HTTPS, local paths, and SCP-like paths without a colon", () => {
     expect(isSshRemoteUrl("https://gitlab.example.com/group/project.git")).toBe(false);
     expect(isSshRemoteUrl("/home/user/repos/project")).toBe(false);

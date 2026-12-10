@@ -16,7 +16,7 @@ export interface RecommendationQuestionLike {
 }
 
 /** Claude's AskUserQuestion convention marks the suggested choice in its label. */
-export const RECOMMENDED_LABEL_SUFFIX = /\s*[([]\s*recommended\s*[)\]]\s*$/i;
+const RECOMMENDED_LABEL_SUFFIX = /\s*[([]\s*recommended\s*[)\]]\s*$/i;
 
 export function isRecommendedOption(option: RecommendationOptionLike): boolean {
   return option.recommended === true || RECOMMENDED_LABEL_SUFFIX.test(option.label);
@@ -28,7 +28,7 @@ export function stripRecommendedSuffix(label: string): string {
 }
 
 /** A, B, C … Z, then the 1-based number for anything past the alphabet. */
-export function recommendationOptionLetter(index: number): string {
+function recommendationOptionLetter(index: number): string {
   return index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
 }
 

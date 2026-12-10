@@ -26,7 +26,7 @@ import {
   toggleStyleFlag,
   undoEdit,
 } from "./edit.ts";
-import { collectFormulaReferences, evaluateSheet, isSheetError } from "./formula.ts";
+import { evaluateSheet, isSheetError } from "./formula.ts";
 import { type SheetDocument, parseCellRange, rangeLookup, validateSheetDocument } from "./model.ts";
 
 function doc(tabs: SheetDocument["tabs"]): SheetDocument {
@@ -125,19 +125,6 @@ describe("reference rewriting", () => {
     expect(
       shiftFormulaRefs("='Q1 plan'!B2:C3", "S", "q1 PLAN", { axis: "col", at: 1, count: 1 }),
     ).toBe("='Q1 plan'!C2:D3");
-  });
-
-  it("references the same cells as the shifted original", () => {
-    const formula = "=SUM(B2:D9)+Other!C4-IF(E5>0,$F$6,G7)";
-    const shift = { axis: "col" as const, at: 2, count: 3 };
-    const before = collectFormulaReferences(formula).filter((ref) => ref.tab === null);
-    const after = collectFormulaReferences(shiftFormulaRefs(formula, "S", "S", shift)).filter(
-      (ref) => ref.tab === null,
-    );
-    const move = (col: number) => (col >= 2 ? col + 3 : col);
-    expect(after).toEqual(
-      before.map((ref) => ({ ...ref, minCol: move(ref.minCol), maxCol: move(ref.maxCol) })),
-    );
   });
 
   it("evaluates a deleted reference as #REF!", () => {

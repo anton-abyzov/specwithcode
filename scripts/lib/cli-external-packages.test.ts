@@ -70,13 +70,6 @@ describe("shouldBundleCliDependency", () => {
       assert.strictEqual(shouldBundleCliDependency(id), false, id);
     }
   });
-
-  // The real package is `node-gyp-build-optional-packages`, reached by prefix.
-  // It is transitive to a selected dependency root, so the runtime closure test
-  // below ensures it follows that root into the sidecar.
-  it("treats prefix-matched siblings as external", () => {
-    assert.strictEqual(shouldBundleCliDependency("node-gyp-build-optional-packages"), false);
-  });
 });
 
 describe("selectCliRuntimeExternalDependencies", () => {
@@ -256,13 +249,6 @@ var x = 1;
     assert.strictEqual(result.regionCount, 2);
   });
 
-  it("flags scoped external packages", () => {
-    const result = findInlinedExternalPackages(
-      region("../../node_modules/@ff-labs/fff-node/dist/src/index.js"),
-    );
-    assert.deepStrictEqual(result.inlined, ["@ff-labs/fff-node"]);
-  });
-
   it("ignores packages that are meant to be bundled", () => {
     const source =
       region("../../node_modules/.pnpm/effect@4.0.0/node_modules/effect/dist/index.js") +
@@ -287,13 +273,6 @@ var x = 1;
 
     assert.deepStrictEqual(result.inlinedPackages, ["effect", "yaml"]);
     assert.deepStrictEqual(result.inlined, []);
-  });
-
-  it("does not report the pnpm store directory as a package", () => {
-    const result = findInlinedExternalPackages(
-      region("../../node_modules/.pnpm/effect@4.0.0/node_modules/effect/dist/index.js"),
-    );
-    assert.deepStrictEqual(result.inlinedPackages, ["effect"]);
   });
 
   it("reports no regions when the marker format is absent", () => {

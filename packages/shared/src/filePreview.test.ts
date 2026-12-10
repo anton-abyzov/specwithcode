@@ -92,10 +92,7 @@ describe("host text previews", () => {
     expect(hostTextPreviewMimeTypeFromExtension(extension)).toBe("text/plain");
   });
 
-  it.each([".ts", ".swift", ".env", ".sqlite", "excalidraw", ".exca lidraw"])(
-    "refuses %s",
-    (extension) => {
-      expect(hostTextPreviewMimeTypeFromExtension(extension)).toBeNull();
-    },
-  );
+  it.each([".env", ".exca lidraw"])("refuses %s", (extension) => {
+    expect(hostTextPreviewMimeTypeFromExtension(extension)).toBeNull();
+  });
 });

@@ -176,7 +176,7 @@ export function isHotFileCandidate(path: string): boolean {
  * The source files `git log --name-only` names most often, most often first.
  * Output cut short loses its last line, which may be half a path.
  */
-export function rankChangedFiles(
+function rankChangedFiles(
   output: string,
   truncated: boolean,
 ): Array<{ path: string; commits: number }> {
@@ -203,7 +203,7 @@ export function conventionalTestCommand(entries: ReadonlySet<string>): string | 
 }
 
 /** Sums `git grep -c` lines, which end in `:<count>`. */
-export function sumGrepCounts(output: string): number {
+function sumGrepCounts(output: string): number {
   let total = 0;
   for (const line of output.split("\n")) {
     const count = Number(line.slice(line.lastIndexOf(":") + 1));
@@ -213,7 +213,7 @@ export function sumGrepCounts(output: string): number {
 }
 
 /** The title in a spec's first heading, without the increment number it often starts with. */
-export function specHeadingTitle(spec: string): string {
+function specHeadingTitle(spec: string): string {
   const heading = spec.match(/^#[ \t]+(.+)$/m)?.[1] ?? "";
   return heading.replace(/^\d{3,5}[A-Z]?\b[\s:.\u2013\u2014-]*/, "").trim();
 }

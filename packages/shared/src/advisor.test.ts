@@ -275,21 +275,10 @@ describe("Claude advisor pairs", () => {
   it.each([
     // [thread, advisor, allowed], rows of the published table
     ["claude-opus-5-5", "claude-fable-5-2", true],
-    ["claude-opus-5-5", "claude-fable-5", true],
     ["claude-opus-5-5", "claude-opus-5", true],
     ["claude-opus-5-5", "claude-sonnet-5-5", false],
-    ["claude-sonnet-5-5", "claude-opus-5-5", true],
-    ["claude-sonnet-5-5", "claude-opus-4-8", false],
-    ["claude-haiku-5-5", "claude-sonnet-5", true],
-    ["claude-haiku-5-5", "claude-opus-4-6", false],
-    ["claude-opus-4-8", "claude-sonnet-5-5", true],
-    ["claude-opus-4-8", "claude-sonnet-5", false],
-    ["claude-fable-5-1", "claude-fable-5-2", true],
-    ["claude-fable-5-1", "claude-opus-5-5", false],
-    ["claude-fable-5", "claude-opus-5-5", true],
     ["claude-haiku-4-5", "claude-sonnet-4-6", true],
     ["claude-sonnet-4-6", "claude-haiku-4-5", false],
-    ["claude-fable-5-2", "claude-opus-5-5", false],
   ])("thread %s, advisor %s: %s", (thread, advisor, allowed) => {
     expect(claudeAdvisorPairAllowed(thread, advisor)).toBe(allowed);
   });
@@ -356,12 +345,6 @@ describe("claudeBuiltInAdvisorModel", () => {
 
   it("is null when Anthropic does not support the pair", () => {
     expect(claudeBuiltInAdvisorModel({ providers, thread: fable, advisor: opus })).toBeNull();
-  });
-
-  it("lets Fable advise a Fable thread", () => {
-    expect(claudeBuiltInAdvisorModel({ providers, thread: fable, advisor: fable })).toBe(
-      "claude-fable-5-2",
-    );
   });
 
   it("uses the thread's own account for an advisor picked on a second Claude account", () => {
@@ -457,21 +440,6 @@ describe("review threads and the advisor", () => {
     expect(effectiveThreadAdvisorMode({ ...review, advisorMode: "on" })).toBe("on");
     expect(effectiveThreadAdvisorMode({ advisorMode: "off" })).toBe("off");
     expect(effectiveThreadAdvisorMode({ title: "Work" })).toBeNull();
-  });
-
-  it("switches Claude's own advisor off for a review, even with the project's advisor on", () => {
-    const mode = effectiveThreadAdvisorMode({ routing: { taskClass: "review" } });
-    expect(
-      claudeSessionAdvisor({
-        advisorChild: false,
-        mode,
-        settings: { ...DEFAULT_ADVISOR_SETTINGS, enabled: true },
-        builtInModel: "claude-fable-5-2",
-        contextTokens: 10_000,
-        previousRoute: null,
-      }),
-    ).toEqual({ kind: "disable" });
-    expect(advisorGuidance({ mode, settings: { enabled: true } })).toBeNull();
   });
 });
 

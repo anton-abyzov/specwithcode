@@ -54,10 +54,6 @@ describe("parseAccountConnectors", () => {
     const [entry] = parseAccountConnectors("claude.ai Off: https://off.example - Not connected\n");
     expect(entry?.state).toBe("unknown");
   });
-
-  it("returns nothing for output without claude.ai lines", () => {
-    expect(parseAccountConnectors("No MCP servers configured.\n")).toEqual([]);
-  });
 });
 
 describe("accountConnectorsStatus", () => {

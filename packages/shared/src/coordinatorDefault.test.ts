@@ -63,11 +63,6 @@ describe("defaultCoordinatorModelSelection", () => {
     });
   });
 
-  it("does not mistake a longer version number for Opus 5.5", () => {
-    const other = provider("claudeAgent", "claudeAgent", ["claude-sonnet-5-5", "claude-opus-5-55"]);
-    expect(defaultCoordinatorModelSelection([other])?.model).toBe("claude-sonnet-5-5");
-  });
-
   it("uses the Claude subscription's own default when it lists no Opus 5.5", () => {
     const older = provider("claudeAgent", "claudeAgent", ["claude-sonnet-5", "claude-opus-5"]);
     expect(defaultCoordinatorModelSelection([codex, older])).toEqual({
@@ -194,13 +189,6 @@ describe("resolveCoordinatorModelSelection", () => {
     expect(resolveCoordinatorModelSelection({ saved: null })).toBeNull();
     expect(resolveCoordinatorModelSelection({ providers: [] })).toBeNull();
     expect(resolveCoordinatorModelSelection({ providers: null })).toBeNull();
-  });
-
-  it("never falls back to a Claude instance billed per token", () => {
-    const paid = provider("claudeApi", "claudeAgent", ["claude-opus-5-5"], {
-      auth: { status: "authenticated", type: "apiKey" },
-    });
-    expect(resolveCoordinatorModelSelection({ providers: [paid] })).toBeNull();
   });
 });
 

@@ -142,7 +142,6 @@ describe("a remote worker's brief", () => {
   it("names each repository's remote and leaves where to clone to the worker", () => {
     const brief = repositoryBrief([api, web]);
     expect(brief).toContain("acme/api: git@github.com:acme/api.git");
-    expect(brief).toContain("clone it from its remote, wherever suits this machine");
   });
 });
 

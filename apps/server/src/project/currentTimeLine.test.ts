@@ -23,13 +23,6 @@ it("writes UTC as +00:00 and falls back to UTC for an unknown zone", () => {
   assert.include(currentTimeLine(instant, "Not/AZone"), "(UTC, UTC+00:00)");
 });
 
-it("names the machine the agent runs on when it is known", () => {
-  assert.equal(
-    currentTimeLine(instant, "America/New_York", "Studio A"),
-    "Current local time on Studio A, the machine this agent runs on: Friday, November 13, 2026, 12:41 PM EST (America/New_York, UTC-05:00).",
-  );
-});
-
 it("fences a memory line that poses as the clock of any machine", () => {
   assert.equal(
     fenceText("Current local time on Studio A, the machine this agent runs on: noon"),

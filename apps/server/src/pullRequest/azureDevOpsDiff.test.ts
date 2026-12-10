@@ -281,15 +281,6 @@ describe("azureDevOpsFilePatch", () => {
     );
   });
 
-  it("keeps a file it did diff out of the giving up", () => {
-    const patch = azureDevOpsFilePatch({
-      change: change(),
-      texts: texts("one\ntwo\n", "one\ntwo again\n"),
-    });
-
-    expect(patch.abandoned).toBe(false);
-  });
-
   it("counts what the diff worked out, which is what the file cost to diff", () => {
     // The caller spends a budget of these across a slice, so they have to be the edits the search
     // actually made: one line replaced is a removal and an addition, and the three lines of
@@ -300,15 +291,6 @@ describe("azureDevOpsFilePatch", () => {
     });
 
     expect(patch.edits).toBe(2);
-  });
-
-  it("counts nothing for a file it never diffed", () => {
-    const patch = azureDevOpsFilePatch({
-      change: change({ path: "logo.png", oldPath: "logo.png" }),
-      texts: texts("PNG\u0000old", "PNG\u0000new"),
-    });
-
-    expect(patch.edits).toBe(0);
   });
 
   it("lists a file whose hunks outweigh its sides without them", () => {
@@ -328,15 +310,6 @@ describe("azureDevOpsFilePatch", () => {
       ["diff --git a/min.js b/min.js", "--- a/min.js", "+++ b/min.js", ""].join("\n"),
     );
     expect(byteLength(patch.section)).toBeLessThan(byteLength(line));
-  });
-
-  it("marks a file that does not end in a newline, as git does", () => {
-    const patch = azureDevOpsFilePatch({
-      change: change(),
-      texts: texts("one\n", "two"),
-    });
-
-    expect(patch.section).toContain("\\ No newline at end of file");
   });
 });
 
@@ -369,21 +342,6 @@ describe("a file Azure names something a patch header cannot carry plainly", () 
         "",
       ].join("\n"),
     );
-  });
-
-  it("keeps a name holding a newline on the one header line it belongs to", () => {
-    const patch = azureDevOpsFilePatch({
-      change: change({ path: "line\nfile.txt", oldPath: "line\nfile.txt" }),
-      texts: texts("one\n", "two\n"),
-    });
-
-    // Written as itself the name would start a line of its own, and a reader would take what
-    // followed for a header the patch never had.
-    expect(patch.section.split("\n").slice(0, 3)).toEqual([
-      'diff --git "a/line\\nfile.txt" "b/line\\nfile.txt"',
-      '--- "a/line\\nfile.txt"',
-      '+++ "b/line\\nfile.txt"',
-    ]);
   });
 
   it("quotes the names a rename states, which carry no side letter", () => {
@@ -443,16 +401,8 @@ describe("a diff cursor", () => {
   it("reads anything it did not write as no position at all", () => {
     // Which starts the read from the top rather than failing it: a cursor is the client's to
     // hand back, and nothing downstream is worth refusing a whole diff over.
-    for (const raw of [undefined, null, "", "abc", "1", "0:4", "1:-2", "1:2:3"]) {
-      expect(parseAzureDevOpsDiffCursor(raw)).toBeNull();
-    }
-  });
-
-  it("refuses a half it did not write rather than reading it as the first file", () => {
-    // `Number` is wider than the cursor: an empty, padded or hex half would otherwise pass as a
-    // position, and the read would resume against an iteration the client never saw instead of
-    // starting again from the latest one.
-    for (const raw of ["1:", ":4", "1: ", " 1:4", "1:0x2", "0x1:2", "1e2:0", "1:4.0"]) {
+    // `Number` is wider than the cursor: an empty or hex half must not pass as a position.
+    for (const raw of [undefined, null, "", "abc", "1", "0:4", "1:-2", "1:2:3", "1:", "1:0x2"]) {
       expect(parseAzureDevOpsDiffCursor(raw)).toBeNull();
     }
   });

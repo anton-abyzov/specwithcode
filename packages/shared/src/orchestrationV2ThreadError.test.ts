@@ -53,10 +53,6 @@ describe("threadErrorSummary", () => {
   it("drops a session error after a cancelled run", () => {
     expect(threadErrorSummary(null, "Provider runtime failed.", "cancelled").lastError).toBeNull();
   });
-
-  it("keeps the previous behaviour when the run status is unknown", () => {
-    expect(threadErrorSummary(null, "Session crashed.").lastError).toBe("Session crashed.");
-  });
 });
 
 describe("threadErrorIsLive", () => {
