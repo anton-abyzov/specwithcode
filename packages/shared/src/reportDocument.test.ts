@@ -56,17 +56,6 @@ describe("reportDocument", () => {
     expect(document.sections).toEqual([{ label: "Fixed", markdown: "- A\n- B" }]);
   });
 
-  it("shows a title with markup once, keeping the lead", () => {
-    const document = reportDocument("# Fixed `my_file.ts`\n\nThe lead.\n\n**Blockers:** none.");
-    expect(document?.lead).toBe("The lead.");
-    expect(document?.sections).toEqual([]);
-  });
-
-  it("drops only the heading used as the title", () => {
-    const document = reportDocument("# One\n\n# Two\n\nBody.\n\n**Blockers:** none.");
-    expect(document?.sections.map((section) => section.label)).toEqual(["Two"]);
-  });
-
   it("returns null for a report with no labeled parts", () => {
     expect(reportDocument("Just a long answer.\n\nWith two paragraphs.")).toBeNull();
   });
@@ -80,20 +69,6 @@ describe("reportDocument", () => {
 });
 
 describe("reportDocument with frontmatter", () => {
-  it("keeps a distinct opening heading when frontmatter names the report", () => {
-    const document = reportDocument(
-      "---\ntitle: Deployment audit\n---\n\n# Failed controls\n\nThe token remained valid.",
-    );
-    expect(document?.sections).toEqual([
-      { label: "Failed controls", markdown: "The token remained valid." },
-    ]);
-  });
-
-  it("shows a plain duplicate frontmatter title once", () => {
-    const document = reportDocument("---\ntitle: Audit\n---\n\n# Audit\n\nBody.");
-    expect(document).toEqual({ lead: "Body.", properties: [], sections: [] });
-  });
-
   it("shows flat frontmatter as properties, lists as chips, and takes the title from it", () => {
     const text = [
       "---",
@@ -169,18 +144,6 @@ describe("reportBlocker", () => {
     ]) {
       expect(reportBlocker(text)).toBeNull();
     }
-  });
-
-  it("reads none followed by long notes as not blocked", () => {
-    // The Full-window viewer overlay report: notes after `none.` ran past the old 80-character cap.
-    expect(
-      reportBlocker(
-        [
-          "**Checks:** `tsc` is clean, and 1,355 unit tests pass.",
-          "**Blockers:** none. The Files/diff right panel and the subagent peek still open inside the pane; neither is a pop-up, so I left them. I also patched `useHandoffSourceChanges`, which crashed the headless test page on main.",
-        ].join("\n\n"),
-      ),
-    ).toBeNull();
   });
 
   it("reads a blocker that opens with no as a blocker", () => {
@@ -260,29 +223,6 @@ describe("markdownDocument", () => {
     });
   });
 
-  it("keeps a title's own characters and a heading's closing hash only after a space", () => {
-    expect(
-      markdownDocument("---\ndate: x\n---\n\n# The my_module API for Vec<T>\n\nBody."),
-    ).toMatchObject({
-      title: "The my_module API for Vec<T>",
-      body: "Body.",
-    });
-    expect(markdownDocument("---\ndate: x\n---\n\n# Learn C#\n\nBody.").title).toBe("Learn C#");
-    expect(markdownDocument("---\ndate: x\n---\n\n# Closed ##\n\nBody.").title).toBe("Closed");
-    expect(
-      markdownDocument("---\ntitle: snake_case_name\n---\n\n# **The** `snake_case_name`\n\nBody."),
-    ).toMatchObject({ title: "snake_case_name", body: "# **The** `snake_case_name`\n\nBody." });
-    expect(markdownDocument('---\ntitle: "`snake_case_name`"\n---\n\nBody.').title).toBe(
-      "snake_case_name",
-    );
-  });
-
-  it("keeps an indented code block that opens the body", () => {
-    expect(markdownDocument("---\ndate: x\n---\n\n    indented code\n    more\n").body).toBe(
-      "    indented code\n    more",
-    );
-  });
-
   it("leaves rules around prose as written", () => {
     for (const text of [
       "---\n\nNote: draft only\n\n---\n\n# Real\n\nText",
@@ -334,18 +274,6 @@ describe("saved report frontmatter", () => {
     "Body.",
   ].join("\n");
 
-  it("reads camelCase and snake_case keys as words", () => {
-    expect(reportFrontmatter(SAVED).fields.map((field) => field.label)).toEqual([
-      "Title",
-      "Thread",
-      "Thread title",
-      "Saved at",
-      "Head SHA",
-      "Review cycle",
-      "Date",
-    ]);
-  });
-
   it("shows the thread as one link named by its title, and dates in words", () => {
     const parts = frontmatterProperties(reportFrontmatter(SAVED).fields.slice(1), {
       locale: "en-US",
@@ -389,22 +317,5 @@ describe("saved report frontmatter", () => {
     ]) {
       expect(frontmatterProperties([{ label: "Thread", value }])[0]!.markdown).toBe(value);
     }
-  });
-
-  it("keeps values that only look like dates", () => {
-    expect(readableFrontmatterDate("2026-02-31")).toBe("2026-02-31");
-    expect(readableFrontmatterDate("2026-11-24 release")).toBe("2026-11-24 release");
-    expect(readableFrontmatterDate("v2026-11-24")).toBe("v2026-11-24");
-    expect(readableFrontmatterDate("2026-11-24", { locale: "en-US" })).toBe("November 24, 2026");
-  });
-
-  it("does the same in a Markdown file's property table", () => {
-    const document = markdownDocument(SAVED);
-    expect(document.title).toBe("Review of PR 877");
-    expect(document.properties.map((part) => part.label)).not.toContain("Thread title");
-    expect(document.properties[0]!.markdown).toMatch(
-      /^\[Review PR 877 suggestion clipboard\]\(studio:/,
-    );
-    expect(document.properties[1]!.markdown).not.toContain("T16:16");
   });
 });

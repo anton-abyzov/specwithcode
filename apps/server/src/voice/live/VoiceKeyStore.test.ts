@@ -50,7 +50,9 @@ describe("the voice OpenAI key store (1690)", () => {
         available: true,
         get: Effect.sync(() => inKeychain),
         lookup: Effect.sync(() =>
-          inKeychain === null ? { type: "missing" as const } : { type: "found" as const, value: inKeychain },
+          inKeychain === null
+            ? { type: "missing" as const }
+            : { type: "found" as const, value: inKeychain },
         ),
         set: () => Effect.succeed(false),
         clear: Effect.succeed(false),

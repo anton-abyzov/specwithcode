@@ -66,7 +66,7 @@ struct ConnectPhonesCard: View {
 
   static func confirmMessage(_ phone: ConnectPhone) -> String {
     phone.isThisPhone
-      ? "This signs this iPhone out of SpecWithCode Connect. It forgets the Macs it reached through your account; Macs you paired with a link or QR code stay."
+      ? "This signs this iPhone out of Persi Connect. It forgets the Macs it reached through your account; Macs you paired with a link or QR code stay."
       : "\(phone.title) stops getting notifications and signs out. It can't reach your Macs until it signs in again."
   }
 

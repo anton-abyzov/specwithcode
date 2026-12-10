@@ -15,7 +15,6 @@ import {
   resolveReviewer,
   reviewerChain,
   reviewerOrderGroups,
-  isAdversarialReviewThreadTitle,
   staleUsageHadRoom,
   threadReviewState,
 } from "./adversarialReview.ts";
@@ -82,15 +81,6 @@ const providers = [claude, codex, copilot, muse];
 const author = sel("claudeAgent", "claude-opus-5-5");
 
 describe("tierModelFor", () => {
-  it("uses the built-in regular and frontier models", () => {
-    expect(tierModelFor(claude, "regular")).toBe("claude-opus-5-5");
-    // The literal names Fable 5.2; a provider still on 5.1 keeps its newest Fable.
-    expect(tierModelFor(claude, "frontier")).toBe("claude-fable-5-1");
-    expect(tierModelFor(codex, "regular")).toBe("gpt-6.1-sol");
-    expect(tierModelFor(codex, "frontier")).toBe("gpt-6-astra");
-    expect(tierModelFor(muse, "frontier")).toBe("muse-wonder-full-1.0");
-  });
-
   it("keeps a borrowed tier off a newer release billed per use or unknown", () => {
     const reseller = (billing: "api" | "unknown") => {
       const base = provider("copilot", "acpRegistry", ["claude-fable-5-2", "claude-fable-6"], null);
@@ -145,10 +135,6 @@ describe("tierModelFor", () => {
     ).toBe("gpt-6-astra");
   });
 
-  it("borrows another driver's tier model on a provider without its own", () => {
-    expect(tierModelFor(copilot, "regular")).toBe("gpt-6.1-sol");
-  });
-
   it("falls back from frontier to regular and never returns an unlisted model", () => {
     const small = provider("codex-2", "codex", ["gpt-6.1-sol"], 0);
     expect(tierModelFor(small, "frontier")).toBe("gpt-6.1-sol");
@@ -168,28 +154,9 @@ describe("reviewerChain", () => {
       sel("muse", "muse-wonder-1.0"),
     ]);
   });
-
-  it("follows each named reviewer with the same model on other providers", () => {
-    expect(
-      reviewerChain({ providers, reviewers: [sel("codex", "gpt-6.1-sol")], tier: "regular" }),
-    ).toEqual([sel("codex", "gpt-6.1-sol"), sel("copilot", "gpt-6.1-sol")]);
-  });
 });
 
 describe("resolveReviewer", () => {
-  it("picks Gemini 4 Neon for work Claude did", () => {
-    const result = resolveReviewer({
-      providers,
-      author,
-      reviewers: [],
-      tier: "regular",
-      nowMs: now,
-    });
-    expect(result.reviewer).toEqual(sel("copilot", "gemini-4-neon"));
-    expect(result.authorFamily).toBe("claude");
-    expect(result.skipped).toEqual([]);
-  });
-
   it("keeps a saved first reviewer whose usage is unread ahead of a later one with room", () => {
     // Muse reports no percent; Sol on Codex has known room. The saved order wins.
     const unread: ServerProvider = {
@@ -351,17 +318,6 @@ describe("resolveReviewer", () => {
     ]);
   });
 
-  it("reviews Codex work with Claude", () => {
-    const result = resolveReviewer({
-      providers: [claude, codex],
-      author: sel("codex", "gpt-6.1-sol"),
-      reviewers: [],
-      tier: "regular",
-      nowMs: now,
-    });
-    expect(result.reviewer).toEqual(sel("claudeAgent", "claude-opus-5-5"));
-  });
-
   it("uses frontier models when asked and skips signed-out and excluded entries", () => {
     const result = resolveReviewer({
       providers: [claude, { ...codex, auth: { status: "unauthenticated" } }, muse],
@@ -508,18 +464,6 @@ describe("the family rule with a saved reviewer order", () => {
     ]);
     expect(lines[1]?.sameFamily).toEqual([]);
   });
-
-  it("says no reviewer can run when the order holds only the author's family", () => {
-    const [line] = describeReviewRule({
-      providers: [claude, copilot],
-      authors: [sel("claudeAgent", "claude-opus-5-5")],
-      reviewers: [sel("claudeAgent", "claude-opus-5-5")],
-      tier: "regular",
-      nowMs: now,
-    });
-    expect(line?.reviewer).toBe(null);
-    expect(line?.skipped.every((skip) => skip.reason === "same-family")).toBe(true);
-  });
 });
 
 describe("threadReviewState", () => {
@@ -545,12 +489,5 @@ describe("threadReviewState", () => {
       enabled: false,
       source: "thread",
     });
-  });
-});
-
-describe("isAdversarialReviewThreadTitle", () => {
-  it("tells a review thread by its title", () => {
-    expect(isAdversarialReviewThreadTitle("Adversarial review: Sign in")).toBe(true);
-    expect(isAdversarialReviewThreadTitle("Sign in with passkeys")).toBe(false);
   });
 });

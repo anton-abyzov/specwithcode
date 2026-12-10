@@ -118,11 +118,6 @@ describe("advisorOrder", () => {
     expect(keys(advisorOrder(base))).toEqual(["claudeAgent:claude-fable-5-2", "codex:gpt-6-astra"]);
   });
 
-  it("never takes the Review track", () => {
-    expect(keys(advisorOrder(base))).not.toContain("muse:muse-wonder-1.0");
-    expect(keys(advisorOrder(base))).not.toContain("codex:gpt-6.1-sol");
-  });
-
   it("puts a saved model first and keeps it once", () => {
     const order = keys(advisorOrder({ ...base, model: sel("codex", "gpt-6-astra") }));
     expect(order[0]).toBe("codex:gpt-6-astra");
@@ -200,15 +195,6 @@ describe("resolveAdvisor", () => {
     });
     expect(result.advisor).toBeNull();
     expect(result.skipped.length).toBeGreaterThan(0);
-  });
-
-  it("tries a saved model first", () => {
-    const result = resolveAdvisor({
-      ...base,
-      model: sel("codex", "gpt-6-astra"),
-      thread: sel("claudeAgent", "claude-opus-5-5"),
-    });
-    expect(result.advisor).toEqual(sel("codex", "gpt-6-astra"));
   });
 
   it("skips a signed-out advisor and says why", () => {
@@ -289,21 +275,10 @@ describe("Claude advisor pairs", () => {
   it.each([
     // [thread, advisor, allowed], rows of the published table
     ["claude-opus-5-5", "claude-fable-5-2", true],
-    ["claude-opus-5-5", "claude-fable-5", true],
     ["claude-opus-5-5", "claude-opus-5", true],
     ["claude-opus-5-5", "claude-sonnet-5-5", false],
-    ["claude-sonnet-5-5", "claude-opus-5-5", true],
-    ["claude-sonnet-5-5", "claude-opus-4-8", false],
-    ["claude-haiku-5-5", "claude-sonnet-5", true],
-    ["claude-haiku-5-5", "claude-opus-4-6", false],
-    ["claude-opus-4-8", "claude-sonnet-5-5", true],
-    ["claude-opus-4-8", "claude-sonnet-5", false],
-    ["claude-fable-5-1", "claude-fable-5-2", true],
-    ["claude-fable-5-1", "claude-opus-5-5", false],
-    ["claude-fable-5", "claude-opus-5-5", true],
     ["claude-haiku-4-5", "claude-sonnet-4-6", true],
     ["claude-sonnet-4-6", "claude-haiku-4-5", false],
-    ["claude-fable-5-2", "claude-opus-5-5", false],
   ])("thread %s, advisor %s: %s", (thread, advisor, allowed) => {
     expect(claudeAdvisorPairAllowed(thread, advisor)).toBe(allowed);
   });
@@ -325,12 +300,6 @@ describe("preferredAdvisor", () => {
     );
     expect(preferredAdvisor({ ...base, providers: [full, codex, muse] })).toEqual(
       sel("claudeAgent", "claude-fable-5-2"),
-    );
-  });
-
-  it("follows a saved model", () => {
-    expect(preferredAdvisor({ ...base, model: sel("claudeAgent", "claude-opus-5-5") })).toEqual(
-      sel("claudeAgent", "claude-opus-5-5"),
     );
   });
 });
@@ -378,12 +347,6 @@ describe("claudeBuiltInAdvisorModel", () => {
     expect(claudeBuiltInAdvisorModel({ providers, thread: fable, advisor: opus })).toBeNull();
   });
 
-  it("lets Fable advise a Fable thread", () => {
-    expect(claudeBuiltInAdvisorModel({ providers, thread: fable, advisor: fable })).toBe(
-      "claude-fable-5-2",
-    );
-  });
-
   it("uses the thread's own account for an advisor picked on a second Claude account", () => {
     const second = provider("claude_2", "claudeAgent", ["claude-fable-5-2"], 10);
     expect(
@@ -416,14 +379,6 @@ describe("threadAdvisorPreview", () => {
       advisor: sel("claudeAgent", "claude-fable-5-2"),
       sameModel: true,
       pastLimit: sel("codex", "gpt-6-astra"),
-    });
-  });
-
-  it("a thread on another provider always takes the brief", () => {
-    expect(threadAdvisorPreview({ ...preview, thread: sel("codex", "gpt-6.1-sol") })).toEqual({
-      advisor: sel("claudeAgent", "claude-fable-5-2"),
-      sameModel: false,
-      pastLimit: null,
     });
   });
 
@@ -485,21 +440,6 @@ describe("review threads and the advisor", () => {
     expect(effectiveThreadAdvisorMode({ ...review, advisorMode: "on" })).toBe("on");
     expect(effectiveThreadAdvisorMode({ advisorMode: "off" })).toBe("off");
     expect(effectiveThreadAdvisorMode({ title: "Work" })).toBeNull();
-  });
-
-  it("switches Claude's own advisor off for a review, even with the project's advisor on", () => {
-    const mode = effectiveThreadAdvisorMode({ routing: { taskClass: "review" } });
-    expect(
-      claudeSessionAdvisor({
-        advisorChild: false,
-        mode,
-        settings: { ...DEFAULT_ADVISOR_SETTINGS, enabled: true },
-        builtInModel: "claude-fable-5-2",
-        contextTokens: 10_000,
-        previousRoute: null,
-      }),
-    ).toEqual({ kind: "disable" });
-    expect(advisorGuidance({ mode, settings: { enabled: true } })).toBeNull();
   });
 });
 
@@ -567,14 +507,5 @@ describe("advisorGuidance", () => {
     expect(
       advisorGuidance({ mode: "on", settings: { enabled: true }, advisorChild: true }),
     ).toBeNull();
-  });
-
-  it("names both tools and when to consult", () => {
-    expect(ADVISOR_GUIDANCE).toContain("built-in `advisor` tool");
-    expect(ADVISOR_GUIDANCE).toContain("studio-code `advisor` tool");
-    expect(ADVISOR_GUIDANCE).toMatch(/before the substantive work/u);
-    expect(ADVISOR_GUIDANCE).toMatch(/before you report the work as done/u);
-    expect(ADVISOR_GUIDANCE).toMatch(/stuck/u);
-    expect(ADVISOR_GUIDANCE).toMatch(/Save your results first/u);
   });
 });

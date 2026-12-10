@@ -52,7 +52,9 @@ describe("resolutionMergeAt", () => {
   );
   it("accepts the merged snapshot observation without inventing head or QA evidence", () => {
     expect(
-      resolve([{ ...ready, observedAt: undefined, syncedAt: DateTime.formatIso(DateTime.makeUnsafe(now)) }]),
+      resolve([
+        { ...ready, observedAt: undefined, syncedAt: DateTime.formatIso(DateTime.makeUnsafe(now)) },
+      ]),
     ).toBe(merged);
   });
   it("keeps work requested after all merges active", () => {

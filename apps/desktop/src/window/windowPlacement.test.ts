@@ -140,11 +140,6 @@ describe("windowPositionIsReported", () => {
   const reported = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, ozonePlatform = "") =>
     WindowPlacement.windowPositionIsReported({ platform, env, ozonePlatform });
 
-  it("is known on macOS and Windows", () => {
-    assert.isTrue(reported("darwin", { XDG_SESSION_TYPE: "wayland" }));
-    assert.isTrue(reported("win32", {}));
-  });
-
   it("is known on X11 and under XWayland", () => {
     assert.isTrue(reported("linux", { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" }));
     assert.isTrue(reported("linux", { XDG_SESSION_TYPE: "wayland" }, "x11"));
@@ -172,13 +167,6 @@ describe("resolveRestoreMode", () => {
   it("opens maximized when the full-screen monitor is missing", () => {
     assert.deepEqual(mode({ maximized: false, fullScreen: true }, false), {
       fullScreen: false,
-      maximized: true,
-    });
-  });
-
-  it("keeps maximized under full screen", () => {
-    assert.deepEqual(mode({ maximized: true, fullScreen: true }, true), {
-      fullScreen: true,
       maximized: true,
     });
   });

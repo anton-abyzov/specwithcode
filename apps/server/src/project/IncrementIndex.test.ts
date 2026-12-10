@@ -7,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
   incrementExists,
-  listProjectIncrements,
   queryProjectIncrements,
   resolveIncrementRef,
 } from "./ThreadIncrementProgress.ts";
@@ -84,10 +83,6 @@ describe("queryProjectIncrements", () => {
     expect(renamed.increments).toEqual([
       { incrementId: "2999-feature-2999", title: "Renamed later on", status: "active" },
     ]);
-  });
-
-  it("keeps the old unpaged answer for older clients", async () => {
-    expect(await listProjectIncrements(root, null)).toHaveLength(300);
   });
 
   it("checks a link target past the first page without listing", async () => {

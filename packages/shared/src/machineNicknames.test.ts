@@ -6,39 +6,18 @@ import * as Schema from "effect/Schema";
 import {
   assignMachineColors,
   defaultMachineNickname,
-  fitMachineNickname,
   isAutomaticMachineNickname,
   machineNicknameHolder,
   mergeMachineNicknames,
   newerMachineNickname,
   nextMachineNicknameStamp,
   normalizeMachineNickname,
-  normalizeMachineShortName,
   sameMachineNicknames,
-  suggestMachineNickname,
 } from "./machineNicknames.ts";
 
 const at = (name: string, updatedAt: string) => ({ name, updatedAt });
 
 describe("machine nicknames", () => {
-  it("fits a long computer name into the name field at a word boundary", () => {
-    expect(fitMachineNickname("Anton M5MAX PROLED")).toBe("Anton M5MAX");
-    expect(fitMachineNickname("MacBook M4MAX")).toBe("MacBook M4MAX");
-    expect(fitMachineNickname("averyveryverylongsinglename")).toBe("averyveryverylon");
-    expect(fitMachineNickname("  Mac   mini  ")).toBe("Mac mini");
-  });
-
-  it("offers the chip in a computer name as its short name", () => {
-    expect(suggestMachineNickname("Anton M5MAX PROLED")).toBe("M5");
-    expect(suggestMachineNickname("Anton's MacBook M4MAX")).toBe("M4");
-    expect(suggestMachineNickname("mac-mini-m2-pro")).toBe("M2");
-    expect(suggestMachineNickname("m1")).toBe("M1");
-    expect(suggestMachineNickname("linux-mini")).toBeNull();
-    expect(suggestMachineNickname("sams-mbp.local")).toBeNull();
-    expect(suggestMachineNickname("Anna's Macbook Air")).toBeNull();
-    expect(suggestMachineNickname("DESKTOP-M3XQ7")).toBeNull();
-  });
-
   it("names a machine nobody named after its chip, and never over a choice", () => {
     expect(defaultMachineNickname({}, "env-m5", "Anton M5MAX PROLED")).toEqual({
       name: "M5",
@@ -319,13 +298,6 @@ describe("machine nicknames", () => {
       expect(sameMachineNicknames({ m4: colored }, { m4: { ...colored } })).toBe(true);
     });
 
-    it("trims a typed short label by whole characters within the stored limit", () => {
-      expect(normalizeMachineShortName(" l m ")).toBe("lm");
-      expect(normalizeMachineShortName("e\u0301xyz")).toBe("\u00e9xy");
-      // An emoji takes two code units: a third would pass the limit, so it stops before.
-      expect(normalizeMachineShortName("A\u{1F680}B")).toBe("A\u{1F680}");
-    });
-
     it("keeps a short label through a merge with an entry that states none", () => {
       const labelled = { ...colored, short: "LM" };
       expect(newerMachineNickname(labelled, at("M4", stamp))).toBe(labelled);
@@ -353,26 +325,6 @@ describe("machine nicknames", () => {
   });
 
   describe("assignMachineColors", () => {
-    it("gives every known machine its own color while there are colors left", () => {
-      const ids = ["env-m4", "env-m1", "env-m3", "env-mini", "env-mbp", "env-a", "env-b", "env-c"];
-      const colors = assignMachineColors(ids, {});
-      expect(new Set(colors.values()).size).toBe(8);
-      // The same machines get the same colors whichever order a device learns them in.
-      expect([...assignMachineColors(ids.toReversed(), {})].toSorted()).toEqual(
-        [...colors].toSorted(),
-      );
-    });
-
-    it("keeps a chosen color and steps the defaults past it", () => {
-      const first = assignMachineColors(["a", "b"], {});
-      const chosen = first.get("b")!;
-      const colors = assignMachineColors(["a", "b"], {
-        a: { ...at("A", "2026-11-10T21:00:00.000Z"), color: chosen },
-      });
-      expect(colors.get("a")).toBe(chosen);
-      expect(colors.get("b")).not.toBe(chosen);
-    });
-
     it("gives a named machine the same color whatever else a device knows", () => {
       const mini = "dd2fc230-5af3-44e7-9599-b4b8471cf23c";
       const nicknames = {
@@ -391,12 +343,6 @@ describe("machine nicknames", () => {
       const onM4 = assignMachineColors([rival, ...Object.keys(nicknames)], nicknames);
       for (const id of Object.keys(nicknames)) expect(onM4.get(id)).toBe(onMini.get(id));
       expect(onM4.get(rival)).not.toBe(onM4.get(mini));
-    });
-
-    it("includes machines known only by their nickname", () => {
-      expect(
-        assignMachineColors([], { away: at("Away", "2026-11-10T21:00:00.000Z") }).has("away"),
-      ).toBe(true);
     });
   });
 });

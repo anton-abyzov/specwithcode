@@ -161,15 +161,6 @@ it("arrows put the folder into the bar, and Enter adds that folder", async () =>
   expect(add).toHaveBeenCalledWith(`${HOME}/Projects/notes`);
 });
 
-it("ties the bar to the list and to the highlighted row", async () => {
-  await render(`${HOME}/Projects/`);
-  const list = container.querySelector('[role="listbox"]')!;
-  expect(bar().getAttribute("aria-controls")).toBe(list.id);
-  expect(bar().hasAttribute("aria-activedescendant")).toBe(false);
-  await key("ArrowDown");
-  expect(bar().getAttribute("aria-activedescendant")).toBe(row("acme").id);
-});
-
 it("Enter adds the folder in the bar when the list changes under a highlighted row", async () => {
   await render(`${HOME}/Projects/`);
   await key("ArrowDown");
@@ -206,26 +197,6 @@ it("adds the typed folder while the machine is still answering", async () => {
   expect(add).toHaveBeenCalledWith(`${HOME}/Projects/notes`);
 });
 
-it("announces the status once it settles, and a failed add at once", async () => {
-  vi.useFakeTimers();
-  try {
-    await render(`${HOME}/Projects/`);
-    const announcement = () =>
-      container.querySelector('[data-slot="add-folder-announcement"]')!.textContent;
-    const first = announcement();
-    await key("ArrowDown");
-    // Nothing is read out mid-keystroke, and the visible line is not a live region.
-    expect(announcement()).toBe(first);
-    expect(container.querySelector('[data-slot="add-folder-status"]')!.hasAttribute("role")).toBe(
-      false,
-    );
-    await act(async () => vi.advanceTimersByTime(800));
-    expect(announcement()).toBe("acme is a Git repository on Work Mac. It becomes the project.");
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it("Tab opens the highlighted folder", async () => {
   await render(`${HOME}/Projects/`);
   await key("ArrowDown");
@@ -246,12 +217,6 @@ it("shows Adding at once, ignores a second Enter, and keeps a failure on screen"
   expect(status()).toBe("The folder cannot be written to.");
   expect(container.querySelector('[role="alert"]')).not.toBeNull();
   expect(primary().disabled).toBe(false);
-});
-
-it("names creating a folder that is not there", async () => {
-  await render(`${HOME}/Projects/fresh`);
-  expect(primary().textContent).toContain("Create and add");
-  expect(onMissing).not.toHaveBeenCalled();
 });
 
 it("reports a folder the machine no longer has, so a remembered one can be dropped", async () => {

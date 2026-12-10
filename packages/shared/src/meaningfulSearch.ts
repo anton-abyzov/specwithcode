@@ -463,7 +463,7 @@ function stripTimePhrases(text: string): string {
  * consonant + "y" ending is dropped so "query", "queries" and "querying" all
  * become "quer", a prefix of every form in message text.
  */
-export function stemSearchWord(word: string): string {
+function stemSearchWord(word: string): string {
   if (word.length <= 3 || /\d/.test(word)) return word;
   return dropFinalY(stripSuffix(word));
 }

@@ -8,13 +8,10 @@ struct HomeView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
+        // Two equal buttons first (1742 AC-06): spoken turns, and live voice.
         talkButton
+        liveButton
         quickQuestions
-        // One tap: the conversation starts as the screen opens (1719).
-        NavigationLink { WatchLiveView(startsAtOnce: true) } label: {
-          Label("Talk live with Persi", systemImage: "waveform.circle")
-        }
-        .accessibilityIdentifier("watch-live")
         if !store.isReachable {
           Label(PhoneLinkCopy.looking, systemImage: "iphone.slash")
             .font(.footnote)
@@ -44,7 +41,7 @@ struct HomeView: View {
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
         StateMark(phase: .ready, size: 26)
-          .accessibilityLabel("SpecWithCode")
+          .accessibilityLabel("Persi")
           .accessibilityHidden(false)
       }
       ToolbarItem(placement: .topBarTrailing) {
@@ -56,21 +53,34 @@ struct HomeView: View {
     }
   }
 
+  /// One tap: the conversation starts as the screen opens (1719).
+  private var liveButton: some View {
+    NavigationLink { WatchLiveView(startsAtOnce: true) } label: {
+      capsule("Live with Persi", symbol: "waveform.circle")
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("watch-live")
+  }
+
+  private func capsule(_ title: String, symbol: String) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: symbol)
+      Text(title)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+    }
+    .font(.headline)
+    .foregroundStyle(.white)
+    .frame(maxWidth: .infinity, minHeight: 46)
+    .background(WatchTheme.tile, in: Capsule())
+  }
+
   private var talkButton: some View {
     let needsChoice = store.coordinator == nil && !store.snapshot.coordinators.isEmpty
     return Button {
       if needsChoice { store.showsSettings = true } else { store.talk() }
     } label: {
-      HStack(spacing: 6) {
-        Image(systemName: "waveform")
-        Text(store.coordinator.map { "Talk to \($0.title)" } ?? (needsChoice ? "Choose who to talk to" : "Talk"))
-          .lineLimit(1)
-          .minimumScaleFactor(0.75)
-      }
-      .font(.headline)
-      .foregroundStyle(.white)
-      .frame(maxWidth: .infinity, minHeight: 46)
-      .background(WatchTheme.tile, in: Capsule())
+      capsule(store.coordinator.map { "Talk to \($0.title)" } ?? (needsChoice ? "Choose who to talk to" : "Talk to Persi"), symbol: "waveform")
     }
     .buttonStyle(.plain)
     .disabled(store.coordinator == nil && !needsChoice)

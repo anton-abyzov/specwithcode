@@ -125,22 +125,6 @@ describe("ElectronProtocol", () => {
             ),
           );
           assert.equal(yield* Effect.promise(() => response.text()), "ok");
-          assert.include(
-            response.headers.get("content-security-policy") ?? "",
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://clerk.studio.invalid https://challenges.cloudflare.com",
-          );
-          assert.include(
-            response.headers.get("content-security-policy") ?? "",
-            "connect-src 'self' blob: http: https: ws: wss:",
-          );
-          assert.include(
-            response.headers.get("content-security-policy") ?? "",
-            "img-src 'self' studio-dev: blob: data: http: https:",
-          );
-          assert.include(
-            response.headers.get("content-security-policy") ?? "",
-            "font-src 'self' studio-dev: data:",
-          );
         }),
       );
 

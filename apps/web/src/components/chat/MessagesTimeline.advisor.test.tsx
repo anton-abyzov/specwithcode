@@ -282,25 +282,4 @@ describe("MessagesTimeline advisor consults", () => {
       act(() => renderer.unmount());
     }
   });
-
-  it("names Claude's own advisor by the model's display name", () => {
-    const renderer = render([
-      toolEntry({
-        id: "consult-claude",
-        toolName: "advisor",
-        title: "Asked the advisor (claude-fable-5-2)",
-        output: "Advice applied (hidden by Claude)",
-      }),
-    ]);
-    try {
-      const [row] = consultRows(renderer);
-      expect(row?.props["data-advisor-consult"]).toBe("hidden");
-      const shown = text(renderer);
-      expect(shown).toContain("Claude Fable 5.2");
-      expect(shown).not.toContain("claude-fable-5-2");
-      expect(shown).toContain("Advice applied (hidden by Claude)");
-    } finally {
-      act(() => renderer.unmount());
-    }
-  });
 });

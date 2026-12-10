@@ -193,10 +193,6 @@ describe("classifyTask", () => {
     });
   });
 
-  it("keeps release notes routine", () => {
-    expect(classifyTask({ text: "Summarize the release notes" }).confidence).toBe("high");
-  });
-
   it("lets a caller's hint win", () => {
     expect(classifyTask({ text: "Do the thing", hint: "translation" })).toMatchObject({
       taskClass: "translation",

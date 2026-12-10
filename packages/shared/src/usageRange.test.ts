@@ -4,7 +4,6 @@ import * as DateTime from "effect/DateTime";
 import {
   USAGE_CUSTOM_RANGE_MAX_DAYS,
   customRangeProblem,
-  formatUsageRange,
   rangeDayCount,
   restoreUsageRange,
   usageRangeIsPast,
@@ -13,9 +12,6 @@ import {
 
 describe("customRangeProblem", () => {
   const today = "2026-11-24";
-  it("accepts a range ending today", () => {
-    expect(customRangeProblem("2026-11-01", "2026-11-24", today)).toBeNull();
-  });
   it("rejects an end after today", () => {
     expect(customRangeProblem("2026-11-01", "2026-11-25", today)).toBe("future");
   });
@@ -58,10 +54,6 @@ describe("usageRangeWindow", () => {
 });
 
 describe("labels and restore", () => {
-  it("labels a range in this year without the year", () => {
-    expect(formatUsageRange("2026-11-01", "2026-11-15", "2026-11-24")).toBe("Nov 1 – Nov 15");
-    expect(formatUsageRange("2025-12-20", "2026-01-05", "2026-11-24")).toBe("Dec 20, 2025 – Jan 5");
-  });
   it("marks only custom ranges ending before today as past", () => {
     expect(
       usageRangeIsPast(

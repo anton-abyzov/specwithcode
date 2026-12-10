@@ -73,7 +73,7 @@ function stringifyYaml(options?: YamlStringifyOptions): SchemaGetter.Getter<stri
  * const schema = Schema.String.pipe(Schema.decodeTo(Schema.Unknown, fromYamlString))
  * ```
  */
-export const fromYamlString = new SchemaTransformation.Transformation<unknown, string>(
+const fromYamlString = new SchemaTransformation.Transformation<unknown, string>(
   parseYaml(),
   stringifyYaml(),
 );

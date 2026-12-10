@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  clampQuickEntryBounds,
-  QUICK_ENTRY_COMPOSE_HEIGHT,
-  quickEntryBounds,
-  quickEntrySize,
-  resizeQuickEntryBounds,
-} from "./quickEntryPlacement.ts";
+import { quickEntryBounds, quickEntrySize, resizeQuickEntryBounds } from "./quickEntryPlacement.ts";
 
 const laptop = { x: 0, y: 25, width: 1512, height: 920 };
 const second = { x: 1512, y: 0, width: 2560, height: 1440 };
@@ -22,18 +16,6 @@ describe("quickEntryBounds", () => {
     });
     expect(bounds).toEqual({ x: 1512 + (2560 - 680) / 2, y: 288, width: 680, height: 196 });
     expect(bounds.y + bounds.height).toBeLessThan(second.y + second.height / 2);
-  });
-
-  it("centers when asked", () => {
-    const bounds = quickEntryBounds({
-      workArea: laptop,
-      size: "compact",
-      expanded: false,
-      position: "center",
-      lastPosition: null,
-    });
-    expect(bounds.x).toBe((1512 - 560) / 2);
-    expect(bounds.y).toBe(25 + (920 - QUICK_ENTRY_COMPOSE_HEIGHT) / 2);
   });
 
   it("returns to the dragged corner on the same display, clamped inside it", () => {
@@ -78,16 +60,6 @@ describe("quickEntrySize", () => {
     });
     expect(quickEntrySize({ size: "large", expanded: true, workArea: second }).height).toBe(620);
   });
-
-  it("fits a narrow display", () => {
-    expect(
-      quickEntrySize({
-        size: "large",
-        expanded: false,
-        workArea: { x: 0, y: 0, width: 600, height: 800 },
-      }).width,
-    ).toBe(576);
-  });
 });
 
 describe("resizeQuickEntryBounds", () => {
@@ -109,14 +81,6 @@ describe("resizeQuickEntryBounds", () => {
       expanded: true,
     });
     expect(grown.y + grown.height).toBe(25 + 920 - 12);
-  });
-});
-
-describe("clampQuickEntryBounds", () => {
-  it("moves a rectangle left of the display back inside", () => {
-    expect(
-      clampQuickEntryBounds({ x: -500, y: -40, width: 680, height: 196 }, laptop),
-    ).toMatchObject({ x: 12, y: 37 });
   });
 });
 

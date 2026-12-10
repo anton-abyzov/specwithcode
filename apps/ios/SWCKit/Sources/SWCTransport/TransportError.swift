@@ -61,9 +61,9 @@ extension TransportError: LocalizedError {
     case .pairingCodeRejected:
       "That pairing code expired or was already used. Create a new one on your computer."
     case let .appTooOld(descriptor):
-      "\(descriptor.label) runs a newer SpecWithCode. Update the app to connect."
+      "\(descriptor.label) runs a newer Persi. Update the app to connect."
     case let .serverTooOld(descriptor):
-      "Update SpecWithCode on \(descriptor.label) to connect."
+      "Update Persi on \(descriptor.label) to connect."
     case .environmentMismatch:
       "That address belongs to a different computer."
     case .upgradeFailed:

@@ -323,14 +323,6 @@ const live = NodeServices.layer;
 
 describe("skillReadiness", () => {
   const rows = [rowFor("html-report", "/lock", { version: "1.0.0" })];
-  it("reads each agent's readiness from that agent's own list", () => {
-    expect(skillReadiness(snapshotOf(rows), "html-report")).toEqual([
-      expect.objectContaining({ label: "Claude", readiness: "next-session" }),
-      expect.objectContaining({ label: "Codex", readiness: "loaded-now" }),
-      // Cursor holds it in its folders, but nothing says it rescans them per message.
-      expect.objectContaining({ label: "Cursor", readiness: "next-session" }),
-    ]);
-  });
   it("never reports loaded now for an agent that did not answer or does not list it", () => {
     expect(
       skillReadiness(snapshotOf(rows, { codex: "timeout", cursor: "cached" }), "html-report").map(
@@ -1047,27 +1039,6 @@ describe("SkillUpdates install", () => {
             message: expect.stringContaining("records obsidian-brain for every project"),
           }),
         );
-        expect(result.outcomes![0]!.scope).toBeUndefined();
-      }).pipe(Effect.provide(live)),
-    );
-
-    it.live("names no scope on a failed install", () =>
-      Effect.gen(function* () {
-        const fx = yield* fixture({
-          lock: {},
-          latest: {
-            "obsidian-brain": latest("obsidian-brain", "1.0.12", NEW_SHA, "public", { path }),
-          },
-          connected: [repo()],
-          installExit: 1,
-          project: true,
-        });
-        const result = yield* fx.service.update({
-          projectId,
-          operation: "install",
-          install: { repo: "anton-abyzov/vskill", skill: "obsidian-brain", scope: "user" },
-        });
-        expect(result.outcomes![0]!.outcome).toBe("failed");
         expect(result.outcomes![0]!.scope).toBeUndefined();
       }).pipe(Effect.provide(live)),
     );

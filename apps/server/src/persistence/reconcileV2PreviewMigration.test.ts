@@ -10,6 +10,12 @@ import PullRequestFilesViewed from "./Migrations/053_PullRequestFilesViewed.ts";
 import RemoveRedundantProjectionIndexes from "./Migrations/056_RemoveRedundantProjectionIndexes.ts";
 import OrchestrationV2 from "./Migrations/055_OrchestrationV2.ts";
 
+/** What a preview runs on upgrade: every migration from 53 on, except V2 (55), which it already has. */
+const afterPreview = () =>
+  migrationManifest
+    .filter(([id]) => id >= 53 && id !== 55)
+    .map(([id, name]): readonly [number, string] => [id, name]);
+
 // The V2 schema is unchanged from the published September 15–16 previews.
 const seedPreview = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -33,35 +39,7 @@ describe("V2 preview upgrade", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* seedPreview;
       const imports = yield* sql`SELECT * FROM orchestration_v2_legacy_imports`;
-      assert.deepStrictEqual(yield* runMigrations(), [
-        [53, "PullRequestFilesViewed"],
-        [54, "ProjectionThreadsAutoSettleDisabledAt"],
-        [56, "RemoveRedundantProjectionIndexes"],
-        [57, "ScheduledTaskWebhooks"],
-        [58, "WebhookRelayDeliveries"],
-        [59, "ProjectWorkspace"],
-        [60, "ProjectContextDelivery"],
-        [61, "ProjectPlan"],
-        [62, "ProjectEnvironmentPreparations"],
-        [63, "ProjectConnections"],
-        [64, "ThreadIncrementLinks"],
-        [65, "ProjectActionRequests"],
-        [66, "ScheduledTaskRunPolicy"],
-        [67, "AuthPrincipal"],
-        [68, "ActiveTurnItemIndexes"],
-        [69, "AuthSessionProofKeyThumbprint"],
-        [70, "ThreadHistoryCompactions"],
-        [71, "HotReadPartialIndexes"],
-        [72, "RetentionHorizon"],
-        [73, "TeamRulesRecords"],
-        [74, "ShellReadIndexes"],
-        [75, "DevicePairingCreators"],
-        [76, "ScheduledTaskRunners"],
-        [77, "ScheduledTaskCopyDefinitions"],
-        [78, "ProjectWorkspaceRootOptional"],
-        [79, "ProjectMemoryStats"],
-        [80, "ReportBlockerVerdict"],
-      ]);
+      assert.deepStrictEqual(yield* runMigrations(), afterPreview());
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);
       const history = yield* sql<{ readonly migration_id: number; readonly name: string }>`
@@ -136,35 +114,7 @@ describe("V2 preview upgrade", () => {
       );
       assert.strictEqual((yield* sql`SELECT * FROM orchestration_v2_legacy_imports`).length, 1);
       yield* sql`DROP TRIGGER fail_preview_upgrade`;
-      assert.deepStrictEqual(yield* runMigrations(), [
-        [53, "PullRequestFilesViewed"],
-        [54, "ProjectionThreadsAutoSettleDisabledAt"],
-        [56, "RemoveRedundantProjectionIndexes"],
-        [57, "ScheduledTaskWebhooks"],
-        [58, "WebhookRelayDeliveries"],
-        [59, "ProjectWorkspace"],
-        [60, "ProjectContextDelivery"],
-        [61, "ProjectPlan"],
-        [62, "ProjectEnvironmentPreparations"],
-        [63, "ProjectConnections"],
-        [64, "ThreadIncrementLinks"],
-        [65, "ProjectActionRequests"],
-        [66, "ScheduledTaskRunPolicy"],
-        [67, "AuthPrincipal"],
-        [68, "ActiveTurnItemIndexes"],
-        [69, "AuthSessionProofKeyThumbprint"],
-        [70, "ThreadHistoryCompactions"],
-        [71, "HotReadPartialIndexes"],
-        [72, "RetentionHorizon"],
-        [73, "TeamRulesRecords"],
-        [74, "ShellReadIndexes"],
-        [75, "DevicePairingCreators"],
-        [76, "ScheduledTaskRunners"],
-        [77, "ScheduledTaskCopyDefinitions"],
-        [78, "ProjectWorkspaceRootOptional"],
-        [79, "ProjectMemoryStats"],
-        [80, "ReportBlockerVerdict"],
-      ]);
+      assert.deepStrictEqual(yield* runMigrations(), afterPreview());
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 

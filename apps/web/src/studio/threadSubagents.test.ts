@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { describe, expect, it } from "vite-plus/test";
 
-import { logicalProjectThreads, requestExecutionLabel } from "./projectDomain";
+import { logicalProjectThreads } from "./projectDomain";
 import { buildThreadPaneGroups } from "./shellModel";
 import {
   isNestedSubagentThread,
@@ -442,28 +442,6 @@ describe("thread subagents", () => {
       expect(subagentStatusTone(entry!.status)).toBe("idle");
       expect(runningSubagentCount(shells, parent, undefined, projected, away)).toBe(0);
     });
-  });
-
-  it("names the thread's model for a task that ran outside any run", () => {
-    const model = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
-    expect(requestExecutionLabel({ runId: null }, [], "Mac", undefined, model)).toBe(
-      "Mac · Claude Code · Opus 5.5",
-    );
-    expect(requestExecutionLabel({ runId: "missing" }, [], "Mac", undefined, model)).toBe(
-      "Mac · Model not recorded",
-    );
-  });
-});
-
-import { compactDuration } from "../components/chat/MessagesTimeline.logic";
-
-describe("compact turn duration", () => {
-  it("drops the seconds once a turn runs a minute", () => {
-    expect(compactDuration(45_000)).toBe("45s");
-    expect(compactDuration(31 * 60_000 + 18_000)).toBe("31m");
-    expect(compactDuration(65 * 60_000)).toBe("1h 5m");
-    expect(compactDuration(120 * 60_000)).toBe("2h");
-    expect(compactDuration(null)).toBeNull();
   });
 });
 

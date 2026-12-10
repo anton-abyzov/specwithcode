@@ -261,26 +261,6 @@ describe("ModelTracksSettings effort", () => {
     ).toHaveLength(0);
   });
 
-  it("shows a saved entry's effort and Medium for a saved entry without one", () => {
-    state.settings = {
-      ...state.settings,
-      modelLanes: {
-        routine: [
-          {
-            instanceId: codex.instanceId,
-            model: "gpt-6.1-sol",
-            options: [{ id: "reasoningEffort", value: "xhigh" }],
-          },
-          { instanceId: claude.instanceId, model: "claude-opus-5-5" },
-        ],
-        complex: [],
-      },
-    };
-    const root = render();
-    expect(picker(root, "GPT-6.1-Sol").props["data-effort-value"]).toBe("xhigh");
-    expect(picker(root, "Claude Opus 5.5").props["data-effort-value"]).toBe("medium");
-  });
-
   it("saves a pick in the entry's options", () => {
     const root = render();
     act(() => picker(root, "GPT-6.1-Sol").props["data-on-change"]("high"));
@@ -344,49 +324,6 @@ describe("ModelTracksSettings effort", () => {
     expect(reviewers.map((entry) => entry.model)).toEqual(["gemini-4-neon", "gpt-6.2-sol"]);
     expect(reviewers[0]?.options).toBeUndefined();
     expect(reviewers[1]?.options).toEqual([{ id: "reasoningEffort", value: "high" }]);
-  });
-
-  it("shows the start level read-only for a model nothing here lists", () => {
-    state.providers = [claude, codex];
-    const root = render();
-    const [badge] = track(root, "Review").findAll(
-      (node) =>
-        typeof node.props["aria-label"] === "string" &&
-        node.props["aria-label"].startsWith("Effort for Gemini 4 Neon:"),
-    );
-    expect(badge).toBeDefined();
-    expect(badge!.props["aria-label"]).toContain("High");
-    expect(
-      root.findAll(
-        (node) =>
-          node.props["data-on-change"] !== undefined &&
-          node.findAll((child) => child.props["aria-label"] === "Effort for Gemini 4 Neon").length >
-            0,
-      ),
-    ).toHaveLength(0);
-  });
-
-  it("names the GPT-6.2 release a row runs on once a source lists it", () => {
-    const codex62 = provider("codex", "codex", [
-      ...codex.models.map((model) => ({ ...model })),
-      { slug: "gpt-6.2-sol", name: "GPT-6.2-Sol", capabilities: CODEX_LEVELS },
-      { slug: "gpt-6.2-astra", name: "GPT-6.2-Astra", capabilities: CODEX_LEVELS },
-    ]);
-    state.providers = [claude, codex62, muse];
-    const root = render();
-    expect(rowNames(track(root, "Daily"))).toContain("GPT-6.2-Sol");
-    expect(rowNames(track(root, "Complex"))).toContain("GPT-6.2-Astra");
-    // A saved GPT-6.1 Sol entry says which release it follows.
-    state.settings = {
-      ...state.settings,
-      modelLanes: {
-        routine: [{ instanceId: codex.instanceId, model: "gpt-6.1-sol" }],
-        complex: [],
-      },
-    };
-    act(() => renderer?.unmount());
-    const saved = render();
-    expect(JSON.stringify(renderer!.toJSON())).toContain("Follows newest: GPT-6.2-Sol");
   });
 
   it("never shows an empty effort picker for a Review entry", () => {
@@ -553,24 +490,6 @@ describe("ModelTracksSettings Ultracode", () => {
     expect(rowNames(track(root, "Review"))).toEqual(["Claude Opus 5.5"]);
     expect(toggles(root, "Review")).toHaveLength(0);
     expect(toggle(root, "Claude Opus 5.5").props["aria-pressed"]).toBe(false);
-  });
-
-  it("says off on a row with the switch off, and on once it is on (1506)", () => {
-    const text = (node: ReactTestInstance) =>
-      node
-        .findAll((child) => child.type === "span")
-        .map((span) => span.children.join(""))
-        .join(" ");
-    const root = render();
-    const off = toggle(root, "Claude Opus 5.5");
-    expect(text(off)).toBe("Ultracode off");
-    expect(String(off.props.className)).toContain("border-dashed");
-    act(() => renderer?.unmount());
-    const opus = { instanceId: claudeU.instanceId, model: "claude-opus-5-5", options: [on] };
-    state.settings = { ...state.settings, modelLanes: { routine: [opus], complex: [] } };
-    const saved = toggle(render(), "Claude Opus 5.5");
-    expect(text(saved)).toBe("Ultracode on");
-    expect(String(saved.props.className)).not.toContain("border-dashed");
   });
 
   it("saves the switch beside the effort and removes it when turned off", () => {

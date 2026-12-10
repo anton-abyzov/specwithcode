@@ -20,7 +20,10 @@ const TCC = "/Users/u/Library/Application Support/com.apple.TCC";
 describe("resolveAgentHost", () => {
   it("names the app when the service runs inside SpecWithCode.app", () => {
     expect(
-      resolveAgentHost("/Applications/SpecWithCode.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper", []),
+      resolveAgentHost(
+        "/Applications/SpecWithCode.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper",
+        [],
+      ),
     ).toEqual({ kind: "app", path: "/Applications/SpecWithCode.app", name: "SpecWithCode" });
   });
 
@@ -34,7 +37,9 @@ describe("resolveAgentHost", () => {
   });
 
   it("names the service's own executable under launchd", () => {
-    expect(resolveAgentHost("/Users/u/.nvm/versions/node/v22.20.0/bin/node", ["/sbin/launchd"])).toEqual({
+    expect(
+      resolveAgentHost("/Users/u/.nvm/versions/node/v22.20.0/bin/node", ["/sbin/launchd"]),
+    ).toEqual({
       kind: "executable",
       path: "/Users/u/.nvm/versions/node/v22.20.0/bin/node",
       name: "node",
@@ -61,7 +66,13 @@ describe("readAncestorExecutables", () => {
 });
 
 describe("checkPrivacyAccess", () => {
-  const base = { platform: "darwin" as const, homeDir: "/Users/u", execPath: "/opt/node", ancestors: () => [], now };
+  const base = {
+    platform: "darwin" as const,
+    homeDir: "/Users/u",
+    execPath: "/opt/node",
+    ancestors: () => [],
+    now,
+  };
 
   it("is not applicable off macOS", async () => {
     for (const platform of ["linux", "win32"] as const) {
@@ -122,9 +133,11 @@ describe("checkPrivacyAccess", () => {
   });
 
   it("is unknown when the probe fails or nothing exists", async () => {
-    expect((await checkPrivacyAccess({ ...base, inChild: answers({}, "failed") })).fullDiskAccess).toBe(
+    expect(
+      (await checkPrivacyAccess({ ...base, inChild: answers({}, "failed") })).fullDiskAccess,
+    ).toBe("unknown");
+    expect((await checkPrivacyAccess({ ...base, inChild: answers({}) })).fullDiskAccess).toBe(
       "unknown",
     );
-    expect((await checkPrivacyAccess({ ...base, inChild: answers({}) })).fullDiskAccess).toBe("unknown");
   });
 });

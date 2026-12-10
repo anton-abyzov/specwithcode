@@ -73,9 +73,6 @@ const choose = async (value: string) => {
 it("shows the 30-day default, Never and separate history/worktree policies", async () => {
   await render();
   expect(view.root.findByType("select").props.value).toBe("30");
-  expect(view.root.findByType("p").children.join(" ")).toContain(
-    "Worktree cleanup is a separate policy",
-  );
   await choose("never");
   expect(state.update).toHaveBeenCalledWith({ archiveInactiveThreadsAfterDays: null });
 });

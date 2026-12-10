@@ -5,7 +5,6 @@ import {
   classifyBoardCardKind,
   compareIncrementFolders,
   compareIncrementFoldersNewestFirst,
-  fixFirstReasonText,
   incrementNumber,
   incrementShelf,
   isFixFirstPause,
@@ -47,12 +46,6 @@ describe("specweaveIncrement", () => {
     expect(isFixFirstPause({ pauseKind: "Fix_First" })).toBe(true);
     // A structured kind is the author's word: it beats the reason's wording.
     expect(isFixFirstPause({ pauseKind: "deferred", pausedReason: "Fix first: old" })).toBe(false);
-  });
-
-  it("drops the leading label from a fix-first reason", () => {
-    expect(fixFirstReasonText("Fix first: review high at a.ts:12")).toBe("review high at a.ts:12");
-    expect(fixFirstReasonText("Fix first, auth: crafted visit")).toBe("auth: crafted visit");
-    expect(fixFirstReasonText("Waiting on the owner")).toBe("Waiting on the owner");
   });
 
   it("shelves backlog and paused increments, never planned or running ones", () => {

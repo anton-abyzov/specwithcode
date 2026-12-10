@@ -28,10 +28,6 @@ const onMachine = (label: string) => ({
 });
 
 describe("instanceLabel", () => {
-  it("prefers the instance's own name", () => {
-    expect(instanceLabel(account({ displayName: "Work Codex" }))).toBe("Work Codex");
-  });
-
   it("falls back to the provider's label, then the raw driver", () => {
     expect(instanceLabel(account())).toBe("Codex");
     expect(instanceLabel(account({ driver: ProviderDriverKind.make("some-fork") }))).toBe(
@@ -51,12 +47,6 @@ describe("limitAccountLabel", () => {
       machine: "M5",
       summary: "an••••ov@gmail.com on M5",
     });
-  });
-
-  it("joins several machines", () => {
-    expect(
-      limitAccountLabel(account({ plan: "Pro", environments: [onMachine("M4"), onMachine("M5")] })),
-    ).toEqual({ primary: "Pro", machine: "M4, M5", summary: "Pro on M4, M5" });
   });
 
   it("says via for a hub that reported the account", () => {

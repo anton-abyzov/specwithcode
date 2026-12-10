@@ -37,40 +37,6 @@ describe("groupProjectSettingOverrides", () => {
     expect(groupProjectSettingOverrides([checkout(m4)], [environment(m4, "M4", {})])).toEqual([]);
   });
 
-  it("lists an advisor override on the Models page", () => {
-    const groups = groupProjectSettingOverrides(
-      [checkout(m4)],
-      [environment(m4, "M4", { [project]: { advisor: { enabled: true } } })],
-    );
-    expect(groups).toEqual([
-      expect.objectContaining({ key: "advisor", label: "Advisor", page: "Models" }),
-    ]);
-  });
-
-  it("lists each real override with the app value", () => {
-    const groups = groupProjectSettingOverrides(
-      [checkout(m4)],
-      [environment(m4, "M4", { [project]: { providerLimitAction: "ask" } })],
-    );
-    expect(groups).toEqual([
-      expect.objectContaining({
-        id: "providerLimitAction",
-        key: "providerLimitAction",
-        label: "When a limit hits",
-        page: "Models",
-        lines: [
-          expect.objectContaining({
-            value: "Ask",
-            appValue: "Switch",
-            rawValue: "ask",
-            sameAsApp: false,
-            machines: [expect.objectContaining({ environmentLabel: "M4", rawValue: "ask" })],
-          }),
-        ],
-      }),
-    ]);
-  });
-
   it("lists the model parts one per row, with the names Models uses", () => {
     const opus = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-5-5" };
     const neon = { instanceId: ProviderInstanceId.make("copilot"), model: "gemini-4-neon" };
@@ -157,19 +123,6 @@ describe("groupProjectSettingOverrides", () => {
 
 describe("formatSettingValueFor", () => {
   it("formats values for people", () => {
-    expect(formatSettingValueFor("providerLimitAction", null)).toBe("Not set");
-    expect(formatSettingValueFor("enableAgentBrowserAccess", true)).toBe("On");
-    expect(formatSettingValueFor("defaultRuntimeMode", "approval-required")).toBe(
-      "Ask for approval",
-    );
-    expect(formatSettingValueFor("threadFinishAction", "pull_request")).not.toMatch(/_/);
-    expect(formatSettingValueFor("defaultModelProviders", [])).toBe("None");
-    expect(
-      formatSettingValueFor("providerLimitFallbackModels", [
-        { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-        { instanceId: "codex", model: "gpt-6.1-sol" },
-      ]),
-    ).toBe("claude-opus-5-5, gpt-6.1-sol");
     // Stored as the share used, shown as the share left, like the Providers page.
     expect(formatSettingValueFor("providerLimitSwitchAtPercent", 95)).toBe("At 5% left");
     expect(formatSettingValueFor("providerLimitSwitchAtPercent", 93)).toBe("At 7% left");

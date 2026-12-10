@@ -18,7 +18,7 @@ vi.mock("expo-haptics", () => ({
   selectionAsync: mocks.selectionAsync,
 }));
 
-import { copyTextWithHaptic, tryCopyTextWithHaptic } from "./copyTextWithHaptic";
+import { tryCopyTextWithHaptic } from "./copyTextWithHaptic";
 
 describe("copyTextWithHaptic", () => {
   beforeEach(() => {
@@ -30,24 +30,6 @@ describe("copyTextWithHaptic", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it("triggers haptic feedback without waiting for the clipboard promise", () => {
-    copyTextWithHaptic("trace-123");
-
-    expect(mocks.setStringAsync).toHaveBeenCalledWith("trace-123");
-    expect(mocks.impactAsync).toHaveBeenCalledWith("light");
-  });
-
-  it("preserves selection feedback for thread work rows", () => {
-    copyTextWithHaptic("work output", {
-      target: "thread-work-row",
-      feedback: "selection",
-    });
-
-    expect(mocks.setStringAsync).toHaveBeenCalledWith("work output");
-    expect(mocks.selectionAsync).toHaveBeenCalledOnce();
-    expect(mocks.impactAsync).not.toHaveBeenCalled();
   });
 
   it("reports whether the clipboard write succeeded", async () => {

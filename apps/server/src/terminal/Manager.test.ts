@@ -768,9 +768,6 @@ it.layer(
       fs.makeDirectory(filePath, { recursive: true }),
     );
 
-  const chmod = (filePath: string, mode: number) =>
-    Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) => fs.chmod(filePath, mode));
-
   const pathExists = (filePath: string) =>
     Effect.flatMap(Effect.service(FileSystem.FileSystem), (fs) => fs.exists(filePath));
 
@@ -815,32 +812,6 @@ it.layer(
     }),
   );
 
-  it.effect("preserves non-notFound cwd stat failures", () =>
-    Effect.gen(function* () {
-      if ((yield* HostProcessPlatform) === "win32") return;
-
-      const path = yield* Path.Path;
-
-      const { manager, baseDir } = yield* createManager();
-      const blockedRoot = path.join(baseDir, "blocked-root");
-      const blockedCwd = path.join(blockedRoot, "cwd");
-      yield* makeDirectory(blockedCwd);
-      yield* chmod(blockedRoot, 0o000);
-
-      const error = yield* Effect.flip(manager.open(openInput({ cwd: blockedCwd }))).pipe(
-        Effect.ensuring(chmod(blockedRoot, 0o755).pipe(Effect.ignore)),
-      );
-
-      expect(error).toMatchObject({
-        _tag: "TerminalCwdStatError",
-        cwd: blockedCwd,
-        cause: {
-          _tag: "PlatformError",
-        },
-      });
-    }),
-  );
-
   it.effect("handles an exit replayed during subscription after publishing startup", () =>
     Effect.gen(function* () {
       const ptyAdapter = new FakePtyAdapter();
@@ -868,20 +839,6 @@ it.layer(
       expect(attached.find((event) => event.type === "snapshot")).toMatchObject({
         snapshot: { status: "exited", exitCode: 7 },
       });
-    }),
-  );
-
-  it.effect("supports asynchronous PTY spawn effects", () =>
-    Effect.gen(function* () {
-      const { manager, ptyAdapter } = yield* createManager(5, {
-        ptyAdapter: new FakePtyAdapter("async"),
-      });
-
-      const snapshot = yield* manager.open(openInput());
-
-      assert.equal(snapshot.status, "running");
-      expect(ptyAdapter.spawnInputs).toHaveLength(1);
-      expect(ptyAdapter.processes).toHaveLength(1);
     }),
   );
 
@@ -985,21 +942,6 @@ it.layer(
       });
 
       expect(process.resizeCalls).toEqual([]);
-    }),
-  );
-
-  it.effect("resizes running terminal on open when a different size is requested", () =>
-    Effect.gen(function* () {
-      const { manager, ptyAdapter } = yield* createManager();
-      yield* manager.open(openInput({ cols: 100, rows: 24 }));
-      const process = ptyAdapter.processes[0];
-      expect(process).toBeDefined();
-      if (!process) return;
-
-      const reopened = yield* manager.open(openInput({ cols: 120, rows: 30 }));
-
-      assert.equal(reopened.status, "running");
-      expect(process.resizeCalls).toEqual([{ cols: 120, rows: 30 }]);
     }),
   );
 
@@ -3029,35 +2971,6 @@ it.layer(
       yield* waitFor(
         Effect.map(getEvents, (events) =>
           events.some((event) => event.type === "output" && event.data === "hello from callback\n"),
-        ),
-        "1200 millis",
-      );
-    }),
-  );
-
-  it.effect("pushes PTY callbacks to direct event subscribers", () =>
-    Effect.gen(function* () {
-      const { manager, ptyAdapter } = yield* createManager(5, {
-        ptyAdapter: new FakePtyAdapter("async"),
-      });
-      const subscriberEvents = yield* Ref.make<ReadonlyArray<TerminalEvent>>([]);
-      const unsubscribe = yield* manager.subscribe((event) =>
-        Ref.update(subscriberEvents, (events) => [...events, event]),
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
-
-      yield* manager.open(openInput());
-      const process = ptyAdapter.processes[0];
-      expect(process).toBeDefined();
-      if (!process) return;
-
-      process.emitData("hello from subscriber\n");
-
-      yield* waitFor(
-        Effect.map(Ref.get(subscriberEvents), (events) =>
-          events.some(
-            (event) => event.type === "output" && event.data === "hello from subscriber\n",
-          ),
         ),
         "1200 millis",
       );

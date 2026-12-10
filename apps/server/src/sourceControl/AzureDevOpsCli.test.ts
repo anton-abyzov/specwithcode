@@ -410,27 +410,6 @@ describe("AzureDevOpsCli.layer", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("keeps invalid pull request output diagnostics structured", () =>
-    Effect.gen(function* () {
-      mockRun.mockReturnValueOnce(Effect.succeed(processOutput("not-json")));
-
-      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      const error = yield* az.getPullRequest({ cwd: "/repo", reference: "42" }).pipe(Effect.flip);
-
-      assert.instanceOf(error, AzureDevOpsCli.AzureDevOpsPullRequestDecodeError);
-      assert.strictEqual(error.operation, "getPullRequest");
-      assert.strictEqual(error.command, "az");
-      assert.strictEqual(error.cwd, "/repo");
-      assert.strictEqual(error.outputLength, 8);
-      assert.strictEqual(error.detail, "Azure DevOps CLI returned invalid pull request JSON.");
-      assert.exists(error.cause);
-      assert.strictEqual(
-        error.message,
-        "Azure DevOps CLI failed in getPullRequest: Azure DevOps CLI returned invalid pull request JSON.",
-      );
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("preserves rate-limit failures as a distinct error", () =>
     Effect.gen(function* () {
       const cause = new VcsProcessExitError({

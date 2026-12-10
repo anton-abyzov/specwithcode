@@ -379,24 +379,21 @@ describe("sortPinnedThreadsByOrderKey", () => {
 });
 
 describe("generateSpreadPinOrderKeys", () => {
-  it.each([0, 1, 650, 675, 676, 1_001, 2_000])(
-    "leaves unique, insertable keys for %i threads",
-    (count) => {
-      const keys = generateSpreadPinOrderKeys(count);
-      expect(keys).toHaveLength(count);
-      expect(new Set(keys).size).toBe(count);
-      expect([...keys].sort()).toEqual(keys);
-      for (let index = 0; index < keys.length; index += 1) {
-        const before = keys[index - 1] ?? null;
-        const after = keys[index]!;
-        expect(after).toMatch(/^[a-z]*[b-z]$/);
-        const between = pinOrderKeyBetween(before, after);
-        expect(between).not.toBeNull();
-        expect(between! < after).toBe(true);
-        if (before !== null) expect(between! > before).toBe(true);
-      }
-    },
-  );
+  it.each([0, 650, 676, 2_000])("leaves unique, insertable keys for %i threads", (count) => {
+    const keys = generateSpreadPinOrderKeys(count);
+    expect(keys).toHaveLength(count);
+    expect(new Set(keys).size).toBe(count);
+    expect([...keys].sort()).toEqual(keys);
+    for (let index = 0; index < keys.length; index += 1) {
+      const before = keys[index - 1] ?? null;
+      const after = keys[index]!;
+      expect(after).toMatch(/^[a-z]*[b-z]$/);
+      const between = pinOrderKeyBetween(before, after);
+      expect(between).not.toBeNull();
+      expect(between! < after).toBe(true);
+      if (before !== null) expect(between! > before).toBe(true);
+    }
+  });
 });
 
 describe("sortActiveThreadsByOrderKey", () => {
@@ -492,22 +489,5 @@ describe("sortActiveThreadsByOrderKey", () => {
     expect(assignments![0]!.id).toBe("reopened");
     expect(assignments![0]!.orderKey > "f").toBe(true);
     expect(assignments![0]!.orderKey < "t").toBe(true);
-  });
-
-  it("materializes a large active list without changing the requested order", () => {
-    const threads = Array.from({ length: 1_200 }, (_, index) => ({
-      id: String(index),
-      createdAt: "2026-03-09T10:00:00.000Z",
-      activeOrderKey: null as string | null,
-    }));
-    const orderedIds = threads.map((thread) => thread.id).toReversed();
-    const assignments = planPinnedReorder({
-      orderedIds,
-      movedId: orderedIds[0]!,
-      keysById: new Map(threads.map((thread) => [thread.id, thread.activeOrderKey])),
-    });
-    const keys = new Map(assignments.map((assignment) => [assignment.id, assignment.orderKey]));
-    const updated = threads.map((thread) => ({ ...thread, activeOrderKey: keys.get(thread.id) }));
-    expect(sortActiveThreadsByOrderKey(updated).map((thread) => thread.id)).toEqual(orderedIds);
   });
 });

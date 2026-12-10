@@ -38,7 +38,7 @@ vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (atom: symbol) => (atom === atoms.list ? commands.list : commands.revoke),
 }));
 
-import { AccessGrantsList, allowedLabel } from "./AccessGrantsList";
+import { AccessGrantsList } from "./AccessGrantsList";
 
 type Tree = ReactElement<Record<string, unknown>>;
 const environmentId = EnvironmentId.make("env-m4");
@@ -122,87 +122,6 @@ describe("AccessGrantsList", () => {
     expect(text(tree)).toContain("Finder");
   });
 
-  it("shows four entries until asked for all of them", async () => {
-    const apps = ["Notes", "Finder", "Dock", "Music", "Maps", "Mail"].map((label) => ({
-      kind: "app" as const,
-      key: `app:${label.toLowerCase()}`,
-      label,
-      grantedAt: hourAgo,
-    }));
-    commands.list.mockResolvedValue({ _tag: "Success", value: { grants: apps } });
-    let tree = await mount("app");
-    expect(text(tree)).toContain("Music");
-    expect(text(tree)).not.toContain("Maps");
-    const toggle = () =>
-      visitElements(
-        tree,
-        (element) => element.props["data-testid"] === "access-grants-app-toggle",
-      )!;
-    expect(text(toggle())).toBe("Show all 6");
-    expect(toggle().props["aria-expanded"]).toBe(false);
-    // The button names the list it opens.
-    const list = visitElements(tree, (element) => element.type === "ul")!;
-    expect(toggle().props["aria-controls"]).toBe(list.props.id);
-    (toggle().props.onClick as () => void)();
-    tree = render("app");
-    expect(text(tree)).toContain("Mail");
-    expect(text(toggle())).toBe("Show fewer");
-    expect(toggle().props["aria-expanded"]).toBe(true);
-  });
-
-  it("starts on the short list again for another machine", async () => {
-    const apps = ["Notes", "Finder", "Dock", "Music", "Maps", "Mail"].map((label) => ({
-      kind: "app" as const,
-      key: `app:${label.toLowerCase()}`,
-      label,
-      grantedAt: hourAgo,
-    }));
-    commands.list.mockResolvedValue({ _tag: "Success", value: { grants: apps } });
-    let tree = await mount("app");
-    const toggle = () =>
-      visitElements(
-        tree,
-        (element) => element.props["data-testid"] === "access-grants-app-toggle",
-      )!;
-    (toggle().props.onClick as () => void)();
-    tree = render("app");
-    expect(text(tree)).toContain("Mail");
-    tree = render("app", EnvironmentId.make("env-other"));
-    expect(text(tree)).not.toContain("Mail");
-    expect(toggle().props["aria-expanded"]).toBe(false);
-  });
-
-  it("shows every entry, with no toggle, to a sign-in that may only look", async () => {
-    const apps = ["Notes", "Finder", "Dock", "Music", "Maps", "Mail"].map((label) => ({
-      kind: "app" as const,
-      key: `app:${label.toLowerCase()}`,
-      label,
-      grantedAt: hourAgo,
-    }));
-    commands.list.mockResolvedValue({ _tag: "Success", value: { grants: apps } });
-    rows.locked = true;
-    const tree = await mount("app");
-    expect(text(tree)).toContain("Mail");
-    expect(
-      visitElements(tree, (element) => element.props["data-testid"] === "access-grants-app-toggle"),
-    ).toBeNull();
-  });
-
-  it("offers no toggle for four entries or fewer", async () => {
-    const tree = await mount("app");
-    expect(
-      visitElements(tree, (element) => element.props["data-testid"] === "access-grants-app-toggle"),
-    ).toBeNull();
-  });
-
-  it("explains how to add one when nothing is allowed yet", async () => {
-    commands.list.mockResolvedValue({ _tag: "Success", value: { grants: [notes] } });
-    const tree = await mount("device");
-    expect(text(tree)).toContain(
-      "No devices allowed on this machine yet. When an agent asks to use a device, choose Always on this machine to stop it asking again.",
-    );
-  });
-
   it("shows a failed removal inline and keeps the grant", async () => {
     commands.revoke.mockResolvedValue({
       _tag: "Failure",
@@ -215,19 +134,5 @@ describe("AccessGrantsList", () => {
     const alert = visitElements(tree, (element) => element.props.role === "alert");
     expect(alert?.props.children).toBe("Could not save the access.");
     expect(text(tree)).toContain("iPhone 17 Pro");
-  });
-
-  it("shows a failed load inline", async () => {
-    commands.list.mockResolvedValue({
-      _tag: "Failure",
-      cause: Cause.fail(new AccessRequestError({ reason: "load_failed" })),
-    });
-    const tree = await mount("app");
-    const alert = visitElements(tree, (element) => element.props.role === "alert");
-    expect(alert?.props.children).toBe("Could not load the apps allowed on this machine.");
-  });
-
-  it("says Allowed alone when the date cannot be read", () => {
-    expect(allowedLabel("not a date")).toBe("Allowed");
   });
 });

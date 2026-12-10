@@ -650,6 +650,9 @@ describe("supported Codex native route metadata", () => {
     { model_providers: { openai: { env_key: "CUSTOM_KEY" } } },
     { chatgpt_base_url: "http://custom.invalid" },
     { model_providers: [] },
+    { model_providers: { openai: { websocket_base_url: "wss://custom.invalid" } } },
+    { model_providers: { openai: { env_http_headers: { "X-Route": "CUSTOM_HEADER" } } } },
+    { model_providers: { openai: { experimental_bearer_token: "custom" } } },
   ];
   it.each(defaultRoutes)("accepts a default effective subscription route", (config) => {
     expect(codexNativeRouteVerified(config)).toBe(true);

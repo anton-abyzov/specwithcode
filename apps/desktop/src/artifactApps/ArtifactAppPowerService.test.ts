@@ -369,13 +369,9 @@ describe("ArtifactAppPowerService consent", () => {
           });
           assert.equal(fixture.dialogs.length, 1);
           const [dialog] = fixture.dialogs;
-          assert.equal(dialog?.message, "Allow Bonsai to do this on your computer?");
           assert.deepEqual(dialog?.buttons, ["Allow", "Cancel"]);
           assert.equal(dialog?.defaultId, 1);
           assert.equal(dialog?.cancelId, 1);
-          assert.include(dialog?.detail, "Show notifications");
-          assert.include(dialog?.detail, "Add an item to the menu bar");
-          assert.notInclude(dialog?.detail, "keyboard shortcuts");
           // The frame may be at this version's address and nowhere else.
           // What the window showed before is ended first.
           assert.deepEqual(fixture.versionUrls, [

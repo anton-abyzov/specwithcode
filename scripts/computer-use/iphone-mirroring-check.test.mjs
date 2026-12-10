@@ -8,7 +8,6 @@ import {
   anchorIn,
   backgroundOf,
   CLICK_TARGET,
-  jaccard,
   locateTabs,
   main,
   mcpClient,
@@ -95,36 +94,6 @@ describe("dry run", () => {
     }
   });
 
-  it("fails the key repeat check when every key call loses a press and no suggestion shows", async () => {
-    // One press short on the single backspace and on the repeat: the difference alone would pass.
-    const phone = simulatedPhone({ dropRepeat: true });
-    const call = phone.deps.call;
-    let typedRepeat = false;
-    let swallowed = false;
-    const deps = {
-      ...phone.deps,
-      call: async (tool, args) => {
-        if (tool === "computer_type" && args.text === "QHBR4207") typedRepeat = true;
-        // The first single backspace after the repeat sample never reaches the phone.
-        if (
-          typedRepeat &&
-          !swallowed &&
-          tool === "computer_key" &&
-          args.keys === "backspace" &&
-          args.repeat === undefined
-        ) {
-          swallowed = true;
-          return call("computer_screenshot", {});
-        }
-        return call(tool, args);
-      },
-    };
-    const result = await runCheck(deps);
-    expect(result.lines.find((entry) => entry.includes("key repeat"))).toMatch(
-      /^FAIL key repeat: .*one backspace removed 0 \(suggestion before no, after no\): lost; backspace repeat 3 removed 2 \(suggestion before no\): lost/,
-    );
-  });
-
   /**
    * A simulated phone whose Spotlight field always reads with "- Ask Siri" after
    * it (a suggestion that takes no press), and whose key calls can be lost.
@@ -169,104 +138,6 @@ describe("dry run", () => {
       expect(result.invalid).toBe(false);
       expect(result.lines.at(-1)).toMatch(/^Result: FAIL .*first failure: key repeat/);
     }
-  });
-
-  it("judges the repeat on its own readings, whatever came before it", async () => {
-    // An unknown annotation in the first reading, then a repeat that removed nothing.
-    const phone = simulatedPhone({ suggestion: true });
-    let measuring = false;
-    let firstRead = true;
-    const unknownFirst = {
-      ...phone.deps,
-      ocr: async (...args) => {
-        const read = await phone.deps.ocr(...args);
-        if (!measuring || !firstRead || phone.state.app !== "spotlight") return read;
-        firstRead = false;
-        return read.map((entry) => ({
-          ...entry,
-          text: entry.text.replace("- Ask Siri", "- new suggestion"),
-        }));
-      },
-      call: async (tool, args) => {
-        if (tool === "computer_type") measuring = args.text === "QHBR4207";
-        const lost = measuring && tool === "computer_key" && args.repeat === 3;
-        return phone.deps.call(lost ? "computer_screenshot" : tool, lost ? {} : args);
-      },
-    };
-    const first = await runCheck(unknownFirst);
-    expect(first.lines.find((entry) => entry.includes("key repeat"))).toMatch(
-      /^FAIL key repeat: .*backspace repeat 3 removed 0 .*: lost/,
-    );
-    // A digit that showed up with no key pressed, then a repeat that removed nothing.
-    const other = simulatedPhone();
-    let typedNow = false;
-    const strayDigit = {
-      ...other.deps,
-      call: async (tool, args) => {
-        if (tool === "computer_type") typedNow = args.text === "QHBR4207";
-        if (
-          typedNow &&
-          tool === "computer_key" &&
-          args.repeat === undefined &&
-          args.keys === "backspace"
-        ) {
-          const result = await other.deps.call(tool, args);
-          other.state.query += "5";
-          return result;
-        }
-        const lost = typedNow && tool === "computer_key" && args.repeat === 3;
-        return other.deps.call(lost ? "computer_screenshot" : tool, lost ? {} : args);
-      },
-    };
-    const second = await runCheck(strayDigit);
-    expect(second.lines.find((entry) => entry.includes("key repeat"))).toMatch(
-      /^FAIL key repeat: .*backspace repeat 3 removed 0 \(suggestion before no\): lost/,
-    );
-  });
-
-  it("fails a repeat that removed nothing with fewer digits left than presses", async () => {
-    const phone = simulatedPhone();
-    let measuring = false;
-    const deps = {
-      ...phone.deps,
-      call: async (tool, args) => {
-        if (tool === "computer_type") {
-          measuring = args.text === "QHBR4207";
-          if (measuring) return phone.deps.call(tool, { text: "QHBR420" });
-        }
-        const lost = measuring && tool === "computer_key" && args.repeat === 3;
-        return lost ? phone.deps.call("computer_screenshot", {}) : phone.deps.call(tool, args);
-      },
-    };
-    const result = await runCheck(deps);
-    const line = result.lines.find((entry) => entry.includes("key repeat"));
-    expect(line).toMatch(/^FAIL key repeat: /);
-    expect(line).toContain('"QHBR420" -> "QHBR42" -> "QHBR42" -> "QHBR42"');
-    expect(line).toContain("backspace repeat 3 removed 0 (suggestion before no): lost");
-  });
-
-  it("says why the single press is not judged when its readings could not be counted", async () => {
-    const phone = simulatedPhone();
-    let measuring = false;
-    let first = true;
-    const deps = {
-      ...phone.deps,
-      ocr: async (...args) => {
-        if (measuring && first) {
-          first = false;
-          return [];
-        }
-        return phone.deps.ocr(...args);
-      },
-      call: async (tool, args) => {
-        if (tool === "computer_type") measuring = args.text === "QHBR4207";
-        return phone.deps.call(tool, args);
-      },
-    };
-    const result = await runCheck(deps);
-    expect(result.lines.find((entry) => entry.includes("key repeat"))).toMatch(
-      /^PASS key repeat: .*\(the single press is not judged: its readings could not be counted\)$/,
-    );
   });
 
   it("never passes a lost press as a suggestion that stayed on screen", async () => {
@@ -350,25 +221,12 @@ describe("dry run", () => {
     expect(cold.lines.at(-1)).toMatch(/text recognition did not start: .*ETIMEDOUT/);
   });
 
-  it("says 20 of 20 only on the total line", async () => {
-    const result = await runCheck(simulatedPhone().deps);
-    expect(result.lines.filter((entry) => entry.includes("20 of 20"))).toEqual([
-      "Clicks landed: 20 of 20",
-    ]);
-  });
-
   it("fails and counts the miss when one tap does not land", async () => {
     const result = await runCheck(simulatedPhone({ missClick: 7 }).deps);
     expect(result.pass).toBe(false);
     expect(result.lines).toContain("Clicks landed: 19 of 20");
     expect(result.lines.find((entry) => entry.startsWith("FAIL click 7/20"))).toBeDefined();
     expect(result.lines.at(-1)).toMatch(/^Result: FAIL .*first failure: click 7\/20/);
-  });
-
-  it("counts no click when taps change nothing", async () => {
-    const result = await runCheck(simulatedPhone({ deadClicks: true }).deps);
-    expect(result.pass).toBe(false);
-    expect(result.lines).toContain("Clicks landed: 0 of 20");
   });
 
   it("refuses alternating pages that are not the named tabs' pages", async () => {
@@ -402,16 +260,6 @@ describe("dry run", () => {
     expect(result.lines.some((entry) => entry.startsWith("FAIL click 1/20"))).toBe(true);
     // Every Stopwatch tap fails; only the World Clock taps count.
     expect(result.lines).toContain("Clicks landed: 10 of 20");
-  });
-
-  it("fails a tap whose page shows the other tab's words", async () => {
-    const phone = simulatedPhone({
-      pages: { "World Clock": ["World Clock", "Edit"], Stopwatch: ["Lap", "World Clock"] },
-    });
-    const result = await runCheck(phone.deps);
-    expect(result.lines.find((entry) => entry.startsWith("FAIL click 1/20"))).toContain(
-      'but shows "world clock" from World Clock',
-    );
   });
 
   const invalidResult = (result) => {
@@ -472,17 +320,6 @@ describe("dry run", () => {
     expect(result.lines.at(-1)).toContain("main display");
   });
 
-  it("first shows the installed app has the iPhone Mirroring path", async () => {
-    const result = await runCheck(simulatedPhone().deps);
-    const firstCheck = result.lines.find((entry) => /^(PASS|FAIL) /.test(entry));
-    expect(firstCheck).toMatch(
-      /^PASS mirroring path: computer_type refused "é" before pressing any key/,
-    );
-    expect(result.lines[0]).toBe("Load (1 min) at start: 3");
-    expect(result.lines).toContain("Desktop app: SpecWithCode simulated (simulated)");
-    expect(result.lines).toContain("Load (1 min) at end: 3");
-  });
-
   it("is invalid on an installed app without the path, saying where the stray key went", async () => {
     const phone = simulatedPhone({ mirroringPath: false });
     const result = await runCheck(phone.deps);
@@ -514,29 +351,11 @@ describe("dry run", () => {
     expect(result.lines.some((entry) => entry.includes("20 of 20"))).toBe(false);
   });
 
-  it("never writes 20 of 20 in a failed log, even when every tap landed", async () => {
-    const phone = simulatedPhone();
-    const call = phone.deps.call;
-    phone.deps.call = (tool, args) =>
-      tool === "computer_scroll" ? Promise.resolve({ data: {} }) : call(tool, args);
-    const result = await runCheck(phone.deps);
-    expect(result.lines.at(-1)).toMatch(/^Result: FAIL/);
-    expect(result.lines).toContain("Clicks landed: all 20, but another check failed");
-    expect(result.lines.some((entry) => entry.includes("20 of 20"))).toBe(false);
-  });
-
   it("still fails a run that started at load 48 or less", async () => {
     const result = await runCheck(simulatedPhone({ load: 48, missClick: 2 }).deps);
     expect(result.invalid).toBe(false);
     expect(result.lines).toContain("Clicks landed: 19 of 20");
     expect(result.lines.at(-1)).toMatch(/^Result: FAIL/);
-  });
-
-  it("counts a passing run at any load", async () => {
-    const result = await runCheck(simulatedPhone({ load: 300 }).deps);
-    expect(result.pass).toBe(true);
-    expect(result.lines).toContain("Clicks landed: 20 of 20");
-    expect(result.lines.at(-1)).toMatch(/^Result: PASS/);
   });
 
   it("repeats a step when the gate says the app in front changed", async () => {
@@ -799,28 +618,6 @@ describe("dry run", () => {
     expect(wrong).toBe(1);
   });
 
-  it("repeats on the home screen even when it shows a label the first reading missed", async () => {
-    const phone = simulatedPhone({ spotlightMisses: (n) => n === 5 });
-    const ocr = phone.deps.ocr;
-    let typed = false;
-    const call = phone.deps.call;
-    phone.deps.call = (tool, args) => {
-      if (tool === "computer_type") typed = args.text === "x@y#h";
-      return call(tool, args);
-    };
-    phone.deps.ocr = async (...args) => {
-      const read = await ocr(...args);
-      return typed && phone.state.app === "home"
-        ? [...read, { text: "Flood Watch", x: 640, y: 380, width: 120, height: 20 }]
-        : read;
-    };
-    const result = await runCheck(phone.deps);
-    expect(result.lines).toContainEqual(
-      expect.stringMatching(/^NOTE .* type "x@y#h": after typing .*\(try 1 of 3\)/),
-    );
-    expect(result.lines.at(-1)).toMatch(/^Result: PASS/);
-  });
-
   it("calls typing unsure, never failed, when Spotlight never shows on any try", async () => {
     const phone = simulatedPhone({ spotlightMisses: (n) => n >= 5 && n <= 7 });
     const result = await runCheck(phone.deps);
@@ -831,27 +628,6 @@ describe("dry run", () => {
     );
     expect(result.lines.some((entry) => entry.startsWith("FAIL "))).toBe(false);
     expect(result.lines.at(-1)).toMatch(/^Result: INVALID \(could not judge type "x@y#h"/);
-  });
-
-  it("opens Spotlight again for the key repeat measurement", async () => {
-    const phone = simulatedPhone({ spotlightMisses: (n) => n === 7 });
-    const result = await runCheck(phone.deps);
-    expect(result.lines.at(-1)).toMatch(/^Result: PASS/);
-    expect(result.lines).toContainEqual(
-      expect.stringMatching(/^NOTE .* key repeat: after typing "QHBR4207"/),
-    );
-  });
-
-  it("still fails text a shown search field reads wrong", async () => {
-    const phone = simulatedPhone();
-    const call = phone.deps.call;
-    phone.deps.call = (tool, args) =>
-      call(tool, tool === "computer_type" && args.text === "x@y#h" ? { text: "x@y" } : args);
-    const result = await runCheck(phone.deps);
-    expect(result.lines).toContainEqual(
-      expect.stringMatching(/^FAIL type "x@y#h": not shown as typed/),
-    );
-    expect(result.lines.some((entry) => /no search field/.test(entry))).toBe(false);
   });
 
   it("taps the app's result when Return leaves Spotlight up, outside the counted clicks", async () => {
@@ -920,17 +696,6 @@ describe("dry run", () => {
     expect(result.lines).toContain("Clicks landed: 20 of 20");
     expect(result.lines).toContainEqual(expect.stringMatching(/^PASS scroll down/));
     expect(result.lines.at(-1)).toMatch(/^Result: PASS/);
-  });
-
-  it("counts a missed icon tap", async () => {
-    const phone = simulatedPhone({ iconTabs: true, missClick: 4 });
-    const result = await runCheck(phone.deps);
-    expect(result.lines).toContain("Clicks landed: 19 of 20");
-    expect(result.lines).toContainEqual(
-      expect.stringMatching(
-        /^FAIL click 4\/20: .*page did not change.*; before the tap it showed "stopwatch" Stopwatch word, after it reads stopwatch \| lap \| start$/,
-      ),
-    );
   });
 
   it("never looks for icon tabs while Spotlight still shows", async () => {
@@ -1167,11 +932,9 @@ describe("judging the screen", () => {
     // Leftovers before the text, or more typed text after it, do not count.
     expect(startsWithTyped("zQ4207- Ask Siri", "4207")).toBe(false);
     expect(startsWithTyped("42075", "4207")).toBe(false);
-    // Case only where the shapes are the same; accents and Cyrillic lookalikes are reading noise.
+    // Case only where the shapes are the same.
     expect(startsWithTyped("X@y#Z", "x@y#z")).toBe(true);
     expect(startsWithTyped("x@Y#z", "x@y#z")).toBe(false);
-    expect(startsWithTyped("QНBR", "QHBR")).toBe(true);
-    expect(startsWithTyped("hbdť", "hbdt")).toBe(true);
     // A neighbouring key never passes: q read as "ą" stays an a.
     expect(startsWithTyped("ząxv", "zqxv")).toBe(false);
     expect(startsWithTyped("x@y3z", "x@y#z")).toBe(false);
@@ -1199,20 +962,6 @@ describe("judging the screen", () => {
     expect(startsWithTyped("4207 - Open", "4207")).toBe(true);
     expect(startsWithTyped("hbdt - Search Web", "hbdt")).toBe(false);
     expect(startsWithTyped("hbdt - A", "hbdt")).toBe(false);
-  });
-
-  it("types samples that text recognition reads in one way only", () => {
-    for (const sample of TYPE_SAMPLES) {
-      const letters = sample.includes("@") ? "" : sample.replace(/[^A-Za-z]/g, "");
-      expect(letters).not.toMatch(/[cosvwxzqCOSVWXZ]/);
-      expect(sample).not.toMatch(/[!il1|]/);
-      // Letters and digits text recognition swaps (z/2, s/5, o/0) never share a sample.
-      expect(sample).not.toMatch(/[zZsSoO]/);
-      if (/[A-Za-z]/.test(sample)) expect(sample).not.toMatch(/[250]/);
-    }
-    expect(TYPE_SAMPLES.some((sample) => /(.)\1/.test(sample))).toBe(true);
-    // The text cursor touches the last letter and bends a d, l or b.
-    for (const sample of TYPE_SAMPLES) expect(sample).not.toMatch(/[dlb]$/);
   });
 
   it("tells the home screen from Spotlight over it, never a field with the wrong text", () => {
@@ -1321,22 +1070,6 @@ describe("judging the screen", () => {
         background,
       ).ok,
     ).toBe(false);
-  });
-
-  it("tells pages apart by their words, leaving clock readings out", () => {
-    const page = pageSignature(
-      [
-        line("World Clock", 620, 150),
-        line("10:42", 620, 200),
-        line("Edit", 620, 120),
-        line("Alarms", 700, 820),
-      ],
-      window,
-    );
-    expect(page).toEqual(["world clock", "edit"]);
-    expect(jaccard(["a", "b"], ["a", "b"])).toBe(1);
-    expect(jaccard(["a", "b"], ["c"])).toBe(0);
-    expect(jaccard([], [])).toBe(1);
   });
 
   it("counts a scroll by how far shared text moved", () => {

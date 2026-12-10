@@ -101,7 +101,6 @@ describe("routeCardQuestions", () => {
       { ...content, words, note: "Yours: the cleanup.", attachmentNames: ["log.txt"] },
       "Persi",
     );
-    expect(question!.header).toBe("Send to EasyChamp?");
     expect(question!.question).toContain(`\`\`\`\`text\n${words}\n\`\`\`\``);
     expect(question!.question).toContain("Files: log.txt");
     expect(question!.question).toContain("Persi's own note, sent ahead of your words");

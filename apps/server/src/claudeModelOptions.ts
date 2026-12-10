@@ -81,6 +81,8 @@ export interface CompiledClaudeModelSelection {
   readonly effort: string | undefined;
   readonly promptEffort: string | undefined;
   readonly settings: ClaudeSelectionSettings;
+  /** The model's catalog entry offers the Ultracode toggle; Automatic applies only then. */
+  readonly offersUltracode: boolean;
   /** Variables the session's environment gets on top of the provider's. */
   readonly environment: Readonly<Record<string, string>>;
   readonly queryIdentity: string;
@@ -237,6 +239,7 @@ export function compileClaudeModelSelection(
     effort,
     promptEffort,
     settings,
+    offersUltracode: supportsBoolean("ultracode"),
     environment,
     // Ultracode is launch context like the workflow mode it merges with; the
     // adapter keys the process on the value that reaches the CLI instead. The

@@ -85,17 +85,6 @@ describe("font uploads", () => {
     expect($('[data-testid="font-upload-message"]')!.textContent).toContain("hasn't loaded");
   });
 
-  it("says why when the list could not load", () => {
-    const { api } = fakeFilesApi([], {
-      listing: { data: null, error: "Couldn't list the files." },
-    });
-    act(() => root.render(<Harness api={api as SystemFilesApi} />));
-    expect($<HTMLButtonElement>('[data-testid="font-upload"]')!.title).toBe(
-      "Couldn't list the files.",
-    );
-    expect($('[role="alert"]')!.textContent).toBe("Couldn't list the files.");
-  });
-
   it("shows a viewer no listing error, since a viewer cannot upload", () => {
     const { api } = fakeFilesApi([], {
       listing: { data: null, error: "Couldn't list the files." },

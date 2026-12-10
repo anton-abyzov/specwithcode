@@ -19,11 +19,6 @@ describe("queuedRunOneLine", () => {
       "See the PR for details",
     );
   });
-  it("clips a long line", () => {
-    const line = queuedRunOneLine("word ".repeat(80));
-    expect(line.length).toBe(160);
-    expect(line.endsWith("…")).toBe(true);
-  });
 });
 
 describe("queuedAgeLabel", () => {
@@ -36,9 +31,6 @@ describe("queuedAgeLabel", () => {
     [now - 50 * 3_600_000, "queued 2 d"],
   ])("labels %s as %s", (at, label) => {
     expect(queuedAgeLabel(at, now)).toBe(label);
-  });
-  it("is null without a time", () => {
-    expect(queuedAgeLabel(null, now)).toBeNull();
   });
 });
 

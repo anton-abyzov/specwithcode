@@ -6,9 +6,4 @@ describe("resolveThreadFeedFixedItemSize", () => {
   it("leaves activity groups to native measurement", () => {
     expect(resolveThreadFeedFixedItemSize("activity-group")).toBeUndefined();
   });
-
-  it("keeps fixed timeline chrome on the premeasured path", () => {
-    expect(resolveThreadFeedFixedItemSize("run-fold")).toBe(42);
-    expect(resolveThreadFeedFixedItemSize("work-toggle")).toBe(28);
-  });
 });

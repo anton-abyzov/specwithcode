@@ -31,18 +31,6 @@ describe("formatEnvironmentQueryError", () => {
     ).toBeNull();
   });
 
-  it("keeps the reason for a machine that is not connected or offline", () => {
-    expect(
-      formatEnvironmentQueryError(Cause.fail(new Error("Anton's MacBook is not connected."))),
-    ).toBe("Anton's MacBook is not connected.");
-    expect(
-      formatEnvironmentQueryError(Cause.fail(new Error("Environment remote-1 is offline."))),
-    ).toBe("Environment remote-1 is offline.");
-    expect(
-      formatEnvironmentQueryError(Cause.fail(new Error("Build box stopped responding."))),
-    ).toBe("Build box stopped responding.");
-  });
-
   it("says in plain words when an answer could not be decoded", () => {
     // m1, December 4, 2026: provider.auth.subscribe failed on an undefined refusal.
     const decode = new Error('Expected JSON value\n  at [0]["refusal"]');

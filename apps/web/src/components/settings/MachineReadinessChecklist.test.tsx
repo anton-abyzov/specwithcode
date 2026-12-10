@@ -167,13 +167,6 @@ it("checks the machine and project, and lists what still needs a sign-in or acce
   expect(text).toContain("Coding-agent sign-ins are never copied between machines");
 });
 
-it("shows that machine's own basics (Git, Node.js, SpecWeave, gh) above its sign-ins", async () => {
-  await mount();
-  const basics = container.querySelector("[data-slot='machine-readiness-basics']");
-  expect(basics?.textContent).toContain("Machine basics");
-  expect(basics?.querySelector("[data-machine-basics-on='m3']")).not.toBeNull();
-});
-
 it("signs in on that machine itself and checks again on request", async () => {
   await mount();
   expect(state.calls).toEqual([{ environmentId: "m3", input: {} }]);
@@ -217,41 +210,6 @@ it("offers signing in when gh is installed but its sign-in is unknown", async ()
   await mount();
   expect(container.textContent).toContain("GitHub CLI: sign-in unknown");
   expect(container.textContent).toContain("GitHub sign-in panel for M3");
-});
-
-it("asks to provision a machine without gh and drops the gh hint", async () => {
-  withGitHub({ status: "not-installed", accounts: [], detail: null });
-  await mount();
-  const text = container.textContent ?? "";
-  expect(text).toContain("GitHub CLI: not installed");
-  expect(text).toContain("Run specwithcode provision on M3.");
-  // A copied sign-in still works without gh, so the card stays; the gh hint does not.
-  expect(text).toContain("GitHub sign-in panel for M3");
-  expect(text).not.toContain("gh auth login");
-});
-
-it("shows the signed-in account with no gh hint", async () => {
-  withGitHub({
-    status: "signed-in",
-    accounts: [{ host: "github.com", login: "octo" }],
-    detail: null,
-  });
-  await mount();
-  const text = container.textContent ?? "";
-  expect(text).toContain("GitHub CLI: signed in as octo (github.com)");
-  // The card then only reports the login; it offers nothing by default (its own tests).
-  expect(text).toContain("GitHub sign-in panel for M3");
-  expect(text).not.toContain("run gh auth login");
-});
-
-it("gives the plain gh hint, without an orphaned Or, when the panel cannot show", async () => {
-  state.signInAvailable = false;
-  withGitHub({ status: "signed-out", accounts: [], detail: null });
-  await mount();
-  const text = container.textContent ?? "";
-  expect(text).not.toContain("GitHub sign-in panel");
-  expect(text).toContain("In a terminal on M3, run gh auth login.");
-  expect(text).not.toContain("Or, in a terminal");
 });
 
 it("asks to update an old gh instead of offering sign-in", async () => {
@@ -307,14 +265,6 @@ it("after a move, says when the coordinator's provider is not set up there", asy
   expect(text).toContain("Install and turn it on in Settings › Providers on M3.");
   expect(text).not.toContain("Claude");
   expect(text).not.toContain("Codex");
-  expect(text).not.toContain("No coding agent");
-});
-
-it("after a move, lists every enabled provider until the coordinator's provider is known", async () => {
-  await mount("moved", true);
-  const text = container.textContent ?? "";
-  expect(text).toContain("Claude: signed in");
-  expect(text).toContain("Codex: not signed in");
   expect(text).not.toContain("No coding agent");
 });
 

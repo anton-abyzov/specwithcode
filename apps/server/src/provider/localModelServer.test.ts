@@ -50,12 +50,6 @@ describe("parseLocalModelIds", () => {
       ["qwen3-8b"],
     );
   });
-
-  it("yields no ids for malformed replies", () => {
-    assert.deepStrictEqual(parseLocalModelIds(null), []);
-    assert.deepStrictEqual(parseLocalModelIds({ data: "nope" }), []);
-    assert.deepStrictEqual(parseLocalModelIds("text"), []);
-  });
 });
 
 describe("buildLocalModelOpenCodeConfig", () => {

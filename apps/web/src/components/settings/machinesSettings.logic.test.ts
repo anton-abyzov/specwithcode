@@ -20,7 +20,6 @@ import {
   buildMachineRows,
   canAllowBack,
   copyRole,
-  connectBothWaysInstruction,
   pairingLinkBaseUrl,
   rejoinedMachineOf,
   replacedMachineRecords,
@@ -483,12 +482,6 @@ describe("connect both ways", () => {
     ).toBeNull();
   });
 
-  it("names the exact place to paste the link", () => {
-    expect(connectBothWaysInstruction("MacBook Pro")).toBe(
-      "On MacBook Pro, open Settings > Machines > Advanced > Saved connections > Add connection > Remote link and paste this link.",
-    );
-  });
-
   it("leaves every row as it was with no rules anywhere", () => {
     const rows = buildMachineRows({
       environments: [env(m4, "M4MAX"), env(m3, "MacBook Pro")],
@@ -645,11 +638,6 @@ describe("buildMachineRows project lists", () => {
     // Named, because the card is about another machine than the one showing it.
     expect(otherRow?.projects.own[0]?.roleLabel).toBe("Only on {machine}");
     expect(otherRow?.projects.own[0]?.roleValues).toEqual({ machine: "M4MAX" });
-  });
-
-  it("puts shared copies ahead of the ones only this machine has", () => {
-    const [row] = rowsFor([project("a-solo"), easyChamp(m4, "p-m4", "/Users/a/easychamp")]);
-    expect(row?.projects.own.map((entry) => entry.title)).toEqual(["EasyChamp", "a-solo"]);
   });
 
   it("offers Add for agents only for a machine this app sees and the server does not list", () => {

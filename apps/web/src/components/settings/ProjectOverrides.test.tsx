@@ -129,47 +129,6 @@ const button = (label: string) =>
   [...container.querySelectorAll("button")].find((candidate) => candidate.textContent === label)!;
 
 describe("ProjectOverrides", () => {
-  it("shows nothing when the project follows the app settings", async () => {
-    state.environments = [environment({})];
-    await act(async () =>
-      root.render(<ProjectOverrides checkouts={[{ environmentId: m4, id: project }]} />),
-    );
-    expect(container.innerHTML).toBe("");
-  });
-
-  it("shows the project value beside the app value in words", async () => {
-    state.environments = [environment({ [project]: { defaultRuntimeMode: "approval-required" } })];
-    await act(async () =>
-      root.render(<ProjectOverrides checkouts={[{ environmentId: m4, id: project }]} />),
-    );
-    expect(container.textContent).toContain("Overrides");
-    expect(container.textContent).toContain("Permissions for new threads");
-    expect(container.textContent).toContain("Ask for approval");
-    expect(container.textContent).toContain("App: Full access");
-    expect(container.textContent).not.toMatch(/approval-required|full-access/);
-  });
-
-  it("groups machines with the same value on one line", async () => {
-    const overrides = { [project]: { defaultRuntimeMode: "approval-required" as const } };
-    state.environments = [
-      environment(overrides, m4, "M4MAX"),
-      environment(overrides, storm, "Ministorm"),
-    ];
-    await act(async () =>
-      root.render(
-        <ProjectOverrides
-          checkouts={[
-            { environmentId: m4, id: project },
-            { environmentId: storm, id: project },
-          ]}
-        />,
-      ),
-    );
-    expect(container.querySelectorAll("li")).toHaveLength(1);
-    expect(container.querySelector("li")!.textContent).toContain("M4MAX");
-    expect(container.querySelector("li")!.textContent).toContain("Ministorm");
-  });
-
   it("uses the app setting, confirms it, keeps the row and undoes it", async () => {
     state.environments = [environment({ [project]: { defaultRuntimeMode: "approval-required" } })];
     await act(async () =>

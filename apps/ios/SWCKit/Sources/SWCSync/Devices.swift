@@ -68,9 +68,9 @@ public struct MachineDevices: Hashable, Sendable {
 
   public static let loading = MachineDevices(support: .loading)
 
-  public static let disabledMessage = "Device support is off on this computer. Turn it on in SpecWithCode on the computer."
+  public static let disabledMessage = "Device support is off on this computer. Turn it on in Persi on the computer."
   public static let notAllowedMessage = "This pairing can't see devices. Pair the phone again to allow it."
-  public static let unsupportedMessage = "This computer's SpecWithCode doesn't share devices yet. Update it on the computer."
+  public static let unsupportedMessage = "Persi on this computer doesn't share devices yet. Update it on the computer."
 
   /// The sessions in a `subscribeDeviceState` value, one per device.
   public init(environmentId: String, state: DeviceServiceState) {

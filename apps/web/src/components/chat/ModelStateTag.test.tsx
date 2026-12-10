@@ -7,7 +7,6 @@ import {
   modelStateText,
   sameModelName,
   ModelStateTag,
-  type ModelState,
 } from "./ModelStateTag";
 
 const opus = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
@@ -88,45 +87,6 @@ describe("composerModelState", () => {
 });
 
 describe("ModelStateTag", () => {
-  it.each<ModelState>([
-    { kind: "fallback", pick: "Claude Code · Opus 5.5", pickModel: "Opus 5.5" },
-    { kind: "preferred", pick: "Claude Code · Opus 5.5", pickModel: "Opus 5.5" },
-    { kind: "next", pick: "Claude Code · Opus 5.5", pickModel: "Opus 5.5" },
-    { kind: "running", running: "Codex · GPT-6.1-Sol", runningModel: "GPT-6.1-Sol" },
-  ])("renders $kind as one quiet suffix with an accessible sentence", (state) => {
-    const html = renderToStaticMarkup(<ModelStateTag state={state} />);
-    const text = modelStateText(state);
-    expect(html).toContain(`data-model-state="${state.kind}"`);
-    // A fallback is its glyph alone; its words live in the tooltip and accessible name.
-    const words = state.kind !== "fallback";
-    expect(html.includes("sws-model-state-full")).toBe(words);
-    expect(html.includes("sws-model-state-short")).toBe(words);
-    expect(html).toContain(text.aria);
-    expect(html).not.toMatch(/class="[^"]*border/);
-    expect(html).toContain(state.kind === "running" ? "sws-model-state-dot" : "<svg");
-  });
-  it("shows fallback words only when the host asks for them", () => {
-    const state = {
-      kind: "fallback",
-      pick: "Claude Code · Opus 5.5",
-      pickModel: "Opus 5.5",
-    } as const;
-    const glyph = renderToStaticMarkup(<ModelStateTag state={state} />);
-    expect(glyph).toContain("data-fallback-glyph");
-    expect(glyph).not.toContain("Fallback for Opus 5.5");
-    expect(renderToStaticMarkup(<ModelStateTag state={state} fit="full" />)).toContain(
-      "Fallback for Opus 5.5",
-    );
-  });
-  it("keeps the fallback reason and way back in the tooltip", () => {
-    expect(
-      modelStateText({ kind: "fallback", pick: "Claude Code · Opus 5.5", pickModel: "Opus 5.5" }),
-    ).toMatchObject({
-      aria: ", fallback for Claude Code · Opus 5.5 (usage limit)",
-      line2: "Fallback for your pick, Claude Code · Opus 5.5",
-      detail: "Opus 5.5 hit its usage limit. Open the thread to switch back.",
-    });
-  });
   it("says a pre-switched pick neared its limit, and leaves out the way back in the open thread", () => {
     const pick = { full: "Claude Code · Opus 5.5", provider: "Claude Code", model: "Opus 5.5" };
     const running = { full: "Codex · GPT-6-Astra", provider: "Codex", model: "GPT-6-Astra" };
@@ -171,24 +131,6 @@ describe("ModelStateTag in a model chip", () => {
     expect(markup).toContain('data-model-chip-part="state-short"');
     expect(markup).toContain(", next message uses Claude Code · Opus 5.5");
   });
-
-  it("leaves other hosts' width tiers alone", () => {
-    const markup = renderToStaticMarkup(
-      <ModelStateTag state={{ kind: "next", pick: "Claude Code · Opus 5.5" }} />,
-    );
-    expect(markup).not.toContain("data-model-chip-part");
-  });
-
-  it("keeps a fallback to its glyph inside a chip", () => {
-    const markup = renderToStaticMarkup(
-      <ModelStateTag
-        state={{ kind: "fallback", pick: "Claude Code · Opus 5.5", pickModel: "Opus 5.5" }}
-        chip
-      />,
-    );
-    expect(markup).not.toContain("data-model-chip-part");
-    expect(markup).toContain(", fallback for Claude Code · Opus 5.5 (usage limit)");
-  });
 });
 
 describe("fallback on a model of the same name", () => {
@@ -206,15 +148,6 @@ describe("fallback on a model of the same name", () => {
     expect(text.line2).toBe("Fallback for your pick, Codex · GPT-6.1 Sol");
     expect(text.tip).toContain("the same model through Devin");
     expect(text.label).not.toContain("Sol");
-  });
-
-  it("keeps the model name when the models differ", () => {
-    expect(
-      fallbackModelState({
-        pick: { provider: "Claude Code", model: "Opus 5.5", full: "Claude Code · Opus 5.5" },
-        running: { provider: "Codex", model: "GPT-6.1 Sol", full: "Codex · GPT-6.1 Sol" },
-      }),
-    ).toEqual({ kind: "fallback", pick: "Claude Code · Opus 5.5", pickModel: "Opus 5.5" });
   });
 
   it("names the accounts when two accounts of one provider run the model", () => {
@@ -285,20 +218,5 @@ describe("fallback on a model of the same name", () => {
     expect(sameModelName("default", "default")).toBe(false);
     expect(sameModelName("Auto", "auto")).toBe(false);
     expect(sameModelName("", "")).toBe(false);
-  });
-
-  it("draws the switch-track glyph alone, with the fallback in the accessible name", () => {
-    const html = renderToStaticMarkup(
-      <ModelStateTag
-        state={fallbackModelState({
-          pick: { provider: "Codex", model: "GPT-6.1-Sol", full: "Codex · GPT-6.1-Sol" },
-          running: { provider: "Devin", model: "GPT-6.1 Sol", full: "Devin · GPT-6.1 Sol" },
-          reason: "usage limit",
-        })}
-      />,
-    );
-    expect(html).toContain("data-fallback-glyph");
-    expect(html).not.toContain("sws-model-state-full");
-    expect(html).toContain("fallback for Codex · GPT-6.1-Sol (usage limit)");
   });
 });

@@ -261,6 +261,11 @@ export type OrchestratorFixtureInputStep =
       readonly type: "interrupt";
       readonly targetRunIndex: number;
       readonly waitForTurnItemType?: OrchestrationV2TurnItem["type"];
+      /**
+       * A live process reports its background roster cleared after the run reads interrupted:
+       * wait for that report before the result is read.
+       */
+      readonly awaitBackgroundWorkCleared?: true;
     }
   | {
       /** The Waiting strip's Stop: interrupts a settled run's leftover background work. */
@@ -870,6 +875,9 @@ export function materializeFixtureInput(input: {
           }
           steps.push({ type: "advance_clock", duration: "1 millis" });
           steps.push({ type: "await_thread_idle", threadId: ids.threadId });
+          if (step.awaitBackgroundWorkCleared === true) {
+            steps.push({ type: "await_no_background_work", threadId: ids.threadId });
+          }
           break;
         case "stop_background_work":
           steps.push({ type: "await_thread_idle", threadId: ids.threadId });

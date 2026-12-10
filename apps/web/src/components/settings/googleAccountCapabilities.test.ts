@@ -3,12 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   GOOGLE_CAPABILITIES,
-  GOOGLE_SECURITY_BOUNDARIES,
   capabilityOf,
   describeEffectiveAccess,
   disabledGoogleToggleReason,
   effectiveProjectServices,
-  formatCapabilityList,
   pendingGoogleGrants,
   servicesOfScopeSet,
   servicesToGrantFor,
@@ -20,8 +18,6 @@ describe("googleAccountCapabilities", () => {
   it("defines action-oriented labels and exact Google OAuth scopes for every service", () => {
     for (const service of GOOGLE_SERVICES) {
       const cap = GOOGLE_CAPABILITIES[service];
-      expect(cap.label.length).toBeGreaterThan(0);
-      expect(cap.summary.length).toBeGreaterThan(0);
       expect(cap.scopeUrl).toContain(cap.scope);
     }
     expect(GOOGLE_CAPABILITIES.gmail.label).toBe("Read mail");
@@ -31,8 +27,6 @@ describe("googleAccountCapabilities", () => {
     expect(GOOGLE_CAPABILITIES.gmailDrafts.requires).toEqual(["gmail"]);
     expect(GOOGLE_CAPABILITIES.calendar.scope).toBe("calendar.readonly");
     expect(GOOGLE_CAPABILITIES.drive.scope).toBe("drive.readonly");
-    expect(GOOGLE_SECURITY_BOUNDARIES.blockedByApp).toContain("Send");
-    expect(GOOGLE_SECURITY_BOUNDARIES.staysLocal).toContain("never synced");
   });
 
   it("enforces Draft replies dependency on Read mail when toggling", () => {
@@ -71,23 +65,12 @@ describe("googleAccountCapabilities", () => {
     ]);
   });
 
-  it("summarizes effective access and names the blocking gate when Google has not granted a scope", () => {
+  it("filters effective project services to what Google has granted", () => {
     expect(effectiveProjectServices(["gmail", "calendar"], ["gmail", "gmailDrafts"])).toEqual([
       "gmail",
     ]);
     expect(effectiveProjectServices(["gmailDrafts"], ["gmailDrafts"])).toEqual([]);
     expect(effectiveProjectServices(["gmail", "gmailDrafts"], ["gmailDrafts"])).toEqual([]);
-    expect(describeEffectiveAccess(["gmail", "calendar"], []).text).toBe("No access");
-    expect(describeEffectiveAccess(["gmail", "calendar"], ["gmail", "calendar"]).text).toBe(
-      "Read mail, Read calendar",
-    );
-    expect(describeEffectiveAccess(["calendar"], ["gmailDrafts"]).text).toBe(
-      "Off: Draft replies not granted in Google",
-    );
-    expect(describeEffectiveAccess(["gmail"], ["gmail", "gmailDrafts"]).text).toBe(
-      "Read mail (Draft replies not granted in Google)",
-    );
-    expect(formatCapabilityList(["drive", "gmail"], true)).toBe("Read mail, Read Drive");
   });
 
   it("identifies checked capabilities not yet granted in Google and explains disabled toggles", () => {

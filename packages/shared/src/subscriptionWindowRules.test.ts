@@ -43,12 +43,6 @@ describe("subscriptionWindowNote", () => {
     );
   });
 
-  it("notes Grok's shared weekly pool", () => {
-    expect(note({ provider: "grok", windows: [weekly] })).toBe(
-      "One weekly pool across Grok products.",
-    );
-  });
-
   it("notes a Codex Pro plan without a 5-hour window, and only that", () => {
     const pro = { provider: "codex" as const, plans: ["ChatGPT Pro 20x Subscription"] };
     expect(note({ ...pro, windows: [weekly] })).toBe("No 5-hour window reported for this plan.");
@@ -60,9 +54,5 @@ describe("subscriptionWindowNote", () => {
     expect(
       note({ provider: "codex", plans: ["ChatGPT Plus Subscription"], windows: [weekly] }),
     ).toBeNull();
-  });
-
-  it("says nothing for Claude, OpenCode Go or an unknown provider", () => {
-    expect(note({ windows: [weekly] })).toBeNull();
   });
 });

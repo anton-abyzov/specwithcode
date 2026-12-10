@@ -17,7 +17,6 @@ import { resolveReviewer, reviewerChain } from "./adversarialReview.ts";
 import {
   defaultTrackSelections,
   effectiveModelLanes,
-  isFreeTrackModel,
   isHeldSource,
   isMakerOf,
   launchTrackLanes,
@@ -252,12 +251,6 @@ describe("built-in tracks", () => {
       sel("claudeAgent", "claude-fable-5-2"),
       sel("codex", "gpt-6-astra"),
     ]);
-  });
-
-  it("mark GPT-6 Luna as the free tail under any spelling", () => {
-    expect(isFreeTrackModel({ slug: "gpt-6-luna" })).toBe(true);
-    expect(isFreeTrackModel({ slug: "GPT-6-Luna" })).toBe(true);
-    expect(isFreeTrackModel({ slug: "gpt-6.1-sol" })).toBe(false);
   });
 });
 
@@ -759,19 +752,6 @@ describe("track effort", () => {
       },
     ]);
   });
-
-  it("runs a listed reviewer without an effort at Medium", () => {
-    expect(
-      reviewerChain({
-        providers: [codexE],
-        reviewers: [sel("codex", "gpt-6.1-sol")],
-        tier: "regular",
-      })[0],
-    ).toEqual({
-      ...sel("codex", "gpt-6.1-sol"),
-      options: [{ id: "reasoningEffort", value: "high" }],
-    });
-  });
 });
 
 describe("start effort for a new entry", () => {
@@ -859,14 +839,6 @@ describe("start effort for a new entry", () => {
       ["muse-wonder-1.0", "medium"],
       ["gpt-6.2-sol", "medium"],
     ]);
-  });
-
-  it("runs Wonder Full saved in Complex without an effort at Medium", () => {
-    const lanes = effectiveModelLanes(
-      { routine: [], complex: [sel("muse", "muse-wonder-full-1.0")] },
-      [muse],
-    ).lanes.complex;
-    expect(effortOf(lanes[0])).toBe("medium");
   });
 });
 

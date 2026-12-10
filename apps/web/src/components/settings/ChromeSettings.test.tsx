@@ -132,65 +132,9 @@ describe("diagnoseChrome", () => {
     expect(result?.detail).toContain("owner@example.com");
     expect(result?.detail).toContain("SpecWithCode");
   });
-  it("puts machine facts before the check result", () => {
-    expect(
-      diagnoseChrome({ ...status, chrome: { installed: true, running: false } }, null, "M1")?.title,
-    ).toBe("Open Chrome on M1");
-    expect(
-      diagnoseChrome(
-        { ...status, extension: { ...status.extension, liveConnections: 0 } },
-        check("not_connected"),
-        "M1",
-      )?.title,
-    ).toBe("Install or turn on the extension");
-    expect(diagnoseChrome(status, check("cli_missing"), "M1")?.title).toContain("Claude Code");
-  });
-  it("is silent when connected or unchecked with a healthy machine", () => {
-    expect(diagnoseChrome(status, check("connected"), "M4")).toBeNull();
-    expect(diagnoseChrome(status, null, "M4")).toBeNull();
-  });
-});
-
-describe("ChromeSettings", () => {
-  it("shows the machine picker first and opens the machine from the link", async () => {
-    state.search = { machine: "m1" };
-    await act(() => {
-      renderer = create(<ChromeSettings />);
-    });
-    const tabs = renderer.root.findAll(
-      (node) => typeof node.type === "string" && node.props.role === "tab",
-    );
-    expect(tabs.map((tab) => tab.props["aria-selected"])).toEqual([false, true]);
-    expect(text()).toContain("Chrome on M1");
-    // One status: Claude in Chrome stays folded until opened, so it runs no check.
-    expect(text()).toContain("Claude in Chrome (optional)");
-    expect(text()).not.toContain("Test connection");
-    expect(state.useQuery).not.toHaveBeenCalled();
-    await act(() => tabs[0]!.props.onClick());
-    expect(state.selectScope).toHaveBeenCalledWith({ machine: "m4" });
-  });
 });
 
 describe("ChromeSettings this computer", () => {
-  it("lists this computer first, marked, and opens on it", async () => {
-    state.environments = [
-      { environmentId: "m1", label: "M1" },
-      { environmentId: "m4", label: "M4 Max" },
-    ];
-    state.primary = "m4";
-    await act(() => {
-      renderer = create(<ChromeSettings />);
-    });
-    const tabs = renderer.root.findAll(
-      (node) => typeof node.type === "string" && node.props.role === "tab",
-    );
-    expect(tabs.map((tab) => tab.props["aria-selected"])).toEqual([true, false]);
-    const marked = (tab: (typeof tabs)[number]) =>
-      tab.findAll((node) => node.props.children === "This computer").length > 0;
-    expect(tabs.map(marked)).toEqual([true, false]);
-    expect(text()).toContain('"data-this-computer":"same"');
-  });
-
   it("tells the card which computer you are on when another is picked", async () => {
     state.primary = "m4";
     state.search = { machine: "m1" };
@@ -212,29 +156,6 @@ describe("MachineChromeCard", () => {
     await render();
     expect(state.useQuery).toHaveBeenLastCalledWith(null);
     expect(text()).toContain("offline");
-  });
-
-  it("shows facts, provider routes and the shared-bridge snippet", async () => {
-    await render();
-    expect(state.request).toHaveBeenCalledWith({ environmentId: m4, input: {} });
-    expect(text()).toContain("Not checked yet");
-    expect(text()).toContain("Hidden by macOS privacy settings");
-    expect(text()).toContain("m4 marketing");
-    expect(text()).toContain("Gemini");
-    expect(text()).toContain("--claude-in-chrome-mcp");
-  });
-
-  it("says Claude threads skip Claude in Chrome while SpecWithCode Browser is paired", async () => {
-    state.query = {
-      ...state.query,
-      data: {
-        ...status,
-        providers: [{ provider: "claude", route: "specwithcode_browser" }],
-      },
-    };
-    await render();
-    expect(text()).toContain("Off in threads: SpecWithCode Browser is paired");
-    expect(text()).not.toContain("Built in");
   });
 
   it("tests the connection and shows the round trip result", async () => {

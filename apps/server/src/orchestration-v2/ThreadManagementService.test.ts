@@ -203,15 +203,7 @@ it("derives thread management messages from structural error attributes", () => 
   const projectId = ProjectId.make("project:thread-management:errors");
   const threadId = ThreadId.make("thread:thread-management:errors");
   const runId = RunId.make("run:thread-management:errors");
-  const messageId = MessageId.make("message:thread-management:errors");
   const infrastructureCause = new Error("private sqlite detail");
-
-  const threadNotFound = new ThreadManagementService.ThreadManagementThreadNotFoundError({
-    projectId,
-    threadId,
-  });
-  expect(threadNotFound).toMatchObject({ projectId, threadId });
-  expect(threadNotFound.message).toBe(`Thread ${threadId} was not found in project ${projectId}.`);
 
   const runNotFound = new ThreadManagementService.ThreadManagementRunNotFoundError({
     threadId,
@@ -220,31 +212,6 @@ it("derives thread management messages from structural error attributes", () => 
   expect(runNotFound).toMatchObject({ threadId, runId });
   expect(runNotFound.message).toBe(`Run ${runId} does not belong to thread ${threadId}.`);
 
-  const archived = new ThreadManagementService.ThreadManagementThreadArchivedError({
-    threadId,
-  });
-  expect(archived).toMatchObject({ threadId });
-  expect(archived.message).toBe(`Thread ${threadId} is archived and cannot receive messages.`);
-
-  const notSteerable = new ThreadManagementService.ThreadManagementNoSteerableRunError({
-    threadId,
-    mode: "restart",
-  });
-  expect(notSteerable).toMatchObject({
-    threadId,
-    mode: "restart",
-  });
-  expect(notSteerable.message).toBe(
-    `Thread ${threadId} has no running turn that can be restarted.`,
-  );
-
-  const notInterruptible = new ThreadManagementService.ThreadManagementThreadNotInterruptibleError({
-    threadId,
-    runId,
-  });
-  expect(notInterruptible).toMatchObject({ threadId, runId });
-  expect(notInterruptible.message).toBe(`Run ${runId} is not currently interruptible.`);
-
   const listFailure = new ThreadManagementService.ThreadManagementProjectThreadsListError({
     projectId,
     cause: infrastructureCause,
@@ -252,16 +219,6 @@ it("derives thread management messages from structural error attributes", () => 
   expect(listFailure).toMatchObject({ projectId, cause: infrastructureCause });
   expect(listFailure.message).toBe(`Unable to list threads in project ${projectId}.`);
   expect(listFailure.message).not.toContain(infrastructureCause.message);
-
-  const durableProjectionFailure =
-    new ThreadManagementService.ThreadManagementDurableRunProjectionError({
-      threadId,
-      messageId,
-    });
-  expect(durableProjectionFailure).toMatchObject({ threadId, messageId });
-  expect(durableProjectionFailure.message).toBe(
-    `Message ${messageId} was accepted on thread ${threadId} without a durable run projection.`,
-  );
 });
 
 it.effect("classifies projection infrastructure failures separately from a missing thread", () => {

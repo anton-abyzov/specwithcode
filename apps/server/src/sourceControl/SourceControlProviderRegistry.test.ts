@@ -122,34 +122,6 @@ it.effect("routes GitHub remotes to the GitHub provider", () =>
   }),
 );
 
-it.effect("routes directly by provider kind for remote-first workflows", () =>
-  Effect.gen(function* () {
-    const registry = yield* makeRegistry({
-      remotes: [],
-    });
-
-    const provider = yield* registry.get("github");
-
-    assert.strictEqual(provider.kind, "github");
-  }),
-);
-
-it.effect("includes the request cwd when an unregistered provider is used", () =>
-  Effect.gen(function* () {
-    const registry = yield* makeRegistry({ remotes: [] });
-    const provider = yield* registry.get("unknown");
-
-    const error = yield* provider
-      .getChangeRequest({ cwd: "/repo", reference: "#42" })
-      .pipe(Effect.flip);
-
-    assert.strictEqual(error.provider, "unknown");
-    assert.strictEqual(error.operation, "getChangeRequest");
-    assert.strictEqual(error.cwd, "/repo");
-    assert.strictEqual(error.reference, "#42");
-  }),
-);
-
 it.effect("retains VCS detection failures with structured cwd context", () =>
   Effect.gen(function* () {
     const cause = new VcsRepositoryDetectionError({
@@ -171,18 +143,6 @@ it.effect("retains VCS detection failures with structured cwd context", () =>
     assert.strictEqual(error.detail, "Failed to detect source control provider.");
     assert.strictEqual(error.cause, cause);
     assert.equal(error.message.includes(cause.message), false);
-  }),
-);
-
-it.effect("routes GitLab remotes to the GitLab provider", () =>
-  Effect.gen(function* () {
-    const registry = yield* makeRegistry({
-      remotes: [{ name: "origin", url: "git@gitlab.com:group/project.git" }],
-    });
-
-    const provider = yield* registry.resolve({ cwd: "/repo" });
-
-    assert.strictEqual(provider.kind, "gitlab");
   }),
 );
 
@@ -277,18 +237,6 @@ it.effect("routes Bitbucket remotes to the Bitbucket provider", () =>
     const provider = yield* registry.resolve({ cwd: "/repo" });
 
     assert.strictEqual(provider.kind, "bitbucket");
-  }),
-);
-
-it.effect("routes Azure DevOps remotes to the Azure DevOps provider", () =>
-  Effect.gen(function* () {
-    const registry = yield* makeRegistry({
-      remotes: [{ name: "origin", url: "https://dev.azure.com/acme/project/_git/repo" }],
-    });
-
-    const provider = yield* registry.resolve({ cwd: "/repo" });
-
-    assert.strictEqual(provider.kind, "azure-devops");
   }),
 );
 

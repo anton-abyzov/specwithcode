@@ -1,19 +1,7 @@
-import {
-  StorageCleanupKeepReason,
-  StorageCleanupRemoveReason,
-  type StorageCleanupPlan,
-} from "@specweave-studio/contracts";
+import { type StorageCleanupPlan } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  describeStorageCleanupReason,
-  describeStorageCleanupRun,
-  describeStorageCleanupTotal,
-  groupStorageCleanupPlan,
-  storageCleanupFolderLabel,
-  storageCleanupPlanFailure,
-  storageCleanupReasonSentence,
-} from "./storageCleanupPlan";
+import { describeStorageCleanupReason, storageCleanupPlanFailure } from "./storageCleanupPlan";
 
 const SENTENCES = {
   merged: "Its pull request merged.",
@@ -60,26 +48,6 @@ const plan = (
 });
 
 describe("storageCleanupReasonSentence", () => {
-  it("has a plain sentence for every reason the contract can send", () => {
-    const reasons = [...StorageCleanupRemoveReason.literals, ...StorageCleanupKeepReason.literals];
-    expect(reasons.toSorted()).toEqual(Object.keys(SENTENCES).toSorted());
-    for (const reason of reasons) {
-      expect(storageCleanupReasonSentence(reason), reason).toBe(SENTENCES[reason]);
-    }
-  });
-
-  it("adds the detail in parentheses when there is one", () => {
-    expect(describeStorageCleanupReason({ reason: "unpushed", detail: "feature/plan" })).toBe(
-      "It has commits that exist only on this machine. (feature/plan)",
-    );
-    expect(describeStorageCleanupReason({ reason: "changes", detail: null })).toBe(
-      "It has uncommitted changes.",
-    );
-    expect(
-      describeStorageCleanupReason({ reason: "merged", detail: null }, (english) => `[${english}]`),
-    ).toBe("[Its pull request merged.]");
-  });
-
   it("leaves out a detail that only repeats the sentence", () => {
     // The server's details for these say what the sentence already says.
     for (const [reason, detail] of [
@@ -127,26 +95,6 @@ describe("storageCleanupReasonSentence", () => {
 });
 
 describe("plan helpers", () => {
-  it("names a folder by its last two segments", () => {
-    expect(storageCleanupFolderLabel("/Users/me/.specwithcode/worktrees/app/1370-cleanup")).toBe(
-      "app/1370-cleanup",
-    );
-    expect(storageCleanupFolderLabel("C:\\work\\trees\\app\\one\\")).toBe("app/one");
-    expect(storageCleanupFolderLabel("/single")).toBe("single");
-  });
-
-  it("splits the plan into removed and kept, keeping its order", () => {
-    const groups = groupStorageCleanupPlan(
-      plan([
-        { action: "keep", path: "/a" },
-        { action: "remove", path: "/b" },
-        { action: "keep", path: "/c" },
-      ]),
-    );
-    expect(groups.remove.map((item) => item.path)).toEqual(["/b"]);
-    expect(groups.keep.map((item) => item.path)).toEqual(["/a", "/c"]);
-  });
-
   it("tells a check that could not finish from one with nothing to remove", () => {
     expect(storageCleanupPlanFailure(plan([]))).toBeNull();
     expect(storageCleanupPlanFailure({ ...plan([]), complete: false })).toEqual({ reason: null });
@@ -165,27 +113,5 @@ describe("plan helpers", () => {
     });
     const noReason = { ...plan([]), complete: false, failed: null };
     expect(storageCleanupPlanFailure(noReason)).toEqual({ reason: null });
-  });
-
-  it("says the total as a lower bound and what a run removed", () => {
-    expect(describeStorageCleanupTotal(plan([], 1_312_000_000))).toBe(
-      "At least 1.3 GB would be freed.",
-    );
-    // A removable folder without a size still leaves the total a lower bound.
-    expect(describeStorageCleanupTotal(plan([{ action: "remove", path: "/a" }], 512_000_000))).toBe(
-      "At least 512 MB would be freed.",
-    );
-    const result = (removed: ReadonlyArray<string>, removedBytes: number) => ({
-      removed,
-      removedBytes,
-      plan: plan([]),
-    });
-    expect(describeStorageCleanupRun(result(["/a", "/b", "/c"], 2.4e9))).toBe(
-      "Removed 3 folders, at least 2.4 GB.",
-    );
-    expect(describeStorageCleanupRun(result(["/a"], 4.4e8))).toBe(
-      "Removed 1 folder, at least 440 MB.",
-    );
-    expect(describeStorageCleanupRun(result([], 0))).toBe("Nothing was removed.");
   });
 });

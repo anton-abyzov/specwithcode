@@ -1106,20 +1106,6 @@ it.effect("retry keeps device and agent consent unchanged", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("publishes update detail for the correct host", () =>
-  Effect.gen(function* () {
-    const { service } = yield* fixture();
-    const changes = yield* service.subscribe;
-    yield* service.configure({ enabled: true });
-    const states = yield* PubSub.takeAll(changes);
-    expect(
-      states.some(
-        (state) => state.hostStatuses.local?.detail === "Updating device hub from 0.9.0 to 0.10.1…",
-      ),
-    ).toBe(true);
-  }).pipe(Effect.scoped),
-);
-
 it.effect("host retry exposes actionable failure without internal IDs or diagnostics", () =>
   Effect.gen(function* () {
     const { service, settings } = yield* fixture(

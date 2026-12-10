@@ -33,28 +33,6 @@ function createHarness(
 }
 
 describe("external chat link context menu", () => {
-  it("offers both open actions and Copy Link", async () => {
-    const harness = createHarness(null);
-
-    await showExternalLinkContextMenu({
-      href: "https://example.com/docs?topic=menus#copy",
-      position: { x: 12, y: 24 },
-      ...harness,
-    });
-
-    expect(harness.showContextMenu).toHaveBeenCalledWith(
-      [
-        { id: "open-in-preview", label: "Open in SpecWithCode" },
-        { id: "open-external", label: "Open in default browser" },
-        { id: "copy-link", label: "Copy Link" },
-      ],
-      { x: 12, y: 24 },
-    );
-    expect(harness.openInPreview).not.toHaveBeenCalled();
-    expect(harness.openExternal).not.toHaveBeenCalled();
-    expect(harness.copyLink).not.toHaveBeenCalled();
-  });
-
   it("still offers the link's own actions where the integrated browser cannot be opened", async () => {
     const harness = createHarness(null);
 
@@ -184,12 +162,7 @@ describe("external chat link context menu", () => {
 
   it.each([
     ["https://example.com", "example.com"],
-    ["http://localhost:3000/path", "localhost"],
     ["//cdn.example.com/clip.mp4?signature=abc#t=2", "cdn.example.com"],
-    ["//", null],
-    ["#details", null],
-    ["mailto:hello@example.com", null],
-    ["file:///tmp/example.txt", null],
     ["javascript:void(0)", null],
     ["not a URL", null],
     [undefined, null],

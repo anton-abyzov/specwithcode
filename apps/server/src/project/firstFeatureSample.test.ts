@@ -136,21 +136,6 @@ describe("firstFeatureGuideAfterMark", () => {
   });
 });
 
-describe("firstFeatureSampleFiles", () => {
-  it("holds one page, its stylesheet, a node --test package, one test and a README", () => {
-    const files = FirstFeatureSample.firstFeatureSampleFiles("First <feature> 2");
-    assert.deepEqual(
-      files.map((file) => file.path),
-      ["README.md", "index.html", "style.css", "package.json", "page.test.js"],
-    );
-    const pkg = JSON.parse(files.find((file) => file.path === "package.json")!.contents);
-    assert.equal(pkg.scripts.test, "node --test");
-    const page = files.find((file) => file.path === "index.html")!.contents;
-    assert.include(page, "<h1>First &lt;feature&gt; 2</h1>");
-    assert.include(page, '<link rel="stylesheet" href="style.css">');
-  });
-});
-
 // The service over a real ProjectService, real git and in-memory settings.
 const layerGitWorkflow = Layer.unwrap(
   Effect.gen(function* () {

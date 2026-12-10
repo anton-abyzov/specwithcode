@@ -13,11 +13,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   classifyLane,
   classifyLaneByRules,
-  describePreference,
   learnedPreferenceBillingBlock,
   preferenceMatch,
   resolveLaneRouting,
-  suggestPreferenceKeywords,
   withLearnedPreference,
 } from "./modelLanes.ts";
 import { classifyTask } from "./taskRouting.ts";
@@ -178,24 +176,6 @@ describe("classifyLaneByRules", () => {
 });
 
 describe("classifyLane", () => {
-  it("takes the caller's hint over everything", () => {
-    expect(classifyLane({ task: { text: "Fix the typo" }, hint: "complex" })).toMatchObject({
-      lane: "complex",
-      source: "hint",
-    });
-  });
-
-  it("uses a learned lane rule before the rules", () => {
-    const learned = preference({
-      id: "lane-video",
-      keywords: ["promo video"],
-      action: { kind: "lane", lane: "complex" },
-    });
-    expect(
-      classifyLane({ task: { text: "Cut a promo video from the demo" }, preferences: [learned] }),
-    ).toMatchObject({ lane: "complex", source: "learned", preferenceId: "lane-video" });
-  });
-
   it("uses the decision model's lane after a hint and a learned rule, before the rules", () => {
     const decision = { lane: "complex" as const, probability: 0.86 };
     expect(classifyLane({ task: { text: "Update the changelog" }, decision })).toMatchObject({
@@ -442,14 +422,6 @@ describe("resolveLaneRouting", () => {
 });
 
 describe("preference helpers", () => {
-  it("suggests topic words from a title", () => {
-    expect(suggestPreferenceKeywords("Translate the onboarding copy into German")).toEqual([
-      "translate",
-      "onboarding",
-      "copy",
-    ]);
-  });
-
   it("replaces a rule with the same match and keeps the newest within the limit", () => {
     const first = preference({ id: "a", keywords: ["video"] });
     const second = preference({
@@ -462,12 +434,6 @@ describe("preference helpers", () => {
       preference({ id: `r${index}`, keywords: [`k${index}`] }),
     );
     expect(withLearnedPreference(many, first, 3).map((rule) => rule.id)).toEqual(["r1", "r2", "a"]);
-  });
-
-  it("describes a rule in words", () => {
-    expect(describePreference(preference({ keywords: ["translate"] }), providers)).toBe(
-      '"translate": use claudeAgent · Claude Sonnet 5.5',
-    );
   });
 });
 

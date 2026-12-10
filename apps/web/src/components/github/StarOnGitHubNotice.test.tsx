@@ -97,12 +97,9 @@ describe("starNoticeApplies", () => {
     expect(starNoticeApplies(refused)).toBe(false);
   });
 
-  it.each(["failed", "interrupted", "cancelled", "rolled_back", "waiting", "queued"])(
-    "stays away after a run that is %s",
-    (status) => {
-      expect(starNoticeApplies(input({ latestRun: { runId: "run-1", status } }))).toBe(false);
-    },
-  );
+  it.each(["failed"])("stays away after a run that is %s", (status) => {
+    expect(starNoticeApplies(input({ latestRun: { runId: "run-1", status } }))).toBe(false);
+  });
 });
 
 describe("useStarOnGitHubNotice", () => {

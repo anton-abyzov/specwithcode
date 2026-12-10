@@ -122,36 +122,4 @@ describe("homepage motion", () => {
     expect(frames.size).toBe(0);
     expect(mark.properties.get("--home-motion-state")).toBe("running");
   });
-
-  it("cancels pending work and ignores events after cleanup", () => {
-    const { hero, mark, track, observer } = fixture();
-    observer.report(mark, true);
-    observer.report(track, true);
-    movePointer(hero);
-    dispose?.();
-    observer.report(mark, true);
-    movePointer(hero);
-    reduced.dispatchEvent(new Event("change"));
-    expect(observer.disconnect).toHaveBeenCalledTimes(1);
-    expect(frames.size).toBe(0);
-    expect(mark.properties.get("--home-motion-state")).toBe("paused");
-    expect(track.properties.get("--home-motion-state")).toBe("paused");
-  });
-
-  it("runs marks and tracks without a caret", () => {
-    const hero = new ElementStub();
-    const field = new ElementStub();
-    const mark = new ElementStub();
-    field.children = [mark];
-    const track = new ElementStub();
-    dispose = startHomeMotion({ hero, field, tracks: [track] } as unknown as Parameters<
-      typeof startHomeMotion
-    >[0]);
-    const observer = observers[0]!;
-    expect(observer.observe).toHaveBeenCalledTimes(2);
-    observer.report(mark, true);
-    observer.report(track, true);
-    expect(mark.properties.get("--home-motion-state")).toBe("running");
-    expect(track.properties.get("--home-motion-state")).toBe("running");
-  });
 });

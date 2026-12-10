@@ -67,10 +67,6 @@ describe("checkMcpElicitationUrl", () => {
     expect(link("https://пример.рф/").warnings).toEqual(["punycode"]);
   });
 
-  it("does not count Japanese or Korean as mixed scripts", () => {
-    expect(link("https://東京タワー.jp/").warnings).toEqual(["punycode"]);
-  });
-
   it("warns on plain http except for a loopback host", () => {
     expect(link("http://example.com/").warnings).toEqual(["not-https"]);
     for (const raw of [

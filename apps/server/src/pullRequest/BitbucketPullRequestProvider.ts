@@ -1,5 +1,8 @@
 import * as Effect from "effect/Effect";
-import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@specweave-studio/contracts";
+import type {
+  PullRequestCapabilities,
+  PullRequestViewerPermissions,
+} from "@specweave-studio/contracts";
 
 import * as BitbucketPullRequestApi from "./BitbucketPullRequestApi.ts";
 import {

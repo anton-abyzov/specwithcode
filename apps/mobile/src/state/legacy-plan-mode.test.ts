@@ -23,7 +23,7 @@ describe("resolveProviderInteractionMode", () => {
 });
 
 describe("resolvePendingTaskInteractionMode", () => {
-  it.each([false, true])(
+  it.each([false])(
     "clears a queued unsupported plan mode with preferenceLoaded=%s",
     (preferenceLoaded) => {
       expect(

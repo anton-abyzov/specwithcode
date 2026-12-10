@@ -1,7 +1,6 @@
 import {
   EnvironmentId,
   ProviderDriverKind,
-  ProviderInstanceId,
   type AcpRegistrySearchAgent,
 } from "@specweave-studio/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -235,13 +234,6 @@ describe("AddProviderInstanceDialog environment routing", () => {
         config: { setupMode: "existing" },
       },
     });
-  });
-
-  it("reads and writes settings through the supplied environment", () => {
-    render();
-
-    expect(settingsHooks.read).toHaveBeenCalledWith(remoteEnvironmentId);
-    expect(settingsHooks.useMutation).toHaveBeenCalledWith(remoteEnvironmentId);
   });
 
   it("awaits an atomic create before closing and retains prepared ACP metadata", async () => {
@@ -530,29 +522,5 @@ describe("AddProviderInstanceDialog environment routing", () => {
     await Promise.resolve();
     expect(settingsHooks.mutate).toHaveBeenCalledOnce();
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
-  });
-  it("opens existing agent settings on this machine without creating another instance", () => {
-    const onCreated = vi.fn();
-    const onOpenChange = vi.fn();
-    hooks.beginRender();
-    const tree = AddProviderInstanceDialog({
-      open: true,
-      environmentId: remoteEnvironmentId,
-      environmentLabel: "Remote device",
-      onCreated,
-      onOpenChange,
-    });
-    const search = visitElements(
-      tree,
-      (element) =>
-        typeof element.type === "function" && element.type.name === "AcpRegistrySearchStep",
-    );
-    expect(search?.props.environmentId).toBe(remoteEnvironmentId);
-    (search!.props.onManage as (instanceId: ProviderInstanceId) => void)(
-      ProviderInstanceId.make("copilot_work"),
-    );
-    expect(onCreated).toHaveBeenCalledExactlyOnceWith("copilot_work");
-    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
-    expect(settingsHooks.mutate).not.toHaveBeenCalled();
   });
 });

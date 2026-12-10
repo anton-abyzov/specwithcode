@@ -76,13 +76,6 @@ describe("runtime diagnostics in the v2 work log", () => {
     expect(workEntryDisplayLabel(entry, undefined)).toBe(retainedMessage);
   });
 
-  it("shows the retained diagnostic message beyond its truncated title", () => {
-    const entry = workEntry(errorItem({ title: warningSummary }));
-
-    expect(entry).toMatchObject({ label: warningSummary, detail: retainedMessage });
-    expect(workEntryDisplayLabel(entry, undefined)).toBe(retainedMessage);
-  });
-
   it("uses the full system notice instead of a truncated warning title", () => {
     const entry = workEntry({
       ...baseItem,

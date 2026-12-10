@@ -643,6 +643,66 @@ it.effect("closes a secret request card's form when its run is recovered", () =>
   }).pipe(Effect.provide(layer));
 });
 
+it.effect("closes a pending access request card when its run is recovered", () => {
+  const threadId = ThreadId.make("thread_access_recovery");
+  const runId = RunId.make("run_access_recovery");
+  let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
+    null;
+  const projection = {
+    thread: { id: threadId },
+    runtimeRequests: [],
+    providerSessions: [],
+    providerTurns: [],
+    runs: [{ id: runId, status: "running", providerInstanceId: ProviderInstanceId.make("codex") }],
+    attempts: [],
+    nodes: [],
+    messages: [],
+    turnItems: [
+      {
+        id: "turn-item:access-request:recovery",
+        threadId,
+        runId,
+        type: "access_request",
+        status: "waiting",
+        accessStatus: "pending",
+      },
+    ],
+  } as unknown as OrchestrationV2ThreadProjection;
+  const layer = ProviderRuntimeRecovery.layer.pipe(
+    Layer.provide(ServerSettings.layerTest()),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getRecoveryThreadIds: () => Effect.succeed([threadId]),
+          getRuntimeRecoveryProjection: () => Effect.succeed(projection),
+        }),
+        Layer.mock(EventSink.EventSinkV2)({
+          commitCommand: (input) => {
+            committedInput = input;
+            return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
+          },
+        }),
+        IdAllocator.layer,
+        Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
+          runRecoveryOnce: Effect.succeed(false),
+        }),
+        Layer.mock(EffectOutbox.EffectOutboxV2)({
+          listByCommandId: () => Effect.succeed([]),
+          reconcileAfterProcessLoss: Effect.succeed({ requeued: 0, cancelled: 0 }),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    yield* (yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService).reconcile("startup");
+    const itemEvent = committedInput?.events.find((event) => event.type === "turn-item.updated");
+    const card = itemEvent?.type === "turn-item.updated" ? itemEvent.payload : null;
+    assert.equal(card?.status, "cancelled");
+    assert.equal(card?.type === "access_request" ? card.accessStatus : null, "cancelled");
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect("holds accepted queued work without cancelling its execution state after restart", () => {
   const threadId = ThreadId.make("thread_queued_restart");
   const runId = RunId.make("run_queued_restart");

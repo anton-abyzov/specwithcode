@@ -729,15 +729,6 @@ describe("DesignSystemService", () => {
     expect(rescan.status).toBe("not-rescannable");
   });
 
-  it("reports Figma desktop as off with how to turn it on", async () => {
-    const { run, runEither } = await setup();
-    expect((await run((service) => service.figmaStatus())).state).toBe("off");
-    const failure = await runEither((service) =>
-      service.propose(userCaller, { owner: project, from: { kind: "figma-desktop" } }),
-    );
-    expect(failure.detail).toContain("Enable desktop MCP server");
-  });
-
   it("checks an agent's scope itself, even when the roots would allow the owner", async () => {
     const { runEither } = await setup({ permissiveRoots: true });
     const other = { kind: "project" as const, projectId: OTHER };

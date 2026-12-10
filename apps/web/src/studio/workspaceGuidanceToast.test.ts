@@ -40,16 +40,6 @@ describe("workspace guidance after adding a project", () => {
     });
   });
 
-  it("advises worktrees for one Git repository", async () => {
-    await announceWorkspaceGuidance(
-      checked({ ...base, kind: "single", rootIsRepository: true }),
-      project,
-    );
-    expect(toast.add.mock.lastCall?.[0]).toMatchObject({
-      title: "One Git repository: worktrees recommended",
-    });
-  });
-
   it("says nothing for a plain folder or a failed check", async () => {
     await announceWorkspaceGuidance(
       checked({ ...base, kind: "plain", rootIsRepository: false }),

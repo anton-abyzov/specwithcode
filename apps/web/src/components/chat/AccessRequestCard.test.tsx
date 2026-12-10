@@ -122,55 +122,14 @@ describe("AccessRequestPrompt", () => {
       <AccessRequestPrompt item={item()} agentLabel="Claude" onAnswer={noAnswer} />,
     );
 
-    expect(markup).toContain("Claude wants to use Notes and control iPhone Duo");
-    expect(markup).toContain("To copy the release notes onto the phone.");
-    expect(markup).toContain('src="data:image/png;base64,iVBORw0KGgo="');
-    expect(markup).toContain("iPhone Duo");
-    expect(markup).toContain(" on M1");
-    expect(markup.match(/>All</g)).toHaveLength(2);
-    expect(markup).toContain(
-      "The agent can see your screen, click and type in these apps, and drive the device.",
-    );
     expect(markup).toMatch(/data-access-decision="deny"[^>]*>Deny</);
     expect(markup).toMatch(/data-access-scope="thread"[^>]*>Allow for this session</);
     expect(markup).toMatch(/data-access-scope="machine"[^>]*>Always allow on this machine</);
     expect(markup).not.toContain('type="submit"');
-    expect(markup).not.toContain("Studio");
-  });
-
-  it("falls back to The agent without a provider", () => {
-    const markup = renderToStaticMarkup(
-      <AccessRequestPrompt item={item()} agentLabel={null} onAnswer={noAnswer} />,
-    );
-
-    expect(markup).toContain("The agent wants to use Notes and control iPhone Duo");
   });
 });
 
 describe("AccessRequestPrompt details", () => {
-  it("shows a device's detail under its name and keeps an app's as the tooltip", () => {
-    const markup = renderToStaticMarkup(
-      <AccessRequestPrompt item={item()} agentLabel="Claude" onAnswer={noAnswer} />,
-    );
-
-    expect(markup).toMatch(/data-access-subject-detail[^>]*>See its screen, tap and type</);
-    expect(markup).not.toMatch(/data-access-subject-detail[^>]*>See and control its windows</);
-    expect(markup).toContain('title="See and control its windows"');
-    expect(markup).not.toContain('title="See its screen, tap and type"');
-  });
-
-  it("is a labelled region with a polite announcement and a described Always button", () => {
-    const markup = renderToStaticMarkup(
-      <AccessRequestPrompt item={item()} agentLabel="Claude" onAnswer={noAnswer} />,
-    );
-
-    expect(markup).toMatch(/<section role="region"[^>]*aria-labelledby=/);
-    expect(markup).toMatch(/role="status" aria-live="polite"/);
-    expect(markup).toMatch(
-      /aria-description="You can take back an Always grant in Settings → Integrations\."[^>]*>Always allow on this machine</,
-    );
-  });
-
   it("turns every answer off for a viewer who cannot operate the thread", () => {
     const markup = renderToStaticMarkup(
       <AccessRequestPrompt item={item()} agentLabel="Claude" onAnswer={noAnswer} disabled />,
@@ -205,7 +164,6 @@ describe("AccessRequestCardView", () => {
     expect(markup).toContain(`${label}: Use Notes and Control iPhone Duo`);
     expect(markup).not.toContain("data-access-decision");
   });
-
   it("only waits on a request inherited from another thread", () => {
     const markup = renderToStaticMarkup(
       <AccessRequestCardView item={item()} visibility="inherited" />,

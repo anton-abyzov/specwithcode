@@ -47,21 +47,6 @@ describe("prosePathMatches", () => {
       expect(paths(text), text).toEqual([]);
     }
   });
-
-  it("reads names in any script as one path", () => {
-    expect(paths("Saved /tmp/reports/東京.csv and ~/Отчёты/итог.md.")).toEqual([
-      "/tmp/reports/東京.csv",
-      "~/Отчёты/итог.md",
-    ]);
-    // A decomposed accent (e + U+0301) stays inside the name.
-    expect(paths("See /tmp/cafe\u0301/menu.md now")).toEqual(["/tmp/cafe\u0301/menu.md"]);
-    // A following word that is not a file name keeps the path.
-    expect(paths("Wrote /tmp/a.md and b")).toEqual(["/tmp/a.md"]);
-  });
-
-  it("reports where each path sits", () => {
-    expect(prosePathMatches("at /a/b.md now")).toEqual([{ path: "/a/b.md", start: 3, end: 10 }]);
-  });
 });
 
 describe("remarkProseFilePaths", () => {

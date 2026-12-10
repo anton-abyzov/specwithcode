@@ -619,7 +619,10 @@ export const nodeTerminalPathFs: TerminalPathFs = {
   setLink: async (path, target) => {
     const dir = NodePath.dirname(path);
     await NodeFSP.mkdir(dir, { recursive: true });
-    const temporary = NodePath.join(dir, `.${NodePath.basename(path)}.swc-${NodeCrypto.randomUUID()}`);
+    const temporary = NodePath.join(
+      dir,
+      `.${NodePath.basename(path)}.swc-${NodeCrypto.randomUUID()}`,
+    );
     await NodeFSP.symlink(target, temporary);
     try {
       await NodeFSP.rename(temporary, path);

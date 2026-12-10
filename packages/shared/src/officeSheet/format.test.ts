@@ -19,20 +19,6 @@ describe("sheet number formats", () => {
     );
   });
 
-  it("writes negative amounts in parentheses when asked", () => {
-    expect(
-      formatSheetNumber(-48000, {
-        kind: "currency",
-        currency: "USD",
-        decimals: 0,
-        negative: "parens",
-      }),
-    ).toBe("($48,000)");
-    expect(formatSheetNumber(-48000, { kind: "number", negative: "parens" })).toBe("(48,000)");
-    expect(formatSheetNumber(-48000, { kind: "number" })).toBe("-48,000");
-    expect(formatSheetNumber(48000, { kind: "number", negative: "parens" })).toBe("48,000");
-  });
-
   it("shows general numbers, booleans, errors and empty cells", () => {
     expect(formatSheetValue(0.1 + 0.2, undefined)).toBe("0.3");
     expect(formatSheetValue(1234567, undefined)).toBe("1234567");

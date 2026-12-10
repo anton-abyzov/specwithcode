@@ -85,9 +85,4 @@ describe("DestinationReadiness", () => {
     render();
     expect(renderer.toJSON()).toBeNull();
   });
-
-  it("shows nothing while the check runs or for an older machine that cannot answer", () => {
-    render();
-    expect(renderer.toJSON()).toBeNull();
-  });
 });

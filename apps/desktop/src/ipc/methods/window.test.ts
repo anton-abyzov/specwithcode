@@ -245,20 +245,6 @@ describe("getLocalEnvironmentBootstraps", () => {
 });
 
 describe("getWindowFullscreenState", () => {
-  it.effect("reads the current native window state", () => {
-    const window = { isFullScreen: () => true } as Electron.BrowserWindow;
-
-    return Effect.gen(function* () {
-      assert.isTrue(yield* getWindowFullscreenState.handler());
-    }).pipe(
-      Effect.provide(
-        Layer.mock(ElectronWindow.ElectronWindow)({
-          currentMainOrFirst: Effect.succeedSome(window),
-        }),
-      ),
-    );
-  });
-
   it.effect("answers each app window about itself, not about the main window", () => {
     const mainWindow = { isFullScreen: () => false } as Electron.BrowserWindow;
     const projectWindow = { isFullScreen: () => true } as Electron.BrowserWindow;
@@ -383,32 +369,6 @@ describe("pickProjectFavicon", () => {
       }),
       DesktopAppSettings.layerTest(settings),
     );
-
-  it.effect("opens a single-image picker from the project directory", () =>
-    Effect.gen(function* () {
-      const pickFiles = vi.fn(() => Effect.succeed(["/pictures/icon.png"]));
-      const result = yield* pickProjectFavicon
-        .handler("/project")
-        .pipe(Effect.provide(pickerLayer(pickFiles)));
-
-      assert.strictEqual(result, "/pictures/icon.png");
-      assert.deepEqual(pickFiles.mock.calls, [
-        [
-          {
-            owner: Option.none(),
-            defaultPath: Option.some("/project"),
-            multiple: false,
-            filters: [
-              {
-                name: "Images",
-                extensions: ["avif", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"],
-              },
-            ],
-          },
-        ],
-      ]);
-    }),
-  );
 
   it.effect("does not open a picker while the local environment is off", () =>
     Effect.gen(function* () {

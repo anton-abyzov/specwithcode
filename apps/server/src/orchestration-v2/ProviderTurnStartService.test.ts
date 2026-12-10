@@ -46,7 +46,6 @@ import * as ProjectContextDelivery from "../project/ProjectContextDelivery.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
-import { AcpRegistryError } from "../provider/acp/AcpRegistrySupport.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "./IdAllocator.ts";
@@ -1134,30 +1133,6 @@ effectIt.effect("terminalizes a starting run when its provider session cannot op
   }),
 );
 
-effectIt.effect("shows the native admission reason instead of nested session identifiers", () =>
-  Effect.gen(function* () {
-    const detail =
-      "The native provider status check failed. Refresh Providers on this machine and try again.";
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      openFailure: new ProviderAdapterOpenSessionError({
-        driver: ProviderDriverKind.make("codex"),
-        providerSessionId: ProviderSessionId.make("shared-fixture"),
-        cause: new ProviderSetupError({
-          instanceId: ProviderInstanceId.make("codex"),
-          operation: "session",
-          detail,
-        }),
-      }),
-    });
-    yield* harness.start;
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-    expect(harness.projection().turnItems).toMatchObject([
-      { type: "error", failure: { message: detail } },
-    ]);
-  }),
-);
-
 effectIt.effect(
   "retains typed native quota denial and reset without retrying session creation",
   () =>
@@ -1223,43 +1198,6 @@ effectIt.effect(
         },
       ]);
     }),
-);
-
-effectIt.effect("names the innermost reason of an ACP session that could not open", () =>
-  Effect.gen(function* () {
-    // The live chain: session manager, adapter, ACP spawn, then the registry
-    // error that says what is wrong, with no setup marker on the way.
-    const detail =
-      "GitHub Copilot 1.0.101 is not prepared. Use Install / update agent in Settings → Providers.";
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      openFailure: new ProviderAdapterOpenSessionError({
-        driver: ProviderDriverKind.make("acpRegistry"),
-        providerSessionId: ProviderSessionId.make("provider-session:internal-fixture"),
-        cause: new EffectAcpErrors.AcpSpawnError({
-          command: "github-copilot-cli",
-          // The raw cause names a local path; the registry's own detail wins.
-          cause: new AcpRegistryError({
-            reason: "runner_unavailable",
-            detail,
-            cause: new Error(
-              "ENOENT: no such file or directory, open '/Users/x/.specwithcode/acp/index.json'",
-            ),
-          }),
-        }),
-      }),
-    });
-
-    yield* harness.start;
-
-    expect(harness.projection().turnItems).toMatchObject([
-      {
-        type: "error",
-        title: "Provider session failed to open",
-        failure: { class: "provider_error", code: "provider_open_failed", message: detail },
-      },
-    ]);
-  }),
 );
 
 effectIt.effect("falls back to curated guidance when only id-bearing wrappers speak", () =>
@@ -1338,18 +1276,6 @@ effectIt.effect("settles on the first attempt when the thread's folder is missin
         message: new ProviderWorkspaceMissingError({ threadId: "thread-missing", cwd }).message,
       },
     });
-  }),
-);
-
-effectIt.effect("keeps a deliberate plain-string session-open reason", () =>
-  Effect.gen(function* () {
-    const reason =
-      "Project permissions changed. The active turn must finish before this session can restart.";
-    const harness = makeLocalCommandHarness({ text: "Continue", openFailure: reason });
-    yield* harness.start;
-    expect(harness.projection().turnItems).toMatchObject([
-      { type: "error", failure: { message: reason } },
-    ]);
   }),
 );
 

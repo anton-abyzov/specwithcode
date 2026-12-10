@@ -295,30 +295,6 @@ describe("artifactAppShimCodeRequirement", () => {
   });
 });
 
-describe("artifactAppShimMenuTemplate", () => {
-  it("names the app menu after the page and wires its own actions", () => {
-    const calls: Array<string> = [];
-    const template = ArtifactAppShims.artifactAppShimMenuTemplate("Board", {
-      showInFinder: () => calls.push("finder"),
-      uninstall: () => calls.push("uninstall"),
-    });
-    assert.deepEqual(
-      template.map((menu) => menu.label),
-      ["Board", "Edit", "View", "Window"],
-    );
-    const appMenu = template[0]!.submenu as Array<Electron.MenuItemConstructorOptions>;
-    assert.deepEqual(
-      appMenu.filter((item) => item.role !== undefined).map((item) => item.role),
-      ["about", "hide", "hideOthers", "unhide", "quit"],
-    );
-    assert.equal(appMenu.find((item) => item.role === "quit")?.label, "Quit Board");
-    for (const item of appMenu) {
-      (item.click as (() => void) | undefined)?.();
-    }
-    assert.deepEqual(calls, ["finder", "uninstall"]);
-  });
-});
-
 describe("ArtifactAppShims", () => {
   it.effect("does nothing off macOS or without a shim loader", () =>
     Effect.gen(function* () {

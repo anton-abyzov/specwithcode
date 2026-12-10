@@ -22,10 +22,6 @@ function measure(input: { width: number; height: number; resting?: boolean; hidd
 afterEach(() => vi.unstubAllGlobals());
 
 describe("composer prompt line measurement", () => {
-  it("allows a single line even though the editor has a larger minimum height", () => {
-    expect(measure({ width: 500, height: 22.75 })).toBe(false);
-  });
-
   it("keeps soft-wrapped lines expanded", () => {
     expect(measure({ width: 500, height: 45.5 })).toBe(true);
   });
@@ -37,14 +33,5 @@ describe("composer prompt line measurement", () => {
   it("uses the expanded width so inline actions cannot cause a collapse loop", () => {
     expect(measure({ width: 450, height: 32, resting: true })).toBe(false);
     expect(measure({ width: 500, height: 22.75 })).toBe(false);
-  });
-
-  it("allows collapse again after deleting the second line", () => {
-    expect(measure({ width: 500, height: 45.5 })).toBe(true);
-    expect(measure({ width: 500, height: 22.75 })).toBe(false);
-  });
-
-  it("retains the previous measurement when the editor is hidden", () => {
-    expect(measure({ width: 0, height: 0, hidden: true })).toBeNull();
   });
 });

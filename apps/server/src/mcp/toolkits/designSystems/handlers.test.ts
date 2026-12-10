@@ -177,23 +177,6 @@ it.effect("scans the thread's project and leaves a proposal for the user to revi
   }).pipe(Effect.provide(layerFor(scope))),
 );
 
-it.effect("proposes the strongest suggestion by default, not the first by key", () =>
-  Effect.gen(function* () {
-    const result = (yield* call("design_system_scan", {})) as {
-      scan: { suggestions: Array<{ key: string }> };
-      proposal: { name: string };
-    };
-    // By key app-web comes first; the UI kit holds the tokens, components and light/dark.
-    expect(result.scan.suggestions.map((suggestion) => suggestion.key)).toEqual([
-      "pkg:repositories/acme/uikit",
-      "pkg:repositories/acme/app-web",
-      "pkg:repositories/acme/status-site",
-    ]);
-    expect(result.proposal.name).toBe("uikit");
-    expect(written).toEqual([]);
-  }).pipe(Effect.provide(layerFor(scope, umbrella))),
-);
-
 it.effect("refuses an MCP client outside a thread", () =>
   Effect.gen(function* () {
     expect(yield* call("design_system_scan", {})).toMatchObject({

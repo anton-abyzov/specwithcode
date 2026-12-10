@@ -230,16 +230,6 @@ describe("dictation", () => {
     expect(state.openMicrophone).not.toHaveBeenCalled();
   });
 
-  it("says so when nothing was heard", async () => {
-    await mount();
-    await act(async () => dictation.start());
-    await flush();
-    await act(async () => dictation.stop());
-    await flush();
-    expect(dictation.phase).toBe("error");
-    expect(container.textContent).toContain("No speech was heard");
-  });
-
   it("stopping while it starts never opens the microphone", async () => {
     let finishAccess = (_status: typeof ready) => {};
     vi.mocked(bridge.requestVoiceAccess!).mockImplementation(

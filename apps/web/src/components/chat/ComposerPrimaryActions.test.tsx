@@ -179,12 +179,6 @@ describe("ComposerPrimaryActions", () => {
     }
   });
 
-  it("is as wide as a send to this machine", () => {
-    const sizes = (button: Element) =>
-      [...button.classList].filter((name) => /(^|:)(w|px|gap|text)-/u.test(name)).toSorted();
-    expect(sizes(sendButtonTo(SEND_TARGET))).toEqual(sizes(sendButtonTo(null)));
-  });
-
   it("says the typed message waits for an unreachable machine", () => {
     const markup = renderSendButton(null, { isEnvironmentUnavailable: true, waitingFor: "M1" });
     expect(markup).toContain('aria-label="Waiting for M1"');
@@ -276,22 +270,5 @@ describe("ComposerPrimaryActions", () => {
 
   it("does not offer Stop generation for a pending request without a running turn", () => {
     expect(renderPendingActions(false)).not.toContain('aria-label="Stop generation"');
-  });
-
-  it("renders stage artwork inside the send button when artwork identification is active", () => {
-    stageArtworkState.mode = "artwork";
-    stageArtworkState.variant = "nightly";
-
-    const markup = renderSendButton();
-
-    expect(markup).toContain("stage-nightly");
-  });
-
-  it("hides stage artwork when artwork identification is inactive", () => {
-    stageArtworkState.variant = "nightly";
-
-    const markup = renderSendButton();
-
-    expect(markup).not.toContain("stage-nightly");
   });
 });

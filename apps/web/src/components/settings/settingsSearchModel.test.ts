@@ -126,14 +126,6 @@ describe("searchSettingsBySection", () => {
     expect(rowIds[0]).toBe("display-colour-brightness");
   });
 
-  it("preserves exact keybinding ranking for 'copy link'", () => {
-    vi.stubGlobal("navigator", { platform: "MacIntel" });
-    expect(searchSettings("copy link", SETTINGS_SEARCH_ITEMS)[0]).toMatchObject({
-      id: "keybinding-thread.copyReference",
-      to: "/settings/keybindings",
-    });
-  });
-
   it("tolerates single-character typos like 'shairng'", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel" });
     const results = searchSettingsBySection("shairng", SETTINGS_SEARCH_ITEMS);

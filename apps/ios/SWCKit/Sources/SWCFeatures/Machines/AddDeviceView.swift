@@ -73,7 +73,7 @@ struct AddDeviceView: View {
        "Sign in as \(account).",
        "Your machines show up on the phone by themselves."]
     case .computer:
-      ["Open specwithcode.com/download and install SpecWithCode.",
+      ["Open specwithcode.com/download and install Persi.",
        "Sign in as \(account).",
        "Pick your main machine and press Allow there. It shows up here by itself."]
     }
@@ -86,6 +86,6 @@ struct AddDeviceView: View {
   static func fallbackFooter(signedIn: Bool) -> String {
     signedIn
       ? "Cannot use Connect? Pair over your own network with the code from Settings > Machines on the computer."
-      : "Sign in to SpecWithCode Connect in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
+      : "Sign in to Persi Connect in Settings to add devices with your account, or pair a machine with the code from Settings > Machines on the computer."
   }
 }

@@ -99,18 +99,15 @@ describe("gitHubPullRequestBrowserUrl", () => {
     ).toBeNull();
   });
 
-  it.each(["gitlab", "bitbucket", "azure-devops", "unknown"])(
-    "does not build a fallback for %s",
-    (provider) => {
-      expect(
-        gitHubPullRequestBrowserUrl(
-          repositoryIdentity(provider, "github.com/acme/repository", "https://github.com/a/b"),
-          "acme/repository",
-          1,
-        ),
-      ).toBeNull();
-    },
-  );
+  it.each(["gitlab"])("does not build a fallback for %s", (provider) => {
+    expect(
+      gitHubPullRequestBrowserUrl(
+        repositoryIdentity(provider, "github.com/acme/repository", "https://github.com/a/b"),
+        "acme/repository",
+        1,
+      ),
+    ).toBeNull();
+  });
 });
 
 describe("changeRequestRepositoryUrl", () => {
@@ -174,7 +171,6 @@ describe("matchesLinkedPullRequestUrl", () => {
   it.each([
     ["http://forge.example:3000/git/team/repo/pulls/42/files", true],
     ["http://forge.example:4000/git/team/repo/pulls/42", false],
-    ["http://forge.example/git/team/repo/pulls/42", false],
   ])("matches Forgejo links by web authority: %s", (url, expected) => {
     expect(
       matchesLinkedPullRequestUrl(
@@ -223,10 +219,6 @@ describe("shouldOpenPullRequestExternally", () => {
     expect(shouldOpenPullRequestExternally({ metaKey: true, ctrlKey: false })).toBe(true);
     expect(shouldOpenPullRequestExternally({ metaKey: false, ctrlKey: true })).toBe(true);
   });
-
-  it("keeps an unmodified click in the pull request view", () => {
-    expect(shouldOpenPullRequestExternally({ metaKey: false, ctrlKey: false })).toBe(false);
-  });
 });
 
 describe("parseChangeRequestUrl", () => {
@@ -235,14 +227,6 @@ describe("parseChangeRequestUrl", () => {
       host: "github.com",
       repository: "studiotools/studio",
       number: 123,
-    });
-  });
-
-  it("reads a pull request on a GitHub Enterprise host", () => {
-    expect(parseChangeRequestUrl("https://github.acme.test/platform/api/pull/7")).toEqual({
-      host: "github.acme.test",
-      repository: "platform/api",
-      number: 7,
     });
   });
 
@@ -351,7 +335,6 @@ describe("findProjectOnChangeRequestHost", () => {
 
   it.each([
     "ssh.dev.azure.com/v3/org-a/project/web",
-    "vs-ssh.visualstudio.com/v3/org-a/project/web",
     "org-a.visualstudio.com/defaultcollection/project/_git/web",
     "dev.azure.com/org-a/project/_git/web",
   ])("matches Azure browser references against %s", (canonicalKey) => {

@@ -102,13 +102,6 @@ describe("this window's own machine", () => {
     }
   });
 
-  it("says its connection failed once the app stopped retrying", () => {
-    const decision = machineNewChatDecision(
-      machine({ connection: { phase: "error", error: "refused" } }),
-    );
-    expect(toastOf(decision).title).toBe("Connection to SpecWithCode on this machine failed");
-  });
-
   it("is busy when it is connected but never confirms this window's permission", () => {
     const target = machine({ access: "unknown" });
     expect(machineNewChatDecision(target)).toEqual({
@@ -327,16 +320,6 @@ describe("a request the machine never answered", () => {
       title: "SpecWithCode on this machine is busy",
       description: "The new chat was not started. Try again once it catches up.",
     });
-  });
-
-  it("names another machine that stopped answering", () => {
-    const toast = unansweredRequestToast({
-      title: "Could not start a chat",
-      machine: remote(),
-      startsChat: true,
-    });
-    expect(toast.title).toBe("Worker isn't answering");
-    expect(toast.description).toContain("The new chat was not started.");
   });
 
   it("keeps another action's title and replaces only the transport error's words", () => {

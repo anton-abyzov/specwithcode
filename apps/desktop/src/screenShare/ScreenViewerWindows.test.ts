@@ -85,21 +85,6 @@ describe("a screen viewer window per machine (1519 AC-01)", () => {
     expect(r.windows.owns(r.made[0]!.window.webContents.id)).toBe(true);
   });
 
-  it("gives two machines two windows, each shown in its own", async () => {
-    const r = rig();
-    expect(await r.windows.open("env-m1", "m1")).toBe("opened");
-    expect(await r.windows.open("env-m5", "M5")).toBe("opened");
-    expect(r.made.map((entry) => entry.title)).toEqual(["Screen of m1", "Screen of M5"]);
-    const [first, second] = r.made.map((entry) => entry.window);
-    expect(first).not.toBe(second);
-    expect(r.registry.ownerOf("env-m1")).toBe(first!.webContents.id);
-    expect(r.registry.ownerOf("env-m5")).toBe(second!.webContents.id);
-    // Asking for the second again brings that one forward, not the first.
-    expect(await r.windows.open("env-m5", "M5")).toBe("focused");
-    expect(r.revealed.at(-1)).toBe(second);
-    expect(r.made).toHaveLength(2);
-  });
-
   it("opens a new window once the machine's window closed", async () => {
     const r = rig();
     await r.windows.open("env-m1", "m1");

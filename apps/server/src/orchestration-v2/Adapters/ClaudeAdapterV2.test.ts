@@ -215,7 +215,8 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.include(options.systemPrompt.append, "Environment marker\nProject marker");
     assert.include(options.systemPrompt.append, "headless: true");
     assert.equal(options.extraArgs?.["append-subagent-system-prompt"], options.systemPrompt.append);
-    assert.include(options.settings, { enableWorkflows: true, ultracode: true });
+    // Sonnet 4.6 offers no Ultracode, so Automatic leaves it off (1745).
+    assert.include(options.settings, { enableWorkflows: true, ultracode: false });
     assert.equal(options.systemPrompt.snapshot, false);
     assert.deepEqual(options.settingSources, ["user", "project", "local"]);
   });
@@ -421,6 +422,10 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.include(settings("on-request", [{ id: "effort", value: "high" }]).settings, {
       ultracode: false,
     });
+    // Unset on a model that offers Ultracode follows Automatic.
+    assert.include(settings("automatic", [{ id: "effort", value: "medium" }]).settings, {
+      ultracode: true,
+    });
   });
 
   it("makeClaudeQueryOptions enforces disabled workflow despite advanced native launch flags", () => {
@@ -616,6 +621,21 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     });
     assert.isTrue(Object.hasOwn(explicit.extraArgs ?? {}, "chrome"));
     assert.isFalse(Object.hasOwn(explicit.extraArgs ?? {}, "no-chrome"));
+  });
+
+  it("drops an explicit --chrome launch arg when team rules refuse Claude in Chrome", () => {
+    const refused = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "chrome-thread",
+      resume: false,
+      cwd: "/workspace",
+      claudeInChromeDefault: true,
+      claudeInChromeRefused: true,
+      settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--chrome" },
+    });
+    assert.isFalse(Object.hasOwn(refused.extraArgs ?? {}, "chrome"));
+    assert.isTrue(Object.hasOwn(refused.extraArgs ?? {}, "no-chrome"));
+    assert.isNull(refused.extraArgs?.["no-chrome"]);
   });
 
   it("preserves an explicit omitted thinking display", () => {
@@ -11580,33 +11600,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           },
           { objective: condition, status: "complete", checks: 1 },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
-    );
-
-    it.effect("caps a long goal check reason at 500 characters", () =>
-      Effect.gen(function* () {
-        const harness = yield* makeWakeHarness;
-        const condition = "every star is labelled";
-        yield* harness.runtime.startTurn(
-          makeClaudeTestTurnInput({
-            threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now: yield* DateTime.now,
-            attemptId: RunAttemptId.make("goal-cap-attempt"),
-            text: `/goal ${condition}`,
-            attachments: [],
-          }),
-        );
-        for (const frame of [
-          syntheticFrame("goal-cap-set", `Goal set: ${condition}`),
-          stopHookFeedback("goal-cap-check", condition, "y".repeat(2_000)),
-          makeResultFrame({ uuid: "goal-cap-result", result: "Still working." }),
-        ]) {
-          yield* Queue.offer(harness.sdkMessages, frame);
-        }
-        yield* Queue.take(harness.terminalReceipts);
-        const checked = goalStatuses(harness.events).find((goal) => goal.checks === 1);
-        assert.equal(checked?.lastCheck, `${"y".repeat(499)}…`);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
     );
 

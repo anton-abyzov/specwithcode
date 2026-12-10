@@ -83,7 +83,11 @@ describe("relationships the writer keeps", () => {
       { blocks: [{ type: "paragraph", runs: [{ text: "x", href: "https://example.com" }] }] },
       { base },
     );
-    const rels = await (await JSZip.loadAsync(saved)).file("word/_rels/document.xml.rels")!.async("string");
+    const rels = await (
+      await JSZip.loadAsync(saved)
+    )
+      .file("word/_rels/document.xml.rels")!
+      .async("string");
     expect(rels).toContain('Id="rIdFooter"');
     expect(rels).toContain("https://example.com");
     expect(rels.indexOf("https://example.com")).toBeLessThan(rels.lastIndexOf("</Relationships>"));
@@ -105,7 +109,10 @@ describe("relationships the writer keeps", () => {
 
 describe("block limits on reopen", () => {
   it("refuses a document whose table spacers would push it past the limit", async () => {
-    const table = { type: "table" as const, rows: [{ cells: [{ paragraphs: [[{ text: "c" }]] }] }] };
+    const table = {
+      type: "table" as const,
+      rows: [{ cells: [{ paragraphs: [[{ text: "c" }]] }] }],
+    };
     const blocks: OfficeDocument["blocks"] = [
       ...Array.from({ length: DOCUMENT_LIMITS.blocks - 2 }, () => ({
         type: "paragraph" as const,
@@ -131,8 +138,13 @@ describe("block limits on reopen", () => {
       const zip = await JSZip.loadAsync(base);
       const xml = await zip.file("word/document.xml")!.async("string");
       const body =
-        paragraph.repeat(DOCUMENT_LIMITS.blocks - 1) + listItem.replace('w:val="1"/>', `w:val="${numId}"/>`) + paragraph;
-      zip.file("word/document.xml", xml.replace(/<w:body>[\s\S]*?(<w:sectPr)/, `<w:body>${body}$1`));
+        paragraph.repeat(DOCUMENT_LIMITS.blocks - 1) +
+        listItem.replace('w:val="1"/>', `w:val="${numId}"/>`) +
+        paragraph;
+      zip.file(
+        "word/document.xml",
+        xml.replace(/<w:body>[\s\S]*?(<w:sectPr)/, `<w:body>${body}$1`),
+      );
       return zip.generateAsync({ type: "uint8array" });
     })();
     const opened = await openDocxForEditing(bytes);
@@ -149,7 +161,10 @@ describe("numbered lists", () => {
     const zip = await JSZip.loadAsync(base);
     const numbering = await zip.file("word/numbering.xml")!.async("string");
     expect(numbering).toContain('<w:startOverride w:val="1"/>');
-    zip.file("word/numbering.xml", numbering.replaceAll('<w:startOverride w:val="1"/>', '<w:startOverride w:val="7"/>'));
+    zip.file(
+      "word/numbering.xml",
+      numbering.replaceAll('<w:startOverride w:val="1"/>', '<w:startOverride w:val="7"/>'),
+    );
     const opened = await openDocxForEditing(await zip.generateAsync({ type: "uint8array" }));
     expect(opened.lossOnSave).toContain("Numbered lists that start past 1 (they start at 1)");
     expect((await openDocxForEditing(base)).lossOnSave).toEqual([]);
@@ -171,7 +186,11 @@ describe("round 4 neighbours", () => {
       { blocks: [{ type: "paragraph", runs: [{ text: "x", href: "https://example.com" }] }] },
       { base },
     );
-    const rels = await (await JSZip.loadAsync(saved)).file("word/_rels/document.xml.rels")!.async("string");
+    const rels = await (
+      await JSZip.loadAsync(saved)
+    )
+      .file("word/_rels/document.xml.rels")!
+      .async("string");
     const comment = rels.indexOf("<!--");
     expect(rels.indexOf("https://example.com")).toBeGreaterThan(-1);
     expect(rels.indexOf("https://example.com")).toBeLessThan(comment);
@@ -189,7 +208,10 @@ describe("round 4 neighbours", () => {
           .replace("</Types>", "</ct:Types>"),
       );
     });
-    const saved = await buildDocx({ blocks: [{ type: "image", src: `data:image/png;base64,${PNG}` }] }, { base });
+    const saved = await buildDocx(
+      { blocks: [{ type: "image", src: `data:image/png;base64,${PNG}` }] },
+      { base },
+    );
     const types = await (await JSZip.loadAsync(saved)).file("[Content_Types].xml")!.async("string");
     expect(types).toMatch(/<ct:Default Extension="png"/);
     expect(types.trim().endsWith("</ct:Types>")).toBe(true);
@@ -231,4 +253,3 @@ describe("round 4 neighbours", () => {
     expect(opened.lossOnSave).not.toContain("Content past the editor's size limit");
   });
 });
-

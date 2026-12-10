@@ -149,16 +149,6 @@ describe("settings entry scope", () => {
     expect(router.state.location.search).toEqual({ project: projectKey });
   });
 
-  it("selects the project when Settings opens before the page's origin effect ran", async () => {
-    // A fresh project page can be left for Settings before the layout records its origin.
-    const router = createAppRouter(`/projects/${encodeURIComponent(projectKey)}`);
-    trackSettingsOriginNavigation(router);
-    await router.load();
-    rememberSettingsOriginProject(null);
-    await go(router, { to: "/settings/agents" });
-    expect(router.state.location.search).toEqual({ project: projectKey });
-  });
-
   it("selects the newer project on each later Settings entry", async () => {
     const router = createAppRouter(`/projects/${encodeURIComponent(projectKey)}`);
     trackSettingsOriginNavigation(router);

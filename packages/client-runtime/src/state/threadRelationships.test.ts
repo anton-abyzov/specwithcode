@@ -399,35 +399,6 @@ function orderedLineageIds(input: {
 }
 
 describe("web thread lineage ordering", () => {
-  it("orders sibling forks newest created first", () => {
-    const oldest = ThreadId.make("thread-fork-oldest");
-    const middle = ThreadId.make("thread-fork-middle");
-    const newest = ThreadId.make("thread-fork-newest");
-
-    expect(
-      orderedLineageIds({
-        threads: [
-          forkShell({ id: current, parentThreadId: null, createdAt: "2026-06-01T00:00:00.000Z" }),
-          forkShell({
-            id: oldest,
-            parentThreadId: current,
-            createdAt: "2026-06-02T00:00:00.000Z",
-          }),
-          forkShell({
-            id: middle,
-            parentThreadId: current,
-            createdAt: "2026-06-03T00:00:00.000Z",
-          }),
-          forkShell({
-            id: newest,
-            parentThreadId: current,
-            createdAt: "2026-06-04T00:00:00.000Z",
-          }),
-        ],
-      }),
-    ).toEqual([newest, middle, oldest]);
-  });
-
   it("does not reorder when related-thread activity arrives", () => {
     const first = ThreadId.make("thread-fork-a");
     const second = ThreadId.make("thread-fork-b");

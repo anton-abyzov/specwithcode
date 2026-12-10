@@ -284,7 +284,7 @@ public struct MachineHTTP: Sendable {
         let code = body?.approvalCode ?? ""
         throw TransportError.awaitingApproval(
           code: code,
-          message: body?.teamRulesMessage ?? "Open SpecWithCode on the computer and type this code: \(code)"
+          message: body?.teamRulesMessage ?? "Open Persi on the computer and type this code: \(code)"
         )
       }
       // Team rules said no: the credential is fine, so this is never "pair again".

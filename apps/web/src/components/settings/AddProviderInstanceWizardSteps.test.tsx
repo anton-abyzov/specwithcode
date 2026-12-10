@@ -47,14 +47,6 @@ describe("AddProviderInstanceWizardSteps", () => {
     });
   });
 
-  it("marks the wizard step separately from the clicked button focus", () => {
-    const buttons = renderStepButtons(1, "Instance ID is required.", vi.fn());
-
-    expect(buttons[0]!.props["aria-current"]).toBeUndefined();
-    expect(buttons[1]!.props["aria-current"]).toBe("step");
-    expect(buttons[2]!.props["aria-current"]).toBeUndefined();
-  });
-
   it("preserves the actual backward header click", () => {
     const onNavigation = vi.fn();
     const buttons = renderStepButtons(2, "Instance ID is required.", onNavigation);

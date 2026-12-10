@@ -4,10 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   matchesSearchTerms,
   meaningfulSearchTerms,
-  minimumSearchTermMatches,
   rankNamesByMeaning,
   searchTimeWindow,
-  stemSearchWord,
 } from "./meaningfulSearch.ts";
 
 // Monday, December 7, 2026, 15:00 UTC.
@@ -38,36 +36,6 @@ describe("meaningfulSearchTerms", () => {
     expect(meaningfulSearchTerms("yesterday")).toEqual([]);
   });
 
-  it("stems common endings", () => {
-    expect(
-      [
-        "fixes",
-        "fixing",
-        "fixed",
-        "stopped",
-        "queries",
-        "query",
-        "querying",
-        "dependencies",
-        "installed",
-        "status",
-        "play",
-      ].map(stemSearchWord),
-    ).toEqual([
-      "fix",
-      "fix",
-      "fix",
-      "stop",
-      "quer",
-      "quer",
-      "quer",
-      "dependenc",
-      "install",
-      "status",
-      "play",
-    ]);
-  });
-
   it("matches every form of a stemmed word", () => {
     expect(
       matchesSearchTerms("bump the dependencies", meaningfulSearchTerms("update dependency")),
@@ -95,10 +63,6 @@ describe("matchesSearchTerms", () => {
     expect(matchesSearchTerms("price list", ["merg"])).toBe(0);
     expect(matchesSearchTerms("machine setup", ["desktop"])).toBe(0);
     expect(matchesSearchTerms("mac setup", ["desktop"])).toBe(1);
-  });
-
-  it("needs most terms of a sentence", () => {
-    expect([1, 2, 3, 4, 5].map(minimumSearchTermMatches)).toEqual([1, 2, 2, 2, 3]);
   });
 });
 

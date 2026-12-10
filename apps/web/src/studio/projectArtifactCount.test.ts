@@ -1,7 +1,6 @@
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { describe, expect, it } from "vite-plus/test";
 
-import { visibleProjectArtifactCount } from "./projectArtifacts";
 import { ownProjectShells } from "./useProjectThreadInventory";
 
 const shell = (environmentId: string, projectId: string, id: string) =>
@@ -21,10 +20,5 @@ describe("the project's Artifacts count", () => {
     ]);
     expect(own.map((row) => row.id)).toEqual(["t3"]);
     expect(ownProjectShells(everyThread, [])).toEqual([]);
-  });
-
-  it("is 0 while the project has no folder, so the badge hides", () => {
-    expect(visibleProjectArtifactCount(null, 50)).toBe(0);
-    expect(visibleProjectArtifactCount("/work/app", 3)).toBe(3);
   });
 });

@@ -186,7 +186,11 @@ it("resumes across continuation groups only when the native thread can be transf
     type: "create_with_handoff",
   });
   assert.deepEqual(
-    decideProviderSessionTransition({ current: base, target: other, transferableNativeThread: true }),
+    decideProviderSessionTransition({
+      current: base,
+      target: other,
+      transferableNativeThread: true,
+    }),
     { type: "restart_and_resume" },
   );
 });

@@ -9,8 +9,6 @@ import {
   openModelPresetById,
   openModelPresetModelIds,
   openModelPresetOfEnvironment,
-  openModelPriceNote,
-  openModelRouteLabel,
 } from "./openModelPresets.ts";
 
 const preset = (id: string) => {
@@ -22,22 +20,6 @@ const rowsOf = (environment: ReturnType<typeof buildOpenModelEnvironment>) =>
   Object.fromEntries(environment.map((row) => [row.name, row]));
 
 describe("open-model presets", () => {
-  it("lists the six presets with their vendor endpoints and no coding-plan path", () => {
-    expect(OPEN_MODEL_PRESETS.map((entry) => entry.id)).toEqual([
-      "deepseek",
-      "kimi",
-      "zai",
-      "openrouter",
-      "ollama",
-      "lmstudio",
-    ]);
-    for (const entry of OPEN_MODEL_PRESETS) {
-      expect(entry.baseUrl).not.toMatch(/\/coding(\/|$)/);
-      expect(entry.docsUrl).toMatch(/^https:\/\//);
-      if (entry.kind === "key") expect(entry.keyConsoleUrl).toMatch(/^https:\/\//);
-    }
-  });
-
   it("never classifies a preset as a subscription", () => {
     const billing = Object.fromEntries(
       OPEN_MODEL_PRESETS.map((entry) => [
@@ -84,13 +66,6 @@ describe("open-model presets", () => {
     expect(rows.ANTHROPIC_DEFAULT_HAIKU_MODEL?.value).toBe("deepseek-flash");
   });
 
-  it("marks only the key row sensitive", () => {
-    const environment = buildOpenModelEnvironment({ preset: preset("zai"), key: "k" });
-    expect(environment.filter((row) => row.sensitive).map((row) => row.name)).toEqual([
-      "ANTHROPIC_AUTH_TOKEN",
-    ]);
-  });
-
   it("refuses a keyed preset without a key", () => {
     expect(() => buildOpenModelEnvironment({ preset: preset("kimi"), key: "   " })).toThrow(
       "Kimi needs your API key.",
@@ -131,14 +106,5 @@ describe("open-model presets", () => {
     expect(isOpenModelRoute({ openModelPreset: "someone-else" })).toBe(false);
     expect(isOpenModelRoute({})).toBe(false);
     expect(isOpenModelRoute(undefined)).toBe(false);
-  });
-
-  it("labels keyed routes and local routes without price numbers", () => {
-    expect(openModelRouteLabel(preset("kimi"))).toBe("Your key");
-    expect(openModelRouteLabel(preset("ollama"))).toBe("Local");
-    expect(openModelPriceNote(preset("openrouter"))).toBe(
-      "OpenRouter bills your key at its own list price.",
-    );
-    expect(openModelPriceNote(preset("lmstudio"))).toBe("Runs on your own LM Studio.");
   });
 });

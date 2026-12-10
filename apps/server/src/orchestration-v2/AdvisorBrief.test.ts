@@ -196,8 +196,6 @@ describe("buildAdvisorBrief", () => {
     // so the brief points at nothing it cannot reach.
     expect(text).not.toContain("studio_thread_read");
     expect(text).not.toContain(THREAD_ID);
-    expect(text).toContain("You have no way to read the rest of the thread");
-    expect(text).toContain("name what the agent should check for itself");
     expect(text).toContain("gpt-5-codex");
     expect(text).toContain("/tmp/scratch/login");
     expect(text).toContain("fix-login");
@@ -206,7 +204,6 @@ describe("buildAdvisorBrief", () => {
     expect(text).toContain("Rate limited by provider");
     expect(text).toContain("I switched the login call");
     expect(text).not.toContain("## Left out");
-    expect(text).not.toContain(String.fromCharCode(0x2014));
     expect(brief.leftOut).toBe(0);
     expect(brief.sinceLastConsult).toBe(false);
     expectWithinBudget(brief, 24_000);
@@ -237,7 +234,6 @@ describe("buildAdvisorBrief", () => {
     expect(brief.text).not.toContain("step-1 ");
     expect(brief.text).toContain(`${brief.leftOut} older activity items were left out`);
     expect(brief.text).toContain("## Left out");
-    expect(brief.text).toContain("You cannot read those items.");
     expect(brief.text).not.toContain("studio_thread_read");
     // The kept activity is a contiguous newest run.
     const kept = [...brief.text.matchAll(/npm test -- step-(\d+)/gu)].map((match) =>

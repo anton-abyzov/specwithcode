@@ -27,7 +27,7 @@ class ConnectionErrorTextTest {
     fun connectMachinesDoNotSuggestTheSameNetwork() {
         val error = TransportException.Unreachable("Offline")
         assertEquals(
-            "The computer could not be reached through SpecWithCode Connect. Check that it is awake and online.",
+            "The computer could not be reached through Persi Connect. Check that it is awake and online.",
             connectionErrorText(error, State.OFFLINE, viaConnect = true),
         )
         assertEquals(error.message, connectionErrorText(error, State.OFFLINE, viaConnect = false))

@@ -3,9 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import {
-  DESIGN_DECK_IMPORT_MAX_BYTES,
   DESIGN_DOCUMENT_SCHEMA,
-  DESIGN_MAX_PAGES,
   DesignImportSkipped,
   DesignPage,
   type DesignDocument,
@@ -13,17 +11,11 @@ import {
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { MAX_ASSET_BYTES } from "../DesignStore.ts";
 import { planPptx, writePptx } from "../export/pptx.ts";
 import { EVIDENCE_DIR_ENV, PYTHON_PPTX_ENV, pptxReadBack } from "../export/pptx.testkit.ts";
 import { exportSheets } from "../export/sheets.ts";
 import { importedPages } from "./DesignImport.ts";
-import {
-  PPTX_IMPORT_LIMITS,
-  PptxImportError,
-  readPptxDeck,
-  type ImportedDeck,
-} from "./pptxImport.ts";
+import { PptxImportError, readPptxDeck, type ImportedDeck } from "./pptxImport.ts";
 import { exportedDeck, minimalDeck, storedZip } from "./pptxImport.testkit.ts";
 import { parseXml, XmlRefused } from "./xml.ts";
 
@@ -237,12 +229,6 @@ describe("readPptxDeck (1051 AC-03)", () => {
     ]);
     expect(await refusal(doctype)).toMatch(/DOCTYPE or ENTITY/);
     expect(() => parseXml("<a>&undeclared;</a>")).toThrow(XmlRefused);
-  });
-
-  it("takes its file, slide and picture limits from what the app enforces", () => {
-    expect(PPTX_IMPORT_LIMITS.fileBytes).toBe(DESIGN_DECK_IMPORT_MAX_BYTES);
-    expect(PPTX_IMPORT_LIMITS.slides).toBe(DESIGN_MAX_PAGES);
-    expect(PPTX_IMPORT_LIMITS.imageBytes).toBe(MAX_ASSET_BYTES);
   });
 
   it("refuses more slides than a slides document holds and more than 200 MB unpacked", async () => {

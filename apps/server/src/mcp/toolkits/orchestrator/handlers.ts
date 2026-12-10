@@ -226,10 +226,7 @@ const handlers = {
       yield* refuseNarrowWorkerThreadControl(caller);
       // Clearing check or modelSelection (null) narrows; setting one does not.
       yield* refuseNarrowProjectRoutineCheck(caller?.projectId, input.check != null);
-      yield* refuseNarrowConversationProviderPick(
-        caller?.projectId,
-        input.modelSelection != null,
-      );
+      yield* refuseNarrowConversationProviderPick(caller?.projectId, input.modelSelection != null);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.updateScheduledTask(scope, input);

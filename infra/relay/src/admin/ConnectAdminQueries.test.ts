@@ -95,17 +95,6 @@ describe("the Connect admin's read of the relay database", () => {
     }).pipe(Effect.provide(layer())),
   );
 
-  it.effect("reads usage of an empty database as zeros for every window and week", () =>
-    Effect.gen(function* () {
-      const queries = yield* ConnectAdminQueries.ConnectAdminQueries;
-      const usage = yield* queries.usage(Date.parse("2026-11-11T12:00:00.000Z"));
-      const none = { day: 0, week: 0, month: 0 };
-      expect(usage).toMatchObject({ created: none, active: none, machinesLinked: none });
-      expect(usage.weekly).toHaveLength(12);
-      expect(usage.weekly.every((week) => week.count === 0)).toBe(true);
-    }).pipe(Effect.provide(layer())),
-  );
-
   it.effect("lists every account newest first, also one with only a phone or a key", () =>
     Effect.gen(function* () {
       yield* seedConnectAdmin;

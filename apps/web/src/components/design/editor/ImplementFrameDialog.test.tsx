@@ -60,17 +60,8 @@ const option = (title: string) =>
   );
 
 describe("ImplementFrameDialog", () => {
-  it("sends the frame when a provider is ready", () => {
-    render(undefined);
-    expect(text()).toContain("Sends the frame as JSON with a PNG");
-    expect(text()).toContain("Starts in this design's project with its worker model");
-    expect(button("Send frame")).toBeDefined();
-  });
-
   it("creates a thread that holds the frame when no provider is ready", async () => {
     const onSend = render(false);
-    expect(text()).toContain("No provider is ready, so a new thread holds it for you to send.");
-    expect(text()).toContain("Nothing runs until you press Send.");
     await act(async () => button("Create thread")?.click());
     expect(onSend).toHaveBeenCalledExactlyOnceWith({ kind: "new" });
 

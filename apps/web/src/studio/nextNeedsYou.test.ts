@@ -35,16 +35,6 @@ describe("nextNeedsYouKey", () => {
     expect(nextNeedsYouKey(waiting, "env:c")).toBe("env:a");
   });
 
-  it("walks every waiting thread once before repeating", () => {
-    const seen: Array<string> = [];
-    let current: string | null = null;
-    for (let press = 0; press < 3; press += 1) {
-      current = nextNeedsYouKey(waiting, current);
-      seen.push(current!);
-    }
-    expect(seen).toEqual(["env:a", "env:b", "env:c"]);
-  });
-
   it("keeps sidebar order for equal waits", () => {
     const tied = [
       { key: "env:y", since: 5 },

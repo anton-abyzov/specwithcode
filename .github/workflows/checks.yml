@@ -8,6 +8,7 @@ name: Checks
 #     release.sh's stage 1 runs, for anything but docs and Markdown. PR Gate itself only joins the
 #     results of every mandatory job, so its name stays the required check.
 #   - Native fingerprint diff: labels PRs that change the mobile native fingerprint (advisory).
+#   - Test growth: a job-summary note when a PR grows the test suite (advisory).
 #   - PR Gate (Google): the headless Google account check, for web, server and package changes.
 #   - PR Gate (fleet) and PR Gate (mobile native): macOS-only suites for their own inputs.
 #   - PR Gate (Linux worker rollout): the rollout's Linux-only cases, with the fleet inputs.
@@ -160,6 +161,46 @@ jobs:
           fi
           bash scripts/check-commit-attribution.sh "$range"
 
+  # Advisory, never required and not joined by PR Gate: notes in the job summary when a pull
+  # request grows the test suite, and when the test-signal lint baseline grew.
+  test-growth:
+    name: Test growth (advisory)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/test-growth.cjs
+            oxlint-plugin-studio/test-signal-baseline.mjs
+            oxlint-plugin-studio/test-signal-baseline.json
+          sparse-checkout-cone-mode: false
+
+      - name: Count test growth
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node .github/scripts/test-growth.cjs "$BASE" "$HEAD_SHA" || true
+          if [ -f oxlint-plugin-studio/test-signal-baseline.mjs ]; then
+            if ! grown="$(node oxlint-plugin-studio/test-signal-baseline.mjs --compare "$BASE")"; then
+              {
+                echo "### The test-signal lint baseline grew"
+                echo
+                echo "It may only shrink (docs/internals/testing.md). Fix the new hits instead:"
+                echo
+                echo '```'
+                echo "$grown"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning title=Test-signal baseline grew::$(echo "$grown" | head -n 1)"
+            fi
+          fi
+
   gate:
     name: PR Gate (packages)
     needs: changes
@@ -196,6 +237,21 @@ jobs:
           node-version: 22.20.0
           cache: true
           run-install: true
+
+      # Full lint is not part of the gate, so the test-signal rules (docs/internals/testing.md)
+      # run here on their own: changed test files on a pull request, every test file when the
+      # rules, their baseline or the lint config changed, or on a manual run.
+      - name: Test-signal lint
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          base="$(git merge-base origin/main HEAD)"
+          changed="$(git diff --name-only --diff-filter=AMR "$base" HEAD)"
+          if [ "$EVENT_NAME" != pull_request ] || printf '%s\n' "$changed" | grep -qE '^(oxlint-plugin-studio/|vite\.config\.ts$)'; then
+            node oxlint-plugin-studio/test-signal-baseline.mjs --check
+          else
+            printf '%s\n' "$changed" | xargs -r node oxlint-plugin-studio/test-signal-baseline.mjs --check
+          fi
 
       - name: Cache Electron runtime
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -317,6 +373,15 @@ jobs:
           else
             node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
           fi
+          # The real-browser render tests (HtmlRender, design previews) skip without this. Ubuntu
+          # 24.04's AppArmor blocks the user namespaces Chromium's sandbox needs on this runner.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          shell="$(find ~/.cache/ms-playwright -path '*chromium_headless_shell-*' -type f -name chrome-headless-shell | sort | tail -n 1)"
+          if [ -z "$shell" ]; then
+            echo "No Chromium headless shell under ~/.cache/ms-playwright."
+            exit 1
+          fi
+          echo "STUDIO_TEST_HEADLESS_SHELL=$shell" >> "$GITHUB_ENV"
 
       - name: Run server shards ${{ matrix.run }} of 6
         env:

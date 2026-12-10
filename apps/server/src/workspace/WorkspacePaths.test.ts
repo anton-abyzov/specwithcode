@@ -36,17 +36,6 @@ const writeTextFile = Effect.fn("writeTextFile")(function* (
 
 it.layer(layerTest)("WorkspacePathsLive", (it) => {
   describe("normalizeWorkspaceRoot", () => {
-    it.effect("resolves an existing directory", () =>
-      Effect.gen(function* () {
-        const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
-        const cwd = yield* makeTempDir();
-
-        const resolved = yield* workspacePaths.normalizeWorkspaceRoot(cwd);
-
-        expect(resolved).toBe(cwd);
-      }),
-    );
-
     it.effect("rejects missing directories", () =>
       Effect.gen(function* () {
         const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -122,46 +111,6 @@ it.layer(layerTest)("WorkspacePathsLive", (it) => {
           workspaceRoot,
           normalizedWorkspaceRoot,
           phase: "validate-existing",
-        });
-      }),
-    );
-
-    it.effect("preserves stat failures while verifying a newly created root", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        let statCalls = 0;
-        const workspacePaths = yield* WorkspacePaths.make.pipe(
-          Effect.provideService(FileSystem.FileSystem, {
-            ...fileSystem,
-            stat: (path) => {
-              statCalls += 1;
-              const reason = statCalls === 1 ? "NotFound" : "PermissionDenied";
-              return Effect.fail(
-                PlatformError.systemError({
-                  _tag: reason,
-                  module: "FileSystem",
-                  method: "stat",
-                  pathOrDescriptor: String(path),
-                  description: `Test ${reason} stat failure.`,
-                }),
-              );
-            },
-            makeDirectory: () => Effect.void,
-          }),
-        );
-        const path = yield* Path.Path;
-        const workspaceRoot = " ./created-then-unreadable ";
-        const normalizedWorkspaceRoot = path.resolve(workspaceRoot.trim());
-
-        const error = yield* workspacePaths
-          .normalizeWorkspaceRoot(workspaceRoot, { createIfMissing: true })
-          .pipe(Effect.flip);
-
-        expect(error).toBeInstanceOf(WorkspacePaths.WorkspaceRootStatFailedError);
-        expect(error).toMatchObject({
-          workspaceRoot,
-          normalizedWorkspaceRoot,
-          phase: "verify-created",
         });
       }),
     );

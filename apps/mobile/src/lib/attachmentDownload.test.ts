@@ -167,18 +167,6 @@ describe("downloadAndShareAttachment", () => {
     expect(decodeURIComponent(file.uri.split("/").at(-1)!)).toBe(expected);
   });
 
-  it("preserves ordinary long filenames that fit within the filesystem limit", async () => {
-    const name =
-      "Project quarterly report with detailed implementation and delivery notes for August 2026.pdf";
-    await downloadAndShareAttachment({
-      ...input,
-      attachment: { ...input.attachment, name },
-      signal: new AbortController().signal,
-    });
-    const file = mocks.download.mock.calls[0]![1] as { uri: string };
-    expect(decodeURIComponent(file.uri.split("/").at(-1)!)).toBe(name);
-  });
-
   it("bounds the UTF-8 filename length while preserving its extension", async () => {
     await downloadAndShareAttachment({
       ...input,

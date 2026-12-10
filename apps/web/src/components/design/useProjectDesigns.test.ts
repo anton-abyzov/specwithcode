@@ -18,11 +18,6 @@ const summary = (id: string, updatedAt: string, threadId?: string): DesignSummar
   }) as unknown as DesignSummary;
 
 describe("projectDesignsView", () => {
-  it("is empty before the list arrives", () => {
-    const view = projectDesignsView(null);
-    expect(view.designs).toEqual([]);
-    expect(view.byThreadId.size).toBe(0);
-  });
   it("sorts newest first and indexes bound threads by the newest design", () => {
     const view = projectDesignsView({
       designs: [

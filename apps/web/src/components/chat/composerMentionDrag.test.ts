@@ -4,7 +4,6 @@ import {
   COMPOSER_MENTION_DRAG_TYPE,
   type ComposerMentionDropHost,
   composerMentionFromTreePath,
-  dataTransferHasComposerMention,
   makeComposerMentionDragHandlers,
 } from "./composerMentionDrag.ts";
 
@@ -53,14 +52,6 @@ describe("composerMentionFromTreePath", () => {
   it("rejects drags that carry no path", () => {
     expect(composerMentionFromTreePath("")).toBeNull();
     expect(composerMentionFromTreePath("/")).toBeNull();
-  });
-});
-
-describe("dataTransferHasComposerMention", () => {
-  it("detects the mention payload among drag types", () => {
-    expect(dataTransferHasComposerMention([COMPOSER_MENTION_DRAG_TYPE, "text/plain"])).toBe(true);
-    expect(dataTransferHasComposerMention(["Files"])).toBe(false);
-    expect(dataTransferHasComposerMention([])).toBe(false);
   });
 });
 

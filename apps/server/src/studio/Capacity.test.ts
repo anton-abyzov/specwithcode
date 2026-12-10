@@ -1094,22 +1094,6 @@ describe("native session admission", () => {
       }),
     ).rejects.toThrow(/Fresh subscription capacity could not be verified/);
   });
-  it("keeps ordinary background capacity reads passive when the local quota cache expires", async () => {
-    const requests: string[] = [];
-    const snapshot = await run(
-      Effect.flatMap(Capacity.Capacity, (capacity) => capacity.current),
-      rawSnapshot(DateTime.toEpochMillis(DateTime.nowUnsafe()) - 16 * 60000),
-      [provider()],
-      settings,
-      false,
-      true,
-      [provider()],
-      [],
-      { requests },
-    );
-    expect(snapshot.accounts[0]?.status).toBe("stale");
-    expect(requests).toEqual(["/api/state"]);
-  });
   it("admits fresh explicit native ordinary permission despite a 100%-used window and explanatory reached type", async () => {
     const now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
       base = provider("codex", "codex", now),

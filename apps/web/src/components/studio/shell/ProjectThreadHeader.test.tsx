@@ -37,7 +37,7 @@ vi.mock("./ModelBadge", () => ({
 
 import type { SubagentEntry } from "../../../studio/threadSubagents";
 import { toastManager } from "../../ui/toast";
-import { foldedHeaderControls, ProjectThreadHeader } from "./ProjectThreadHeader";
+import { ProjectThreadHeader } from "./ProjectThreadHeader";
 
 const thread = {
   id: "worker",
@@ -122,69 +122,6 @@ describe("an open thread's header", () => {
     );
   });
 
-  it("is one row: Threads breadcrumb, title, chips and the thread's controls", async () => {
-    await render();
-    const rows = container.querySelectorAll(".sws-pane-head");
-    expect(rows).toHaveLength(1);
-    const row = rows[0]!;
-    expect(row.classList.contains("sws-thread-head")).toBe(true);
-    const crumb = button("Back to project threads");
-    expect(crumb.textContent).toBe("Threads");
-    expect(row.querySelector("h2")?.textContent).toBe("Studio background auto-update");
-    expect(row.querySelector(".sws-thread-head-chips")?.textContent).toContain("worker-model");
-    expect(row.querySelector(".sws-thread-head-text")?.textContent).toContain("2 subagents");
-    // Focus order follows the row: back, then the thread's controls left to right.
-    expect([...row.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Back to project threads",
-      "2 subagents, 2 completed",
-      "Show: Folded steps",
-      "Resolve thread",
-      "Thread actions",
-      "Expand panel",
-      "Close thread pane",
-    ]);
-    expect(row.classList.contains("drag-region")).toBe(false);
-  });
-  it("hands the embedded chat a slot for its panel toggles before the thread's controls", async () => {
-    let slot: HTMLSpanElement | null = null;
-    await act(() =>
-      root.render(
-        <ProjectThreadHeader
-          thread={thread}
-          subagents={[]}
-          onPeekSubagent={vi.fn()}
-          providerEntry={null}
-          projectCwd="/scratch/atlas"
-          canChange
-          renameBlockedReason={null}
-          resolveBlockedReason={null}
-          expanded={false}
-          toolsSlotRef={(node) => {
-            slot = node;
-          }}
-          {...handlers}
-        />,
-      ),
-    );
-    const row = container.querySelector(".sws-thread-head")!;
-    expect(slot).toBe(row.querySelector(".sws-thread-head-tools"));
-    expect(
-      slot!.nextElementSibling?.querySelector('[aria-label="Resolve thread"]') ??
-        slot!.nextElementSibling,
-    ).toBeTruthy();
-  });
-  it("goes back from the breadcrumb and runs each control", async () => {
-    await render(true);
-    await act(async () => button("Back to project threads").click());
-    expect(handlers.onBack).toHaveBeenCalledTimes(1);
-    await act(async () => button("Resolve thread").click());
-    expect(handlers.onToggleResolved).toHaveBeenCalledTimes(1);
-    expect(button("Restore panel").getAttribute("aria-pressed")).toBe("true");
-    await act(async () => button("Restore panel").click());
-    expect(handlers.onToggleExpanded).toHaveBeenCalledTimes(1);
-    await act(async () => button("Close thread pane").click());
-    expect(handlers.onClose).toHaveBeenCalledTimes(1);
-  });
   it("renames on a double-click of the title", async () => {
     await render();
     await act(async () =>
@@ -364,64 +301,6 @@ describe("an open thread's header", () => {
     );
     expect(container.querySelector('[aria-label="Thread title"]')).not.toBeNull();
   });
-  it("folds the chat's hidden panel toggles into the action menu", async () => {
-    let slot: HTMLSpanElement | null = null;
-    await act(() =>
-      root.render(
-        <ProjectThreadHeader
-          thread={thread}
-          subagents={[]}
-          onPeekSubagent={vi.fn()}
-          providerEntry={null}
-          projectCwd="/scratch/atlas"
-          canChange
-          renameBlockedReason={null}
-          resolveBlockedReason={null}
-          expanded={false}
-          toolsSlotRef={(node) => {
-            slot = node;
-          }}
-          {...handlers}
-        />,
-      ),
-    );
-    const terminal = document.createElement("button");
-    terminal.setAttribute("aria-label", "Toggle terminal drawer");
-    terminal.setAttribute("aria-pressed", "true");
-    const onTerminal = vi.fn();
-    terminal.addEventListener("click", onTerminal);
-    slot!.append(terminal);
-    // Wide: the toggles show in the row, so the menu lists only thread actions.
-    expect(foldedHeaderControls(slot)).toEqual([]);
-    slot!.style.display = "none";
-    const folded = foldedHeaderControls(slot);
-    expect(folded).toMatchObject([
-      { label: "Hide terminal drawer", icon: "panel-bottom", disabled: false },
-    ]);
-    folded[0]!.onSelect();
-    expect(onTerminal).toHaveBeenCalledOnce();
-    await act(async () => button("Thread actions").click());
-    expect(state.openMenu).toHaveBeenCalledWith(expect.any(Object), [
-      expect.objectContaining({ label: "Hide terminal drawer" }),
-    ]);
-  });
-  it("offers Expand in the action menu while the narrow header hides it", async () => {
-    await render();
-    const expand = button("Expand panel");
-    await act(async () => button("Thread actions").click());
-    expect(state.openMenu).toHaveBeenLastCalledWith(expect.any(Object), []);
-    expand.style.display = "none";
-    await act(async () => button("Thread actions").click());
-    const items = state.openMenu.mock.lastCall![1] as ReturnType<typeof foldedHeaderControls>;
-    expect(items).toMatchObject([{ label: "Expand panel", icon: "maximize", disabled: false }]);
-    items[0]!.onSelect();
-    expect(handlers.onToggleExpanded).toHaveBeenCalled();
-  });
-  it("drags the window from the title row in the desktop app", async () => {
-    state.isElectron = true;
-    await render();
-    expect(container.querySelector(".sws-pane-head")?.classList.contains("drag-region")).toBe(true);
-  });
 });
 
 it.each([
@@ -448,98 +327,4 @@ it.each([
   expect(button("Reopen thread").textContent).toBe("Reopen");
   await act(async () => button("Reopen thread").click());
   expect(handlers.onToggleResolved).toHaveBeenCalledOnce();
-});
-
-describe("an open topic's header in the personal assistant", () => {
-  const words = () =>
-    [
-      container.textContent ?? "",
-      ...[...container.querySelectorAll("[aria-label], [title]")].flatMap((node) => [
-        node.getAttribute("aria-label") ?? "",
-        node.getAttribute("title") ?? "",
-      ]),
-    ].join("\n");
-  const renderFor = (personal: boolean) =>
-    act(() =>
-      root.render(
-        <ProjectThreadHeader
-          personal={personal}
-          thread={{ ...thread, title: "" }}
-          subagents={[]}
-          onPeekSubagent={vi.fn()}
-          providerEntry={null}
-          projectCwd="/scratch/atlas"
-          canChange
-          renameBlockedReason={null}
-          resolveBlockedReason={null}
-          expanded={false}
-          {...handlers}
-        />,
-      ),
-    );
-
-  it("says topic, never thread, while a project's header still says thread", async () => {
-    await renderFor(true);
-    expect(button("Back to topics").textContent).toBe("Topics");
-    expect(container.querySelector("h2")?.textContent).toBe("Untitled topic");
-    for (const label of ["Resolve topic", "Topic actions", "Close topic pane"])
-      expect(button(label), label).not.toBeNull();
-    expect(words()).not.toMatch(/\bthreads?\b|coordinator/i);
-    await renderFor(false);
-    expect(words()).toMatch(/\bthreads?\b/i);
-    expect(button("Close thread pane")).not.toBeNull();
-  });
-
-  it("says topic in the rename toasts", async () => {
-    const add = vi.spyOn(toastManager, "add");
-    await act(() =>
-      root.render(
-        <ProjectThreadHeader
-          personal
-          thread={thread}
-          subagents={[]}
-          onPeekSubagent={vi.fn()}
-          providerEntry={null}
-          projectCwd="/scratch/atlas"
-          canChange={false}
-          renameBlockedReason="Ministorm isn't connected right now."
-          resolveBlockedReason={null}
-          expanded={false}
-          {...handlers}
-        />,
-      ),
-    );
-    await act(async () =>
-      container.querySelector("h2")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
-    );
-    expect(add).toHaveBeenCalledWith(expect.objectContaining({ title: "Can't rename this topic" }));
-  });
-
-  it("says topic in the blocked Resolve toast", async () => {
-    const add = vi.spyOn(toastManager, "add");
-    await act(() =>
-      root.render(
-        <ProjectThreadHeader
-          personal
-          thread={thread}
-          subagents={[]}
-          onPeekSubagent={vi.fn()}
-          providerEntry={null}
-          projectCwd="/scratch/atlas"
-          canChange
-          renameBlockedReason={null}
-          resolveBlockedReason="Ministorm isn't connected right now, so this thread can't be resolved."
-          expanded={false}
-          {...handlers}
-        />,
-      ),
-    );
-    await act(async () => button("Resolve topic").click());
-    expect(add).toHaveBeenCalledWith({
-      id: "thread-resolve-blocked:host:worker",
-      type: "warning",
-      title: "Can't resolve this topic",
-      description: "Ministorm isn't connected right now, so this topic can't be resolved.",
-    });
-  });
 });

@@ -104,11 +104,11 @@ const BLOCKING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
-export const LOST_WORK_WAKE_PROMPT =
+const LOST_WORK_WAKE_PROMPT =
   "Background work this thread was waiting on was cut off before it reported back, so no completion notice is coming. Check what it finished (output files, commits, the working tree) before repeating anything with side effects. Then rerun or continue what is still needed and carry on with the task.";
 
 /** Claude Code keeps what the native routes need on disk. */
-export const LOST_WORK_CLAUDE_ROUTES =
+const LOST_WORK_CLAUDE_ROUTES =
   "A stopped subagent continues from its saved transcript when you SendMessage its agent id. A Workflow run continues with resumeFromRunId. A background shell does not restart: read its output file first.";
 
 export function lostWorkWakeText(driver: string | null | undefined): string {

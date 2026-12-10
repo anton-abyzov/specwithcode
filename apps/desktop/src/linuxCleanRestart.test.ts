@@ -4,7 +4,6 @@ import {
   CLEAN_RESTART_ENV,
   cleanRestartArgs,
   cleanRestartEnvFile,
-  hasNoNewPrivileges,
   restartWithoutNoNewPrivileges,
 } from "./linuxCleanRestart.ts";
 
@@ -26,11 +25,6 @@ const input = (overrides: Partial<Parameters<typeof restartWithoutNoNewPrivilege
 });
 
 describe("restartWithoutNoNewPrivileges", () => {
-  it("reads the flag from the process status", () => {
-    expect(hasNoNewPrivileges(FLAGGED)).toBe(true);
-    expect(hasNoNewPrivileges(CLEAN)).toBe(false);
-  });
-
   it("starts a clean copy when relaunched with the flag", () => {
     const run = input();
     expect(restartWithoutNoNewPrivileges(run)).toBe(true);

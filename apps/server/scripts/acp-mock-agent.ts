@@ -456,9 +456,8 @@ function modelState(): AcpCompat.SessionModelState {
   };
 }
 
-// STUDIO_ACP_ACTIVITY_SCENARIO=1 plays the two scripted turns of the activity-diffs
-// capture (scripts/studio-verify/activity-diffs-capture.mjs). It never calls a model and
-// works only in the session cwd, which must hold that capture's scratch repository:
+// STUDIO_ACP_ACTIVITY_SCENARIO=1 plays two scripted activity-and-diff turns. It never
+// calls a model and works only in the session cwd, which must hold a scratch repository:
 //   SCENARIO:edit      exploration, one edit tool call changing 3 files, a `sed -i` edit,
 //                      one failing command, a 340 KiB plain-string output, final message.
 //   SCENARIO:readonly  reads and read-only commands, no edits.

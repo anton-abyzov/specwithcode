@@ -220,7 +220,7 @@ extension ConnectError: LocalizedError {
       case ("environment_connect_not_authorized", "environment_link_not_found"?):
         "This computer is no longer linked to your account."
       case ("environment_connect_not_authorized", _):
-        "This computer is not ready for SpecWithCode Connect yet. Update SpecWithCode on it and try again."
+        "This computer is not ready for Persi Connect yet. Update Persi on it and try again."
       case ("environment_endpoint_unavailable", _), ("environment_endpoint_timed_out", _):
         "The computer is offline."
       case ("auth_invalid", RelayClient.deviceRemoved?):
@@ -228,12 +228,12 @@ extension ConnectError: LocalizedError {
       case ("auth_invalid", _):
         "Your sign-in expired. Sign in again."
       default:
-        "SpecWithCode Connect is not available right now."
+        "Persi Connect is not available right now."
       }
     case .unreachable:
-      "SpecWithCode Connect could not be reached. Check your connection."
+      "Persi Connect could not be reached. Check your connection."
     case .invalidResponse:
-      "SpecWithCode Connect sent an answer the app could not read."
+      "Persi Connect sent an answer the app could not read."
     }
   }
 }

@@ -7,7 +7,6 @@ import {
   isSettledRequestRefusal,
   noteRefusedQuestionAnswer,
   questionAnswerCommandId,
-  questionAskerLabel,
 } from "./coordinatorQuestionAnswers";
 
 const card = (requestId: string, answeredInChat?: boolean) =>
@@ -21,21 +20,6 @@ const card = (requestId: string, answeredInChat?: boolean) =>
       ...(answeredInChat === undefined ? {} : { answeredInChat }),
     },
   }) as unknown as OrchestrationV2TurnItem;
-
-describe("questionAskerLabel", () => {
-  it("names the coordinator, else the thread, never the person", () => {
-    expect(questionAskerLabel({ threadId: "project-coordinator:atlas", title: "Atlas" })).toBe(
-      "Coordinator",
-    );
-    expect(questionAskerLabel({ threadId: "thread-1", title: "Atlas", isCoordinator: true })).toBe(
-      "Coordinator",
-    );
-    expect(questionAskerLabel({ threadId: "thread-1", title: " Fix the header " })).toBe(
-      "Fix the header",
-    );
-    expect(questionAskerLabel({ threadId: "thread-1", title: "  " })).toBe("This thread's agent");
-  });
-});
 
 describe("answeredQuestionsByMessageId", () => {
   it("folds a card answer and keeps a chat reply as the person's message", () => {

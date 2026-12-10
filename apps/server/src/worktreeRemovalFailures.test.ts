@@ -58,10 +58,18 @@ describe("worktree removal failures", () => {
 
   it("finds processes with anything open at or under a folder, and only those", () => {
     const listing = [
-      "p10", "cnode", "n/work/a/src/log.txt",
-      "p11", "cvim", "n/work/ab/notes.md",
-      "p12", "czsh", "n/work/a",
-      "p13", "ctail", "n/elsewhere",
+      "p10",
+      "cnode",
+      "n/work/a/src/log.txt",
+      "p11",
+      "cvim",
+      "n/work/ab/notes.md",
+      "p12",
+      "czsh",
+      "n/work/a",
+      "p13",
+      "ctail",
+      "n/elsewhere",
     ].join("\n");
     expect(parseLsofHoldersUnder(listing, "/work/a")).toEqual(["node (pid 10)", "zsh (pid 12)"]);
     expect(parseLsofHoldersUnder(listing, "/nothing")).toEqual([]);
@@ -81,7 +89,9 @@ describe("worktree removal failures", () => {
     expect(describeRemovalFailure({ stillRegistered: false, left: [] })).toBe(
       "Git forgot the worktree and left its empty folder",
     );
-    expect(describeRemovalFailure({ stillRegistered: false, left: ["a", "b", "c", "d", "e"] })).toBe(
+    expect(
+      describeRemovalFailure({ stillRegistered: false, left: ["a", "b", "c", "d", "e"] }),
+    ).toBe(
       "Git forgot the worktree but could not delete every file (Directory not empty): a, b, c and 2 more",
     );
   });

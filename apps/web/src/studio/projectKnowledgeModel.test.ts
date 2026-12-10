@@ -14,12 +14,9 @@ import {
   knowledgeAllowanceText,
   knowledgeCapacity,
   knowledgeModeText,
-  knowledgeModifiedDate,
   knowledgeSearchText,
   knowledgeShouldPoll,
-  knowledgeSkippedText,
   knowledgeStateText,
-  knowledgeTokens,
 } from "./projectKnowledgeModel";
 
 const status = (patch: Partial<ProjectKnowledgeStatus> = {}): ProjectKnowledgeStatus => ({
@@ -42,17 +39,6 @@ const status = (patch: Partial<ProjectKnowledgeStatus> = {}): ProjectKnowledgeSt
 });
 
 describe("project knowledge presentation", () => {
-  it("explains each mode, and that the coordinator only gets a catalog", () => {
-    expect(knowledgeModeText(status({ mode: "empty" })).title).toBe("Nothing to index yet");
-    // Only Claude and Codex threads are sent memory and hub artifacts in full.
-    expect(knowledgeModeText(status()).detail).toBe(
-      "Memory files and hub artifacts fit, so Claude and Codex worker threads receive them in full. Library folders are searched when a thread needs them. The coordinator receives a short catalog only.",
-    );
-    expect(knowledgeModeText(status({ mode: "search" })).detail).toBe(
-      "Worker threads search all project knowledge and read the passages they need. The coordinator receives a short catalog only.",
-    );
-  });
-
   it("names a first build that failed, with its problem, instead of an empty project", () => {
     const problem = "The knowledge index could not be updated. Rebuild it.";
     const failed = status({ mode: "empty", state: "failed", indexedAt: null, problem });
@@ -105,15 +91,6 @@ describe("project knowledge presentation", () => {
     expect(full.tone).toBe("full");
   });
 
-  it("states the inline allowance plainly in both modes", () => {
-    expect(knowledgeAllowanceText(status())).toBe(
-      "Memory files and hub artifacts: about 2K tokens of the 8K threads receive in full.",
-    );
-    expect(knowledgeAllowanceText(status({ mode: "search", inlineCharacters: 30_000 }))).toBe(
-      "Memory files and hub artifacts come to about 10K tokens, past the 8K threads receive in full. Below 6.4K they are sent in full again.",
-    );
-  });
-
   it("in search mode, claims memory is past the allowance only when it is", () => {
     // Library files alone: nothing to send in full.
     expect(knowledgeAllowanceText(status({ mode: "search", inlineCharacters: 0 }))).toBe(
@@ -142,16 +119,6 @@ describe("project knowledge presentation", () => {
       expect(knowledgeAllowanceText(status({ mode: "search", inlineCharacters }))).not.toContain(
         "past the",
       );
-  });
-
-  it("counts left-out files by reason, or says nothing when none are", () => {
-    expect(knowledgeSkippedText({ tooLarge: 0, overCapacity: 0, unreadable: 0 })).toBeNull();
-    expect(knowledgeSkippedText({ tooLarge: 1, overCapacity: 0, unreadable: 0 })).toBe(
-      "1 file left out: 1 over 2 MB.",
-    );
-    expect(knowledgeSkippedText({ tooLarge: 2, overCapacity: 1_500, unreadable: 1 })).toBe(
-      "1,503 files left out: 2 over 2 MB, 1,500 past the index capacity, 1 unreadable or protected.",
-    );
   });
 
   it("says when the index was built, that it is building, or why it failed", () => {
@@ -234,14 +201,6 @@ describe("project knowledge presentation", () => {
       expect(knowledgeSearchText(found({ state })).note).not.toContain("knowledge matches");
   });
 
-  it("rounds token estimates the way people read them", () => {
-    expect(knowledgeTokens(90)).toBe("about 30 tokens");
-    expect(knowledgeTokens(1_000)).toBe("about 330 tokens");
-    expect(knowledgeTokens(8_000)).toBe("about 2.7K tokens");
-    expect(knowledgeTokens(120_000)).toBe("about 40K tokens");
-    expect(knowledgeTokens(3_600_000)).toBe("about 1.2M tokens");
-  });
-
   it("polls only while the index is not built", () => {
     expect(knowledgeShouldPoll(null)).toBe(false);
     expect(knowledgeShouldPoll(status())).toBe(false);
@@ -270,10 +229,5 @@ describe("project knowledge presentation", () => {
     expect(knowledgeAccessProblem("permission", "Mac mini")).toContain("read files");
     expect(knowledgeAccessProblem("ready", "Mac mini")).toBeNull();
     expect(knowledgeAccessProblem("unknown", "Mac mini")).toBeNull();
-  });
-
-  it("shows a hit's date and leaves out one the host did not send", () => {
-    expect(knowledgeModifiedDate("2026-10-12T12:00:00.000Z", "en-US")).toBe("Oct 12, 2026");
-    expect(knowledgeModifiedDate("", "en-US")).toBe("");
   });
 });

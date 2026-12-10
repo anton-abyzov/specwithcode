@@ -13,7 +13,7 @@ public struct WeaveLogo: View {
       .interpolation(.high)
       .scaledToFit()
       .frame(width: size, height: size)
-      .accessibilityLabel("SpecWithCode")
+      .accessibilityLabel("Persi")
   }
 }
 

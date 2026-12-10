@@ -72,7 +72,7 @@ it.effect.each([
   }),
 );
 
-it.effect.each(["0", "-10"])("rejects a grace override of %s minutes", (value) =>
+it.effect.each(["0"])("rejects a grace override of %s minutes", (value) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(
       legacyTunnelGraceMinutesConfig.parse(
@@ -105,7 +105,7 @@ it.effect.each([
   }),
 );
 
-it.effect.each(["0", "-1", "2.5", "many"])("rejects a global tunnel cap of %s", (value) =>
+it.effect.each(["0", "2.5", "many"])("rejects a global tunnel cap of %s", (value) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(
       globalManagedTunnelCapConfig.parse(

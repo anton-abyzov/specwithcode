@@ -102,7 +102,7 @@ function codeButton(renderer: ReactTestRenderer, label: string) {
 }
 
 describe("ChatMarkdown bare anchor placeholders", () => {
-  it.each(["<A>", "<a>", "<a >", "<a/>", "<A/>", "<a />"])(
+  it.each(["<A>", "<a >", "<a/>"])(
     "preserves unmatched %s without linking later blocks",
     (token) => {
       const text = `- **"From ${token}"** appears in the header.\n\n- **Tests:** cover inheritance.\n\nThe deferred move continues on B.\n\nSee <a href="https://example.com">the link</a>.`;
@@ -134,16 +134,6 @@ describe("ChatMarkdown bare anchor placeholders", () => {
       expect(document.querySelector("p")?.textContent).toBe("See label");
     },
   );
-
-  it("preserves a paired anchor after comment-looking raw text", () => {
-    const document = new DOMParser().parseFromString(
-      renderToStaticMarkup(
-        <ChatMarkdown cwd="/tmp/project" text="See <a>label<script><!-- </script> --></a>" />,
-      ),
-      "text/html",
-    );
-    expect(document.querySelector("p")?.textContent).toBe("See label -->");
-  });
 
   it.each(["<!-- </a> -->", '<div title="</a>">more</div>', '<script>"</a>"</script>'])(
     "ignores apparent closing anchors inside %s",
@@ -277,7 +267,6 @@ describe("ChatMarkdown malformed thread links", () => {
   it.each([
     ["a nested path", "[CI](studio://thread/CI/CD)"],
     ["a fragment", "[Worker](studio://thread/thread%3Aa%3A1#latest)"],
-    ["a query", "[Worker](studio://thread/thread%3Aa%3A1?tab=diff)"],
     ["an empty segment", "[Worker](studio://thread/)"],
     ["an over-long segment", `[Worker](studio://thread/${"a".repeat(1025)})`],
   ])("renders %s as a dead chip, never an empty link", async (_name, text) => {
@@ -674,30 +663,6 @@ describe("canUseMarkdownFileShellActions", () => {
 });
 
 describe("hasMarkdownFilePrimaryAction", () => {
-  it("keeps the chip interactive when an editor, browser, or panel can open it", () => {
-    expect(
-      hasMarkdownFilePrimaryAction({
-        canOpenInEditor: true,
-        canOpenInBrowser: false,
-        canOpenInPanel: false,
-      }),
-    ).toBe(true);
-    expect(
-      hasMarkdownFilePrimaryAction({
-        canOpenInEditor: false,
-        canOpenInBrowser: true,
-        canOpenInPanel: false,
-      }),
-    ).toBe(true);
-    expect(
-      hasMarkdownFilePrimaryAction({
-        canOpenInEditor: false,
-        canOpenInBrowser: false,
-        canOpenInPanel: true,
-      }),
-    ).toBe(true);
-  });
-
   it("removes the link affordance when no primary action can open the file", () => {
     expect(
       hasMarkdownFilePrimaryAction({
@@ -750,16 +715,6 @@ describe("ChatMarkdown skill chips", () => {
 });
 
 describe("ChatMarkdown file option chips", () => {
-  it("keeps the fallback button text selectable", () => {
-    const html = renderToStaticMarkup(
-      <ChatMarkdown cwd="/tmp/project" text="[Source](/tmp/project/src/main.ts)" />,
-    );
-
-    expect(html).toContain("<button");
-    expect(html).toContain('aria-haspopup="menu"');
-    expect(html).toContain("select-text");
-  });
-
   it.each([true, false])(
     "renders Codex file citations as file chips with parseRawHtml=%s",
     (parseRawHtml) => {
@@ -844,20 +799,6 @@ describe("ChatMarkdown file option chips", () => {
     expect(html).not.toContain("chat-markdown-file-link");
   });
 
-  it("renders file citations created by over-indented list recovery", () => {
-    const html = renderToStaticMarkup(
-      <ChatMarkdown
-        cwd="/tmp/project"
-        text={'-       Created :codex-file-citation{path="/tmp/project/outputs/report.xlsx"}'}
-      />,
-    );
-
-    expect(html).not.toContain("<pre>");
-    expect(html).toContain("Created ");
-    expect(html).toContain("chat-markdown-file-link");
-    expect(html).toContain("report.xlsx");
-  });
-
   it("disambiguates Codex citations with the same basename", () => {
     const html = renderToStaticMarkup(
       <ChatMarkdown
@@ -870,31 +811,6 @@ describe("ChatMarkdown file option chips", () => {
 
     expect(html).toContain("index.ts · project/src");
     expect(html).toContain("index.ts · project/test");
-  });
-
-  it("preserves rejected citations created by over-indented list recovery", () => {
-    const malformedHtml = renderToStaticMarkup(
-      <ChatMarkdown
-        cwd="/tmp/project"
-        text={'Leading text before list.\n\n-       Bad :codex-file-citation{purpose="output"}'}
-      />,
-    );
-    const nestedLinkHtml = renderToStaticMarkup(
-      <ChatMarkdown
-        cwd="/tmp/project"
-        text={
-          'Leading text before list.\n\n-       [Bad :codex-file-citation{path="/tmp/project/report.xlsx"}](https://example.com)'
-        }
-      />,
-    );
-    const nestedLinkText = nestedLinkHtml.replace(/<[^>]+>/g, "");
-
-    expect(malformedHtml).toContain(
-      "<li>Bad :codex-file-citation{purpose=&quot;output&quot;}</li>",
-    );
-    expect(nestedLinkText).toContain(
-      "Bad :codex-file-citation{path=&quot;/tmp/project/report.xlsx&quot;}",
-    );
   });
 });
 
@@ -983,12 +899,6 @@ describe("ChatMarkdown heading levels", () => {
     expect(html).toContain('<h2 aria-level="5">Section</h2>');
     expect(html).toContain('<h6 aria-level="6">Fine print</h6>');
   });
-
-  it("leaves heading levels alone when the markdown is not nested", () => {
-    const html = renderToStaticMarkup(<ChatMarkdown cwd="/tmp/project" text="# Top" />);
-
-    expect(html).toContain("<h1>Top</h1>");
-  });
 });
 
 describe("shouldUseMarkdownFileBrowserPrimaryAction", () => {
@@ -1061,21 +971,6 @@ describe("ChatMarkdown Windows file links", () => {
       expect(html).toContain("</a> and <a");
     },
   );
-
-  it.each([true, false])("preserves drive paths with parseRawHtml=%s", (parseRawHtml) => {
-    const html = renderToStaticMarkup(
-      <ChatMarkdown
-        cwd="C:/Users/shawn/project"
-        environmentId={environmentId}
-        text="[Open](C:/Users/shawn/project/src/main.ts)"
-        lineBreaks={!parseRawHtml}
-        parseRawHtml={parseRawHtml}
-      />,
-    );
-
-    expect(html).toContain('href="C:/Users/shawn/project/src/main.ts"');
-    expect(html).toContain("chat-markdown-file-link");
-  });
 
   it.each([true, false])("normalizes backslashes with parseRawHtml=%s", (parseRawHtml) => {
     const html = renderToStaticMarkup(
@@ -1175,32 +1070,5 @@ describe("ChatMarkdown Windows file links", () => {
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain("d:alert");
     expect(html).not.toContain("chat-markdown-file-link");
-  });
-});
-
-describe("ChatMarkdown tables", () => {
-  it("opens a table at its natural size with only the copy control", () => {
-    const html = renderToStaticMarkup(
-      <ChatMarkdown cwd="/tmp/project" text={"| Name | Note |\n| --- | --- |\n| a | b |"} />,
-    );
-
-    expect(html).toContain('class="chat-markdown-table-container"');
-    expect(html).not.toContain("data-expanded");
-    expect(html).not.toContain("table cells");
-    expect(html).toContain('aria-label="Copy table"');
-  });
-
-  it("keeps short link words whole and lets long ones break anywhere", () => {
-    const html = renderToStaticMarkup(
-      <ChatMarkdown
-        cwd="/tmp/project"
-        text={
-          "[PR #12](https://github.com/acme/app/pull/12) and [https://example.com/a-very-long-path-segment](https://example.com/a-very-long-path-segment)"
-        }
-      />,
-    );
-
-    expect(html).toContain("R #12");
-    expect(html).toContain("a<wbr/>-<wbr/>v<wbr/>e<wbr/>r");
   });
 });

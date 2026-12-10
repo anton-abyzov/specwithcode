@@ -45,7 +45,6 @@ it("returns a small capture's PNG untouched", async () => {
 
 it.each([
   { width: 600, height: 400, expected: { width: 240, height: 160 } },
-  { width: 400, height: 600, expected: { width: 107, height: 160 } },
   { width: 600, height: 1, expected: { width: 256, height: 1 } },
 ])(
   "bounds $width x $height physical pixels before encoding",

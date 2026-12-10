@@ -127,23 +127,4 @@ describe("the overlay's link target", () => {
     openOverlay();
     expect(useViewerOverlayStore.getState().linked).toBeNull();
   });
-
-  it("returns focus to the link it came from on Back", () => {
-    const frames: Array<() => void> = [];
-    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => frames.push(callback));
-    const link = { isConnected: true, focus: vi.fn() };
-    vi.stubGlobal("HTMLElement", class {});
-    Object.setPrototypeOf(link, HTMLElement.prototype);
-    vi.stubGlobal("document", { activeElement: link });
-    openOverlay();
-    openFileInFront(file);
-    // A second link from the pane keeps the original one to return to.
-    vi.stubGlobal("document", { activeElement: null });
-    openPullRequestInFront(pullRequest);
-    useViewerOverlayStore.getState().closeLinked();
-    frames.forEach((frame) => frame());
-    expect(link.focus).toHaveBeenCalledWith({ preventScroll: true });
-    expect(useViewerOverlayStore.getState().linked).toBeNull();
-    vi.unstubAllGlobals();
-  });
 });

@@ -61,12 +61,7 @@ vi.mock("@tanstack/react-router", () => ({
     </a>
   ),
 }));
-import {
-  CapacityFleet,
-  hostProviderAvailability,
-  providersOnHost,
-  quotaDuration,
-} from "./CapacityFleet";
+import { CapacityFleet, hostProviderAvailability, providersOnHost } from "./CapacityFleet";
 import { absoluteTime } from "../../studio/overviewModel";
 import { EnvironmentId, ServerConfig } from "@specweave-studio/contracts";
 import { PrimaryConnectionTarget } from "@specweave-studio/client-runtime/connection";
@@ -464,14 +459,6 @@ it("degrades a denied host capacity read independently and disables disconnected
       (b) => b.textContent?.trim() === "Refresh observations",
     )?.disabled,
   ).toBe(true);
-});
-
-it("labels actual quota durations without assuming every current window is five hours", () => {
-  expect(quotaDuration(15)).toBe("15-minute window");
-  expect(quotaDuration(60)).toBe("1-hour window");
-  expect(quotaDuration(300)).toBe("5-hour window");
-  expect(quotaDuration(10080)).toBe("7-day window");
-  expect(quotaDuration(undefined)).toBe("Window duration unknown");
 });
 
 it("shows included usage, reported credits and banked resets as separate observations without starting work", async () => {

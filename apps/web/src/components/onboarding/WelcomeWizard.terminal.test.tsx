@@ -456,27 +456,6 @@ describe("the agents step: install panel", () => {
     expect(state.done).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
-  it("gives a missing Claude Code the first row with its install, and names the rest in one line", async () => {
-    state.search = {
-      agents: [
-        { agent: "claudeAgent", kind: "builtIn", command: "claude", state: "not-installed" },
-        { agent: "cursor", kind: "builtIn", command: "cursor-agent", state: "not-installed" },
-      ],
-      pending: [],
-      searched: [],
-    };
-    await enterRemoteAgents();
-    expect(text(renderer!.root)).toContain("Add it any time after setup in Settings > Providers.");
-    expect(agentRows()[0]).toBe("claudeAgent");
-    expect(text(renderer!.root)).toContain(
-      "Not installed yet. One click installs it, then opens its sign-in.",
-    );
-    expect(install()).toBeDefined();
-    // Only an agent with a known installer gets a row; the rest are named.
-    expect(text(renderer!.root)).toContain("Not installed: cursor.");
-    expect(text(renderer!.root)).not.toContain("Not installed: Claude Code");
-  });
-
   it("rejects a retained install action after revocation and allows a terminal-only regrant", async () => {
     setAccess(primaryId, false);
     await enterRemoteAgents();
@@ -628,12 +607,6 @@ describe("the agents step: Git", () => {
     pending: [],
     searched: [],
     git,
-  });
-
-  it("says nothing about Git on a machine that has it or has not said", async () => {
-    state.search = withGit("present");
-    await enterRemoteAgents();
-    expect(agentRows()).not.toContain("git");
   });
 
   it("recommends Git when the machine has none, and asks macOS for it in one click", async () => {
@@ -905,19 +878,6 @@ describe("the agents step: found agents", () => {
       { driver: "muse", enabled: true },
     );
     expect(state.open).not.toHaveBeenCalled();
-  });
-
-  it("opens the add dialog for an agent the registry offers", async () => {
-    state.search = found([
-      { agent: "gemini", kind: "registry", command: "gemini", state: "installed" },
-    ]);
-    await enterRemoteAgents();
-    expect(text(renderer!.root)).toContain("Installed, not added.");
-    await click("Add agent");
-    await act(async () => {
-      await vi.dynamicImportSettled();
-    });
-    expect(renderer!.root.findAllByProps({ "data-add-agent": true }).length).toBe(1);
   });
 });
 

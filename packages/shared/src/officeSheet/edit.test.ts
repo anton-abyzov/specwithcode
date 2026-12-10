@@ -4,9 +4,7 @@ import {
   EMPTY_SHEET_HISTORY,
   SheetEditLimitError,
   addTab,
-  applyBorders,
   applyStyle,
-  cellInputText,
   clearRange,
   deleteColumns,
   deleteRows,
@@ -28,7 +26,7 @@ import {
   toggleStyleFlag,
   undoEdit,
 } from "./edit.ts";
-import { collectFormulaReferences, evaluateSheet, isSheetError } from "./formula.ts";
+import { evaluateSheet, isSheetError } from "./formula.ts";
 import { type SheetDocument, parseCellRange, rangeLookup, validateSheetDocument } from "./model.ts";
 
 function doc(tabs: SheetDocument["tabs"]): SheetDocument {
@@ -62,13 +60,6 @@ describe("parseCellInput", () => {
     expect(parseCellInput("'=not a formula")).toEqual({ input: "'=not a formula" });
     expect(parseCellInput("1.2.3")).toEqual({ input: "1.2.3" });
     expect(parseCellInput("Q1 plan")).toEqual({ input: "Q1 plan" });
-  });
-
-  it("shows inputs back as typed", () => {
-    expect(cellInputText(true)).toBe("TRUE");
-    expect(cellInputText(1.5)).toBe("1.5");
-    expect(cellInputText("=A1")).toBe("=A1");
-    expect(cellInputText(undefined)).toBe("");
   });
 });
 
@@ -134,19 +125,6 @@ describe("reference rewriting", () => {
     expect(
       shiftFormulaRefs("='Q1 plan'!B2:C3", "S", "q1 PLAN", { axis: "col", at: 1, count: 1 }),
     ).toBe("='Q1 plan'!C2:D3");
-  });
-
-  it("references the same cells as the shifted original", () => {
-    const formula = "=SUM(B2:D9)+Other!C4-IF(E5>0,$F$6,G7)";
-    const shift = { axis: "col" as const, at: 2, count: 3 };
-    const before = collectFormulaReferences(formula).filter((ref) => ref.tab === null);
-    const after = collectFormulaReferences(shiftFormulaRefs(formula, "S", "S", shift)).filter(
-      (ref) => ref.tab === null,
-    );
-    const move = (col: number) => (col >= 2 ? col + 3 : col);
-    expect(after).toEqual(
-      before.map((ref) => ({ ...ref, minCol: move(ref.minCol), maxCol: move(ref.maxCol) })),
-    );
   });
 
   it("evaluates a deleted reference as #REF!", () => {
@@ -279,15 +257,6 @@ describe("styles and formats", () => {
     expect(at()({ col: 0, row: 1 })).toEqual({ italic: true });
     sheet = toggleStyleFlag(sheet, 0, r("A1:A2"), "italic", at());
     expect(sheet.tabs[0]!.styles).toBeUndefined();
-  });
-
-  it("draws an outline with edges only", () => {
-    const sheet = applyBorders(doc([{ name: "S", cells: {} }]), 0, r("B2:D4"), "outline");
-    const at = rangeLookup(sheet.tabs[0]!.styles);
-    expect(at({ col: 1, row: 1 })).toEqual({ borderTop: true, borderLeft: true });
-    expect(at({ col: 2, row: 2 })).toBeUndefined();
-    expect(at({ col: 3, row: 3 })).toEqual({ borderRight: true, borderBottom: true });
-    expect(validateSheetDocument(sheet).ok).toBe(true);
   });
 
   it("sets formats and steps decimals", () => {

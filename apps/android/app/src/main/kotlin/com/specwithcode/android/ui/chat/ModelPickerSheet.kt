@@ -269,7 +269,7 @@ private fun PickerRow(
             Text(name, style = MaterialTheme.typography.bodyLarge, color = Weave.colors.ink)
             if (provider != null) Text(provider, style = MaterialTheme.typography.bodyMedium, color = Weave.colors.muted)
         }
-        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = Weave.colors.iris, modifier = Modifier.size(18.dp))
+        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = Weave.colors.gold, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -283,14 +283,14 @@ private fun Footer(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Weave.colors.muted, modifier = Modifier.padding(bottom = WeaveSpacing.s2))
 }
 
-/** The text with the parts a search matched in bold iris. */
+/** The text with the parts a search matched in bold gold. */
 @Composable
 private fun highlighted(text: String, words: List<String>): AnnotatedString {
     val ranges = ModelPicker.highlights(text, words)
     if (ranges.isEmpty()) return AnnotatedString(text)
-    val iris = Weave.colors.iris
+    val gold = Weave.colors.gold
     return buildAnnotatedString {
         append(text)
-        for (range in ranges) addStyle(SpanStyle(fontWeight = FontWeight.Bold, color = iris), range.first, range.last + 1)
+        for (range in ranges) addStyle(SpanStyle(fontWeight = FontWeight.Bold, color = gold), range.first, range.last + 1)
     }
 }

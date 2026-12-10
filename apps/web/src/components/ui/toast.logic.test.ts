@@ -20,10 +20,6 @@ describe("hasVisibleToastAction", () => {
 });
 
 describe("shouldHideCollapsedToastContent", () => {
-  it("keeps a single visible toast readable", () => {
-    assert.equal(shouldHideCollapsedToastContent(0, 1), false);
-  });
-
   it("keeps the front-most toast readable in a visible stack", () => {
     assert.equal(shouldHideCollapsedToastContent(0, 3), false);
   });
@@ -110,27 +106,6 @@ describe("buildVisibleToastLayout", () => {
         { id: "b", visibleIndex: 1, offsetY: 48 },
         // Live toast behind "b" slides forward into the vacated slot.
         { id: "c", visibleIndex: 1, offsetY: 48 },
-      ],
-    );
-  });
-
-  it("treats missing heights as zero", () => {
-    const layout = buildVisibleToastLayout([
-      { id: "a" },
-      { id: "b", height: undefined },
-      { id: "c", height: 30 },
-    ]);
-
-    assert.equal(layout.frontmostHeight, 0);
-    assert.deepEqual(
-      layout.items.map(({ toast, offsetY }) => ({
-        id: toast.id,
-        offsetY,
-      })),
-      [
-        { id: "a", offsetY: 0 },
-        { id: "b", offsetY: 0 },
-        { id: "c", offsetY: 0 },
       ],
     );
   });

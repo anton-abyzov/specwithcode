@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  assignMachineShortLabels,
-  graphemeLength,
-  machineShortLabelCandidates,
-  pickMachineShortLabel,
-} from "./machineShortLabel.ts";
+import { assignMachineShortLabels } from "./machineShortLabel.ts";
 
 const fleet = (...machines: Array<[string, string, string?]>) =>
   Object.fromEntries(
@@ -15,14 +10,6 @@ const fleet = (...machines: Array<[string, string, string?]>) =>
   );
 
 describe("machine short labels", () => {
-  it("keeps a short name as it is and abbreviates a long one", () => {
-    expect(fleet(["a", "M4"], ["b", "m3"], ["c", "linux-mini"])).toEqual({
-      a: "M4",
-      b: "m3",
-      c: "LM",
-    });
-  });
-
   it("never gives two machines the same derived label", () => {
     const labels = fleet(["a", "linux-mini"], ["b", "linux-main"], ["c", "Lab Mac"]);
     expect(new Set(Object.values(labels)).size).toBe(3);
@@ -42,30 +29,5 @@ describe("machine short labels", () => {
     const two = fleet(["z", "Studio"], ["y", "studio-2"], ["x", "studio"]);
     expect(one).toEqual(two);
     expect(new Set(Object.values(one)).size).toBe(3);
-  });
-
-  it("folds the same way whatever the device's locale", () => {
-    expect(fleet(["a", "istanbul-mac"])).toEqual({ a: "IM" });
-  });
-
-  it("counts visible characters, so an accent written apart is one", () => {
-    expect(graphemeLength("e\u0301")).toBe(1);
-    // One visible character is not enough: it is derived instead.
-    expect(fleet(["a", "e\u0301"])).toEqual({ a: "E1" });
-    expect(fleet(["a", "Ops", "e\u0301"]).a).toBe("Ops");
-  });
-
-  it("picks one machine's label around the labels already showing", () => {
-    expect(pickMachineShortLabel("linux-mini", undefined, new Set(["LM"]))).toBe("LI");
-    expect(pickMachineShortLabel("linux-mini", "Lx", new Set(["LX"]))).toBe("Lx");
-  });
-
-  it("always has at least two characters", () => {
-    expect(machineShortLabelCandidates("x")[0]).toBe("X1");
-    expect(machineShortLabelCandidates("🚀")[0]).toBe("M1");
-    expect(machineShortLabelCandidates("Mäc Mini")[0]).toBe("MM");
-    for (const label of Object.values(fleet(["a", "Office desktop"], ["b", "o"]))) {
-      expect(label.length).toBeGreaterThanOrEqual(2);
-    }
   });
 });

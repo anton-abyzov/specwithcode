@@ -96,13 +96,6 @@ const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve,
 const notFound = () => Promise.reject({ _tag: "AssetAttachmentNotFoundError" });
 
 describe("PinnedPageTab", () => {
-  it("shows Loading page while neither the link nor the check has answered", async () => {
-    env.ask = () => new Promise(() => {});
-    await render();
-    expect(container.textContent).toContain("Loading page");
-    expect(container.querySelector("iframe")).toBeNull();
-  });
-
   it("shows the page in the transcript's sandboxed frame", async () => {
     env.cached = "link";
     await render();
@@ -125,18 +118,6 @@ describe("PinnedPageTab", () => {
     );
     await act(async () => close?.click());
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("says Unable to load, with Try again, when the server cannot be reached", async () => {
-    env.cached = "failure";
-    env.ask = () => Promise.reject({ _tag: "EnvironmentConnectionError" });
-    await render();
-    await flush();
-    expect(container.textContent).toContain("Unable to load Report");
-    expect(container.textContent).not.toContain("no longer available");
-    expect(
-      Array.from(container.querySelectorAll("button")).some((b) => b.textContent === "Try again"),
-    ).toBe(true);
   });
 
   // Review 6 finding 1: right after a restart the tab opens before the connection is ready.

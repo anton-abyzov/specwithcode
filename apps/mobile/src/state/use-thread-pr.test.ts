@@ -1,52 +1,7 @@
-import { ProjectId, type ThreadPullRequestLink, type VcsStatusResult } from "@specweave-studio/contracts";
+import { ProjectId, type ThreadPullRequestLink } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  presentThreadLinkedPullRequests,
-  presentThreadPr,
-  resolveThreadPrSource,
-} from "./thread-pr-presentation";
-
-const pullRequest: NonNullable<VcsStatusResult["pr"]> = {
-  number: 3774,
-  title: "Desktop-style pull request indicator",
-  url: "https://github.com/studiotools/studio/pull/3774",
-  baseRef: "main",
-  headRef: "codex/desktop-style-pr-indicator",
-  state: "merged",
-};
-
-describe("presentThreadPr", () => {
-  it("uses the compact pull request number label without a hash prefix", () => {
-    expect(presentThreadPr(pullRequest, undefined)).toMatchObject({
-      label: "3774",
-      accessibilityLabel: "#3774 pull request merged",
-      textClassName: "text-adaptive-violet-600-400",
-    });
-  });
-
-  it("uses merge-request terminology for GitLab", () => {
-    expect(
-      presentThreadPr(pullRequest, {
-        kind: "gitlab",
-        name: "GitLab",
-        baseUrl: "https://gitlab.com",
-      }),
-    ).toMatchObject({
-      label: "3774",
-      accessibilityLabel: "#3774 merge request merged",
-    });
-  });
-
-  it("uses gray for draft pull requests", () => {
-    expect(
-      presentThreadPr({ ...pullRequest, state: "open", isDraft: true }, undefined),
-    ).toMatchObject({
-      accessibilityLabel: "#3774 pull request draft",
-      textClassName: "text-foreground-muted",
-    });
-  });
-});
+import { presentThreadLinkedPullRequests, resolveThreadPrSource } from "./thread-pr-presentation";
 
 function linkedPr(
   number: number,
@@ -74,16 +29,6 @@ function linkedPr(
 }
 
 describe("presentThreadLinkedPullRequests", () => {
-  it("renders unsynced links with neutral pending status", () => {
-    expect(presentThreadLinkedPullRequests([linkedPr(1, { snapshot: null })])).toMatchObject({
-      number: 1,
-      label: "1",
-      state: null,
-      textClassName: "text-foreground-muted",
-      accessibilityLabel: "#1 pull request status pending",
-    });
-  });
-
   it("counts unrelated links without labelling them a stack", () => {
     expect(presentThreadLinkedPullRequests([linkedPr(1), linkedPr(2)])).toMatchObject({
       kind: "pull-request",
@@ -144,15 +89,6 @@ describe("presentThreadLinkedPullRequests", () => {
       presentThreadLinkedPullRequests([linkedPr(1, { source: "stack-dismissed" })]),
     ).toBeNull();
   });
-
-  it("retains merged state from the persisted snapshot", () => {
-    const link = linkedPr(1);
-    expect(
-      presentThreadLinkedPullRequests([
-        { ...link, snapshot: { ...link.snapshot!, state: "merged" } },
-      ]),
-    ).toMatchObject({ state: "merged", textClassName: "text-adaptive-violet-600-400" });
-  });
 });
 
 describe("resolveThreadPrSource compatibility", () => {
@@ -162,7 +98,11 @@ describe("resolveThreadPrSource compatibility", () => {
     number: 1,
     url: "https://github.com/studiotools/studio/pull/1",
   };
-  const branchRef = { ...legacyRef, number: 2, url: "https://github.com/studiotools/studio/pull/2" };
+  const branchRef = {
+    ...legacyRef,
+    number: 2,
+    url: "https://github.com/studiotools/studio/pull/2",
+  };
 
   it("polls the legacy reference when only the older linking capability exists", () => {
     expect(
@@ -171,13 +111,6 @@ describe("resolveThreadPrSource compatibility", () => {
         { threadPullRequestLinking: true },
       ),
     ).toEqual({ linkedPresentation: null, pullRequestRef: legacyRef });
-  });
-
-  it("keeps the legacy reference for a server without either capability", () => {
-    expect(resolveThreadPrSource({ pullRequests: [], linkedPullRequest: legacyRef }, {})).toEqual({
-      linkedPresentation: null,
-      pullRequestRef: legacyRef,
-    });
   });
 
   it("ignores stale snapshots after reconnecting to a server without array support", () => {

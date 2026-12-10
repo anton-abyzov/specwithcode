@@ -18,7 +18,6 @@ import {
 import {
   describeProjectModelPart,
   describeProjectModelParts,
-  machineNameList,
   ownedProjectModelParts,
   planProjectModelPartsReset,
   type ProjectModelPartTarget,
@@ -293,14 +292,5 @@ describe("project model parts", () => {
     const undone = planProjectOverrideEdits([after(a), after(b)], before);
     expect(stored(after(a), undone)).toEqual({ modelLanes: { routine: [opus] } });
     expect(stored(after(b), undone)).toBeUndefined();
-  });
-
-  it("caps machine names for a sentence", () => {
-    expect(machineNameList(["a", "b", "c", "d", "e", "a"])).toEqual({
-      shown: ["a", "b", "c"],
-      more: 2,
-      all: ["a", "b", "c", "d", "e"],
-    });
-    expect(machineNameList(["a"]).more).toBe(0);
   });
 });

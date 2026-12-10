@@ -425,7 +425,7 @@ private struct DrawerContainerPreview: View {
   var body: some View {
     DrawerContainer(isOpen: $open) {
       VStack(alignment: .leading, spacing: 0) {
-        Text("SpecWithCode")
+        Text("Persi")
           .weaveFont(.title)
           .padding(.horizontal, WeaveSpacing.gutter)
           .padding(.vertical, WeaveSpacing.s4)

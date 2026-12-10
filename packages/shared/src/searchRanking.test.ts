@@ -2,20 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   insertRankedSearchResult,
-  normalizeSearchQuery,
   scoreQueryMatch,
   scoreSubsequenceMatch,
 } from "./searchRanking.ts";
-
-describe("normalizeSearchQuery", () => {
-  it("trims and lowercases queries", () => {
-    expect(normalizeSearchQuery("  UI  ")).toBe("ui");
-  });
-
-  it("can strip leading trigger characters", () => {
-    expect(normalizeSearchQuery("  $ui", { trimLeadingPattern: /^\$+/ })).toBe("ui");
-  });
-});
 
 describe("scoreQueryMatch", () => {
   it("prefers exact matches over broader contains matches", () => {

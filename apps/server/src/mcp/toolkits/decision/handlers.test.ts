@@ -56,18 +56,6 @@ it("finds an option listed twice", () => {
   );
 });
 
-it.effect("asks Jev one choice question built from the options", () =>
-  Effect.gen(function* () {
-    const result = yield* decide(input, jev("docs", { docs: 0.8, api: 0.15, new: 0.05 }));
-    NodeAssert.equal(result.choice, "docs");
-    NodeAssert.equal(result.probability, 0.8);
-  }).pipe(
-    Effect.provide(
-      ServerSettings.layerTest({ decisionModel: { provider: "typesafe", apiKey: "ts-key" } }),
-    ),
-  ),
-);
-
 it.effect("reports model_unavailable when no decision model is set up", () =>
   Effect.gen(function* () {
     const never = (async () => {

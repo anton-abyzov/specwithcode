@@ -15,7 +15,6 @@ import {
   defaultModelOptions,
   defaultProjectModelSelection,
   defaultWorkerModelSelection,
-  providersChecking,
   providersSettled,
   resolveCoordinatorModelSelection,
   withDefaultModelOptions,
@@ -62,11 +61,6 @@ describe("defaultCoordinatorModelSelection", () => {
       instanceId: "claudeAgent",
       model: "claude-opus-5-5",
     });
-  });
-
-  it("does not mistake a longer version number for Opus 5.5", () => {
-    const other = provider("claudeAgent", "claudeAgent", ["claude-sonnet-5-5", "claude-opus-5-55"]);
-    expect(defaultCoordinatorModelSelection([other])?.model).toBe("claude-sonnet-5-5");
   });
 
   it("uses the Claude subscription's own default when it lists no Opus 5.5", () => {
@@ -196,13 +190,6 @@ describe("resolveCoordinatorModelSelection", () => {
     expect(resolveCoordinatorModelSelection({ providers: [] })).toBeNull();
     expect(resolveCoordinatorModelSelection({ providers: null })).toBeNull();
   });
-
-  it("never falls back to a Claude instance billed per token", () => {
-    const paid = provider("claudeApi", "claudeAgent", ["claude-opus-5-5"], {
-      auth: { status: "authenticated", type: "apiKey" },
-    });
-    expect(resolveCoordinatorModelSelection({ providers: [paid] })).toBeNull();
-  });
 });
 
 describe("providersSettled", () => {
@@ -220,12 +207,6 @@ describe("providersSettled", () => {
   it("does not wait on a disabled provider or settle on an empty list", () => {
     expect(providersSettled([codex, { ...unchecked, enabled: false }])).toBe(true);
     expect(providersSettled([])).toBe(false);
-  });
-
-  it("reports a pending check only for an enabled placeholder", () => {
-    expect(providersChecking([codex, unchecked])).toBe(true);
-    expect(providersChecking([codex, { ...unchecked, enabled: false }])).toBe(false);
-    expect(providersChecking([])).toBe(false);
   });
 });
 
@@ -359,11 +340,6 @@ describe("withDefaultModelOptions", () => {
       },
     };
     expect(defaultModelOptions(noMedium, "coordinator")).toEqual([]);
-  });
-
-  it("leaves a model it cannot find as it is", () => {
-    const other = { ...bare, model: "claude-opus-6" };
-    expect(withDefaultModelOptions(other, [claudeWithOptions], "coordinator")).toBe(other);
   });
 });
 

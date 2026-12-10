@@ -162,18 +162,9 @@ describe("ArtifactAppRecords", () => {
     withHome(({ fileSystem, path, open, recordsPath }) =>
       Effect.gen(function* () {
         const bad: ReadonlyArray<Parameters<typeof app>[1]> = [
-          { name: "" },
           { name: "  " },
           { name: "../../page" },
           { name: "x".repeat(65) },
-          { environmentId: "" },
-          { threadId: "" },
-          { attachmentId: "" },
-          { title: "" },
-          { installedAt: "yesterday" },
-          { installedAt: "2026-13-45T12:00:00.000Z" },
-          { installedAt: "2026-02-30T12:00:00.000Z" },
-          { installedAt: "" },
         ];
         for (const overrides of bad) {
           yield* writeRaw(

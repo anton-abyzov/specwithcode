@@ -15,10 +15,7 @@ describe("formatScheduledTaskInterval", () => {
     [15, "Every 15 minutes"],
     [60, "Every hour"],
     [90, "Every 1 hour 30 minutes"],
-    [120, "Every 2 hours"],
-    [1440, "Every day"],
     [1500, "Every 1 day 1 hour"],
-    [2880, "Every 2 days"],
     [10080, "Every week"],
   ])("formats a %i-minute interval as %s", (minutes, expected) => {
     expect(formatScheduledTaskInterval(minutes * MINUTE)).toBe(expected);

@@ -1308,6 +1308,7 @@ export function makeClaudeQueryOptions(input: {
     mode: input.claudeWorkflowMode,
     coordinator: input.isCoordinator,
     ultracode: compiledSelection.settings.ultracode,
+    offersUltracode: compiledSelection.offersUltracode,
     agentInstructions: input.agentInstructions,
     responseStyle: input.responseStyle,
     advisorGuidance: claudeSessionAdvisorGuidance({
@@ -2879,10 +2880,7 @@ export const CLAUDE_ADVISOR_TOOL_NAME = "advisor";
  * The title of a consult of Claude's own advisor, naming its model when known,
  * and saying so when Claude Code's own settings chose it (the app passed none).
  */
-export function claudeAdvisorItemTitle(
-  model: string | undefined,
-  fromClaudeSettings = false,
-): string {
+function claudeAdvisorItemTitle(model: string | undefined, fromClaudeSettings = false): string {
   if (model === undefined) return "Asked the advisor";
   return fromClaudeSettings
     ? `Asked the advisor (${model}) from Claude's settings`
@@ -2894,7 +2892,7 @@ export function claudeAdvisorItemTitle(
  * the `advisor_message` entry Claude reports in `usage.iterations`. It is the
  * model that really answered, also when Claude's own settings chose it.
  */
-export function claudeAdvisorModelFromUsage(usage: unknown): string | undefined {
+function claudeAdvisorModelFromUsage(usage: unknown): string | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
   const iterations = Reflect.get(usage, "iterations");
   if (!Array.isArray(iterations)) return undefined;
@@ -3467,7 +3465,7 @@ function providerFailureFromResult(
 }
 
 /** Claude's result subtype names the reason when its error list is empty. */
-export function claudeResultSubtypeMessage(subtype: string): string | undefined {
+function claudeResultSubtypeMessage(subtype: string): string | undefined {
   switch (subtype) {
     case "error_max_turns":
       return "Claude stopped because the turn reached its maximum number of steps.";
@@ -8741,6 +8739,8 @@ export function makeClaudeAdapterV2(
             resolveClaudeUltracode(
               turnInput.runtimePolicy.claudeWorkflowMode,
               compiledSelection.settings.ultracode,
+              false,
+              compiledSelection.offersUltracode,
             ),
             turnInput.projectAdditionalDirectories ?? [],
             claudeInChromeDefault,

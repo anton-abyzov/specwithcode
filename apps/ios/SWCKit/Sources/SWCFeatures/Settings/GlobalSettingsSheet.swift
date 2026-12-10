@@ -173,7 +173,7 @@ private struct GlobalSettingsRoot: View {
     GroupedCard(label: "About", footer: aboutFooter) {
       WeaveRow("This iPhone", symbol: "iphone", trailingText: Self.thisPhone)
       WeaveRow("Version", symbol: "info.circle", trailingText: Self.version)
-      WeaveRow("Privacy policy", subtitle: model.connect == nil ? "Nothing goes through a SpecWithCode server." : nil, symbol: "hand.raised", showsChevron: true) {
+      WeaveRow("Privacy policy", subtitle: model.connect == nil ? "Nothing goes through a Persi server." : nil, symbol: "hand.raised", showsChevron: true) {
         openURL(AppLinks.privacyPolicy)
       }
       .accessibilityHint("Opens the privacy policy in Safari")
@@ -184,7 +184,7 @@ private struct GlobalSettingsRoot: View {
     guard model.connect != nil else {
       return "Your phone talks straight to the machines you pair. They pass your messages to the AI tools you set up on them."
     }
-    return "SpecWithCode Connect signs you in and finds your Macs. Your threads travel over an encrypted connection to your Mac, which passes your messages to the AI tools you set up on it."
+    return "Persi Connect signs you in and finds your Macs. Your threads travel over an encrypted connection to your Mac, which passes your messages to the AI tools you set up on it."
   }
 
   private static var thisPhone: String {

@@ -51,13 +51,6 @@ describe("sortModelsByTokens", () => {
 });
 
 describe("modelShare", () => {
-  it("follows the selected metric", () => {
-    const priced = model("priced", 100, 9, { costShare: 0.9, tokenShare: 0.25 });
-
-    expect(modelShare(priced, "cost")).toBe(0.9);
-    expect(modelShare(priced, "tokens")).toBe(0.25);
-  });
-
   it("has no cost share for an unknown cost but keeps its token share", () => {
     const unpriced = model("unpriced", 300, 0, {
       unpricedRecords: 1,

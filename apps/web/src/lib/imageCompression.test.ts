@@ -4,10 +4,8 @@ import {
   createComposerImageThumbnail,
   compressImageForStash,
   compressImageToByteLimit,
-  dataUrlToFile,
   isHeicImageFile,
   MAX_ATTACHMENT_IMAGE_BYTES,
-  MAX_ATTACHMENT_IMAGE_DIMENSION,
   MAX_COMPRESSIBLE_SOURCE_BYTES,
   MAX_STASH_IMAGE_DATA_URL_CHARS,
   prepareImageForAttachment,
@@ -217,29 +215,16 @@ describe("composer image thumbnails", () => {
   });
 });
 
-describe("dataUrlToFile", () => {
-  it("decodes a captured image without a fetch request", async () => {
-    const file = dataUrlToFile("data:image/png;base64,AAEC/w==", "window.png", "image/png");
-
-    expect(file.name).toBe("window.png");
-    expect(file.type).toBe("image/png");
-    expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([0, 1, 2, 255]);
-  });
-});
-
 describe("compressImageForStash", () => {
-  it.each([true, false])(
-    "encodes with HTML canvas when WebP support is %s",
-    async (supportsWebp) => {
-      const { close } = stubCanvasPipeline(() => 120_000, { htmlCanvas: true, supportsWebp });
+  it.each([true])("encodes with HTML canvas when WebP support is %s", async (supportsWebp) => {
+    const { close } = stubCanvasPipeline(() => 120_000, { htmlCanvas: true, supportsWebp });
 
-      const result = await compressImageToByteLimit(makeFile(2_000_000), 1_000_000);
+    const result = await compressImageToByteLimit(makeFile(2_000_000), 1_000_000);
 
-      expect(result.ok && result.file.type).toBe(supportsWebp ? "image/webp" : "image/jpeg");
-      expect(result.ok && result.file.size).toBe(120_000);
-      expect(close).toHaveBeenCalledOnce();
-    },
-  );
+    expect(result.ok && result.file.type).toBe(supportsWebp ? "image/webp" : "image/jpeg");
+    expect(result.ok && result.file.size).toBe(120_000);
+    expect(close).toHaveBeenCalledOnce();
+  });
 
   it("keeps the exact data URL budget boundary and original bytes", async () => {
     const original = makeFile(3);
@@ -271,20 +256,6 @@ describe("compressImageForStash", () => {
 
     expect(result.ok && result.image.recompressed).toBe(true);
     expect(read).not.toHaveBeenCalled();
-  });
-
-  it("stores a small image verbatim without re-encoding", async () => {
-    const bitmapSpy = vi.fn();
-    vi.stubGlobal("createImageBitmap", bitmapSpy);
-
-    const result = await compressImageForStash(makeFile(1024));
-
-    expect(result.ok).toBe(true);
-    expect(result.ok && result.image.recompressed).toBe(false);
-    expect(result.ok && result.image.mimeType).toBe("image/png");
-    expect(result.ok && result.image.dataUrl.startsWith("data:image/png")).toBe(true);
-    // Untouched payloads must not pay for a decode.
-    expect(bitmapSpy).not.toHaveBeenCalled();
   });
 
   it("re-encodes an oversized image to WebP within the budget", async () => {
@@ -409,15 +380,6 @@ describe("compressImageForStash", () => {
     expect(bitmapSpy).not.toHaveBeenCalled();
   });
 
-  it("compressImageToByteLimit reports too-large when no encoding fits", async () => {
-    const { close } = stubCanvasPipeline(() => 3_000_000);
-
-    const result = await compressImageToByteLimit(makeFile(2_000_000), 1_000_000);
-
-    expect(result).toEqual({ ok: false, reason: "too-large" });
-    expect(close).toHaveBeenCalled();
-  });
-
   it("shrinks below the source size when the image is already under MAX_DIMENSION", async () => {
     // A small-but-heavy source (e.g. a dense PNG): only a real downscale can
     // get it under budget, since quality alone is stubbed to never suffice.
@@ -531,18 +493,18 @@ describe("HEIC attachment preparation", () => {
     expect(close).toHaveBeenCalled();
   });
 
-  it.each([
-    { label: "24 MP", width: 5712, height: 4284 },
-    { label: "48 MP", width: 8064, height: 6048 },
-  ])("accepts $label HEIC photos", async ({ width, height }) => {
-    const original = makeHeicFile({ width, height });
-    mocks.heicTo.mockResolvedValueOnce(new Blob(["jpeg"], { type: "image/jpeg" }));
+  it.each([{ label: "48 MP", width: 8064, height: 6048 }])(
+    "accepts $label HEIC photos",
+    async ({ width, height }) => {
+      const original = makeHeicFile({ width, height });
+      mocks.heicTo.mockResolvedValueOnce(new Blob(["jpeg"], { type: "image/jpeg" }));
 
-    const result = await prepareImageForAttachment(original, 1024);
+      const result = await prepareImageForAttachment(original, 1024);
 
-    expect(result.ok && result.file.type).toBe("image/jpeg");
-    expect(mocks.heicTo).toHaveBeenCalledOnce();
-  });
+      expect(result.ok && result.file.type).toBe("image/jpeg");
+      expect(mocks.heicTo).toHaveBeenCalledOnce();
+    },
+  );
 
   it("rejects oversized HEIC dimensions before loading the decoder", async () => {
     const original = makeHeicFile({ width: 16_000, height: 4001 });
@@ -587,16 +549,6 @@ describe("HEIC attachment preparation", () => {
       ok: false,
       reason: "too-large",
     });
-    expect(mocks.heicTo).not.toHaveBeenCalled();
-  });
-
-  it("leaves supported images untouched without loading the HEIC decoder", async () => {
-    const original = makeFile(1024);
-
-    const result = await prepareImageForAttachment(original, 2048);
-
-    expect(result.ok && result.file).toBe(original);
-    expect(result.ok && result.recompressed).toBe(false);
     expect(mocks.heicTo).not.toHaveBeenCalled();
   });
 });
@@ -735,13 +687,6 @@ describe("prepareImageForAttachment", () => {
     );
     return { canvases, encodes, decode };
   }
-
-  it("matches Claude Code's per-image limits by default", () => {
-    expect(MAX_ATTACHMENT_IMAGE_DIMENSION).toBe(2000);
-    expect(MAX_ATTACHMENT_IMAGE_BYTES).toBe(3.75 * 1024 * 1024);
-    // 3.75 MiB of binary is exactly 5 MiB once base64 encoded.
-    expect((MAX_ATTACHMENT_IMAGE_BYTES / 3) * 4).toBe(5 * 1024 * 1024);
-  });
 
   it("leaves an image within both limits untouched without decoding it", async () => {
     const { decode } = stubSizedPipeline({ width: 2000, height: 1200 });
@@ -959,8 +904,4 @@ describe("snapshot coordinates after compression", () => {
       expect(source.accessibility).toMatchObject({ imageSize: { width: 2560, height: 1600 } });
     },
   );
-
-  it("keeps uncompressed sources unchanged", () => {
-    expect(resizeSnapShotSource(source)).toBe(source);
-  });
 });

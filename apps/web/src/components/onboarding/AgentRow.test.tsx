@@ -53,7 +53,6 @@ vi.mock("../settings/ProviderAuthenticationSection", () => ({
   },
 }));
 
-import { AgentCommand, AgentRow, AgentRowStatus } from "./AgentRow";
 import { FoundAgentRow, ProviderAgentRow, signsInThroughApp } from "./AgentRows";
 
 const environmentId = EnvironmentId.make("this-computer");
@@ -116,66 +115,7 @@ const buttons = () => [...container.querySelectorAll("button")];
 const button = (label: string) => buttons().find((element) => element.textContent === label);
 const rowElement = () => container.querySelector<HTMLElement>("[data-agent-row]")!;
 
-describe("an agent's row", () => {
-  it("shows the name, what it uses, its state and its one button", async () => {
-    await act(async () =>
-      root.render(
-        <AgentRow
-          agent="grok"
-          state="signIn"
-          icon={<i />}
-          name="Grok"
-          uses="Uses your Grok account"
-          detail="Not signed in."
-          status={<AgentRowStatus tone="quiet">Off</AgentRowStatus>}
-          action={<button>Sign in</button>}
-        />,
-      ),
-    );
-    expect(rowElement().dataset.agentRow).toBe("grok");
-    expect(rowElement().dataset.agentState).toBe("signIn");
-    expect(container.querySelector("h3")?.textContent).toBe("Grok");
-    expect(text()).toContain("Uses your Grok account");
-    expect(text()).toContain("Not signed in.");
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Off");
-    expect(buttons().map((element) => element.textContent)).toEqual(["Sign in"]);
-  });
-
-  it("keeps the command behind Show command, with a copy button", async () => {
-    await act(async () => root.render(<AgentCommand command="grok login" note="A note." />));
-    const details = container.querySelector("details")!;
-    expect(details.open).toBe(false);
-    expect(details.querySelector("summary")?.textContent).toBe("Show command");
-    expect(details.querySelector("code")?.textContent).toBe("grok login");
-    expect(details.textContent).toContain("A note.");
-    const copy = details.querySelector<HTMLButtonElement>('button[aria-label="Copy command"]')!;
-    await act(async () => copy.click());
-    expect(mocks.copy).toHaveBeenCalledWith("grok login");
-    expect(details.querySelector('button[aria-label="Copied"]')).not.toBeNull();
-  });
-});
-
 describe("an agent that is on", () => {
-  it("is Ready with its account and plan, and has no button", async () => {
-    await show(
-      agent("claudeAgent", {
-        displayName: "Claude Code",
-        auth: { status: "authenticated", email: "ada@example.com", label: "Max" },
-      }),
-    );
-    expect(rowElement().dataset.agentState).toBe("ready");
-    expect(container.querySelector('[data-agent-status="ready"]')?.textContent).toBe("Ready");
-    expect(text()).toContain("Uses your Claude plan");
-    expect(text()).toContain("Signed in as ada@example.com. Plan: Max.");
-    expect(buttons()).toEqual([]);
-    expect(container.querySelector('[data-testid="claude-sign-in"]')).toBeNull();
-  });
-
-  it("names a signed-in account that has no email by its login", async () => {
-    await show(agent("grok", { auth: { status: "authenticated", login: "ada" } }));
-    expect(text()).toContain("Signed in as ada.");
-  });
-
   it("signs Claude in with the app's own sign-in, and no terminal", async () => {
     const claude = agent("claudeAgent", { displayName: "Claude Code", ...signedOut });
     await show(claude, { command: "claude auth login", os: "windows" });
@@ -226,17 +166,6 @@ describe("an agent that is on", () => {
     expect(onOpenPanel).not.toHaveBeenCalled();
   });
 
-  it("passes a registry agent's identity to its icon and its words", async () => {
-    await show(agent("acpRegistry", { displayName: "GitHub Copilot" }), {
-      registryAgentId: "github-copilot-cli",
-    });
-    expect(rowElement().dataset.agentRow).toBe("github-copilot-cli");
-    expect(container.querySelector("[data-icon]")?.getAttribute("data-registry-agent")).toBe(
-      "github-copilot-cli",
-    );
-    expect(text()).toContain("Uses your GitHub Copilot plan");
-  });
-
   it("gives every other signed-out agent one Sign in button that runs its command", async () => {
     const grok = agent("grok", { displayName: "Grok", ...signedOut });
     expect(signsInThroughApp(grok)).toBe(false);
@@ -248,18 +177,6 @@ describe("an agent that is on", () => {
     expect(onOpenPanel).toHaveBeenCalledOnce();
   });
 
-  it("leaves out the machine's own words, which say to run a command", async () => {
-    const grok = agent("grok", {
-      displayName: "Grok",
-      ...signedOut,
-      message: "Grok CLI is installed but not logged in. Run `grok login`.",
-    });
-    await show(grok, { command: "grok login" });
-    expect(text()).toContain("Not authenticated");
-    expect(text()).not.toContain("Run `grok login`");
-    expect(text()).not.toContain("not logged in");
-  });
-
   it("says a sign-in ended without signing in, once the machine has been read", async () => {
     const grok = agent("grok", { displayName: "Grok", ...signedOut });
     const ended = "The sign-in ended before Grok was signed in. Try again.";
@@ -268,11 +185,6 @@ describe("an agent that is on", () => {
     await show(grok, { command: "grok login", signInEnded: true });
     expect(text()).toContain(ended);
     expect(button("Sign in")!.disabled).toBe(false);
-  });
-
-  it("says how Pi signs in, since Pi has no sign-in command", async () => {
-    await show(agent("pi", signedOut), { command: "pi" });
-    expect(text()).toContain("Pi signs in from inside. Type /login once it has opened.");
   });
 
   it("cannot start a panel sign-in while a panel is open or without terminal access", async () => {

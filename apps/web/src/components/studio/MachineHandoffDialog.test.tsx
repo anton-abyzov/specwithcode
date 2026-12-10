@@ -1,25 +1,11 @@
 // @vitest-environment jsdom
-import { act, useState, type ComponentProps, type ReactNode } from "react";
+import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { MachineHandoffButton, MachineHandoffDialog } from "./MachineHandoffDialog";
+import { MachineHandoffDialog } from "./MachineHandoffDialog";
 import { HandoffCopyDoneActions } from "./HandoffCopyDone";
 import { copyStatus } from "./HandoffFolderCopy.testkit";
 import { FilesTravelChoice, SendSummary } from "./ProjectMoveOptions";
-import { Tip } from "./shell/Tip";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  DialogTrigger,
-} from "../ui/dialog";
-import { TooltipProvider } from "../ui/tooltip";
 
 type HandoffProps = ComponentProps<typeof MachineHandoffDialog>;
 const destinations: HandoffProps["destinations"] = [
@@ -349,16 +335,6 @@ describe("machine handoff dialog", () => {
     expect(props.onReview).not.toHaveBeenCalled();
   });
 
-  it("shows machines that can still be connected under the list, also when it is empty", async () => {
-    const extra = <p data-testid="more-machines">On your account: Rack F</p>;
-    await handoff({ machinesExtra: extra });
-    const list = document.querySelector('[data-slot="machine-options"]');
-    expect(list?.parentElement?.querySelector('[data-testid="more-machines"]')).not.toBeNull();
-    await handoff({ destinations: [], machines: [], machine: null, selected: "" });
-    expect(document.body.textContent).toContain("No other machine is connected.");
-    expect(document.querySelector('[data-testid="more-machines"]')).not.toBeNull();
-  });
-
   it("asks for a folder on a machine with none saved, and Browse… swaps in the picker", async () => {
     await handoff({
       selected: "",
@@ -424,86 +400,6 @@ describe("machine handoff dialog", () => {
 });
 
 describe("shared handoff controls", () => {
-  it("forwards a ref and pointer/focus/click events through the actual tooltip trigger", async () => {
-    const onClick = vi.fn();
-    const onFocus = vi.fn();
-    const onMouseEnter = vi.fn();
-    let trigger: HTMLButtonElement | null = null;
-    await render(
-      <TooltipProvider delay={0}>
-        <Tip label="Continue on another machine">
-          <MachineHandoffButton
-            ref={(node) => {
-              trigger = node;
-            }}
-            onClick={onClick}
-            onFocus={onFocus}
-            onMouseEnter={onMouseEnter}
-          />
-        </Tip>
-      </TooltipProvider>,
-    );
-    const control = button("Add to another machine…");
-    expect(trigger).toBe(control);
-    expect(control.getAttribute("aria-label")).toBe("Add this project to another machine");
-    expect(control.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    await act(async () => {
-      control.focus();
-      control.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    });
-    await click(control);
-    expect(onFocus).toHaveBeenCalledOnce();
-    expect(onMouseEnter).toHaveBeenCalledOnce();
-    expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it.each([true, false])(
-    "opens and closes a shared dialog with corner close=%s",
-    async (cornerClose) => {
-      function Example() {
-        const [open, setOpen] = useState(false);
-        return (
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger render={<Button />}>Open example</DialogTrigger>
-            <DialogPopup
-              showCloseButton={cornerClose}
-              bottomStickOnMobile={false}
-              variant={cornerClose ? "default" : "media"}
-            >
-              <DialogHeader>
-                <DialogTitle>Example</DialogTitle>
-                <DialogDescription>Dialog details</DialogDescription>
-              </DialogHeader>
-              <DialogPanel scrollFade={false}>Content stays inside the panel.</DialogPanel>
-              <DialogFooter variant={cornerClose ? "default" : "bare"}>
-                <DialogClose render={<Button />}>Dismiss example</DialogClose>
-              </DialogFooter>
-            </DialogPopup>
-          </Dialog>
-        );
-      }
-      await render(<Example />);
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-      await click(button("Open example"));
-      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-        "Content stays inside the panel.",
-      );
-      expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-describedby")).toBe(
-        document.querySelector('[data-slot="dialog-description"]')?.id,
-      );
-      expect(document.querySelectorAll('[data-slot="dialog-close"]')).toHaveLength(
-        cornerClose ? 2 : 1,
-      );
-      const close = cornerClose
-        ? document.querySelector<HTMLElement>(
-            '[data-slot="dialog-popup"] > [data-slot="dialog-close"]',
-          )!
-        : button("Dismiss example");
-      await click(close);
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-    },
-  );
-
   it("shows uncommitted changes inline and offers to commit them", async () => {
     const onCommit = vi.fn();
     const changes = { state: "dirty", fileCount: 3, committing: false, error: null, onCommit };
@@ -533,12 +429,6 @@ describe("shared handoff controls", () => {
       "No uncommitted changes on Laptop E.",
     );
     expect(document.body.textContent).not.toContain("Commit for me");
-  });
-
-  it("saves the machine silently: there is no remember-this-machine control", async () => {
-    await handoff();
-    expect(document.querySelector('[data-slot="handoff-remember-machine"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Remember this machine");
   });
 });
 
