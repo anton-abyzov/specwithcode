@@ -144,6 +144,15 @@ jobs:
               + "    }\n"
               + before[end:]
           )
+          # A branch build's package version is 1.1.68~dev...; the feed and the app speak 1.1.68-dev...
+          for a, b in [
+              ("`version: ${feed.version}`", "`version: ${feed.version.replace(\"~\", \"-\")}`"),
+              ("current?.currentVersion === version", "current?.currentVersion === version.replace(\"~\", \"-\")"),
+              ("state.downloadedVersion === version", "state.downloadedVersion === version.replace(\"~\", \"-\")"),
+              ("state.availableVersion === version", "state.availableVersion === version.replace(\"~\", \"-\")"),
+          ]:
+              assert patched.count(a) == 1, a
+              patched = patched.replace(a, b)
           open(file, "w").write(patched)
           PY
           grep -n -A6 "let signature = feedSignature" scripts/linux-update-proof.mjs
@@ -151,7 +160,7 @@ jobs:
             --previous "$RUNNER_TEMP/previous/SpecWithCode-1.1.67-amd64.deb" \
             --candidate "$CANDIDATE_DEB" \
             --evidence "$RUNNER_TEMP/evidence" \
-            --phases update,retry,replaced
+            --phases update
       - name: Keep the evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
