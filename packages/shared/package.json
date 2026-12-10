@@ -8,6 +8,10 @@
       "types": "./src/destructiveCloudAction.ts",
       "import": "./src/destructiveCloudAction.ts"
     },
+    "./settingsMenu": {
+      "types": "./src/settingsMenu.ts",
+      "import": "./src/settingsMenu.ts"
+    },
     "./systemSettingsLinks": {
       "types": "./src/systemSettingsLinks.ts",
       "import": "./src/systemSettingsLinks.ts"
