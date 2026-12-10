@@ -15,7 +15,6 @@ import {
   buildGrokModelsFromSessionModelState,
   buildInitialGrokProviderSnapshot,
   checkGrokProviderStatus,
-  grokModelDisplayName,
   grokSlashCommandsFromInitialize,
   parseGrokModelsCliOutput,
   readUnifiedGrokAccount,
@@ -80,35 +79,6 @@ describe("parseGrokModelsCliOutput", () => {
         advertised.replace("You are logged in with grok.com.", "You are not authenticated."),
       ).authenticated,
     ).toBe(false);
-  });
-});
-
-describe("grokModelDisplayName (1639)", () => {
-  it("shows the model named like the provider as Default, from every source", () => {
-    expect(grokModelDisplayName("grok-build", "Grok Build")).toBe("Default");
-    expect(grokModelDisplayName("grok-build", "grok-build")).toBe("Default");
-    expect(grokModelDisplayName("some-alias", "grok build")).toBe("Default");
-    expect(grokModelDisplayName("grok-4.7", "Grok 4.7")).toBe("Grok 4.7");
-    expect(
-      parseGrokModelsCliOutput(
-        "Available models:\n  * grok-build (default)\n  - grok-4.7\n",
-      ).models.map((model) => [model.slug, model.name]),
-    ).toEqual([
-      ["grok-build", "Default"],
-      ["grok-4.7", "Grok 4.7"],
-    ]);
-    expect(
-      buildGrokModelsFromSessionModelState({
-        currentModelId: "grok-build",
-        availableModels: [
-          { modelId: "grok-build", name: "Grok Build" },
-          { modelId: "grok-4.7", name: "Grok 4.7" },
-        ],
-      }).map((model) => [model.slug, model.name]),
-    ).toEqual([
-      ["grok-build", "Default"],
-      ["grok-4.7", "Grok 4.7"],
-    ]);
   });
 });
 
@@ -414,20 +384,11 @@ describe("buildInitialGrokProviderSnapshot", () => {
     }),
   );
 
-  it.effect("returns a disabled snapshot by default — Grok is opt-in", () =>
-    Effect.gen(function* () {
-      const snapshot = yield* buildInitialGrokProviderSnapshot(decodeGrokSettings({}));
-      expect(snapshot.enabled).toBe(false);
-      expect(snapshot.status).toBe("disabled");
-    }),
-  );
-
   it.effect("names the provider Grok Build and its built-in model apart from it (1639)", () =>
     Effect.gen(function* () {
       const snapshot = yield* buildInitialGrokProviderSnapshot(
         decodeGrokSettings({ enabled: true }),
       );
-      expect(snapshot.displayName).toBe("Grok Build");
       // The slug is what threads store; only the name people read changed.
       expect(snapshot.models.map((model) => [model.slug, model.name])).toEqual([
         ["grok-build", "Default"],

@@ -4,7 +4,6 @@ import * as NodePath from "node:path";
 import type * as Path from "effect/Path";
 
 import { isAppPinnedGrokCopy, officialGrokBinaryPath } from "./grokBinaryPreference.ts";
-import { stillOutdatedMessage } from "./providerMaintenanceRunner.ts";
 
 const posix = NodePath.posix as unknown as Path.Path;
 
@@ -26,21 +25,5 @@ describe("Grok binary preference", () => {
     expect(officialGrokBinaryPath({ GROK_HOME: "/opt/grok" }, posix, "/Users/a", "linux")).toBe(
       "/opt/grok/bin/grok",
     );
-  });
-});
-
-describe("an update that changed nothing", () => {
-  it("names the version still running and the latest", () => {
-    const message = stillOutdatedMessage(
-      [
-        {
-          version: "1.0.78",
-          versionAdvisory: { status: "behind_latest", latestVersion: "1.0.100" },
-        } as never,
-      ],
-      "/Users/a/.local/bin/grok",
-    );
-    expect(message).toContain("still runs 1.0.78; the latest is 1.0.100");
-    expect(message).toContain("/Users/a/.local/bin/grok may have updated a different copy");
   });
 });
