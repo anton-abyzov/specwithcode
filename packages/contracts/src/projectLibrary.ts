@@ -56,6 +56,21 @@ export const ProjectLibraryOutput = Schema.Struct({
 });
 export type ProjectLibraryOutput = typeof ProjectLibraryOutput.Type;
 
+/**
+ * A page one of the project's threads published with `html_render`, whose file
+ * this machine still has. One per thread and title: the newest version.
+ */
+export const ProjectLibraryReport = Schema.Struct({
+  threadId: Schema.String,
+  attachmentId: Schema.String,
+  title: Schema.String,
+  publishedAt: Schema.String,
+});
+export type ProjectLibraryReport = typeof ProjectLibraryReport.Type;
+
+/** The newest reports a snapshot lists. */
+export const PROJECT_LIBRARY_REPORT_LIMIT = 200;
+
 /** The newest output files a snapshot lists; older ones stay in their folders. */
 export const PROJECT_LIBRARY_OUTPUT_LIMIT = 120;
 
@@ -78,6 +93,8 @@ export const ProjectLibrarySnapshot = Schema.Struct({
   outputs: Schema.optional(Schema.Array(ProjectLibraryOutput)),
   /** The scan for boards, sheets and forms in the project's folders stopped at a limit. */
   outputsTruncated: Schema.optional(Schema.Boolean),
+  /** Pages the project's threads published, newest first. Older servers omit it. */
+  reports: Schema.optional(Schema.Array(ProjectLibraryReport)),
 });
 export type ProjectLibrarySnapshot = typeof ProjectLibrarySnapshot.Type;
 

@@ -62,6 +62,52 @@ export function InstallAsAppButton(props: InstallAsAppButtonProps) {
   );
 }
 
+/** Pages whose install is waiting on the shell, so a second click does not ask again. */
+const installing = new Set<string>();
+
+/** Whether this window can install a page as an app: the desktop app with the bridge method. */
+export function canInstallPageAsApp(): boolean {
+  return typeof window !== "undefined" && typeof window.desktopBridge?.installArtifactApp === "function";
+}
+
+/**
+ * Installs one page as an app from outside its report card, such as an
+ * Artifacts row (1776): the same shell call and the same replies as the button.
+ */
+export async function installPageAsApp(
+  page: {
+    readonly environmentId: string;
+    readonly threadId: string;
+    readonly attachmentId: string;
+    readonly title: string;
+  },
+  tx: TranslatePhrase,
+): Promise<void> {
+  const install =
+    typeof window === "undefined" ? undefined : window.desktopBridge?.installArtifactApp;
+  const key = `${page.environmentId}\u0000${page.threadId}\u0000${page.title}`;
+  if (typeof install !== "function" || installing.has(key)) return;
+  installing.add(key);
+  try {
+    announceInstallResult(
+      await install({
+        environmentId: page.environmentId,
+        threadId: page.threadId,
+        attachmentId: page.attachmentId,
+        title: page.title,
+      }),
+      tx,
+    );
+  } catch (error) {
+    announceInstallResult(
+      { status: "failed", message: error instanceof Error && error.message ? error.message : "" },
+      tx,
+    );
+  } finally {
+    installing.delete(key);
+  }
+}
+
 /** Tells the person what the shell did; a cancelled dialog needs no reply. */
 export function announceInstallResult(
   result: DesktopArtifactAppInstallResult,
