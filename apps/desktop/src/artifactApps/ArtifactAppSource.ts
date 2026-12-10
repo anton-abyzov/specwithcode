@@ -35,7 +35,10 @@ export function projectFilePath(path: string): string | null {
   const segments = slashed.split("/").filter((segment) => segment !== "" && segment !== ".");
   // Checked on the segments themselves: `./C:/x` is a drive path once `.` is dropped. No
   // colon at all, so no drive letter anywhere and no Windows alternate data stream.
-  if (segments.length === 0 || segments.some((segment) => segment === ".." || segment.includes(":"))) {
+  if (
+    segments.length === 0 ||
+    segments.some((segment) => segment === ".." || segment.includes(":"))
+  ) {
     return null;
   }
   const relative = segments.join("/");
@@ -98,8 +101,5 @@ export function isSameArtifactAppInstall(
       app.title === input.title
     );
   }
-  return (
-    app.source.projectId === input.source.projectId &&
-    app.source.path === input.source.path
-  );
+  return app.source.projectId === input.source.projectId && app.source.path === input.source.path;
 }

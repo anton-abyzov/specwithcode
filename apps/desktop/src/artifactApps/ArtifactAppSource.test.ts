@@ -128,8 +128,8 @@ describe("isSameArtifactAppInstall", () => {
 
   it("never matches a page with a file", () => {
     expect(isSameArtifactAppInstall(record({}), fileInput)).toBe(false);
-    expect(
-      isSameArtifactAppInstall(fileRecord, { ...page, threadId: fileRecord.threadId }),
-    ).toBe(false);
+    expect(isSameArtifactAppInstall(fileRecord, { ...page, threadId: fileRecord.threadId })).toBe(
+      false,
+    );
   });
 });
