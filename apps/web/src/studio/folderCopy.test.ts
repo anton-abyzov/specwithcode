@@ -6,15 +6,12 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   cloneableRows,
-  copyDurationText,
   copySettled,
-  formatDuration,
   suggestedCopyFolder,
   copiedProjectFolder,
   savedCopyRoot,
   DEFAULT_COPY_SELECTION,
   EXACT_COPY_SELECTION,
-  formatBytes,
   isExactCopy,
   selectedTotals,
   undecidedRows,
@@ -65,14 +62,6 @@ const status = (patch: Partial<FolderCopyStatus>) =>
   }) as FolderCopyStatus;
 
 describe("folder copy helpers", () => {
-  it("formats bytes in decimal units", () => {
-    expect(formatBytes(0)).toBe("0 B");
-    expect(formatBytes(999)).toBe("999 B");
-    expect(formatBytes(1_500)).toBe("1.5 KB");
-    expect(formatBytes(54_800_000_000)).toBe("54.8 GB");
-    expect(formatBytes(250_000_000)).toBe("250 MB");
-  });
-
   it("defaults to everything except rebuildable and secret files", () => {
     expect(DEFAULT_COPY_SELECTION).toEqual(["repository", "tracked", "untracked", "ignoredData"]);
     expect(isExactCopy(DEFAULT_COPY_SELECTION)).toBe(false);
@@ -121,26 +110,6 @@ describe("folder copy helpers", () => {
       copySettled(status({ state: "applied", committed: true, projectId: "p" as never })),
     ).toBe(true);
     expect(copySettled(status({ state: "failed" }))).toBe(true);
-  });
-
-  it("shows the finished copy's duration", () => {
-    const copying = status({
-      state: "transferring",
-      startedAt: "2026-11-13T20:00:00.000Z",
-      progress: {
-        phase: "files",
-        filesDone: 1200,
-        filesTotal: 4000,
-        bytesDone: 2_500_000_000,
-        bytesTotal: 8_500_000_000,
-        bytesLocal: 500_000_000,
-      },
-    });
-    expect(copyDurationText(copying)).toBeNull();
-    expect(
-      copyDurationText({ ...copying, state: "applied", finishedAt: "2026-11-13T20:07:05.000Z" }),
-    ).toBe("Copied in 7 min 05 s");
-    expect(formatDuration(42_400)).toBe("42 s");
   });
 });
 

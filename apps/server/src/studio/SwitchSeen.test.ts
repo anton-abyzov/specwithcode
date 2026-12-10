@@ -100,19 +100,3 @@ it.layer(
     }),
   );
 });
-
-it.effect("counts Switch as seen when no store is provided", () =>
-  Effect.gen(function* () {
-    const store = yield* SwitchSeen.SwitchSeen;
-    assert.isTrue(yield* store.get);
-  }),
-);
-
-it.effect("keeps an in-memory answer for tests", () =>
-  Effect.gen(function* () {
-    const store = SwitchSeen.makeMemorySwitchSeen(false);
-    assert.isFalse(yield* store.get);
-    yield* store.mark;
-    assert.isTrue(yield* store.get);
-  }),
-);

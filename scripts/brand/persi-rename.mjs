@@ -97,6 +97,11 @@ export const LINE_RULES = [
   ],
   [/own SpecWithCode Connect account/, "refusal wording of builds up to 1.0.265"],
   [/Name=SpecWithCode SnapShots/, "KDE desktop entry compared with the installed file"],
+  [
+    /<title>SpecWithCode<\/title>|isSpecWithCodeDocument\(.*"SpecWithCode"/,
+    "page title of older builds",
+  ],
+  [/SpecWithCode profile/, "the agent's Chrome profile name"],
   [/# SpecWithCode worktree set/, "marker line written into .git/info/exclude"],
   [
     /<Description>SpecWithCode background service/,

@@ -175,9 +175,9 @@ describe("Claude no-shell hooks", () => {
       expect(denied(await call(preToolUse("Write", { file_path: `${real}/linkup` })))).toBe(true);
       expect(denied(await call(preToolUse("Write", { file_path: `${alias}/linkup` })))).toBe(true);
       // "sub/.." over a real directory still resolves inside and is allowed.
-      expect(
-        denied(await call(preToolUse("Write", { file_path: `${real}/sub/../ok.md` }))),
-      ).toBe(false);
+      expect(denied(await call(preToolUse("Write", { file_path: `${real}/sub/../ok.md` })))).toBe(
+        false,
+      );
     } finally {
       NodeFS.rmSync(alias, { force: true });
       NodeFS.rmSync(real, { recursive: true, force: true });

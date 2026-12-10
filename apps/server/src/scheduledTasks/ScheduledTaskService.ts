@@ -1402,16 +1402,16 @@ export const layer = Layer.effect(
               : narrowCheckRefusal !== null
                 ? Exit.fail(taskError(narrowCheckRefusal, { taskId: active.id }))
                 : tracksRefusal !== null
-                ? Exit.fail(taskError(tracksRefusal, { taskId: active.id }))
-                : checked !== null && checked._tag === "Failure"
-                  ? checked
-                  : route?.type === "defer" || (checked !== null && !checked.value.passed)
-                    ? Exit.void
-                    : active.threadId !== null
-                      ? yield* Effect.exit(sendTo(ThreadId.make(active.threadId), prompt))
-                      : // No live thread yet: start the routine's own (see asOwnThreadRoutine),
-                        // replacing whatever thread the stored row still names.
-                        yield* Effect.exit(launchOwnThread(stored?.threadId ?? null));
+                  ? Exit.fail(taskError(tracksRefusal, { taskId: active.id }))
+                  : checked !== null && checked._tag === "Failure"
+                    ? checked
+                    : route?.type === "defer" || (checked !== null && !checked.value.passed)
+                      ? Exit.void
+                      : active.threadId !== null
+                        ? yield* Effect.exit(sendTo(ThreadId.make(active.threadId), prompt))
+                        : // No live thread yet: start the routine's own (see asOwnThreadRoutine),
+                          // replacing whatever thread the stored row still names.
+                          yield* Effect.exit(launchOwnThread(stored?.threadId ?? null));
         // Held by its thread's gate after admission: a scheduled slot stays due and is
         // looked at again on the next pass; a run asked for now reports why.
         const heldReason =

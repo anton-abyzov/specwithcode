@@ -647,9 +647,7 @@ it.effect("refuses a narrow-mode worker changing another thread's pull requests"
   return Effect.gen(function* () {
     const toolkit = yield* PullRequestsToolkit.pipe(
       Effect.provide(
-        McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(
-          Layer.provide(services),
-        ),
+        McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(Layer.provide(services)),
       ),
     );
     for (const tool of [

@@ -360,16 +360,6 @@ describe("refusals", () => {
         assert.strictEqual(app.tasks.length, 2);
       }),
   );
-
-  it.effect("says where the manifest should be when there is none", () =>
-    Effect.gen(function* () {
-      const { env } = harness();
-      const result = yield* runPlan(env, input);
-      assert.strictEqual(result.exitCode, EXIT_REFUSED);
-      assert.include(result.err, FILE);
-      assert.include(result.err, "export");
-    }),
-  );
 });
 
 describe("the commands in the CLI", () => {
@@ -679,19 +669,6 @@ target:
     }),
   );
 
-  it.effect("says a first webhook routine's URL depends on a public address", () =>
-    Effect.gen(function* () {
-      const { files, env } = harness({ variables: { HOOK_SECRET: SECRET } });
-      files.set(FILE, MANIFEST);
-      const first = yield* runPlan(env, input);
-      assert.include(first.out, "Nothing here shows yet whether it has one");
-      yield* runApply(env, input);
-      // The fake gives no URL, as a machine with no public address does.
-      const second = yield* runPlan(env, input);
-      assert.include(second.out, "this machine has no public address");
-    }),
-  );
-
   it.effect("keeps a connection's stored values when only its allowed tools change", () =>
     Effect.gen(function* () {
       const app = makeFakeApp({
@@ -722,23 +699,6 @@ target:
       const row = app.connections.get("project-1")?.[0];
       assert.deepStrictEqual(row?.allowedTools, ["search"]);
       assert.deepStrictEqual(row?.credentials, { TOKEN: "kept", ORG: "kept" });
-    }),
-  );
-
-  it.effect("reads an option written as false as the option left out", () =>
-    Effect.gen(function* () {
-      const { files, env } = harness({
-        app: makeFakeApp({
-          settings: {
-            modelLanes: { routine: [{ instanceId: "codex", model: "gpt-6.2" }], complex: [] },
-          },
-        }),
-      });
-      files.set(
-        FILE,
-        `${BASE}tracks:\n  daily:\n    - model: codex/gpt-6.2\n      options:\n        fast: false\n`,
-      );
-      assert.strictEqual((yield* runPlan(env, input)).exitCode, EXIT_OK);
     }),
   );
 

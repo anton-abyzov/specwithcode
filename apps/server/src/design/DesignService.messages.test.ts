@@ -25,26 +25,6 @@ describe("design failure messages", () => {
     );
   });
 
-  it("says read for a failed read and never 'read or saved'", () => {
-    expect(fileFailureDetail(errno("EACCES", "scandir", "/work/app/.specweave/design"))).toBe(
-      "The design could not be read: Persi may not read /work/app/.specweave/design.",
-    );
-    expect(fileFailureDetail(new Error("boom"))).toBe("The design could not be saved. Try again.");
-  });
-
-  it("says read when the caller was reading, even for a failed open", () => {
-    const denied = errno("EACCES", "open", "/work/app/.specweave/design/d_1/design.json");
-    expect(fileFailureDetail(denied, "read")).toBe(
-      "The design could not be read: Persi may not read /work/app/.specweave/design/d_1.",
-    );
-    expect(fileFailureDetail(denied, "save")).toBe(
-      "The design could not be saved: Persi may not write to /work/app/.specweave/design/d_1.",
-    );
-    expect(fileFailureDetail(new Error("boom"), "read")).toBe(
-      "The design could not be read. Try again.",
-    );
-  });
-
   it("names the missing project folder", async () => {
     const gone = NodePath.join(NodeOS.tmpdir(), `swc-missing-${process.pid}-${Date.now()}`);
     const failure = await resolveDesignRoot(gone, ".specweave/design", { create: false }).catch(

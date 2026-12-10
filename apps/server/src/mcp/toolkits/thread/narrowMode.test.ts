@@ -134,7 +134,11 @@ describe("thread tools in a narrow personal project", () => {
     return Effect.gen(function* () {
       const result = yield* call(
         "studio_thread_merge_back" as never,
-        { targetThreadId: "parent", sourceThreadId: "fork", sourcePoint: { type: "latest_stable" } } as never,
+        {
+          targetThreadId: "parent",
+          sourceThreadId: "fork",
+          sourcePoint: { type: "latest_stable" },
+        } as never,
       );
       expect(result.code).toBe("capability_denied");
       expect(result.message).toContain(NARROW_WORKER_THREADS_MESSAGE);

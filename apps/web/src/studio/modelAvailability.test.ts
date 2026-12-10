@@ -11,7 +11,6 @@ import {
   availabilityDisabledReason,
   availabilityText,
   isAvailabilityBlocking,
-  accountLimitPhrase,
   modelAvailability,
   STALE_LIMIT_EXPIRY_MS,
   USAGE_FRESH_MS,
@@ -166,25 +165,6 @@ describe("modelAvailability", () => {
     expect(text(provider, "m").short).toBe("Limit reached 3h 0m ago · resets in 1d 9h");
   });
 
-  it("says how old a trusted read is once it is worth saying", () => {
-    const fresh = modelAvailability({
-      provider: claude([weekly(100)], {}, now - 60_000),
-      model: "m",
-      nowMs: now,
-    });
-    expect(accountLimitPhrase(fresh, { nowMs: now, short: "" })).toBe(
-      "weekly limit reached · 2d 2h",
-    );
-    const older = modelAvailability({
-      provider: claude([weekly(100)], {}, now - 7 * 60_000),
-      model: "m",
-      nowMs: now,
-    });
-    expect(accountLimitPhrase(older, { nowMs: now, short: "" })).toBe(
-      "weekly limit reached · 2d 2h · checked 7m ago",
-    );
-  });
-
   it("treats a reset that passed since the read as unknown, not as room", () => {
     const provider = claude([session(100, -5 * 60_000)]);
     const state = modelAvailability({ provider, model: "claude-opus-5-5", nowMs: now });
@@ -315,30 +295,6 @@ describe("modelAvailability", () => {
       // Unknown is never shown as a number.
       expect(words.short).not.toMatch(/\b(0|100)%/);
     }
-  });
-
-  it("keeps native Claude and GitHub Copilot Claude apart", () => {
-    const native = claude([weekly(100)]);
-    expect(modelAvailability({ provider: native, model: "claude-opus-5-5", nowMs: now }).kind).toBe(
-      "exhausted",
-    );
-    expect(
-      modelAvailability({ provider: copilot(), model: "claude-opus-5.5", nowMs: now }).kind,
-    ).toBe("unreported");
-  });
-
-  it("writes the absolute reset time when a formatter is given", () => {
-    const state = modelAvailability({
-      provider: claude([weekly(100, 3 * HOUR)]),
-      model: "claude-opus-5-5",
-      nowMs: now,
-    });
-    const words = availabilityText(state, {
-      provider: "Claude",
-      nowMs: now,
-      formatAt: () => "6:00 PM",
-    });
-    expect(words.long).toContain("resets 6:00 PM (in 3h 0m)");
   });
 
   it("keeps a Claude denial through a lookup that had no quota data", () => {

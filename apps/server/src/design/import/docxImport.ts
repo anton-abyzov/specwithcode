@@ -33,13 +33,14 @@ const MAX_TABLE_COLS = 40;
 const MAX_RUN_CHARS = 32_000;
 const MAX_PARAGRAPH_BOOKMARKS = 16;
 
-const IMAGE_MIME_BY_EXT: Readonly<Record<string, { readonly mime: string; readonly ext: string }>> = {
-  png: { mime: "image/png", ext: "png" },
-  jpg: { mime: "image/jpeg", ext: "jpg" },
-  jpeg: { mime: "image/jpeg", ext: "jpg" },
-  gif: { mime: "image/gif", ext: "gif" },
-  webp: { mime: "image/webp", ext: "webp" },
-};
+const IMAGE_MIME_BY_EXT: Readonly<Record<string, { readonly mime: string; readonly ext: string }>> =
+  {
+    png: { mime: "image/png", ext: "png" },
+    jpg: { mime: "image/jpeg", ext: "jpg" },
+    jpeg: { mime: "image/jpeg", ext: "jpg" },
+    gif: { mime: "image/gif", ext: "gif" },
+    webp: { mime: "image/webp", ext: "webp" },
+  };
 
 const HEX_COLOR_RE = /^[0-9A-Fa-f]{6}$/;
 /** Links an editing read keeps; anything else (javascript:, file:, data:) stays stripped. */
@@ -127,7 +128,9 @@ function readWordStyles(archive: OoxmlArchive): ParsedStyles {
     const styleNumVal = styleNumId ? attrLocal(styleNumId, "val") : undefined;
     if (styleNumVal) listNumId.set(styleId, styleNumVal);
     if (/^(intense\s*)?quote$/i.test(nameVal)) blockStyle.set(styleId, "quote");
-    else if (/^(code(\s*block)?|source\s*code|html\s*preformatted|preformatted\s*text)$/i.test(nameVal)) {
+    else if (
+      /^(code(\s*block)?|source\s*code|html\s*preformatted|preformatted\s*text)$/i.test(nameVal)
+    ) {
       blockStyle.set(styleId, "code");
     }
     const parent = findChild(style, "basedOn");
@@ -171,7 +174,8 @@ function readOrderedNumIds(archive: OoxmlArchive): ReadonlySet<string> {
   for (const abs of findChildren(root, "abstractNum")) {
     const absId = attrLocal(abs, "abstractNumId");
     if (!absId) continue;
-    const lvl0 = findChildren(abs, "lvl").find((l) => attrLocal(l, "ilvl") === "0") ?? findChild(abs, "lvl");
+    const lvl0 =
+      findChildren(abs, "lvl").find((l) => attrLocal(l, "ilvl") === "0") ?? findChild(abs, "lvl");
     const numFmt = findChild(lvl0, "numFmt");
     const fmt = (numFmt ? attrLocal(numFmt, "val") : undefined)?.toLowerCase() ?? "bullet";
     abstractOrdered.set(absId, fmt !== "bullet" && fmt !== "none");
@@ -256,7 +260,7 @@ function parseRunElement(
   const strike = isOn(findChild(rPr, "strike")) || isOn(findChild(rPr, "dstrike"));
   const rFonts = findChild(rPr, "rFonts");
   const fontName =
-    (rFonts ? attrLocal(rFonts, "ascii") ?? attrLocal(rFonts, "hAnsi") : undefined) ?? "";
+    (rFonts ? (attrLocal(rFonts, "ascii") ?? attrLocal(rFonts, "hAnsi")) : undefined) ?? "";
   const code = MONO_FONT_RE.test(fontName);
   const colorEl = findChild(rPr, "color");
   const rawColor = colorEl ? attrLocal(colorEl, "val") : undefined;
@@ -279,7 +283,7 @@ function parseRunElement(
         unsupported.add("Text boxes / SmartArt");
       }
       const docPr = findDescendants(kid, "docPr")[0];
-      const alt = docPr ? attrLocal(docPr, "descr") ?? attrLocal(docPr, "name") : undefined;
+      const alt = docPr ? (attrLocal(docPr, "descr") ?? attrLocal(docPr, "name")) : undefined;
       const size = drawingSize(kid);
       const blips = findDescendants(kid, "blip");
       for (const blip of blips) {
@@ -351,19 +355,36 @@ function extractNestedTableRuns(
   }
   unsupported.add("Nested tables (flattened into cell text)");
   const runs: DocxPreviewRun[] = [];
-  const trNodes = unwrapSdtChildren(tblEl.children, unsupported).filter((el) => localName(el) === "tr");
+  const trNodes = unwrapSdtChildren(tblEl.children, unsupported).filter(
+    (el) => localName(el) === "tr",
+  );
   for (const tr of trNodes) {
     const rowRuns: DocxPreviewRun[] = [];
-    for (const tc of unwrapSdtChildren(tr.children, unsupported).filter((el) => localName(el) === "tc")) {
+    for (const tc of unwrapSdtChildren(tr.children, unsupported).filter(
+      (el) => localName(el) === "tc",
+    )) {
       const innerRuns: DocxPreviewRun[] = [];
       for (const kid of unwrapSdtChildren(tc.children, unsupported)) {
         const kidName = localName(kid);
         if (kidName === "p") {
-          const { runs: pRuns } = extractParagraphRuns(kid, rels, imageCollector, cellImages, unsupported);
+          const { runs: pRuns } = extractParagraphRuns(
+            kid,
+            rels,
+            imageCollector,
+            cellImages,
+            unsupported,
+          );
           if (innerRuns.length > 0 && pRuns.length > 0) innerRuns.push({ text: " " });
           innerRuns.push(...pRuns);
         } else if (kidName === "tbl") {
-          const nested = extractNestedTableRuns(kid, rels, imageCollector, cellImages, unsupported, depth + 1);
+          const nested = extractNestedTableRuns(
+            kid,
+            rels,
+            imageCollector,
+            cellImages,
+            unsupported,
+            depth + 1,
+          );
           if (innerRuns.length > 0 && nested.length > 0) innerRuns.push({ text: "\n" });
           innerRuns.push(...nested);
         }
@@ -430,7 +451,13 @@ function extractParagraphRuns(
       unsupported.add("Track changes");
       if (name === "ins") {
         for (const rKid of findChildren(kid, "r")) {
-          const parsed = parseRunElement(rKid, undefined, imageCollector, inlineImages, unsupported);
+          const parsed = parseRunElement(
+            rKid,
+            undefined,
+            imageCollector,
+            inlineImages,
+            unsupported,
+          );
           if (parsed) runs.push(parsed);
         }
       }
@@ -443,7 +470,7 @@ function extractParagraphRuns(
   const split = runs.flatMap((run) => {
     if (run.text.length <= MAX_RUN_CHARS) return [run];
     const parts: DocxPreviewRun[] = [];
-    for (let at = 0; at < run.text.length; ) {
+    for (let at = 0; at < run.text.length;) {
       let end = Math.min(run.text.length, at + MAX_RUN_CHARS);
       // Never between the two halves of one character.
       const last = run.text.charCodeAt(end - 1);
@@ -642,7 +669,11 @@ export async function readDocxDocument(
       if (numId && numId !== "0" && headingLevel === undefined) {
         const ordered = orderedNumIds.has(numId);
         // Two lists side by side are two lists: each keeps its own numbering when saved.
-        if (!activeList || activeList.ordered !== ordered || (editing && activeList.numId !== numId)) {
+        if (
+          !activeList ||
+          activeList.ordered !== ordered ||
+          (editing && activeList.numId !== numId)
+        ) {
           flushList();
           activeList = { ordered, numId, items: [] };
         }
@@ -661,8 +692,7 @@ export async function readDocxDocument(
               runs,
             });
           } else {
-            const blockStyle =
-              editing && styleId ? styles.blockStyle.get(styleId) : undefined;
+            const blockStyle = editing && styleId ? styles.blockStyle.get(styleId) : undefined;
             push({
               type: "paragraph",
               ...(bookmarkId ? { id: bookmarkId } : {}),
@@ -693,9 +723,14 @@ export async function readDocxDocument(
     } else if (name === "tbl") {
       flushList();
       const rows: Array<{
-        readonly cells: ReadonlyArray<{ readonly header?: boolean; readonly runs: DocxPreviewRun[] }>;
+        readonly cells: ReadonlyArray<{
+          readonly header?: boolean;
+          readonly runs: DocxPreviewRun[];
+        }>;
       }> = [];
-      const trNodes = unwrapSdtChildren(childEl.children, unsupported).filter((el) => localName(el) === "tr");
+      const trNodes = unwrapSdtChildren(childEl.children, unsupported).filter(
+        (el) => localName(el) === "tr",
+      );
       for (const tr of trNodes) {
         if (rows.length >= MAX_TABLE_ROWS) {
           truncated = true;
@@ -706,7 +741,9 @@ export async function readDocxDocument(
         const isHeaderRow =
           findChild(trPr, "tblHeader") !== undefined || (!editing && rows.length === 0);
         const cells: Array<{ readonly header?: boolean; readonly runs: DocxPreviewRun[] }> = [];
-        for (const tc of unwrapSdtChildren(tr.children, unsupported).filter((el) => localName(el) === "tc")) {
+        for (const tc of unwrapSdtChildren(tr.children, unsupported).filter(
+          (el) => localName(el) === "tc",
+        )) {
           if (cells.length >= MAX_TABLE_COLS) {
             truncated = true;
             break;

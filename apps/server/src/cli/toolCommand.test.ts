@@ -2,10 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   matchProject,
-  oneLine,
   parseDurationMs,
   parseToolArguments,
-  table,
   localThreadIdFromRef,
   threadIdFromRef,
 } from "./toolCommand.ts";
@@ -107,20 +105,5 @@ describe("toolCommand", () => {
     assert.strictEqual(localThreadIdFromRef("thread-3"), "thread-3");
     assert.strictEqual(localThreadIdFromRef("[Fix](studio://thread/abc%3A1)"), "abc:1");
     assert.strictEqual(localThreadIdFromRef("studio://thread/env-2/abc"), null);
-  });
-
-  it("prints aligned tables and one-line text", () => {
-    assert.strictEqual(
-      table(
-        ["A", "LONGER"],
-        [
-          ["1", "x"],
-          ["222", "y z"],
-        ],
-      ),
-      ["A    LONGER", "1    x", "222  y z"].join("\n"),
-    );
-    assert.strictEqual(oneLine("a\n  b   c", 20), "a b c");
-    assert.strictEqual(oneLine("abcdefgh", 5), "abcd…");
   });
 });

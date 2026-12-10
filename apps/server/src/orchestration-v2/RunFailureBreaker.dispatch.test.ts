@@ -133,9 +133,7 @@ it.effect(
     Effect.gen(function* () {
       const threadId = yield* createThread("breaker-dispatch");
       yield* failFires(threadId, 3);
-      const refused = yield* Effect.exit(
-        send(threadId, fireId("2026-11-19T04:00:00Z:scheduled")),
-      );
+      const refused = yield* Effect.exit(send(threadId, fireId("2026-11-19T04:00:00Z:scheduled")));
       assert.isTrue(Exit.isFailure(refused));
       assert.include(String(Exit.isFailure(refused) ? refused.cause : ""), "last 3 runs failed");
       assert.isTrue(
@@ -168,11 +166,7 @@ const fireQueuedBehindThirdRun = (
     yield* failFires(threadId, 2);
     yield* send(threadId, `message:${threadId}:third`);
     const running = yield* latestRun(threadId);
-    yield* send(
-      threadId,
-      fireId("2026-11-19T06:00:00Z:scheduled"),
-      "queue_after_active",
-    );
+    yield* send(threadId, fireId("2026-11-19T06:00:00Z:scheduled"), "queue_after_active");
     const queued = yield* latestRun(threadId);
     assert.equal(queued.status, "queued");
     if (personBehind) yield* send(threadId, `message:${threadId}:person`, "queue_after_active");

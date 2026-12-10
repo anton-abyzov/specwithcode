@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { MessageId, NodeId, ProviderDriverKind, ThreadId, TurnItemId } from "@specweave-studio/contracts";
+import {
+  MessageId,
+  NodeId,
+  ProviderDriverKind,
+  ThreadId,
+  TurnItemId,
+} from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import { makeAssistantStreamingFilter, splitBufferedAssistantText } from "./assistantStreaming.ts";
 import type { ProviderAdapterV2Event } from "./ProviderAdapter.ts";

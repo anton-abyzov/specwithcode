@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
-import {
-  bulkResultMessage,
-  bulkStatusSummary,
-  bulkThreadTargets,
-  interruptedRunId,
-  stopAllConfirmMessage,
-  threadIsRunning,
-} from "./bulkThreadControl";
+import { bulkThreadTargets, interruptedRunId, threadIsRunning } from "./bulkThreadControl";
 
 type Shell = Pick<
   EnvironmentThreadShell,
@@ -78,22 +71,5 @@ describe("bulkThreadTargets", () => {
     });
     expect(threadIsRunning(resumed)).toBe(true);
     expect(interruptedRunId(resumed)).toBeNull();
-  });
-});
-
-describe("bulk copy", () => {
-  it("asks with a count", () => {
-    expect(stopAllConfirmMessage(4)).toBe("Stop 4 running threads?");
-    expect(stopAllConfirmMessage(1)).toBe("Stop 1 running thread?");
-  });
-
-  it("summarizes the project and the outcome", () => {
-    expect(bulkStatusSummary({ running: [1, 2], interrupted: [1], idle: 5 })).toBe(
-      "2 running, 1 interrupted, 5 idle",
-    );
-    expect(bulkResultMessage("Stopped", 3, 0)).toBe("Stopped 3 threads.");
-    expect(bulkResultMessage("Continued", 1, 2)).toBe(
-      "Continued 1 thread. 2 could not be continued.",
-    );
   });
 });

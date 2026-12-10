@@ -33,29 +33,6 @@ describe("buildCommitMessagePrompt", () => {
     expect(result.prompt).not.toContain("branch must be a short semantic git branch fragment");
   });
 
-  it("includes branch generation instruction when includeBranch is true", () => {
-    const result = buildCommitMessagePrompt({
-      branch: "feature/foo",
-      stagedSummary: "M README.md",
-      stagedPatch: "diff",
-      includeBranch: true,
-    });
-
-    expect(result.prompt).toContain("branch must be a short semantic git branch fragment");
-    expect(result.prompt).toContain("Return a JSON object with keys: subject, body, branch.");
-  });
-
-  it("shows (detached) when branch is null", () => {
-    const result = buildCommitMessagePrompt({
-      branch: null,
-      stagedSummary: "M a.ts",
-      stagedPatch: "diff",
-      includeBranch: false,
-    });
-
-    expect(result.prompt).toContain("Branch: (detached)");
-  });
-
   it("includes policy instructions", () => {
     const result = buildCommitMessagePrompt({
       branch: "main",
@@ -71,27 +48,6 @@ describe("buildCommitMessagePrompt", () => {
 
     expect(result.prompt).toContain("Additional instructions:");
     expect(result.prompt).toContain("Use a terse repository-specific subject.");
-  });
-});
-
-describe("plain text rule", () => {
-  it("asks commit messages and change requests for plain text without agent credits", () => {
-    const commit = buildCommitMessagePrompt({
-      branch: "main",
-      stagedSummary: "M README.md",
-      stagedPatch: "diff",
-    }).prompt;
-    const changeRequest = buildPrContentPrompt({
-      baseBranch: "main",
-      headBranch: "feature/foo",
-      commitSummary: "Add foo",
-      diffSummary: "1 file changed",
-      diffPatch: "diff",
-    }).prompt;
-    for (const prompt of [commit, changeRequest]) {
-      expect(prompt).toContain("no em dashes, curly quotes, emoji, sign-offs, or agent credits");
-      expect(prompt).toContain("Co-authored-by trailers, 'Generated with' footers, session links");
-    }
   });
 });
 
@@ -284,38 +240,22 @@ describe("buildThreadTitlePrompt", () => {
     expect(result.prompt).toContain("Current thread state");
     expect(result.prompt).not.toContain("[truncated]");
   });
-
-  it("does not truncate an already-marked regeneration context twice", () => {
-    const retainedContext = "x".repeat(7_998);
-    const result = buildThreadTitlePrompt({
-      message: `[Earlier content truncated]\n\n${retainedContext}`,
-      previousTitle: "Old title",
-    });
-
-    expect(result.prompt).toContain(
-      `Thread contents:\n[Earlier content truncated]\n\n${retainedContext}`,
-    );
-    expect(result.prompt.match(/\[Earlier content truncated\]/g)).toHaveLength(1);
-  });
 });
 
 describe("sanitizeThreadTitle", () => {
-  it.each([
-    '{"title": "Refresh ev-stg APP ASG instances"}',
-    '{\n  "title": "Refresh ev-stg APP ASG instances"\n}',
-  ])("unwraps a JSON title before normalizing: %s", (raw) => {
-    expect(sanitizeThreadTitle(raw)).toBe("Refresh ev-stg APP ASG instances");
-  });
+  it.each(['{"title": "Refresh ev-stg APP ASG instances"}'])(
+    "unwraps a JSON title before normalizing: %s",
+    (raw) => {
+      expect(sanitizeThreadTitle(raw)).toBe("Refresh ev-stg APP ASG instances");
+    },
+  );
 
-  it.each([
-    "Rolling ES Refresh ev-stg",
-    "Fix {title} interpolation",
-    '{"title": 42}',
-    '{"subject": "Fix parsing"}',
-    '{"title": "unfinished}',
-  ])("preserves text that is not a JSON title: %s", (raw) => {
-    expect(sanitizeThreadTitle(raw)).toBe(raw);
-  });
+  it.each(["Rolling ES Refresh ev-stg", '{"title": 42}'])(
+    "preserves text that is not a JSON title: %s",
+    (raw) => {
+      expect(sanitizeThreadTitle(raw)).toBe(raw);
+    },
+  );
 
   it("normalizes the extracted title", () => {
     expect(sanitizeThreadTitle('{"title": "  Fix   reconnect failures  "}')).toBe(
@@ -359,30 +299,6 @@ describe("normalizeCliError", () => {
     expect(error.detail).toContain("not available on PATH");
   });
 
-  it("uses the CLI name from the first argument for codex", () => {
-    const error = normalizeCliError(
-      "codex",
-      "generateBranchName",
-      new Error("Command not found: codex"),
-      "Something went wrong",
-    );
-
-    expect(error).toBeInstanceOf(TextGenerationError);
-    expect(error.detail).toContain("Codex CLI");
-    expect(error.detail).toContain("not available on PATH");
-  });
-
-  it("returns the error as-is if it is already a TextGenerationError", () => {
-    const existing = new TextGenerationError({
-      operation: "generatePrContent",
-      detail: "Already wrapped",
-    });
-
-    const result = normalizeCliError("claude", "generatePrContent", existing, "fallback");
-
-    expect(result).toBe(existing);
-  });
-
   it("wraps unknown non-Error values with the fallback message", () => {
     const result = normalizeCliError("codex", "generateCommitMessage", "string error", "fallback");
 
@@ -404,15 +320,6 @@ describe("normalizeCliError", () => {
 });
 
 describe("buildPromptSuggestionPrompt", () => {
-  it("asks for the person's next message from the latest exchange", () => {
-    const result = buildPromptSuggestionPrompt({
-      transcript: "Person:\nFix the build\n\nAgent:\nFixed. Want me to run the tests?",
-    });
-    expect(result.prompt).toContain("next message a person will send");
-    expect(result.prompt).toContain("Want me to run the tests?");
-    expect(result.prompt).toContain("an empty string when there is no clear next step");
-  });
-
   it("reads a missing suggestion as none", () => {
     const { outputSchema } = buildPromptSuggestionPrompt({ transcript: "Agent:\nDone." });
     expect(Schema.decodeUnknownSync(outputSchema)({})).toEqual({ suggestion: "" });

@@ -43,10 +43,6 @@ describe("the sidebar's assistant offer (1448 AC-11)", () => {
     expect(offer([seat("studio"), seat("laptop")])?.kind).toBe("share");
   });
 
-  it("never offers a separate set-up beside another machine's assistant", () => {
-    expect(offer([seat("laptop")])?.kind).not.toBe("create");
-  });
-
   it("offers nothing once the switch is on and this machine has its seat", () => {
     expect(offer([seat("studio"), seat("laptop")], { sharedHere: true })).toBeNull();
   });

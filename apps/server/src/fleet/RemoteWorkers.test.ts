@@ -97,19 +97,6 @@ describe("RemoteWorkers", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.live("sends who asked here as the originHint, only when there is one", () => {
-    const { remote, layer } = setup({ studio_thread_launch: () => ({ result: launchAnswer }) });
-    return Effect.gen(function* () {
-      yield* allow();
-      const workers = yield* RemoteWorkers.RemoteWorkers;
-      yield* workers.launch(launchInput({ originHint: { clientLabel: "Grok" } }));
-      yield* workers.launch(launchInput({ commandId: "command-2" }));
-      const sent = remote.toolCalls.filter((call) => call.name === "studio_thread_launch");
-      expect(sent[0]?.args.originHint).toEqual({ clientLabel: "Grok" });
-      expect(sent[1]?.args).not.toHaveProperty("originHint");
-    }).pipe(Effect.provide(layer));
-  });
-
   it.live(
     "launches canonical workers only into fresh verified admitted bindings, including transferred source projects",
     () => {

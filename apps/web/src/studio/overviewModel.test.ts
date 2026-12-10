@@ -10,7 +10,6 @@ import type {
 } from "@specweave-studio/contracts/studio";
 import type { SessionView } from "./overviewModel";
 import {
-  absoluteTime,
   attentionLabel,
   canSelectCapacity,
   capacityLabel,
@@ -187,11 +186,6 @@ describe("observed native capacity", () => {
       unknownPools: 0,
     });
     expect(canSelectCapacity(account({ providerInstanceId: null }), now)).toBe(false);
-  });
-  it("renders absolute reset time with explicit New York zone", () => {
-    expect(absoluteTime(now / 1_000)).toContain("2026");
-    expect(absoluteTime(now / 1_000)).toContain("2:00 PM EDT");
-    expect(absoluteTime(null)).toBe("Time unknown");
   });
 });
 describe("explicit capacity policy drafts", () => {

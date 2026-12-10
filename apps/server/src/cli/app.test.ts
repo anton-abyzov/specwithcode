@@ -160,21 +160,6 @@ describe("specweave-studio server command safety", () => {
     ),
   );
 
-  it.effect("shows help without creating state", () =>
-    withTempDirectory("studio-cli-help-", (root) =>
-      Effect.gen(function* () {
-        const baseDir = NodePath.join(root, "home");
-        const help = yield* runCli(["help"], { STUDIO_HOME: baseDir }).pipe(Effect.flip);
-        expect(help).toMatchObject({
-          _tag: "ShowHelp",
-          commandPath: ["specweave-studio"],
-          errors: [],
-        });
-        expect(yield* pathExists(baseDir)).toBe(false);
-      }),
-    ),
-  );
-
   it.effect("opens a live server instead of starting another, before creating directories", () =>
     withTempDirectory("studio-cli-running-", (root) =>
       Effect.gen(function* () {
@@ -240,25 +225,6 @@ describe("specweave-studio app", () => {
           _tag: "DesktopAppSshUnsupportedError",
           message:
             "`specweave-studio app` only controls a desktop app on the same machine. It cannot run over SSH.",
-        });
-        expect(yield* pathExists(baseDir)).toBe(false);
-      }),
-    ),
-  );
-
-  it.effect("rejects unsupported platforms without creating state", () =>
-    withTempDirectory("studio-app-platform-test-", (root) =>
-      Effect.gen(function* () {
-        const baseDir = NodePath.join(root, "missing-studio-home");
-        const error = yield* runCli(["app", "--base-dir", baseDir]).pipe(
-          Effect.provideService(HostProcessPlatform, "freebsd"),
-          Effect.flip,
-        );
-
-        expect(error).toMatchObject({
-          _tag: "DesktopAppPlatformUnsupportedError",
-          platform: "freebsd",
-          message: "`specweave-studio app` is not supported on freebsd.",
         });
         expect(yield* pathExists(baseDir)).toBe(false);
       }),

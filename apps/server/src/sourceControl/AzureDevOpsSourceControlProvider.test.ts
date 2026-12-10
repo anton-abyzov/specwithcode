@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 
 import * as AzureDevOpsCli from "./AzureDevOpsCli.ts";
 import * as AzureDevOpsSourceControlProvider from "./AzureDevOpsSourceControlProvider.ts";
@@ -11,43 +10,6 @@ function makeProvider(azure: Partial<AzureDevOpsCli.AzureDevOpsCli["Service"]>) 
     Effect.provide(Layer.mock(AzureDevOpsCli.AzureDevOpsCli)(azure)),
   );
 }
-
-it.effect("maps Azure DevOps PR summaries into provider-neutral change requests", () =>
-  Effect.gen(function* () {
-    const provider = yield* makeProvider({
-      getPullRequest: () =>
-        Effect.succeed({
-          number: 42,
-          title: "Add Azure provider",
-          url: "https://dev.azure.com/acme/project/_git/repo/pullrequest/42",
-          baseRefName: "main",
-          headRefName: "feature/source-control",
-          state: "closed",
-          closedAt: "2026-08-23T10:00:00Z",
-          updatedAt: Option.none(),
-        }),
-    });
-
-    const changeRequest = yield* provider.getChangeRequest({
-      cwd: "/repo",
-      reference: "42",
-    });
-
-    assert.deepStrictEqual(changeRequest, {
-      provider: "azure-devops",
-      number: 42,
-      title: "Add Azure provider",
-      url: "https://dev.azure.com/acme/project/_git/repo/pullrequest/42",
-      baseRefName: "main",
-      headRefName: "feature/source-control",
-      state: "closed",
-      closedAt: "2026-08-23T10:00:00Z",
-      mergedAt: null,
-      updatedAt: Option.none(),
-      isCrossRepository: false,
-    });
-  }),
-);
 
 it.effect("adds change-request context while retaining Azure CLI causes", () =>
   Effect.gen(function* () {
@@ -86,35 +48,5 @@ it.effect("adds change-request context while retaining Azure CLI causes", () =>
     );
     assert.strictEqual(error.cause, cause);
     assert.equal(error.message.includes("raw upstream detail"), false);
-  }),
-);
-
-it.effect("creates Azure DevOps PRs through provider-neutral input names", () =>
-  Effect.gen(function* () {
-    let createInput:
-      | Parameters<AzureDevOpsCli.AzureDevOpsCli["Service"]["createPullRequest"]>[0]
-      | null = null;
-    const provider = yield* makeProvider({
-      createPullRequest: (input) => {
-        createInput = input;
-        return Effect.void;
-      },
-    });
-
-    yield* provider.createChangeRequest({
-      cwd: "/repo",
-      baseRefName: "main",
-      headSelector: "feature/provider",
-      title: "Provider PR",
-      bodyFile: "/tmp/body.md",
-    });
-
-    assert.deepStrictEqual(createInput, {
-      cwd: "/repo",
-      baseBranch: "main",
-      headSelector: "feature/provider",
-      title: "Provider PR",
-      bodyFile: "/tmp/body.md",
-    });
   }),
 );

@@ -66,7 +66,8 @@ it.effect("writes a .docx from Markdown and reads it back as structured text", (
   Effect.gen(function* () {
     const saved = yield* call("doc_write", {
       title: "Launch Brief",
-      markdown: "## Goals\n\n- Ship **fast**\n- Stay safe\n\n| Item | Owner |\n|---|---|\n| Docs | Ann |\n",
+      markdown:
+        "## Goals\n\n- Ship **fast**\n- Stay safe\n\n| Item | Owner |\n|---|---|\n| Docs | Ann |\n",
     });
     const path = NodePath.join(root, ".specweave/artifacts/launch-brief.docx");
     expect(saved).toMatchObject({
@@ -89,7 +90,13 @@ it.effect("writes a .docx from Markdown and reads it back as structured text", (
       notice: Document.DOC_READ_NOTICE,
     });
     expect(read.markdown).toContain("- Ship **fast**");
-    expect(read.blocks).toContainEqual({ type: "table", rows: [["Item", "Owner"], ["Docs", "Ann"]] });
+    expect(read.blocks).toContainEqual({
+      type: "table",
+      rows: [
+        ["Item", "Owner"],
+        ["Docs", "Ann"],
+      ],
+    });
 
     // A stale revision is refused; the current one replaces the content.
     const replaced = yield* call("doc_write", {

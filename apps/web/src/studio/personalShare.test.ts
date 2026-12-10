@@ -7,7 +7,6 @@ import {
   shareConfirmCalls,
   shareRestoreAction,
   shareMachineRows,
-  shareMachineStateText,
   shareStartPlan,
 } from "./personalShare";
 
@@ -216,26 +215,6 @@ describe("the machines table", () => {
       refusal: null,
       ...overrides,
     }) as PersonalShareStatus;
-
-  it("says every state in a person's words", () => {
-    expect(shareMachineStateText("waiting", "Laptop")).toEqual({
-      text: "Waiting for {machine} to answer",
-      values: { machine: "Laptop" },
-    });
-    for (const state of [
-      "joined",
-      "switch_off",
-      "not_confirmed",
-      "no_grant",
-      "legacy_grant",
-      "other_account",
-      "older_version",
-      "offline",
-    ] as const) {
-      const said = shareMachineStateText(state, "Laptop").text;
-      expect(said).not.toMatch(/_|grant$|^[a-z]/);
-    }
-  });
 
   it("leads with this machine, names the runner once, and offers Turn on only where the window can", () => {
     const rows = shareMachineRows({

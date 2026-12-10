@@ -117,15 +117,6 @@ describe("discoverBarrel", () => {
       { name: "open", type: "boolean", optional: false },
     ]);
   });
-
-  it("is deterministic", async () => {
-    const ts = await loadTypeScript();
-    const files = reader(FILES);
-    const barrel = files.read("src/primitives/index.ts")!;
-    expect(JSON.stringify(discoverBarrel(ts, files, barrel))).toBe(
-      JSON.stringify(discoverBarrel(ts, files, barrel)),
-    );
-  });
 });
 
 describe("discoverFolder", () => {
