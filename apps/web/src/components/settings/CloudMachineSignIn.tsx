@@ -76,7 +76,7 @@ export function CloudMachineSignIn({
         <p className="font-medium text-foreground">
           {tx("Sign in to Claude Code on {label}", { label })}
         </p>
-        <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>
+        <Button size="xs" variant="outline" onClick={() => setOpen(false)}>
           {tx("Close")}
         </Button>
       </div>
