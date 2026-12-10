@@ -1091,7 +1091,7 @@ export function terminatePosixOwnedProcessTree(input: {
   }).pipe(withWallClock);
 }
 
-export function windowsTaskkillResultIsSuccess(exitCode: number, _output?: string): boolean {
+function windowsTaskkillResultIsSuccess(exitCode: number, _output?: string): boolean {
   return exitCode === 0;
 }
 

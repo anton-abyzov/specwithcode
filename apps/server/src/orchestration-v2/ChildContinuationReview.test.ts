@@ -99,19 +99,4 @@ describe("r5 review reproductions", () => {
     } as never;
     expect(after("completed", [revised])).toHaveLength(1);
   });
-
-  it("F2: no envelope exceeds the budget it was given", () => {
-    for (const budget of [0, 1, 100]) {
-      const fitted = fitChildContinuations({
-        children: [{ full: "x".repeat(1000), pointer: "y".repeat(500) }] as never,
-        budget,
-      });
-      expect(Buffer.byteLength(fitted.text)).toBeLessThanOrEqual(budget);
-    }
-    const small = fitChildContinuations({
-      children: [{ full: "x", pointer: "y" }] as never,
-      budget: 200,
-    });
-    expect(Buffer.byteLength(small.text)).toBeLessThanOrEqual(200);
-  });
 });

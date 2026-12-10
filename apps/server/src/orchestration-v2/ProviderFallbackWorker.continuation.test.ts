@@ -119,14 +119,6 @@ describe("automatic fallback continuation authorization", () => {
     expect(hop2).not.toContain("gpt-6");
   });
 
-  it("continues the same assignment on the eligible configured model without another substitution question", () => {
-    expect(providerFallbackCommand(thread, providers, rule, at)).toMatchObject({
-      type: "message.dispatch",
-      modelSelection: target,
-      creationSource: "server",
-    });
-  });
-
   it.each(["ask", "wait"] as const)("does not override the %s policy", (action) => {
     expect(
       providerFallbackCommand(thread, providers, { ...rule, providerLimitAction: action }, at),

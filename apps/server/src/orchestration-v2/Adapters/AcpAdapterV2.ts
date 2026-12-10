@@ -1722,7 +1722,7 @@ export function acpTurnStartShouldPreserveContinuation(input: {
   return !input.isContinuationTurn && input.continuationRequested && input.wakeBufferLength > 0;
 }
 
-export function acpPostSettleMonitorPromptShouldSuppress(
+function acpPostSettleMonitorPromptShouldSuppress(
   mutation:
     | {
         readonly taskId: string;

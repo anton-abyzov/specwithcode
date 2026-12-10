@@ -2,39 +2,14 @@ import { describe, expect, it } from "@effect/vitest";
 import { ThreadId } from "@specweave-studio/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import { makeTerminalRunReactor, TERMINAL_RUN_CONCURRENCY } from "./TerminalRunReactor.ts";
 
 type Item = { threadId: ThreadId; ordinal: number };
 const item = (thread: string, ordinal = 0): Item => ({ threadId: ThreadId.make(thread), ordinal });
 
 describe("terminal reactions", () => {
-  it.effect("reproduces the previous serial stream blocking B behind A", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const enteredA = yield* Deferred.make<void>();
-        const releaseA = yield* Deferred.make<void>();
-        const completedB = yield* Deferred.make<void>();
-        const worker = yield* Stream.make(item("A"), item("B")).pipe(
-          Stream.runForEach((entry) =>
-            entry.threadId === "A"
-              ? Deferred.succeed(enteredA, undefined).pipe(Effect.andThen(Deferred.await(releaseA)))
-              : Deferred.succeed(completedB, undefined),
-          ),
-          Effect.forkScoped,
-        );
-        yield* Deferred.await(enteredA);
-        expect(yield* Deferred.isDone(completedB)).toBe(false);
-        yield* Deferred.succeed(releaseA, undefined);
-        yield* Fiber.join(worker);
-        expect(yield* Deferred.isDone(completedB)).toBe(true);
-      }),
-    ),
-  );
-
   it.effect("lets B complete while A and a backlog larger than the worker pool wait", () =>
     Effect.scoped(
       Effect.gen(function* () {
