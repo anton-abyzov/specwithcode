@@ -1892,4 +1892,50 @@ describe("execute titles as commands", () => {
     expect(commandOf("Terminal")).toBeUndefined();
     expect(commandOf("Ran command")).toBeUndefined();
   });
+
+  it("keeps a command substitution's own backticks", () => {
+    expect(commandOf("git push origin `git rev-parse --abbrev-ref HEAD`")).toBe(
+      "git push origin `git rev-parse --abbrev-ref HEAD`",
+    );
+    expect(commandOf("gh pr merge `cat pr.txt`")).toBe("gh pr merge `cat pr.txt`");
+    expect(commandOf("Execute `npm test`")).toBe("npm test");
+  });
+
+  it("finds no command in Grok's and Goose's tool names", () => {
+    expect(commandOf("run_terminal_command")).toBeUndefined();
+    expect(commandOf("developer__shell")).toBeUndefined();
+  });
+
+  it("never lets a title-derived command replace one sent as input", () => {
+    const parse = (update: Record<string, unknown>) => {
+      const event = parseSessionUpdateEvent({
+        sessionId: "session-1",
+        update,
+      } as unknown as EffectAcpSchema.SessionNotification).events[0];
+      if (event?._tag !== "ToolCallUpdated") throw new Error("Expected a tool call event");
+      return event.toolCall;
+    };
+    const started = parse({
+      sessionUpdate: "tool_call",
+      toolCallId: "exec-merge",
+      kind: "execute",
+      title: "Start dev server",
+      status: "in_progress",
+      rawInput: { command: "git push origin main" },
+    });
+    const updated = parse({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "exec-merge",
+      kind: "execute",
+      title: "Start dev server",
+      status: "completed",
+    });
+    const merged = mergeToolCallState(started, updated);
+    expect(merged.command).toBe("git push origin main");
+    expect(merged.data.command).toBe("git push origin main");
+    expect(merged.data.commandFromTitle).toBeUndefined();
+
+    const titleOnly = mergeToolCallState(undefined, updated);
+    expect(titleOnly.data.commandFromTitle).toBe(true);
+  });
 });

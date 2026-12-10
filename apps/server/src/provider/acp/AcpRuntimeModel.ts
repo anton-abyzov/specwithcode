@@ -523,6 +523,9 @@ function normalizeCommandValue(value: unknown): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
+/** Set on a tool call's data when its command was read from the title, not sent as input. */
+export const COMMAND_FROM_TITLE_KEY = "commandFromTitle";
+
 /** Execute titles that name the tool, not the command it ran. */
 const GENERIC_EXECUTE_TITLES = new Set([
   "terminal",
@@ -536,6 +539,8 @@ const GENERIC_EXECUTE_TITLES = new Set([
   "execute",
   "run_command",
   "run_shell_command",
+  "run_terminal_command",
+  "developer__shell",
 ]);
 
 /**
@@ -550,7 +555,12 @@ function extractCommandFromTitle(title: string | undefined): string | undefined 
   if (!trimmed || GENERIC_EXECUTE_TITLES.has(trimmed.toLowerCase())) {
     return undefined;
   }
-  const labelled = /^(?:[A-Za-z][\w-]*(?: [A-Za-z][\w-]*){0,2}:? )?`([^`]+)`$/.exec(trimmed);
+  // Only a known wrapper word may precede the span: `git push \`git remote\``
+  // is a command whose own backticks must stay.
+  const labelled =
+    /^(?:(?:run|ran|running|execute|executed|executing|shell|bash|command|terminal|exec)(?: command)?:? )?`([^`]+)`$/i.exec(
+      trimmed,
+    );
   if (labelled) {
     return labelled[1]?.trim() || undefined;
   }
@@ -577,7 +587,7 @@ function extractToolCallCommand(
     }
   }
   // Titles like `Read \`src/a.ts\`` are not commands. Only execute tools
-  // fall back to a backtick or bare title.
+  // fall back to a backtick or bare title (see toolCallCommandFromTitle).
   if (kind !== "execute") {
     return undefined;
   }
@@ -917,6 +927,10 @@ function makeToolCallState(
   const title = input.title?.trim() || undefined;
   const kind = normalizeToolKind(input.kind);
   const command = extractToolCallCommand(input.rawInput, title, kind);
+  // A title can be a label ("Start dev server"), so a command read from it
+  // never replaces one the agent sent as input (mergeToolCallState).
+  const commandFromTitle =
+    command !== undefined && extractToolCallCommand(input.rawInput, undefined, kind) === undefined;
   const extractedContent = extractTextContentFromToolCallContent(input.content);
   const textContent = extractedContent.text;
   const normalizedTitle =
@@ -935,6 +949,9 @@ function makeToolCallState(
   }
   if (command) {
     data.command = command;
+  }
+  if (commandFromTitle) {
+    data[COMMAND_FROM_TITLE_KEY] = true;
   }
   if (input.rawInput !== undefined) {
     data.rawInput = input.rawInput;
@@ -1027,9 +1044,22 @@ export function mergeToolCallState(
       ? (previous.title ?? next.title)
       : (next.title ?? previous?.title);
   const status = next.status ?? previous?.status;
-  const command = next.command ?? previous?.command;
+  const nextFromTitle = next.data[COMMAND_FROM_TITLE_KEY] === true;
+  const previousFromTitle = previous?.data[COMMAND_FROM_TITLE_KEY] === true;
+  // A command the agent sent as input outlives a later title-derived guess.
+  const keepPrevious =
+    previous?.command !== undefined &&
+    (next.command === undefined || (nextFromTitle && !previousFromTitle));
+  const command = keepPrevious ? previous?.command : next.command;
+  const commandFromTitle = keepPrevious ? previousFromTitle : nextFromTitle;
   const detail = next.detail ?? previous?.detail;
   let data = mergeToolActivityData(previous?.data, next.data) ?? next.data;
+  if (command !== undefined && data.command !== command) data = { ...data, command };
+  if (commandFromTitle) data = { ...data, [COMMAND_FROM_TITLE_KEY]: true };
+  else if (COMMAND_FROM_TITLE_KEY in data) {
+    const { [COMMAND_FROM_TITLE_KEY]: _dropped, ...rest } = data;
+    data = rest;
+  }
   // An update that replaces an output field also replaces that field's cut record.
   for (const [field, key] of OUTPUT_KEPT_TAIL_KEYS) {
     if (field in next.data && !(key in next.data) && key in data) {
