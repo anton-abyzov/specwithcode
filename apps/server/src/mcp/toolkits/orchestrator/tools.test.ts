@@ -12,12 +12,36 @@ import { ProjectToolkit } from "../project/tools.ts";
 
 describe("orchestrator MCP tool guidance", () => {
   it("asks for an increment on every launch tool in a SpecWeave project", () => {
-    for (const description of [
-      DelegateTaskTool.description,
-      CreateThreadsTool.description,
-      ProjectToolkit.tools.studio_thread_launch.description,
-    ]) {
-      assert.include(description ?? "", INCREMENT_LAUNCH_INSTRUCTION);
+    // studio_thread_launch carries the sentence in its description.
+    assert.include(
+      ProjectToolkit.tools.studio_thread_launch.description ?? "",
+      INCREMENT_LAUNCH_INSTRUCTION,
+    );
+    // delegate_task and create_threads carry it in the shared increment parameter (1757).
+    for (const tool of [DelegateTaskTool, CreateThreadsTool]) {
+      // The published schema must carry it: a description only on the refined string is dropped.
+      const descriptions: Array<string> = [];
+      JSON.stringify(Tool.getJsonSchema(tool), (key, value: unknown) => {
+        if (key === "description" && typeof value === "string") descriptions.push(value);
+        return value;
+      });
+      const increment =
+        descriptions.find((text) => text.startsWith("SpecWeave increment for this work")) ?? "";
+      assert.include(increment, '"new" when it must be planned first (anything past a small fix)');
+      assert.include(increment, '"none" for a question, a review or a small fix');
+      assert.include(increment, "a worker inherits the increment its caller is bound to");
+      assert.include(increment, 'returns launched false with needs "specweave"');
+      assert.include(increment, "call request_specweave_setup instead");
+      assert.include(increment, "never run `specweave create-increment` there");
+      assert.include(increment, "Post the returned spec as [NNNN](<specPath>)");
+    }
+  });
+
+  it("keeps every orchestrator tool description under 4,000 characters (1757)", () => {
+    // Harnesses cut long descriptions near 4,096 characters, dropping the contract at the end.
+    for (const tool of Object.values(OrchestratorToolkit.tools)) {
+      const text = (tool as { description?: string }).description ?? "";
+      assert.isBelow(text.length, 4_000, tool.name);
     }
   });
 

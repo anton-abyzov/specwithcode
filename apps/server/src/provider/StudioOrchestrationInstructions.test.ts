@@ -42,12 +42,9 @@ describe("SpecWithCode orchestration provider instructions", () => {
     // Moved out of the per-turn prose; the tool carries it to whoever calls it.
     assert.include(
       DelegateTaskTool.description,
-      "call delegate_task again with the original brief",
+      "Each review round is a new delegate_task call with the original brief",
     );
-    assert.include(
-      DelegateTaskTool.description,
-      "not the target for starting another delegated review round",
-    );
+    assert.include(DelegateTaskTool.description, "never a studio_thread_send to childThreadId");
     assert.include(ScheduleTaskTool.description, "STRUCTURED OBJECT, never JSON text");
     assert.include(ScheduleTaskTool.description, "bindToCurrentThread=true");
     assert.notInclude(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS, "everyMs");
@@ -74,7 +71,9 @@ describe("SpecWithCode orchestration provider instructions", () => {
     // machines and give one-click allowlisted System Settings links (1670).
     // The review line (about 65 tokens) is the one tool rule repeated here:
     // a harness may shorten the tool descriptions that carry it (1677).
-    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 3_940);
+    // The file line grew about 15 tokens (1757): it scopes the secret route to
+    // moving a secret between machines and names the tool in the refusal case.
+    assert.isAtMost(STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS.length, 4_000);
   });
 
   it("tells every provider and both roles never to put a review round to the user (1677)", () => {
@@ -120,7 +119,11 @@ describe("SpecWithCode orchestration provider instructions", () => {
       STUDIO_CODE_ORCHESTRATION_INSTRUCTIONS,
       "rename it with `studio_thread_update` when its scope changes",
     );
-    assert.include(DelegateTaskTool.description, "not this round, its deadline or a PR number");
+    // delegate_task's title parameter carries the title rule (1757).
+    assert.include(
+      JSON.stringify(Tool.getJsonSchema(DelegateTaskTool)),
+      "PR or run numbers, review rounds",
+    );
     assert.include(CreateThreadsTool.description, "names the lasting goal it owns");
     assert.include(ThreadUpdateTool.description, "Rename a thread when what it owns has changed");
   });
@@ -171,9 +174,10 @@ describe("SpecWithCode orchestration provider instructions", () => {
   it("gives one route for a file on another machine", () => {
     for (const phrase of [
       "rebuild it when its sources and toolchain are here",
-      "`studio_file_transfer`, never SSH, chat or logs",
+      "Never move files over SSH, chat or logs",
       "never ask to enable SSH, Remote Login, Tailscale, AirDrop",
-      "the only route for secrets",
+      "the only route for moving a secret between machines",
+      "do not fall back to SSH or Remote Login",
       "ahead of a launch or move",
       "your coordinator sends it",
       "x-apple.systempreferences:",
