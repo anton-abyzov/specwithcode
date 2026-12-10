@@ -71,6 +71,12 @@ export const personOnlyCardMessage = (machine: string | undefined): string =>
 const REOPEN_PREFIX = "update-reopen:";
 /** Gmail-send card ids, after the reopen prefixes (`google/sendApproval.ts`). */
 const GMAIL_SEND_PREFIX = "gmail-send:";
+/**
+ * Slack-send card ids, after the reopen prefixes (1769). The server builds
+ * `slack-send:v1:<threadId>:<digest>`; the prefix has no version, so a later
+ * version stays person-only.
+ */
+export const SLACK_SEND_PREFIX = "slack-send:";
 /** Project-action card ids (`project/projectActionRequestId.ts`). */
 const PROJECT_ACTION_PREFIX = "project-action:";
 /** Cloud-delete confirm card ids (`chrome/cloudDeleteApproval.ts`, 1679). */
@@ -83,6 +89,8 @@ export const PROJECT_ROUTE_DECLINE = "Don't send";
 export const CLOUD_DELETE_DECLINE = "Don't";
 /** The Gmail-send card's decline (`SKIP_LABEL` in `google/sendApproval.ts`). */
 export const GMAIL_SEND_DECLINE = "Don't send";
+/** The Slack-send card's decline; its accept is "Send" (1769). */
+export const SLACK_SEND_DECLINE = "Don't send";
 /**
  * The project-action card's decline (`ProjectActionRequests.ts`). The card
  * resolves with "Decline. Nothing changed.", so the label is a prefix.
@@ -98,6 +106,10 @@ const baseCardRequestId = (id: string): string => {
 /** A Gmail-send card, also as an update reopened it. */
 export const isGmailSendCard = (requestId: string): boolean =>
   baseCardRequestId(requestId).startsWith(GMAIL_SEND_PREFIX);
+
+/** A Slack-send card (1769), also as an update reopened it. */
+export const isSlackSendCard = (requestId: string): boolean =>
+  baseCardRequestId(requestId).startsWith(SLACK_SEND_PREFIX);
 
 /** A project-action card, also as an update reopened it. */
 export const isProjectActionCard = (requestId: string): boolean =>
@@ -119,6 +131,7 @@ export const isProjectRouteCard = (requestId: string): boolean =>
 export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
   isProjectActionCard(requestId) ||
   isGmailSendCard(requestId) ||
+  isSlackSendCard(requestId) ||
   isCloudDeleteCard(requestId) ||
   isProjectRouteCard(requestId);
 
@@ -126,11 +139,13 @@ export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
 export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>
   isGmailSendCard(requestId)
     ? value === GMAIL_SEND_DECLINE
-    : isCloudDeleteCard(requestId)
-      ? value === CLOUD_DELETE_DECLINE
-      : isProjectRouteCard(requestId)
-        ? value === PROJECT_ROUTE_DECLINE
-        : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+    : isSlackSendCard(requestId)
+      ? value === SLACK_SEND_DECLINE
+      : isCloudDeleteCard(requestId)
+        ? value === CLOUD_DELETE_DECLINE
+        : isProjectRouteCard(requestId)
+          ? value === PROJECT_ROUTE_DECLINE
+          : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
 
 /** The project-action card's deciding question (`QUESTION_ID` in `ProjectActionRequests.ts`). */
 export const PROJECT_ACTION_QUESTION_ID = "approval";

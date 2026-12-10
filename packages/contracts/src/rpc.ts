@@ -20,6 +20,7 @@ import { PROJECT_PLAN_LINK_RPC_METHODS, projectPlanLinkRpcs } from "./projectPla
 import { LIMIT_HANDOFF_RPC_METHODS, limitHandoffRpcs } from "./limitHandoff.ts";
 import { USAGE_LIMIT_HISTORY_RPC_METHODS, usageLimitHistoryRpcs } from "./usageLimitHistory.ts";
 import { TEAM_USAGE_RPC_METHODS, teamUsageRpcs } from "./teamUsage.ts";
+import { SLACK_RPC_METHODS, slackRpcs } from "./slack.ts";
 import { USAGE_MACHINE_REPORT_RPC_METHODS, usageMachineReportRpcs } from "./usageMachineReport.ts";
 import { USAGE_DELIVERED_RPC_METHODS, usageDeliveredRpcs } from "./usageDelivered.ts";
 import { USAGE_RESET_LEDGER_RPC_METHODS, usageResetLedgerRpcs } from "./usageResetLedger.ts";
@@ -497,6 +498,7 @@ export const WS_METHODS = {
   ...USAGE_LIMIT_HISTORY_RPC_METHODS,
   ...MOD_SUMMARY_RPC_METHODS,
   ...TEAM_USAGE_RPC_METHODS,
+  ...SLACK_RPC_METHODS,
   ...USAGE_MACHINE_REPORT_RPC_METHODS,
   ...USAGE_DELIVERED_RPC_METHODS,
   ...USAGE_RESET_LEDGER_RPC_METHODS,
@@ -2568,6 +2570,9 @@ export const WsTeamUsageRpcGroup = RpcGroup.make(...teamUsageRpcs).middleware(
   RpcScopeAuthorization,
 );
 
+/** Slack (1769): sign-in, project access and disconnect; its own group for the same depth reason. */
+export const WsSlackRpcGroup = RpcGroup.make(...slackRpcs).middleware(RpcScopeAuthorization);
+
 /** Recorded usage per account on one machine (1357); its own group for the same depth reason. */
 export const WsUsageMachineReportRpcGroup = RpcGroup.make(...usageMachineReportRpcs).middleware(
   RpcScopeAuthorization,
@@ -2737,6 +2742,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsUsageLimitHistoryRpcGroup)
   .merge(WsModSummariesRpcGroup)
   .merge(WsTeamUsageRpcGroup)
+  .merge(WsSlackRpcGroup)
   .merge(WsUsageMachineReportRpcGroup)
   .merge(WsUsageDeliveredRpcGroup)
   .merge(WsUsageResetLedgerRpcGroup)

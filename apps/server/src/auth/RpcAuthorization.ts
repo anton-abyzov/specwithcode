@@ -193,6 +193,8 @@ export const RPC_REQUIRED_SCOPES = {
   // Status carries no token, only the paired person's display name.
   [WS_METHODS.telegramChannelStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.googleAccountStatus]: AuthOrchestrationReadScope,
+  // Carries no token: the workspace and user names, scopes and project access.
+  [WS_METHODS.slackStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetProcessDiagnostics]: AuthDiagnosticsReadScope,
   // Load-balancing new threads reads host load; that is part of operating
   // threads, not of inspecting diagnostics.
@@ -417,9 +419,10 @@ const requiredScopesForRpcCall = (
  * The owner's personal data and the accounts behind it: which machines may
  * read mail, calendar and files here, linking the personal assistant across
  * the owner's machines (1448), the Google accounts and each project's
- * use of them, and the Telegram chat that reaches the assistant. Another
- * machine's key could otherwise allow itself, switch a project's Google use
- * on, read the account addresses or re-point the chat.
+ * use of them, the Telegram chat that reaches the assistant, and the Slack
+ * workspace (1769). Another machine's key could otherwise allow itself,
+ * switch a project's Google or Slack use on, read the account addresses or
+ * re-point the chat.
  */
 export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.personalDataStatus,
@@ -443,6 +446,13 @@ export const PERSONAL_DATA_RPC_METHODS: ReadonlyArray<string> = [
   WS_METHODS.telegramChannelConfigure,
   WS_METHODS.telegramChannelUnpair,
   WS_METHODS.telegramChannelRemove,
+  WS_METHODS.slackStatus,
+  WS_METHODS.slackConfigureClient,
+  WS_METHODS.slackStartSignIn,
+  WS_METHODS.slackCompleteSignIn,
+  WS_METHODS.slackSetProjectAccess,
+  WS_METHODS.slackDisconnect,
+  WS_METHODS.slackRemove,
 ];
 
 /**
