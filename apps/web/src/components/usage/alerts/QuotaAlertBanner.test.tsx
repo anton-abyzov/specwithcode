@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   QuotaAlertBanner,
+  alertFamily,
   alertIdentity,
   alertLabel,
   identityTip,
@@ -75,6 +76,31 @@ describe("QuotaAlertBanner", () => {
     expect(running).toContain("End now");
     // Already running for this account: no second start.
     expect(running).not.toContain("Use it for new worker threads until it resets");
+  });
+
+  it("keeps Grok Build and its Cursor account apart, Claude and Claude Agent together (1755)", () => {
+    const line = (driver: string) => ({
+      ...quotaAlerts([account("k", 9 * HOUR, 62)], [], now)[0]!,
+      driver,
+    });
+    expect(alertFamily(undefined, line("grok"))).not.toBe(alertFamily(undefined, line("cursor")));
+    expect(alertFamily(undefined, line("claudeAgent"))).toBe(
+      alertFamily(undefined, line("claude")),
+    );
+  });
+
+  it("links to the subscriptions from a running boost with no line left (1755)", () => {
+    const html = renderToStaticMarkup(
+      <QuotaAlertBanner
+        alerts={[]}
+        labelOf={() => "Codex Pro"}
+        now={now}
+        onOpen={() => undefined}
+        onDismiss={() => undefined}
+        boosts={[{ accountKey: "codex:a@x.dev", label: "Codex Pro", until: now + HOUR }]}
+      />,
+    );
+    expect(html).toContain("See subscriptions");
   });
 
   it("names a plan once, without repeating the provider", () => {

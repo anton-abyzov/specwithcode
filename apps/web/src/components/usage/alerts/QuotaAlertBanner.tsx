@@ -100,9 +100,16 @@ function alertAgent(account: LimitAccount | undefined, alert: QuotaAlert): strin
   return providerDisplayLabel(account ?? { driver: alert.driver as LimitAccount["driver"] });
 }
 
-/** The provider an account belongs to whatever driver read it: "claude" for Claude and Claude Agent. */
-function alertFamily(account: LimitAccount | undefined, alert: QuotaAlert): string {
-  return alertAgent(account, alert).toLowerCase().split(/\s+/)[0] ?? String(alert.driver);
+/**
+ * The provider an account belongs to whatever driver read it: "claude" for Claude and
+ * Claude Agent. A label's own qualifier keeps two providers apart: "Grok Build (Cursor
+ * account)" is "grok (cursor account)", never the Grok Build subscription.
+ */
+export function alertFamily(account: LimitAccount | undefined, alert: QuotaAlert): string {
+  const label = alertAgent(account, alert).toLowerCase();
+  const head = label.split(/\s+/)[0] ?? String(alert.driver);
+  const qualifier = /\(([^)]*)\)/.exec(label)?.[1]?.trim();
+  return qualifier ? `${head} (${qualifier})` : head;
 }
 
 /**
@@ -375,7 +382,10 @@ export function QuotaAlertBanner({
   // Closing the picker puts focus back on the button that opened it. After Start that
   // button gives way to the new boost's "End now", which takes the focus once it is there.
   const actions = useRef<HTMLDivElement>(null);
-  const refocus = useRef<{ readonly started: string | null; readonly at: number } | null>(null);
+  const refocus = useRef<{
+    readonly started: readonly string[] | null;
+    readonly at: number;
+  } | null>(null);
   useEffect(() => {
     const wanted = refocus.current;
     if (picking !== null || wanted === null) return;
@@ -395,7 +405,7 @@ export function QuotaAlertBanner({
       return;
     }
     const end = [...(root?.querySelectorAll<HTMLElement>("[data-quota-boost-end]") ?? [])].find(
-      (button) => button.dataset.quotaBoostEnd === wanted.started,
+      (button) => wanted.started?.includes(button.dataset.quotaBoostEnd ?? "") === true,
     );
     if (end !== undefined) {
       refocus.current = null;
@@ -404,7 +414,7 @@ export function QuotaAlertBanner({
       start?.focus();
     }
   });
-  const close = (started: string | null) => {
+  const close = (started: readonly string[] | null) => {
     refocus.current = { started, at: Date.now() };
     setPicking(null);
   };
@@ -453,6 +463,13 @@ export function QuotaAlertBanner({
               ) : null}
             </div>
           ))}
+          {shown.length === 0 ? (
+            <div className="flex flex-wrap gap-x-3 gap-y-1 pl-5.5">
+              <button type="button" className={LINK} onClick={onOpen}>
+                See subscriptions
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {shown.map((group) => {
@@ -515,7 +532,8 @@ export function QuotaAlertBanner({
               <BoostProjects
                 projects={projects}
                 onStart={(projectIds) => {
-                  close(boostHere.accountKey);
+                  // The boost may start on a folded reading's account: any of them ends it.
+                  close(quotaAlertAccountKeys(boostHere));
                   onBoost?.(boostHere, projectIds);
                 }}
                 onCancel={() => close(null)}

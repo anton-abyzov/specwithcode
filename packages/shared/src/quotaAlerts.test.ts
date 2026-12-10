@@ -923,12 +923,12 @@ describe("alerts name the account (1713)", () => {
 });
 
 describe("stale spent readings and per-subscription groups (1755)", () => {
-  const fable = (leftPercent: number) => ({
+  const fable = (leftPercent: number, resetsAt = now + 3 * DAY) => ({
     id: "seven_day_fable",
     title: "Fable weekly",
     leftPercent,
     ...(leftPercent === 0 ? { spent: true } : {}),
-    resetsAt: now + 3 * DAY,
+    resetsAt,
     long: true,
     scoped: true,
   });
@@ -953,13 +953,14 @@ describe("stale spent readings and per-subscription groups (1755)", () => {
     );
   });
 
-  it("drops a spent line a newer reading of the same login answers with room", () => {
+  it("drops a spent line once a reading of the same login shows a new period with room", () => {
+    // A banked reset started the week over: the window resets a week from now.
     const onM5 = account({
       accountKey: "claudeAgent:me@example.com",
       driver: "claudeAgent",
       machines: ["M5"],
       checkedAt: now - 2 * 60_000,
-      windows: [fable(91)],
+      windows: [fable(91, now + 7 * DAY)],
     });
     const alerts = quotaAlerts([onWin, onM5], [], now);
     expect(alerts.map((alert) => alert.kind)).toEqual(["spent"]);
@@ -973,16 +974,18 @@ describe("stale spent readings and per-subscription groups (1755)", () => {
         driver: "claudeAgent",
         machines: ["M5"],
         checkedAt: now - 2 * 60_000,
-        windows: [fable(91)],
+        windows: [fable(91, now + 7 * DAY)],
         ...extra,
       });
     const alerts = quotaAlerts([onWin], [], now);
     for (const reading of [
-      other({ checkedAt: now - 6 * HOUR }),
+      // A fresh stamp on an old window carried along (same period): proves nothing.
+      other({ windows: [fable(91)] }),
+      other({ windows: [fable(91, now + 3 * DAY + 30_000)] }),
+      other({ windows: [{ ...fable(91, now + 7 * DAY), scoped: false }] }),
       other({ offline: true }),
-      other({ windows: [fable(0)] }),
+      other({ windows: [fable(0, now + 7 * DAY)] }),
       other({ accountKey: "claudeAgent:someone@example.com" }),
-      other({ checkedAt: null }),
     ]) {
       expect(dropSupersededSpentAlerts(alerts, [onWin, reading], login)).toHaveLength(1);
     }
@@ -1037,5 +1040,20 @@ describe("stale spent readings and per-subscription groups (1755)", () => {
       now,
     );
     expect(visibleQuotaAlerts(renewed, dismissed)).toHaveLength(1);
+  });
+
+  it("a folded spent line says the age of its newest reading", () => {
+    const older = { ...onWin, checkedAt: now - 5 * HOUR };
+    const newer = account({
+      accountKey: "acpRegistry:me@example.com",
+      driver: "acpRegistry",
+      machines: ["M5"],
+      checkedAt: now - 60_000,
+      windows: [fable(0)],
+    });
+    const merged = mergeSameAccountAlerts(quotaAlerts([older, newer], [], now), () => "claude|me");
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.checkedAt).toBe(now - 60_000);
+    expect(describeQuotaAlert(merged[0]!, "Claude Ultra", now)).not.toContain("as read");
   });
 });

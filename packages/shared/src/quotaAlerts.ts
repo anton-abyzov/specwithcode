@@ -547,6 +547,9 @@ export function visibleQuotaAlerts(
   );
 }
 
+/** Two resets within a minute are one: a rejection gives whole seconds, a read milliseconds. */
+const SAME_RESET_MS = 60_000;
+
 /** A balance read over an hour ago may have changed since: say when it was read. */
 const STALE_READ_MS = 60 * 60_000;
 const staleRead = (checkedAt: number | undefined, now: number): string =>
@@ -601,8 +604,11 @@ export function mergeSameAccountAlerts(
         ? alert
         : best,
     );
+    // The newest reading says how old the line is.
+    const readAt = Math.max(...members.map((alert) => alert.checkedAt ?? -Infinity));
     return {
       ...latest,
+      ...(Number.isFinite(readAt) ? { checkedAt: readAt } : {}),
       machines: [...new Set(members.flatMap((alert) => alert.machines))],
       mergedKeys: members
         .filter((alert) => alert !== latest)
@@ -694,11 +700,14 @@ export function describeQuotaAlert(
 }
 
 /**
- * Spent lines a newer reading of the same login has answered (1755): another
- * online reading, under another account key (another driver or machine), read
- * after the spent one and showing that window with room. A machine that keeps
+ * Spent lines a newer period of the same login has answered (1755): another
+ * online reading, under another account key (another driver or machine), whose
+ * same window has room and resets over a minute after the spent one does, so a
+ * reset (early, banked or the period's own) started it over. A machine that keeps
  * republishing an old snapshot then no longer says "used up" over a fresh read.
- * `foldKeyOf` names the login an account key belongs to, or null when unknown.
+ * A reading's `checkedAt` alone proves nothing: the server stamps it on sparse
+ * updates that carry old windows along. `foldKeyOf` names the login an account
+ * key belongs to, or null when unknown.
  */
 export function dropSupersededSpentAlerts(
   alerts: readonly QuotaAlert[],
@@ -706,22 +715,23 @@ export function dropSupersededSpentAlerts(
   foldKeyOf: (accountKey: string) => string | null,
 ): QuotaAlert[] {
   return alerts.filter((alert) => {
-    if (alert.kind !== "spent" || alert.checkedAt === undefined) return true;
+    if (alert.kind !== "spent" || alert.windowResetsAt === undefined) return true;
     const login = foldKeyOf(alert.accountKey);
     if (login === null) return true;
-    const readAt = alert.checkedAt;
+    const spentUntil = alert.windowResetsAt;
     return !accounts.some(
       (account) =>
         !account.offline &&
         account.accountKey !== null &&
         account.accountKey !== alert.accountKey &&
-        account.checkedAt != null &&
-        account.checkedAt > readAt &&
         foldKeyOf(account.accountKey) === login &&
         account.windows.some(
           (window) =>
             (window.id === alert.windowId || window.title === alert.windowTitle) &&
-            window.spent !== true,
+            (window.scoped === true) === (alert.scoped === true) &&
+            window.spent !== true &&
+            window.resetsAt !== null &&
+            window.resetsAt - spentUntil > SAME_RESET_MS,
         ),
     );
   });
