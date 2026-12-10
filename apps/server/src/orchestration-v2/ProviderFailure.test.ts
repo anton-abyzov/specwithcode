@@ -55,7 +55,8 @@ it("keeps explicit nested context failures separate from usage limits", () => {
 });
 
 import {
-  BYPASS_DISABLED_FAILURE_MESSAGE,
+  FULL_ACCESS_REFUSED_FAILURE_CODE,
+  fullAccessRefusalMessage,
   innermostCauseMessage,
   makeProviderFailure,
   providerFailureDiagnostics,
@@ -184,6 +185,40 @@ it("preserves actionable handoff errors wrapped by turn startup", () => {
   assert.equal(
     makeProviderFailure({ cause: Cause.fail(cause) }).message,
     new ContextHandoffBudgetError().message,
+  );
+});
+
+it("names Claude's Full-access refusal instead of the generic start failure", () => {
+  const sdkError = new Error("Claude Agent SDK query failed.", {
+    cause: new Error(
+      "Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration",
+    ),
+  });
+  const cause = new ProviderAdapterTurnStartError({
+    driver: ProviderDriverKind.make("claudeAgent"),
+    threadId: ThreadId.make("thread:full-access"),
+    providerThreadId: ProviderThreadId.make("provider-thread:full-access"),
+    runId: RunId.make("run:full-access"),
+    cause: sdkError,
+  });
+  const failure = makeProviderFailure({ cause: Cause.fail(cause) });
+  assert.equal(failure.code, FULL_ACCESS_REFUSED_FAILURE_CODE);
+  assert.equal(failure.message, fullAccessRefusalMessage());
+  assert.equal(
+    providerFailureDiagnostics(Cause.fail(cause)).errorCode,
+    FULL_ACCESS_REFUSED_FAILURE_CODE,
+  );
+});
+
+it("says Persi inherited a Claude host's Auto-mode hold when the variable is set", () => {
+  assert.include(
+    fullAccessRefusalMessage({ CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO: "1" }),
+    "opened from inside another Claude session",
+  );
+  assert.include(fullAccessRefusalMessage({}), "setting or policy");
+  assert.include(
+    fullAccessRefusalMessage({ CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO: "0" }),
+    "setting or policy",
   );
 });
 
@@ -643,31 +678,4 @@ it("holds the queue after a failure the next message would repeat", () => {
   };
   assert.isTrue(hold(folderMissing));
   assert.isTrue(hold(folderMissing, "claudeAgent"));
-});
-
-it("says Claude refused Full access instead of a generic start failure", () => {
-  const sdkError = new Error(
-    "Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration",
-  );
-  const cause = new ProviderAdapterTurnStartError({
-    driver: ProviderDriverKind.make("claudeAgent"),
-    threadId: ThreadId.make("thread:bypass"),
-    providerThreadId: ProviderThreadId.make("provider-thread:bypass"),
-    runId: RunId.make("run:bypass"),
-    cause: {
-      _tag: "ClaudeAgentSdkQueryRunnerError",
-      message: "Claude Agent SDK query failed.",
-      cause: sdkError,
-    },
-  });
-  for (const wrapped of [cause, Cause.fail(cause)]) {
-    const failure = makeProviderFailure({ cause: wrapped });
-    assert.equal(failure.message, BYPASS_DISABLED_FAILURE_MESSAGE);
-    assert.notInclude(failure.message, "could not start this turn");
-    assert.notInclude(failure.message, "usage limit");
-  }
-  assert.equal(
-    makeProviderFailure({ cause: { error_code: "bypass_disabled", message: "x" } }).message,
-    BYPASS_DISABLED_FAILURE_MESSAGE,
-  );
 });

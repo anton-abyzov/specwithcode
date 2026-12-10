@@ -37,6 +37,9 @@ const HEALTH_CHECK_TIMEOUT = "90 seconds";
 const SIGN_IN_MESSAGE = "Sign in with Google to use Antigravity.";
 const AUTH_UNCHECKED_MESSAGE =
   "Antigravity is installed. Google account access is not checked yet.";
+// An API key or Agent Platform method signs in with the settings' credential, not Google.
+const CREDENTIAL_MESSAGE = "Antigravity needs the credential set in its provider settings.";
+const CREDENTIAL_UNCHECKED_MESSAGE = "Antigravity is installed. Its credential is not checked yet.";
 
 type SessionSetupResult = Pick<
   AcpSessionRuntimeStartResult["sessionSetupResult"],
@@ -148,6 +151,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const signInCapabilities = options.auth?.freshSignIn
     ? { signOut: "app" as const, freshSignIn: true }
     : {};
+  // No method configured is the default Google sign-in.
+  const usesGoogle = options.auth === undefined || options.auth.freshSignIn === true;
+  const signInMessage = usesGoogle ? SIGN_IN_MESSAGE : CREDENTIAL_MESSAGE;
+  const uncheckedMessage = usesGoogle ? AUTH_UNCHECKED_MESSAGE : CREDENTIAL_UNCHECKED_MESSAGE;
   const initialDraft = {
     ...buildServerProvider({
       presentation: { displayName: "Antigravity", showInteractionModeToggle: false },
@@ -220,8 +227,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         (authenticated
           ? undefined
           : draft.auth.status === "unauthenticated"
-            ? SIGN_IN_MESSAGE
-            : AUTH_UNCHECKED_MESSAGE);
+            ? signInMessage
+            : uncheckedMessage);
       return {
         ...state,
         draft: {
@@ -378,9 +385,14 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           authRevision: state.authRevision + 1,
           draft: {
             ...state.draft,
-            auth: { status: "unauthenticated", ...signInCapabilities },
+            // The configured method stays, so the card keeps naming the right sign-in.
+            auth: {
+              status: "unauthenticated",
+              ...(options.auth ? { type: options.auth.type } : {}),
+              ...signInCapabilities,
+            },
             status: settings.enabled ? "warning" : "disabled",
-            message: SIGN_IN_MESSAGE,
+            message: signInMessage,
             checkedAt: updatedAt,
             models: [],
             slashCommands: [],
