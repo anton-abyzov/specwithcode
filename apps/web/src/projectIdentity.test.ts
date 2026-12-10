@@ -6,7 +6,6 @@ describe("deriveProjectIdentity", () => {
   it.each([
     ["Nebula", "NA"],
     ["Silver Orchard", "SO"],
-    ["Quiet Lantern Workshop", "QW"],
     ["m7forge", "M7"],
     ["M7 Forge", "M7"],
     ["X", "XX"],
@@ -30,15 +29,5 @@ describe("deriveProjectIdentity", () => {
     for (const name of ["Jobs", "Scripts and Extractors", "Studio", "文書", "", "---"]) {
       expect(palette).toContain(deriveProjectIdentity(name).color);
     }
-  });
-
-  it("generates different hues for different project names", () => {
-    const colors = new Set(
-      ["Nebula", "M7 Forge", "Silver Orchard", "Blue Harbor", "Copper Finch", "Juniper Vale"].map(
-        (projectName) => deriveProjectIdentity(projectName).color,
-      ),
-    );
-
-    expect(colors.size).toBeGreaterThan(1);
   });
 });

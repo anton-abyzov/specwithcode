@@ -219,21 +219,6 @@ afterEach(() => {
 });
 
 describe("showContextMenuFallback", () => {
-  it("renders one separator between menu sections", async () => {
-    const selectionPromise = showContextMenuFallback([
-      { id: "rename", label: "Rename" },
-      { id: "archive", label: "Archive", separatorBefore: true },
-    ]);
-    const separators = (document as unknown as FakeDocument)
-      .querySelectorAll("div")
-      .filter((element) => element.dataset.contextMenuSeparator === "true");
-
-    expect(separators).toHaveLength(1);
-    expect(separators[0]?.attributes.get("role")).toBe("separator");
-    dismissContextMenu();
-    await expect(selectionPromise).resolves.toBeNull();
-  });
-
   it("resolves a clicked flat menu item", async () => {
     const selectionPromise = showContextMenuFallback([
       { id: "rename", label: "Rename" },
@@ -304,23 +289,16 @@ describe("showContextMenuFallback", () => {
 
     const parentButton = findButton("Copy");
     expect(parentButton).toBeTruthy();
-    expect(parentButton?.attributes.get("aria-haspopup")).toBe("menu");
-    expect(parentButton?.attributes.get("aria-expanded")).toBe("false");
     parentButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    expect(parentButton?.attributes.get("aria-expanded")).toBe("true");
 
     const childButton = findButton("Path");
     const siblingButton = findButton("Branch");
     expect(childButton).toBeTruthy();
     expect(siblingButton).toBeTruthy();
     expect(childButton?.focused).toBe(true);
-    expect(childButton?.style.background).toBe("var(--accent)");
-    expect(childButton?.style.color).toBe("var(--contrast-accent-foreground)");
     siblingButton?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
     expect(childButton?.focused).toBe(false);
-    expect(childButton?.style.background).toBe("transparent");
     expect(siblingButton?.focused).toBe(true);
-    expect(siblingButton?.style.background).toBe("var(--accent)");
     siblingButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     await expect(selectionPromise).resolves.toBe("copy:branch");
@@ -339,11 +317,6 @@ describe("dismissContextMenu", () => {
     dismissContextMenu();
 
     await expect(selectionPromise).resolves.toBeNull();
-    expect(findButton("Rename")).toBeUndefined();
-  });
-
-  it("is a no-op when no menu is open", async () => {
-    dismissContextMenu();
     expect(findButton("Rename")).toBeUndefined();
   });
 

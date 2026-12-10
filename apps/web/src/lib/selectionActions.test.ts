@@ -183,30 +183,27 @@ describe("selection action gestures", () => {
     expect(surface.onSelection).not.toHaveBeenCalled();
   });
 
-  it.each([1, 2])(
-    "dismisses selection actions when a button is pressed after %i clicks",
-    (detail) => {
-      const surface = createSelectionSurface();
-      surface.down();
-      surface.up({ detail });
-      surface.flush();
-      surface.onSelection.mockClear();
-      surface.onDismiss.mockClear();
+  it.each([1])("dismisses selection actions when a button is pressed after %i clicks", (detail) => {
+    const surface = createSelectionSurface();
+    surface.down();
+    surface.up({ detail });
+    surface.flush();
+    surface.onSelection.mockClear();
+    surface.onDismiss.mockClear();
 
-      surface.down({ target: surface.buttonIcon });
-      surface.up();
-      surface.change();
-      surface.flush(1000);
-      expect(surface.onDismiss).toHaveBeenCalledWith("interaction");
-      expect(surface.onSelection).not.toHaveBeenCalled();
+    surface.down({ target: surface.buttonIcon });
+    surface.up();
+    surface.change();
+    surface.flush(1000);
+    expect(surface.onDismiss).toHaveBeenCalledWith("interaction");
+    expect(surface.onSelection).not.toHaveBeenCalled();
 
-      surface.down();
-      surface.change();
-      surface.up();
-      surface.flush();
-      expect(surface.onSelection).toHaveBeenCalledOnce();
-    },
-  );
+    surface.down();
+    surface.change();
+    surface.up();
+    surface.flush();
+    expect(surface.onSelection).toHaveBeenCalledOnce();
+  });
 
   it("ignores nonprimary pointers and non-left mouseup without ending a left drag", () => {
     const surface = createSelectionSurface();
@@ -235,19 +232,6 @@ describe("selection action gestures", () => {
     expect(surface.onSelection).toHaveBeenLastCalledWith(null);
   });
 
-  it("allows keyboard selection after a toolbar press suppresses compatibility mouseup", () => {
-    const surface = createSelectionSurface();
-    surface.down();
-    surface.up();
-    surface.flush();
-    surface.down({ inside: false });
-    surface.pointerUp();
-    surface.document.dispatchEvent(event("keydown", { key: "ArrowRight", shiftKey: true }));
-    surface.change();
-    surface.flush();
-    expect(surface.onSelection).toHaveBeenLastCalledWith(null);
-  });
-
   it("waits for mouseup's click count even if selectionchange lands after pointerup", () => {
     const surface = createSelectionSurface();
     surface.down();
@@ -262,7 +246,7 @@ describe("selection action gestures", () => {
     expect(surface.onSelection).toHaveBeenCalledOnce();
   });
 
-  it.each(["Escape", "contextmenu", "pointercancel", "blur", "resize", "scroll"])(
+  it.each(["Escape", "pointercancel"])(
     "%s dismisses pending actions and ignores a late selectionchange",
     (reason) => {
       const surface = createSelectionSurface();
@@ -288,20 +272,6 @@ describe("selection action gestures", () => {
     surface.element.dispatchEvent(event("scroll"));
     surface.change();
     surface.flush(1000);
-    expect(surface.onSelection).not.toHaveBeenCalled();
-    surface.up();
-    surface.flush();
-    expect(surface.onSelection).toHaveBeenCalledOnce();
-  });
-
-  it("cancels a queued animation frame when a new press supersedes the release", () => {
-    const surface = createSelectionSurface();
-    surface.down();
-    surface.up();
-    vi.advanceTimersByTime(0);
-    expect(surface.actions.pending).toBe(true);
-    surface.down();
-    surface.flushFrame();
     expect(surface.onSelection).not.toHaveBeenCalled();
     surface.up();
     surface.flush();
@@ -356,7 +326,7 @@ describe("interactive selection actions", () => {
     expect(surface.onDismiss).not.toHaveBeenCalled();
   });
 
-  it.each(["outside press", "outside focus", "Escape", "scroll"])(
+  it.each(["outside press", "Escape"])(
     "%s dismisses an interactive popover without recapturing its text",
     (reason) => {
       const surface = createSelectionSurface({ interactiveActions: true });

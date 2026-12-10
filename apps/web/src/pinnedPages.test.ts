@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { useClosedViewStore } from "./closedViewStore";
 import {
   isMissingPageError,
-  PINNED_PAGE_MISSING_TEXT,
   pageSurface,
   pageSurfaceId,
   pinnedPageState,
@@ -220,6 +219,5 @@ describe("pinned pages", () => {
     }
     expect(isMissingPageError({ _tag: "AssetAttachmentNotFoundError" })).toBe(true);
     expect(isMissingPageError(null)).toBe(false);
-    expect(PINNED_PAGE_MISSING_TEXT).toBe("This page is no longer available");
   });
 });

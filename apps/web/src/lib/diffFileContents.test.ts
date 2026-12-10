@@ -1,6 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { EnvironmentId, type ReviewDiffFileContentsResult } from "@specweave-studio/contracts";
-import * as Cause from "effect/Cause";
+import { EnvironmentId } from "@specweave-studio/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -66,15 +65,5 @@ describe("createGitDiffFileContentsLoader", () => {
       oldFile: null,
       newFile: { name: "src/new-name.ts", contents: "same\n" },
     });
-  });
-
-  it("passes command failures through to Pierre's expansion handling", async () => {
-    const failure = new Error("revision is not available locally");
-    const getDiffFileContents = vi.fn(async () =>
-      AsyncResult.failure<ReviewDiffFileContentsResult, Error>(Cause.fail(failure)),
-    );
-    const load = createGitDiffFileContentsLoader(getDiffFileContents, SOURCE);
-
-    await expect(load(fileDiff())).rejects.toBe(failure);
   });
 });

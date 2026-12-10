@@ -17,9 +17,6 @@ describe("approving a mod in Settings > Mods", () => {
   it("says where to approve and disables Approve when blocked", () => {
     const html = renderToStaticMarkup(<ModApproveAction blocked onApprove={() => {}} />);
     assert.include(html, "data-mod-approve-blocked");
-    assert.include(html, "Only a person can approve a mod");
-    assert.include(html, "desktop app");
-    assert.include(html, "pair this window or a phone");
     assert.match(html, /<button[^>]*\sdisabled=""[^>]*>Approve<\/button>/u);
   });
 

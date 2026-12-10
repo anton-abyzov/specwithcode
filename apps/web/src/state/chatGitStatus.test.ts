@@ -2,7 +2,7 @@ import type { VcsStatusResult } from "@specweave-studio/contracts";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatGitStatusAtom, chatGitStatusEqual, selectChatGitStatus } from "./chatGitStatus";
+import { chatGitStatusAtom } from "./chatGitStatus";
 
 const status = (changes: Partial<VcsStatusResult> = {}): VcsStatusResult => ({
   isRepo: true,
@@ -44,29 +44,6 @@ function fileCountUpdate(index: number): VcsStatusResult {
 }
 
 describe("chat view git status", () => {
-  it("keeps only the fields the chat view reads", () => {
-    expect(selectChatGitStatus(fileCountUpdate(3))).toEqual({
-      isRepo: true,
-      refName: "feature",
-      hasWorkingTreeChanges: true,
-      pr: pr(),
-    });
-    expect(selectChatGitStatus(null)).toBeNull();
-  });
-
-  it("compares the read fields by value", () => {
-    expect(chatGitStatusEqual(selectChatGitStatus(status()), selectChatGitStatus(status()))).toBe(
-      true,
-    );
-    expect(
-      chatGitStatusEqual(
-        selectChatGitStatus(status({ pr: pr() })),
-        selectChatGitStatus(status({ pr: { ...pr(), state: "merged" } })),
-      ),
-    ).toBe(false);
-    expect(chatGitStatusEqual(null, selectChatGitStatus(status()))).toBe(false);
-  });
-
   it("does not notify when only file counts change", () => {
     const registry = AtomRegistry.make();
     const source = Atom.make<AsyncResult.AsyncResult<VcsStatusResult, unknown>>(

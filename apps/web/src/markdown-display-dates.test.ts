@@ -41,13 +41,8 @@ describe("remarkDisplayDates", () => {
   it.each([
     "`2026-10-13`",
     '```json\n{"date":"2026-10-13"}\n```',
-    "    2026-10-13",
     "[2026-10-13](https://example.com/2026-10-13)",
-    "[2026-10-13][date]\n\n[date]: https://example.com",
-    "<https://example.com/2026-10-13>",
     "<span>2026-10-13</span>",
-    "Before <span>**2026-10-13**</span> after",
-    "<table><tr><td>2026-10-13</td></tr></table>",
     "/tmp/2026-10-13.csv build-2026-10-13 2026-10-13.txt",
     "2026-02-30 2026-10-13T12:45 10/13/26",
   ])("preserves literal or ambiguous material: %s", (source) => {

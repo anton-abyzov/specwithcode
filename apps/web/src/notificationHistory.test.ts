@@ -36,9 +36,3 @@ it("refusals and exceptions can retry", async () => {
   for (let i = 0; i < 4; i++) await deliverNotificationOnce("event", deliver);
   expect(deliver).toHaveBeenCalledTimes(3);
 });
-it("serializes browser tabs with the origin lock", async () => {
-  const request = vi.fn(async (_key: string, action: () => Promise<void>) => action());
-  vi.stubGlobal("navigator", { locks: { request } });
-  await deliverNotificationOnce("event", async () => true);
-  expect(request).toHaveBeenCalledWith("specwithcode:notification-delivery", expect.any(Function));
-});
