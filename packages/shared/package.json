@@ -332,6 +332,10 @@
       "types": "./src/providerFallback.ts",
       "import": "./src/providerFallback.ts"
     },
+    "./providerUsageReading": {
+      "types": "./src/providerUsageReading.ts",
+      "import": "./src/providerUsageReading.ts"
+    },
     "./regularTrack": {
       "types": "./src/regularTrack.ts",
       "import": "./src/regularTrack.ts"

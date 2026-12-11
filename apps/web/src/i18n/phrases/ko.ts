@@ -10,6 +10,7 @@ import { actionMachineKo } from "./actionMachine/ko";
 import { coordinatorMessagesKo } from "./coordinatorMessages/ko";
 import { providerSignInKo } from "./providerSignIn/ko";
 import { limitHopsKo } from "./limitHops/ko";
+import { modelUsageCardsKo } from "./modelUsageCards/ko";
 import { installedPagesKo } from "./installedPages/ko";
 import { guidedTourKo } from "./guidedTour/ko";
 import { helperChatsKo } from "./helperChats/ko";
@@ -55,6 +56,7 @@ export const ko: PhraseCatalog = {
   ...coordinatorMessagesKo,
   ...providerSignInKo,
   ...limitHopsKo,
+  ...modelUsageCardsKo,
   ...installedPagesKo,
   ...guidedTourKo,
   ...helperChatsKo,
