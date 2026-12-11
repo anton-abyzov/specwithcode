@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 
 import * as RelayDb from "../db.ts";
 import { relayLiveActivities, relayMobileDevices } from "../persistence/schema.ts";
+import { layerSqliteRelayDb } from "../testing/sqliteD1.ts";
 import * as Devices from "./Devices.ts";
 
 const registration: RelayDeviceRegistrationRequest = {
@@ -225,6 +226,88 @@ describe("Devices", () => {
       ]);
     }).pipe(
       Effect.provide(Devices.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb)))),
+    );
+  });
+
+  describe("phone identity", () => {
+    const STORED = "797c63d774158d0662a7fed581b482b0d641ec85bf974c3b49c2d250fbf754cf";
+    const OTHER = "2387d5c3997ce115ae7d8def10a4eefca3368d55d3a392a791e7953aa99eb0fb";
+    const layerSqlite = () => Devices.layer.pipe(Layer.provideMerge(layerSqliteRelayDb()));
+
+    const stored = Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      const rows = yield* db
+        .select({
+          deviceId: relayMobileDevices.deviceId,
+          phoneIdentity: relayMobileDevices.phoneIdentity,
+        })
+        .from(relayMobileDevices);
+      return Object.fromEntries(rows.map((row) => [row.deviceId, row.phoneIdentity]));
+    });
+
+    const install = (deviceId: string) => ({
+      ...registration,
+      deviceId: deviceId as RelayDeviceRegistrationRequest["deviceId"],
+      pushToken: `push-${deviceId}` as RelayDeviceRegistrationRequest["pushToken"],
+      pushToStartToken: undefined,
+    });
+
+    it.effect("keeps the stored value when a registration has none and takes a new one", () =>
+      Effect.gen(function* () {
+        const devices = yield* Devices.Devices;
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("phone-a"),
+          phoneIdentity: STORED,
+        });
+        expect(yield* stored).toEqual({ "phone-a": STORED });
+        // An older build, or a launch that could not read the hint.
+        yield* devices.register({ userId: "user-1", registration: install("phone-a") });
+        expect(yield* stored).toEqual({ "phone-a": STORED });
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("phone-a"),
+          phoneIdentity: OTHER,
+        });
+        expect(yield* stored).toEqual({ "phone-a": OTHER });
+      }).pipe(Effect.provide(layerSqlite())),
+    );
+
+    it.effect("keeps both installs of one phone through register and touch", () =>
+      Effect.gen(function* () {
+        const devices = yield* Devices.Devices;
+        // The store and dev builds share the hint but hold their own DPoP keys.
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("store"),
+          proofKeyThumbprint: "key-store",
+          phoneIdentity: STORED,
+        });
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("dev"),
+          proofKeyThumbprint: "key-dev",
+          phoneIdentity: STORED,
+        });
+        expect(yield* stored).toEqual({ store: STORED, dev: STORED });
+
+        yield* devices.touch({
+          userId: "user-1",
+          deviceId: "store",
+          proofKeyThumbprint: "key-store",
+        });
+        yield* devices.touch({ userId: "user-1", deviceId: "dev", proofKeyThumbprint: "key-dev" });
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("dev"),
+          proofKeyThumbprint: "key-dev",
+          phoneIdentity: STORED,
+        });
+        expect(yield* stored).toEqual({ store: STORED, dev: STORED });
+        expect(
+          (yield* devices.listForUser({ userId: "user-1" })).map((row) => row.deviceId).sort(),
+        ).toEqual(["dev", "store"]);
+      }).pipe(Effect.provide(layerSqlite())),
     );
   });
 });

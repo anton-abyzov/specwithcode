@@ -3,6 +3,7 @@ import type {
   RelayDeviceRegistrationRequest,
   RelayLiveActivityRegistrationRequest,
 } from "@specweave-studio/contracts/relay";
+import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -12,6 +13,7 @@ import * as AgentActivityRows from "./AgentActivityRows.ts";
 import * as Devices from "./Devices.ts";
 import * as LiveActivities from "./LiveActivities.ts";
 import * as AgentActivityPublisher from "./AgentActivityPublisher.ts";
+import { accountPhoneIdentity, normalizePhoneIdentity } from "./PhoneIdentity.ts";
 
 export type MobileRegistrationError =
   | Devices.DeviceRegistrationPersistenceError
@@ -47,6 +49,7 @@ export const make = Effect.gen(function* () {
   const devices = yield* Devices.Devices;
   const liveActivities = yield* LiveActivities.LiveActivities;
   const publisher = yield* AgentActivityPublisher.AgentActivityPublisher;
+  const cryptoService = yield* Crypto.Crypto;
 
   return MobileRegistrations.of({
     registerDevice: Effect.fn("relay.mobile_registrations.register_device")(function* (input) {
@@ -54,11 +57,30 @@ export const make = Effect.gen(function* () {
         "relay.mobile.device_id": input.payload.deviceId,
         "relay.mobile.platform": input.payload.platform,
       });
+      // The grouping hint only labels rows; a malformed hint or a failed
+      // hash registers the phone without it.
+      const hint = normalizePhoneIdentity(input.payload.phoneIdentity);
+      if (input.payload.phoneIdentity !== undefined && hint === undefined) {
+        yield* Effect.annotateCurrentSpan({ "relay.mobile.phone_identity_invalid": true });
+      }
+      const phoneIdentity =
+        hint === undefined
+          ? undefined
+          : yield* accountPhoneIdentity(input.userId, hint).pipe(
+              Effect.provideService(Crypto.Crypto, cryptoService),
+              Effect.tapError((error) =>
+                Effect.logWarning("could not hash the phone identity of a registration", {
+                  errorTag: error._tag,
+                }),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            );
       yield* devices.register({
         userId: input.userId,
         registration: input.payload,
         proofKeyThumbprint: input.proofKeyThumbprint,
         clerkSessionId: input.clerkSessionId,
+        phoneIdentity,
       });
       yield* publisher
         .replayForLiveActivityRegistration({

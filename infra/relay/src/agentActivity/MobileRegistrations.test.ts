@@ -33,6 +33,9 @@ import * as ApnsClient from "./ApnsClient.ts";
 import * as ApnsProviderTokens from "./ApnsProviderTokens.ts";
 import * as ApnsDeliveryQueue from "./ApnsDeliveryQueue.ts";
 import * as MobileRegistrations from "./MobileRegistrations.ts";
+import * as RelayDb from "../db.ts";
+import { relayMobileDevices } from "../persistence/schema.ts";
+import { layerSqliteRelayDb } from "../testing/sqliteD1.ts";
 
 const device: RelayDeviceRegistrationRequest = {
   deviceId: "device-1" as RelayDeviceRegistrationRequest["deviceId"],
@@ -175,6 +178,7 @@ function layerRegistrationReplay(input: {
     Layer.provide(ApnsDeliveryQueue.layer.pipe(Layer.provide(NodeCryptoLayer.layer))),
     Layer.provide(
       Layer.mergeAll(
+        NodeCryptoLayer.layer,
         Layer.succeed(Devices.Devices, input.devices),
         Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
         Layer.succeed(EnvironmentLinks.EnvironmentLinks, makeEnvironmentLinks()),
@@ -219,6 +223,7 @@ describe("MobileRegistrations", () => {
           MobileRegistrations.layer.pipe(
             Layer.provide(
               Layer.mergeAll(
+                NodeCryptoLayer.layer,
                 Layer.succeed(Devices.Devices, makeDevices()),
                 Layer.succeed(LiveActivities.LiveActivities, makeLiveActivities()),
                 Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
@@ -273,6 +278,7 @@ describe("MobileRegistrations", () => {
           MobileRegistrations.layer.pipe(
             Layer.provide(
               Layer.mergeAll(
+                NodeCryptoLayer.layer,
                 Layer.succeed(Devices.Devices, makeDevices()),
                 Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
                 Layer.succeed(
@@ -326,6 +332,7 @@ describe("MobileRegistrations", () => {
         MobileRegistrations.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
+              NodeCryptoLayer.layer,
               Layer.succeed(Devices.Devices, makeDevices()),
               Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
               Layer.succeed(LiveActivities.LiveActivities, makeLiveActivities()),
@@ -403,4 +410,81 @@ describe("MobileRegistrations", () => {
       }).pipe(Effect.provide(layerRegistrationReplay({ devices, liveActivities, queuedJobs })));
     },
   );
+
+  describe("phone identity", () => {
+    const HINT = "a".repeat(64);
+    const layerStored = () =>
+      MobileRegistrations.layer.pipe(
+        Layer.provideMerge(Devices.layer),
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCryptoLayer.layer,
+            Layer.succeed(LiveActivities.LiveActivities, makeLiveActivities()),
+            Layer.succeed(AgentActivityRows.AgentActivityRows, makeAgentActivityRows()),
+            Layer.succeed(
+              AgentActivityPublisher.AgentActivityPublisher,
+              makeAgentActivityPublisher(),
+            ),
+          ),
+        ),
+        Layer.provideMerge(layerSqliteRelayDb()),
+      );
+
+    const registerWith = (userId: string, deviceId: string, phoneIdentity?: string) =>
+      Effect.gen(function* () {
+        const registrations = yield* MobileRegistrations.MobileRegistrations;
+        return yield* registrations.registerDevice({
+          userId,
+          payload: {
+            ...device,
+            deviceId: deviceId as RelayDeviceRegistrationRequest["deviceId"],
+            ...(phoneIdentity === undefined
+              ? {}
+              : {
+                  phoneIdentity: phoneIdentity as RelayDeviceRegistrationRequest["phoneIdentity"],
+                }),
+          },
+        });
+      });
+
+    const stored = Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      const rows = yield* db
+        .select({
+          userId: relayMobileDevices.userId,
+          deviceId: relayMobileDevices.deviceId,
+          phoneIdentity: relayMobileDevices.phoneIdentity,
+        })
+        .from(relayMobileDevices);
+      return Object.fromEntries(
+        rows.map((row) => [`${row.userId}/${row.deviceId}`, row.phoneIdentity]),
+      );
+    });
+
+    it.effect("stores the account hash of the hint, never the hint itself", () =>
+      Effect.gen(function* () {
+        yield* registerWith("user-1", "phone-a", HINT);
+        yield* registerWith("user-2", "phone-a", HINT);
+        const values = yield* stored;
+        expect(values).toEqual({
+          "user-1/phone-a": "797c63d774158d0662a7fed581b482b0d641ec85bf974c3b49c2d250fbf754cf",
+          "user-2/phone-a": "2387d5c3997ce115ae7d8def10a4eefca3368d55d3a392a791e7953aa99eb0fb",
+        });
+        expect(Object.values(values)).not.toContain(HINT);
+      }).pipe(Effect.provide(layerStored())),
+    );
+
+    it.effect("registers a phone with a malformed hint and stores no identity", () =>
+      Effect.gen(function* () {
+        expect(yield* registerWith("user-1", "upper", "A".repeat(64))).toEqual({ ok: true });
+        expect(yield* registerWith("user-1", "short", "abc")).toEqual({ ok: true });
+        expect(yield* registerWith("user-1", "none")).toEqual({ ok: true });
+        expect(yield* stored).toEqual({
+          "user-1/upper": null,
+          "user-1/short": null,
+          "user-1/none": null,
+        });
+      }).pipe(Effect.provide(layerStored())),
+    );
+  });
 });
