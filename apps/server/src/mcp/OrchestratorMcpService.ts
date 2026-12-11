@@ -4122,7 +4122,9 @@ const make = Effect.gen(function* () {
             ? yield* reviewSkillHintWith(reviewSkillFs, {
                 workerCwd: reviewRoot,
                 projectRoot: project.workspaceRoot,
-                home: NodeOS.homedir(),
+                home: yield* Effect.try(() => NodeOS.homedir() || null).pipe(
+                  Effect.orElseSucceed(() => null),
+                ),
               })
             : undefined,
         );

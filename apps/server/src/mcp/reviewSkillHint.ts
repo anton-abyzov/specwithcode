@@ -16,6 +16,7 @@ export const REVIEW_SKILL_LOAD_LINE = "Load the sw-review skill first, when it i
 export const REVIEW_SKILL_FOLDERS = [
   ".claude/skills/sw-review/SKILL.md",
   ".agents/skills/sw-review/SKILL.md",
+  ".gemini/skills/sw-review/SKILL.md",
 ] as const;
 
 /** At most this many folders are read on one walk up from a folder. */

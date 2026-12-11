@@ -118,6 +118,31 @@ it.layer(NodeServices.layer)("discoverGeminiCliSkills", (it) => {
       }),
   );
 
+  it.effect("skips a plain file beside the skill folders and stays complete", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const layout = yield* makeLayout();
+      const skill = yield* writeSkill(
+        path.join(layout.cwd, ".agents", "skills", "sw-review"),
+        "---\nname: sw-review\n---\n",
+      );
+      yield* fileSystem.writeFileString(
+        path.join(layout.cwd, ".agents", "skills", "README.md"),
+        "notes\n",
+      );
+      const scan = yield* discoverGeminiCliSkills({
+        cwd: layout.cwd,
+        environment: layout.environment,
+      });
+      assert.isFalse(scan.incomplete);
+      assert.deepEqual(
+        scan.skills.map((entry) => entry.path),
+        [skill],
+      );
+    }),
+  );
+
   it.effect("reads the folder alone outside a repository and honours GEMINI_CLI_HOME", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

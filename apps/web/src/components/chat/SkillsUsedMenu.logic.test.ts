@@ -43,6 +43,10 @@ describe("skill row labels", () => {
     expect(skillVersionLabel(use({ version: null, versionRecorded: false }))).toBe(
       "version not recorded",
     );
+    // A stamp that found no skill file (a command skill) recorded nothing to show.
+    expect(skillVersionLabel(use({ version: null, digest: null, path: null }))).toBe(
+      "version not recorded",
+    );
   });
 
   it("tells a real version from the words for a missing one", () => {

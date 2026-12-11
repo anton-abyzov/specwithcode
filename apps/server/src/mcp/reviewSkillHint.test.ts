@@ -41,6 +41,19 @@ describe("reviewSkillHint", () => {
     }),
   );
 
+  it.effect("keeps the usual line when the worker's folder has a Gemini skill", () =>
+    Effect.gen(function* () {
+      const fs = fakeExists([`${WORKER}/.gemini/skills/sw-review/SKILL.md`]);
+      const line = yield* reviewSkillHint({
+        workerCwd: WORKER,
+        projectRoot: PROJECT,
+        home: HOME,
+        exists: fs.exists,
+      });
+      assert.equal(line, REVIEW_SKILL_LOAD_LINE);
+    }),
+  );
+
   it.effect("keeps the usual line when a parent up to the repository root has the skill", () =>
     Effect.gen(function* () {
       const nested = `${PROJECT}-worktree/repositories/app`;

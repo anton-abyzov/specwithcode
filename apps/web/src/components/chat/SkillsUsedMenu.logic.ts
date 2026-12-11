@@ -47,11 +47,19 @@ export type ProviderNamer = (provider: string) => string;
 
 const defaultProviderName: ProviderNamer = (provider) => provider;
 
-/** "v3.1.1" for a recorded version, "no version" when the file named none, "version not recorded" for older items. */
+/**
+ * "v3.1.1" for a recorded version, "no version" when the file named none,
+ * "version not recorded" for older items and for a stamp that found no file
+ * (path, version and hash all null).
+ */
 export function skillVersionLabel(
-  use: Pick<ThreadSkillUse, "version" | "versionRecorded">,
+  use: Pick<ThreadSkillUse, "version" | "versionRecorded"> &
+    Partial<Pick<ThreadSkillUse, "path" | "digest">>,
 ): string {
   if (!use.versionRecorded) return "version not recorded";
+  if (use.version === null && use.path === null && use.digest === null) {
+    return "version not recorded";
+  }
   const version = use.version?.trim();
   if (!version) return "no version";
   return /^v\d/i.test(version) ? `v${version.slice(1)}` : `v${version}`;

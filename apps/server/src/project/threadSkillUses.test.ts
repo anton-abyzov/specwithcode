@@ -356,6 +356,83 @@ layer("threadSkillUses", (it) => {
     }),
   );
 
+  it.effect("never lets items that name no skill take the cap from real uses", () =>
+    Effect.gen(function* () {
+      const thread = yield* addThread("thread:cap:noise");
+      yield* addItem(thread, skillCall("sw-review"), { at: "2026-12-05T09:00:00Z" });
+      for (const minute of [1, 2, 3, 4, 5]) {
+        yield* addItem(
+          thread,
+          {
+            type: "command_execution",
+            input: "git status",
+            output: "modified: .agents/skills/sw-do/SKILL.md\n",
+            exitCode: 0,
+          },
+          { at: `2026-12-05T10:0${minute}:00Z` },
+        );
+      }
+      const capped = threadOf((yield* read([thread], 3)).threads, thread);
+      assert.isTrue(capped.complete);
+      assert.deepStrictEqual(
+        capped.skills.map((skill) => skill.key),
+        ["sw-review"],
+      );
+    }),
+  );
+
+  it.effect("reads at most the payload budget per request and finishes on a later read", () =>
+    Effect.gen(function* () {
+      const cache = makeThreadSkillUsesCache();
+      const parent = yield* addThread("thread:budget:parent");
+      const worker = yield* addThread("thread:budget:worker");
+      yield* addEdge(parent, worker, "app_owned");
+      yield* addItem(parent, skillCall("sw-review"), { at: "2026-12-05T10:00:00Z" });
+      yield* addItem(parent, skillCall("sw-do"), { at: "2026-12-05T10:01:00Z" });
+      yield* addItem(worker, skillCall("notes-helper"), { at: "2026-12-05T10:02:00Z" });
+      yield* addItem(worker, skillCall("sw-done"), { at: "2026-12-05T10:03:00Z" });
+      const readBudget = () =>
+        readThreadSkillUses({ threadIds: [parent] }, { cache, maxPayloadReads: 3 });
+
+      const first = threadOf((yield* readBudget()).threads, parent);
+      assert.isFalse(first.complete);
+      assert.strictEqual(first.skills.length, 3);
+
+      // The thread read whole stays cached, so the next request reads only the other one.
+      const second = threadOf((yield* readBudget()).threads, parent);
+      assert.isTrue(second.complete);
+      assert.deepStrictEqual(second.skills.map((skill) => skill.key).toSorted(), [
+        "notes-helper",
+        "sw-do",
+        "sw-done",
+        "sw-review",
+      ]);
+    }),
+  );
+
+  it.effect("finds Windows skill reads and Gemini activations with a plain call id", () =>
+    Effect.gen(function* () {
+      const thread = yield* addThread("thread:prefilter", { provider: "gemini" });
+      yield* addItem(thread, {
+        type: "dynamic_tool",
+        toolName: "Read",
+        input: { file_path: "C:\\work\\repo\\.agents\\skills\\sw-review\\SKILL.md" },
+        output: "---\nname: sw-review\n---\n",
+      });
+      yield* addItem(thread, {
+        type: "dynamic_tool",
+        toolName: "activate_skill",
+        nativeItemRef: { driver: "gemini", nativeId: "call_123", strength: "strong" },
+        output: "Skill **notes-helper** activated.",
+      });
+      const skills = threadOf((yield* read([thread])).threads, thread).skills;
+      assert.deepStrictEqual(skills.map((skill) => [skill.key, skill.kind]).toSorted(), [
+        ["notes-helper", "activate_skill"],
+        ["sw-review", "skill_file_read"],
+      ]);
+    }),
+  );
+
   it.effect("keeps listed plugin namespaces and drops folder prefixes", () =>
     Effect.gen(function* () {
       const thread = yield* addThread("thread:namespaces");
@@ -464,6 +541,15 @@ layer("threadSkillUses", (it) => {
       assert.deepStrictEqual(removed.skills.map((skill) => skill.key).toSorted(), [
         "sw-do",
         "sw-review",
+      ]);
+
+      // The newest item rewritten in place at a later time is read again.
+      yield* sql`UPDATE orchestration_v2_projection_turn_items SET updated_at = '2026-12-05T10:06:00Z', payload_json = json_set(payload_json, '$.input.skill', 'sw-done', '$.output.commandName', 'sw-done') WHERE thread_id = ${parent}`;
+      const inPlace = threadOf((yield* readCached()).threads, parent);
+      assert.deepStrictEqual([cache.scans, cache.deltaScans], [5, 2]);
+      assert.deepStrictEqual(inPlace.skills.map((skill) => skill.key).toSorted(), [
+        "sw-do",
+        "sw-done",
       ]);
 
       // A deleted thread drops out of the answer.

@@ -16,6 +16,23 @@ describe("detectSkillUse: provider skill tools", () => {
     ).toEqual({ name: "specweave-umb:sw-review", kind: "skill_tool", path: null });
   });
 
+  it("keeps a Claude base directory whose path holds spaces", () => {
+    expect(
+      detectSkillUse({
+        type: "dynamic_tool",
+        status: "completed",
+        toolName: "Skill",
+        input: { skill: "sw-review" },
+        output:
+          "Base directory for this skill: /work/My Projects/repo/.claude/skills/sw-review  \n\n# sw-review\n",
+      }),
+    ).toEqual({
+      name: "sw-review",
+      kind: "skill_tool",
+      path: "/work/My Projects/repo/.claude/skills/sw-review",
+    });
+  });
+
   it("ignores a failed or refused Claude Skill call", () => {
     const base = { type: "dynamic_tool", toolName: "Skill", input: { skill: "sw-review" } };
     expect(
@@ -323,6 +340,62 @@ describe("detectSkillUse: reads of SKILL.md", () => {
         output: "# sw-review\nIf a command fails with exit code 1 or No such file, stop.\n",
       }),
     ).toMatchObject({ name: "sw-review", kind: "skill_file_read" });
+  });
+
+  it("ignores a chained or silenced shell read that printed nothing", () => {
+    const read = (input: string, exitCode: number) =>
+      detectSkillUse({
+        type: "command_execution",
+        status: "completed",
+        input,
+        exitCode,
+        output: "",
+      });
+    expect(
+      read("[ -f .agents/skills/sw-review/SKILL.md ] && cat .agents/skills/sw-review/SKILL.md", 1),
+    ).toBeUndefined();
+    expect(read("cat .agents/skills/sw-review/SKILL.md 2>/dev/null || true", 0)).toBeUndefined();
+    expect(
+      detectSkillUse({
+        type: "command_execution",
+        status: "completed",
+        input: "cat .agents/skills/sw-review/SKILL.md",
+        exitCode: 0,
+        output: " \n",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("reads a Windows path to a SKILL.md", () => {
+    const path = "C:\\work\\repo\\.agents\\skills\\sw-review\\SKILL.md";
+    expect(
+      detectSkillUse({
+        type: "dynamic_tool",
+        status: "completed",
+        toolName: "Read",
+        input: { file_path: path },
+        output: "---\nname: sw-review\n---\n",
+      }),
+    ).toEqual({ name: "sw-review", kind: "skill_file_read", path });
+    expect(
+      detectSkillUse({
+        type: "command_execution",
+        status: "completed",
+        input: "type x",
+        commandActions: [{ type: "read", path }],
+        exitCode: 0,
+        output: "---\nname: sw-review\n---\n",
+      }),
+    ).toEqual({ name: "sw-review", kind: "skill_file_read", path });
+    expect(
+      detectSkillUse({
+        type: "command_execution",
+        status: "completed",
+        input: `cat "${path}"`,
+        exitCode: 0,
+        output: "---\nname: sw-review\n---\n",
+      }),
+    ).toEqual({ name: "sw-review", kind: "skill_file_read", path });
   });
 
   it("ignores other item types and plain tools", () => {

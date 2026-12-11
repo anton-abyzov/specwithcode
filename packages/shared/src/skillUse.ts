@@ -168,8 +168,9 @@ function claudeSkillUse(
   if (asRecord(output)?.success === false) return undefined;
   const text = outputText(output);
   if (startsWithError(text)) return undefined;
-  const base = /Base directory for this skill:\s*(\S+)/.exec(text)?.[1] ?? null;
-  return { name, kind: "skill_tool", path: base };
+  // The rest of the line: a folder name may hold spaces.
+  const base = /Base directory for this skill:[ \t]*([^\r\n]+)/.exec(text)?.[1]?.trim();
+  return { name, kind: "skill_tool", path: base || null };
 }
 
 function geminiSkillUse(
@@ -254,10 +255,15 @@ function readPath(input: Record<string, unknown> | undefined): string | undefine
   return undefined;
 }
 
+/** Whether a path names a `SKILL.md`, after `/` or a Windows backslash. */
+function isSkillFilePath(path: string): boolean {
+  return path.endsWith("/SKILL.md") || path.endsWith("\\SKILL.md");
+}
+
 /** The folder name holding a `SKILL.md`, or undefined when the path is not one. */
 function skillFolderName(path: string): string | undefined {
-  if (!path.endsWith("/SKILL.md")) return undefined;
-  const parts = path.split("/");
+  if (!isSkillFilePath(path)) return undefined;
+  const parts = path.split(/[\\/]/);
   const folder = parts[parts.length - 2]?.trim();
   return folder && folder !== "." && folder !== ".." && folder !== "~" ? folder : undefined;
 }
@@ -280,7 +286,13 @@ function detectCommandSkillUse(item: SkillUseItem): DetectedSkillUse | undefined
   if (typeof item.exitCode === "number" && item.exitCode !== 0 && segments.length <= 1) {
     return undefined;
   }
-  return missingFileOutput(outputText(item.output)) ? undefined : use;
+  // A read that printed nothing did not read a skill: a chained test that
+  // failed first, or a silenced `cat` of a missing file.
+  if (item.output !== undefined && item.output !== null) {
+    const text = outputText(item.output);
+    if (text.trim().length === 0 || missingFileOutput(text)) return undefined;
+  }
+  return use;
 }
 
 function commandActionsRead(actions: unknown): DetectedSkillUse | undefined {
@@ -362,5 +374,5 @@ function skillReadInSegment(segment: string): string | undefined {
   const command = first[0]!;
   if (!SHELL_READERS.has(command)) return undefined;
   if (command === "sed" && !isPlainSed(first)) return undefined;
-  return first.slice(1).find((word) => !word.startsWith("-") && word.endsWith("/SKILL.md"));
+  return first.slice(1).find((word) => !word.startsWith("-") && isSkillFilePath(word));
 }

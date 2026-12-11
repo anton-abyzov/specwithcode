@@ -17,7 +17,10 @@
  * and newest `updated_at`, read without the payload). An unchanged thread
  * reads no payload, a thread that only gained items reads just the new ones,
  * and any other change scans that thread again. The first read after a server
- * start still scans every thread once.
+ * start still scans every thread once. One request reads at most
+ * {@link THREAD_SKILL_USES_MAX_PAYLOAD_READS} payloads over all its threads; a
+ * thread the budget cuts short is answered `complete: false` and not cached,
+ * so a later request, with the other threads cached, can finish it.
  *
  * @module project/threadSkillUses
  */
@@ -41,8 +44,14 @@ const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema
 
 /** How deep the walk goes below a listed thread. */
 export const THREAD_SKILL_USES_MAX_DEPTH = 8;
-/** Items read per request; past it the answer says `complete: false`. */
+/** Skill uses kept per request; past it the answer says `complete: false`. */
 export const THREAD_SKILL_USES_MAX_ITEMS = 5_000;
+/**
+ * Payloads one request reads and parses over all its threads. Items the
+ * payload filter lets through that name no skill count here, not against
+ * {@link THREAD_SKILL_USES_MAX_ITEMS}.
+ */
+export const THREAD_SKILL_USES_MAX_PAYLOAD_READS = 10_000;
 /** Threads whose scanned items one cache keeps, least recently read dropped first. */
 export const THREAD_SKILL_USES_CACHE_THREADS = 500;
 /** Payloads fetched per statement once a thread's candidate ids are known. */
@@ -284,11 +293,16 @@ function compareUses(a: ThreadSkillUse, b: ThreadSkillUse): number {
   return a.sourceThreadId < b.sourceThreadId ? -1 : a.sourceThreadId > b.sourceThreadId ? 1 : 0;
 }
 
-/** One stored item whose payload may name a skill, and the use it records. */
+/** One stored item that records a skill use. */
 interface Candidate {
   readonly turnItemId: string;
   readonly updatedAt: string;
-  readonly use: ItemSkillUse | undefined;
+  readonly use: ItemSkillUse;
+}
+
+/** Payloads the current request may still read. */
+interface PayloadBudget {
+  remaining: number;
 }
 
 /** A thread's completed tool items, read without the payload. */
@@ -302,7 +316,7 @@ interface CachedThread extends Fingerprint {
   /** The items whose `updated_at` equals `latest`, so a later read can tell them from new ones. */
   readonly latestIds: ReadonlySet<string>;
   readonly limit: number;
-  /** Newest first, at most `limit`. */
+  /** The thread's skill uses, newest first, at most `limit`; items that name none are not kept. */
   readonly candidates: ReadonlyArray<Candidate>;
 }
 
@@ -351,6 +365,8 @@ function newestFirst(a: Candidate, b: Candidate): number {
 /**
  * Whether an item's payload may name a skill. Reads the payload, so it only
  * runs on rows the thread, type, status and time filters already narrowed.
+ * A Windows `\SKILL.md` is stored JSON-escaped as `\\SKILL.md`, and LIKE
+ * without ESCAPE reads a backslash literally.
  */
 const MAY_NAME_SKILL = `(
   item.payload_json LIKE '%"skillUse"%'
@@ -365,6 +381,7 @@ const MAY_NAME_SKILL = `(
     )
   )
   OR item.payload_json LIKE '%/SKILL.md%'
+  OR item.payload_json LIKE '%\\\\SKILL.md%'
 )`;
 
 interface IdRow {
@@ -372,13 +389,18 @@ interface IdRow {
   readonly updatedAt: string;
 }
 
-/** The skill use of each listed item, payloads fetched in small batches. */
-const readUses = (sql: SqlClient.SqlClient, ids: ReadonlyArray<IdRow>) =>
+/**
+ * The skill uses among the listed items, in their order, payloads fetched in
+ * small batches. Every id read is taken from `budget`; the caller passes no
+ * more ids than it holds.
+ */
+const readUses = (sql: SqlClient.SqlClient, ids: ReadonlyArray<IdRow>, budget: PayloadBudget) =>
   Effect.gen(function* () {
     const uses = new Map<string, ItemSkillUse | undefined>();
     for (let from = 0; from < ids.length; from += PAYLOAD_BATCH) {
       if (from > 0) yield* Effect.yieldNow;
       const batch = ids.slice(from, from + PAYLOAD_BATCH).map((row) => row.turnItemId);
+      budget.remaining -= batch.length;
       const rows = yield* sql<ItemRow>`
         SELECT item.turn_item_id AS "turnItemId",
           item.thread_id AS "threadId",
@@ -397,11 +419,12 @@ const readUses = (sql: SqlClient.SqlClient, ids: ReadonlyArray<IdRow>) =>
       `;
       for (const row of rows) uses.set(row.turnItemId, itemSkillUse(row));
     }
-    return ids.map((row): Candidate => ({
-      turnItemId: row.turnItemId,
-      updatedAt: row.updatedAt,
-      use: uses.get(row.turnItemId),
-    }));
+    const found: Array<Candidate> = [];
+    for (const row of ids) {
+      const use = uses.get(row.turnItemId);
+      if (use) found.push({ turnItemId: row.turnItemId, updatedAt: row.updatedAt, use });
+    }
+    return found;
   });
 
 /** The completed tool items of one thread whose `updated_at` is `at`, without the payload. */
@@ -416,17 +439,23 @@ const idsAt = (sql: SqlClient.SqlClient, threadId: string, at: string) =>
   `.pipe(Effect.map((rows) => new Set(rows.map((row) => row.turnItemId))));
 
 /**
- * The newest `limit` items of one thread that may name a skill. The filter
- * reads the payload, so it runs for one thread per statement; the sort holds
- * only ids, and payloads are fetched afterwards in small batches.
+ * The newest `limit` skill uses of one thread. The filter reads the payload,
+ * so it runs for one thread per statement; the sort holds only ids, and
+ * payloads are read afterwards in small batches until `limit` uses are kept,
+ * the ids run out or `budget` does. `cut` says the budget stopped it.
  */
 const scanThread = (
   sql: SqlClient.SqlClient,
   threadId: string,
   fingerprint: Fingerprint,
   limit: number,
+  budget: PayloadBudget,
 ) =>
   Effect.gen(function* () {
+    if (budget.remaining <= 0) {
+      const entry = { ...fingerprint, latestIds: new Set<string>(), limit, candidates: [] };
+      return { entry, cut: true } as const;
+    }
     const ids = yield* sql<IdRow>`
       SELECT turn_item_id AS "turnItemId", updated_at AS "updatedAt"
       FROM orchestration_v2_projection_turn_items item
@@ -435,24 +464,39 @@ const scanThread = (
         AND item.status = 'completed'
         AND ${sql.literal(MAY_NAME_SKILL)}
       ORDER BY item.updated_at DESC, item.turn_item_id DESC
-      LIMIT ${limit}
+      LIMIT ${budget.remaining + 1}
     `;
-    const candidates = yield* readUses(sql, ids);
-    const latestIds = yield* idsAt(sql, threadId, fingerprint.latest);
-    return { ...fingerprint, latestIds, limit, candidates } satisfies CachedThread;
+    const kept: Array<Candidate> = [];
+    let read = 0;
+    while (read < ids.length && kept.length < limit && budget.remaining > 0) {
+      if (read > 0) yield* Effect.yieldNow;
+      const batch = ids.slice(read, read + Math.min(PAYLOAD_BATCH, budget.remaining));
+      kept.push(...(yield* readUses(sql, batch, budget)));
+      read += batch.length;
+    }
+    const cut = read < ids.length && kept.length < limit;
+    const latestIds = cut ? new Set<string>() : yield* idsAt(sql, threadId, fingerprint.latest);
+    const entry = {
+      ...fingerprint,
+      latestIds,
+      limit,
+      candidates: kept.slice(0, limit),
+    } satisfies CachedThread;
+    return { entry, cut };
   });
 
 /**
  * A thread that only gained completed items since `cached` was read: only the
  * new items are filtered and parsed. Undefined when anything else changed (an
  * item updated, removed or completed with an older time), so the caller scans
- * the whole thread again.
+ * the whole thread again; "cut" when `budget` cannot read the new items.
  */
 const scanAdded = (
   sql: SqlClient.SqlClient,
   threadId: string,
   cached: CachedThread,
   fingerprint: Fingerprint,
+  budget: PayloadBudget,
 ) =>
   Effect.gen(function* () {
     if (cached.latest === "" || fingerprint.latest < cached.latest) return undefined;
@@ -467,13 +511,17 @@ const scanAdded = (
         AND item.status = 'completed'
         AND item.updated_at >= ${cached.latest}
     `;
+    // An item of the cached newest time that moved on was updated in place.
+    const seenAt = new Map(rows.map((row) => [row.turnItemId, row.updatedAt]));
+    for (const id of cached.latestIds) {
+      if (seenAt.get(id) !== cached.latest) return undefined;
+    }
     const added = rows.filter((row) => !cached.latestIds.has(row.turnItemId));
     // Every new row is one more item only when nothing older changed or left.
     if (cached.count + added.length !== fingerprint.count) return undefined;
-    const found = yield* readUses(
-      sql,
-      added.filter((row) => Number(row.candidate) !== 0),
-    );
+    const toRead = added.filter((row) => Number(row.candidate) !== 0);
+    if (toRead.length > budget.remaining) return "cut" as const;
+    const found = yield* readUses(sql, toRead, budget);
     const byId = new Map(cached.candidates.map((candidate) => [candidate.turnItemId, candidate]));
     for (const candidate of found) byId.set(candidate.turnItemId, candidate);
     const latestIds = new Set(
@@ -488,15 +536,17 @@ const scanAdded = (
   });
 
 /**
- * Each thread's candidate items, newest first, at most `limit` per thread.
- * An unchanged thread reads no payload; a thread that only gained items
- * reads the new ones; any other change scans the thread again.
+ * Each thread's skill uses, newest first, at most `limit` per thread. An
+ * unchanged thread reads no payload; a thread that only gained items reads
+ * the new ones; any other change scans the thread again. `cut` says the
+ * request's payload budget left a thread unread or partly read.
  */
 const threadCandidates = (
   sql: SqlClient.SqlClient,
   cache: ThreadSkillUsesCache,
   threadIds: ReadonlyArray<string>,
   limit: number,
+  budget: PayloadBudget,
 ) =>
   Effect.gen(function* () {
     // Count and newest time come from the rows the index narrows to, without
@@ -514,6 +564,7 @@ const threadCandidates = (
       ),
     );
     const candidates = new Map<string, ReadonlyArray<Candidate>>();
+    let cut = false;
     let scanned = 0;
     for (const threadId of threadIds) {
       const fingerprint = fingerprints.get(threadId) ?? { count: 0, latest: "" };
@@ -536,14 +587,29 @@ const threadCandidates = (
       // Let other work run between threads: each scan blocks the main thread.
       if (scanned > 0) yield* Effect.yieldNow;
       scanned += 1;
-      const delta = reusable ? yield* scanAdded(sql, threadId, reusable, fingerprint) : undefined;
-      if (delta) cache.deltaScans += 1;
-      else cache.scans += 1;
-      const entry = delta ?? (yield* scanThread(sql, threadId, fingerprint, limit));
-      remember(cache, threadId, entry);
-      candidates.set(threadId, entry.candidates);
+      const delta = reusable
+        ? yield* scanAdded(sql, threadId, reusable, fingerprint, budget)
+        : undefined;
+      if (delta === "cut" && reusable) {
+        // The new items stay unread; the older answer stands, marked partial.
+        cut = true;
+        candidates.set(threadId, reusable.candidates);
+        continue;
+      }
+      if (delta !== undefined && delta !== "cut") {
+        cache.deltaScans += 1;
+        remember(cache, threadId, delta);
+        candidates.set(threadId, delta.candidates);
+        continue;
+      }
+      cache.scans += 1;
+      const full = yield* scanThread(sql, threadId, fingerprint, limit, budget);
+      // A thread the budget cut short is not cached, so a later request reads it whole.
+      if (full.cut) cut = true;
+      else remember(cache, threadId, full.entry);
+      candidates.set(threadId, full.entry.candidates);
     }
-    return candidates;
+    return { candidates, cut };
   });
 
 /** Every skill name the providers list, machine-wide and per folder. */
@@ -567,6 +633,8 @@ export function listedSkillNames(
 
 export interface ReadThreadSkillUsesOptions {
   readonly maxItems?: number;
+  /** Payloads one request reads; the default is {@link THREAD_SKILL_USES_MAX_PAYLOAD_READS}. */
+  readonly maxPayloadReads?: number;
   /**
    * Skill names the agents list (`sw:do`, `anthropic-skills:pdf`): their
    * plugin namespaces stay part of a used name's key.
@@ -578,8 +646,9 @@ export interface ReadThreadSkillUsesOptions {
 
 /**
  * The skill uses of each listed live thread and everything under it. Ids that
- * are not live threads are left out. When more than `maxItems` candidate
- * items exist, the newest are read and every thread says `complete: false`.
+ * are not live threads are left out. When more than `maxItems` skill uses
+ * exist, or the payload budget runs out, the newest are kept and every thread
+ * says `complete: false`.
  */
 export const readThreadSkillUses = (
   input: ThreadSkillUsesInput,
@@ -588,6 +657,9 @@ export const readThreadSkillUses = (
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const maxItems = Math.max(1, options.maxItems ?? THREAD_SKILL_USES_MAX_ITEMS);
+    const budget: PayloadBudget = {
+      remaining: Math.max(1, options.maxPayloadReads ?? THREAD_SKILL_USES_MAX_PAYLOAD_READS),
+    };
     const cache = options.cache ?? threadSkillUsesCacheFor(sql);
     const namespaces = knownNamespaces((options.knownSkillNames ?? []).map((name) => ({ name })));
     const requested = [...new Set(input.threadIds)];
@@ -636,19 +708,17 @@ export const readThreadSkillUses = (
       ...new Set([...sourcesOf.values()].flatMap((sources) => [...sources.keys()])),
     ];
 
-    // The newest `maxItems` over the whole set: each thread's own newest
+    // The newest `maxItems` uses over the whole set: each thread's own newest
     // `maxItems + 1` hold them, and one more says whether any were left out.
-    const perThread = yield* threadCandidates(sql, cache, threadIds, maxItems + 1);
-    const items = [...perThread.entries()]
+    const perThread = yield* threadCandidates(sql, cache, threadIds, maxItems + 1, budget);
+    const items = [...perThread.candidates.entries()]
       .flatMap(([threadId, candidates]) => candidates.map((candidate) => ({ threadId, candidate })))
       .toSorted((a, b) => newestFirst(a.candidate, b.candidate));
-    const complete = items.length <= maxItems;
+    const complete = !perThread.cut && items.length <= maxItems;
     const usesOf = new Map<string, ItemSkillUse[]>();
     for (const { threadId, candidate } of items.slice(0, maxItems)) {
-      const use = candidate.use;
-      if (!use) continue;
       const uses = usesOf.get(threadId) ?? [];
-      uses.push(use);
+      uses.push(candidate.use);
       usesOf.set(threadId, uses);
     }
 

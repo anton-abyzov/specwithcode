@@ -152,6 +152,9 @@ export const discoverGeminiCliSkills = Effect.fn("discoverGeminiCliSkills")(func
       remainingEntries -= 1;
       if (entry.startsWith("_") || entry.startsWith(".")) continue;
       // `stat` follows links, so a linked skill folder is read like a real one.
+      // A plain file beside the skill folders (a README) is not a skill.
+      const entryInfo = yield* attempt(fileSystem.stat(path.join(root.directory, entry)));
+      if (entryInfo?.type !== "Directory") continue;
       const skillPath = path.join(root.directory, entry, "SKILL.md");
       const info = yield* attempt(fileSystem.stat(skillPath));
       if (info?.type !== "File") continue;
