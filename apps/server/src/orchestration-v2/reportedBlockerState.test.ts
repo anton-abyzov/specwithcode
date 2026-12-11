@@ -52,6 +52,21 @@ describe("reportedBlockerState", () => {
     ).toBeNull();
   });
 
+  it("closes on a report whose Blockers part is none with a note about a later decision", () => {
+    const noted =
+      "I started the docs worker.\n\n**Blockers:** none for now. You'll be asked to approve the report-sharing design when it's ready.";
+    expect(
+      reportedBlockerState({
+        latest: report(noted, 50),
+        verdictReport: report(noted, 50),
+        latestUserMessageAt: at(49),
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toBeNull();
+    expect(storedBlockerVerdict({ role: "assistant", streaming: false, text: noted })).toBe("none");
+  });
+
   it("ends when the person dismisses it, and a later Blockers part opens a new one", () => {
     expect(
       reportedBlockerState({
