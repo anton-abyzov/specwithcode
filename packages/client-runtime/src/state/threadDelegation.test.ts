@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -8,7 +9,8 @@ import {
 } from "./threadDelegation.ts";
 
 const NOW = Date.parse("2026-12-10T17:00:00.000Z");
-const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+const minutesAgo = (minutes: number) =>
+  DateTime.formatIso(DateTime.makeUnsafe(NOW - minutes * 60_000));
 
 type Extra = Partial<Record<keyof EnvironmentThreadShell, unknown>>;
 
