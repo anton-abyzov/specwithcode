@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** The shared model setup card on Settings > Models > Tracks (1711). */
+/** The shared model setup card on Settings > Models > Tracks (1711, 1808). */
 export const sharedModelSetupRu: PhraseCatalog = {
   Advisor: "Советник",
   "Advisor brief budget": "Бюджет сводки для советника",
@@ -15,8 +15,6 @@ export const sharedModelSetupRu: PhraseCatalog = {
   Complex: "Сложные",
   Daily: "Повседневные",
   Dismiss: "Скрыть",
-  "Each machine's current setup is kept on this device, so it can be put back.":
-    "Текущая настройка каждого компьютера сохраняется на этом устройстве, её можно вернуть.",
   "Fallback order": "Порядок запасных",
   "Fallback order and exclusions": "Порядок запасных и исключения",
   "In sync": "Синхронизирован",
@@ -26,8 +24,6 @@ export const sharedModelSetupRu: PhraseCatalog = {
   "Keep for this machine only": "Оставить только для этого компьютера",
   "Last changed on {machine}, {time}": "Последнее изменение на {machine}, {time}",
   Machines: "Компьютеры",
-  "Machines that were offline take it when they are back.":
-    "Компьютеры, которые были не в сети, получат её, когда вернутся.",
   "Model setup saved": "Настройка моделей сохранена",
   "Never continue on": "Никогда не продолжать на",
   Offline: "Не в сети",
@@ -39,24 +35,17 @@ export const sharedModelSetupRu: PhraseCatalog = {
   "Review finished work automatically": "Автоматически проверять готовую работу",
   "Review tier": "Уровень проверки",
   "Share one model setup": "Общая настройка моделей",
-  "Share {machine}'s setup with every machine":
-    "Сделать настройку {machine} общей для всех компьютеров",
   Shared: "Общая",
   "Shared model setup": "Общая настройка моделей",
   "Shared setup": "Общая настройка",
   "Sources order": "Порядок источников",
   "Start from": "Взять за основу",
-  "Takes the shared setup from a paired machine when it is back online.":
-    "Получит общую настройку от связанного компьютера, когда снова будет в сети.",
   "This machine": "Этот компьютер",
   "This machine only": "Только этот компьютер",
   "This window cannot change settings on {machine}. It takes the shared setup from a paired machine that may; allow it on {machine} in Settings > Machines > Who can run work here.":
     "Это окно не может менять настройки на {machine}. {machine} получит общую настройку от связанного компьютера, которому это разрешено; разреши это на {machine} в Настройки > Компьютеры > Кто может запускать работу здесь.",
   "Tracks and Sources order": "Треки и порядок источников",
-  "Tracks, the Sources order, Review, the advisor and fallback are then the same on every paired machine, and an edit on any of them reaches the rest. Each machine can still keep a section as its own. Pick the setup to start from:":
-    "Тогда треки, порядок источников, проверка, советник и запасные модели будут одинаковыми на всех связанных компьютерах, а изменение на любом из них дойдёт до остальных. Каждый компьютер может оставить раздел своим. Выбери, с какой настройки начать:",
   "Use its old setup there only": "Вернуть там старую настройку, только для него",
-  "Use one model setup on all your machines": "Одна настройка моделей на всех твоих компьютерах",
   "Use the shared setup": "Использовать общую настройку",
   "Your edit from {time} was replaced by a newer one from {machine}.":
     "Твоё изменение от {time} заменено более новым с {machine}.",
@@ -103,4 +92,43 @@ export const sharedModelSetupRu: PhraseCatalog = {
   "this source has another id there": "там у этого источника другой идентификатор",
   changed: "меняется",
   "Show models": "Показать модели",
+  "An edit here reaches the selected machines within a minute; other machines keep their own setup.":
+    "Изменение здесь доходит до выбранных компьютеров за минуту; остальные сохраняют свою настройку.",
+  "Choose machines": "Выбрать компьютеры",
+  "Each connected machine's current setup is kept on this device, so it can be put back.":
+    "Текущая настройка каждого подключённого компьютера сохраняется на этом устройстве, её можно вернуть.",
+  "Include {machine} in shared setup": "Включить {machine} в общую настройку",
+  "Included machines that were offline take it when they are back.":
+    "Выбранные компьютеры, которые были не в сети, получат её, когда вернутся.",
+  "Join shared setup": "Присоединиться к общей настройке",
+  "Keeps its own setup": "Оставляет свою настройку",
+  "Leave shared setup": "Выйти из общей настройки",
+  "Model setup sharing turned off": "Общая настройка моделей отключена",
+  "Not included": "Не включён",
+  "Pick at least one machine": "Выбери хотя бы один компьютер",
+  "Selected machines": "Выбранные компьютеры",
+  "Share a model setup across machines": "Поделиться настройкой моделей между компьютерами",
+  "Share scope": "Охват общей настройки",
+  "Share with": "Поделиться с",
+  "Share with {machine}": "Поделиться с {machine}",
+  "Share {machine}'s setup instead": "Поделиться настройкой {machine} вместо этого",
+  "Share {machine}'s setup with all machines":
+    "Поделиться настройкой {machine} со всеми компьютерами",
+  "Share {machine}'s setup with {count} machines":
+    "Поделиться настройкой {machine} с {count} компьютерами",
+  "Share {machine}'s setup with {first} and {second}":
+    "Поделиться настройкой {machine} с {first} и {second}",
+  "Share {machine}'s setup with {target}": "Поделиться настройкой {machine} с {target}",
+  "Shared machines updated": "Список общих компьютеров обновлён",
+  "Shared model setup across {count} machines": "Общая настройка моделей на {count} компьютерах",
+  "Shared model setup: {first} and {second}": "Общая настройка моделей: {first} и {second}",
+  "Takes the shared setup from a paired machine when it is back online (no backup saved here while offline).":
+    "Получит общую настройку от связанного компьютера, когда снова будет в сети (пока не в сети, резервная копия здесь не сохраняется).",
+  "This machine keeps its own model setup": "Этот компьютер использует свою настройку моделей",
+  "Tracks, the Sources order, Review, the advisor and fallback stay the same on the machines you choose, and an edit on any of them reaches the rest. Each machine can still keep a section as its own.":
+    "Треки, порядок источников, проверка, советник и запасные модели остаются одинаковыми на выбранных компьютерах, а изменение на любом из них доходит до остальных. Каждый компьютер может оставить раздел своим.",
+  "{first} and {second}": "{first} и {second}",
+  "{machine} joined the shared model setup": "{machine} присоединился к общей настройке моделей",
+  "{machines} share one model setup. {machine} is not included.":
+    "{machines} используют общую настройку моделей. {machine} не включён.",
 };

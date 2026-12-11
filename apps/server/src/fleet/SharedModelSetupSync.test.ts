@@ -532,7 +532,7 @@ describe("shared model setup sync", () => {
             store: m5.store,
           });
 
-          expect(reached.sort()).toEqual(["m1", "m4"]);
+          expect([...reached].sort()).toEqual(["m1", "m4"]);
           expect((yield* m5.read()).modelLanes.complex).toEqual([astra]);
           expect((yield* m1.read()).modelLanes.complex).toEqual([astra]);
           expect((yield* m1.read()).sharedModelSetup.enabled).toBe(true);

@@ -515,11 +515,11 @@ export function updateSharedTarget(target: SharedSetupTarget): ServerSettingsPat
 
 export interface EnableSharingOptions {
   /** `"all"` (default) or explicit recipient environment ids (origin is always included). */
-  readonly target?: "all" | ReadonlyArray<string>;
+  readonly target?: "all" | ReadonlyArray<string> | undefined;
   /** Floor stamp for `target` when re-enabling after a prior target change. */
-  readonly afterTarget?: SharedSetupStamp;
+  readonly afterTarget?: SharedSetupStamp | undefined;
   /** Floor stamps for sections when re-sharing over an existing shared setup. */
-  readonly afterSections?: SharedModelSetup["sections"];
+  readonly afterSections?: SharedModelSetup["sections"] | undefined;
 }
 
 /**

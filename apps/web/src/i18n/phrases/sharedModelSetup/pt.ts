@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** The shared model setup card on Settings > Models > Tracks (1711). */
+/** The shared model setup card on Settings > Models > Tracks (1711, 1808). */
 export const sharedModelSetupPt: PhraseCatalog = {
   Advisor: "Conselheiro",
   "Advisor brief budget": "Orçamento do resumo do conselheiro",
@@ -15,8 +15,6 @@ export const sharedModelSetupPt: PhraseCatalog = {
   Complex: "Complexa",
   Daily: "Diária",
   Dismiss: "Dispensar",
-  "Each machine's current setup is kept on this device, so it can be put back.":
-    "A configuração atual de cada máquina fica guardada neste dispositivo, para poder ser restaurada.",
   "Fallback order": "Ordem de reserva",
   "Fallback order and exclusions": "Ordem de reserva e exclusões",
   "In sync": "Sincronizada",
@@ -26,8 +24,6 @@ export const sharedModelSetupPt: PhraseCatalog = {
   "Keep for this machine only": "Manter só para esta máquina",
   "Last changed on {machine}, {time}": "Última alteração em {machine}, {time}",
   Machines: "Máquinas",
-  "Machines that were offline take it when they are back.":
-    "As máquinas que estavam offline a recebem quando voltarem.",
   "Model setup saved": "Configuração de modelos salva",
   "Never continue on": "Nunca continuar em",
   Offline: "Offline",
@@ -39,25 +35,17 @@ export const sharedModelSetupPt: PhraseCatalog = {
   "Review finished work automatically": "Revisar o trabalho concluído automaticamente",
   "Review tier": "Nível de revisão",
   "Share one model setup": "Compartilhar uma configuração de modelos",
-  "Share {machine}'s setup with every machine":
-    "Compartilhar a configuração de {machine} com todas as máquinas",
   Shared: "Compartilhada",
   "Shared model setup": "Configuração de modelos compartilhada",
   "Shared setup": "Configuração compartilhada",
   "Sources order": "Ordem das fontes",
   "Start from": "Partir de",
-  "Takes the shared setup from a paired machine when it is back online.":
-    "Recebe a configuração compartilhada de uma máquina pareada quando voltar a ficar online.",
   "This machine": "Esta máquina",
   "This machine only": "Só esta máquina",
   "This window cannot change settings on {machine}. It takes the shared setup from a paired machine that may; allow it on {machine} in Settings > Machines > Who can run work here.":
     "Esta janela não pode alterar os ajustes em {machine}. {machine} recebe a configuração compartilhada de uma máquina pareada que pode; permita em {machine} em Ajustes > Máquinas > Quem pode executar trabalho aqui.",
   "Tracks and Sources order": "Trilhas e ordem das fontes",
-  "Tracks, the Sources order, Review, the advisor and fallback are then the same on every paired machine, and an edit on any of them reaches the rest. Each machine can still keep a section as its own. Pick the setup to start from:":
-    "As trilhas, a ordem das fontes, a revisão, o conselheiro e a reserva passam a ser iguais em todas as máquinas pareadas, e uma alteração em qualquer uma chega às outras. Cada máquina ainda pode manter uma seção como sua. Escolha a configuração de partida:",
   "Use its old setup there only": "Usar lá a configuração antiga, só para ela",
-  "Use one model setup on all your machines":
-    "Usar uma configuração de modelos em todas as suas máquinas",
   "Use the shared setup": "Usar a configuração compartilhada",
   "Your edit from {time} was replaced by a newer one from {machine}.":
     "Sua alteração de {time} foi substituída por uma mais recente de {machine}.",
@@ -105,4 +93,47 @@ export const sharedModelSetupPt: PhraseCatalog = {
   "this source has another id there": "esta fonte tem outro identificador lá",
   changed: "muda",
   "Show models": "Mostrar modelos",
+  "An edit here reaches the selected machines within a minute; other machines keep their own setup.":
+    "Uma alteração aqui chega às máquinas selecionadas em até um minuto; as outras mantêm sua própria configuração.",
+  "Choose machines": "Escolher máquinas",
+  "Each connected machine's current setup is kept on this device, so it can be put back.":
+    "A configuração atual de cada máquina conectada fica guardada neste dispositivo para poder ser restaurada.",
+  "Include {machine} in shared setup": "Incluir {machine} na configuração compartilhada",
+  "Included machines that were offline take it when they are back.":
+    "As máquinas incluídas que estavam offline receberão a configuração quando voltarem.",
+  "Join shared setup": "Entrar na configuração compartilhada",
+  "Keeps its own setup": "Mantém sua própria configuração",
+  "Leave shared setup": "Sair da configuração compartilhada",
+  "Model setup sharing turned off": "Compartilhamento da configuração de modelos desativado",
+  "Not included": "Não incluída",
+  "Pick at least one machine": "Escolha pelo menos uma máquina",
+  "Selected machines": "Máquinas selecionadas",
+  "Share a model setup across machines": "Compartilhar uma configuração de modelos entre máquinas",
+  "Share scope": "Escopo de compartilhamento",
+  "Share with": "Compartilhar com",
+  "Share with {machine}": "Compartilhar com {machine}",
+  "Share {machine}'s setup instead": "Compartilhar a configuração de {machine} em vez disso",
+  "Share {machine}'s setup with all machines":
+    "Compartilhar a configuração de {machine} com todas as máquinas",
+  "Share {machine}'s setup with {count} machines":
+    "Compartilhar a configuração de {machine} com {count} máquinas",
+  "Share {machine}'s setup with {first} and {second}":
+    "Compartilhar a configuração de {machine} com {first} e {second}",
+  "Share {machine}'s setup with {target}": "Compartilhar a configuração de {machine} com {target}",
+  "Shared machines updated": "Máquinas compartilhadas atualizadas",
+  "Shared model setup across {count} machines":
+    "Configuração de modelos compartilhada em {count} máquinas",
+  "Shared model setup: {first} and {second}":
+    "Configuração de modelos compartilhada: {first} e {second}",
+  "Takes the shared setup from a paired machine when it is back online (no backup saved here while offline).":
+    "Recebe a configuração compartilhada de uma máquina pareada quando voltar online (nenhum backup é salvo aqui enquanto estiver offline).",
+  "This machine keeps its own model setup":
+    "Esta máquina mantém sua própria configuração de modelos",
+  "Tracks, the Sources order, Review, the advisor and fallback stay the same on the machines you choose, and an edit on any of them reaches the rest. Each machine can still keep a section as its own.":
+    "Tracks, a ordem de fontes, Revisão, o consultor e o fallback permanecem iguais nas máquinas escolhidas, e qualquer edição alcança as demais. Cada máquina ainda pode manter uma seção própria.",
+  "{first} and {second}": "{first} e {second}",
+  "{machine} joined the shared model setup":
+    "{machine} entrou na configuração de modelos compartilhada",
+  "{machines} share one model setup. {machine} is not included.":
+    "{machines} compartilham uma configuração de modelos. {machine} não está incluída.",
 };

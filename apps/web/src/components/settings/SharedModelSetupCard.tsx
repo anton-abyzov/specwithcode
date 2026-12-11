@@ -7,15 +7,23 @@ import {
   type ServerProvider,
   type ServerSettingsPatch,
   type SharedModelSetup,
+  type SharedSetupTarget,
 } from "@specweave-studio/contracts";
 import {
   dismissReplacedEdit,
   enableSharing,
+  excludeFromSharedSetup,
   followSharedSection,
   inSyncWith,
+  isNewerStamp,
+  isTargetActive,
+  isTargetMember,
+  joinSharedSetup,
   keepSectionLocal,
   machineSetupValues,
+  makeSharedTarget,
   restoreReplacedEdit,
+  updateSharedTarget,
   valuesPatch,
 } from "@specweave-studio/shared/sharedModelSetup";
 import { useState } from "react";
@@ -26,6 +34,7 @@ import type { SetupEnvironment } from "./sharedSetupLabels";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { unrunnableRows } from "./machineSetupDiff";
 import { ShareSetupChoice } from "./ShareSetupChoice";
 import { LIST_LABELS, PROBLEMS, SECTION_LABELS } from "./sharedSetupLabels";
@@ -39,6 +48,7 @@ export type { SetupEnvironment } from "./sharedSetupLabels";
 /** What a machine shows in the list of machines. */
 export type MachineShareState =
   | { readonly kind: "this" }
+  | { readonly kind: "not-included" }
   | { readonly kind: "offline" }
   | { readonly kind: "not-sharing" }
   | { readonly kind: "in-sync"; readonly own: ReadonlyArray<MachineSetupSection> }
@@ -50,6 +60,9 @@ export function machineShareState(
   shared: SharedModelSetup,
 ): MachineShareState {
   if (environment.environmentId === thisId) return { kind: "this" };
+  if (!isTargetMember(shared.target, environment.environmentId)) {
+    return { kind: "not-included" };
+  }
   const settings = environment.serverConfig?.settings;
   if (environment.connection.phase !== "connected" || settings === undefined)
     return { kind: "offline" };
@@ -78,6 +91,59 @@ function writeOf(environment: SetupEnvironment, patch: ServerSettingsPatch) {
     serverWrites: [{ environmentId: environment.environmentId, label: environment.label, patch }],
     unavailableReason: null,
   };
+}
+
+function memberLabelsOf(
+  target: SharedSetupTarget | undefined,
+  environments: ReadonlyArray<SetupEnvironment>,
+): ReadonlyArray<string> {
+  if (target === undefined || target.mode === "all") {
+    return environments.map((e) => e.label);
+  }
+  const labelsById = new Map(environments.map((e) => [e.environmentId as string, e.label]));
+  const ordered: Array<string> = [];
+  const seen = new Set<string>();
+  for (const environment of environments) {
+    if (target.environmentIds.includes(environment.environmentId)) {
+      ordered.push(environment.label);
+      seen.add(environment.environmentId);
+    }
+  }
+  for (const id of target.environmentIds) {
+    if (!seen.has(id)) ordered.push(labelsById.get(id) ?? id);
+  }
+  return ordered;
+}
+
+function findActiveSharingPeer(
+  environments: ReadonlyArray<SetupEnvironment>,
+): SetupEnvironment | undefined {
+  let best: SetupEnvironment | undefined;
+  for (const candidate of environments) {
+    const setup = candidate.serverConfig?.settings.sharedModelSetup;
+    if (candidate.connection.phase !== "connected" || setup === undefined || !setup.enabled) {
+      continue;
+    }
+    if (best === undefined) {
+      best = candidate;
+      continue;
+    }
+    const bestSetup = best.serverConfig!.settings.sharedModelSetup;
+    if (setup.target !== undefined) {
+      if (
+        bestSetup.target === undefined ||
+        isNewerStamp(setup.target.stamp, bestSetup.target.stamp)
+      ) {
+        best = candidate;
+      }
+    } else if (
+      bestSetup.target === undefined &&
+      (setup.enabledAt ?? "") > (bestSetup.enabledAt ?? "")
+    ) {
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 function SectionRow(props: {
@@ -181,11 +247,12 @@ function SectionRow(props: {
   );
 }
 
-/** Sharing is on: each section's state here and each machine's (1711 AC-03, AC-04, AC-06). */
+/** Sharing is on: each section's state here and each machine's (1711 AC-03, AC-04, AC-06, 1808 AC-02). */
 export function SharedSetupStatus(props: {
   readonly environment: SetupEnvironment;
   readonly environments: ReadonlyArray<SetupEnvironment>;
   readonly canWrite: boolean;
+  readonly busy?: boolean;
   readonly snapshots: ReadonlyArray<MachineSetupSnapshot>;
   readonly writable: ReadonlySet<EnvironmentId>;
   readonly onWrite: (
@@ -193,11 +260,31 @@ export function SharedSetupStatus(props: {
     patch: ServerSettingsPatch,
     title: string,
   ) => void;
+  readonly onChangeTarget?: (next: "all" | ReadonlyArray<string>) => void;
 }) {
   const tx = useTx();
   const config = props.environment.serverConfig;
   if (config === null) return null;
   const shared = config.settings.sharedModelSetup;
+  const isAll = shared.target === undefined || shared.target.mode === "all";
+  const memberLabels = memberLabelsOf(shared.target, props.environments);
+  const heading = isAll
+    ? tx("One model setup on all your machines")
+    : memberLabels.length === 2
+      ? tx("Shared model setup: {first} and {second}", {
+          first: memberLabels[0]!,
+          second: memberLabels[1]!,
+        })
+      : tx("Shared model setup across {count} machines", {
+          count: Math.max(memberLabels.length, 2),
+        });
+  const subtitle = isAll
+    ? tx(
+        "An edit here reaches every paired machine within a minute; one that is offline catches up when it is back.",
+      )
+    : tx(
+        "An edit here reaches the selected machines within a minute; other machines keep their own setup.",
+      );
   const machine = {
     environmentId: props.environment.environmentId,
     label: props.environment.label,
@@ -207,6 +294,28 @@ export function SharedSetupStatus(props: {
       ? [e.serverConfig.providers]
       : [],
   );
+  const currentSelectedIds = (): Set<string> =>
+    shared.target?.mode === "selected"
+      ? new Set(shared.target.environmentIds)
+      : new Set(props.environments.map((e) => e.environmentId));
+  const toggleMachine = (targetId: EnvironmentId, checked: boolean) => {
+    if (props.onChangeTarget === undefined) return;
+    const next = currentSelectedIds();
+    if (checked) {
+      next.add(props.environment.environmentId);
+      next.add(targetId);
+    } else {
+      next.delete(targetId);
+    }
+    props.onChangeTarget([...next]);
+  };
+  const leaveSharedSetup = () => {
+    if (props.onChangeTarget === undefined) return;
+    const next = currentSelectedIds();
+    next.delete(props.environment.environmentId);
+    props.onChangeTarget([...next]);
+  };
+
   return (
     <section
       id="shared-model-setup"
@@ -214,12 +323,8 @@ export function SharedSetupStatus(props: {
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4"
     >
       <div>
-        <h3 className="text-sm font-semibold">{tx("One model setup on all your machines")}</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {tx(
-            "An edit here reaches every paired machine within a minute; one that is offline catches up when it is back.",
-          )}
-        </p>
+        <h3 className="text-sm font-semibold">{heading}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
       </div>
       <ul className="flex flex-col divide-y divide-border/60">
         {MACHINE_SETUP_SECTIONS.map((section) => (
@@ -242,11 +347,38 @@ export function SharedSetupStatus(props: {
           />
         ))}
       </ul>
-      <div className="flex flex-col gap-1">
-        <span className="text-xs font-medium text-muted-foreground">{tx("Machines")}</span>
-        <ul aria-label={tx("Machines")} className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-muted-foreground">{tx("Machines")}</span>
+          {props.canWrite && props.onChangeTarget !== undefined ? (
+            <div className="flex items-center gap-1.5" role="group" aria-label={tx("Share scope")}>
+              <Button
+                size="xs"
+                variant={isAll ? "secondary" : "outline"}
+                aria-pressed={isAll}
+                disabled={props.busy === true || isAll}
+                onClick={() => props.onChangeTarget!("all")}
+              >
+                {tx("All machines")}
+              </Button>
+              <Button
+                size="xs"
+                variant={!isAll ? "secondary" : "outline"}
+                aria-pressed={!isAll}
+                disabled={props.busy === true || !isAll}
+                onClick={() =>
+                  props.onChangeTarget!(props.environments.map((e) => e.environmentId))
+                }
+              >
+                {tx("Selected machines")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        <ul aria-label={tx("Machines")} className="flex flex-col gap-1.5">
           {props.environments.map((environment) => {
             const state = machineShareState(environment, props.environment.environmentId, shared);
+            const included = state.kind !== "not-included";
             const snapshot = props.snapshots.find(
               (s) => s.environmentId === environment.environmentId,
             );
@@ -257,7 +389,23 @@ export function SharedSetupStatus(props: {
                 data-machine={environment.label}
                 className="flex flex-wrap items-center gap-2 text-sm"
               >
-                <span className="font-medium">{environment.label}</span>
+                {props.canWrite && props.onChangeTarget !== undefined && state.kind !== "this" ? (
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <Checkbox
+                      checked={included}
+                      disabled={props.busy === true}
+                      aria-label={tx("Include {machine} in shared setup", {
+                        machine: environment.label,
+                      })}
+                      onCheckedChange={(checked) =>
+                        toggleMachine(environment.environmentId, checked === true)
+                      }
+                    />
+                    <span className="font-medium">{environment.label}</span>
+                  </label>
+                ) : (
+                  <span className="font-medium">{environment.label}</span>
+                )}
                 <Badge
                   size="sm"
                   variant={
@@ -270,13 +418,15 @@ export function SharedSetupStatus(props: {
                 >
                   {state.kind === "this"
                     ? tx("This machine")
-                    : state.kind === "offline"
-                      ? tx("Offline, catches up when back")
-                      : state.kind === "not-sharing"
-                        ? tx("Joining")
-                        : state.kind === "in-sync"
-                          ? tx("In sync")
-                          : tx("Behind")}
+                    : state.kind === "not-included"
+                      ? tx("Not included")
+                      : state.kind === "offline"
+                        ? tx("Offline, catches up when back")
+                        : state.kind === "not-sharing"
+                          ? tx("Joining")
+                          : state.kind === "in-sync"
+                            ? tx("In sync")
+                            : tx("Behind")}
                 </Badge>
                 {(state.kind === "in-sync" || state.kind === "behind") && state.own.length > 0 ? (
                   <span className="text-xs text-muted-foreground">
@@ -296,7 +446,20 @@ export function SharedSetupStatus(props: {
                   </span>
                 ) : null}
                 <span className="flex-1" />
-                {snapshot !== undefined && writable && state.kind !== "offline" ? (
+                {state.kind === "this" && props.canWrite && props.onChangeTarget !== undefined ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={props.busy === true}
+                    onClick={leaveSharedSetup}
+                  >
+                    {tx("Leave shared setup")}
+                  </Button>
+                ) : null}
+                {snapshot !== undefined &&
+                writable &&
+                state.kind !== "offline" &&
+                state.kind !== "not-included" ? (
                   <Button
                     size="xs"
                     variant="outline"
@@ -325,7 +488,7 @@ export function SharedSetupStatus(props: {
   );
 }
 
-/** The shared model setup card on Settings > Models > Tracks (1711). */
+/** The shared model setup card on Settings > Models > Tracks (1711, 1808). */
 export function SharedModelSetupCard(props: { readonly environmentId: EnvironmentId }) {
   const tx = useTx();
   const { environments: named } = useNamedEnvironments();
@@ -334,15 +497,34 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
   const snapshots = useClientSettings((settings) => settings.machineSetupSnapshots);
   const run = useRunScopedPlan();
   const [busy, setBusy] = useState(false);
+  const [reSharing, setReSharing] = useState(false);
   const environment = environments.find((e) => e.environmentId === props.environmentId);
   if (environment === undefined || environment.serverConfig === null) return null;
   const sharing = environment.serverConfig.settings.sharedModelSetup.enabled;
-  const anySharing = environments.some((e) => e.serverConfig?.settings.sharedModelSetup.enabled);
+  const activePeer = findActiveSharingPeer(environments);
+  const anySharing = activePeer !== undefined;
 
   const write = (target: SetupEnvironment, patch: ServerSettingsPatch, title: string) =>
     void run(writeOf(target, patch), { title });
 
-  const apply = async (chosen: SetupEnvironment) => {
+  const saveSnapshots = async (targets: ReadonlyArray<SetupEnvironment>, now: Date) => {
+    if (targets.length === 0) return;
+    await updateStoredClientSetting("machineSetupSnapshots", (stored) => [
+      ...stored.filter((s) => !targets.some((t) => t.environmentId === s.environmentId)),
+      ...targets.map((target) => ({
+        environmentId: target.environmentId,
+        label: target.label,
+        createdAt: now.toISOString(),
+        values: machineSetupValues(target.serverConfig!.settings),
+      })),
+    ]);
+  };
+
+  const apply = async (
+    chosen: SetupEnvironment,
+    targetSpec: "all" | ReadonlyArray<EnvironmentId>,
+    priorShared?: SharedModelSetup,
+  ) => {
     if (chosen.serverConfig === null) return;
     setBusy(true);
     try {
@@ -351,36 +533,180 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
         machineSetupValues(chosen.serverConfig.settings),
         { environmentId: chosen.environmentId, label: chosen.label },
         now,
+        {
+          target: targetSpec,
+          ...(priorShared?.target?.stamp === undefined
+            ? {}
+            : { afterTarget: priorShared.target.stamp }),
+          ...(priorShared === undefined ? {} : { afterSections: priorShared.sections }),
+        },
       );
-      const targets = environments.filter(
+      const nextTarget = patch.sharedModelSetup?.target;
+      const connectedWritable = environments.filter(
         (e) =>
           e.connection.phase === "connected" &&
           e.serverConfig !== null &&
           writable.has(e.environmentId),
       );
-      await updateStoredClientSetting("machineSetupSnapshots", (stored) => [
-        ...stored.filter((s) => !targets.some((t) => t.environmentId === s.environmentId)),
+      const targets = connectedWritable.filter((e) => isTargetMember(nextTarget, e.environmentId));
+      const excludedPrior =
+        nextTarget === undefined
+          ? []
+          : connectedWritable.filter(
+              (e) =>
+                e.serverConfig!.settings.sharedModelSetup.enabled &&
+                !isTargetMember(nextTarget, e.environmentId),
+            );
+      await saveSnapshots(targets, now);
+      const serverWrites = [
         ...targets.map((target) => ({
           environmentId: target.environmentId,
           label: target.label,
-          createdAt: now.toISOString(),
-          values: machineSetupValues(target.serverConfig!.settings),
+          patch,
         })),
-      ]);
+        ...(nextTarget === undefined
+          ? []
+          : excludedPrior.map((target) => ({
+              environmentId: target.environmentId,
+              label: target.label,
+              patch: excludeFromSharedSetup(nextTarget),
+            }))),
+      ];
       await run(
         {
           clientPatch: {},
           hasClientWrite: false,
-          serverWrites: targets.map((target) => ({
-            environmentId: target.environmentId,
-            label: target.label,
-            patch,
-          })),
+          serverWrites,
           unavailableReason: null,
         },
         {
           title: tx("{machine}'s model setup is shared", { machine: chosen.label }),
-          description: tx("Machines that were offline take it when they are back."),
+          description: tx("Included machines that were offline take it when they are back."),
+        },
+      );
+      setReSharing(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeTarget = async (nextSpec: "all" | ReadonlyArray<string>) => {
+    if (environment.serverConfig === null) return;
+    setBusy(true);
+    try {
+      const now = new Date();
+      const currentShared = environment.serverConfig.settings.sharedModelSetup;
+      const nextTarget = makeSharedTarget(
+        nextSpec,
+        { environmentId: environment.environmentId, label: environment.label },
+        now,
+        currentShared.target?.stamp,
+      );
+      const active = isTargetActive(nextTarget, true);
+      const connectedWritable = environments.filter(
+        (e) =>
+          e.connection.phase === "connected" &&
+          e.serverConfig !== null &&
+          writable.has(e.environmentId),
+      );
+      const newlyAdded = active
+        ? connectedWritable.filter(
+            (e) =>
+              !isTargetMember(currentShared.target, e.environmentId) &&
+              isTargetMember(nextTarget, e.environmentId),
+          )
+        : [];
+      await saveSnapshots(newlyAdded, now);
+      const serverWrites: Array<{
+        readonly environmentId: EnvironmentId;
+        readonly label: string;
+        readonly patch: ServerSettingsPatch;
+      }> = [];
+      for (const candidate of connectedWritable) {
+        const wasMember = isTargetMember(currentShared.target, candidate.environmentId);
+        const memberNow = active && isTargetMember(nextTarget, candidate.environmentId);
+        if (!wasMember && memberNow) {
+          serverWrites.push({
+            environmentId: candidate.environmentId,
+            label: candidate.label,
+            patch: joinSharedSetup(currentShared, nextTarget),
+          });
+        } else if (wasMember && memberNow) {
+          serverWrites.push({
+            environmentId: candidate.environmentId,
+            label: candidate.label,
+            patch: updateSharedTarget(nextTarget),
+          });
+        } else if (wasMember && !memberNow) {
+          serverWrites.push({
+            environmentId: candidate.environmentId,
+            label: candidate.label,
+            patch: excludeFromSharedSetup(nextTarget),
+          });
+        }
+      }
+      if (serverWrites.length === 0) return;
+      await run(
+        {
+          clientPatch: {},
+          hasClientWrite: false,
+          serverWrites,
+          unavailableReason: null,
+        },
+        {
+          title: active ? tx("Shared machines updated") : tx("Model setup sharing turned off"),
+        },
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const joinExisting = async (peer: SetupEnvironment) => {
+    if (peer.serverConfig === null || environment.serverConfig === null) return;
+    setBusy(true);
+    try {
+      const now = new Date();
+      const activeShared = peer.serverConfig.settings.sharedModelSetup;
+      const nextSpec: "all" | ReadonlyArray<string> =
+        activeShared.target === undefined || activeShared.target.mode === "all"
+          ? "all"
+          : [...activeShared.target.environmentIds, environment.environmentId];
+      const nextTarget = makeSharedTarget(
+        nextSpec,
+        { environmentId: environment.environmentId, label: environment.label },
+        now,
+        activeShared.target?.stamp,
+      );
+      await saveSnapshots([environment], now);
+      const connectedMembers = environments.filter(
+        (e) =>
+          e.environmentId !== environment.environmentId &&
+          e.connection.phase === "connected" &&
+          e.serverConfig !== null &&
+          writable.has(e.environmentId) &&
+          isTargetMember(activeShared.target, e.environmentId),
+      );
+      await run(
+        {
+          clientPatch: {},
+          hasClientWrite: false,
+          serverWrites: [
+            {
+              environmentId: environment.environmentId,
+              label: environment.label,
+              patch: joinSharedSetup(activeShared, nextTarget),
+            },
+            ...connectedMembers.map((member) => ({
+              environmentId: member.environmentId,
+              label: member.label,
+              patch: updateSharedTarget(nextTarget),
+            })),
+          ],
+          unavailableReason: null,
+        },
+        {
+          title: tx("{machine} joined the shared model setup", { machine: environment.label }),
         },
       );
     } finally {
@@ -395,32 +721,85 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
         thisId={environment.environmentId}
         writable={writable}
         busy={busy}
-        onApply={(chosen) => void apply(chosen)}
+        onApply={(chosen, targetSpec) => void apply(chosen, targetSpec)}
       />
     ) : null;
-  if (!sharing)
+
+  if (!sharing && activePeer !== undefined) {
+    const activeShared = activePeer.serverConfig!.settings.sharedModelSetup;
+    const includedInActive = isTargetMember(activeShared.target, environment.environmentId);
+    if (includedInActive) {
+      return (
+        <p
+          id="shared-model-setup"
+          role="status"
+          className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+        >
+          {tx(
+            "Your other machines share one model setup. {machine} takes it within a minute of reaching one of them.",
+            {
+              machine: environment.label,
+            },
+          )}
+        </p>
+      );
+    }
+    if (reSharing && writable.has(environment.environmentId)) {
+      return (
+        <ShareSetupChoice
+          environments={environments}
+          thisId={environment.environmentId}
+          writable={writable}
+          busy={busy}
+          onCancel={() => setReSharing(false)}
+          onApply={(chosen, targetSpec) => void apply(chosen, targetSpec, activeShared)}
+        />
+      );
+    }
+    const members = memberLabelsOf(activeShared.target, environments);
+    const memberSummary =
+      members.length === 2
+        ? tx("{first} and {second}", { first: members[0]!, second: members[1]! })
+        : members.join(", ");
     return (
-      <p
+      <section
         id="shared-model-setup"
-        role="status"
-        className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+        aria-label={tx("Shared model setup")}
+        className="flex flex-col gap-2.5 rounded-lg border border-border bg-card p-4"
       >
-        {tx(
-          "Your other machines share one model setup. {machine} takes it within a minute of reaching one of them.",
-          {
-            machine: environment.label,
-          },
-        )}
-      </p>
+        <div>
+          <h3 className="text-sm font-semibold">{tx("This machine keeps its own model setup")}</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {tx("{machines} share one model setup. {machine} is not included.", {
+              machines: memberSummary,
+              machine: environment.label,
+            })}
+          </p>
+        </div>
+        {writable.has(environment.environmentId) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void joinExisting(activePeer)}>
+              {tx("Join shared setup")}
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setReSharing(true)}>
+              {tx("Share {machine}'s setup instead", { machine: environment.label })}
+            </Button>
+          </div>
+        ) : null}
+      </section>
     );
+  }
+
   return (
     <SharedSetupStatus
       environment={environment}
       environments={environments}
       canWrite={writable.has(environment.environmentId)}
+      busy={busy}
       snapshots={snapshots}
       writable={writable}
       onWrite={write}
+      onChangeTarget={(next) => void changeTarget(next)}
     />
   );
 }

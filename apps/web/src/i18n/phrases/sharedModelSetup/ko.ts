@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** The shared model setup card on Settings > Models > Tracks (1711). */
+/** The shared model setup card on Settings > Models > Tracks (1711, 1808). */
 export const sharedModelSetupKo: PhraseCatalog = {
   Advisor: "어드바이저",
   "Advisor brief budget": "어드바이저 요약 예산",
@@ -15,8 +15,6 @@ export const sharedModelSetupKo: PhraseCatalog = {
   Complex: "복잡",
   Daily: "일상",
   Dismiss: "닫기",
-  "Each machine's current setup is kept on this device, so it can be put back.":
-    "각 기기의 현재 설정은 이 기기에 보관되어 되돌릴 수 있습니다.",
   "Fallback order": "대체 순서",
   "Fallback order and exclusions": "대체 순서와 제외",
   "In sync": "동기화됨",
@@ -26,8 +24,6 @@ export const sharedModelSetupKo: PhraseCatalog = {
   "Keep for this machine only": "이 기기에만 유지",
   "Last changed on {machine}, {time}": "마지막 변경: {machine}, {time}",
   Machines: "기기",
-  "Machines that were offline take it when they are back.":
-    "오프라인이던 기기는 돌아오면 받습니다.",
   "Model setup saved": "모델 설정을 저장했습니다",
   "Never continue on": "이어서 사용하지 않음",
   Offline: "오프라인",
@@ -39,23 +35,17 @@ export const sharedModelSetupKo: PhraseCatalog = {
   "Review finished work automatically": "완료된 작업 자동 리뷰",
   "Review tier": "리뷰 티어",
   "Share one model setup": "하나의 모델 설정 공유",
-  "Share {machine}'s setup with every machine": "{machine}의 설정을 모든 기기와 공유",
   Shared: "공유됨",
   "Shared model setup": "공유 모델 설정",
   "Shared setup": "공유 설정",
   "Sources order": "소스 순서",
   "Start from": "시작 기준",
-  "Takes the shared setup from a paired machine when it is back online.":
-    "다시 온라인이 되면 페어링된 기기에서 공유 설정을 받습니다.",
   "This machine": "이 기기",
   "This machine only": "이 기기만",
   "This window cannot change settings on {machine}. It takes the shared setup from a paired machine that may; allow it on {machine} in Settings > Machines > Who can run work here.":
     "이 창은 {machine}의 설정을 바꿀 수 없습니다. {machine}은(는) 바꿀 수 있는 페어링된 기기에서 공유 설정을 받습니다. {machine}의 설정 > 기기 > 여기서 작업을 실행할 수 있는 사람에서 허용하세요.",
   "Tracks and Sources order": "트랙과 소스 순서",
-  "Tracks, the Sources order, Review, the advisor and fallback are then the same on every paired machine, and an edit on any of them reaches the rest. Each machine can still keep a section as its own. Pick the setup to start from:":
-    "트랙, 소스 순서, 리뷰, 어드바이저, 대체가 페어링된 모든 기기에서 같아지고, 어느 기기에서 변경해도 나머지에 반영됩니다. 각 기기는 섹션을 자체 설정으로 유지할 수 있습니다. 시작할 설정을 고르세요:",
   "Use its old setup there only": "그 기기에서만 이전 설정 사용",
-  "Use one model setup on all your machines": "모든 기기에서 하나의 모델 설정 사용",
   "Use the shared setup": "공유 설정 사용",
   "Your edit from {time} was replaced by a newer one from {machine}.":
     "{time}의 내 변경이 {machine}의 더 새로운 변경으로 바뀌었습니다.",
@@ -102,4 +92,41 @@ export const sharedModelSetupKo: PhraseCatalog = {
   "this source has another id there": "이 소스는 그쪽에서 다른 ID를 씁니다",
   changed: "변경",
   "Show models": "모델 보기",
+  "An edit here reaches the selected machines within a minute; other machines keep their own setup.":
+    "여기서 수정하면 1분 내에 선택한 기기로 전달됩니다. 다른 기기는 자체 설정을 유지합니다.",
+  "Choose machines": "기기 선택",
+  "Each connected machine's current setup is kept on this device, so it can be put back.":
+    "연결된 각 기기의 현재 설정이 이 장치에 보관되므로 되돌릴 수 있습니다.",
+  "Include {machine} in shared setup": "{machine}을(를) 공유 설정에 포함",
+  "Included machines that were offline take it when they are back.":
+    "오프라인이었던 대상 기기는 다시 연결되면 설정을 적용합니다.",
+  "Join shared setup": "공유 설정 참여",
+  "Keeps its own setup": "자체 설정 유지",
+  "Leave shared setup": "공유 설정 나가기",
+  "Model setup sharing turned off": "모델 설정 공유가 꺼졌습니다",
+  "Not included": "포함 안 됨",
+  "Pick at least one machine": "기기를 하나 이상 선택하세요",
+  "Selected machines": "선택한 기기",
+  "Share a model setup across machines": "기기 간 모델 설정 공유",
+  "Share scope": "공유 범위",
+  "Share with": "공유 대상",
+  "Share with {machine}": "{machine}와(과) 공유",
+  "Share {machine}'s setup instead": "대신 {machine}의 설정 공유",
+  "Share {machine}'s setup with all machines": "{machine}의 설정을 모든 기기와 공유",
+  "Share {machine}'s setup with {count} machines": "{machine}의 설정을 {count}개 기기와 공유",
+  "Share {machine}'s setup with {first} and {second}":
+    "{machine}의 설정을 {first} 및 {second}와(과) 공유",
+  "Share {machine}'s setup with {target}": "{machine}의 설정을 {target}와(과) 공유",
+  "Shared machines updated": "공유 기기가 업데이트되었습니다",
+  "Shared model setup across {count} machines": "{count}개 기기에서 모델 설정 공유 중",
+  "Shared model setup: {first} and {second}": "공유 모델 설정: {first} 및 {second}",
+  "Takes the shared setup from a paired machine when it is back online (no backup saved here while offline).":
+    "다시 온라인이 되면 연결된 기기에서 공유 설정을 가져옵니다(오프라인 동안 여기에는 백업이 저장되지 않습니다).",
+  "This machine keeps its own model setup": "이 기기는 자체 모델 설정을 유지합니다",
+  "Tracks, the Sources order, Review, the advisor and fallback stay the same on the machines you choose, and an edit on any of them reaches the rest. Each machine can still keep a section as its own.":
+    "트랙, 소스 순서, 리뷰, 어드바이저 및 폴백이 선택한 기기에서 동일하게 유지되며 한 기기의 변경 사항이 나머지에 전달됩니다. 각 기기는 섹션을 개별적으로 유지할 수 있습니다.",
+  "{first} and {second}": "{first} 및 {second}",
+  "{machine} joined the shared model setup": "{machine}이(가) 공유 모델 설정에 참여했습니다",
+  "{machines} share one model setup. {machine} is not included.":
+    "{machines}에서 하나의 모델 설정을 공유하고 있습니다. {machine}은(는) 포함되지 않았습니다.",
 };
