@@ -865,12 +865,17 @@ describe("Antigravity CLI as a Claude source", () => {
       expect(sourceStatus(limited, now, slug)).toEqual({
         state: "limited",
         until: Date.parse(claudeReset),
+        stillRuns: false,
       });
     }
-    expect(sourceStatus(limited, now, "gemini-4-neon")).toEqual({ state: "ready", until: null });
+    expect(sourceStatus(limited, now, "gemini-4-neon")).toEqual({
+      state: "ready",
+      until: null,
+      stillRuns: false,
+    });
     // The source as a whole stays ready: a model-bound window caps no turn
     // without its model.
-    expect(sourceStatus(limited, now)).toEqual({ state: "ready", until: null });
+    expect(sourceStatus(limited, now)).toEqual({ state: "ready", until: null, stillRuns: false });
     expect(usageResetAt(limited, 100, now, "gemini-4-neon")).toBeNull();
     const opus = describeTrack({
       track: "daily",
@@ -880,6 +885,10 @@ describe("Antigravity CLI as a Claude source", () => {
     }).find((entry) => entry.model === "claude-opus-5-5");
     expect(
       opus?.sources.find((source) => source.provider.instanceId === "antigravity")?.status,
-    ).toEqual({ state: "limited", until: Date.parse(claudeReset) });
+    ).toEqual({
+      state: "limited",
+      until: Date.parse(claudeReset),
+      stillRuns: false,
+    });
   });
 });
