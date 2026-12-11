@@ -11,6 +11,7 @@
 import {
   AuthSettingsWriteScope,
   SharedModelSetupExchange,
+  type SharedModelSetup,
   type SharedModelSetupExchange as SharedModelSetupExchangeType,
 } from "@specweave-studio/contracts";
 import {
@@ -19,6 +20,7 @@ import {
   mergeSharedModelSetup,
   publishLocalEdits,
   sameSetupValues,
+  targetNoticeOf,
   type SetupClock,
   type SetupMachine,
 } from "@specweave-studio/shared/sharedModelSetup";
@@ -73,6 +75,12 @@ const lockFor = (
 const dateAt = (millis: number): SetupClock => ({
   toISOString: () => DateTime.formatIso(DateTime.makeUnsafe(millis)),
 });
+
+/** Compares exchange state without sender identity (`fromEnvironmentId`). */
+const exchangeContent = (exchange: SharedModelSetupExchangeType) => {
+  const { fromEnvironmentId: _from, ...rest } = exchange;
+  return rest;
+};
 
 export interface SetupStore {
   /** What this machine sends: its shared copy, with its own edits published first. */
@@ -184,36 +192,76 @@ function responseForCaller(
 }
 
 /**
- * One round with every member peer that has a management token. Fans out
+ * One round with every member peer that has a management token, plus any
+ * recently excluded peers awaiting one `targetNoticeOf` delivery. Fans out
  * concurrently so an offline peer never delays delivery to online peers, skips
- * peers outside a `selected` target (preventing accidental adoption by older
- * builds), and runs one follow-up pass to any member peer whose reply lagged
- * behind a newer edit or expanded target learned during the same round.
+ * peers outside a `selected` target that were never members, and runs one
+ * follow-up pass to any member peer whose reply lagged behind a newer edit or
+ * expanded target learned during the same round.
  */
 export const syncSharedModelSetup = (input: {
   readonly fetcher: FleetLink | FleetFetch;
   readonly peers: ReadonlyArray<NicknamePeer>;
   readonly store: SetupStore;
+  /** Environment ids of peers recently removed or disabled that still need a target notice. */
+  readonly notifyExcluded?: ReadonlySet<string> | undefined;
+  /** Called once a target notice is delivered to a peer in `notifyExcluded`. */
+  readonly onTargetNoticeDelivered?: ((environmentId: string) => void) | undefined;
 }): Effect.Effect<ReadonlyArray<string>> =>
   Effect.gen(function* () {
     const link = toFleetLink(input.fetcher);
     // Stamp this machine's edits when they are made, even with no peer in reach,
     // so an edit made offline keeps its own time against a peer's.
     const local = yield* input.store.outgoing;
-    // Nothing to share yet: a peer turned on later sends its copy here instead.
-    if (!local.enabled || input.peers.length === 0) return [];
-    const initialPeers = input.peers.filter((peer) =>
-      isTargetMember(local.target, peer.environmentId),
-    );
-    if (initialPeers.length === 0) return [];
+    if (input.peers.length === 0) return [];
+    const initialPeers = local.enabled
+      ? input.peers.filter((peer) => isTargetMember(local.target, peer.environmentId))
+      : [];
+    const notice =
+      input.notifyExcluded !== undefined && input.notifyExcluded.size > 0
+        ? targetNoticeOf(local, local.fromEnvironmentId)
+        : null;
+    const noticePeers =
+      notice === null
+        ? []
+        : input.peers.filter(
+            (peer) =>
+              input.notifyExcluded!.has(peer.environmentId) &&
+              (!local.enabled || !isTargetMember(local.target, peer.environmentId)),
+          );
+    if (initialPeers.length === 0 && noticePeers.length === 0) return [];
+
+    type Dispatch =
+      | {
+          readonly kind: "member";
+          readonly peer: NicknamePeer;
+          readonly payload: SharedModelSetupExchangeType;
+        }
+      | {
+          readonly kind: "notice";
+          readonly peer: NicknamePeer;
+          readonly payload: SharedModelSetupExchangeType;
+        };
+    const dispatches: Array<Dispatch> = [
+      ...initialPeers.map((peer) => ({ kind: "member" as const, peer, payload: local })),
+      ...(notice === null
+        ? []
+        : noticePeers.map((peer) => ({ kind: "notice" as const, peer, payload: notice }))),
+    ];
+
     const results = yield* Effect.forEach(
-      initialPeers,
-      (peer) =>
+      dispatches,
+      (item) =>
         Effect.gen(function* () {
-          const reply = yield* Effect.promise(() => exchangeSharedModelSetup(link, peer, local));
+          const reply = yield* Effect.promise(() =>
+            exchangeSharedModelSetup(link, item.peer, item.payload),
+          );
           if (reply === null) return null;
           yield* input.store.merge(reply);
-          return { peer, reply } as const;
+          if (item.kind === "notice") {
+            input.onTargetNoticeDelivered?.(item.peer.environmentId);
+          }
+          return { kind: item.kind, peer: item.peer, reply } as const;
         }),
       { concurrency: PEER_CONCURRENCY },
     );
@@ -221,14 +269,19 @@ export const syncSharedModelSetup = (input: {
     const reachedIds = new Set(contacted.map(({ peer }) => peer.id));
     if (contacted.length > 0) {
       const merged = yield* input.store.outgoing;
-      if (merged.enabled && !sameSetupValues(local, merged)) {
-        const contactedByEnv = new Map(
-          contacted.map((entry) => [entry.peer.environmentId, entry] as const),
+      if (merged.enabled && !sameSetupValues(exchangeContent(local), exchangeContent(merged))) {
+        const contactedMembersByEnv = new Map(
+          contacted
+            .filter((entry) => entry.kind === "member")
+            .map((entry) => [entry.peer.environmentId, entry] as const),
         );
         const followUpPeers = input.peers.filter((peer) => {
           if (!isTargetMember(merged.target, peer.environmentId)) return false;
-          const prior = contactedByEnv.get(peer.environmentId);
-          return prior === undefined || !sameSetupValues(prior.reply, merged);
+          const prior = contactedMembersByEnv.get(peer.environmentId);
+          return (
+            prior === undefined ||
+            !sameSetupValues(exchangeContent(prior.reply), exchangeContent(merged))
+          );
         });
         const extra = yield* Effect.forEach(
           followUpPeers,
@@ -295,14 +348,63 @@ export const layer = Layer.effectDiscard(
     const settings = yield* ServerSettings.ServerSettingsService;
     const targets = yield* FleetTargets.FleetTargets;
     const store = settingsStore(settings);
+    const pendingNotices = new Set<string>();
+    let notifyAllNonMembers = false;
+    let lastShared: SharedModelSetup | undefined;
+
+    const recordTransition = (next: SharedModelSetup) => {
+      const prev = lastShared;
+      if (prev !== undefined && prev.enabled) {
+        if (!next.enabled || next.target?.mode === "selected") {
+          if (prev.target === undefined || prev.target.mode === "all") {
+            notifyAllNonMembers = true;
+          } else {
+            for (const id of prev.target.environmentIds) {
+              if (!next.enabled || !isTargetMember(next.target, id)) {
+                pendingNotices.add(id);
+              }
+            }
+          }
+        }
+      }
+      if (next.enabled) {
+        if (next.target === undefined || next.target.mode === "all") {
+          notifyAllNonMembers = false;
+          pendingNotices.clear();
+        } else {
+          for (const id of pendingNotices) {
+            if (isTargetMember(next.target, id)) pendingNotices.delete(id);
+          }
+        }
+      }
+      lastShared = next;
+    };
+
     const round = targets.load.pipe(
-      Effect.flatMap((config) =>
-        syncSharedModelSetup({
+      Effect.flatMap((config) => {
+        const peers = peersFrom(config?.machines);
+        if (notifyAllNonMembers) {
+          for (const peer of peers) {
+            if (
+              lastShared === undefined ||
+              !lastShared.enabled ||
+              !isTargetMember(lastShared.target, peer.environmentId)
+            ) {
+              pendingNotices.add(peer.environmentId);
+            }
+          }
+          notifyAllNonMembers = false;
+        }
+        return syncSharedModelSetup({
           fetcher: FleetTargets.linkOf(targets),
-          peers: peersFrom(config?.machines),
+          peers,
           store,
-        }),
-      ),
+          notifyExcluded: pendingNotices.size > 0 ? new Set(pendingNotices) : undefined,
+          onTargetNoticeDelivered: (environmentId) => {
+            pendingNotices.delete(environmentId);
+          },
+        });
+      }),
       Effect.catchCause(() => Effect.void),
     );
     yield* round.pipe(Effect.repeat(Schedule.spaced(EXCHANGE_INTERVAL)), Effect.forkScoped);
@@ -317,13 +419,17 @@ export const layer = Layer.effectDiscard(
     ];
     // The change stream starts with the next write, so seed it with today's
     // values and react only when the watched model setup actually differs.
-    const initial = yield* settings.getSettings.pipe(
-      Effect.map(watched),
-      Effect.catchCause(() => Effect.succeed<ReadonlyArray<unknown>>([])),
-    );
+    const initialSettings = yield* settings.getSettings.pipe(Effect.option);
+    if (Option.isSome(initialSettings)) {
+      lastShared = initialSettings.value.sharedModelSetup;
+    }
+    const initial = Option.isSome(initialSettings) ? watched(initialSettings.value) : [];
     yield* Stream.concat(
       Stream.succeed(initial),
-      settings.streamChanges.pipe(Stream.map(watched)),
+      settings.streamChanges.pipe(
+        Stream.tap((current) => Effect.sync(() => recordTransition(current.sharedModelSetup))),
+        Stream.map(watched),
+      ),
     ).pipe(
       Stream.changesWith(sameSetupValues),
       Stream.drop(1),

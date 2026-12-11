@@ -274,7 +274,6 @@ export function ShareSetupChoice(props: {
   readonly thisId: EnvironmentId;
   readonly writable: ReadonlySet<EnvironmentId>;
   readonly busy?: boolean;
-  readonly initialTarget?: "all" | ReadonlyArray<EnvironmentId>;
   readonly onCancel?: () => void;
   readonly onApply: (
     chosen: SetupEnvironment,
@@ -286,17 +285,8 @@ export function ShareSetupChoice(props: {
     (e) => e.connection.phase === "connected" && e.serverConfig !== null,
   );
   const [chosenId, setChosenId] = useState<string>(props.thisId);
-  const [scope, setScope] = useState<"all" | "selected">(
-    props.initialTarget === undefined || props.initialTarget === "all" ? "all" : "selected",
-  );
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId>>(
-    () =>
-      new Set(
-        Array.isArray(props.initialTarget)
-          ? props.initialTarget.filter((id) => id !== props.thisId)
-          : [],
-      ),
-  );
+  const [scope, setScope] = useState<"all" | "selected">("all");
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const chosen = readable.find((e) => e.environmentId === chosenId) ?? readable[0];
   if (chosen === undefined || chosen.serverConfig === null) return null;
@@ -310,7 +300,13 @@ export function ShareSetupChoice(props: {
     scope === "all"
       ? otherEnvironments
       : otherEnvironments.filter((e) => selectedIds.has(e.environmentId));
-  const canApply = props.busy !== true && recipients.length > 0;
+  const hasWritableMember = [chosen, ...recipients].some(
+    (e) =>
+      e.connection.phase === "connected" &&
+      e.serverConfig !== null &&
+      props.writable.has(e.environmentId),
+  );
+  const canApply = props.busy !== true && recipients.length > 0 && hasWritableMember;
 
   const toggleRecipient = (environmentId: EnvironmentId, checked: boolean) => {
     if (scope === "all") {

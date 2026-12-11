@@ -541,4 +541,93 @@ describe("shared model setup sync", () => {
         }),
       ),
   );
+
+  it.live(
+    "sends targetNoticeOf to newly excluded or disabled peers via notifyExcluded without contacting never-member peers (1808)",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const m5 = yield* makeServer("https://m5.fixture.ts.net", MINI);
+          const m4 = yield* makeServer("https://m4.fixture.ts.net", M4);
+          const m3 = yield* makeServer("https://m3.fixture.ts.net", M3);
+          const { fetcher: base } = network([m5, m4, m3]);
+          const hosts: Array<string> = [];
+          const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+            hosts.push(new URL(String(input)).host);
+            return base(input, init);
+          }) as typeof globalThis.fetch;
+
+          yield* m5.write(lanes([fable]));
+          yield* m3.write(lanes([sonnet]));
+          yield* enable(m5, "2026-12-08T15:00:00.000Z", [M4]);
+          yield* sync(m5, m4, fetcher);
+          hosts.length = 0;
+
+          // M5 turns sharing off (<2 machines); m4 is notified via notifyExcluded even though local.enabled is false, while m3 is untouched.
+          const currentM5 = yield* m5.read();
+          const offTarget = makeSharedTarget(
+            [MINI],
+            { environmentId: MINI, label: "M5" },
+            { toISOString: () => "2026-12-08T15:05:00.000Z" },
+            currentM5.sharedModelSetup.target?.stamp,
+          );
+          yield* m5.write(updateSharedTarget(offTarget));
+
+          const delivered: Array<string> = [];
+          const reached = yield* SharedModelSetupSync.syncSharedModelSetup({
+            fetcher,
+            peers: [peerOf(m4, "m4"), peerOf(m3, "m3")],
+            store: m5.store,
+            notifyExcluded: new Set([M4]),
+            onTargetNoticeDelivered: (envId) => delivered.push(envId),
+          });
+
+          expect(reached).toEqual(["m4"]);
+          expect(delivered).toEqual([M4]);
+          expect((yield* m4.read()).sharedModelSetup.enabled).toBe(false);
+          expect((yield* m4.read()).sharedModelSetup.sections).toEqual({});
+          expect((yield* m4.read()).modelLanes.complex).toEqual([fable]);
+          expect(hosts).toEqual(["m4.fixture.ts.net"]);
+        }),
+      ),
+  );
+
+  it.live(
+    "skips redundant pass-2 POST to a peer whose pass-1 reply already matches merged state despite different fromEnvironmentId (1808)",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const m5 = yield* makeServer("https://m5.fixture.ts.net", MINI);
+          const m4 = yield* makeServer("https://m4.fixture.ts.net", M4);
+          const m1 = yield* makeServer("https://m1.fixture.ts.net", M1);
+          const { fetcher: base } = network([m5, m4, m1]);
+          const postCounts = new Map<string, number>();
+          const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+            const host = new URL(String(input)).host;
+            postCounts.set(host, (postCounts.get(host) ?? 0) + 1);
+            return base(input, init);
+          }) as typeof globalThis.fetch;
+
+          yield* m5.write(lanes([fable]));
+          yield* enable(m5, "2026-12-08T15:00:00.000Z", [M4, M1]);
+          yield* sync(m5, m4, fetcher);
+          yield* sync(m5, m1, fetcher);
+          postCounts.clear();
+
+          // m4 makes a newer edit; M5 runs one round with [m1, m4].
+          yield* m4.write(lanes([astra, neon]));
+          yield* m4.store.outgoing;
+
+          yield* SharedModelSetupSync.syncSharedModelSetup({
+            fetcher,
+            peers: [peerOf(m1, "m1"), peerOf(m4, "m4")],
+            store: m5.store,
+          });
+
+          // m1 needed pass 2 to receive m4's edit (2 POSTs), but m4 already had it (only 1 POST).
+          expect(postCounts.get("m1.fixture.ts.net")).toBe(2);
+          expect(postCounts.get("m4.fixture.ts.net")).toBe(1);
+        }),
+      ),
+  );
 });

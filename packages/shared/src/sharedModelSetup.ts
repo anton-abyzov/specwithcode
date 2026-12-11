@@ -90,6 +90,39 @@ export function isTargetMember(
   return target.environmentIds.length >= 2 && target.environmentIds.includes(environmentId);
 }
 
+/** Newest stamp among `stamps` (ignoring undefined), or undefined when none exist. */
+export function newestStamp(
+  stamps: ReadonlyArray<SharedSetupStamp | undefined>,
+): SharedSetupStamp | undefined {
+  let best: SharedSetupStamp | undefined;
+  for (const stamp of stamps) {
+    if (stamp !== undefined && isNewerStamp(stamp, best)) best = stamp;
+  }
+  return best;
+}
+
+/** Newest stamp stored anywhere in `setup` (its target and all sections). */
+export function newestSetupStamp(
+  setup: SharedModelSetup | undefined,
+): SharedSetupStamp | undefined {
+  if (setup === undefined) return undefined;
+  return newestStamp([
+    setup.target?.stamp,
+    ...MACHINE_SETUP_SECTIONS.map((section) => setup.sections[section]?.stamp),
+  ]);
+}
+
+/** Winning target across multiple setups: explicit target beats undefined, newest stamp wins. */
+export function winningTargetOf(
+  targets: ReadonlyArray<SharedSetupTarget | undefined>,
+): SharedSetupTarget | undefined {
+  let best: SharedSetupTarget | undefined;
+  for (const target of targets) {
+    best = resolveWinningTarget(best, target).target;
+  }
+  return best;
+}
+
 /** Builds a stamped `SharedSetupTarget`; fewer than 2 selected ids disables sharing. */
 export function makeSharedTarget(
   spec: "all" | ReadonlyArray<string>,
@@ -205,7 +238,7 @@ export function exchangeOf(
  * the newer `target` and stop syncing without touching their local settings.
  */
 export function targetNoticeOf(
-  setup: SharedModelSetup,
+  setup: Pick<SharedModelSetup, "target">,
   fromEnvironmentId?: string,
 ): SharedModelSetupExchange | null {
   if (setup.target === undefined) return null;
@@ -303,6 +336,8 @@ function isSectionAdmitted(
  * - If this machine transitions from excluded/off to member (`joining`), it
  *   force-applies incoming shared values for followed sections so diverged
  *   local edits never overwrite the shared group on the next publish.
+ * - Incoming sections from a sender excluded by `winningTarget` are never
+ *   admitted, even if that peer's clock runs behind `winningTarget.stamp`.
  * - An edit of this machine's that a newer section replaces while already
  *   sharing is kept as `replaced`.
  */
@@ -317,10 +352,15 @@ export function mergeSharedModelSetup(
     current.target,
     incoming.target,
   );
+  const senderExcluded =
+    winningTarget?.mode === "selected" &&
+    incoming.fromEnvironmentId !== undefined &&
+    !isTargetMember(winningTarget, incoming.fromEnvironmentId);
   const memberNow =
     winningTarget === undefined
       ? current.enabled || incoming.enabled
-      : isTargetMember(winningTarget, machine.environmentId);
+      : isTargetMember(winningTarget, machine.environmentId) &&
+        (current.enabled || (incoming.enabled && !senderExcluded));
 
   if (!memberNow) {
     const hasStoredSections = Object.keys(current.sections).length > 0;
@@ -344,39 +384,41 @@ export function mergeSharedModelSetup(
         : incoming.enabledAt;
   const sections: Record<string, SharedSetupSectionState> = {};
   const local: Record<string, unknown> = {};
-  for (const section of MACHINE_SETUP_SECTIONS) {
-    const sent = incoming.sections[section];
-    if (sent === undefined) continue;
-    if (!isSectionAdmitted(winningTarget, sent.stamp)) continue;
-    // Only the section's own keys: a peer never changes another section through this one.
-    const theirs = {
-      values: onlySection(section, sent.values),
-      stamp: sent.stamp,
-      ...(sent.seen === undefined ? {} : { seen: sent.seen }),
-    };
-    const mine = joining ? undefined : current.sections[section];
-    if (!joining && !isNewerStamp(theirs.stamp, mine?.stamp)) continue;
-    const followed = joining ? true : !current.localOnly.includes(section);
-    const here = sectionValues(settings, section);
-    const unsent = mine !== undefined && !sameSetupValues(here, mine.values);
-    const unseen =
-      mine !== undefined &&
-      mine.stamp.environmentId === machine.environmentId &&
-      // Turning sharing on is not an edit: the chosen machine's setup was already everyone's.
-      mine.stamp.updatedAt !== current.enabledAt &&
-      time(theirs.seen?.[machine.environmentId] ?? "") < time(mine.stamp.updatedAt);
-    // Before sharing was on (or on rejoin), the machine's old setup is not a shared edit.
-    const lost =
-      !joining &&
-      followed &&
-      current.enabled &&
-      !sameSetupValues(here, theirs.values) &&
-      (unsent || unseen);
-    const replaced = lost
-      ? { values: here, stamp: unsent ? stampOf(machine, now, mine?.stamp) : mine!.stamp }
-      : mine?.replaced;
-    sections[section] = { ...theirs, ...(replaced === undefined ? {} : { replaced }) };
-    if (followed && !sameSetupValues(here, theirs.values)) Object.assign(local, theirs.values);
+  if (!senderExcluded) {
+    for (const section of MACHINE_SETUP_SECTIONS) {
+      const sent = incoming.sections[section];
+      if (sent === undefined) continue;
+      if (!isSectionAdmitted(winningTarget, sent.stamp)) continue;
+      // Only the section's own keys: a peer never changes another section through this one.
+      const theirs = {
+        values: onlySection(section, sent.values),
+        stamp: sent.stamp,
+        ...(sent.seen === undefined ? {} : { seen: sent.seen }),
+      };
+      const mine = joining ? undefined : current.sections[section];
+      if (!joining && !isNewerStamp(theirs.stamp, mine?.stamp)) continue;
+      const followed = joining ? true : !current.localOnly.includes(section);
+      const here = sectionValues(settings, section);
+      const unsent = mine !== undefined && !sameSetupValues(here, mine.values);
+      const unseen =
+        mine !== undefined &&
+        mine.stamp.environmentId === machine.environmentId &&
+        // Turning sharing on is not an edit: the chosen machine's setup was already everyone's.
+        mine.stamp.updatedAt !== current.enabledAt &&
+        time(theirs.seen?.[machine.environmentId] ?? "") < time(mine.stamp.updatedAt);
+      // Before sharing was on (or on rejoin), the machine's old setup is not a shared edit.
+      const lost =
+        !joining &&
+        followed &&
+        current.enabled &&
+        !sameSetupValues(here, theirs.values) &&
+        (unsent || unseen);
+      const replaced = lost
+        ? { values: here, stamp: unsent ? stampOf(machine, now, mine?.stamp) : mine!.stamp }
+        : mine?.replaced;
+      sections[section] = { ...theirs, ...(replaced === undefined ? {} : { replaced }) };
+      if (followed && !sameSetupValues(here, theirs.values)) Object.assign(local, theirs.values);
+    }
   }
   const turnedOn = memberNow !== current.enabled || enabledAt !== current.enabledAt;
   if (!turnedOn && !targetChanged && Object.keys(sections).length === 0) return null;
@@ -500,14 +542,13 @@ export function joinSharedSetup(
   };
 }
 
-/** Updates target membership on an already-included machine (or disables if inactive). */
+/** Updates target membership on an already-enabled machine (or disables if inactive). */
 export function updateSharedTarget(target: SharedSetupTarget): ServerSettingsPatch {
   if (target.mode === "selected" && target.environmentIds.length < 2) {
     return excludeFromSharedSetup(target);
   }
   return {
     sharedModelSetup: {
-      enabled: true,
       target,
     },
   };
@@ -537,7 +578,11 @@ export function enableSharing(
     options?.target === undefined || options.target === "all"
       ? ("all" as const)
       : [chosen.environmentId, ...options.target];
-  const target = makeSharedTarget(targetSpec, chosen, now, options?.afterTarget);
+  const targetFloor = newestStamp([
+    options?.afterTarget,
+    ...MACHINE_SETUP_SECTIONS.map((section) => options?.afterSections?.[section]?.stamp),
+  ]);
+  const target = makeSharedTarget(targetSpec, chosen, now, targetFloor);
   if (!isTargetActive(target, true)) {
     return excludeFromSharedSetup(target);
   }

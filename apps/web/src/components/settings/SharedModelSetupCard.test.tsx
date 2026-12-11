@@ -12,7 +12,9 @@ import {
   enableSharing,
   keepSectionLocal,
   machineSetupValues,
+  makeSharedTarget,
   publishLocalEdits,
+  updateSharedTarget,
 } from "@specweave-studio/shared/sharedModelSetup";
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -504,6 +506,133 @@ describe("SharedModelSetupCard", () => {
       machineShareState(machine("m4", enabled), "M5" as EnvironmentId, enabled.sharedModelSetup)
         .kind,
     ).toBe("in-sync");
+  });
+
+  it("sends atomic joinSharedSetup (not updateSharedTarget) to unsynced enabled:false members in changeTarget and joinExisting (1808)", async () => {
+    const enabledAll = applyServerSettingsPatch(
+      withLanes([fable, astra]),
+      enableSharing(
+        machineSetupValues(withLanes([fable, astra])),
+        { environmentId: "M5", label: "M5" },
+        new Date("2026-12-08T15:00:00.000Z"),
+        { target: "all" },
+      ),
+    );
+    // m4 is connected and included under mode "all", yet still has enabled: false locally.
+    state.environments = [
+      machine("M5", enabledAll),
+      machine("m4", withLanes([neon])),
+      machine("m3", enabledAll),
+    ];
+    state.writable = new Set(["M5", "m4", "m3"]);
+    render("M5");
+
+    // Active scope button ("All machines") stays enabled (not greyed out), only aria-pressed=true.
+    expect(button("All machines").props.disabled).toBe(false);
+    expect(button("All machines").props["aria-pressed"]).toBe(true);
+
+    // Switching All -> Selected must send joinSharedSetup to unsynced m4 and updateSharedTarget to enabled M5/m3.
+    await act(async () => button("Selected machines").props.onClick());
+    const writes = (
+      state.run.mock.calls[0]![0] as {
+        serverWrites: Array<{
+          environmentId: string;
+          patch: {
+            modelLanes?: unknown;
+            sharedModelSetup?: { enabled?: boolean; clearSections?: boolean };
+          };
+        }>;
+      }
+    ).serverWrites;
+    const m4Write = writes.find((w) => w.environmentId === "m4")!;
+    expect(m4Write.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m4Write.patch.sharedModelSetup?.enabled).toBe(true);
+    expect(m4Write.patch.sharedModelSetup?.clearSections).toBe(true);
+    const m3Write = writes.find((w) => w.environmentId === "m3")!;
+    expect(m3Write.patch.sharedModelSetup?.enabled).toBeUndefined();
+  });
+
+  it("reconciles fleet-wide winning target against stale/legacy peers and floors re-enable past future-skewed disable stamp (1808)", async () => {
+    const futureDisable = makeSharedTarget(
+      ["M5"],
+      { environmentId: "M5", label: "M5" },
+      { toISOString: () => "2099-01-01T00:00:00.000Z" },
+    );
+    const m5Disabled = applyServerSettingsPatch(
+      withLanes([fable]),
+      updateSharedTarget(futureDisable),
+    );
+    // Stale legacy peer m4 still has enabled: true, target: undefined.
+    const legacyM4 = applyServerSettingsPatch(withLanes([neon]), {
+      ...enableSharing(
+        machineSetupValues(withLanes([neon])),
+        { environmentId: "m4", label: "m4" },
+        new Date("2026-12-08T15:00:00.000Z"),
+      ),
+      sharedModelSetup: {
+        enabled: true,
+        enabledAt: "2026-12-08T15:00:00.000Z",
+        sections: {},
+        localOnly: [],
+      },
+    });
+    state.environments = [machine("M5", m5Disabled), machine("m4", legacyM4)];
+    state.writable = new Set(["M5", "m4"]);
+    render("M5");
+
+    // Newer inactive target on M5 wins over stale legacy m4 -> shows ShareSetupChoice, not "M5 takes it within a minute".
+    expect(button("Share M5's setup with all machines")).toBeDefined();
+
+    // Re-enabling floors target.stamp past M5's 2099 disable stamp so the write applies cleanly.
+    await act(async () => button("Share M5's setup with all machines").props.onClick());
+    const reenableWrite = (
+      state.run.mock.calls[0]![0] as {
+        serverWrites: Array<{
+          environmentId: string;
+          patch: { sharedModelSetup?: { target?: { stamp: { updatedAt: string } } } };
+        }>;
+      }
+    ).serverWrites[0]!;
+    expect(
+      Date.parse(reenableWrite.patch.sharedModelSetup!.target!.stamp.updatedAt),
+    ).toBeGreaterThan(Date.parse("2099-01-01T00:00:00.000Z"));
+
+    // Excluded m3 with explicit target [M5, m4] alongside legacy m4 (target: undefined) still sees excluded card.
+    act(() => renderer?.unmount());
+    const m3ExcludedTarget = makeSharedTarget(
+      ["M5", "m4"],
+      { environmentId: "M5", label: "M5" },
+      { toISOString: () => "2026-12-08T15:05:00.000Z" },
+    );
+    const m3Excluded = applyServerSettingsPatch(withLanes([astra]), {
+      sharedModelSetup: { enabled: false, target: m3ExcludedTarget, clearSections: true },
+    });
+    state.environments = [machine("m3", m3Excluded), machine("m4", legacyM4)];
+    state.writable = new Set(["m3"]);
+    render("m3");
+    expect(text(renderer!.root)).toContain("This machine keeps its own model setup");
+    expect(button("Join shared setup")).toBeDefined();
+  });
+
+  it("disables Apply when no connected writable machine is in the chosen setup or recipients (1808)", () => {
+    state.environments = [
+      machine("M5", withLanes([fable])),
+      machine("m4", withLanes([neon])),
+      machine("m3", null),
+    ];
+    // M5 is writable, m4 is read-only, m3 is offline.
+    state.writable = new Set(["M5"]);
+    render("M5");
+
+    // Pick Start from m4 (read-only) and Choose machines -> check only m3 (offline): zero writable members.
+    act(() => state.pick!("m4"));
+    act(() => button("Choose machines").props.onClick());
+    act(() => checkboxOf("m3").props.onChange({ target: { checked: true } }));
+    expect(button("Share m4's setup with m3").props.disabled).toBe(true);
+
+    // Checking M5 (writable) enables Apply.
+    act(() => checkboxOf("M5").props.onChange({ target: { checked: true } }));
+    expect(button("Share m4's setup with M5 and m3").props.disabled).toBe(false);
   });
 });
 

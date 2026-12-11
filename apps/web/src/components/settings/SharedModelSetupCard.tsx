@@ -7,6 +7,8 @@ import {
   type ServerProvider,
   type ServerSettingsPatch,
   type SharedModelSetup,
+  type SharedSetupSectionState,
+  type SharedSetupStamp,
   type SharedSetupTarget,
 } from "@specweave-studio/contracts";
 import {
@@ -22,9 +24,12 @@ import {
   keepSectionLocal,
   machineSetupValues,
   makeSharedTarget,
+  newestSetupStamp,
+  newestStamp,
   restoreReplacedEdit,
   updateSharedTarget,
   valuesPatch,
+  winningTargetOf,
 } from "@specweave-studio/shared/sharedModelSetup";
 import { useState } from "react";
 
@@ -115,13 +120,63 @@ function memberLabelsOf(
   return ordered;
 }
 
+function fleetWinningTarget(
+  environments: ReadonlyArray<SetupEnvironment>,
+): SharedSetupTarget | undefined {
+  return winningTargetOf(
+    environments.flatMap((candidate) =>
+      candidate.connection.phase === "connected" && candidate.serverConfig !== null
+        ? [candidate.serverConfig.settings.sharedModelSetup.target]
+        : [],
+    ),
+  );
+}
+
+function fleetNewestStamp(
+  environments: ReadonlyArray<SetupEnvironment>,
+): SharedSetupStamp | undefined {
+  return newestStamp(
+    environments.flatMap((candidate) =>
+      candidate.connection.phase === "connected" && candidate.serverConfig !== null
+        ? [newestSetupStamp(candidate.serverConfig.settings.sharedModelSetup)]
+        : [],
+    ),
+  );
+}
+
+function fleetNewestSections(
+  environments: ReadonlyArray<SetupEnvironment>,
+): SharedModelSetup["sections"] {
+  const sections: Record<string, SharedSetupSectionState> = {};
+  for (const candidate of environments) {
+    if (candidate.connection.phase !== "connected" || candidate.serverConfig === null) continue;
+    const candidateSections = candidate.serverConfig.settings.sharedModelSetup.sections;
+    for (const section of MACHINE_SETUP_SECTIONS) {
+      const next = candidateSections[section];
+      if (next === undefined) continue;
+      const current = sections[section];
+      if (current === undefined || isNewerStamp(next.stamp, current.stamp)) {
+        sections[section] = next;
+      }
+    }
+  }
+  return sections as SharedModelSetup["sections"];
+}
+
 function findActiveSharingPeer(
   environments: ReadonlyArray<SetupEnvironment>,
+  winningTarget: SharedSetupTarget | undefined,
 ): SetupEnvironment | undefined {
+  if (winningTarget !== undefined && !isTargetActive(winningTarget, true)) {
+    return undefined;
+  }
   let best: SetupEnvironment | undefined;
   for (const candidate of environments) {
     const setup = candidate.serverConfig?.settings.sharedModelSetup;
     if (candidate.connection.phase !== "connected" || setup === undefined || !setup.enabled) {
+      continue;
+    }
+    if (winningTarget !== undefined && !isTargetMember(winningTarget, candidate.environmentId)) {
       continue;
     }
     if (best === undefined) {
@@ -356,8 +411,10 @@ export function SharedSetupStatus(props: {
                 size="xs"
                 variant={isAll ? "secondary" : "outline"}
                 aria-pressed={isAll}
-                disabled={props.busy === true || isAll}
-                onClick={() => props.onChangeTarget!("all")}
+                disabled={props.busy === true}
+                onClick={() => {
+                  if (!isAll) props.onChangeTarget!("all");
+                }}
               >
                 {tx("All machines")}
               </Button>
@@ -365,10 +422,10 @@ export function SharedSetupStatus(props: {
                 size="xs"
                 variant={!isAll ? "secondary" : "outline"}
                 aria-pressed={!isAll}
-                disabled={props.busy === true || !isAll}
-                onClick={() =>
-                  props.onChangeTarget!(props.environments.map((e) => e.environmentId))
-                }
+                disabled={props.busy === true}
+                onClick={() => {
+                  if (isAll) props.onChangeTarget!(props.environments.map((e) => e.environmentId));
+                }}
               >
                 {tx("Selected machines")}
               </Button>
@@ -501,7 +558,8 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
   const environment = environments.find((e) => e.environmentId === props.environmentId);
   if (environment === undefined || environment.serverConfig === null) return null;
   const sharing = environment.serverConfig.settings.sharedModelSetup.enabled;
-  const activePeer = findActiveSharingPeer(environments);
+  const winningTarget = fleetWinningTarget(environments);
+  const activePeer = findActiveSharingPeer(environments, winningTarget);
   const anySharing = activePeer !== undefined;
 
   const write = (target: SetupEnvironment, patch: ServerSettingsPatch, title: string) =>
@@ -523,22 +581,21 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
   const apply = async (
     chosen: SetupEnvironment,
     targetSpec: "all" | ReadonlyArray<EnvironmentId>,
-    priorShared?: SharedModelSetup,
   ) => {
     if (chosen.serverConfig === null) return;
     setBusy(true);
     try {
       const now = new Date();
+      const afterTarget = fleetNewestStamp(environments);
+      const afterSections = fleetNewestSections(environments);
       const patch = enableSharing(
         machineSetupValues(chosen.serverConfig.settings),
         { environmentId: chosen.environmentId, label: chosen.label },
         now,
         {
           target: targetSpec,
-          ...(priorShared?.target?.stamp === undefined
-            ? {}
-            : { afterTarget: priorShared.target.stamp }),
-          ...(priorShared === undefined ? {} : { afterSections: priorShared.sections }),
+          ...(afterTarget === undefined ? {} : { afterTarget }),
+          afterSections,
         },
       );
       const nextTarget = patch.sharedModelSetup?.target;
@@ -549,6 +606,7 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
           writable.has(e.environmentId),
       );
       const targets = connectedWritable.filter((e) => isTargetMember(nextTarget, e.environmentId));
+      if (targets.length === 0) return;
       const excludedPrior =
         nextTarget === undefined
           ? []
@@ -600,7 +658,7 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
         nextSpec,
         { environmentId: environment.environmentId, label: environment.label },
         now,
-        currentShared.target?.stamp,
+        fleetNewestStamp(environments),
       );
       const active = isTargetActive(nextTarget, true);
       const connectedWritable = environments.filter(
@@ -609,14 +667,14 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
           e.serverConfig !== null &&
           writable.has(e.environmentId),
       );
-      const newlyAdded = active
-        ? connectedWritable.filter(
-            (e) =>
-              !isTargetMember(currentShared.target, e.environmentId) &&
-              isTargetMember(nextTarget, e.environmentId),
-          )
+      const newlyJoining = active
+        ? connectedWritable.filter((e) => {
+            const wasMember = isTargetMember(currentShared.target, e.environmentId);
+            const alreadyEnabled = e.serverConfig!.settings.sharedModelSetup.enabled;
+            return isTargetMember(nextTarget, e.environmentId) && (!wasMember || !alreadyEnabled);
+          })
         : [];
-      await saveSnapshots(newlyAdded, now);
+      await saveSnapshots(newlyJoining, now);
       const serverWrites: Array<{
         readonly environmentId: EnvironmentId;
         readonly label: string;
@@ -624,20 +682,21 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
       }> = [];
       for (const candidate of connectedWritable) {
         const wasMember = isTargetMember(currentShared.target, candidate.environmentId);
+        const alreadyEnabled = candidate.serverConfig!.settings.sharedModelSetup.enabled;
         const memberNow = active && isTargetMember(nextTarget, candidate.environmentId);
-        if (!wasMember && memberNow) {
+        if (memberNow && (!wasMember || !alreadyEnabled)) {
           serverWrites.push({
             environmentId: candidate.environmentId,
             label: candidate.label,
             patch: joinSharedSetup(currentShared, nextTarget),
           });
-        } else if (wasMember && memberNow) {
+        } else if (memberNow && wasMember && alreadyEnabled) {
           serverWrites.push({
             environmentId: candidate.environmentId,
             label: candidate.label,
             patch: updateSharedTarget(nextTarget),
           });
-        } else if (wasMember && !memberNow) {
+        } else if (!memberNow && (wasMember || alreadyEnabled)) {
           serverWrites.push({
             environmentId: candidate.environmentId,
             label: candidate.label,
@@ -668,25 +727,32 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
     try {
       const now = new Date();
       const activeShared = peer.serverConfig.settings.sharedModelSetup;
+      const effectiveTarget = winningTarget ?? activeShared.target;
       const nextSpec: "all" | ReadonlyArray<string> =
-        activeShared.target === undefined || activeShared.target.mode === "all"
+        effectiveTarget === undefined || effectiveTarget.mode === "all"
           ? "all"
-          : [...activeShared.target.environmentIds, environment.environmentId];
+          : [...effectiveTarget.environmentIds, environment.environmentId];
       const nextTarget = makeSharedTarget(
         nextSpec,
         { environmentId: environment.environmentId, label: environment.label },
         now,
-        activeShared.target?.stamp,
+        fleetNewestStamp(environments),
       );
-      await saveSnapshots([environment], now);
-      const connectedMembers = environments.filter(
+      const otherConnectedMembers = environments.filter(
         (e) =>
           e.environmentId !== environment.environmentId &&
           e.connection.phase === "connected" &&
           e.serverConfig !== null &&
           writable.has(e.environmentId) &&
-          isTargetMember(activeShared.target, e.environmentId),
+          isTargetMember(effectiveTarget, e.environmentId),
       );
+      const enabledMembers = otherConnectedMembers.filter(
+        (e) => e.serverConfig!.settings.sharedModelSetup.enabled,
+      );
+      const unsyncedMembers = otherConnectedMembers.filter(
+        (e) => !e.serverConfig!.settings.sharedModelSetup.enabled,
+      );
+      await saveSnapshots([environment, ...unsyncedMembers], now);
       await run(
         {
           clientPatch: {},
@@ -697,7 +763,12 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
               label: environment.label,
               patch: joinSharedSetup(activeShared, nextTarget),
             },
-            ...connectedMembers.map((member) => ({
+            ...unsyncedMembers.map((member) => ({
+              environmentId: member.environmentId,
+              label: member.label,
+              patch: joinSharedSetup(activeShared, nextTarget),
+            })),
+            ...enabledMembers.map((member) => ({
               environmentId: member.environmentId,
               label: member.label,
               patch: updateSharedTarget(nextTarget),
@@ -727,7 +798,8 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
 
   if (!sharing && activePeer !== undefined) {
     const activeShared = activePeer.serverConfig!.settings.sharedModelSetup;
-    const includedInActive = isTargetMember(activeShared.target, environment.environmentId);
+    const effectiveTarget = winningTarget ?? activeShared.target;
+    const includedInActive = isTargetMember(effectiveTarget, environment.environmentId);
     if (includedInActive) {
       return (
         <p
@@ -752,11 +824,11 @@ export function SharedModelSetupCard(props: { readonly environmentId: Environmen
           writable={writable}
           busy={busy}
           onCancel={() => setReSharing(false)}
-          onApply={(chosen, targetSpec) => void apply(chosen, targetSpec, activeShared)}
+          onApply={(chosen, targetSpec) => void apply(chosen, targetSpec)}
         />
       );
     }
-    const members = memberLabelsOf(activeShared.target, environments);
+    const members = memberLabelsOf(effectiveTarget, environments);
     const memberSummary =
       members.length === 2
         ? tx("{first} and {second}", { first: members[0]!, second: members[1]! })

@@ -123,7 +123,7 @@ export function followedSetupValues(
   current: SharedModelSetup,
   patch: SharedModelSetupPatch | undefined,
 ): Record<string, unknown> {
-  if (patch?.removeLocalOnly === undefined) return {};
+  if (patch?.removeLocalOnly === undefined || isTargetStale(current, patch)) return {};
   const next = applySharedModelSetupPatch(current, patch);
   const out: Record<string, unknown> = {};
   for (const section of patch.removeLocalOnly) {
