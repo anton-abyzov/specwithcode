@@ -38,7 +38,11 @@ import {
   isAntigravityTextGenerationAvailable,
   makeAntigravityTextGeneration,
 } from "../../textGeneration/AntigravityTextGeneration.ts";
-import { makeAntigravityAuth, type AntigravityAuth } from "../AntigravityAuth.ts";
+import {
+  ANTIGRAVITY_CLI_SIGN_IN_MESSAGE,
+  makeAntigravityAuth,
+  type AntigravityAuth,
+} from "../AntigravityAuth.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import {
   antigravityAuthConfigIssue,
@@ -50,6 +54,7 @@ import {
   resolveAntigravityInstanceDirectories,
   backupAntigravityProfile,
   type AntigravityAuthConfig,
+  type AntigravityLauncher,
 } from "../antigravityAuthSupport.ts";
 import {
   makeAntigravityAcpRuntime,
@@ -130,6 +135,18 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
       const processEnvironment = mergeProviderInstanceEnvironment(environment);
       const platform = yield* HostProcessPlatform;
       const userHome = resolveAntigravityUserHome(platform, processEnvironment);
+      // Only a configured path named like the CLI selects it, so the name
+      // decides sign-in and sign-out without starting anything. A program of
+      // that name with a bundle harness beside it errs toward never signing
+      // the machine out.
+      const launcher: AntigravityLauncher = AntigravityInstallation.isAntigravityCliName(
+        platform,
+        path.basename(settings.binaryPath.trim()),
+      )
+        ? "cli"
+        : "bundle";
+      // Session modes follow the program that actually started.
+      let runtimeLauncher = launcher;
       const directories = yield* resolveAntigravityInstanceDirectories(
         serverConfig.stateDir,
         instanceId,
@@ -206,6 +223,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
                 }),
             ),
           );
+        runtimeLauncher = executable.launcher;
         const profile = yield* prepareAntigravityProfile({
           profileDirectory,
           launcher: executable.launcher,
@@ -257,6 +275,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         const runtime = yield* makeAntigravityAcpRuntime({
           ...input,
           authMethod: auth.authMethod,
+          launcher: executable.launcher,
           childProcessSpawner: spawner,
           spawn: buildAntigravityAcpSpawnInput({
             installation: executable,
@@ -402,6 +421,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
           ),
         onSignedOut: Effect.suspend(() => provider.onSignedOut),
         usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
+        launcher,
         resetProfile: Clock.currentTimeMillis.pipe(
           Effect.flatMap((at) =>
             backupAntigravityProfile({
@@ -464,11 +484,14 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             sessionCapabilities: { list: {}, resume: {} },
           },
           authMethods: [{ id: "oauth-personal", name: "Log in with Google" }],
-          agentInfo: {
-            name: "antigravity-acp",
-            title: "Google Antigravity",
-            version: executable.version ?? "unknown",
-          },
+          agentInfo:
+            executable.launcher === "cli"
+              ? { name: "Antigravity ACP Server", version: executable.version ?? "unknown" }
+              : {
+                  name: "antigravity-acp",
+                  title: "Google Antigravity",
+                  version: executable.version ?? "unknown",
+                },
         };
       });
 
@@ -477,15 +500,22 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         probe,
         auth: {
           type: auth.authMethod,
-          label: antigravityAuthLabel(auth.authMethod),
-          freshSignIn: antigravityAuthUsesBrowser(auth.authMethod),
+          label:
+            launcher === "cli"
+              ? "Google account (Antigravity CLI)"
+              : antigravityAuthLabel(auth.authMethod),
+          freshSignIn: launcher === "bundle" && antigravityAuthUsesBrowser(auth.authMethod),
+          launcher,
         },
         // A custom executable, or one a person put on PATH. An install made in
-        // the app is announced by the install itself.
+        // the app is announced by the install itself. The CLI is always a
+        // configured path or name.
         installProbe: {
           command:
-            settings.binaryPath.trim() ||
-            AntigravityInstallation.antigravityExecutableName(platform),
+            launcher === "cli"
+              ? settings.binaryPath.trim()
+              : settings.binaryPath.trim() ||
+                AntigravityInstallation.antigravityExecutableName(platform),
           environment: processEnvironment,
         },
         supportsTextGeneration: isAntigravityTextGenerationAvailable(profileDirectory).pipe(
@@ -518,6 +548,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         makeRuntime,
         withProcess: authFlow.withProcess,
         defaultModel,
+        launcher: () => runtimeLauncher,
         onSessionStarted: provider.onSessionStarted,
         onSessionEvent: (event) => {
           if (event._tag === "ConfigOptionsUpdated") {
@@ -584,7 +615,9 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
                 driver: DRIVER,
                 instanceId,
                 detail: isAntigravitySignInRequiredError(cause)
-                  ? "Sign in to Antigravity in provider settings before refreshing models."
+                  ? launcher === "cli"
+                    ? ANTIGRAVITY_CLI_SIGN_IN_MESSAGE
+                    : "Sign in to Antigravity in provider settings before refreshing models."
                   : cause._tag === "ProviderSetupError" &&
                       (cause.operation === "configure" || cause.operation === "start")
                     ? cause.detail

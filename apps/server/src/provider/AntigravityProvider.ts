@@ -19,6 +19,8 @@ import type * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
 import type { AcpSessionRuntimeStartResult } from "./acp/AcpSessionRuntime.ts";
+import { ANTIGRAVITY_CLI_SIGN_IN_MESSAGE } from "./AntigravityAuth.ts";
+import type { AntigravityLauncher } from "./antigravityAuthSupport.ts";
 import {
   antigravityPlanLabel,
   attachAntigravityModelSlugs,
@@ -46,6 +48,8 @@ const AUTH_UNCHECKED_MESSAGE =
 // An API key or Agent Platform method signs in with the settings' credential, not Google.
 const CREDENTIAL_MESSAGE = "Antigravity needs the credential set in its provider settings.";
 const CREDENTIAL_UNCHECKED_MESSAGE = "Antigravity is installed. Its credential is not checked yet.";
+const CLI_UNCHECKED_MESSAGE =
+  "The Antigravity CLI is installed. Its sign-in is checked when a session opens.";
 
 type SessionSetupResult = Pick<
   AcpSessionRuntimeStartResult["sessionSetupResult"],
@@ -141,6 +145,8 @@ interface AntigravityProviderOptions {
     readonly label: string;
     /** Change account starts without the saved Google sign-in (browser methods only). */
     readonly freshSignIn?: boolean;
+    /** The CLI uses the machine's shared sign-in, which only the CLI or the app changes. */
+    readonly launcher?: AntigravityLauncher;
   };
   /** The executable looked for on this machine, so one installed later shows without a click. */
   readonly installProbe?: CommandProbe;
@@ -155,13 +161,25 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   // A Google sign-in lives in the instance's profile, which the app moves to a
   // backup on sign-out and Change account. An API key or Agent Platform method
   // is the settings' credential, so neither is promised for it.
-  const signInCapabilities = options.auth?.freshSignIn
-    ? { signOut: "app" as const, freshSignIn: true }
-    : {};
+  // The CLI's sign-in is the machine's, so it is signed in and out outside Persi.
+  const cli = options.auth?.launcher === "cli";
+  const signInCapabilities = cli
+    ? { signOut: "external" as const }
+    : options.auth?.freshSignIn
+      ? { signOut: "app" as const, freshSignIn: true }
+      : {};
   // No method configured is the default Google sign-in.
   const usesGoogle = options.auth === undefined || options.auth.freshSignIn === true;
-  const signInMessage = usesGoogle ? SIGN_IN_MESSAGE : CREDENTIAL_MESSAGE;
-  const uncheckedMessage = usesGoogle ? AUTH_UNCHECKED_MESSAGE : CREDENTIAL_UNCHECKED_MESSAGE;
+  const signInMessage = cli
+    ? ANTIGRAVITY_CLI_SIGN_IN_MESSAGE
+    : usesGoogle
+      ? SIGN_IN_MESSAGE
+      : CREDENTIAL_MESSAGE;
+  const uncheckedMessage = cli
+    ? CLI_UNCHECKED_MESSAGE
+    : usesGoogle
+      ? AUTH_UNCHECKED_MESSAGE
+      : CREDENTIAL_UNCHECKED_MESSAGE;
   const initialDraft = {
     ...buildServerProvider({
       presentation: { displayName: "Antigravity", showInteractionModeToggle: false },
@@ -184,7 +202,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           : "Antigravity is disabled in Persi settings.",
       },
     }),
-    setup: { canAuthenticate: true, canInstall: true },
+    // Persi neither signs in nor installs the CLI.
+    setup: cli
+      ? { canAuthenticate: false, canInstall: false }
+      : { canAuthenticate: true, canInstall: true },
     supportsConversationRollback: false,
     supportsTextGeneration: false,
     workspaceSnapshots: [],

@@ -17,6 +17,7 @@ import * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type { ServerConfig } from "../../config.ts";
 import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "../../provider/acp/AcpSessionRuntime.ts";
+import type { AntigravityLauncher } from "../../provider/antigravityAuthSupport.ts";
 import {
   antigravityPermissionMode,
   applyAntigravityAcpModelSelection,
@@ -81,6 +82,8 @@ export interface AntigravityAdapterV2Options {
   readonly withProcess: AntigravityAuth["withProcess"];
   /** Model to select for the provider default alias, from the manifest. */
   readonly defaultModel: Effect.Effect<string | undefined>;
+  /** The program that runs sessions, read when a session picks its mode. Defaults to the bundle. */
+  readonly launcher?: () => AntigravityLauncher;
   readonly onSessionStarted?: (
     started: AcpSessionRuntime.AcpSessionRuntimeStartResult,
     cwd: string,
@@ -184,7 +187,8 @@ export function makeAntigravityAcpAdapterFlavor(
           mapError: (cause) => cause,
         });
       }),
-    sessionModeForPolicy: (policy) => antigravityPermissionMode(policy.runtimeMode),
+    sessionModeForPolicy: (policy) =>
+      antigravityPermissionMode(policy.runtimeMode, options.launcher?.() ?? "bundle"),
     clientFileSystem: {
       readTextFile: (request, cwd) =>
         readAntigravityClientTextFile({

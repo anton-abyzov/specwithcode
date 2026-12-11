@@ -167,7 +167,7 @@ function executableNames(platform: NodeJS.Platform) {
 }
 
 /** Base names the Antigravity CLI installs under. Only a configured path selects it. */
-function isAntigravityCliName(platform: NodeJS.Platform, fileName: string) {
+export function isAntigravityCliName(platform: NodeJS.Platform, fileName: string) {
   const name = platform === "win32" ? fileName.toLowerCase().replace(/\.exe$/u, "") : fileName;
   return name === "agy" || name === "antigravity";
 }

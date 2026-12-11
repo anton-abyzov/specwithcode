@@ -21,6 +21,7 @@ import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   makeAntigravityStderrHandler,
   makeAntigravityStdoutTransform,
+  type AntigravityLauncher,
 } from "../antigravityAuthSupport.ts";
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
@@ -29,6 +30,7 @@ export interface AntigravityAcpRuntimeInput extends Omit<
   AcpSessionRuntime.AcpSessionRuntimeOptions,
   | "authMethodId"
   | "authenticateEagerly"
+  | "authenticateOnAuthRequired"
   | "cancelBehavior"
   | "clientCapabilities"
   | "onStderr"
@@ -52,6 +54,8 @@ export interface AntigravityAcpRuntimeInput extends Omit<
   readonly clientFileSystem?: boolean;
   /** ACP `authenticate` method id. Defaults to the personal Google account flow. */
   readonly authMethod?: AntigravityAuthMethod;
+  /** Which Antigravity program runs. Defaults to the registry bundle. */
+  readonly launcher?: AntigravityLauncher;
 }
 
 /** Normal launches reject browser login; only the auth flow supplies `onAuthorizationUrl`. */
@@ -62,11 +66,16 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   EffectAcpErrors.AcpError,
   Crypto.Crypto | Scope.Scope
 > {
+  // The CLI signs in from the machine's own sign-in by itself. An
+  // authenticate call could start a browser sign-in from a background
+  // process, so a signed-out CLI fails with "Authentication required".
+  const cli = input.launcher === "cli";
   const context = yield* Layer.build(
     AcpSessionRuntime.layer({
       ...input,
       authMethodId: input.authMethod ?? "oauth-personal",
-      authenticateEagerly: true,
+      authenticateEagerly: !cli,
+      ...(cli ? { authenticateOnAuthRequired: false } : {}),
       resumeMethod: "resume",
       cancelBehavior: "wait-for-prompt",
       clientCapabilities: {
@@ -92,7 +101,25 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
 });
 
-export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
+/**
+ * The CLI rejects the bundle's mode ids with "Unknown mode". Its `auto` asks
+ * only before irreversible actions, the closest match to full access.
+ */
+export function antigravityPermissionMode(
+  runtimeMode: RuntimeMode,
+  launcher: AntigravityLauncher = "bundle",
+): string {
+  if (launcher === "cli") {
+    switch (runtimeMode) {
+      case "full-access":
+        return "auto";
+      case "auto-accept-edits":
+        return "accept-edits";
+      case "auto":
+      case "approval-required":
+        return "default";
+    }
+  }
   switch (runtimeMode) {
     case "full-access":
       return "yolo";

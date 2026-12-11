@@ -26,6 +26,10 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import {
+  ANTIGRAVITY_CLI_SIGN_IN_MESSAGE,
+  ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE,
+} from "../AntigravityAuth.ts";
+import {
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
   resolveAntigravityInstanceDirectories,
 } from "../antigravityAuthSupport.ts";
@@ -60,6 +64,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readonly config?: Partial<AntigravitySettings>;
     readonly enabled?: boolean;
     readonly usageFixture?: boolean;
+    /** Run the Antigravity CLI launcher, named `agy`, instead of the bundle. */
+    readonly cli?: { readonly signedOut?: boolean };
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -118,7 +124,38 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   const first = yield* makeExecutable("runtime 'one");
   const second = yield* makeExecutable("runtime two");
   const signedOut = yield* makeExecutable("runtime signed-out", true);
-  const controls = { selected: first, failResolution: false, beforeAcquire: Effect.void };
+  // The CLI prints no sign-in link. Signed out, it answers session/new with
+  // "Authentication required" until something authenticates.
+  const makeCliExecutable = Effect.fn("AntigravityDriverTest.makeCliExecutable")(function* (
+    signedOutCli: boolean,
+  ) {
+    const directory = path.join(root, "cli");
+    const executablePath = path.join(directory, "agy");
+    yield* fs.makeDirectory(directory, { recursive: true });
+    yield* fs.writeFileString(
+      executablePath,
+      [
+        "#!/bin/sh",
+        ...(signedOutCli ? ["export STUDIO_ACP_REQUIRE_AUTH=1"] : []),
+        `exec ${shellQuote(nodePath)} ${shellQuote(mockAgentPath)} "$@"`,
+        "",
+      ].join("\n"),
+    );
+    yield* fs.chmod(executablePath, 0o755);
+    return {
+      launcher: "cli",
+      executablePath,
+      source: "override",
+      version: "1.5.29",
+      managedVersionDirectory: null,
+    } satisfies AntigravityInstallation.AntigravityCliExecutable;
+  });
+  const cli = options.cli ? yield* makeCliExecutable(options.cli.signedOut === true) : undefined;
+  const controls: {
+    selected: AntigravityInstallation.AntigravityExecutable;
+    failResolution: boolean;
+    beforeAcquire: Effect.Effect<void>;
+  } = { selected: cli ?? first, failResolution: false, beforeAcquire: Effect.void };
   const acquisitions: Array<{ binaryPath: string | undefined; path: string | undefined }> = [];
   const releases: Array<string | null> = [];
   const launches: Array<{
@@ -197,7 +234,11 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     instanceId,
     displayName: "Google test account",
     enabled: options.enabled ?? false,
-    config: { ...AntigravityDriver.defaultConfig(), ...options.config },
+    config: {
+      ...AntigravityDriver.defaultConfig(),
+      ...(cli ? { binaryPath: cli.executablePath } : {}),
+      ...options.config,
+    },
     environment: [
       { name: "PATH", value: instancePath },
       { name: "STUDIO_ACP_ANTIGRAVITY", value: "1" },
@@ -584,6 +625,67 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(yield* fs.exists(directories.runtimeTemp)).toBe(false);
         expect(yield* fs.exists(legacyRoot)).toBe(false);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a signed-in CLI is ready without any sign-in request and offers no in-app sign-out",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ cli: {} });
+        yield* h.refresh();
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.auth).toMatchObject({
+          status: "authenticated",
+          type: "oauth-personal",
+          label: "Google account (Antigravity CLI)",
+          signOut: "external",
+        });
+        expect(snapshot.auth.freshSignIn).toBeUndefined();
+        expect(snapshot.setup).toEqual({ canAuthenticate: false, canInstall: false });
+        expect(snapshot.models.length).toBeGreaterThan(0);
+        const requests = (yield* h.readRequests).map((request) => request.method);
+        expect(requests).toEqual(["initialize", "session/new"]);
+        const launch = h.launches.find((entry) => entry.command.endsWith("agy"));
+        expect(launch?.args).toEqual(["acp", "--gemini-dir", h.profileDirectory]);
+        expect(launch?.harnessPath).toBeUndefined();
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a signed-out CLI shows the terminal instruction and never authenticates",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ cli: { signedOut: true } });
+        const error = yield* h.refresh().pipe(Effect.flip);
+        expect(error.detail).toBe(ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.auth.status).toBe("unauthenticated");
+        expect(snapshot.auth.signOut).toBe("external");
+        expect(snapshot.message).toBe(ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        const requests = (yield* h.readRequests).map((request) => request.method);
+        expect(requests).toEqual(["initialize", "session/new"]);
+        // Persi never signs the CLI in or out.
+        const signIn = yield* h.instance.auth!.start("owner").pipe(Effect.flip);
+        expect(signIn.detail).toBe(ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        const signOut = yield* h.instance.auth!.logout(Effect.void).pipe(Effect.flip);
+        expect(signOut.detail).toBe(ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE);
+        expect((yield* h.readRequests).map((request) => request.method)).toEqual(requests);
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("probes the CLI as the Antigravity ACP Server without launching it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ enabled: true, cli: {} });
+      const snapshot = yield* h.instance.snapshot.refresh;
+      expect(snapshot.installed).toBe(true);
+      expect(snapshot.version).toBe("1.5.29");
+      expect(snapshot.message).toBe(
+        "The Antigravity CLI is installed. Its sign-in is checked when a session opens.",
+      );
+      expect(h.launches).toEqual([]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("probes through installation resolution without launching a process", () =>
