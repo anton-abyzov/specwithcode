@@ -1061,6 +1061,22 @@ export const OrchestratorMcpProviderUsage = Schema.Struct({
   observedAt: Schema.NullOr(IsoDateTime),
   /** The provider refused ordinary use after that read. */
   limited: Schema.optional(Schema.Boolean),
+  /**
+   * Limits that cap only some models (an Antigravity quota group, a Claude
+   * model weekly): the fullest live window of each scope. `usedPercent`
+   * above counts only account-wide windows, so it is null for a provider
+   * whose every limit is scoped.
+   */
+  scopedUsage: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        scope: Schema.String,
+        modelIds: Schema.optional(Schema.Array(Schema.String)),
+        usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+        resetsAt: Schema.NullOr(IsoDateTime),
+      }),
+    ),
+  ),
 });
 export type OrchestratorMcpProviderUsage = typeof OrchestratorMcpProviderUsage.Type;
 
