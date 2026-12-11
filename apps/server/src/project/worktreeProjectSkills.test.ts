@@ -590,7 +590,7 @@ describe("linkProjectSkillsBeforeSession", () => {
       };
       const broken = (id: string) => {
         read.push(id);
-        return Effect.fail(new Error("store is down"));
+        return Effect.fail({ _tag: "StoreDown" } as const);
       };
       const folderless = (id: string) => {
         read.push(id);
