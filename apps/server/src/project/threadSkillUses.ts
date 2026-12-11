@@ -302,6 +302,8 @@ interface Candidate {
 
 /** Payloads the current request may still read. */
 interface PayloadBudget {
+  /** The whole request budget; a delta larger than it can never be read. */
+  readonly total: number;
   remaining: number;
 }
 
@@ -520,6 +522,8 @@ const scanAdded = (
     // Every new row is one more item only when nothing older changed or left.
     if (cached.count + added.length !== fingerprint.count) return undefined;
     const toRead = added.filter((row) => Number(row.candidate) !== 0);
+    // A delta no request could ever read falls back to a scan of the newest uses.
+    if (toRead.length > budget.total) return undefined;
     if (toRead.length > budget.remaining) return "cut" as const;
     const found = yield* readUses(sql, toRead, budget);
     const byId = new Map(cached.candidates.map((candidate) => [candidate.turnItemId, candidate]));
@@ -657,9 +661,11 @@ export const readThreadSkillUses = (
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const maxItems = Math.max(1, options.maxItems ?? THREAD_SKILL_USES_MAX_ITEMS);
-    const budget: PayloadBudget = {
-      remaining: Math.max(1, options.maxPayloadReads ?? THREAD_SKILL_USES_MAX_PAYLOAD_READS),
-    };
+    const payloadReads = Math.max(
+      1,
+      options.maxPayloadReads ?? THREAD_SKILL_USES_MAX_PAYLOAD_READS,
+    );
+    const budget: PayloadBudget = { total: payloadReads, remaining: payloadReads };
     const cache = options.cache ?? threadSkillUsesCacheFor(sql);
     const namespaces = knownNamespaces((options.knownSkillNames ?? []).map((name) => ({ name })));
     const requested = [...new Set(input.threadIds)];

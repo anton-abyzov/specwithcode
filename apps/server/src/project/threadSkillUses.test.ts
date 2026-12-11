@@ -410,6 +410,29 @@ layer("threadSkillUses", (it) => {
     }),
   );
 
+  it.effect(
+    "shows the newest uses when a cached thread gained more than one request can read",
+    () =>
+      Effect.gen(function* () {
+        const cache = makeThreadSkillUsesCache();
+        const thread = yield* addThread("thread:burst");
+        yield* addItem(thread, skillCall("sw-review"), { at: "2026-12-05T10:00:00Z" });
+        const readBurst = () =>
+          readThreadSkillUses({ threadIds: [thread] }, { cache, maxPayloadReads: 2 });
+        assert.isTrue(threadOf((yield* readBurst()).threads, thread).complete);
+
+        yield* addItem(thread, skillCall("sw-do"), { at: "2026-12-05T10:01:00Z" });
+        yield* addItem(thread, skillCall("notes-helper"), { at: "2026-12-05T10:02:00Z" });
+        yield* addItem(thread, skillCall("sw-done"), { at: "2026-12-05T10:03:00Z" });
+        const after = threadOf((yield* readBurst()).threads, thread);
+        assert.isFalse(after.complete);
+        assert.include(
+          after.skills.map((skill) => skill.key),
+          "sw-done",
+        );
+      }),
+  );
+
   it.effect("finds Windows skill reads and Gemini activations with a plain call id", () =>
     Effect.gen(function* () {
       const thread = yield* addThread("thread:prefilter", { provider: "gemini" });
