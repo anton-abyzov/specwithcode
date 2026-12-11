@@ -1,6 +1,6 @@
 /**
- * Applying a change to a machine's copy of the shared model setup (1711). Kept
- * apart from `sharedModelSetup.ts` so the settings patch code imports only this.
+ * Applying a change to a machine's copy of the shared model setup (1711, 1808).
+ * Kept apart from `sharedModelSetup.ts` so the settings patch code imports only this.
  *
  * @module sharedModelSetupPatch
  */
@@ -43,33 +43,59 @@ export function onlySection(
   return out as MachineSetupValues;
 }
 
+function isTargetStale(current: SharedModelSetup, patch: SharedModelSetupPatch): boolean {
+  return (
+    patch.target !== undefined &&
+    current.target !== undefined &&
+    isNewerStamp(current.target.stamp, patch.target.stamp)
+  );
+}
+
 /**
- * A machine's copy with `patch` applied: each section only when its stamp is
- * as new or newer, and for this machine's own edits (`onlyFollowed`) only when
- * the section still follows the shared setup.
+ * A machine's copy with `patch` applied: each section and `target` only when
+ * its stamp is as new or newer, and for this machine's own edits
+ * (`onlyFollowed`) only when the section still follows the shared setup.
  */
 export function applySharedModelSetupPatch(
   current: SharedModelSetup,
   patch: SharedModelSetupPatch,
 ): SharedModelSetup {
-  let localOnly = patch.localOnly ?? current.localOnly;
-  for (const section of patch.addLocalOnly ?? [])
-    if (!localOnly.includes(section)) localOnly = [...localOnly, section];
-  if (patch.removeLocalOnly !== undefined)
-    localOnly = localOnly.filter((section) => !patch.removeLocalOnly!.includes(section));
-  const sections: Record<string, SharedSetupSectionState> = { ...current.sections };
-  for (const section of MACHINE_SETUP_SECTIONS) {
-    const next = patch.sections?.[section];
-    if (next === undefined) continue;
-    if (patch.onlyFollowed === true && localOnly.includes(section)) continue;
-    const stored = current.sections[section];
-    if (stored !== undefined && isNewerStamp(stored.stamp, next.stamp)) continue;
-    sections[section] = { ...next, values: onlySection(section, next.values) };
+  const targetStale = isTargetStale(current, patch);
+  const target = patch.target !== undefined && !targetStale ? patch.target : current.target;
+  const enabled = targetStale ? current.enabled : (patch.enabled ?? current.enabled);
+  const clearSections = !targetStale && patch.clearSections === true;
+  // When a new server receives an exclusion patch (`clearSections` + `enabled: false`),
+  // clear `localOnly` instead of applying mixed-version `addLocalOnly` guards meant for old builds.
+  let localOnly: Array<MachineSetupSection> = targetStale
+    ? [...current.localOnly]
+    : clearSections && patch.enabled === false
+      ? []
+      : [...(patch.localOnly ?? current.localOnly)];
+  if (!targetStale && !(clearSections && patch.enabled === false)) {
+    for (const section of patch.addLocalOnly ?? [])
+      if (!localOnly.includes(section)) localOnly.push(section);
+    if (patch.removeLocalOnly !== undefined)
+      localOnly = localOnly.filter((section) => !patch.removeLocalOnly!.includes(section));
   }
-  const enabledAt = patch.enabledAt ?? current.enabledAt;
+  const baseSections: Record<string, SharedSetupSectionState> = clearSections
+    ? {}
+    : { ...current.sections };
+  const sections: Record<string, SharedSetupSectionState> = { ...baseSections };
+  if (!targetStale) {
+    for (const section of MACHINE_SETUP_SECTIONS) {
+      const next = patch.sections?.[section];
+      if (next === undefined) continue;
+      if (patch.onlyFollowed === true && localOnly.includes(section)) continue;
+      const stored = baseSections[section];
+      if (stored !== undefined && isNewerStamp(stored.stamp, next.stamp)) continue;
+      sections[section] = { ...next, values: onlySection(section, next.values) };
+    }
+  }
+  const enabledAt = targetStale ? current.enabledAt : (patch.enabledAt ?? current.enabledAt);
   return {
-    enabled: patch.enabled ?? current.enabled,
+    enabled,
     ...(enabledAt === undefined ? {} : { enabledAt }),
+    ...(target === undefined ? {} : { target }),
     sections: sections as SharedModelSetup["sections"],
     localOnly,
   };
@@ -99,30 +125,40 @@ export function followedSetupValues(
 ): Record<string, unknown> {
   if (patch?.removeLocalOnly === undefined) return {};
   const next = applySharedModelSetupPatch(current, patch);
-  let out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = {};
   for (const section of patch.removeLocalOnly) {
     const shared = next.sections[section];
-    if (shared !== undefined) out = { ...out, ...setupValuesPatch(shared.values) };
+    if (shared !== undefined) Object.assign(out, setupValuesPatch(shared.values));
   }
   return out;
 }
 
 /**
  * The model settings a write must not change because its shared copy of their
- * section did not apply: an older stamp than the stored one, or a section this
- * machine keeps as its own. A write built from an older read then never
- * overwrites a newer edit, which the next publish would stamp as new.
+ * section did not apply: a stale target write, an older section stamp than the
+ * stored one, or a section this machine keeps as its own. A write built from
+ * an older read then never overwrites a newer edit, which the next publish
+ * would stamp as new.
  */
 export function blockedSetupKeys(
   current: SharedModelSetup,
   patch: SharedModelSetupPatch | undefined,
 ): ReadonlyArray<MachineSetupKey> {
-  if (patch?.sections === undefined) return [];
+  if (patch === undefined) return [];
+  if (isTargetStale(current, patch)) {
+    return patch.sections === undefined
+      ? []
+      : MACHINE_SETUP_SECTIONS.flatMap((section) =>
+          patch.sections?.[section] !== undefined ? MACHINE_SETUP_SECTION_KEYS[section] : [],
+        );
+  }
+  if (patch.sections === undefined) return [];
   const localOnly = applySharedModelSetupPatch(current, { ...patch, sections: {} }).localOnly;
+  const clearSections = patch.clearSections === true;
   return MACHINE_SETUP_SECTIONS.flatMap((section) => {
     const next = patch.sections?.[section];
     if (next === undefined) return [];
-    const stored = current.sections[section];
+    const stored = clearSections ? undefined : current.sections[section];
     const stale = stored !== undefined && isNewerStamp(stored.stamp, next.stamp);
     return stale || localOnly.includes(section) ? MACHINE_SETUP_SECTION_KEYS[section] : [];
   });

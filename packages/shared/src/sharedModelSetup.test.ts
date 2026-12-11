@@ -1,9 +1,14 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  MACHINE_SETUP_SECTIONS,
   type ModelSelection,
   ProviderInstanceId,
   type ServerSettings,
+  SharedSetupSectionValue,
+  TrimmedNonEmptyString,
 } from "@specweave-studio/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyServerSettingsPatch } from "./serverSettings.ts";
@@ -12,15 +17,21 @@ import {
   dismissReplacedEdit,
   enableSharing,
   exchangeOf,
+  excludeFromSharedSetup,
   followSharedSection,
   inSyncWith,
   isNewerStamp,
+  isTargetMember,
+  joinSharedSetup,
   keepSectionLocal,
   machineSetupValues,
+  makeSharedTarget,
   mergeSharedModelSetup,
   publishLocalEdits,
   restoreReplacedEdit,
   sectionValues,
+  targetNoticeOf,
+  updateSharedTarget,
 } from "./sharedModelSetup.ts";
 
 const sel = (instanceId: string, model: string): ModelSelection => ({
@@ -37,9 +48,13 @@ const at = (iso: string) => ({ toISOString: () => iso });
 
 const M5 = { environmentId: "env-m5", label: "M5" };
 const M4 = { environmentId: "env-m4", label: "m4" };
+const M3 = { environmentId: "env-m3", label: "m3" };
+const M1 = { environmentId: "env-m1", label: "m1" };
 const T0 = at("2026-12-08T15:00:00.000Z");
 const T1 = at("2026-12-08T15:01:00.000Z");
 const T2 = at("2026-12-08T15:02:00.000Z");
+const T3 = at("2026-12-08T15:03:00.000Z");
+const T4 = at("2026-12-08T15:04:00.000Z");
 
 function settings(complex: ModelSelection[], routine: ModelSelection[] = []): ServerSettings {
   return applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
@@ -60,6 +75,18 @@ function published(current: ServerSettings, machine: typeof M5, now: typeof T0):
 const sharedFrom = (complex: ModelSelection[], machine = M5, now = T0) =>
   apply(settings([]), enableSharing(machineSetupValues(settings(complex)), machine, now));
 
+const LegacyExchange = Schema.Struct({
+  enabled: Schema.Boolean,
+  enabledAt: Schema.optionalKey(TrimmedNonEmptyString),
+  sections: Schema.Struct({
+    tracks: Schema.optionalKey(SharedSetupSectionValue),
+    review: Schema.optionalKey(SharedSetupSectionValue),
+    advisor: Schema.optionalKey(SharedSetupSectionValue),
+    fallback: Schema.optionalKey(SharedSetupSectionValue),
+  }),
+});
+const decodeLegacyExchange = Schema.decodeUnknownOption(LegacyExchange);
+
 describe("sharedModelSetup", () => {
   it("turns sharing on with the chosen machine's setup in every section (AC-05)", () => {
     const m5 = settings([fable, astra], [sonnet]);
@@ -67,6 +94,11 @@ describe("sharedModelSetup", () => {
     expect(m4.modelLanes.complex).toEqual([fable, astra]);
     expect(m4.modelLanes.routine).toEqual([sonnet]);
     expect(m4.sharedModelSetup.enabled).toBe(true);
+    expect(m4.sharedModelSetup.target).toEqual({
+      mode: "all",
+      environmentIds: [],
+      stamp: { updatedAt: T0.toISOString(), ...M5 },
+    });
     expect(m4.sharedModelSetup.sections.tracks?.stamp).toEqual({
       updatedAt: T0.toISOString(),
       ...M5,
@@ -165,7 +197,6 @@ describe("sharedModelSetup", () => {
   });
 
   it("a machine turned on later by a peer takes every section and keeps no replaced edit", () => {
-    const base = enableSharing(machineSetupValues(settings([fable, astra])), M5, T0);
     const offline = settings([neon]);
     const next = apply(
       offline,
@@ -376,5 +407,207 @@ describe("sharedModelSetup", () => {
       "modelLanes",
       "defaultModelProviders",
     ]);
+  });
+
+  it("shares selectively between M5 and m4 while leaving excluded m3 untouched (1808 AC-03)", () => {
+    const patch = enableSharing(machineSetupValues(settings([fable, astra])), M5, T0, {
+      target: [M4.environmentId],
+    });
+    const m5 = apply(settings([fable, astra]), patch);
+    expect(m5.sharedModelSetup.target).toEqual({
+      mode: "selected",
+      environmentIds: ["env-m4", "env-m5"],
+      stamp: { updatedAt: T0.toISOString(), ...M5 },
+    });
+
+    // m4 is a member and adopts M5's setup via sync.
+    const m4 = apply(
+      settings([neon]),
+      mergeSharedModelSetup(settings([neon]), exchangeOf(m5.sharedModelSetup), M4, T1)!,
+    );
+    expect(m4.sharedModelSetup.enabled).toBe(true);
+    expect(m4.modelLanes.complex).toEqual([fable, astra]);
+
+    // m3 is NOT in target.environmentIds: even if it sees the exchange, it stays disabled and keeps its own tracks.
+    const m3Before = settings([sonnet]);
+    const m3Patch = mergeSharedModelSetup(m3Before, exchangeOf(m5.sharedModelSetup), M3, T1);
+    const m3 = m3Patch === null ? m3Before : apply(m3Before, m3Patch);
+    expect(m3.sharedModelSetup.enabled).toBe(false);
+    expect(m3.sharedModelSetup.sections).toEqual({});
+    expect(m3.modelLanes.complex).toEqual([sonnet]);
+    expect(publishLocalEdits(m3, M3, T2)).toBeNull();
+  });
+
+  it("rejoining after local edits applies the shared setup and never overwrites the group (1808 AC-04)", () => {
+    // M5, m4 and m3 all share [fable] at T0.
+    const initial = enableSharing(machineSetupValues(settings([fable])), M5, T0, {
+      target: [M4.environmentId, M3.environmentId],
+    });
+    const m5 = apply(settings([fable]), initial);
+    const m4 = apply(settings([fable]), initial);
+    const m3Initial = apply(settings([fable]), initial);
+
+    // At T1, m3 is excluded (M5 + m4 remain).
+    const narrowed = makeSharedTarget(
+      [M5.environmentId, M4.environmentId],
+      M5,
+      T1,
+      m5.sharedModelSetup.target?.stamp,
+    );
+    const m5Narrow = apply(m5, updateSharedTarget(narrowed));
+    const m4Narrow = apply(m4, updateSharedTarget(narrowed));
+    const m3Excluded = apply(
+      m3Initial,
+      mergeSharedModelSetup(m3Initial, targetNoticeOf(m5Narrow.sharedModelSetup)!, M3, T1)!,
+    );
+    expect(m3Excluded.sharedModelSetup.enabled).toBe(false);
+    expect(m3Excluded.sharedModelSetup.sections).toEqual({});
+    expect(m3Excluded.modelLanes.complex).toEqual([fable]);
+
+    // While excluded, m3 edits its own tracks locally to [sonnet]. No shared edit happens on M5/m4.
+    const m3Local = apply(m3Excluded, { modelLanes: { complex: [sonnet], routine: [] } });
+    expect(publishLocalEdits(m3Local, M3, T2)).toBeNull();
+
+    // Path A: m3 is re-added to the target and learns it via offline sync (mergeSharedModelSetup).
+    const readded = makeSharedTarget(
+      [M5.environmentId, M4.environmentId, M3.environmentId],
+      M5,
+      T3,
+      narrowed.stamp,
+    );
+    const m5Readded = apply(m5Narrow, updateSharedTarget(readded));
+    const m3RejoinedViaSync = apply(
+      m3Local,
+      mergeSharedModelSetup(m3Local, exchangeOf(m5Readded.sharedModelSetup), M3, T3)!,
+    );
+    expect(m3RejoinedViaSync.sharedModelSetup.enabled).toBe(true);
+    expect(m3RejoinedViaSync.modelLanes.complex).toEqual([fable]);
+    expect(m3RejoinedViaSync.sharedModelSetup.sections.tracks?.replaced).toBeUndefined();
+    // Crucial: m3 has nothing to publish over M5/m4!
+    expect(publishLocalEdits(m3RejoinedViaSync, M3, T4)).toBeNull();
+
+    // Path B: m3 clicks "Join shared setup" in the UI (atomic joinSharedSetup).
+    const m3RejoinedViaUi = apply(m3Local, joinSharedSetup(m4Narrow.sharedModelSetup, readded));
+    expect(m3RejoinedViaUi.sharedModelSetup.enabled).toBe(true);
+    expect(m3RejoinedViaUi.modelLanes.complex).toEqual([fable]);
+    expect(publishLocalEdits(m3RejoinedViaUi, M3, T4)).toBeNull();
+  });
+
+  it("rejects post-exclusion edits from non-members while admitting baseline sections (1808 AC-03, AC-05)", () => {
+    // T0: M5 starts sharing [fable] with m4 and m3.
+    const base = enableSharing(machineSetupValues(settings([fable])), M5, T0, {
+      target: [M4.environmentId, M3.environmentId],
+    });
+    const m5 = apply(settings([fable]), base);
+    const m4 = apply(settings([fable]), base);
+    const m3OldState = apply(settings([fable]), base);
+
+    // T1: M5 leaves the group; m4 and m1 form the group (baseline still stamped by env-m5 at T0 <= T1).
+    const m4AndM1 = makeSharedTarget(
+      [M4.environmentId, M1.environmentId],
+      M4,
+      T1,
+      m4.sharedModelSetup.target?.stamp,
+    );
+    const m4Updated = apply(m4, updateSharedTarget(m4AndM1));
+    const m1Joined = apply(
+      settings([neon]),
+      mergeSharedModelSetup(settings([neon]), exchangeOf(m4Updated.sharedModelSetup), M1, T2)!,
+    );
+    // m1 still receives the T0 baseline stamped by env-m5 because T0 <= T1.
+    expect(m1Joined.modelLanes.complex).toEqual([fable]);
+
+    // T2: Offline excluded m3 (still holding old T0 target) edits Tracks to [sonnet] at T2 > T1.
+    const m3RogueEdit = published(
+      apply(m3OldState, { modelLanes: { complex: [sonnet], routine: [] } }),
+      M3,
+      T2,
+    );
+    // When m3's rogue exchange reaches m4, m4 rejects m3's post-exclusion edit.
+    const mergeOnM4 = mergeSharedModelSetup(
+      m4Updated,
+      exchangeOf(m3RogueEdit.sharedModelSetup),
+      M4,
+      T3,
+    );
+    expect(mergeOnM4).toBeNull();
+    expect(m4Updated.modelLanes.complex).toEqual([fable]);
+
+    // Excluded M5 receiving an old peer's exchange (target: undefined) stays disabled and keeps its local tracks.
+    const m5Excluded = apply(apply(m5, excludeFromSharedSetup(m4AndM1)), {
+      modelLanes: { complex: [astra], routine: [] },
+    });
+    expect(m5Excluded.sharedModelSetup.enabled).toBe(false);
+    expect(m5Excluded.sharedModelSetup.localOnly).toEqual([]);
+    const legacyExchange = {
+      enabled: true,
+      enabledAt: T0.toISOString(),
+      sections: exchangeOf(m4.sharedModelSetup).sections,
+    };
+    expect(mergeSharedModelSetup(m5Excluded, legacyExchange, M5, T3)).toBeNull();
+    expect(m5Excluded.modelLanes.complex).toEqual([astra]);
+  });
+
+  it("keeps mixed-version compatibility: legacy exchange schema ignores new keys and exclude sets addLocalOnly (1808 AC-05)", () => {
+    const m5 = apply(
+      settings([fable]),
+      enableSharing(machineSetupValues(settings([fable])), M5, T0, {
+        target: [M4.environmentId],
+      }),
+    );
+    const sent = exchangeOf(m5.sharedModelSetup, M5.environmentId);
+    const decoded = decodeLegacyExchange(sent);
+    expect(Option.isSome(decoded)).toBe(true);
+    expect(
+      decoded.pipe(
+        Option.map((value) => value.enabled),
+        Option.getOrUndefined,
+      ),
+    ).toBe(true);
+
+    // Exclude patch carries addLocalOnly for all 4 sections so an old server protects its values.
+    const target = makeSharedTarget([M5.environmentId, M4.environmentId], M5, T1);
+    const excludePatch = excludeFromSharedSetup(target);
+    expect(excludePatch.sharedModelSetup?.addLocalOnly).toEqual([...MACHINE_SETUP_SECTIONS]);
+    // On a new server, applying excludePatch clears sections AND resets localOnly to [].
+    const next = apply(sharedFrom([fable]), excludePatch);
+    expect(next.sharedModelSetup.enabled).toBe(false);
+    expect(next.sharedModelSetup.sections).toEqual({});
+    expect(next.sharedModelSetup.localOnly).toEqual([]);
+    expect(next.sharedModelSetup.target).toEqual(target);
+  });
+
+  it("disables sharing when fewer than 2 machines are selected and allows clean re-enable (1808 AC-03)", () => {
+    const base = sharedFrom([fable]);
+    const offTarget = makeSharedTarget(
+      [M5.environmentId],
+      M5,
+      T1,
+      base.sharedModelSetup.target?.stamp,
+    );
+    expect(offTarget.environmentIds).toEqual([]);
+    expect(isTargetMember(offTarget, M5.environmentId)).toBe(false);
+
+    const disabled = apply(base, updateSharedTarget(offTarget));
+    expect(disabled.sharedModelSetup.enabled).toBe(false);
+    expect(disabled.sharedModelSetup.sections).toEqual({});
+
+    // A stale target patch cannot revert a newer target or overwrite local values.
+    const staleReenable = enableSharing(machineSetupValues(settings([neon])), M4, T0);
+    const stillDisabled = apply(disabled, staleReenable);
+    expect(stillDisabled.sharedModelSetup.enabled).toBe(false);
+    expect(stillDisabled.modelLanes.complex).toEqual([fable]);
+
+    // Re-enabling with afterTarget stamps past the disable and takes effect.
+    const reenabled = apply(
+      disabled,
+      enableSharing(machineSetupValues(settings([astra])), M5, T2, {
+        target: [M4.environmentId],
+        afterTarget: disabled.sharedModelSetup.target?.stamp,
+      }),
+    );
+    expect(reenabled.sharedModelSetup.enabled).toBe(true);
+    expect(reenabled.sharedModelSetup.target?.environmentIds).toEqual(["env-m4", "env-m5"]);
+    expect(reenabled.modelLanes.complex).toEqual([astra]);
   });
 });
