@@ -185,6 +185,8 @@ function openInstalledApp(app: ProjectArtifactApp): void {
     threadId: app.threadId,
     attachmentId: app.attachmentId,
     title: app.title,
+    // A file app reopens by its file, not as a new install.
+    ...(app.source === undefined ? {} : { source: app.source }),
   })
     .then((result) => {
       if (result.status === "failed") failed(result.message);

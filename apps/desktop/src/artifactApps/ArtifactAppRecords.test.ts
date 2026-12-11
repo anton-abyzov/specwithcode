@@ -344,4 +344,115 @@ describe("ArtifactAppRecords", () => {
       }),
     ),
   );
+
+  it.effect(
+    "keeps project file apps in their own file, so the page records stay as they were",
+    () =>
+      withHome(({ fileSystem, path, open, recordsPath }) =>
+        Effect.gen(function* () {
+          const records = yield* open();
+          const file = app(ID_B, {
+            name: "Weekly",
+            title: "Weekly",
+            threadId: "project file p1",
+            attachmentId: "project-file",
+            source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+          });
+          yield* records.add(app(ID_A));
+          yield* records.add(file);
+          assert.deepEqual(yield* records.list, [app(ID_A), file]);
+          assert.deepEqual(yield* records.get(ID_B), Option.some(file));
+          // The page file reads exactly as a build without file apps wrote it.
+          assert.deepEqual(yield* readDocument(fileSystem, recordsPath), {
+            version: 1,
+            apps: [app(ID_A)],
+          });
+          const filesPath = path.join(
+            path.dirname(recordsPath),
+            ArtifactAppRecords.ARTIFACT_APPS_FILE_RECORD_FILE,
+          );
+          assert.deepEqual(yield* readDocument(fileSystem, filesPath), {
+            version: 1,
+            apps: [file],
+          });
+          assert.isTrue(yield* records.remove(ID_B));
+          assert.isFalse(yield* records.remove(ID_B));
+          assert.deepEqual(yield* records.list, [app(ID_A)]);
+        }),
+      ),
+  );
+
+  it.effect("drops a file app found among the page records, and a page among the file apps", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const stray = app(ID_B, {
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* writeRaw(
+          fileSystem,
+          path,
+          recordsPath,
+          JSON.stringify({ version: 1, apps: [app(ID_A), stray] }),
+        );
+        yield* writeRaw(
+          fileSystem,
+          path,
+          path.join(path.dirname(recordsPath), ArtifactAppRecords.ARTIFACT_APPS_FILE_RECORD_FILE),
+          JSON.stringify({ version: 1, apps: [app(idFor(3))] }),
+        );
+        const records = yield* open();
+        assert.deepEqual(yield* records.list, [app(ID_A)]);
+      }),
+    ),
+  );
+
+  it.effect("drops a file record whose path leaves the project", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const fileApp = (id: string, filePath: string) =>
+          app(id, {
+            threadId: "project file p1",
+            attachmentId: "project-file",
+            source: { kind: "project-file", projectId: "p1", path: filePath },
+          });
+        const kept = fileApp(idFor(1), "reports/weekly.html");
+        yield* writeRaw(
+          fileSystem,
+          path,
+          path.join(path.dirname(recordsPath), ArtifactAppRecords.ARTIFACT_APPS_FILE_RECORD_FILE),
+          JSON.stringify({
+            version: 1,
+            apps: [
+              kept,
+              fileApp(idFor(2), "/Users/victim/secret.html"),
+              fileApp(idFor(3), "../secret.html"),
+              fileApp(idFor(4), "C:/Users/victim/secret.html"),
+              fileApp(idFor(5), "reports\\weekly.html"),
+            ],
+          }),
+        );
+        const records = yield* open();
+        assert.deepEqual(yield* records.list, [kept]);
+      }),
+    ),
+  );
+
+  it.effect("removes a file app even when the page records are from a newer build", () =>
+    withHome(({ fileSystem, path, open, recordsPath }) =>
+      Effect.gen(function* () {
+        const newer = JSON.stringify({ version: 2, apps: [app(ID_A)] });
+        yield* writeRaw(fileSystem, path, recordsPath, newer);
+        const records = yield* open();
+        const file = app(ID_B, {
+          threadId: "project file p1",
+          attachmentId: "project-file",
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* records.add(file);
+        assert.isTrue(yield* records.remove(ID_B));
+        assert.deepEqual(yield* records.list, []);
+        assert.equal(yield* fileSystem.readFileString(recordsPath), newer);
+      }),
+    ),
+  );
 });

@@ -50,6 +50,10 @@ export interface ProjectArtifactApp {
   readonly attachmentId: string;
   readonly title: string;
   readonly installedAt: string;
+  /** A project .html file installed as an app (1776); absent for a thread's page. */
+  readonly source?:
+    | { readonly kind: "project-file"; readonly projectId: string; readonly path: string }
+    | undefined;
 }
 
 /** A page a thread published with `html_render`, as the project's machine lists it (1776). */
@@ -322,21 +326,26 @@ export function collectProjectArtifacts(input: ProjectArtifactsInput): ProjectAr
   }
 
   for (const app of input.apps ?? []) {
+    // A file app is the project's file: it joins that file's row, which then opens the app.
+    const file = app.source?.path ?? null;
     add({
       ...BLANK,
-      id: `app:${app.installId}`,
+      id: file === null ? `app:${app.installId}` : fileId(file),
       kind: "page",
       source: "app",
       title: app.name || app.title,
       updatedAt: time(app.installedAt),
+      path: file,
       app,
-      thread: input.threadOf?.(app.threadId) ?? null,
+      thread: file === null ? (input.threadOf?.(app.threadId) ?? null) : null,
     });
   }
 
   // A report already installed shows once, as its app.
   const installed = new Set(
-    (input.apps ?? []).map((app) => `${app.environmentId}\u0000${app.threadId}\u0000${app.title}`),
+    (input.apps ?? [])
+      .filter((app) => app.source === undefined)
+      .map((app) => `${app.environmentId}\u0000${app.threadId}\u0000${app.title}`),
   );
   for (const report of input.library?.reports ?? []) {
     const thread = input.reportThreadOf?.(report.threadId) ?? null;

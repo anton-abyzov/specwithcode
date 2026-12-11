@@ -393,6 +393,25 @@ describe("ArtifactAppPowerService consent", () => {
       ),
   );
 
+  it.effect("gives a project file app no powers, even when it names a real page (1776)", () =>
+    withFixture((fixture) =>
+      Effect.gen(function* () {
+        const app = fixture.apps.get(ID)!;
+        fixture.apps.set(ID, {
+          ...app,
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* fixture.writePage(V1, page(ALL));
+        fixture.answer = 0;
+        const state = yield* open(fixture);
+        assert.deepEqual(state.declared, []);
+        assert.deepEqual(state.granted, []);
+        assert.equal(fixture.dialogs.length, 0);
+        assert.deepEqual(yield* notify(fixture), REFUSED);
+      }),
+    ),
+  );
+
   it.effect("grants nothing unless the person pressed Allow", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {

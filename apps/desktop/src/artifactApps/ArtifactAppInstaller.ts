@@ -34,6 +34,7 @@ import {
   type LauncherFile,
   artifactAppsFolderName,
 } from "./ArtifactAppLaunchers.ts";
+import { isSameArtifactAppInstall } from "./ArtifactAppSource.ts";
 import {
   foldArtifactAppName,
   resolveArtifactAppName,
@@ -948,9 +949,7 @@ const make = Effect.gen(function* () {
   });
 
   const sameInstall = (app: DesktopArtifactApp, input: DesktopArtifactAppInstallInput) =>
-    app.environmentId === input.environmentId &&
-    app.threadId === input.threadId &&
-    app.title === input.title;
+    isSameArtifactAppInstall(app, input);
 
   // Titles compare as their app names do: sanitized, then folded for case and look-alikes.
   const titleKey = (title: string) => foldArtifactAppName(sanitizeArtifactAppName(title));
@@ -1102,6 +1101,7 @@ const make = Effect.gen(function* () {
         attachmentId: input.attachmentId,
         title: input.title,
         installedAt: DateTime.formatIso(yield* DateTime.now),
+        ...(input.source === undefined ? {} : { source: input.source }),
       };
       // A launcher without a record opens nothing, so it is taken back when the record fails.
       yield* records
