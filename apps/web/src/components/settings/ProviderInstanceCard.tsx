@@ -1050,6 +1050,8 @@ export function ProviderInstanceCard({
                 : tx("Select {name}", { name: displayName })
             }
             aria-pressed={selected}
+            // The button covers the row, so it carries the badge's hover title (1798).
+            {...(titleIconLabel ? { title: titleIconLabel } : {})}
           />
           {titleIconNode}
           <span className="min-w-0 flex-1">

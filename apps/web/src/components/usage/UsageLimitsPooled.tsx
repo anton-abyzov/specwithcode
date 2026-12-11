@@ -80,7 +80,6 @@ function AccountAvatar({
           account.displayName ?? getDriverOption(account.driver)?.label ?? String(account.driver)
         }
         accentColor={account.accentColor}
-        // Same rule as the composer: the default instance is what a bare logo means (1798).
         // The shared rule (1798). The account's name sits beside the mark, so only an
         // accent badges it; the default instance and hub-redeemed accounts never do.
         showBadge={
