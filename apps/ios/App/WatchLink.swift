@@ -21,7 +21,7 @@ final class WatchLink: NSObject {
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
   private var windDown: Task<Void, Never>?
-  private var lockWatch: (any NSObjectProtocol)?
+  private var lockWatch: [any NSObjectProtocol] = []
   /// How long the engine stays up for the watch after its last command
   /// while the app is in the background.
   private static let backgroundWindow: Duration = .seconds(25)
@@ -49,9 +49,16 @@ final class WatchLink: NSObject {
                                                    unlocked: { !VoiceTalk.shared.isLocked() })
     }
     self.live = WatchLiveBridge(model: model)
-    lockWatch = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.live?.protectedDataGoing() }
-    }
+    // Locking: the Watch session's engine hold goes before the full
+    // session's logins become unreadable (1795 AC-04).
+    lockWatch = [
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.live?.protectedDataGoing() }
+      },
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.live?.protectedDataBack() }
+      },
+    ]
     let talk = VoiceTalk.shared
     let locked = LockedWatchPersi(
       isLocked: { talk.isLocked() },

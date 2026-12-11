@@ -15,12 +15,19 @@ import SWCWatchCore
 @MainActor
 final class WatchLiveBridge {
   private let relay: WatchLiveRelay
+  private let lock: LockState
   private static let keepAlive = "watch-live"
+
+  /// iOS said the iPhone is locking: from then on it counts as locked,
+  /// before its protected data is actually gone.
+  private final class LockState { var going = false }
 
   init(model: AppModel) {
     let talk = VoiceTalk.shared
+    let lock = LockState()
+    self.lock = lock
     relay = WatchLiveRelay(routes: .init(
-      isLocked: { talk.isLocked() },
+      isLocked: { lock.going || talk.isLocked() },
       full: { model.aideEnabled ? talk.liveRoute(model) : nil },
       lockedEnabled: { talk.settings.worksWhenLocked },
       lockedReady: { await talk.lockedRouteWhenReady(model) },
@@ -55,13 +62,16 @@ final class WatchLiveBridge {
   /// so its connections are let go now rather than kept up under the lock.
   /// A running session moves to the voice-only login on its next exchange.
   func protectedDataGoing() {
+    lock.going = true
     EngineHolds.shared.release(Self.keepAlive)
   }
+
+  func protectedDataBack() { lock.going = false }
 
   /// The engine stays up only while a session (or its start) uses the full
   /// session's logins with the iPhone unlocked.
   private func holdEngine() {
-    if relay.usesFullSession, !VoiceTalk.shared.isLocked() {
+    if relay.usesFullSession, !lock.going, !VoiceTalk.shared.isLocked() {
       EngineHolds.shared.hold(Self.keepAlive)
     } else {
       EngineHolds.shared.release(Self.keepAlive)
