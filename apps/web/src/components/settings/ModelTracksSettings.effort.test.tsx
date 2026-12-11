@@ -471,7 +471,7 @@ describe("ModelTracksSettings Ultracode", () => {
     renderer = null;
   });
 
-  it("shows the switch only on Daily and Complex rows whose model offers it", () => {
+  it("shows the switch on every track's rows whose model offers it", () => {
     state.settings = {
       ...state.settings,
       adversarialReview: {
@@ -486,9 +486,11 @@ describe("ModelTracksSettings Ultracode", () => {
     expect(toggles(root, "Complex").map((node) => node.props["aria-label"])).toEqual([
       "Ultracode for Claude Fable 5.2",
     ]);
-    // A review launch takes only the model and effort from its row.
+    // A review picked from the Review order launches with its row's options (1807).
     expect(rowNames(track(root, "Review"))).toEqual(["Claude Opus 5.5"]);
-    expect(toggles(root, "Review")).toHaveLength(0);
+    expect(toggles(root, "Review").map((node) => node.props["aria-label"])).toEqual([
+      "Ultracode for Claude Opus 5.5",
+    ]);
     expect(toggle(root, "Claude Opus 5.5").props["aria-pressed"]).toBe(false);
   });
 
@@ -517,5 +519,60 @@ describe("ModelTracksSettings Ultracode", () => {
     expect(complex.map((entry) => entry.model)).toEqual(["claude-fable-5-2", "gpt-6.2-astra"]);
     expect(complex[0]?.options).toEqual([{ id: "effort", value: "medium" }, on]);
     expect(complex[1]?.options).toEqual([{ id: "reasoningEffort", value: "medium" }]);
+  });
+
+  it("saves a Review row's switch into that reviewer entry", () => {
+    const opus = { instanceId: claudeU.instanceId, model: "claude-opus-5-5" };
+    state.settings = {
+      ...state.settings,
+      adversarialReview: { ...state.settings.adversarialReview, reviewers: [opus] },
+    };
+    const root = render();
+    act(() => toggle(root, "Claude Opus 5.5", "Review").props.onClick());
+    const reviewers = state.update.mock.calls[0]![0].adversarialReview
+      .reviewers as ModelSelection[];
+    expect(reviewers[0]?.model).toBe("claude-opus-5-5");
+    expect(reviewers[0]?.options).toContainEqual(on);
+  });
+
+  it("names a level the same on every row when its source names it by id", () => {
+    const root = render();
+    // Claude here lists its levels by id ("medium", "xhigh").
+    const opus = picker(root, "Claude Opus 5.5");
+    const text = (node: ReactTestInstance) =>
+      node
+        .findAll((child) => typeof child.children[0] === "string")
+        .flatMap((child) => child.children.filter((part) => typeof part === "string"));
+    const labels = opus
+      .findAll((node) => node.type === "div" && node.props["data-level"] !== undefined)
+      .map((node) => text(node).join(""));
+    expect(labels).toEqual(["Medium", "Extra High"]);
+    const trigger = opus.find((node) => node.props["aria-label"] === "Effort for Claude Opus 5.5");
+    expect(["Medium", "Extra High"]).toContain(text(trigger).join(""));
+  });
+
+  it("shows a compact Standard speed where a Codex row has no speed choice", () => {
+    state.settings = {
+      ...state.settings,
+      modelLanes: {
+        routine: [],
+        // Saved on Codex, which no longer lists it.
+        complex: [{ instanceId: codex.instanceId, model: "gpt-6.3-astra" }],
+      },
+    };
+    const root = render();
+    const chip = track(root, "Complex").find(
+      (node) => node.props["data-track-speed"] === "standard",
+    );
+    expect(chip.props["aria-label"]).toBe(
+      "Speed for gpt-6.3-astra: Standard. Set once a source on this machine lists it",
+    );
+    expect(
+      track(root, "Complex").findAll(
+        (node) =>
+          typeof node.children[0] === "string" &&
+          String(node.children[0]).startsWith("Ultrafast is unavailable"),
+      ),
+    ).toHaveLength(0);
   });
 });

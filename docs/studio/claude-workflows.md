@@ -20,7 +20,10 @@ Claude Code models that support Ultracode (those with Extra High effort, such as
 
 ## Ultracode on a track row
 
-A project whose new threads use Tracks has no single model to carry the toggle, so each Daily and Complex track row has its own **Ultracode** switch beside its effort level, in Settings > Models and in Project settings. It shows only where the row's own source lists the model with Ultracode: Claude Code models with Extra High effort. The same model through GitHub Copilot or Cursor has none, and Review rows have none, because a review launch takes only the model and effort from its row.
+A project whose new threads use Tracks has no single model to carry the toggle, so each Daily, Complex and Review track row has its own **Ultracode** switch beside its effort level, in Settings > Models and in Project settings. It shows only where the row's own source lists the model with Ultracode: Claude Code models with Extra High effort. The same model through GitHub Copilot or Cursor has none.
+
+- A review picked from the Review order (the review of a finished increment, a review `delegate_task` without a model, a review continued after a limit) launches with its row's Ultracode and Codex speed. Both are fitted to the model and account that run: a row moved to a newer release or another account drops an option that model does not list, so the review is never refused for it.
+- A review that names its model takes nothing from a Review row, like any launch that names a model.
 
 - On saves `ultracode: true` in that track entry's options. A thread started on the entry without a named model (a new draft, `delegate_task`, `studio_thread_launch`, `create_threads`) starts with the toggle On, also when the entry is the model the launch already had.
 - Off removes the option, so such a thread follows the workflow mode.

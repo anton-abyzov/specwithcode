@@ -24,6 +24,7 @@ import {
   providersForModel,
   trackAlternate,
   trackStartEffort,
+  withRunnableTrackOptions,
   withTrackEffort,
 } from "./modelTracks.ts";
 import { type ModelFamily, modelFamily } from "./fallbackOptions.ts";
@@ -203,9 +204,11 @@ export function reviewerOrderGroups(input: {
         input.providers,
       );
       if (listed.has(fallbackSelectionKey(alternate))) continue;
-      if (claim(alternate)) alternates.push(alternate);
+      if (claim(alternate)) alternates.push(withRunnableTrackOptions(alternate, input.providers));
     }
-    groups.push({ primary: entry, alternates });
+    // The row's Ultracode and speed go only where the model that runs offers them (1807).
+    // Alternates are taken from the saved entry, so another account keeps a speed it lists.
+    groups.push({ primary: withRunnableTrackOptions(entry, input.providers), alternates });
   }
   return groups;
 }

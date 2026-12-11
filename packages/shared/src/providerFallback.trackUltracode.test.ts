@@ -190,4 +190,55 @@ describe("falling back onto a track row", () => {
     expect(review.selection.instanceId).toBe("claudeAgent_work");
     expect(review.selection.options).not.toContainEqual(ultracodeOn);
   });
+
+  it("drops an Ultracode or speed the next account of the same harness does not list", () => {
+    const spent = provider("claudeAgent", "claudeAgent", [OPUS], 100, claudeOptions);
+    const plain = provider("claudeAgent_work", "claudeAgent", [OPUS], 10, {
+      optionDescriptors: claudeOptions.optionDescriptors.filter(({ id }) => id !== "ultracode"),
+    });
+    const opus = resolveProviderFallback({
+      providers: [spent, plain, codex],
+      currentInstanceId: id("claudeAgent"),
+      currentModel: OPUS,
+      currentOptions: [medium, ultracodeOn],
+      rule: rule({ instanceId: id("claudeAgent"), model: OPUS, options: [medium] }),
+      nowMs: now,
+      belowPercent: 100,
+      anyReady: true,
+      lane: "routine",
+      review: true,
+    });
+    expect(opus?.instanceId).toBe("claudeAgent_work");
+    expect(opus?.options).toEqual([medium]);
+    const speed = (ids: ReadonlyArray<string>) => ({
+      optionDescriptors: [
+        ...codexOptions.optionDescriptors,
+        {
+          id: "serviceTier",
+          label: "Speed",
+          type: "select" as const,
+          options: ids.map((tier) => ({ id: tier, label: tier })),
+        },
+      ],
+    });
+    const fast = provider("codex", "codex", [SOL], 100, speed(["default", "ultrafast"]));
+    const standard = provider("codex_work", "codex", [SOL], 10, speed(["default"]));
+    const ultrafast = { id: "serviceTier", value: "ultrafast" };
+    const moved = resolveProviderFallback({
+      providers: [fast, standard, claude],
+      currentInstanceId: id("codex"),
+      currentModel: SOL,
+      currentOptions: [...sol.options!, ultrafast],
+      rule: {
+        ...rule({ instanceId: id("claudeAgent"), model: OPUS }),
+        modelLanes: { routine: [sol], complex: [] },
+      },
+      nowMs: now,
+      belowPercent: 100,
+      anyReady: true,
+      lane: "routine",
+    });
+    expect(moved?.instanceId).toBe("codex_work");
+    expect(moved?.options).not.toContainEqual(ultrafast);
+  });
 });

@@ -39,7 +39,12 @@ import {
   namedFallbackOrder,
 } from "./modelTiers.ts";
 import { namedReviewSourceKeys, reviewerChain, usageNeverRead } from "./adversarialReview.ts";
-import { isHeldSource, trackEntryOffersUltracode, withTrackRowOptions } from "./modelTracks.ts";
+import {
+  isHeldSource,
+  trackEntryOffersUltracode,
+  withRunnableTrackOptions,
+  withTrackRowOptions,
+} from "./modelTracks.ts";
 import { providerSetupProblem } from "./providerSetup.ts";
 import {
   denialSparesModel,
@@ -864,9 +869,14 @@ export function resolveProviderFallback(
     resolveProviderFallbackPass({ ...input, verifiedOnly: false, allowLastResort: true });
   if (target === null) return null;
   const moved = withMovedEffort(target, input);
-  return input.rowUltracode === true
-    ? withMovedRowUltracode(moved, input)
-    : withKeptUltracodeOff(moved, input);
+  // The same model on another account of the harness keeps the thread's options;
+  // an Ultracode or speed that account does not list is dropped (1807).
+  return withRunnableTrackOptions(
+    input.rowUltracode === true
+      ? withMovedRowUltracode(moved, input)
+      : withKeptUltracodeOff(moved, input),
+    input.providers,
+  );
 }
 
 /**

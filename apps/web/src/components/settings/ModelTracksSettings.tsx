@@ -311,13 +311,13 @@ export function TrackEffortSelect(props: {
     >
       <SelectTrigger size="xs" className="w-auto min-w-0" aria-label={props.label}>
         <SelectValue>
-          {descriptor.options.find((choice) => choice.id === value)?.label ?? effortLabel(value)}
+          {levelLabel(descriptor.options.find((choice) => choice.id === value) ?? { id: value })}
         </SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         {descriptor.options.map((choice) => (
           <SelectItem key={choice.id} value={choice.id}>
-            {choice.label}
+            {levelLabel(choice)}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -326,12 +326,30 @@ export function TrackEffortSelect(props: {
 }
 
 /**
+ * An effort level's name as every track row shows it. GitHub Copilot and other
+ * ACP agents name a level by its id ("xhigh"); those read as the shared ladder
+ * names ("Extra High"), so one level reads the same on every row (1807). A
+ * level a source names in its own words keeps them.
+ */
+function levelLabel(choice: { readonly id: string; readonly label?: string }): string {
+  const own = choice.label?.trim();
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return own === undefined || own.length === 0 || plain(own) === plain(choice.id)
+    ? effortLabel(choice.id)
+    : own;
+}
+
+/**
  * Ultracode for the threads that start on one track entry, saved in the
  * entry's options beside its effort. Shown only where the entry's own source
- * lists the model with the switch (Claude Code models with Extra High); off
- * removes the option, so such a thread follows the Claude workflow mode.
+ * lists the model with the switch (Claude Code models with Extra High), on
+ * every track: a review picked from the Review order launches with its row's
+ * options too, fitted to the model that runs (1807). Off removes the option,
+ * so such a thread follows the Claude workflow mode.
  */
 export function TrackUltracodeToggle(props: {
+  /** Review rows say which reviews take the switch. */
+  readonly track?: ModelTrack;
   readonly selection: ModelSelection | null;
   readonly providers: ReadonlyArray<ServerProvider>;
   /** Where the row runs (`TrackRow.sources`): a saved row can run on a newer release of its family. */
@@ -382,9 +400,13 @@ export function TrackUltracodeToggle(props: {
         }
       />
       <TooltipPopup>
-        {tx(
-          "Threads that start on this model run multi-agent workflows on every task. Uses more of your Claude limit. Each thread can still change its own.",
-        )}
+        {props.track === "review"
+          ? tx(
+              "Reviews this row runs use multi-agent workflows on every task. Uses more of your Claude limit. A review that names its model keeps its own.",
+            )
+          : tx(
+              "Threads that start on this model run multi-agent workflows on every task. Uses more of your Claude limit. Each thread can still change its own.",
+            )}
       </TooltipPopup>
     </Tooltip>
   );
@@ -832,17 +854,16 @@ function TrackCard(props: {
                 onCheckUsage={props.onCheckUsage}
               />
             </div>
-            {/* A review launch takes only the model and effort from its row. */}
-            {track === "review" ? null : (
-              <TrackUltracodeToggle
-                selection={row.selection}
-                providers={providers}
-                sources={row.sources}
-                name={row.name}
-                disabled={props.mixed}
-                onChange={(selection) => saveRow(row, index, selection)}
-              />
-            )}
+            {/* The same controls on every track: a review launches with its row's options (1807). */}
+            <TrackUltracodeToggle
+              track={track}
+              selection={row.selection}
+              providers={providers}
+              sources={row.sources}
+              name={row.name}
+              disabled={props.mixed}
+              onChange={(selection) => saveRow(row, index, selection)}
+            />
             <TrackEffortSelect
               selection={row.selection}
               effort={row.effort}
