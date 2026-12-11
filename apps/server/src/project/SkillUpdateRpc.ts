@@ -12,6 +12,7 @@ import {
   ProjectSkillsActionError,
   WS_METHODS,
   type ProjectId,
+  type ProviderInstanceId,
   type ProjectSkillReposInput,
   type ProjectSkillsReadError,
   type ProjectSkillsSearchInput,
@@ -54,7 +55,7 @@ export interface SkillManagementDeps {
   readonly skills: ProjectSkillsService.ProjectSkillsService["Service"];
   readonly registry: Pick<
     ProviderRegistry.ProviderRegistry["Service"],
-    "getProviders" | "refreshWorkspaceSnapshot"
+    "getProviders" | "refreshWorkspaceSnapshot" | "listRecentWorkspaceSnapshots"
   >;
   /** This machine's own name, for the generated catalog note. */
   readonly machineName: Effect.Effect<string>;
@@ -64,6 +65,34 @@ const fromReadError = (error: ProjectSkillsReadError) =>
   new ProjectSkillsActionError({ projectId: error.projectId, reason: error.reason });
 
 /** Whether an anonymous read may ask this address: GitHub's API and raw-file hosts, over https. */
+/** Select up to `MAX_RESCANNED_FOLDERS` per instance, preferring last-scan recency when available. */
+export function selectOpenFoldersForRescan(
+  registry: Pick<
+    ProviderRegistry.ProviderRegistry["Service"],
+    "getProviders" | "listRecentWorkspaceSnapshots"
+  >,
+  instanceIds: ReadonlyArray<ProviderInstanceId>,
+): Effect.Effect<ReadonlyArray<{ readonly instanceId: ProviderInstanceId; readonly cwd: string }>> {
+  if (registry.listRecentWorkspaceSnapshots) {
+    return registry.listRecentWorkspaceSnapshots({
+      instanceIds,
+      limitPerInstance: MAX_RESCANNED_FOLDERS,
+    });
+  }
+  return registry.getProviders.pipe(
+    Effect.map((providers) =>
+      providers
+        .filter((provider) => instanceIds.includes(provider.instanceId))
+        .flatMap((provider) =>
+          (provider.workspaceSnapshots ?? [])
+            .toSorted((left, right) => right.checkedAt.localeCompare(left.checkedAt))
+            .slice(0, MAX_RESCANNED_FOLDERS)
+            .map((snapshot) => ({ instanceId: provider.instanceId, cwd: snapshot.cwd })),
+        ),
+    ),
+  );
+}
+
 export function isGitHubReadUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -228,17 +257,10 @@ export const makeSkillManagementHandlers = Effect.fn("SkillManagement.makeHandle
     // A thread's composer reads the scan of its own folder, so each folder an agent
     // has scanned before is scanned again; otherwise it would offer the skill a minute late.
     rescanOpenFolders: (instanceIds) =>
-      deps.registry.getProviders.pipe(
-        Effect.flatMap((providers) =>
+      selectOpenFoldersForRescan(deps.registry, instanceIds).pipe(
+        Effect.flatMap((targets) =>
           Effect.forEach(
-            providers
-              .filter((provider) => instanceIds.includes(provider.instanceId))
-              .flatMap((provider) =>
-                (provider.workspaceSnapshots ?? [])
-                  .toSorted((left, right) => right.checkedAt.localeCompare(left.checkedAt))
-                  .slice(0, MAX_RESCANNED_FOLDERS)
-                  .map((snapshot) => ({ instanceId: provider.instanceId, cwd: snapshot.cwd })),
-              ),
+            targets,
             (target) =>
               deps.registry
                 .refreshWorkspaceSnapshot({ ...target, fresh: true })
