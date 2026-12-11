@@ -2,6 +2,7 @@ import {
   ANTIGRAVITY_DEFAULT_MODEL,
   ProviderDriverKind,
   type AntigravitySettings,
+  type ProviderOptionDescriptor,
   type ProviderSetupError,
   type ServerProvider,
   type ServerProviderModel,
@@ -56,13 +57,57 @@ type SessionSetupResult = Pick<
   "configOptions" | "models"
 >;
 
-/** Keep the native model IDs, including model-specific thinking levels. */
+type AvailableModels = NonNullable<SessionSetupResult["models"]>["availableModels"];
+
+const THOUGHT_LEVEL_OPTION_ID = "thought_level";
+
+/**
+ * The Antigravity CLI has one session-wide `thought_level` select, but lists
+ * each model once per level it accepts (`claude-opus-5-5-high`). A model gets
+ * only the levels listed for it, so Claude never offers `xhigh`. No listing
+ * (the bundle's models carry the level in their own ID) means no descriptor.
+ */
+function thinkingLevelDescriptor(
+  slug: string,
+  levelConfig: EffectAcpSchema.SessionConfigOption | undefined,
+  availableModels: AvailableModels | undefined,
+): ProviderOptionDescriptor | undefined {
+  if (levelConfig?.type !== "select" || !availableModels?.length) return undefined;
+  const listed = new Set(availableModels.map((model) => model.modelId));
+  const levels = levelConfig.options
+    .flatMap((entry) => ("value" in entry ? [entry] : entry.options))
+    .filter((level) => level.value.trim() && listed.has(`${slug}-${level.value}`));
+  if (levels.length === 0) return undefined;
+  // The session's level when this model accepts it, else the highest it does.
+  const current = levels.some((level) => level.value === levelConfig.currentValue)
+    ? levelConfig.currentValue
+    : levels[levels.length - 1]!.value;
+  return {
+    id: levelConfig.id,
+    label: levelConfig.name.trim() || "Thinking Level",
+    type: "select",
+    options: levels.map((level) => ({
+      id: level.value,
+      label: level.name.trim() || level.value,
+      ...(level.value === current ? { isDefault: true } : {}),
+    })),
+    currentValue: current,
+  };
+}
+
+/**
+ * Keep the native model IDs, including model-specific thinking levels.
+ * `availableModels` overrides the setup's own list, for a catalog read or
+ * config update that carries only config options.
+ */
 export function buildAntigravityModelsFromSession(
   setup: SessionSetupResult,
+  availableModels: AvailableModels | undefined = setup.models?.availableModels,
 ): ReadonlyArray<ServerProviderModel> {
   const config = setup.configOptions?.find(
     (option) => option.id === "model" || option.category === "model",
   );
+  const levelConfig = setup.configOptions?.find((option) => option.id === THOUGHT_LEVEL_OPTION_ID);
   const currentValue =
     config?.type === "select" ? config.currentValue : setup.models?.currentModelId;
   const entries =
@@ -78,6 +123,7 @@ export function buildAntigravityModelsFromSession(
   return entries.flatMap((entry): ServerProviderModel[] => {
     if (!entry.value.trim() || seen.has(entry.value)) return [];
     seen.add(entry.value);
+    const thinkingLevel = thinkingLevelDescriptor(entry.value, levelConfig, availableModels);
     return [
       {
         slug: entry.value,
@@ -86,7 +132,9 @@ export function buildAntigravityModelsFromSession(
         ...(entry.value === currentValue
           ? { isDefault: true, aliases: [ANTIGRAVITY_DEFAULT_MODEL] }
           : {}),
-        capabilities: EMPTY_MODEL_CAPABILITIES,
+        capabilities: thinkingLevel
+          ? createModelCapabilities({ optionDescriptors: [thinkingLevel] })
+          : EMPTY_MODEL_CAPABILITIES,
       },
     ];
   });
@@ -322,6 +370,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     );
 
   let latestCatalogRead = 0;
+  // A catalog read and a config update carry config options only; the last
+  // session's model listing keeps their per-model thinking levels.
+  let latestAvailableModels: AvailableModels | undefined;
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntimeStartResult,
     cwd?: string,
@@ -334,6 +385,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     }>,
   ) {
     const before = yield* SubscriptionRef.get(metadata);
+    latestAvailableModels =
+      started.sessionSetupResult.models?.availableModels ?? latestAvailableModels;
     const catalogRead = readCatalog ? ++latestCatalogRead : undefined;
     const catalog = readCatalog ? yield* readCatalog : undefined;
     const planLabel = antigravityPlanLabel(started.sessionSetupResult._meta);
@@ -358,6 +411,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         catalog?.configOptions
           ? { configOptions: catalog.configOptions }
           : started.sessionSetupResult,
+        latestAvailableModels,
       );
       const observed =
         catalog?.report === undefined
@@ -424,7 +478,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const onConfigOptionsUpdated = Effect.fn("AntigravityProvider.onConfigOptionsUpdated")(function* (
     configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
   ) {
-    const models = buildAntigravityModelsFromSession({ configOptions });
+    const models = buildAntigravityModelsFromSession({ configOptions }, latestAvailableModels);
     yield* SubscriptionRef.update(metadata, (state) => {
       if (state.draft.auth.status !== "authenticated") return state;
       return { ...state, draft: { ...state.draft, models } };

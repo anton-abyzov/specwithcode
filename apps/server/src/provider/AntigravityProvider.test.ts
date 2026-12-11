@@ -6,6 +6,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSetupError,
+  type ServerProviderModel,
 } from "@specweave-studio/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,7 @@ import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { AcpSessionRuntimeStartResult } from "./acp/AcpSessionRuntime.ts";
+import { applyModelManifest, BUNDLED_MODEL_MANIFEST } from "./ModelManifest.ts";
 import {
   buildAntigravityModelsFromSession,
   makeAntigravityProvider,
@@ -214,6 +216,146 @@ describe("Antigravity model catalog", () => {
     expect(models.find((model) => model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))?.slug).toBe(
       "gemini-pro-agent",
     );
+  });
+});
+
+// The Antigravity CLI's session/new result (agy 1.5.29): one model select,
+// a session-wide thinking level, and one listing per model and level.
+const cliModelOptions = [
+  { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+  { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+  { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+  { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+  { value: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)" },
+  { value: "gemini-pro-orchestrator-argon", name: "Orchestrator (Argon)" },
+  { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+  { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+];
+const cliListedLevels: Record<string, ReadonlyArray<string>> = {
+  "gemini-4-neon": ["high", "xhigh", "medium", "low"],
+  "gemini-4-carbon": ["medium", "high", "low"],
+  "gemini-4-hydrogen": ["high", "xhigh", "medium", "low"],
+  "claude-opus-5-5": ["low", "medium", "high"],
+  "claude-sonnet-5-5": ["low", "medium", "high"],
+};
+const cliAvailableModels = cliModelOptions.flatMap((option) => {
+  const levels = cliListedLevels[option.value];
+  return levels
+    ? levels.map((level) => ({ modelId: `${option.value}-${level}`, name: option.name }))
+    : [{ modelId: option.value, name: option.name }];
+});
+const cliThoughtLevel = {
+  id: "thought_level",
+  name: "Thinking Level",
+  category: "thought_level",
+  type: "select",
+  currentValue: "xhigh",
+  options: [
+    { value: "low", name: "Low" },
+    { value: "medium", name: "Medium" },
+    { value: "high", name: "High" },
+    { value: "xhigh", name: "Extra" },
+  ],
+} satisfies EffectAcpSchema.SessionConfigOption;
+const cliConfigOptions = (currentModel: string) =>
+  [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: currentModel,
+      options: cliModelOptions,
+    },
+    cliThoughtLevel,
+  ] satisfies ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+const cliSessionSetup = (currentModel: string) =>
+  ({
+    sessionId: "cli-session",
+    models: { currentModelId: `${currentModel}-high`, availableModels: cliAvailableModels },
+    configOptions: cliConfigOptions(currentModel),
+  }) satisfies EffectAcpSchema.NewSessionResponse;
+
+const thinkingLevels = (models: ReadonlyArray<ServerProviderModel>) =>
+  Object.fromEntries(
+    models.map((model) => {
+      const descriptor = model.capabilities?.optionDescriptors?.[0];
+      return [
+        model.slug,
+        descriptor?.type === "select"
+          ? {
+              id: descriptor.id,
+              levels: descriptor.options.map((option) => option.id),
+              current: descriptor.currentValue,
+            }
+          : null,
+      ];
+    }),
+  );
+
+describe("Antigravity CLI model catalog", () => {
+  it("offers each model only the thinking levels the session lists for it", () => {
+    const models = buildAntigravityModelsFromSession(cliSessionSetup("gemini-4-neon"));
+    expect(models.map((model) => [model.slug, model.name])).toEqual(
+      cliModelOptions.map((option) => [option.value, option.name]),
+    );
+    const all = ["low", "medium", "high", "xhigh"];
+    const three = ["low", "medium", "high"];
+    expect(thinkingLevels(models)).toEqual({
+      "gemini-4-neon": { id: "thought_level", levels: all, current: "xhigh" },
+      "gemini-4-carbon": { id: "thought_level", levels: three, current: "high" },
+      "gemini-4-hydrogen": { id: "thought_level", levels: all, current: "xhigh" },
+      "gemini-pro-orchestrator-neon": null,
+      "gemini-pro-orchestrator": null,
+      "gemini-pro-orchestrator-argon": null,
+      "claude-opus-5-5": { id: "thought_level", levels: three, current: "high" },
+      "claude-sonnet-5-5": { id: "thought_level", levels: three, current: "high" },
+    });
+    const opus = models.find((model) => model.slug === "claude-opus-5-5");
+    expect(opus?.capabilities?.optionDescriptors?.[0]).toMatchObject({
+      label: "Thinking Level",
+      type: "select",
+      options: [
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium" },
+        { id: "high", label: "High", isDefault: true },
+      ],
+    });
+  });
+
+  it("publishes no thinking level without a model listing or a thinking-level option", () => {
+    const setup = cliSessionSetup("gemini-4-neon");
+    const noListing = buildAntigravityModelsFromSession({ configOptions: setup.configOptions });
+    const noLevelOption = buildAntigravityModelsFromSession({
+      ...setup,
+      configOptions: setup.configOptions.filter((option) => option.id !== "thought_level"),
+    });
+    for (const models of [noListing, noLevelOption]) {
+      expect(models).toHaveLength(cliModelOptions.length);
+      expect(models.every((model) => model.capabilities?.optionDescriptors?.length === 0)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("keeps the provider default on the manifest's Gemini model when the agent is on Claude", () => {
+    for (const current of ["claude-opus-5-5", "gemini-pro-orchestrator"]) {
+      const built = buildAntigravityModelsFromSession(cliSessionSetup(current));
+      const { models } = applyModelManifest(
+        { models: built } as unknown as Parameters<typeof applyModelManifest>[0],
+        BUNDLED_MODEL_MANIFEST,
+        driver,
+      );
+      expect(models.filter((model) => model.isDefault).map((model) => model.slug)).toEqual([
+        "gemini-4-neon",
+      ]);
+      expect(
+        models
+          .filter((model) => model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))
+          .map((model) => model.slug),
+      ).toEqual(["gemini-4-neon"]);
+      expect(models.filter((model) => model.isLegacy).map((model) => model.slug)).toEqual([]);
+    }
   });
 });
 
@@ -490,6 +632,34 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         });
         yield* harness.provider.onConfigOptionsUpdated([]);
         expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("keeps CLI thinking levels through a catalog read and a config update", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* harness.initialize;
+        const cliStarted = {
+          ...started,
+          sessionSetupResult: cliSessionSetup("gemini-4-neon"),
+        } satisfies AcpSessionRuntimeStartResult;
+        const expected = thinkingLevels(
+          buildAntigravityModelsFromSession(cliSessionSetup("gemini-4-neon")),
+        );
+        yield* harness.provider.onSessionStarted(
+          cliStarted,
+          undefined,
+          Effect.succeed({ configOptions: cliConfigOptions("gemini-4-neon") }),
+        );
+        expect(thinkingLevels((yield* harness.provider.snapshot.getSnapshot).models)).toEqual(
+          expected,
+        );
+        yield* harness.provider.onConfigOptionsUpdated(cliConfigOptions("claude-opus-5-5"));
+        const updated = (yield* harness.provider.snapshot.getSnapshot).models;
+        expect(thinkingLevels(updated)).toEqual(expected);
+        expect(updated.find((model) => model.isDefault)?.slug).toBe("claude-opus-5-5");
       }),
     ),
   );

@@ -605,3 +605,75 @@ describe("adding a model picked on a source a track never starts on (1629)", () 
     );
   });
 });
+
+describe("Antigravity CLI as a Claude source", () => {
+  // The models `agy acp` lists on a Google AI Ultra account.
+  const antigravity = provider(
+    "antigravity",
+    "antigravity",
+    [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ],
+    null,
+    { displayName: "Antigravity", auth: { status: "authenticated", type: "oauth-personal" } },
+  );
+  const anthropic = provider(
+    "claudeAgent",
+    "claudeAgent",
+    ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"],
+    13,
+  );
+  const copilotModels = ["claude-opus-5.5", "claude-sonnet-5.5", "claude-fable-5"];
+  const copilots = [
+    provider("acpRegistry_github_copilot", "acpRegistry", copilotModels, 40, copilotIcon),
+    provider("acpRegistry_github_copilot_2", "acpRegistry", copilotModels, 60, copilotIcon),
+  ];
+  const here = [antigravity, ...copilots, anthropic];
+  const row = (track: "daily" | "complex", model: string) =>
+    describeTrack({ track, saved: [], providers: here, nowMs: now }).find(
+      (entry) => entry.model === model,
+    );
+
+  it("adds Antigravity to Claude Opus 5.5 unheld, after Claude and the Copilot sources", () => {
+    const opus = row("daily", "claude-opus-5-5");
+    expect(opus?.sources.map((source) => [source.provider.instanceId, source.slug])).toEqual([
+      ["claudeAgent", "claude-opus-5-5"],
+      // Copilot sources report room, so the one with more goes first;
+      // Antigravity reports none and the maker's harness is not it.
+      ["acpRegistry_github_copilot", "claude-opus-5.5"],
+      ["acpRegistry_github_copilot_2", "claude-opus-5.5"],
+      ["antigravity", "claude-opus-5-5"],
+    ]);
+    expect(opus?.sources.at(-1)).toMatchObject({ hold: null, used: true });
+    // A saved Opus row walks the same chain.
+    const saved = describeTrack({
+      track: "daily",
+      saved: [sel("claudeAgent", "claude-opus-5-5")],
+      providers: here,
+      nowMs: now,
+    });
+    expect(ids(saved[0]?.sources ?? [])).toEqual([
+      "claudeAgent",
+      "acpRegistry_github_copilot",
+      "acpRegistry_github_copilot_2",
+      "antigravity",
+    ]);
+  });
+
+  it("matches no Antigravity model for Claude Fable 5.2", () => {
+    const fable = row("complex", "claude-fable-5-2");
+    expect(fable).toBeDefined();
+    expect(fable?.sources.map((source) => [source.provider.instanceId, source.slug])).toEqual([
+      ["claudeAgent", "claude-fable-5-2"],
+      ["acpRegistry_github_copilot", "claude-fable-5"],
+      ["acpRegistry_github_copilot_2", "claude-fable-5"],
+    ]);
+  });
+});
