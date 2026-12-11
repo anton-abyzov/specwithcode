@@ -13,5 +13,22 @@ export const MuseSettings = Schema.Struct({
         "Official Muse Code CLI path. Install from dev.meta.ai/docs/muse-code and sign in with muse, then refresh. Wonder Full needs Power or Maximum Usage. Check Contributor mode in Muse settings before sending private code.",
     }),
   ),
-}).pipe(Schema.annotate({ providerSettingsFormSchema: { order: ["binaryPath"] } }));
+  // The generic settings form has no list control yet, so the field is
+  // hidden there; it is kept in settings.json and read by the server. The
+  // path is `providerInstances.<id>.config.trustedWorkspaceRoots`
+  // (docs/studio/skills.md).
+  trustedWorkspaceRoots: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+    Schema.annotateKey({
+      title: "Folders Muse may trust",
+      description:
+        "Muse loads skills, rules, hooks and plugin config from a thread folder only when it is one of these folders or inside one. Leave empty to keep every folder untrusted.",
+      providerSettingsForm: { hidden: true },
+    }),
+  ),
+}).pipe(
+  Schema.annotate({
+    providerSettingsFormSchema: { order: ["binaryPath", "trustedWorkspaceRoots"] },
+  }),
+);
 export type MuseSettings = typeof MuseSettings.Type;

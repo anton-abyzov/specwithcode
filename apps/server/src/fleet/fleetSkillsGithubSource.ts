@@ -15,8 +15,8 @@
  *
  *   vskill install https://github.com/<repo>/tree/<commit>/<folder> -y [--global]
  *
- * or, with no vskill here (or one older than {@link GITHUB_SOURCE_MIN_VSKILL}),
- * `npx --yes vskill@latest` with the same arguments. vskill itself is never
+ * or, with no vskill here (or one older than the pinned {@link FLEET_VSKILL_VERSION}),
+ * `npx --yes vskill@<FLEET_VSKILL_VERSION>` with the same arguments. vskill itself is never
  * installed here. A private source runs with vskill's registry pointed at a
  * closed local port. Success is the lock recording that commit and that hash;
  * vskill records the commit as the branch too, so the branch the primary
@@ -45,6 +45,7 @@ import { isVersionAtLeast } from "../project/SkillUpdate.ts";
 import {
   type FleetSkillAsk,
   type FleetSkillRun,
+  FLEET_VSKILL_VERSION,
   NPX_VSKILL_ARGS,
   runFailureText,
   skillLockName,
@@ -288,7 +289,12 @@ export const prepareGithubSkill = (deps: GithubSkillDeps, ask: FleetSkillAsk) =>
         timeout: VERSION_TIMEOUT,
         env,
       });
-      if (probe.exitCode === 0 && isVersionAtLeast(probe.stdout, GITHUB_SOURCE_MIN_VSKILL))
+      // The pinned version, which is never older than the first one that can do this.
+      if (
+        probe.exitCode === 0 &&
+        isVersionAtLeast(probe.stdout, GITHUB_SOURCE_MIN_VSKILL) &&
+        isVersionAtLeast(probe.stdout, FLEET_VSKILL_VERSION)
+      )
         runner = { command: installed, prefixArgs: [], via: "vskill" };
     }
     if (runner === null) {
@@ -300,7 +306,7 @@ export const prepareGithubSkill = (deps: GithubSkillDeps, ask: FleetSkillAsk) =>
         "vskill-missing",
         installed === null
           ? "Neither vskill nor npx is installed on this machine."
-          : `vskill on this machine is older than ${GITHUB_SOURCE_MIN_VSKILL} and npx is missing. Update vskill there.`,
+          : `vskill on this machine is older than ${FLEET_VSKILL_VERSION} and npx is missing. Update vskill there.`,
       );
     const previous: StudioFleetSkillPrevious | null =
       locked !== null && !removing

@@ -118,6 +118,21 @@ describe("parseVskillLock", () => {
     assert.strictEqual(entries?.get("plugin")?.pluginDir, true);
     assert.strictEqual(parseVskillLock("{"), undefined);
   });
+
+  it("reads the agents an entry was installed for and whether its version is declared", () => {
+    const entries = parseVskillLock(
+      JSON.stringify({
+        skills: {
+          motion: { version: "1.0.0", agents: ["claude-code", 3, ""], versionDeclared: false },
+          plain: { version: "2.0.0", agents: "claude-code", versionDeclared: "no" },
+        },
+      }),
+    );
+    assert.deepEqual(entries?.get("motion")?.agents, ["claude-code"]);
+    assert.strictEqual(entries?.get("motion")?.versionDeclared, false);
+    assert.strictEqual(entries?.get("plain")?.agents, undefined);
+    assert.strictEqual(entries?.get("plain")?.versionDeclared, undefined);
+  });
 });
 
 describe("lock source fields", () => {
@@ -221,14 +236,74 @@ describe("skill file helpers", () => {
     assert.deepEqual(readSkillFrontmatter('---\nname: "gws"\nversion: "1.1.0"\n---\nBody'), {
       name: "gws",
       version: "1.1.0",
+      declaredVersions: ["1.1.0"],
     });
     assert.deepEqual(
       readSkillFrontmatter(
         "---\nname: cold-email\nmetadata:\n  author: x\n  version: 2.2.0\n---\n",
       ),
-      { name: "cold-email", version: "2.2.0" },
+      { name: "cold-email", version: "2.2.0", declaredVersions: ["2.2.0"] },
     );
-    assert.deepEqual(readSkillFrontmatter("no frontmatter"), { name: null, version: null });
+    assert.deepEqual(readSkillFrontmatter("no frontmatter"), {
+      name: null,
+      version: null,
+      declaredVersions: [],
+    });
+  });
+
+  it("prefers metadata.version over a top-level version", () => {
+    assert.deepEqual(
+      readSkillFrontmatter(
+        "---\nname: notes\nversion: 1.0.12\nmetadata:\n  version: 1.4.0\n---\nBody",
+      ),
+      { name: "notes", version: "1.4.0", declaredVersions: ["1.4.0", "1.0.12"] },
+    );
+  });
+
+  it("drops a Claude-only key together with its value block", () => {
+    const clean = "---\nname: notes\nversion: 1.0.12\nmetadata:\n  version: 1.4.0\n---\nbody\n";
+    for (const claudeOnly of [
+      "allowed-tools:\n  - Read\n  - Write\n",
+      "allowed-tools: [Read, Write]\n",
+      "argument-hint: >\n  a folded\n  hint\n",
+      "allowed-tools:\n  - Read\n\n  - Write\nmodel: opus\n",
+      "allowed-tools:\n# tools\n  - Read\n",
+    ]) {
+      const claude = clean.replace("version: 1.0.12\n", `version: 1.0.12\n${claudeOnly}`);
+      assert.strictEqual(
+        comparableSkillContent(claude, "notes"),
+        comparableSkillContent(clean, "notes"),
+      );
+    }
+    // The key as the last line before the closing marker.
+    assert.strictEqual(
+      comparableSkillContent(clean.replace("---\nbody", "context: fork\n---\nbody"), "notes"),
+      comparableSkillContent(clean, "notes"),
+    );
+    // A nested key of the same name is not Claude-only.
+    const nested = clean.replace("  version: 1.4.0\n", "  version: 1.4.0\n  model: opus\n");
+    assert.notStrictEqual(
+      comparableSkillContent(nested, "notes"),
+      comparableSkillContent(clean, "notes"),
+    );
+    assert.include(comparableSkillContent(nested, "notes"), "  model: opus\n");
+    // A `---` inside a value is not the closing marker.
+    assert.strictEqual(
+      comparableSkillContent(
+        clean.replace("name: notes\n", "name: notes\ndescription: x---y\nmodel: opus\n"),
+        "notes",
+      ),
+      comparableSkillContent(
+        clean.replace("name: notes\n", "name: notes\ndescription: x---y\n"),
+        "notes",
+      ),
+    );
+    // Stripping twice changes nothing more.
+    const once = comparableSkillContent(
+      clean.replace("---\nbody", "model: opus\n---\nbody"),
+      "notes",
+    );
+    assert.strictEqual(comparableSkillContent(once, "notes"), once);
   });
 
   it("compares copies the way vskill doctor does, ignoring Claude-only fields", () => {
@@ -508,6 +583,145 @@ describe("buildProjectSkillRows", () => {
       "drift",
     );
     assert.strictEqual(build(written, null).drift, "drift");
+  });
+
+  it("flags a copy written at install time whose version is not the lock's", () => {
+    const downloaded = "---\nname: playbook\nversion: 1.0.3\n---\nHi\n";
+    const written = "---\nname: playbook\nversion: 1.1.1\n---\nHi again\n";
+    const path = `${CWD}/.agents/skills/playbook/SKILL.md`;
+    const installedAt = "2026-11-05T23:28:42.666Z";
+    const build = (fileVersion: string | null) =>
+      buildProjectSkillRows({
+        cwd: CWD,
+        providers: [provider("claude", "claudeAgent", "Claude", [skill("playbook", path)])],
+        locks: [
+          lock("project", {
+            playbook: lockEntry({
+              version: "1.0.3",
+              sha: vskillContentSha(downloaded),
+              installedAt,
+            }),
+          }),
+        ],
+        files: new Map([
+          [path, fact(path, written, { modifiedAtMs: Date.parse(installedAt), fileVersion })],
+        ]),
+        doctor: [],
+      })[0]!;
+    const mismatch = build("1.1.1");
+    assert.strictEqual(mismatch.drift, "drift");
+    assert.strictEqual(mismatch.status, "drift");
+    assert.include(mismatch.issues, "The lock records 1.0.3, the file says 1.1.1.");
+    // The same version, or none in the file, is still the copy vskill wrote.
+    assert.strictEqual(build("1.0.3").drift, "match");
+    assert.strictEqual(build(null).drift, "match");
+  });
+
+  it("agrees with a lock that records the top-level version of a file with both keys", () => {
+    const downloaded = "---\nname: notes\nversion: 1.0.12\nmetadata:\n  version: 1.4.0\n---\nHi\n";
+    const path = `${CWD}/.agents/skills/notes/SKILL.md`;
+    const installedAt = "2026-11-05T23:28:42.666Z";
+    const build = (written: string) => {
+      const frontmatter = readSkillFrontmatter(written);
+      return buildProjectSkillRows({
+        cwd: CWD,
+        providers: [provider("claude", "claudeAgent", "Claude", [skill("notes", path)])],
+        locks: [
+          lock("project", {
+            notes: lockEntry({
+              version: "1.0.13",
+              sha: vskillContentSha(downloaded),
+              installedAt,
+            }),
+          }),
+        ],
+        files: new Map([
+          [
+            path,
+            fact(path, written, {
+              modifiedAtMs: Date.parse(installedAt),
+              fileVersion: frontmatter.version,
+              declaredVersions: frontmatter.declaredVersions,
+            }),
+          ],
+        ]),
+        doctor: [],
+      })[0]!;
+    };
+    // vskill synced the top-level key to the version it locked.
+    const synced = build(
+      "---\nname: notes\nversion: 1.0.13\nmetadata:\n  version: 1.4.0\n---\nHi\n",
+    );
+    assert.strictEqual(synced.drift, "match");
+    assert.deepEqual(synced.issues, []);
+    const other = build("---\nname: notes\nversion: 1.0.9\nmetadata:\n  version: 1.4.0\n---\nHi\n");
+    assert.strictEqual(other.drift, "drift");
+    assert.include(other.issues, "The lock records 1.0.13, the file says 1.4.0.");
+  });
+
+  it("marks a skill installed for Claude Code only that no other agent loads", () => {
+    const path = `${HOME}/.claude/skills/motion/SKILL.md`;
+    const build = (
+      scope: "project" | "user",
+      agents: ReadonlyArray<string> | undefined,
+      sharedByLink = false,
+    ) =>
+      buildProjectSkillRows({
+        cwd: CWD,
+        providers: [
+          provider("claude", "claudeAgent", "Claude", [skill("motion", path, { scope: "user" })]),
+          // `~/.claude/skills` linked to `~/.agents/skills`: Codex loads the same file.
+          ...(sharedByLink
+            ? [
+                provider("codex", "codex", "Codex", [
+                  skill("motion", `${HOME}/.agents/skills/motion/SKILL.md`, { scope: "user" }),
+                ]),
+              ]
+            : []),
+        ],
+        locks: [lock(scope, { motion: lockEntry(agents ? { agents } : {}) })],
+        files: new Map([
+          [path, fact(path, "x")],
+          [`${HOME}/.agents/skills/motion/SKILL.md`, fact(path, "x")],
+        ]),
+        doctor: [],
+      })[0]!.issues;
+    const issue = "Installed for Claude Code only. Codex, Copilot and Gemini do not have it.";
+    assert.include(build("user", ["claude-code"]), issue);
+    assert.include(build("project", ["claude-code"]), issue);
+    assert.notInclude(build("user", ["claude-code"], true), issue);
+    assert.notInclude(build("user", ["claude-code", "codex"]), issue);
+    assert.notInclude(build("user", []), issue);
+    assert.notInclude(build("user", undefined), issue);
+  });
+
+  it("says when the lock's version is a placeholder for an undeclared one", () => {
+    const path = `${CWD}/.claude/skills/kit/SKILL.md`;
+    const build = (versionDeclared: boolean | undefined) =>
+      buildProjectSkillRows({
+        cwd: CWD,
+        providers: [provider("claude", "claudeAgent", "Claude", [skill("kit", path)])],
+        locks: [
+          lock("project", {
+            kit: lockEntry(versionDeclared === undefined ? {} : { versionDeclared }),
+          }),
+        ],
+        files: new Map([[path, fact(path, "x")]]),
+        doctor: [],
+      })[0]!;
+    const undeclared = build(false);
+    assert.strictEqual(undeclared.lock?.versionDeclared, false);
+    assert.strictEqual(undeclared.lock?.version, "1.0.0");
+    assert.include(
+      undeclared.issues,
+      "The skill does not declare a version. The lock's 1.0.0 is a placeholder.",
+    );
+    assert.strictEqual(undeclared.attention, false);
+    for (const declared of [true, undefined]) {
+      const row = build(declared);
+      assert.strictEqual(row.lock?.versionDeclared, undefined);
+      assert.deepEqual(row.issues, []);
+    }
   });
 
   it("reports unknown drift for empty shas and multi-file or plugin entries", () => {

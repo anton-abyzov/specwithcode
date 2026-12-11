@@ -287,6 +287,10 @@ export const makeSkillRepoSources = Effect.fn("SkillRepoSources.make")(function*
         );
       if (yield* signedIn) {
         const viaGh = yield* record(ghSession);
+        // A repo saved as private that the signed-in account cannot see needs
+        // a sign-in with access, not a missing repo.
+        if ("state" in viaGh && viaGh.state === "not-found" && (yield* storedPrivate(repo)))
+          return { state: "needs-sign-in" as const };
         // A sign-in GitHub no longer accepts reads like none at all.
         if (!("state" in viaGh) || viaGh.state !== "needs-sign-in") return viaGh;
       }
@@ -470,6 +474,18 @@ export const makeSkillRepoSources = Effect.fn("SkillRepoSources.make")(function*
       ? []
       : decoded.value.repos.filter((entry) => parseSkillRepoRef(entry.repo) === entry.repo);
   });
+
+  /** Whether the connected list saved this repo as private. */
+  function storedPrivate(repo: string): Effect.Effect<boolean> {
+    return readStore.pipe(
+      Effect.map((stored) =>
+        stored.some(
+          (entry) =>
+            entry.repo.toLowerCase() === repo.toLowerCase() && entry.visibility === "private",
+        ),
+      ),
+    );
+  }
 
   const writeStore = (repos: ReadonlyArray<StoredRepo>) =>
     Effect.gen(function* () {

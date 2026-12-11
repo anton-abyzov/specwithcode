@@ -1,0 +1,411 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { afterEach, describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+
+import { git } from "./incrementCopies.testkit.ts";
+import {
+  ensureWorktreeProjectSkills,
+  linkProjectSkillsOnce,
+  resetWorktreeProjectSkillsMemo,
+  SKILL_LINK_IGNORE_TAG,
+  type WorktreeProjectSkillsInput,
+} from "./worktreeProjectSkills.ts";
+
+const roots: string[] = [];
+
+afterEach(async () => {
+  resetWorktreeProjectSkillsMemo();
+  await Promise.all(
+    roots.splice(0).map((root) => NodeFSP.rm(root, { recursive: true, force: true })),
+  );
+});
+
+async function scratch(): Promise<string> {
+  const made = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "worktree-skills-"));
+  roots.push(made);
+  return NodeFSP.realpath(made);
+}
+
+/** Git with no user or system configuration, as the testkit's `git` runs it. */
+const environmentOf = (home: string): NodeJS.ProcessEnv => ({
+  PATH: process.env.PATH ?? "",
+  HOME: home,
+  GIT_CONFIG_GLOBAL: NodePath.join(home, ".no-global-gitconfig"),
+  GIT_CONFIG_NOSYSTEM: "1",
+});
+
+const run = (input: WorktreeProjectSkillsInput, home: string) =>
+  ensureWorktreeProjectSkills({ environment: environmentOf(home), ...input });
+
+async function writeSkill(folder: string, name: string, body = name): Promise<void> {
+  await NodeFSP.mkdir(NodePath.join(folder, name), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(folder, name, "SKILL.md"), `---\nname: ${body}\n---\n`);
+}
+
+async function repository(root: string): Promise<void> {
+  await NodeFSP.mkdir(root, { recursive: true });
+  git(root, "init", "-q", "-b", "main");
+}
+
+function commitAll(root: string): void {
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "--allow-empty", "-m", "commit");
+}
+
+/** A worktree set's folder outside git: the app writes its manifest beside it. */
+async function setFolder(base: string, name = "thread"): Promise<string> {
+  const folder = NodePath.join(base, name);
+  await NodeFSP.mkdir(folder, { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(base, `.${name}.worktree-set.json`),
+    JSON.stringify({ version: 1, members: [] }),
+  );
+  return folder;
+}
+
+const status = (root: string) => git(root, "status", "--porcelain", "--untracked-files=all");
+
+const linkTarget = (path: string) => NodeFSP.readlink(path);
+
+const none = { linked: [], excluded: [], skipped: [] };
+
+describe("ensureWorktreeProjectSkills", () => {
+  it("links an ignored project skill into a worktree of the same repository", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await repository(project);
+    await NodeFSP.writeFile(
+      NodePath.join(project, ".gitignore"),
+      ".claude/skills/*\n!.claude/skills/sw-a/\n",
+    );
+    await writeSkill(NodePath.join(project, ".claude", "skills"), "sw-a");
+    await writeSkill(NodePath.join(project, ".gemini", "skills", "_archive"), "old");
+    commitAll(project);
+    await writeSkill(NodePath.join(project, ".claude", "skills"), "private-tool");
+    const worktree = NodePath.join(base, "thread");
+    git(project, "worktree", "add", "-q", "-b", "thread", worktree);
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked).toEqual([".claude/skills/private-tool"]);
+    expect(result.excluded).toEqual([]);
+    expect(await linkTarget(NodePath.join(worktree, ".claude", "skills", "private-tool"))).toBe(
+      NodePath.join(project, ".claude", "skills", "private-tool"),
+    );
+    // The tracked skill stays the worktree's own folder.
+    expect(
+      (await NodeFSP.lstat(NodePath.join(worktree, ".claude", "skills", "sw-a"))).isDirectory(),
+    ).toBe(true);
+    expect(await NodeFSP.readdir(NodePath.join(worktree, ".gemini", "skills"))).toEqual([
+      "_archive",
+    ]);
+    expect(status(worktree)).toBe("");
+    expect(status(project)).toBe("");
+  });
+
+  it("links into the real root behind an alias and keeps the links out of git status", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await NodeFSP.mkdir(project);
+    await writeSkill(NodePath.join(project, ".claude", "skills"), "sw-a");
+    await writeSkill(NodePath.join(project, ".claude", "skills"), "tool");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "sw-a");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "tool");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "own");
+
+    const app = NodePath.join(base, "app");
+    await repository(app);
+    await writeSkill(NodePath.join(app, ".agents", "skills"), "own", "app-own");
+    await NodeFSP.mkdir(NodePath.join(app, ".claude"));
+    await NodeFSP.symlink("../.agents/skills", NodePath.join(app, ".claude", "skills"));
+    commitAll(app);
+    const worktree = NodePath.join(base, "app-thread");
+    git(app, "worktree", "add", "-q", "-b", "thread", worktree);
+    const exclude = NodePath.join(app, ".git", "info", "exclude");
+    const before = await NodeFSP.readFile(exclude, "utf8");
+
+    const first = await run({ projectRoot: project, worktree }, base);
+
+    expect(first.linked.toSorted()).toEqual([".agents/skills/sw-a", ".agents/skills/tool"]);
+    expect(first.excluded.toSorted()).toEqual([".agents/skills/sw-a", ".agents/skills/tool"]);
+    expect(first.skipped).toEqual([]);
+    // The rules live in the thread folder's own root, never in the shared exclude file.
+    expect(await NodeFSP.readFile(exclude, "utf8")).toBe(before);
+    const ignoreFile = NodePath.join(worktree, ".agents", "skills", ".gitignore");
+    const written = await NodeFSP.readFile(ignoreFile, "utf8");
+    expect(written).toBe(`${SKILL_LINK_IGNORE_TAG}\n/.gitignore\n/sw-a\n/tool\n`);
+    // The worktree's own skill is never replaced.
+    expect(
+      await NodeFSP.readFile(
+        NodePath.join(worktree, ".agents", "skills", "own", "SKILL.md"),
+        "utf8",
+      ),
+    ).toContain("app-own");
+    expect(status(worktree)).toBe("");
+    expect(status(app)).toBe("");
+
+    const second = await run({ projectRoot: project, worktree }, base);
+    expect(second).toEqual(none);
+    expect(await NodeFSP.readFile(ignoreFile, "utf8")).toBe(written);
+  });
+
+  it("leaves tracked links alone and links the shared root first", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await repository(project);
+    await NodeFSP.writeFile(NodePath.join(project, ".gitignore"), ".agents/skills/\n");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "foo");
+    const claudeSkills = NodePath.join(project, ".claude", "skills");
+    await NodeFSP.mkdir(claudeSkills, { recursive: true });
+    await NodeFSP.symlink("../../.agents/skills/foo", NodePath.join(claudeSkills, "foo"));
+    await NodeFSP.symlink("../../nowhere/bar", NodePath.join(claudeSkills, "bar"));
+    const gone = NodePath.join(base, "gone", "baz");
+    await NodeFSP.symlink(gone, NodePath.join(claudeSkills, "baz"));
+    commitAll(project);
+    // The project's own checkout has real folders now; the commit still has the links.
+    for (const name of ["bar", "baz"]) {
+      await NodeFSP.unlink(NodePath.join(claudeSkills, name));
+      await writeSkill(claudeSkills, name);
+    }
+    const worktree = NodePath.join(base, "thread");
+    git(project, "worktree", "add", "-q", "-b", "thread", worktree);
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked).toEqual([".agents/skills/foo"]);
+    expect(result.skipped).toEqual([
+      { path: ".claude/skills/bar", reason: "a relative link is there" },
+      { path: ".claude/skills/baz", reason: "tracked in git" },
+    ]);
+    const threadSkills = NodePath.join(worktree, ".claude", "skills");
+    expect(await linkTarget(NodePath.join(threadSkills, "foo"))).toBe("../../.agents/skills/foo");
+    expect(await linkTarget(NodePath.join(threadSkills, "bar"))).toBe("../../nowhere/bar");
+    expect(await linkTarget(NodePath.join(threadSkills, "baz"))).toBe(gone);
+    expect(
+      await NodeFSP.readFile(NodePath.join(threadSkills, "foo", "SKILL.md"), "utf8"),
+    ).toContain("foo");
+    expect(status(worktree)).toBe("");
+  });
+
+  it("never names a link in the shared exclude, so the main checkout still sees new skills", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "one");
+    const main = NodePath.join(base, "main");
+    await repository(main);
+    await NodeFSP.writeFile(NodePath.join(main, "README.md"), "x\n");
+    commitAll(main);
+    const worktree = NodePath.join(base, "main-thread");
+    git(main, "worktree", "add", "-q", "-b", "thread", worktree);
+    const exclude = NodePath.join(main, ".git", "info", "exclude");
+    const before = await NodeFSP.readFile(exclude, "utf8");
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked).toEqual([".agents/skills/one"]);
+    expect(await NodeFSP.readFile(exclude, "utf8")).toBe(before);
+    expect(status(worktree)).toBe("");
+    await writeSkill(NodePath.join(main, ".agents", "skills"), "new");
+    expect(status(main)).toBe("?? .agents/skills/new/SKILL.md");
+  });
+
+  it("never overwrites and replaces only an absolute dangling link", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    const skills = NodePath.join(project, ".agents", "skills");
+    for (const name of ["folder", "file", "gone", "relative", "fresh"])
+      await writeSkill(skills, name);
+    const worktree = await setFolder(base);
+    const own = NodePath.join(worktree, ".agents", "skills");
+    await writeSkill(own, "folder", "kept");
+    await NodeFSP.writeFile(NodePath.join(own, "file"), "kept");
+    await NodeFSP.symlink(NodePath.join(base, "missing"), NodePath.join(own, "gone"));
+    await NodeFSP.symlink("../missing", NodePath.join(own, "relative"));
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked.toSorted()).toEqual([".agents/skills/fresh", ".agents/skills/gone"]);
+    expect(result.excluded).toEqual([]); // Not in git.
+    expect(result.skipped).toEqual([
+      { path: ".agents/skills/relative", reason: "a relative link is there" },
+    ]);
+    expect(await NodeFSP.readFile(NodePath.join(own, "folder", "SKILL.md"), "utf8")).toContain(
+      "kept",
+    );
+    expect(await NodeFSP.readFile(NodePath.join(own, "file"), "utf8")).toBe("kept");
+    expect(await linkTarget(NodePath.join(own, "gone"))).toBe(NodePath.join(skills, "gone"));
+    expect(await linkTarget(NodePath.join(own, "relative"))).toBe("../missing");
+  });
+
+  it("skips dot entries, _archive, unsafe names, folders without SKILL.md and opted-out names", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    const skills = NodePath.join(project, ".agents", "skills");
+    for (const name of ["kept", "private", "_archive", ".hidden", "a*b", "x\n*", "-dash"])
+      await writeSkill(skills, name);
+    await NodeFSP.mkdir(NodePath.join(skills, "no-skill-file"));
+    await NodeFSP.writeFile(NodePath.join(skills, ".no-worktree-links"), "# private\nprivate\n");
+    const worktree = await setFolder(base);
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked).toEqual([".agents/skills/kept"]);
+    expect(await NodeFSP.readdir(NodePath.join(worktree, ".agents", "skills"))).toEqual(["kept"]);
+  });
+
+  it("links each skill under its own root, making a missing root", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    const skills = NodePath.join(project, ".claude", "skills");
+    await writeSkill(skills, "one");
+    const other = NodePath.join(base, "other");
+    await repository(other);
+    await NodeFSP.writeFile(NodePath.join(other, "README.md"), "x\n");
+    commitAll(other);
+    const worktree = NodePath.join(base, "other-thread");
+    git(other, "worktree", "add", "-q", "-b", "thread", worktree);
+    const exclude = NodePath.join(other, ".git", "info", "exclude");
+    const before = await NodeFSP.readFile(exclude, "utf8");
+
+    const first = await run({ projectRoot: project, worktree }, base);
+    expect(first.linked).toEqual([".claude/skills/one"]);
+    expect(first.excluded).toEqual([".claude/skills/one"]);
+    await expect(NodeFSP.lstat(NodePath.join(worktree, ".agents"))).rejects.toThrow();
+
+    await writeSkill(skills, "two");
+    const second = await run({ projectRoot: project, worktree }, base);
+    expect(second.linked).toEqual([".claude/skills/two"]);
+    expect(second.excluded).toEqual([".claude/skills/two"]);
+    expect(
+      await NodeFSP.readFile(NodePath.join(worktree, ".claude", "skills", ".gitignore"), "utf8"),
+    ).toBe(`${SKILL_LINK_IGNORE_TAG}\n/.gitignore\n/one\n/two\n`);
+    expect(await NodeFSP.readFile(exclude, "utf8")).toBe(before);
+    expect(status(worktree)).toBe("");
+    expect(status(other)).toBe("");
+  });
+
+  it("writes only into a linked worktree or a worktree set's folder", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "one");
+    const inside = NodePath.join(project, "nested");
+    await NodeFSP.mkdir(inside);
+    const main = NodePath.join(base, "public-clone");
+    await repository(main);
+    await NodeFSP.writeFile(NodePath.join(main, "README.md"), "x\n");
+    commitAll(main);
+    const plain = NodePath.join(base, "plain");
+    await NodeFSP.mkdir(plain);
+    const worktree = NodePath.join(base, "main-thread");
+    git(main, "worktree", "add", "-q", "-b", "thread", worktree);
+
+    expect(await run({ projectRoot: project, worktree: project }, base)).toEqual(none);
+    expect(await run({ projectRoot: project, worktree: inside }, base)).toEqual(none);
+    expect(
+      await run({ projectRoot: project, worktree: NodePath.join(base, "missing") }, base),
+    ).toEqual(none);
+    expect(await run({ projectRoot: "relative", worktree: base }, base)).toEqual(none);
+    // A repository's main checkout, or a folder the app did not make for a thread.
+    expect(await run({ projectRoot: project, worktree: main }, base)).toEqual(none);
+    expect(await run({ projectRoot: project, worktree: plain }, base)).toEqual(none);
+    // No git to confirm the folder or keep the links out of its status.
+    expect(
+      await ensureWorktreeProjectSkills({
+        projectRoot: project,
+        worktree,
+        environment: { ...environmentOf(base), PATH: NodePath.join(base, "no-bin") },
+      }),
+    ).toEqual(none);
+    expect(await NodeFSP.readdir(inside)).toEqual([]);
+    expect(await NodeFSP.readdir(plain)).toEqual([]);
+    await expect(NodeFSP.lstat(NodePath.join(main, ".agents"))).rejects.toThrow();
+    await expect(NodeFSP.lstat(NodePath.join(worktree, ".agents"))).rejects.toThrow();
+  });
+
+  it("asks for a junction on Windows and reports a failed link as skipped", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "one");
+    const worktree = await setFolder(base);
+    await NodeFSP.mkdir(NodePath.join(worktree, ".agents", "skills"), { recursive: true });
+    const types: string[] = [];
+
+    const result = await run(
+      {
+        projectRoot: project,
+        worktree,
+        platform: "win32",
+        link: async (_target, _at, type) => {
+          types.push(type);
+          throw new Error("links are not supported here");
+        },
+      },
+      base,
+    );
+
+    expect(types).toEqual(["junction"]);
+    expect(result.linked).toEqual([]);
+    expect(result.skipped).toEqual([
+      { path: ".agents/skills/one", reason: "links are not supported here" },
+    ]);
+  });
+
+  it("never writes through a skill root that leads outside the thread folder", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await writeSkill(NodePath.join(project, ".agents", "skills"), "one");
+    const elsewhere = NodePath.join(base, "elsewhere");
+    await NodeFSP.mkdir(elsewhere);
+    const worktree = await setFolder(base);
+    await NodeFSP.mkdir(NodePath.join(worktree, ".agents"), { recursive: true });
+    await NodeFSP.symlink(elsewhere, NodePath.join(worktree, ".agents", "skills"));
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked).toEqual([]);
+    expect(await NodeFSP.readdir(elsewhere)).toEqual([]);
+  });
+});
+
+describe("linkProjectSkillsOnce", () => {
+  it.effect("never runs for the project folder or a missing path, and never fails", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const fake = (input: WorktreeProjectSkillsInput) => {
+        calls.push(input.worktree);
+        return Promise.reject(new Error("broken"));
+      };
+      yield* linkProjectSkillsOnce("/project", "/thread", fake);
+      yield* linkProjectSkillsOnce("/project", "/project", fake);
+      yield* linkProjectSkillsOnce(null, "/other", fake);
+      yield* linkProjectSkillsOnce("/project", undefined, fake);
+      expect(calls).toEqual(["/thread"]);
+    }),
+  );
+
+  it.effect("tries a failed pass again and runs again once the project's skills change", () =>
+    Effect.gen(function* () {
+      const project = yield* Effect.promise(scratch);
+      yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "one"));
+      const calls: string[] = [];
+      let fail = true;
+      const fake = (input: WorktreeProjectSkillsInput) => {
+        calls.push(input.worktree);
+        return fail ? Promise.reject(new Error("broken")) : Promise.resolve();
+      };
+      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      fail = false;
+      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      // Finished, and nothing changed since.
+      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      expect(calls).toEqual(["/thread", "/thread"]);
+      yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "two"));
+      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      expect(calls).toHaveLength(3);
+    }),
+  );
+});

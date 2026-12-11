@@ -12,9 +12,15 @@ import type {
   AcpSessionRuntimeEvent,
   AcpSessionRuntimeStartResult,
 } from "../acp/AcpSessionRuntime.ts";
-import type { MuseSettings } from "@specweave-studio/contracts";
-import { connectMuse, museControl, museSessionMcpGranted } from "./MuseConnection.ts";
+import {
+  connectMuse,
+  museControl,
+  museSessionMcpGranted,
+  type MuseLaunchSettings,
+} from "./MuseConnection.ts";
 import { museSessionMcpServers } from "./museMcpServers.ts";
+import { museSkillsHome } from "./MuseSkills.ts";
+import { museWorkspaceTrusted } from "./MuseWorkspaceTrust.ts";
 import { museModels, museFullEntitled } from "./MuseDiscovery.ts";
 import {
   MUSE_ASK_PROFILE,
@@ -56,7 +62,7 @@ const unsupported = () =>
   Effect.fail(failure(new Error("This operation is not supported by the Muse Code integration.")));
 
 export const makeMuseRuntime = (input: {
-  settings: MuseSettings;
+  settings: MuseLaunchSettings;
   environment: NodeJS.ProcessEnv;
   cwd: string;
   resumeSessionId?: string;
@@ -70,8 +76,21 @@ export const makeMuseRuntime = (input: {
   Effect.gen(function* () {
     const fs = yield* Effect.provide(FileSystem.FileSystem, NodeFileSystem.layer);
     const realpath = (path: string) => Effect.runPromise(fs.realPath(path));
+    // Only a folder the person listed in "Folders Muse may trust".
+    const trustWorkspace = yield* Effect.promise(() =>
+      museWorkspaceTrusted(
+        input.cwd,
+        input.settings.trustedWorkspaceRoots,
+        realpath,
+        museSkillsHome(input.environment),
+      ),
+    );
     const owned = yield* Effect.acquireRelease(
-      attempt(() => (input.connect ?? connectMuse)(input.settings, input.environment, input.cwd)),
+      attempt(() =>
+        (input.connect ?? connectMuse)(input.settings, input.environment, input.cwd, {
+          trustWorkspace,
+        }),
+      ),
       ({ client }) => Effect.promise(() => client.close()),
     );
     const { host, client } = owned;
