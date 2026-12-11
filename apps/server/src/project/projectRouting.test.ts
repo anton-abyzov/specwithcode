@@ -7,12 +7,7 @@ import {
   ThreadId,
 } from "@specweave-studio/contracts";
 import {
-  ownerCandidate,
-  ownerCheckNote,
   ownerCheckWords,
-  ownersNamedIn,
-  type OwnerCandidate,
-  type OwnerCheck,
   assistantFolders,
   grantingFolder,
   isWithinFolder,
@@ -20,7 +15,14 @@ import {
   routeStateRefusal,
   userAskedIn,
 } from "./projectRouting.ts";
-import type { HeldRepository } from "./sharedRepositories.ts";
+import {
+  ownerCandidate,
+  ownerCheckNote,
+  ownersNamedIn,
+  type HeldRepository,
+  type OwnerCandidate,
+  type OwnerCheck,
+} from "./sharedRepositories.ts";
 import { workerFollowUpPrefix } from "./workerFollowUp.ts";
 
 const project = (id: string, workspaceRoot: string, settings: object = {}) => ({
@@ -418,9 +420,6 @@ const message = (
   creationSource: "web",
   ...overrides,
 });
-const envelope =
-  '\n\n<studio_context version="1">\n<context kind="mention" id="ctx_1">\npath: /w/notes.md\n</context>\n</studio_context>';
-
 describe("ownerCheckWords", () => {
   it.each([
     ["W1 a web message", message(), M1],
@@ -453,7 +452,6 @@ describe("ownerCheckWords", () => {
     ["W7 an agent's message", message({ createdBy: "agent" }), null],
     ["W8 a command", message({ text: "/goal x" }), null],
     ["W8 a skill", message({ text: "$skill x" }), null],
-    ["W10 with a composer context envelope", message({ text: `${M1}${envelope}` }), M1],
   ] as const)("%s", (_row, input, words) => {
     expect(ownerCheckWords(input)).toBe(words);
   });

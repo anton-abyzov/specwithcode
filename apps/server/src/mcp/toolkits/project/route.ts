@@ -33,13 +33,16 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import { conversationIsNarrow } from "../../../project/assistantNarrowMode.ts";
-import { keptFromOtherProjects, repositoryNames } from "../../../project/projectRouting.ts";
 import {
   peekProjectRepositories,
   warmProjectRepositories,
 } from "../../../project/ProjectRepositoryDiscovery.ts";
 import { storedScratchRootMatcher } from "../../../project/scratchProject.ts";
-import { heldRepositories } from "../../../project/sharedRepositories.ts";
+import {
+  heldRepositories,
+  keptFromOtherProjects,
+  repositoryNames,
+} from "../../../project/sharedRepositories.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
   personTyped,

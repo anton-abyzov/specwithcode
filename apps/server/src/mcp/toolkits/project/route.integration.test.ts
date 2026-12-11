@@ -43,9 +43,8 @@ import {
   forgetProjectRepositories,
 } from "../../../project/ProjectRepositoryDiscovery.ts";
 import { ROUTE_NOT_ASKED_MESSAGE } from "../../../project/projectRouting.ts";
-import { repositoryNames } from "../../../project/projectRouting.ts";
 import { SCRATCH_FOLDER } from "../../../project/scratchProject.ts";
-import { heldRepositories } from "../../../project/sharedRepositories.ts";
+import { heldRepositories, repositoryNames } from "../../../project/sharedRepositories.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as Workspace from "../../../project/ProjectWorkspaceService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";

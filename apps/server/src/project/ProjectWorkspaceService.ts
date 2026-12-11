@@ -109,14 +109,12 @@ import {
   heldRepositories,
   sharedRepositories,
   sharedRepositoryContext,
-  type HeldRepository,
-} from "./sharedRepositories.ts";
-import {
   keptFromOtherProjects,
   ownerCandidate,
   ownerCheckNote,
   ownersNamedIn,
-} from "./projectRouting.ts";
+  type HeldRepository,
+} from "./sharedRepositories.ts";
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,

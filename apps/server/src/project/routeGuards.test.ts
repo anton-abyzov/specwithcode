@@ -83,7 +83,7 @@ describe("projectNamedIn", () => {
   });
 
   it("never counts a product name the owner check finds as naming the project (1687)", () => {
-    // The owner check (projectRouting.ts) points these at the umbrella; the
+    // The owner check (sharedRepositories.ts) points these at the umbrella; the
     // card guard must still ask, so a hint never sends work straight through.
     const umbrella = project("u", "specweave", "/p/specweave-umb");
     const assistant = project("a", "Persi", "/p/aide");
