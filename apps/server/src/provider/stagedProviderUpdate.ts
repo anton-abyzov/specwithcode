@@ -21,7 +21,7 @@ export async function stageProviderUpdate(
   input: StagedProviderUpdate,
   version: string,
   run: (command: string, args: readonly string[]) => Promise<string> = async (command, args) =>
-    (await exec(command, [...args], { timeout: 240_000, maxBuffer: 64 * 1024 })).stdout,
+    (await exec(command, [...args], { timeout: 240_000, maxBuffer: 2 * 1024 * 1024 })).stdout,
 ) {
   const label = input.provider === "codex" ? "Codex" : "Claude";
   const packageName = input.provider === "codex" ? "@openai/codex" : "@anthropic-ai/claude-code";
@@ -49,60 +49,65 @@ export async function stageProviderUpdate(
   const stage = await fs.mkdtemp(
     path.join(input.releasesDirectory, `${input.provider}-${version}-`),
   );
-  await fs.chmod(stage, 0o700);
-  // Claude's postinstall only copies the native binary over a stub; the
-  // wrapper runs the platform package's binary directly, so scripts stay off.
-  await run(input.nodePath, [
-    input.npmCliPath,
-    "install",
-    "--prefix",
-    stage,
-    "--ignore-scripts",
-    "--save-exact",
-    "--registry=https://registry.npmjs.org",
-    `${packageName}@${version}`,
-  ]);
-  const mismatch = new Error(
-    `The staged ${label} package did not match the requested version. Existing installation preserved.`,
-  );
-  const readManifest = async (name: string) =>
-    JSON.parse(await fs.readFile(path.join(stage, "node_modules", name, "package.json"), "utf8"));
-  for (const name of input.provider === "codex"
-    ? [packageName]
-    : [packageName, CLAUDE_NATIVE_PACKAGE]) {
-    const manifest = await readManifest(name);
-    if (manifest.name !== name || manifest.version !== version) throw mismatch;
-  }
-  const entrypoint =
-    input.provider === "codex"
-      ? path.join(stage, "node_modules/@openai/codex/bin/codex.js")
-      : path.join(stage, "node_modules", CLAUDE_NATIVE_PACKAGE, "claude");
-  if ((await fs.realpath(entrypoint)) !== entrypoint)
-    throw new Error(
-      `The staged ${label} entrypoint is redirected. Existing installation preserved.`,
-    );
-  const output = (
-    input.provider === "codex"
-      ? await run(input.nodePath, [entrypoint, "--version"])
-      : await run(entrypoint, ["--version"])
-  ).trim();
-  if (output !== (input.provider === "codex" ? `codex-cli ${version}` : `${version} (Claude Code)`))
-    throw new Error(
-      `The staged ${label} executable reported ${JSON.stringify(output)}. Existing installation preserved.`,
-    );
-  await assertUnchanged();
-  const command = input.provider === "codex" ? `${input.nodePath} ${entrypoint}` : entrypoint;
-  const next = `#!/bin/sh\nset -eu\nexec ${command} "$@"\n`;
-  const temporary = path.join(
-    path.dirname(input.wrapperPath),
-    `.${input.provider}-update-${path.basename(stage)}`,
-  );
-  await fs.writeFile(temporary, next, { mode: 0o700, flag: "wx" });
   try {
+    await fs.chmod(stage, 0o700);
+    // Claude's postinstall only copies the native binary over a stub; the
+    // wrapper runs the platform package's binary directly, so scripts stay off.
+    await run(input.nodePath, [
+      input.npmCliPath,
+      "install",
+      "--prefix",
+      stage,
+      "--ignore-scripts",
+      "--save-exact",
+      "--registry=https://registry.npmjs.org",
+      `${packageName}@${version}`,
+    ]);
+    const mismatch = new Error(
+      `The staged ${label} package did not match the requested version. Existing installation preserved.`,
+    );
+    const readManifest = async (name: string) =>
+      JSON.parse(await fs.readFile(path.join(stage, "node_modules", name, "package.json"), "utf8"));
+    for (const name of input.provider === "codex"
+      ? [packageName]
+      : [packageName, CLAUDE_NATIVE_PACKAGE]) {
+      const manifest = await readManifest(name);
+      if (manifest.name !== name || manifest.version !== version) throw mismatch;
+    }
+    const entrypoint =
+      input.provider === "codex"
+        ? path.join(stage, "node_modules/@openai/codex/bin/codex.js")
+        : path.join(stage, "node_modules", CLAUDE_NATIVE_PACKAGE, "claude");
+    if ((await fs.realpath(entrypoint)) !== entrypoint)
+      throw new Error(
+        `The staged ${label} entrypoint is redirected. Existing installation preserved.`,
+      );
+    const output = (
+      input.provider === "codex"
+        ? await run(input.nodePath, [entrypoint, "--version"])
+        : await run(entrypoint, ["--version"])
+    ).trim();
+    if (output !== (input.provider === "codex" ? `codex-cli ${version}` : `${version} (Claude Code)`))
+      throw new Error(
+        `The staged ${label} executable reported ${JSON.stringify(output)}. Existing installation preserved.`,
+      );
     await assertUnchanged();
-    await fs.rename(temporary, input.wrapperPath);
-  } finally {
-    await fs.unlink(temporary).catch(() => undefined);
+    const command = input.provider === "codex" ? `${input.nodePath} ${entrypoint}` : entrypoint;
+    const next = `#!/bin/sh\nset -eu\nexec ${command} "$@"\n`;
+    const temporary = path.join(
+      path.dirname(input.wrapperPath),
+      `.${input.provider}-update-${path.basename(stage)}`,
+    );
+    await fs.writeFile(temporary, next, { mode: 0o700, flag: "wx" });
+    try {
+      await assertUnchanged();
+      await fs.rename(temporary, input.wrapperPath);
+    } finally {
+      await fs.unlink(temporary).catch(() => undefined);
+    }
+  } catch (error) {
+    await fs.rm(stage, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
   }
   return `Verified ${label} ${version}. New sessions use the update; existing release files were preserved.`;
 }

@@ -1157,6 +1157,51 @@ export function ProviderInstanceCard({
         icon={titleIconNode}
         headerAction={editorHeaderAction}
       >
+        {liveProvider?.updateState &&
+        liveProvider.updateState.status !== "idle" &&
+        liveProvider.updateState.status !== "succeeded" ? (
+          <SettingsRow
+            title={
+              liveProvider.updateState.status === "running" ||
+              liveProvider.updateState.status === "queued"
+                ? "Provider update"
+                : "Last update"
+            }
+            description={
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  {liveProvider.updateState.status === "running" ||
+                  liveProvider.updateState.status === "queued" ? (
+                    <Spinner className="size-3 shrink-0" />
+                  ) : null}
+                  <span
+                    className={cn(
+                      liveProvider.updateState.status === "failed" && "text-destructive-foreground",
+                      liveProvider.updateState.status === "unchanged" && "text-warning-foreground",
+                    )}
+                  >
+                    {liveProvider.updateState.message ??
+                      (liveProvider.updateState.status === "running"
+                        ? "Updating provider…"
+                        : liveProvider.updateState.status === "queued"
+                          ? "Update queued…"
+                          : "Provider update did not complete.")}
+                  </span>
+                </div>
+                {liveProvider.updateState.output ? (
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">
+                      Installer output
+                    </summary>
+                    <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded border bg-muted/40 p-2 font-mono text-2xs text-foreground">
+                      {liveProvider.updateState.output}
+                    </pre>
+                  </details>
+                ) : null}
+              </div>
+            }
+          />
+        ) : null}
         <SettingsRow
           title="Display name"
           status={autoEnabledNotice}

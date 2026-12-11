@@ -23,10 +23,12 @@ import {
   canOneClickUpdateProviderCandidate,
   collectProviderUpdateCandidates,
   collectUpdatedProviderSnapshots,
+  filterFreshProviderUpdateSnapshots,
   firstFailedProviderUpdateMessage,
   getProviderUpdateInitialToastView,
   getProviderUpdateProgressToastView,
   getProviderUpdateRejectedToastView,
+  getProviderUpdateRunningToastView,
   isProviderUpdateBlockedInUse,
   providerUpdateNotificationKey,
   shouldShowPrimaryProviderUpdateToast,
@@ -50,6 +52,8 @@ type ActiveProviderUpdateToast =
       readonly key: string;
       readonly providerInstanceIds: ReadonlySet<ProviderInstanceId>;
       readonly providerCount: number;
+      readonly dispatchedAtIso: string;
+      readonly progressToastId: ProviderUpdateToastId;
     };
 
 function ProviderUpdateToastIcon({ provider }: { provider: ServerProvider }) {
@@ -160,6 +164,8 @@ export function ProviderUpdatePrimaryNotification() {
       if (activeToast?.kind === "prompt") {
         toastManager.close(activeToast.toastId);
         seenProviderUpdateNotificationKeys.delete(activeToast.key);
+      } else if (activeToast?.kind === "update") {
+        toastManager.close(activeToast.progressToastId);
       }
       activeToastRef.current = null;
     };
@@ -219,11 +225,18 @@ export function ProviderUpdatePrimaryNotification() {
       }
       const providerCount = targets.length;
       const providerInstanceIds = new Set(targets.map((provider) => provider.instanceId));
+      const dispatchedAtIso = new Date().toISOString();
+      const progressToastId = addProviderUpdateToast({
+        view: getProviderUpdateRunningToastView(providerCount),
+        openSettings: openProviderSettings,
+      });
       const activeUpdate: ActiveProviderUpdateToast = {
         kind: "update",
         key: `${force ? "force" : "update"}:${[...providerInstanceIds].join(",")}`,
         providerInstanceIds,
         providerCount,
+        dispatchedAtIso,
+        progressToastId,
       };
       activeToastRef.current = activeUpdate;
 
@@ -232,6 +245,7 @@ export function ProviderUpdatePrimaryNotification() {
         for (const provider of targets) {
           if (!readEnvironmentScope(primaryEnvironment.environmentId, AuthProvidersManageScope)) {
             if (activeToastRef.current === activeUpdate) {
+              toastManager.close(activeUpdate.progressToastId);
               addProviderUpdateToast({
                 view: getProviderUpdateRejectedToastView(
                   providerCount,
@@ -266,6 +280,7 @@ export function ProviderUpdatePrimaryNotification() {
 
         const failedMessage = firstFailedProviderUpdateMessage(results);
         if (failedMessage) {
+          toastManager.close(activeUpdate.progressToastId);
           addProviderUpdateToast({
             view: getProviderUpdateRejectedToastView(providerCount, failedMessage),
             openSettings: openProviderSettings,
@@ -283,6 +298,7 @@ export function ProviderUpdatePrimaryNotification() {
           providerCount,
         });
         if (shouldShowPrimaryProviderUpdateToast(view)) {
+          toastManager.close(activeUpdate.progressToastId);
           addProviderUpdateToast({
             view,
             openSettings: openProviderSettings,
@@ -304,8 +320,9 @@ export function ProviderUpdatePrimaryNotification() {
       return;
     }
 
-    const activeProviders = providers.filter((provider) =>
-      activeToast.providerInstanceIds.has(provider.instanceId),
+    const activeProviders = filterFreshProviderUpdateSnapshots(
+      providers.filter((provider) => activeToast.providerInstanceIds.has(provider.instanceId)),
+      activeToast.dispatchedAtIso,
     );
     const view = getProviderUpdateProgressToastView({
       providers: activeProviders,
@@ -315,6 +332,7 @@ export function ProviderUpdatePrimaryNotification() {
       return;
     }
 
+    toastManager.close(activeToast.progressToastId);
     addProviderUpdateToast({
       view,
       openSettings: openProviderSettings,

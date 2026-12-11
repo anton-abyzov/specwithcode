@@ -16,6 +16,11 @@ import {
 import { makeCodexFileChangeApprovalGuard } from "./codexFileChangeApprovalGuard.ts";
 import { residentCreditPermission } from "./codexManualCredits.ts";
 import { CodexTurnPlans } from "./codexTurnPlans.ts";
+import {
+  CODEX_BINARY_UPDATED_REASON,
+  codexBinaryReplacement,
+  readCodexBinaryFingerprint,
+} from "./codexBinaryFingerprint.ts";
 import * as Clock from "effect/Clock";
 import {
   subscriptionChangedSince,
@@ -1285,6 +1290,7 @@ const codexSignInExpiredMessage = (machine: string | undefined) =>
 export const CODEX_SIGN_IN_EXPIRED_FAILURE_MESSAGE = codexSignInExpiredMessage(undefined);
 /** Renew a managed sign-in this long before it expires, so no turn starts on a dying token. */
 export const CODEX_ACCESS_RENEW_BEFORE_MS = 10 * 60_000;
+export { CODEX_BINARY_UPDATED_REASON };
 export const CODEX_ACCESS_EXPIRING_REASON =
   "Codex's sign-in is about to expire; its process is replaced with a renewed one before the next turn.";
 
@@ -2042,13 +2048,21 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                     }),
                 ),
               );
+        const effectiveSettings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const effectiveEnvironment = resolvedRuntime?.environment ?? adapterOptions.environment;
+        const binaryCommand = effectiveSettings.binaryPath || "codex";
+        const openedBinaryFingerprint = yield* readCodexBinaryFingerprint(
+          fileSystem,
+          binaryCommand,
+          effectiveEnvironment,
+        );
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          settings: effectiveSettings,
+          environment: effectiveEnvironment,
         });
         const additionalContextByThread = yield* Ref.make(
           new Map<
@@ -7364,10 +7378,25 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
                 : null,
           ),
           ...((adapterOptions.subscriptionKey === undefined || openedSubscription === undefined) &&
-          resolvedRuntime?.accessExpiresAt == null
+          resolvedRuntime?.accessExpiresAt == null &&
+          openedBinaryFingerprint === null
             ? {}
             : {
                 replaceWhenIdle: Effect.gen(function* () {
+                  if (openedBinaryFingerprint !== null) {
+                    const currentBinaryFingerprint = yield* readCodexBinaryFingerprint(
+                      fileSystem,
+                      binaryCommand,
+                      effectiveEnvironment,
+                    );
+                    const binaryUpdated = codexBinaryReplacement(
+                      openedBinaryFingerprint,
+                      currentBinaryFingerprint,
+                    );
+                    if (binaryUpdated !== null) {
+                      return binaryUpdated;
+                    }
+                  }
                   const processExpiresAt = resolvedRuntime?.accessExpiresAt ?? null;
                   const expiring = codexAccessExpiryReplacement(
                     processExpiresAt,
