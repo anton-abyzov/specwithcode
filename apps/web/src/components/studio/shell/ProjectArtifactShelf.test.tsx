@@ -57,6 +57,7 @@ vi.mock("./newDesignEntries", () => ({
 }));
 vi.mock("./Tip", () => ({ Tip: ({ children }: { children: unknown }) => children }));
 
+import { useRightPanelStore } from "../../../rightPanelStore";
 import { artifactPreviewCache } from "../../../studio/artifactPreview";
 import { collectProjectArtifacts, type ProjectArtifact } from "../../../studio/projectArtifacts";
 import { ArtifactCard, ProjectArtifactShelf } from "./ProjectArtifactShelf";
@@ -325,5 +326,131 @@ describe("with an observer", () => {
     expect(container.querySelector(".sws-artifact-page-line")?.textContent).toBe("Shelf summary");
     await dwell();
     expect(runtime.reads).not.toHaveBeenCalled();
+  });
+});
+
+describe("a thread's report (1776)", () => {
+  const page = "thread-1-01234567-89ab-4cde-8f01-23456789abcd-html";
+  const withReport = (): ProjectArtifact[] =>
+    collectProjectArtifacts({
+      workspaceRoot: "/work/app",
+      library: {
+        workspaceRoot: "/work/app",
+        specweave: true,
+        hub: null,
+        hubProblem: null,
+        artifacts: [],
+        folders: [],
+        outputs: [
+          {
+            path: "boards/flow.excalidraw",
+            byteLength: 10,
+            modifiedAt: "2026-10-30T10:00:00.000Z",
+            increment: null,
+          },
+        ],
+        reports: [
+          {
+            threadId: "thread-1",
+            attachmentId: page,
+            title: "Morning dashboard",
+            publishedAt: "2026-10-30T11:00:00.000Z",
+          },
+        ],
+      },
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: (id) => ({
+        environmentId: env,
+        threadId: id as ThreadId,
+        title: "Shelf thread",
+      }),
+      pinned: new Set(),
+    });
+  const install = vi.fn(async () => ({ status: "cancelled" as const }));
+  const openThread = vi.fn();
+  const renderCard = (artifact: ProjectArtifact) =>
+    act(async () =>
+      root.render(
+        <ArtifactCard
+          artifact={artifact}
+          environmentId={env}
+          workspaceRoot="/work/app"
+          now={NOW}
+          onOpen={vi.fn()}
+          onPin={vi.fn()}
+          onOpenThread={openThread}
+        />,
+      ),
+    );
+  const menuItems = async (title: string) => {
+    const trigger = container.querySelector<HTMLButtonElement>(`[aria-label="More for ${title}"]`)!;
+    await act(async () => trigger.click());
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  };
+  afterEach(() => {
+    delete (window as { desktopBridge?: unknown }).desktopBridge;
+  });
+
+  it("lists a report as a page and offers Install as app in the desktop app", async () => {
+    (window as { desktopBridge?: unknown }).desktopBridge = { installArtifactApp: install };
+    const report = withReport().find((artifact) => artifact.report !== null)!;
+    expect(report.kind).toBe("page");
+    await renderCard(report);
+    const item = (await menuItems("Morning dashboard")).find((entry) =>
+      entry.textContent?.includes("Install as app"),
+    );
+    expect(item).toBeDefined();
+    await act(async () => item!.click());
+    expect(install).toHaveBeenCalledWith({
+      environmentId: env,
+      threadId: "thread-1",
+      attachmentId: page,
+      title: "Morning dashboard",
+    });
+  });
+
+  it("offers no install for a whiteboard, nor for a report outside the desktop app", async () => {
+    (window as { desktopBridge?: unknown }).desktopBridge = { installArtifactApp: install };
+    const board = withReport().find((artifact) => artifact.kind === "whiteboard")!;
+    await renderCard(board);
+    expect(
+      (await menuItems(board.title)).some((entry) => entry.textContent?.includes("Install as app")),
+    ).toBe(false);
+    await act(async () => root.render(<></>));
+    delete (window as { desktopBridge?: unknown }).desktopBridge;
+    await renderCard(withReport().find((artifact) => artifact.report !== null)!);
+    expect(
+      (await menuItems("Morning dashboard")).some((entry) =>
+        entry.textContent?.includes("Install as app"),
+      ),
+    ).toBe(false);
+  });
+
+  it("opens a report beside its thread", async () => {
+    const report = withReport().find((artifact) => artifact.report !== null)!;
+    await act(async () =>
+      root.render(
+        <ProjectArtifactShelf
+          environmentId={env}
+          workspaceRoot="/work/app"
+          artifacts={[report]}
+          now={NOW}
+          onPin={vi.fn()}
+          onViewAll={vi.fn()}
+          onOpenThread={openThread}
+        />,
+      ),
+    );
+    if (!container.querySelector('[aria-expanded="true"]')) {
+      const toggle = container.querySelector<HTMLButtonElement>("[aria-expanded]");
+      if (toggle) await act(async () => toggle.click());
+    }
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>(".sws-artifact-open")!.click(),
+    );
+    expect(openThread).toHaveBeenCalledWith("thread-1", env);
+    const panel = useRightPanelStore.getState().byThreadKey;
+    expect(JSON.stringify(panel)).toContain(page);
   });
 });

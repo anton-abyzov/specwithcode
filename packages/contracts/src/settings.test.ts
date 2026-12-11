@@ -79,7 +79,7 @@ describe("storage cleanup settings", () => {
       worktreeUnchanged: false,
       browserArtifactsAfterDays: null,
       logsAfterDays: 14,
-      scratchAfterDays: null,
+      scratchAfterDays: 14,
       removeMergedClones: true,
       removeResolvedWorktrees: true,
       homeSizeWarningGb: 50,

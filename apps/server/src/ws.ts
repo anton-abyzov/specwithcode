@@ -2572,6 +2572,15 @@ const layerWsRpc = (
                 { concurrency: "unbounded", discard: true },
               );
             }
+            // An untargeted refresh a person pressed reads on-demand usage too;
+            // a targeted one does so in the registry's refreshInstance.
+            if (!input.refreshModels && input.instanceId === undefined && input.fresh === true) {
+              const instances = yield* providerInstances.listInstances;
+              yield* Effect.forEach(instances, (instance) => instance.refreshUsage ?? Effect.void, {
+                concurrency: "unbounded",
+                discard: true,
+              });
+            }
             let providers = yield* input.cwd !== undefined && input.instanceId !== undefined
               ? providerRegistry.refreshWorkspaceSnapshot({
                   instanceId: input.instanceId,
@@ -2581,6 +2590,8 @@ const layerWsRpc = (
               : input.instanceId !== undefined
                 ? providerRegistry.refreshInstance(input.instanceId, {
                     fresh: input.fresh === true,
+                    // A model refresh below reads usage itself.
+                    readUsage: input.refreshModels !== true,
                   })
                 : providerRegistry.refresh();
             if (input.refreshModels) {
@@ -2607,7 +2618,9 @@ const layerWsRpc = (
                       }),
                   ),
                 );
-                providers = yield* providerRegistry.refreshInstance(instance.instanceId);
+                providers = yield* providerRegistry.refreshInstance(instance.instanceId, {
+                  readUsage: false,
+                });
               }
             }
             return { providers };

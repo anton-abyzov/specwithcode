@@ -49,6 +49,7 @@ import {
 import type { RpcSession } from "../rpc/session.ts";
 import { createModsEnvironmentAtoms } from "./mods.ts";
 import { createOpenModelEnvironmentAtoms } from "./openModels.ts";
+import { createStorageCleanupCommands } from "./storageCleanup.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import {
   applyServerConfigProjection,
@@ -1476,16 +1477,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverCleanOldAppVersions,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
-    getStorageCleanupPlan: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:get-storage-cleanup-plan",
-      tag: WS_METHODS.serverGetStorageCleanupPlan,
-      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
-    runStorageCleanup: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:run-storage-cleanup",
-      tag: WS_METHODS.serverRunStorageCleanup,
-      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
+    ...createStorageCleanupCommands(runtime),
     retryResourceTelemetry: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:retry-resource-telemetry",
       tag: WS_METHODS.serverRetryResourceTelemetry,

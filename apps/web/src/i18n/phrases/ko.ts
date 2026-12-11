@@ -24,6 +24,7 @@ import { allowedDevicesKo } from "./allowedDevices/ko";
 import { featureLoadKo } from "./featureLoad/ko";
 import { connectAdminFiltersKo } from "./connectAdminFilters/ko";
 import { serverListKo } from "./serverList/ko";
+import { storageReclaimKo } from "./storageReclaim/ko";
 
 /** Korean Settings titles and labels. "스레드" for thread, as in the message catalog. */
 export const ko: PhraseCatalog = {
@@ -42,6 +43,7 @@ export const ko: PhraseCatalog = {
   ...featureLoadKo,
   ...connectAdminFiltersKo,
   ...serverListKo,
+  ...storageReclaimKo,
   ...handoffKo,
   ...iphoneKo,
   ...machineLabelsKo,
@@ -449,8 +451,8 @@ export const ko: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "이 프로젝트의 워크트리를 로컬 브랜치 대신 origin의 일치하는 최신 브랜치에서 만듭니다.",
   "Current version of the application.": "애플리케이션의 현재 버전입니다.",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "임시 폴더에서 이 일수 동안 아무것도 바뀌지 않은 폴더를 삭제합니다. 스레드, 프로젝트, 에이전트 세션, 터미널 또는 실행 중인 프로세스가 사용하는 폴더는 항상 유지됩니다. 삭제한 폴더는 어디에도 복사되지 않습니다. 켜기 전까지는 꺼져 있습니다.",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "임시 폴더에서 이 일수 동안 아무것도 바뀌지 않은 폴더를 삭제합니다. 기본값은 14일입니다. 스레드, 프로젝트, 에이전트 세션, 터미널 또는 실행 중인 프로세스가 사용하는 폴더는 항상 유지됩니다. 미디어, 큰 파일 또는 저장되지 않은 Git 작업이 있는 폴더는 자동으로 삭제되지 않습니다. 'ê³µê° íë³´'에 표시되며 직접 결정할 수 있습니다. 삭제한 폴더는 어디에도 복사되지 않습니다.",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "비활성 순환 로그 파일을 이 일수가 지나면 삭제합니다. 현재 로그는 유지됩니다.",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -5138,8 +5140,8 @@ export const ko: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "이 연결로는 이 컴퓨터의 저장 공간을 변경할 수 없습니다.",
   "Delete worktrees of resolved chats": "해결된 채팅의 워크트리 삭제",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "해결되었거나 보관된 채팅의 워크트리를 검증된 Git 무시 빌드 출력(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo)을 포함해 모든 내용이 커밋되고 푸시된 뒤 2일간 활동이 없으면 삭제합니다. 프로젝트에서 자동 워크트리 정리가 켜져 있으면 유지되는 완료된 워크트리도 2일간 활동이 없을 때 유휴 Git 무시 node_modules를 정리합니다(다시 열면 의존성을 다시 설치하세요). 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "해결되었거나 보관된 채팅의 워크트리는 모든 내용이 커밋되고 푸시된 뒤 2일간 활동이 없으면 삭제합니다. 해결되지 않은 채 끝난 채팅의 워크트리는 작업이 푸시된 뒤 7일간 활동이 없으면 삭제합니다. 생성된 빌드 출력은 삭제를 막지 않습니다(dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, 미디어가 없는 build 폴더). 스크린샷, 동영상, 테스트 결과가 있으면 폴더는 계속 유지됩니다. 3일간 사용하지 않은 워크트리의 의존성 설치(node_modules)는 채팅이 열려 있어도 삭제합니다. 다시 열면 의존성을 다시 설치하세요. 브랜치는 남으므로 다시 연 채팅은 폴더를 되찾습니다.",
   "Its pull request merged.": "풀 리퀘스트가 병합되었습니다.",
   "Its pull request closed and every commit is on the remote.":
     "풀 리퀘스트가 닫혔고 모든 커밋이 원격에 있습니다.",

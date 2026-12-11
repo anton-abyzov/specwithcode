@@ -336,6 +336,10 @@
       "types": "./src/state/threadSubagents.ts",
       "default": "./src/state/threadSubagents.ts"
     },
+    "./state/thread-delegation": {
+      "types": "./src/state/threadDelegation.ts",
+      "default": "./src/state/threadDelegation.ts"
+    },
     "./state/thread-settled": {
       "types": "./src/state/threadSettled.ts",
       "default": "./src/state/threadSettled.ts"

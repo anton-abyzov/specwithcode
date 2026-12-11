@@ -1,9 +1,10 @@
-import type { EnvironmentId } from "@specweave-studio/contracts";
+import type { EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import { formatArtifactLink } from "@specweave-studio/shared/artifactLink";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { isWebUrl } from "../../../browser/browserLinkTarget";
+import { useRightPanelStore } from "../../../rightPanelStore";
 import { useOpenLink } from "../../../browser/useOpenLink";
 import { artifactFileEnvironment } from "../../../studio/artifactPreview";
 import type { ProjectArtifact, ProjectArtifactApp } from "../../../studio/projectArtifacts";
@@ -30,6 +31,8 @@ export function useArtifactOpener(
   origin?: string,
   /** The project, so a file of its own folder can be linked to (1728). */
   projectId?: string,
+  /** Opens a thread; a report opens there, pinned in its side panel (1776). */
+  openThread?: (threadId: ThreadId, environmentId: EnvironmentId) => void,
 ) {
   const router = useRouter();
   const openLink = useOpenLink(null);
@@ -46,6 +49,15 @@ export function useArtifactOpener(
   const open = (artifact: ProjectArtifact, siblings: ReadonlyArray<ProjectArtifact> = []) => {
     if (artifact.app) {
       openInstalledApp(artifact.app);
+      return;
+    }
+    if (artifact.report) {
+      if (!openThread) return;
+      const { environmentId: reportEnvironment, threadId, attachmentId, title } = artifact.report;
+      useRightPanelStore
+        .getState()
+        .openPage({ environmentId: reportEnvironment, threadId }, { attachmentId, title });
+      openThread(threadId, reportEnvironment);
       return;
     }
     if (artifact.design) {
@@ -173,6 +185,8 @@ function openInstalledApp(app: ProjectArtifactApp): void {
     threadId: app.threadId,
     attachmentId: app.attachmentId,
     title: app.title,
+    // A file app reopens by its file, not as a new install.
+    ...(app.source === undefined ? {} : { source: app.source }),
   })
     .then((result) => {
       if (result.status === "failed") failed(result.message);

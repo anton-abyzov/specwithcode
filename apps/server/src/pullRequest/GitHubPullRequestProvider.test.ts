@@ -540,6 +540,48 @@ it.effect("does not classify same-repository gates as fork workflow approvals", 
   ),
 );
 
+it.effect("shows a queued Actions workflow as a pending check on the detail and checks reads", () =>
+  Effect.gen(function* () {
+    const provider = yield* make;
+    const input = { cwd: "/w", repository: "acme/web", host: "github.com", number: 7 };
+    const detail = yield* provider.getChangeRequest(input);
+    const queued = {
+      name: "Checks",
+      status: "pending",
+      description: "Workflow queued; its jobs have not all reported yet.",
+      url: "https://github.com/acme/web/actions/runs/9",
+    };
+    expect(detail.checks).toEqual([
+      { name: "Chaos rigs", status: "skipped", description: null, url: null },
+      queued,
+    ]);
+    const read = provider.getChangeRequestChecks;
+    if (read === undefined) return yield* Effect.die("checks read missing");
+    expect((yield* read(input)).checks).toContainEqual(queued);
+  }).pipe(
+    Effect.provide(
+      Layer.mock(GitHubPullRequestCli.GitHubPullRequestCli)({
+        revalidateChecks: (_input, read) => read,
+        getPullRequestDetail: () =>
+          Effect.succeed({
+            ...openDetail,
+            isCrossRepository: false,
+            // As left by the paged check read: checks replaced, suites kept.
+            checks: [{ name: "Chaos rigs", status: "skipped", description: null, url: null }],
+            workflowSuites: [
+              {
+                status: "QUEUED",
+                workflowName: "Checks",
+                url: "https://github.com/acme/web/actions/runs/9",
+              },
+              { status: "COMPLETED", workflowName: "Chaos rigs", url: null },
+            ],
+          }),
+      }),
+    ),
+  ),
+);
+
 it.effect("keeps an unsafe workflow approval scope visible as unknown", () =>
   Effect.gen(function* () {
     const provider = yield* make;

@@ -15,7 +15,14 @@ import type {
 import { parseWhiteboard } from "@specweave-studio/shared/officeWhiteboard";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { FRAME_ESCAPE_METHOD } from "../../../frameEscape";
 import type { WhiteboardFrameHost, WhiteboardTheme } from "../bridge";
+import {
+  isEditableElement,
+  isPlainEscape,
+  openEditorElements,
+  whiteboardEscapeState,
+} from "./escapeState";
 
 /** What a save would change: elements, images and the view settings Excalidraw keeps in a file. */
 function changeKey(
@@ -127,6 +134,34 @@ export function WhiteboardCanvas(props: { readonly host: WhiteboardFrameHost }):
       },
     });
   }, [api, host]);
+
+  // The frame keeps every key, so the viewer around it never sees Escape. Excalidraw
+  // answers it first (a selection, a dialog, text being typed); an Escape that
+  // changed nothing there is reported to the viewer, which closes (1777).
+  useEffect(() => {
+    if (api === null || window.parent === window) return;
+    const editorState = () =>
+      whiteboardEscapeState(api.getAppState(), openEditorElements(document));
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isPlainEscape(event)) return;
+      // Escape in one of the editor's fields leaves the field; the next one closes.
+      const focused = document.activeElement;
+      if (isEditableElement(focused)) return;
+      const before = editorState();
+      // After Excalidraw's own handlers and the state they set: an Escape something
+      // in the editor took (prevented, moved focus, changed its state) stays its own.
+      window.setTimeout(() => {
+        if (event.defaultPrevented || document.activeElement !== focused) return;
+        if (editorState() !== before) return;
+        window.parent.postMessage(
+          { jsonrpc: "2.0", method: FRAME_ESCAPE_METHOD },
+          window.location.origin,
+        );
+      }, 0);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [api]);
 
   if (initialData === null) return null;
   return (

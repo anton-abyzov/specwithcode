@@ -42,6 +42,7 @@ import {
   makeWorktreeCleanupSweep,
   WorktreeSweepProcessCwds,
   type WorktreeSweepMode,
+  type WorktreeSweepOptions,
 } from "./worktreeCleanupSweep.ts";
 
 export const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
@@ -367,11 +368,11 @@ export const sweepFixture = Effect.gen(function* () {
       },
     );
   /** One sweep from a new instance, as each test needs it. */
-  const sweep = (mode: WorktreeSweepMode) =>
+  const sweep = (mode: WorktreeSweepMode, options: WorktreeSweepOptions = {}) =>
     withSweepServices(
       Effect.gen(function* () {
         const run = yield* makeWorktreeCleanupSweep({ liveTerminals: () => hooks.terminals });
-        return yield* run(mode, hooks.settings, yield* Clock.currentTimeMillis);
+        return yield* run(mode, hooks.settings, yield* Clock.currentTimeMillis, options);
       }),
     );
   /** One instance for several sweeps, as the service keeps it. */

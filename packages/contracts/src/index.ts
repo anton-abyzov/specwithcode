@@ -50,6 +50,7 @@ export * from "./googleAccount.ts";
 export * from "./server.ts";
 export * from "./skillDiscovery.ts";
 export * from "./storageCleanupPlan.ts";
+export * from "./storageReclaim.ts";
 export * from "./settings.ts";
 export * from "./agentInstructions.ts";
 export * from "./git.ts";

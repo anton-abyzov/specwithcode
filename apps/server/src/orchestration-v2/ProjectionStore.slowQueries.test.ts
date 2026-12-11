@@ -410,14 +410,15 @@ it.effect(
       const busyIds = (rows: ReadonlyArray<{ readonly thread_id?: unknown }>) =>
         rows.map((row) => String(row.thread_id)).sort();
 
-      // Columns added since the previous statements were frozen (1737): the rest
-      // of each row must still match them.
+      // Columns added since the previous statements were frozen (1737, 1778): the
+      // rest of each row must still match them.
       const comparable = (rows: ReadonlyArray<Record<string, unknown>>) =>
         JSON.stringify(
           rows.map(
             ({
               blocker_verdict_message_at: _verdictAt,
               blocker_verdict_text: _verdictText,
+              lost_background_work_json: _lostWork,
               ...row
             }) => row,
           ),

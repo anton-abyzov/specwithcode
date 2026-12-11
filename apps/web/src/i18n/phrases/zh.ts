@@ -24,6 +24,7 @@ import { allowedDevicesZh } from "./allowedDevices/zh";
 import { featureLoadZh } from "./featureLoad/zh";
 import { connectAdminFiltersZh } from "./connectAdminFilters/zh";
 import { serverListZh } from "./serverList/zh";
+import { storageReclaimZh } from "./storageReclaim/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
@@ -42,6 +43,7 @@ export const zh: PhraseCatalog = {
   ...featureLoadZh,
   ...connectAdminFiltersZh,
   ...serverListZh,
+  ...storageReclaimZh,
   ...handoffZh,
   ...iphoneZh,
   ...machineLabelsZh,
@@ -442,8 +444,8 @@ export const zh: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "从 origin 上最新的匹配分支创建此项目的工作树，而不是从本地分支创建。",
   "Current version of the application.": "应用的当前版本。",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "删除临时文件夹中这么多天未变动的文件夹。会话、项目、智能体会话、终端或运行中的进程正在使用的文件夹始终保留。删除的文件夹不会被复制到任何地方。默认关闭。",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "删除临时文件夹中这么多天未变动的文件夹，默认 14 天。会话、项目、智能体会话、终端或运行中的进程正在使用的文件夹始终保留。包含媒体、大文件或未保存 Git 工作的文件夹永远不会被自动删除，而是列在“释放空间”下由你决定。删除的文件夹不会被复制到任何地方。",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "这么多天后删除不活跃的轮转日志文件。当前日志会保留。",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -5000,8 +5002,8 @@ export const zh: PhraseCatalog = {
   "The check could not finish.": "检查未能完成。",
   "This connection cannot change this machine's storage.": "此连接无法更改这台机器的存储。",
   "Delete worktrees of resolved chats": "删除已解决聊天的工作树",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "在 2 天无活动后，当已解决或已归档聊天的工作树中的所有内容都已提交并推送时，将其删除，包括经验证的 Git 忽略构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）。当项目启用自动工作树清理时，保留的已完成工作树在 2 天无活动后仍会清理闲置的 Git 忽略 node_modules（重新打开时请重新安装依赖）。分支会保留，因此重新打开的聊天会找回其文件夹。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "已解决或已归档聊天的工作树在所有内容都已提交并推送、且 2 天无活动后删除。未解决就结束的聊天，在其工作已推送、且 7 天无活动后删除工作树。生成的构建产物不会阻止删除（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo、DerivedData、.gradle、*.xcodeproj、Generated，以及不含媒体的 build 文件夹）。截图、视频和测试结果仍会保留文件夹。闲置 3 天的工作树中安装的依赖（node_modules）会被删除，即使聊天仍处于打开状态。重新打开时请重新安装依赖。分支会保留，因此重新打开的聊天会找回其文件夹。",
   "Its pull request merged.": "其拉取请求已合并。",
   "Its pull request closed and every commit is on the remote.":
     "其拉取请求已关闭，且所有提交都在远程。",

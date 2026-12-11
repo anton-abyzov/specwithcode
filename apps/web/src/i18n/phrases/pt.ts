@@ -24,6 +24,7 @@ import { allowedDevicesPt } from "./allowedDevices/pt";
 import { featureLoadPt } from "./featureLoad/pt";
 import { connectAdminFiltersPt } from "./connectAdminFilters/pt";
 import { serverListPt } from "./serverList/pt";
+import { storageReclaimPt } from "./storageReclaim/pt";
 
 /** Brazilian Portuguese Settings titles and labels, "você", as in the message catalog. */
 export const pt: PhraseCatalog = {
@@ -42,6 +43,7 @@ export const pt: PhraseCatalog = {
   ...featureLoadPt,
   ...connectAdminFiltersPt,
   ...serverListPt,
+  ...storageReclaimPt,
   ...handoffPt,
   ...iphonePt,
   ...machineLabelsPt,
@@ -452,8 +454,8 @@ export const pt: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "Cria as worktrees deste projeto a partir da branch correspondente mais recente no origin, em vez da branch local.",
   "Current version of the application.": "Versão atual do aplicativo.",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "Excluir as pastas da pasta temporária que não mudaram por esta quantidade de dias. Pastas usadas por uma thread, projeto, sessão de agente, terminal ou processo em execução são sempre mantidas. As pastas excluídas não são copiadas para lugar nenhum. Desligado até você ativar.",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    'Excluir as pastas da pasta temporária que não mudaram por esta quantidade de dias, 14 por padrão. Pastas usadas por uma thread, projeto, sessão de agente, terminal ou processo em execução são sempre mantidas. Uma pasta com mídia, arquivos grandes ou trabalho do Git não salvo nunca é excluída automaticamente. Ela aparece em "Liberar espaço" para você decidir. As pastas excluídas não são copiadas para lugar nenhum.',
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "Excluir arquivos de log rotacionados inativos após esta quantidade de dias. Os logs atuais são mantidos.",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -5200,8 +5202,8 @@ export const pt: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Esta conexão não pode alterar o armazenamento desta máquina.",
   "Delete worktrees of resolved chats": "Excluir worktrees de chats resolvidos",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "Remove a worktree de um chat resolvido ou arquivado após 2 dias sem atividade quando tudo nela estiver commitado e enviado, incluindo saídas de build verificadas ignoradas pelo Git (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Quando um projeto tem a limpeza automática de worktrees ativada, worktrees concluídas que permanecem ainda limpam node_modules ociosos ignorados pelo Git após 2 dias sem atividade (reinstale as dependências se reabrir). A branch fica, então um chat reaberto recebe a pasta de volta.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "Remove a worktree de um chat resolvido ou arquivado após 2 dias sem atividade, quando tudo nela estiver commitado e enviado. Um chat que terminou sem ser resolvido perde a worktree após 7 dias sem atividade, quando o trabalho estiver enviado. Saídas de build geradas nunca impedem a remoção (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated e pastas build sem mídia). Capturas de tela, vídeos e resultados de testes ainda mantêm a pasta. Dependências instaladas (node_modules) em worktrees ociosas por 3 dias são removidas, mesmo com o chat ainda aberto. Reinstale as dependências se reabrir. A branch fica, então um chat reaberto recebe a pasta de volta.",
   "Its pull request merged.": "O pull request foi mesclado.",
   "Its pull request closed and every commit is on the remote.":
     "O pull request foi fechado e todos os commits estão no remoto.",

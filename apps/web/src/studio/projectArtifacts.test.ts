@@ -604,3 +604,183 @@ describe("filterProjectArtifacts", () => {
     expect(chips).toContainEqual({ filter: "whiteboards", count: 0 });
   });
 });
+
+describe("reports from the project's threads (1776)", () => {
+  const page = (thread: string, n: number) =>
+    `${thread}-0000000${n}-0000-4000-8000-00000000000${n}-html`;
+  const library = (
+    reports: NonNullable<ProjectLibrarySnapshot["reports"]>,
+  ): ProjectLibrarySnapshot => ({
+    workspaceRoot: ROOT,
+    specweave: true,
+    hub: null,
+    hubProblem: null,
+    artifacts: [],
+    folders: [],
+    outputs: [],
+    reports,
+  });
+  const threadOf = (id: string) =>
+    id === "elsewhere"
+      ? null
+      : { environmentId: env, threadId: id as ThreadId, title: `Thread ${id}` };
+  const at = "2026-12-10T10:00:00.000Z";
+
+  it("lists a report as a page of its thread, ready to install", () => {
+    const [report] = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(report).toMatchObject({
+      kind: "page",
+      title: "Weekly",
+      updatedAt: Date.parse(at),
+      thread: { threadId: "t1" },
+      report: { environmentId: env, threadId: "t1", attachmentId: page("t1", 1), title: "Weekly" },
+    });
+    expect(artifactFilterOf(report!)).toBe("pages");
+  });
+
+  it("drops a report of another project's thread or with a page id its thread could not mint", () => {
+    const artifacts = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "elsewhere", attachmentId: page("elsewhere", 1), title: "A", publishedAt: at },
+        { threadId: "t1", attachmentId: page("t2", 2), title: "B", publishedAt: at },
+        { threadId: "t1", attachmentId: "../../etc/passwd", title: "C", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(artifacts).toEqual([]);
+  });
+
+  it("lists no report without a lookup for the Library's own machine", () => {
+    const artifacts = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      threadOf,
+      pinned: new Set(),
+    });
+    expect(artifacts).toEqual([]);
+  });
+
+  it("keeps the newer page when one report is named twice", () => {
+    const [report] = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+        {
+          threadId: "t1",
+          attachmentId: page("t1", 2),
+          title: "Weekly",
+          publishedAt: "2026-12-10T12:00:00.000Z",
+        },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+    });
+    expect(report!.report!.attachmentId).toBe(page("t1", 2));
+  });
+
+  it("shows an installed report once, as its app", () => {
+    const artifacts = collectProjectArtifacts({
+      workspaceRoot: ROOT,
+      library: library([
+        { threadId: "t1", attachmentId: page("t1", 1), title: "Weekly", publishedAt: at },
+      ]),
+      designs: [],
+      threadArtifacts: [],
+      reportThreadOf: threadOf,
+      pinned: new Set(),
+      apps: [
+        {
+          installId: "0123456789abcdef0123456789abcdef",
+          name: "Weekly",
+          environmentId: env,
+          threadId: "t1",
+          attachmentId: page("t1", 1),
+          title: "Weekly",
+          installedAt: at,
+        },
+      ],
+    });
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]!.app).not.toBeNull();
+    expect(artifacts[0]!.report).toBeNull();
+  });
+});
+
+describe("a project file installed as an app (1776)", () => {
+  const fileApp = {
+    installId: "fedcba9876543210fedcba9876543210",
+    name: "Brand board",
+    environmentId: env,
+    threadId: "project-file",
+    attachmentId: "project-file",
+    title: "brand.html",
+    installedAt: "2026-12-10T00:00:00.000Z",
+    source: { kind: "project-file" as const, projectId: "p", path: "reports/brand.html" },
+  };
+
+  it("joins the file's own row, which opens the app", () => {
+    const artifacts = collectProjectArtifacts(
+      input({
+        library: library({
+          outputs: [
+            {
+              path: "reports/brand.html",
+              byteLength: 10,
+              modifiedAt: "2026-12-01T00:00:00.000Z",
+              increment: null,
+            },
+          ],
+        }),
+        apps: [fileApp],
+      }),
+    );
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0]!.id).toBe("file:reports/brand.html");
+    expect(artifacts[0]!.path).toBe("reports/brand.html");
+    expect(artifacts[0]!.app?.installId).toBe(fileApp.installId);
+    expect(artifacts[0]!.thread).toBeNull();
+  });
+
+  it("does not hide a thread's report that shares the file's title", () => {
+    const artifacts = collectProjectArtifacts(
+      input({
+        library: {
+          ...library(),
+          reports: [
+            {
+              threadId: "t1",
+              attachmentId: "t1-00000001-0000-4000-8000-000000000001-html",
+              title: "brand.html",
+              publishedAt: "2026-12-02T00:00:00.000Z",
+            },
+          ],
+        },
+        reportThreadOf: (id) => (id === "t1" ? thread("t1", "Brand") : null),
+        apps: [fileApp],
+      }),
+    );
+    expect(artifacts.map((artifact) => artifact.id).toSorted()).toEqual([
+      "file:reports/brand.html",
+      "report:t1:brand.html",
+    ]);
+  });
+});

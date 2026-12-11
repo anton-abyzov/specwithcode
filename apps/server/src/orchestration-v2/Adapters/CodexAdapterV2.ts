@@ -15,6 +15,7 @@ import {
 } from "./codexFileChanges.ts";
 import { makeCodexFileChangeApprovalGuard } from "./codexFileChangeApprovalGuard.ts";
 import { residentCreditPermission } from "./codexManualCredits.ts";
+import { CodexTurnPlans } from "./codexTurnPlans.ts";
 import * as Clock from "effect/Clock";
 import {
   subscriptionChangedSince,
@@ -2409,6 +2410,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         // Native turns Codex reported ended, even after a local finalizer forgot them: a
         // Stop that Codex never confirmed holds the folder change until its turn is here.
         const nativelyEndedTurns = new Set<string>();
+        const turnPlans = new CodexTurnPlans();
         // Turns whose MCP cards are closing: a card registered after the sweep closes at once (1520).
         const closingCardTurns = new Set<string>();
         // The folder-change holds of such Stops, by native turn: its completion releases them.
@@ -4770,6 +4772,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               ...(explanation === undefined ? {} : { explanation }),
               steps,
             });
+            turnPlans.remember(payload.turnId, artifacts);
             yield* emitProviderEvent({
               type: "node.updated",
               driver: CODEX_PROVIDER,
@@ -6560,6 +6563,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               for (const [key, part] of reasoningParts) {
                 if (part.turnId === input.nativeTurnId) reasoningParts.delete(key);
               }
+              for (const event of turnPlans.close(input)) yield* emitProviderEvent(event);
               const nativeThreadId = input.context.providerThread.nativeThreadRef?.nativeId;
               // Codex continues an active goal with another turn, so the run stays
               // open and this turn reads as running until that turn starts.

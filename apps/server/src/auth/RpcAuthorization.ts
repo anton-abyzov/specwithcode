@@ -233,6 +233,9 @@ export const RPC_REQUIRED_SCOPES = {
   // the run removes folders. Both are this machine's storage settings.
   [WS_METHODS.serverGetStorageCleanupPlan]: AuthSettingsWriteScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
+  // Reclaim names the same folders and runs the same removals.
+  [WS_METHODS.serverGetStorageReclaim]: AuthSettingsWriteScope,
+  [WS_METHODS.serverRunStorageReclaim]: AuthSettingsWriteScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,

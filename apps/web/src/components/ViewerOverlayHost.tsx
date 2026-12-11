@@ -22,6 +22,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { useProject, useThreadShell } from "../state/entities";
+import { reportedFrameEscape, shellFrameEscape } from "./frameEscape";
 import {
   InViewerOverlay,
   threadOwnerKey,
@@ -141,12 +142,19 @@ function useEscapeCloses(active: ViewerOverlayEntry | null, close: (key: string)
   const key = active?.key ?? null;
   useEffect(() => {
     if (key === null) return;
+    // A link target steps back to the viewer first, as Back does.
+    const stepBack = () => {
+      const store = useViewerOverlayStore.getState();
+      if (store.linked !== null) store.closeLinked();
+      else close(key);
+    };
+    const overlayElement = () => document.querySelector("[data-viewer-overlay]");
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       // A modified Escape is a shortcut, such as stopping the thread.
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const target = event.target;
-      const overlay = document.querySelector("[data-viewer-overlay]");
+      const overlay = overlayElement();
       // Focus elsewhere (the page behind, a menu portaled out) keeps the key,
       // unless it is the page's body: then the overlay is what is in front.
       if (
@@ -159,13 +167,25 @@ function useEscapeCloses(active: ViewerOverlayEntry | null, close: (key: string)
       if (escapeIsTaken(target)) return;
       event.preventDefault();
       event.stopPropagation();
-      // A link target steps back to the viewer first, as Back does.
-      const store = useViewerOverlayStore.getState();
-      if (store.linked !== null) store.closeLinked();
-      else close(key);
+      stepBack();
     };
+    // A page in a frame (a whiteboard, an HTML file, a render) keeps its keys:
+    // it reports an Escape nothing in it used, and that steps back the same way.
+    const onMessage = (event: MessageEvent) => {
+      if (reportedFrameEscape(event, overlayElement()) !== null) stepBack();
+    };
+    // A PDF reports nothing: the desktop window sends every Escape, and only
+    // one pressed while focus is in the PDF is the viewer's.
+    const stopShellEscape = window.desktopBridge?.onFrameEscape?.(() => {
+      if (shellFrameEscape(overlayElement()) !== null) stepBack();
+    });
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("message", onMessage);
+      stopShellEscape?.();
+    };
   }, [close, key]);
 }
 

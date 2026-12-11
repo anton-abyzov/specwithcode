@@ -79,6 +79,14 @@ export const StorageCleanupPlanItem = Schema.Struct({
    * files with its store, so removing them returns far less than their size.
    */
   bytes: Schema.NullOr(Schema.Number),
+  /**
+   * For a kept chat worktree: the bytes on disk of dependency installs
+   * (`node_modules`) an apply sweep would prune from it now. Files a package
+   * store also hard-links are left out; a copy-on-write clone counts in full,
+   * though its blocks may be shared. Absent when there are none or the size is
+   * unknown; older servers never send it.
+   */
+  dependencyBytes: Schema.optional(Schema.Number),
   /** The chat that owns the folder, when one does. */
   threadId: Schema.NullOr(Schema.String),
   threadTitle: Schema.NullOr(Schema.String),

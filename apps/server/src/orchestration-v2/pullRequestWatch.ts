@@ -17,7 +17,14 @@ const SNIPPET_LENGTH = 200;
 
 export type PullRequestWatchChange =
   | { readonly kind: "checks-failed"; readonly failed: ReadonlyArray<PullRequestCheck> }
-  | { readonly kind: "checks-passed"; readonly count: number; readonly required: boolean }
+  | {
+      readonly kind: "checks-passed";
+      /** Checks that succeeded; skipped and neutral ones are not counted as passed. */
+      readonly count: number;
+      readonly required: boolean;
+      /** Present when some checks in the gate were skipped. */
+      readonly skipped?: number;
+    }
   | { readonly kind: "remarks"; readonly remarks: ReadonlyArray<PullRequestComment> }
   | { readonly kind: "conflicting" };
 
@@ -38,9 +45,11 @@ const isFailedCheck = (check: PullRequestCheck) =>
  * Compares a watched pull request with what its agent was last told. Each check is reported as
  * soon as it fails, so a check that never finishes (an advisory review bot) cannot hold the
  * news back. "Passed" is reported once the checks the base branch requires all passed, or all
- * checks where the host marks none required. Remarks count when someone other than the agent's
- * own account wrote them, so its own replies never wake it. `remarks` is null when the
- * conversation could not be read; remarks then wait for a later pass.
+ * checks where the host marks none required. A gate with no success (every check skipped or
+ * neutral) has not passed: a workflow that has not reported yet can look exactly like that.
+ * Remarks count when someone other than the agent's own account wrote them, so its own replies
+ * never wake it. `remarks` is null when the conversation could not be read; remarks then wait
+ * for a later pass.
  */
 export function evaluatePullRequestWatch(
   watch: ThreadPullRequestWatch,
@@ -64,7 +73,9 @@ export function evaluatePullRequestWatch(
 
     const required = detail.checks.filter((check) => check.required === true);
     const gate = required.length > 0 ? required : detail.checks;
-    const passedNow = gate.every((check) => check.status !== "pending" && !isFailedCheck(check));
+    const succeeded = gate.filter((check) => check.status === "success").length;
+    const passedNow =
+      succeeded > 0 && gate.every((check) => check.status !== "pending" && !isFailedCheck(check));
     const gateNames = gate.map((check) => check.name);
     // A watch saved before passedChecks existed takes the current names, so it does not wake.
     const told = passed && passedChecks.length === 0 ? gateNames : passedChecks;
@@ -72,7 +83,13 @@ export function evaluatePullRequestWatch(
     // required checks, any check counts, and advisory bots keep adding passed ones: no wake.
     const gateGrew = required.length > 0 && gateNames.some((name) => !told.includes(name));
     if (passedNow && (!passed || gateGrew)) {
-      changes.push({ kind: "checks-passed", count: gate.length, required: required.length > 0 });
+      const skipped = gate.filter((check) => check.status === "skipped").length;
+      changes.push({
+        kind: "checks-passed",
+        count: succeeded,
+        required: required.length > 0,
+        ...(skipped > 0 ? { skipped } : {}),
+      });
     }
     passed = passedNow;
     passedChecks = passedNow ? gateNames : [];
@@ -156,7 +173,7 @@ function changeLines(
       ];
     case "checks-passed":
       return [
-        `- All ${change.count} ${change.required ? "required " : ""}${change.count === 1 ? "check" : "checks"} passed${context.commit}.`,
+        `- All ${change.count} ${change.required ? "required " : ""}${change.count === 1 ? "check" : "checks"} passed${context.commit}${change.skipped ? ` (${change.skipped} skipped)` : ""}.`,
       ];
     case "remarks":
       return [
