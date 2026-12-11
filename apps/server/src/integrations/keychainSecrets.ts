@@ -134,13 +134,8 @@ export const makeKeychainStore = (input: {
       ).pipe(
         Effect.flatMap(({ code }) => {
           if (code !== 0) return Effect.succeed(false);
-          // A write that cannot be read back is not kept: the caller stores the
-          // value in the file, and two copies would disagree after the next change.
-          return get(key).pipe(
-            Effect.flatMap((stored) =>
-              stored === value ? Effect.succeed(true) : remove(key).pipe(Effect.as(false)),
-            ),
-          );
+          // `security -i` can exit 0 when the command it read failed, so only the readback counts.
+          return get(key).pipe(Effect.map((stored) => stored === value));
         }),
       );
     },
@@ -159,7 +154,10 @@ export type KeychainSecretLocation = "keychain" | "file";
  *   Keychain is available the read moves it there and removes the file.
  * - Writes to Keychain when available (removing any plaintext file), falling
  *   back to `ServerSecretStore` when the Keychain is unavailable or refuses.
- *   A refused write also drops the Keychain's older copy when it can.
+ *   After a refused write the value is saved to the file first, and only then
+ *   is the Keychain's copy (older, or unverified) dropped when it can be.
+ *   When the file cannot be removed after a Keychain write, it is overwritten
+ *   with the new value, because the file is the copy that is read first.
  * - Removes from both Keychain and `ServerSecretStore`.
  */
 export const makeKeychainSecretStorage = (input: {
@@ -194,13 +192,19 @@ export const makeKeychainSecretStorage = (input: {
       if (keychain.available) {
         const stored = yield* keychain.set(name, value).pipe(Effect.orElseSucceed(() => false));
         if (stored) {
-          yield* secrets.remove(name).pipe(Effect.ignore);
-          return "keychain" as KeychainSecretLocation;
+          const fileGone = yield* secrets.remove(name).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          );
+          if (fileGone) return "keychain" as KeychainSecretLocation;
+          // The file is read first, so one that stays must not hold an older value.
+          yield* secrets.set(name, encoder.encode(value));
+          return "file" as KeychainSecretLocation;
         }
-        // The Keychain may still hold the value this one replaces.
-        yield* keychain.remove(name).pipe(Effect.ignore);
       }
       yield* secrets.set(name, encoder.encode(value));
+      // Only now that the value is saved: the Keychain may hold the one it replaces.
+      if (keychain.available) yield* keychain.remove(name).pipe(Effect.ignore);
       return "file" as KeychainSecretLocation;
     });
 

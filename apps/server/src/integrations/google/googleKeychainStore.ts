@@ -38,5 +38,5 @@ export class GoogleKeychainStore extends Context.Reference<GoogleKeychainStoreSh
   { defaultValue: () => null },
 ) {}
 
-/** Keychain first, `ServerSecretStore` as the fallback; see `makeKeychainSecretStorage`. */
+/** Keychain storage with `ServerSecretStore` as the fallback; see `makeKeychainSecretStorage`. */
 export const makeGoogleOAuthSecretStorage = makeKeychainSecretStorage;
