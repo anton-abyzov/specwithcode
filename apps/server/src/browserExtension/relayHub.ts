@@ -13,6 +13,8 @@
  */
 import type { BrowserExtensionAction, BrowserExtensionProfile } from "@specweave-studio/contracts";
 
+import type { UploadPathCheck } from "./uploadPaths.ts";
+
 export const RELAY_PROTOCOL_VERSION = 1;
 /** Close codes the extension understands. */
 export const CLOSE_REJECTED = 4401;
@@ -295,6 +297,8 @@ export interface BrowserRelayHubOptions {
   readonly onUnpaired?: () => void;
   /** Structured lifecycle hook for logging connect, reconnect, replace, reject, rename and disconnect. */
   readonly onLifecycleEvent?: (event: RelayLifecycleEvent) => void;
+  /** Checks the host files `chrome_upload` reads; without it every upload is refused. */
+  readonly uploadPathCheck?: UploadPathCheck;
 }
 
 /** "Chrome 141" from a user agent; Edge and Brave report their own names. */
@@ -372,6 +376,11 @@ export class BrowserRelayHub {
   constructor(options: BrowserRelayHubOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
+  }
+
+  /** The credential-store check for upload paths, from the server's config. */
+  get uploadPathCheck(): UploadPathCheck | undefined {
+    return this.options.uploadPathCheck;
   }
 
   /** A new socket from an extension. It must say hello with the right token first. */

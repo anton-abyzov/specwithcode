@@ -4,8 +4,16 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+
+import { classifyDestructiveCloudClick } from "@specweave-studio/shared/destructiveCloudAction";
+
+import { agentProtectedPathsForConfig } from "../provider/AgentProtectedPaths.ts";
 import { makeBrowserExtension } from "./BrowserExtension.ts";
 import type { RelaySession, RelaySocket } from "./relayHub.ts";
+import { makeUploadPathCheck } from "./uploadPaths.ts";
 
 export const PNG_1x1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -24,6 +32,17 @@ export interface FakeChrome {
   readonly before: Map<string, (tab: FakeTab | undefined) => void>;
   /** What the element a click targets reads as; null is an element the guard ignores. */
   target: { label: string; context: string; url: string } | null;
+  /** The size of the element a click aims at; 0 by 0 makes the click a DOM click. */
+  box: { width: number; height: number };
+  /** What a key press on the focused element would press; null is a page that cannot be read. */
+  focused: { url: string; items: Array<{ label: string; context: string }> } | null;
+  /**
+   * A control the next agent script clicks, which the page's cloud guard stops
+   * when it reads as guarded and its key is not allowed.
+   */
+  scriptClick: { label: string; context: string; url: string } | null;
+  /** The cloud guard in the page: whether it is set up, what it lets through, what it stopped. */
+  readonly guard: { installed: boolean; allowed: string[]; refused: Array<object> };
 }
 
 export interface FakeTab {
@@ -61,6 +80,10 @@ export function connectFake(
     tabs,
     before,
     target: null,
+    box: { width: 5, height: 5 },
+    focused: null,
+    scriptClick: null,
+    guard: { installed: false, allowed: [], refused: [] },
   };
   const reply = (id: number, body: { result?: unknown; error?: string }) =>
     queueMicrotask(() => session.receive(JSON.stringify({ id, ...body })));
@@ -112,6 +135,28 @@ export function connectFake(
             failNext.delete(method);
             return reply(message.id, { error: failure });
           }
+          if (method === "Runtime.evaluate" && typeof args.contextId === "number") {
+            // The cloud guard's own script world.
+            const expression = String(args.expression);
+            const guard = fake.guard;
+            if (expression.includes("swc-cloud-guard-arm")) {
+              const allowed = /const ALLOWED = (\[[^\n]*\]);/.exec(expression)?.[1] ?? "[]";
+              guard.allowed = JSON.parse(allowed) as string[];
+              guard.refused.length = 0;
+              const value = guard.installed ? "present" : "installed";
+              guard.installed = true;
+              return reply(message.id, { result: { result: { value } } });
+            }
+            if (expression.includes("swc-cloud-guard-take")) {
+              guard.allowed = [];
+              return reply(message.id, {
+                result: { result: { value: guard.refused.splice(0, guard.refused.length) } },
+              });
+            }
+            if (expression.includes("swc-cloud-guard-click"))
+              return reply(message.id, { result: { result: { value: true } } });
+            return reply(message.id, { result: { result: { value: null } } });
+          }
           if (method === "Runtime.evaluate") {
             const expression = String(args.expression);
             if (expression === "document.readyState")
@@ -133,18 +178,32 @@ export function connectFake(
               });
             if (expression.includes("swc-describe-target"))
               return reply(message.id, { result: { result: { value: fake.target } } });
+            if (expression.includes("swc-describe-focused"))
+              return reply(message.id, { result: { result: { value: fake.focused } } });
             if (expression.includes("scrollIntoView"))
               return reply(message.id, {
-                result: { result: { value: { found: true, x: 10, y: 20, width: 5, height: 5 } } },
+                result: { result: { value: { found: true, x: 10, y: 20, ...fake.box } } },
               });
             if (expression.includes("new DataTransfer"))
               return reply(message.id, {
                 result: { result: { value: { given: expression.match(/"name":/g)?.length ?? 0 } } },
               });
-            if (expression === "throw")
+            const click = fake.scriptClick;
+            if (click !== null && !expression.includes("swc-") && fake.guard.installed) {
+              // The page's guard stops a script's click it reads as guarded.
+              const held = classifyDestructiveCloudClick(click);
+              if (held !== null && !fake.guard.allowed.includes(held.key))
+                fake.guard.refused.push(click);
+            }
+            if (expression === "throw" || expression.startsWith("throw "))
               return reply(message.id, {
                 result: {
-                  exceptionDetails: { text: "Uncaught", exception: { description: "Boom" } },
+                  exceptionDetails: {
+                    text: "Uncaught",
+                    exception: {
+                      description: expression === "throw" ? "Boom" : expression.slice(6),
+                    },
+                  },
                 },
               });
             return reply(message.id, { result: { result: { value: 42 } } });
@@ -164,6 +223,10 @@ export function connectFake(
                 entries: [{ id: tab?.entry ?? 0, url: tab?.url ?? "", title: tab?.title ?? "" }],
               },
             });
+          if (method === "Page.getFrameTree")
+            return reply(message.id, { result: { frameTree: { frame: { id: "main" } } } });
+          if (method === "Page.createIsolatedWorld")
+            return reply(message.id, { result: { executionContextId: 7 } });
           if (method === "Page.getLayoutMetrics")
             return reply(message.id, {
               result: {
@@ -198,9 +261,30 @@ export function connectFake(
   return fake as FakeChrome;
 }
 
+/** A data home laid out like the server's: `baseDir` holds the fleet file, `stateDir` the stores. */
+export function dataHome(stateDir: string) {
+  const config = {
+    baseDir: NodePath.dirname(stateDir),
+    stateDir,
+    secretsDir: NodePath.join(stateDir, "secrets"),
+  };
+  return { config, protectedPaths: agentProtectedPathsForConfig(config, NodePath) };
+}
+
+const fileSystem = Effect.runSync(Effect.provide(FileSystem.FileSystem, NodeFileSystem.layer));
+
 export function setup() {
-  const stateDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-browser-"));
-  const extension = makeBrowserExtension({ stateDir, port: 8319, machineName: "mac" });
+  const baseDir = NodeFS.realpathSync(
+    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-browser-")),
+  );
+  const stateDir = NodePath.join(baseDir, "userdata");
+  NodeFS.mkdirSync(stateDir);
+  const extension = makeBrowserExtension({
+    stateDir,
+    port: 8319,
+    machineName: "mac",
+    uploadPathCheck: makeUploadPathCheck(fileSystem, dataHome(stateDir).protectedPaths),
+  });
   const code = extension.pairing(false).pairingCode;
   const json = JSON.parse(
     Buffer.from(code.slice("swc-chrome:1:".length), "base64url").toString("utf8"),

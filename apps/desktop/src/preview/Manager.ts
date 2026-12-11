@@ -32,7 +32,11 @@ import type {
 } from "@specweave-studio/contracts";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { matchesKeybindingShortcut } from "@specweave-studio/shared/keybindings";
-import { normalizePreviewUrl } from "@specweave-studio/shared/preview";
+import {
+  isBlockedPreviewUrl,
+  normalizePreviewUrl,
+  PREVIEW_BLOCKED_DESTINATION_MESSAGE,
+} from "@specweave-studio/shared/preview";
 import {
   type BrowserWindow,
   ClipboardItem,
@@ -2087,9 +2091,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const navigate = Effect.fn("PreviewManager.navigate")(function* (tabId: string, rawUrl: string) {
-    const url = yield* attempt({ operation: "navigate.normalizeUrl", tabId }, () =>
-      normalizePreviewUrl(rawUrl),
-    );
+    const url = yield* attempt({ operation: "navigate.normalizeUrl", tabId }, () => {
+      const normalized = normalizePreviewUrl(rawUrl);
+      if (isBlockedPreviewUrl(normalized)) throw new Error(PREVIEW_BLOCKED_DESTINATION_MESSAGE);
+      return normalized;
+    });
     const updatedAt = yield* currentIso;
     const pending = yield* SynchronizedRef.modify(tabsRef, (tabs) => {
       const current = tabs.get(tabId);

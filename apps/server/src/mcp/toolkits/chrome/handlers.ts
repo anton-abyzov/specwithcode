@@ -148,15 +148,15 @@ const perform = (
     case "chrome_click":
       return tools.click(threadId, input, { approvedCloudAction });
     case "chrome_type":
-      return tools.type(threadId, input);
+      return tools.type(threadId, input, { approvedCloudAction });
     case "chrome_press":
-      return tools.press(threadId, input);
+      return tools.press(threadId, input, { approvedCloudAction });
     case "chrome_upload":
       return tools.upload(threadId, input);
     case "chrome_screenshot":
       return tools.screenshot(threadId, input);
     case "chrome_evaluate":
-      return tools.evaluateExpression(threadId, input);
+      return tools.evaluateExpression(threadId, input, { approvedCloudAction });
     case "chrome_close":
       return tools.close(threadId, input);
   }
@@ -445,6 +445,32 @@ const uploadStaysLocal = new BrowserExtensionToolError({
     "chrome_upload works with this machine's Chrome only. Pair a Chrome profile here, or run the thread on the machine that has the Chrome.",
 });
 
+/**
+ * The actions the machine with the Chrome holds when they would delete or
+ * shut down a cloud project or account: a click, a key that presses the
+ * focused control, a typed submit and a script's click (1679).
+ */
+const HELD_ACTIONS: ReadonlySet<ChromeToolName> = new Set([
+  "chrome_click",
+  "chrome_press",
+  "chrome_type",
+  "chrome_evaluate",
+]);
+
+/**
+ * The held action an error names. Here only the guard's own refusal counts;
+ * another machine's answer is read from its text, which names a real action
+ * on its host or nothing (`parseHeldCloudClick`).
+ */
+const heldIn = (error: unknown) =>
+  isChromeFailure(error)
+    ? error.code === "needs_approval"
+      ? parseHeldCloudClick(error.reason)
+      : null
+    : isFleetFailure(error)
+      ? parseHeldCloudClick(error.message)
+      : null;
+
 /** Runs one chrome_* action as the calling thread, here or on the machine with the Chrome. */
 const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>) =>
   Effect.gen(function* () {
@@ -463,12 +489,13 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
       return yield* runLocal(threadId, action, input);
     }
     const target = yield* route(threadId, named);
-    if (action === "chrome_click") {
-      // A click that would delete or shut down a cloud project or account is
+    if (HELD_ACTIONS.has(action)) {
+      // An action that would delete or shut down a cloud project or account is
       // refused by the machine with the Chrome until the person allowed it on
       // a card in this thread (1679). The approval is read here, from the
-      // thread's own cards, and never from the agent's arguments.
-      const click = (approved?: string) =>
+      // thread's own cards, and never from the agent's arguments. One card
+      // covers the host and kind of resource, whichever tool asked.
+      const act = (approved?: string) =>
         Effect.gen(function* () {
           if (target.kind === "local") return yield* runLocal(threadId, action, input, approved);
           return yield* forward(
@@ -480,19 +507,17 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
             approved,
           );
         });
-      return yield* click().pipe(
+      return yield* act().pipe(
         Effect.catch((error) =>
           Effect.gen(function* () {
-            const held = parseHeldCloudClick(
-              isChromeFailure(error) ? error.reason : isFleetFailure(error) ? error.message : "",
-            );
+            const held = heldIn(error);
             if (held === null) return yield* error;
             yield* settleHeldCloudClick(
               scope,
               held,
               target.kind === "remote" ? target.machine.label : undefined,
             );
-            return yield* click(held.key);
+            return yield* act(held.key);
           }),
         ),
       );

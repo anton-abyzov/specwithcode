@@ -1144,9 +1144,32 @@ describe("Continue here on a machine that holds a copy", () => {
       expect(b.launches).toHaveLength(0);
       expect(leaseOf(a, t1)?.state).toBe("active");
 
-      // The source answers again: it hands the thread over under its own record.
+      // A narrower caller cannot pull a full-access checkpoint.
       rig.network.rule = null;
-      const result = yield* b.moves.continueHere(input, { byAgent: true });
+      const capped = yield* b.moves
+        .continueHere(input, {
+          byAgent: true,
+          callerLimits: { runtimeMode: "auto", interactionMode: "default" },
+        })
+        .pipe(Effect.flip);
+      expect(capped.code).toBe("invalid");
+      expect(capped.message).toContain("exceeds this caller's");
+      expect(b.launches).toHaveLength(0);
+
+      const planCapped = yield* b.moves
+        .continueHere(input, {
+          byAgent: true,
+          callerLimits: { runtimeMode: "full-access", interactionMode: "plan" },
+        })
+        .pipe(Effect.flip);
+      expect(planCapped.code).toBe("invalid");
+      expect(b.launches).toHaveLength(0);
+
+      // The source answers again: a caller whose limits cover the checkpoint pulls it.
+      const result = yield* b.moves.continueHere(input, {
+        byAgent: true,
+        callerLimits: { runtimeMode: "full-access", interactionMode: "default" },
+      });
       expect(b.launches.map((launch) => launch.threadId)).toEqual([result.threadId]);
       expect(transferOf(a, t1)).toMatchObject({ trigger: { kind: "pull" } });
       expect(takeovers(rig)).toHaveLength(1);

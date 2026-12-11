@@ -1103,7 +1103,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   // Looks for installed agents once at start, and turns on the signed-in ones nobody decided on.
   ProviderDiscovery.layer,
-  ReplayMarkers.layer,
+  // The assistant's "Use all my projects" button (1687) needs the same
+  // ProjectActionRequests and ProjectService instances layerOrchestrationApplication provides below.
+  Layer.merge(ReplayMarkers.layer, AssistantReachRpc.layerRpcHandlers),
 ).pipe(
   // Core Services
   Layer.provideMerge(layerOrchestrationApplication),
@@ -1229,10 +1231,6 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(PersonalDataStatus.layerRpcHandlers),
   Layer.provideMerge(AppVersionsRpc.layerRpcHandlers),
   Layer.provideMerge(CoordinatorMessageRpc.layerRpcHandlers),
-  // The assistant's "Use all my projects" button (1687). Requirements left open:
-  // the runtime graph below provides the same ProjectActionRequests instance
-  // the orchestrator and the MCP tools use.
-  Layer.provideMerge(AssistantReachRpc.layerRpcHandlers),
   Layer.provideMerge(ComputerUseBroker.layer),
   Layer.provide(NetService.layer),
 );

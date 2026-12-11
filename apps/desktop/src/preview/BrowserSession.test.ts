@@ -18,6 +18,7 @@ const { fromPartition, sessions, showMessageBox } = vi.hoisted(() => ({
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
+      readonly webRequest: { readonly onBeforeRequest: ReturnType<typeof vi.fn> };
     }
   >(),
 }));
@@ -47,6 +48,7 @@ describe("BrowserSession", () => {
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
         setUserAgent: vi.fn(),
+        webRequest: { onBeforeRequest: vi.fn() },
       };
       sessions.set(partition, browserSession);
       return browserSession;
@@ -64,6 +66,32 @@ describe("BrowserSession", () => {
       assert.strictEqual(partition, "persist:studio-preview-f051bb2c68cb7b2fe969");
       assert.strictEqual(first, second);
       assert.strictEqual(fromPartition.mock.calls.length, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("cancels requests to link-local and metadata addresses in every preview session", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      yield* browserSessions.getSession("scope-a");
+      yield* browserSessions.getSession("scope-b", false);
+
+      for (const browserSession of sessions.values()) {
+        assert.strictEqual(browserSession.webRequest.onBeforeRequest.mock.calls.length, 1);
+        const listener = browserSession.webRequest.onBeforeRequest.mock.calls[0]![0] as (
+          details: { url: string },
+          callback: (response: { cancel: boolean }) => void,
+        ) => void;
+        const cancelled = (url: string) => {
+          let cancel: boolean | undefined;
+          listener({ url }, (response) => (cancel = response.cancel));
+          return cancel;
+        };
+        assert.strictEqual(cancelled("http://169.254.169.254/latest/meta-data/"), true);
+        assert.strictEqual(cancelled("ws://[::ffff:a9fe:a9fe]/"), true);
+        assert.strictEqual(cancelled("http://localhost:5173/"), false);
+        assert.strictEqual(cancelled("http://192.168.1.20:3000/"), false);
+      }
+      assert.strictEqual(sessions.size, 2);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -129,6 +157,7 @@ describe("BrowserSession", () => {
           setUserAgent: vi.fn((next: string) => {
             userAgent = next;
           }),
+          webRequest: { onBeforeRequest: vi.fn() },
         };
         sessions.set(partition, browserSession);
         return browserSession;

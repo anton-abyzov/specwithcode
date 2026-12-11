@@ -23,6 +23,7 @@ import {
 } from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -47,6 +48,8 @@ import {
   type RelaySocket,
 } from "./relayHub.ts";
 import { SignInRequests } from "./signInRequests.ts";
+import { makeUploadPathCheck, type UploadPathCheck } from "./uploadPaths.ts";
+import { agentProtectedPathsForConfig } from "../provider/AgentProtectedPaths.ts";
 import {
   BROWSER_EXTENSION_DIR,
   PAIRING_FILE,
@@ -297,6 +300,8 @@ export function makeBrowserExtension(options: {
   readonly chromeInstalled?: () => boolean | undefined;
   /** Structured lifecycle hook for relay connection diagnostics. */
   readonly onLifecycleEvent?: (event: RelayLifecycleEvent) => void;
+  /** The credential-store check `chrome_upload` runs; without it uploads are refused. */
+  readonly uploadPathCheck?: UploadPathCheck;
 }): BrowserExtensionShape {
   const readChromeInstalled = options.chromeInstalled ?? (() => undefined);
   const dir = NodePath.join(options.stateDir, BROWSER_EXTENSION_DIR);
@@ -323,6 +328,7 @@ export function makeBrowserExtension(options: {
     ...(options.onLifecycleEvent === undefined
       ? {}
       : { onLifecycleEvent: options.onLifecycleEvent }),
+    ...(options.uploadPathCheck === undefined ? {} : { uploadPathCheck: options.uploadPathCheck }),
     ...(options.allowHandLoaded === undefined
       ? {}
       : {
@@ -458,10 +464,18 @@ export const layer = Layer.effect(
         runLogSync(Effect.logInfo("browser relay lifecycle", event));
       }
     };
+    // chrome_upload hands host files to a page, so the app's credential stores
+    // are refused there as in preview_upload.
+    const uploadPathCheck = makeUploadPathCheck(
+      yield* FileSystem.FileSystem,
+      agentProtectedPathsForConfig(config, NodePath),
+      Effect.runPromiseWith(yield* Effect.context<never>()),
+    );
     const extension = makeBrowserExtension({
       stateDir: config.stateDir,
       port: config.port,
       machineName: label,
+      uploadPathCheck,
       allowHandLoaded: () => allowHandLoaded,
       chromeInstalled: () =>
         platform === "darwin" ? chromeInstalled(NodeOS.homedir()) : undefined,

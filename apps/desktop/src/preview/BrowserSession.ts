@@ -17,6 +17,7 @@ import {
   makePreviewPermissionConsent,
   type AskPermission,
 } from "./PreviewPermissionConsent.ts";
+import { guardPreviewDestinations } from "./PreviewDestinationGuard.ts";
 
 const PREVIEW_PARTITION_PREFIX = "persist:studio-preview-";
 /**
@@ -246,6 +247,7 @@ export const make = Effect.gen(function* BrowserSessionMake() {
       return Effect.try({
         try: () => {
           const browserSession = session.fromPartition(partition);
+          guardPreviewDestinations(browserSession);
           // The guest keeps Electron's native User-Agent. Rewriting it in any
           // form — even variants that keep the Electron token — makes Cloudflare
           // Turnstile fail its integrity check with error 600010 and recreate

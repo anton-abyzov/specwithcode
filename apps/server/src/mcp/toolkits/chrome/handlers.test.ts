@@ -385,6 +385,88 @@ describe("a click that deletes or shuts down a cloud project (1679)", () => {
       expect(clicksOf(b.chrome)).toBe(1);
     }),
   );
+
+  it.effect(
+    "holds chrome_press and chrome_evaluate with the same person-only card, locally and on another machine",
+    () =>
+      Effect.gen(function* () {
+        const keysOf = (chrome: {
+          readonly calls: ReadonlyArray<{ method: string; params: unknown[] }>;
+        }) =>
+          chrome.calls.filter(
+            (call) =>
+              call.method === "chrome.debugger.sendCommand" &&
+              call.params[1] === "Input.dispatchKeyEvent",
+          ).length;
+
+        // Local Chrome: press and evaluate both raise the person-only card and run after Allow.
+        const localCards = cardThreads();
+        const local = machineA(null, true, localCards.layer);
+        const localChrome = local.chrome!;
+        yield* local.call("t1", "chrome_open", { url: "https://console.cloud.google.com/" });
+        localChrome.focused = {
+          url: SHUT_DOWN.url,
+          items: [{ label: SHUT_DOWN.label, context: SHUT_DOWN.context }],
+        };
+        const heldPress = yield* local.exit("t1", "chrome_press", { key: "Enter" });
+        expect(JSON.stringify(heldPress)).toContain(
+          quoted(PENDING_MESSAGE({ ...HELD, via: "key" })),
+        );
+        expect(localCards.recorded).toHaveLength(1);
+        expect(keysOf(localChrome)).toBe(0);
+
+        localChrome.scriptClick = SHUT_DOWN;
+        const heldEval = yield* local.exit("t1", "chrome_evaluate", {
+          expression: "document.querySelector('button').click()",
+        });
+        expect(JSON.stringify(heldEval)).toContain(
+          quoted(PENDING_MESSAGE({ ...HELD, via: "script" })),
+        );
+        // Same card covers the same host and resource kind.
+        expect(localCards.recorded).toHaveLength(1);
+
+        localCards.answer(ALLOW_LABEL);
+        yield* local.call("t1", "chrome_press", { key: "Enter" });
+        expect(keysOf(localChrome)).toBeGreaterThan(0);
+        yield* local.call("t1", "chrome_evaluate", {
+          expression: "document.querySelector('button').click()",
+        });
+
+        // Remote Chrome: press and evaluate hold on B, show the card on A, and succeed after Allow.
+        const remoteCards = cardThreads();
+        const b = machineB();
+        const a = machineA(b, false, remoteCards.layer);
+        yield* a.call("t1", "chrome_open", { url: "https://console.cloud.google.com/" });
+        b.chrome.focused = {
+          url: SHUT_DOWN.url,
+          items: [{ label: SHUT_DOWN.label, context: SHUT_DOWN.context }],
+        };
+        const remotePress = yield* a.exit("t1", "chrome_press", { key: "Enter" });
+        expect(JSON.stringify(remotePress)).toContain(
+          quoted(PENDING_MESSAGE({ ...HELD, via: "key" })),
+        );
+        expect(remoteCards.recorded).toHaveLength(1);
+        expect(remoteCards.recorded[0]!.questions[0]!.question).toContain("Chrome on Studio B");
+        expect(keysOf(b.chrome)).toBe(0);
+
+        b.chrome.scriptClick = SHUT_DOWN;
+        const remoteEval = yield* a.exit("t1", "chrome_evaluate", {
+          expression: "document.querySelector('button').click()",
+        });
+        expect(JSON.stringify(remoteEval)).toContain(
+          quoted(PENDING_MESSAGE({ ...HELD, via: "script" })),
+        );
+
+        remoteCards.answer(ALLOW_LABEL);
+        yield* a.call("t1", "chrome_press", { key: "Enter" });
+        expect(b.calls.at(-1)!.arguments).toMatchObject({ approvedCloudAction: HELD.key });
+        expect(keysOf(b.chrome)).toBeGreaterThan(0);
+        yield* a.call("t1", "chrome_evaluate", {
+          expression: "document.querySelector('button').click()",
+        });
+        expect(b.calls.at(-1)!.arguments).toMatchObject({ approvedCloudAction: HELD.key });
+      }),
+  );
 });
 
 describe("Chrome on another machine", () => {

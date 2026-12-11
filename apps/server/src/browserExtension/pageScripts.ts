@@ -26,7 +26,7 @@ const ROLE_SELECTOR = [
   "[onclick]",
 ].join(",");
 
-const NAME_OF = `(el) => (el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('title') || el.getAttribute('placeholder') || el.innerText || (el.tagName !== 'INPUT' ? '' : el.value) || el.getAttribute('alt') || el.getAttribute('name') || '').replace(/\\s+/g, ' ').trim().slice(0, 120)`;
+export const NAME_OF = `(el) => (el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('title') || el.getAttribute('placeholder') || el.innerText || (el.tagName !== 'INPUT' ? '' : el.value) || el.getAttribute('alt') || el.getAttribute('name') || '').replace(/\\s+/g, ' ').trim().slice(0, 120)`;
 
 export const MAX_SNAPSHOT_ELEMENTS = 300;
 
@@ -116,6 +116,21 @@ export function locateScript(
 }
 
 export const DESCRIBE_TARGET_MARK = "swc-describe-target";
+export const DESCRIBE_FOCUSED_MARK = "swc-describe-focused";
+
+/** What the cloud-console guard treats as one control a click presses. */
+export const CONTROL_SELECTOR =
+  "button,a[href],[role=button],[role=menuitem],[role=link],input[type=submit],input[type=button]";
+
+/**
+ * `(control) => ({ label, context })`: the control's name and the text of the
+ * dialog that holds it. Needs `nameOf` in scope.
+ */
+export const DESCRIBE_CONTROL = `(control) => {
+  const dialog = control.closest('dialog,[role=dialog],[role=alertdialog],[aria-modal=true],mat-dialog-container,.cdk-overlay-pane');
+  const context = dialog ? (dialog.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 600) : '';
+  return { label: nameOf(control), context };
+}`;
 
 /**
  * What a click would press: the control's name, the text of the dialog that
@@ -127,6 +142,7 @@ export function describeTargetScript(target: ElementTarget): string {
   const ref = ${JSON.stringify(target.ref ?? null)};
   const selector = ${JSON.stringify(target.selector ?? null)};
   const nameOf = ${NAME_OF};
+  const describe = ${DESCRIBE_CONTROL};
   let el = null;
   try {
     el = ref ? document.querySelector('[data-swc-ref="' + CSS.escape(ref) + '"]') : document.querySelector(selector);
@@ -134,10 +150,53 @@ export function describeTargetScript(target: ElementTarget): string {
     return null;
   }
   if (!el) return null;
-  const control = el.closest('button,a[href],[role=button],[role=menuitem],[role=link],input[type=submit],input[type=button]') || el;
-  const dialog = control.closest('dialog,[role=dialog],[role=alertdialog],[aria-modal=true],mat-dialog-container,.cdk-overlay-pane');
-  const context = dialog ? (dialog.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 600) : '';
-  return { label: nameOf(control), context, url: location.href };
+  const control = el.closest(${JSON.stringify(CONTROL_SELECTOR)}) || el;
+  const { label, context } = describe(control);
+  return { label, context, url: location.href };
+})()`;
+}
+
+/**
+ * What a key press on the focused element would press, for the same guard:
+ * the focused control, found through open shadow roots and same-origin
+ * frames, and with `enter`, the default button of the form a focused field
+ * submits. Each item is `{ label, context }`; a focus on no control gives none.
+ */
+export function describeFocusedScript(enter: boolean): string {
+  return `(() => {
+  /* ${DESCRIBE_FOCUSED_MARK} */
+  const nameOf = ${NAME_OF};
+  const describe = ${DESCRIBE_CONTROL};
+  let el = document.activeElement;
+  for (let depth = 0; el && depth < 32; depth++) {
+    if (el.shadowRoot && el.shadowRoot.activeElement) {
+      el = el.shadowRoot.activeElement;
+      continue;
+    }
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+      let inner = null;
+      try {
+        inner = el.contentDocument && el.contentDocument.activeElement;
+      } catch (error) {
+        inner = null;
+      }
+      if (inner) {
+        el = inner;
+        continue;
+      }
+    }
+    break;
+  }
+  const items = [];
+  if (el && typeof el.closest === 'function') {
+    const control = el.closest(${JSON.stringify(CONTROL_SELECTOR)});
+    if (control) items.push(describe(control));
+    if (${JSON.stringify(enter)} && el.tagName === 'INPUT' && !/^(?:button|submit|reset|image)$/i.test(el.type || '') && el.form) {
+      const submit = [...el.form.elements].find((item) => item.matches('button:not([type]),button[type=submit],input[type=submit],input[type=image]'));
+      if (submit) items.push(describe(submit));
+    }
+  }
+  return { url: location.href, items };
 })()`;
 }
 
@@ -180,6 +239,14 @@ const NAMED_KEYS: Record<string, KeyDefinition> = {
   end: { key: "End", code: "End", keyCode: 35 },
   space: { key: " ", code: "Space", keyCode: 32, text: " " },
 };
+
+/** Whether the key presses the focused button or link: Enter, or Space and the like. */
+export const keyActivates = (key: KeyDefinition): boolean =>
+  keySubmits(key) || key.key === " " || key.text === " ";
+
+/** Whether the key is Enter, which also submits the form of a focused field. */
+export const keySubmits = (key: KeyDefinition): boolean =>
+  key.key === "Enter" || key.text === "\r" || key.text === "\n";
 
 /** The CDP key description for a named key or a single character; null when unknown. */
 export function keyDefinition(name: string): KeyDefinition | null {

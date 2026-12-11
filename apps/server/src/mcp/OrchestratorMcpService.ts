@@ -2809,7 +2809,20 @@ const make = Effect.gen(function* () {
   const scheduledTaskRunModes = (task: ScheduledTask) =>
     Effect.gen(function* () {
       const modes = [{ runtimeMode: task.runtimeMode, interactionMode: task.interactionMode }];
-      if (task.threadId === null) return modes;
+      if (task.threadId === null) {
+        // A person's unbound routine takes the project's saved default on first run
+        // (ScheduledTaskService.routineFirstRunMode), so callers must cover that too.
+        if (task.createdBy !== "agent" && Option.isSome(serverSettings)) {
+          const settings = yield* serverSettings.value.getSettings.pipe(
+            Effect.orElseSucceed(() => undefined),
+          );
+          const saved = settings?.projectSettingsOverrides[task.projectId]?.defaultRuntimeMode;
+          if (saved !== undefined) {
+            modes.push({ runtimeMode: saved, interactionMode: task.interactionMode });
+          }
+        }
+        return modes;
+      }
       const bound = yield* threadManagement
         .getThreadShell(task.threadId)
         .pipe(Effect.mapError(threadManagementFailure));
@@ -3476,6 +3489,14 @@ const make = Effect.gen(function* () {
               : bindToCurrentThread && parent !== undefined
                 ? parent.thread.id
                 : null;
+        // Unbinding a person's routine makes its next run launch a fresh thread at
+        // the project's saved default, so verify that mode is still within limits.
+        if (threadId === null && existing.threadId !== null) {
+          for (const modes of yield* scheduledTaskRunModes({ ...existing, threadId: null })) {
+            yield* resolveRuntimeMode(limits.runtimeMode, modes.runtimeMode);
+            yield* resolveInteractionMode(limits.interactionMode, modes.interactionMode);
+          }
+        }
         // Rebinding changes where runs execute, so the workspace strategy must
         // follow: an unbound routine takes the project's "Use worktrees" choice.
         const workspaceStrategy =

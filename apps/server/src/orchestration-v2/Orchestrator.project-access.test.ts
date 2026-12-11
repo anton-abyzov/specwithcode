@@ -75,6 +75,29 @@ it.effect("new project chats use the saved project mode over a stale creation dr
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a system launch keeps its clamped mode instead of taking the project default", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:system-clamped");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-system-clamped"),
+      threadId,
+      projectId,
+      title: "Handoff arrival",
+      modelSelection,
+      runtimeMode: "auto",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "system",
+      creationSource: "server",
+    });
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(projection.thread.runtimeMode, "auto");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("creation waits for the project permission update gate", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
