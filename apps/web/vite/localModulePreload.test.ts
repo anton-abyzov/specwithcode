@@ -42,14 +42,14 @@ describe("firstScreenFiles", () => {
       "assets/main.js",
       "assets/react.js",
       "assets/shared.js",
-      "assets/chat.js",
-      "assets/markdown.js",
       "assets/route.js",
     ]);
   });
 
-  it("leaves lazy features out", () => {
+  it("leaves heavy route and lazy features out", () => {
     const files = firstScreenFiles(chunks, "assets/bootstrap.js");
+    expect(files).not.toContain("assets/chat.js");
+    expect(files).not.toContain("assets/markdown.js");
     expect(files).not.toContain("assets/settings.js");
     expect(files).not.toContain("assets/forms.js");
     expect(files).not.toContain("assets/viewer.js");

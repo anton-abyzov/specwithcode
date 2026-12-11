@@ -815,7 +815,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       case "NetworkChanged":
         return next.network === "offline" ? QUICK_CONNECTION_PROBE_TIMEOUT : undefined;
       case "Wakeup":
-        if (next.reason === "application-active") {
+        if (next.reason === "application-active" || next.reason === "desktop-window-active") {
           return CONNECTION_PROBE_TIMEOUT;
         }
         // A socket opened on the previous network may now be unroutable.

@@ -56,26 +56,8 @@ const UNSET_PICKER_TRIGGER_CLASSNAME = `${SETTINGS_PICKER_TRIGGER_CLASSNAME} h-7
 
 type AdvisorField = keyof AdvisorSettingsValue;
 
-interface AdvisorCapableEnvironment {
-  readonly serverConfig: {
-    readonly environment?: { readonly capabilities: { readonly advisor?: boolean | undefined } };
-  } | null;
-}
-
-/**
- * The section shows only when every selected machine reads the `advisor`
- * setting, so a save never reaches a server that would drop it.
- */
-export function advisorSettingsAvailable(
-  environments: readonly AdvisorCapableEnvironment[],
-): boolean {
-  return (
-    environments.length > 0 &&
-    environments.every(
-      (environment) => environment.serverConfig?.environment?.capabilities.advisor === true,
-    )
-  );
-}
+import { advisorSettingsAvailable } from "./AdvisorSettings.logic";
+export { advisorSettingsAvailable };
 
 /** Rounds and clamps a committed number; null keeps the saved value. */
 export function clampAdvisorNumber(value: number | null, min: number, max: number): number | null {

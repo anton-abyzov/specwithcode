@@ -533,4 +533,67 @@ it.layer(layerTest)("LegacyV1ThreadImporter", (it) => {
       assert.deepStrictEqual(eventsAfterRestart, eventsBeforeRetry);
     }),
   );
+
+  it.effect(
+    "caches native v2 threads in ensureTranscript and invalidates when reconcileShells imports one",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
+        const threadId = ThreadId.make("thread:native-v2-cached");
+
+        // First lookup sees no row in orchestration_v2_legacy_imports and caches the native v2 thread.
+        assert.deepStrictEqual(yield* importer.ensureTranscript(threadId), {
+          importedThreadCount: 0,
+          importedMessageCount: 0,
+        });
+        // Subsequent lookup stays on the fast in-memory cache path.
+        assert.deepStrictEqual(yield* importer.ensureTranscript(threadId), {
+          importedThreadCount: 0,
+          importedMessageCount: 0,
+        });
+
+        // If a legacy shell with the same threadId is later reconciled, the negative cache entry
+        // must be invalidated so ensureTranscript hydrates its transcript.
+        yield* sql`
+        INSERT INTO projection_projects (
+          project_id, title, workspace_root, default_model_selection_json, scripts_json,
+          created_at, updated_at, deleted_at
+        ) VALUES (
+          'project:legacy-cache-invalidation', 'Cache Test', '/tmp/cache-test',
+          '{"instanceId":"codex","model":"gpt-5.4"}', '[]',
+          '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', NULL
+        )
+      `;
+        yield* sql`
+        INSERT INTO projection_threads (
+          thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode,
+          branch, worktree_path, latest_turn_id, created_at, updated_at, archived_at,
+          settled_override, settled_at, unsettled_at, snoozed_until, snoozed_at,
+          pinned_at, pin_order_key, linked_pull_request_json, deleted_at
+        ) VALUES (
+          ${threadId}, 'project:legacy-cache-invalidation', 'Late Legacy Thread',
+          '{"instanceId":"codex","model":"gpt-5.4"}', 'full-access', 'default',
+          'main', '/tmp/cache-test', NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z',
+          NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+        )
+      `;
+        yield* sql`
+        INSERT INTO projection_thread_messages (
+          message_id, thread_id, turn_id, role, text, attachments_json, is_streaming, created_at, updated_at
+        ) VALUES (
+          'message:late:1', ${threadId}, NULL, 'user', 'Hello', '[]', 0,
+          '2026-01-01T01:00:00.000Z', '2026-01-01T01:00:00.000Z'
+        )
+      `;
+        assert.deepStrictEqual(yield* importer.reconcileShells, {
+          importedThreadCount: 1,
+          importedMessageCount: 1,
+        });
+        assert.deepStrictEqual(yield* importer.ensureTranscript(threadId), {
+          importedThreadCount: 1,
+          importedMessageCount: 0,
+        });
+      }),
+  );
 });

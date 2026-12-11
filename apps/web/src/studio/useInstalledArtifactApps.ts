@@ -72,23 +72,38 @@ export function useProjectArtifactApps(
   project: ProjectFileAppScope | null = null,
 ): ReadonlyArray<ProjectArtifactApp> {
   const apps = useInstalledArtifactApps();
-  const threadKey = threads
-    .map((thread) => `${thread.environmentId}\u0000${thread.id}`)
-    .join("\u0001");
+  const matchedKey =
+    apps.length === 0
+      ? ""
+      : (() => {
+          const appKeys = new Set<string>();
+          for (const app of apps) {
+            if (app.source === undefined) {
+              appKeys.add(`${app.environmentId}\u0000${app.threadId}`);
+            }
+          }
+          if (appKeys.size === 0) return "";
+          const matched: string[] = [];
+          for (const thread of threads) {
+            const key = `${thread.environmentId}\u0000${thread.id}`;
+            if (appKeys.has(key)) matched.push(key);
+          }
+          return matched.join("\u0001");
+        })();
   const environmentId = project?.environmentId ?? null;
   const projectId = project?.projectId ?? null;
   return useMemo(
     () =>
       projectArtifactApps(
         apps,
-        threadKey === ""
+        matchedKey === ""
           ? []
-          : threadKey.split("\u0001").map((key) => {
-              const [environmentId, id] = key.split("\u0000") as [string, string];
-              return { environmentId, id };
+          : matchedKey.split("\u0001").map((key) => {
+              const [threadEnvironmentId, id] = key.split("\u0000") as [string, string];
+              return { environmentId: threadEnvironmentId, id };
             }),
         environmentId === null || projectId === null ? null : { environmentId, projectId },
       ),
-    [apps, threadKey, environmentId, projectId],
+    [apps, matchedKey, environmentId, projectId],
   );
 }

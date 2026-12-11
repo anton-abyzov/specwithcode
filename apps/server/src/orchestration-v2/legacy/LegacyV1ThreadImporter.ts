@@ -440,6 +440,25 @@ const make = Effect.gen(function* () {
       );
     });
 
+  // Threads whose transcript import this process has already confirmed —
+  // including native v2 threads with no row in `orchestration_v2_legacy_imports`.
+  // Bounded to avoid unbounded growth on long-lived servers, and invalidated if
+  // `reconcileShells` imports a thread into `orchestration_v2_legacy_imports`.
+  const MAX_CONFIRMED_TRANSCRIPT_THREAD_IDS = 10_000;
+  const confirmedTranscriptThreadIds = new Set<ThreadId>();
+  let legacyImportGeneration = 0;
+
+  const rememberConfirmedTranscript = (threadId: ThreadId) => {
+    confirmedTranscriptThreadIds.delete(threadId);
+    confirmedTranscriptThreadIds.add(threadId);
+    if (confirmedTranscriptThreadIds.size > MAX_CONFIRMED_TRANSCRIPT_THREAD_IDS) {
+      const oldest = confirmedTranscriptThreadIds.values().next().value;
+      if (oldest !== undefined) {
+        confirmedTranscriptThreadIds.delete(oldest);
+      }
+    }
+  };
+
   const reconcileShellsBase = Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);
     const repairRows = yield* sql<LegacyRepairRow>`
@@ -649,6 +668,8 @@ const make = Effect.gen(function* () {
           `;
         }),
       );
+      legacyImportGeneration += 1;
+      confirmedTranscriptThreadIds.delete(thread.id);
       importedThreadCount += 1;
       importedMessageCount += previews.length;
     }
@@ -684,17 +705,11 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  // Threads whose transcript import this process has already confirmed.
-  // `transcript_imported_at` is never reset to NULL, so a positive answer
-  // stays valid for the process lifetime; ensureTranscript runs on most
-  // thread reads and command dispatches, so skipping the lock + lookup here
-  // keeps that path off the database entirely after first confirmation.
-  const confirmedTranscriptThreadIds = new Set<ThreadId>();
-
   const ensureTranscriptBase = (threadId: ThreadId) =>
     transcriptImports.withLock(
       threadId,
       Effect.gen(function* () {
+        const generationBeforeLookup = legacyImportGeneration;
         const imports = yield* sql<LegacyImportRow>`
           SELECT thread_id, transcript_imported_at
           FROM orchestration_v2_legacy_imports
@@ -703,8 +718,8 @@ const make = Effect.gen(function* () {
         `;
         const imported = imports[0];
         if (imported === undefined || imported.transcript_imported_at !== null) {
-          if (imported !== undefined) {
-            confirmedTranscriptThreadIds.add(threadId);
+          if (imported !== undefined || legacyImportGeneration === generationBeforeLookup) {
+            rememberConfirmedTranscript(threadId);
           }
           return { importedThreadCount: 0, importedMessageCount: 0 };
         }
@@ -752,7 +767,7 @@ const make = Effect.gen(function* () {
             last_error = NULL
           WHERE thread_id = ${threadId}
         `;
-        confirmedTranscriptThreadIds.add(threadId);
+        rememberConfirmedTranscript(threadId);
         return {
           importedThreadCount: 1,
           importedMessageCount: missing.length,
@@ -760,19 +775,23 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const ensureTranscript = (threadId: ThreadId) =>
-    confirmedTranscriptThreadIds.has(threadId)
-      ? Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 })
-      : ensureTranscriptBase(threadId).pipe(
-          Effect.mapError(
-            (cause) =>
-              new LegacyV1ThreadImportError({
-                operation: "hydrate transcript for",
-                threadId,
-                cause,
-              }),
-          ),
-        );
+  const ensureTranscript = (threadId: ThreadId) => {
+    if (confirmedTranscriptThreadIds.has(threadId)) {
+      confirmedTranscriptThreadIds.delete(threadId);
+      confirmedTranscriptThreadIds.add(threadId);
+      return Effect.succeed({ importedThreadCount: 0, importedMessageCount: 0 });
+    }
+    return ensureTranscriptBase(threadId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LegacyV1ThreadImportError({
+            operation: "hydrate transcript for",
+            threadId,
+            cause,
+          }),
+      ),
+    );
+  };
 
   const importPendingTranscripts = Effect.gen(function* () {
     const rows = yield* sql<LegacyImportRow>`

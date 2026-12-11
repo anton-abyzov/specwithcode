@@ -34,7 +34,7 @@ import { subscribeDynamic } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
-import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
+import { MAX_RETAINED_THREAD_SNAPSHOTS, THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
@@ -153,6 +153,7 @@ interface ThreadResumeSnapshot {
 interface ThreadResumeCache {
   snapshot: ThreadResumeSnapshot | undefined;
   owner: object | undefined;
+  onRelease?: (() => void) | undefined;
 }
 
 function matchesThreadSnapshot(
@@ -222,7 +223,17 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const environmentId = supervisor.target.environmentId;
   const retained = resumeCache?.snapshot;
   const owner = {};
-  if (resumeCache) resumeCache.owner = owner;
+  if (resumeCache) {
+    resumeCache.owner = owner;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        if (resumeCache.owner === owner) {
+          resumeCache.owner = undefined;
+          resumeCache.onRelease?.();
+        }
+      }),
+    );
+  }
   const cached =
     retained === undefined
       ? yield* cache.loadThread(environmentId, threadId).pipe(
@@ -1148,6 +1159,44 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     ) => Atom.Atom<boolean>;
   },
 ) {
+  const retainedByRegistry = new WeakMap<
+    AtomRegistry.AtomRegistry,
+    Map<string, ThreadResumeCache>
+  >();
+  const evictIdleResumes = (registry: AtomRegistry.AtomRegistry, protectedKey?: string) => {
+    const retained = retainedByRegistry.get(registry);
+    if (!retained || retained.size <= MAX_RETAINED_THREAD_SNAPSHOTS) return;
+    let idleCount = 0;
+    for (const [candidateKey, candidate] of retained) {
+      if (candidateKey !== protectedKey && candidate.owner === undefined) {
+        idleCount += 1;
+      }
+    }
+    if (idleCount <= MAX_RETAINED_THREAD_SNAPSHOTS) return;
+    for (const [candidateKey, candidate] of retained) {
+      if (idleCount <= MAX_RETAINED_THREAD_SNAPSHOTS) break;
+      if (candidateKey === protectedKey || candidate.owner !== undefined) continue;
+      candidate.snapshot = undefined;
+      retained.delete(candidateKey);
+      idleCount -= 1;
+    }
+  };
+  const touchResume = (
+    registry: AtomRegistry.AtomRegistry,
+    key: string,
+    resume: ThreadResumeCache,
+  ) => {
+    let retained = retainedByRegistry.get(registry);
+    if (!retained) {
+      retained = new Map();
+      retainedByRegistry.set(registry, retained);
+    }
+    retained.delete(key);
+    retained.set(key, resume);
+    resume.onRelease = () => evictIdleResumes(registry);
+    evictIdleResumes(registry, key);
+  };
+
   // Cache definitions must outlive collectible live-atom definitions. The
   // registry retains these nodes without retaining environment or RPC scopes.
   const resumeFamily = Atom.family((key: string) =>
@@ -1167,6 +1216,7 @@ export function createEnvironmentThreadStateAtoms<R, E>(
         (get) => {
           get.mount(resumeAtom);
           const resume = get.once(resumeAtom);
+          touchResume(get.registry, key, resume);
           const listedAtom = options?.threadListedAtom?.(environmentId, threadId);
           const live = threadStateChanges(
             environmentId,

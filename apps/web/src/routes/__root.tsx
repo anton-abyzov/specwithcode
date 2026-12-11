@@ -13,7 +13,16 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Check, Copy } from "lucide";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL, APP_VERSION } from "../branding";
 import { resolveServerBackedAppDisplayName } from "../branding.logic";
@@ -74,7 +83,11 @@ import { Button } from "../components/ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { isArtifactAppWindow, isQuickAskWindow, isScreenViewerWindow } from "../lib/projectWindow";
-import { QuickAskLayout } from "../components/quickAsk/QuickAskLayout";
+const QuickAskLayout = lazy(() =>
+  import("../components/quickAsk/QuickAskLayout").then((module) => ({
+    default: module.QuickAskLayout,
+  })),
+);
 import { SidebarProvider } from "../components/ui/sidebar";
 import { UnreachableHostsProvider } from "../studio/unreachableHosts";
 import {
@@ -477,9 +490,11 @@ function QuickAskWindowLayout({ authenticated }: { readonly authenticated: boole
         <EventRouter skipInitialBootstrapNavigation />
         <UnreachableHostsProvider>
           <SidebarProvider defaultOpen={false}>
-            <QuickAskLayout>
-              <Outlet />
-            </QuickAskLayout>
+            <Suspense fallback={null}>
+              <QuickAskLayout>
+                <Outlet />
+              </QuickAskLayout>
+            </Suspense>
           </SidebarProvider>
         </UnreachableHostsProvider>
       </AnchoredToastProvider>

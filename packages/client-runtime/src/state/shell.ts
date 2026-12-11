@@ -329,7 +329,25 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const foregroundResubscriptions = Option.match(wakeups, {
     onNone: () => Stream.never,
     onSome: (service) =>
-      service.changes.pipe(Stream.filter(ConnectionWakeups.shouldResubscribeAfterWakeup)),
+      service.changes.pipe(
+        Stream.filterEffect((reason) => {
+          if (ConnectionWakeups.shouldResubscribeAfterWakeup(reason)) {
+            return Effect.succeed(true);
+          }
+          if (reason !== "desktop-window-active") {
+            return Effect.succeed(false);
+          }
+          // Healthy live or already-synchronizing shells skip resubscribe on
+          // desktop window show; recover streams that ended or errored while live.
+          return SubscriptionRef.get(state).pipe(
+            Effect.map(
+              (current) =>
+                Option.isSome(current.error) ||
+                (current.status !== "live" && current.status !== "synchronizing"),
+            ),
+          );
+        }),
+      ),
   });
 
   yield* setSynchronizing;

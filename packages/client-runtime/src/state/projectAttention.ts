@@ -335,7 +335,7 @@ interface AttentionThreadKeys {
   readonly parent: string | null;
 }
 const memberKey = (environmentId: string, projectId: string) =>
-  JSON.stringify([environmentId, projectId]);
+  `${environmentId}\u0000${projectId}`;
 const threadKeys = new WeakMap<EnvironmentThreadShell, AttentionThreadKeys>();
 function keysOf(thread: EnvironmentThreadShell): AttentionThreadKeys {
   let keys = threadKeys.get(thread);
@@ -348,8 +348,8 @@ function keysOf(thread: EnvironmentThreadShell): AttentionThreadKeys {
         threadId: thread.id,
       }),
       member: memberKey(thread.environmentId, thread.projectId),
-      environmentThread: JSON.stringify([thread.environmentId, thread.id]),
-      parent: parentId ? JSON.stringify([thread.environmentId, parentId]) : null,
+      environmentThread: `${thread.environmentId}\u0000${thread.id}`,
+      parent: parentId ? `${thread.environmentId}\u0000${parentId}` : null,
     };
     threadKeys.set(thread, keys);
   }
@@ -359,25 +359,51 @@ function keysOf(thread: EnvironmentThreadShell): AttentionThreadKeys {
  * A thread list by identity and by machine. Every project on screen aggregates
  * the same list, and an update replaces the list instead of changing it, so
  * the index is built once per list, not once per project.
+ * Keep a tiny bounded MRU cache (not an unbounded WeakMap) so old thread arrays
+ * retained briefly by hidden React Activity trees do not pin multiple full Maps.
  */
 interface AttentionThreadIndex {
-  readonly byKey: ReadonlyMap<string, EnvironmentThreadShell>;
-  readonly byEnvironmentThread: ReadonlyMap<string, readonly EnvironmentThreadShell[]>;
+  readonly activeThreads: readonly EnvironmentThreadShell[];
+  /** Unique thread for `(environmentId, threadId)`, or `null` when ambiguous (>1). */
+  readonly uniqueByEnvironmentThread: ReadonlyMap<string, EnvironmentThreadShell | null>;
 }
-const threadIndexes = new WeakMap<readonly EnvironmentThreadShell[], AttentionThreadIndex>();
+const MAX_CACHED_THREAD_INDEXES = 2;
+const cachedThreadIndexes: Array<{
+  readonly threads: readonly EnvironmentThreadShell[];
+  readonly index: AttentionThreadIndex;
+}> = [];
 function indexThreads(threads: readonly EnvironmentThreadShell[]): AttentionThreadIndex {
-  let index = threadIndexes.get(threads);
-  if (index === undefined) {
-    const byKey = new Map(threads.map((t) => [keysOf(t).identity, t]));
-    const byEnvironmentThread = new Map<string, EnvironmentThreadShell[]>();
-    for (const thread of byKey.values()) {
-      const key = keysOf(thread).environmentThread;
-      const sameThread = byEnvironmentThread.get(key);
-      if (sameThread) sameThread.push(thread);
-      else byEnvironmentThread.set(key, [thread]);
+  for (let i = 0; i < cachedThreadIndexes.length; i += 1) {
+    const entry = cachedThreadIndexes[i]!;
+    if (entry.threads === threads) {
+      if (i > 0) {
+        cachedThreadIndexes.splice(i, 1);
+        cachedThreadIndexes.unshift(entry);
+      }
+      return entry.index;
     }
-    index = { byKey, byEnvironmentThread };
-    threadIndexes.set(threads, index);
+  }
+  const byKey = new Map<string, EnvironmentThreadShell>();
+  for (const t of threads) {
+    byKey.set(keysOf(t).identity, t);
+  }
+  const activeThreads: EnvironmentThreadShell[] = [];
+  const uniqueByEnvironmentThread = new Map<string, EnvironmentThreadShell | null>();
+  for (const thread of byKey.values()) {
+    if (thread.archivedAt == null && thread.deletedAt == null) {
+      activeThreads.push(thread);
+    }
+    const key = keysOf(thread).environmentThread;
+    if (uniqueByEnvironmentThread.has(key)) {
+      uniqueByEnvironmentThread.set(key, null);
+    } else {
+      uniqueByEnvironmentThread.set(key, thread);
+    }
+  }
+  const index: AttentionThreadIndex = { activeThreads, uniqueByEnvironmentThread };
+  cachedThreadIndexes.unshift({ threads, index });
+  if (cachedThreadIndexes.length > MAX_CACHED_THREAD_INDEXES) {
+    cachedThreadIndexes.length = MAX_CACHED_THREAD_INDEXES;
   }
   return index;
 }
@@ -402,7 +428,7 @@ export function aggregateProjectAttention(input: {
 }): ProjectAttention {
   const members = new Map(input.members.map((m) => [memberKey(m.environmentId, m.projectId), m]));
   const keyOf = (t: EnvironmentThreadShell) => keysOf(t).identity;
-  const { byKey, byEnvironmentThread } = indexThreads(input.threads);
+  const { activeThreads, uniqueByEnvironmentThread } = indexThreads(input.threads);
   const roots = new Map<
     string,
     {
@@ -434,11 +460,10 @@ export function aggregateProjectAttention(input: {
   let complete = input.members.length > 0 && input.members.every((m) => m.freshness === "live");
   const staleRoots = new Set<string>();
   const representedThreads = new Set<string>();
-  for (const thread of byKey.values()) {
+  for (const thread of activeThreads) {
     const initialMember = members.get(keysOf(thread).member);
-    if (thread.archivedAt != null || thread.deletedAt != null) continue;
     let current = thread;
-    const visited = new Set<string>();
+    let visited: Set<string> | undefined;
     let root = roots.get(keyOf(current));
     while (
       !root &&
@@ -447,14 +472,16 @@ export function aggregateProjectAttention(input: {
         current.forkedFrom?.type === "run")
     ) {
       const key = keyOf(current);
+      visited ??= new Set<string>();
       if (visited.has(key)) {
         if (initialMember) complete = false;
         break;
       }
       visited.add(key);
       const parentKey = keysOf(current).parent;
-      const candidates = parentKey ? (byEnvironmentThread.get(parentKey) ?? []) : [];
-      const parent = candidates.length === 1 ? candidates[0] : undefined;
+      const parent = parentKey
+        ? (uniqueByEnvironmentThread.get(parentKey) ?? undefined)
+        : undefined;
       if (!parent) {
         if (initialMember) complete = false;
         break;
@@ -468,12 +495,8 @@ export function aggregateProjectAttention(input: {
     representedThreads.add(keysOf(thread).environmentThread);
     const member = members.get(keysOf(root.thread).member)!;
     const leadKey = keysOf(thread).parent;
-    const leads = leadKey ? (byEnvironmentThread.get(leadKey) ?? []) : [];
-    const question = subagentQuestionWait(
-      thread,
-      leads.length === 1 ? leads[0] : undefined,
-      member.coordinatorThreadId,
-    );
+    const lead = leadKey ? (uniqueByEnvironmentThread.get(leadKey) ?? undefined) : undefined;
+    const question = subagentQuestionWait(thread, lead, member.coordinatorThreadId);
     const observation = inheritRootSettlement(
       observeProjectThread(thread, member.freshness, question !== null),
       root.thread,
@@ -515,7 +538,7 @@ export function aggregateProjectAttention(input: {
       }
       if (
         !follower.remoteThreadId ||
-        !representedThreads.has(JSON.stringify([follower.environmentId, follower.remoteThreadId]))
+        !representedThreads.has(`${follower.environmentId}\u0000${follower.remoteThreadId}`)
       )
         complete = false;
     }

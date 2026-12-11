@@ -427,8 +427,8 @@ function CodexArtifactTemplateCard(props: {
 
 const CODE_FENCE_LANGUAGE_REGEX = /(?:^|\s)language-([^\s]+)/;
 const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
-const MAX_HIGHLIGHT_CACHE_ENTRIES = 500;
-const MAX_HIGHLIGHT_CACHE_MEMORY_BYTES = 50 * 1024 * 1024;
+const MAX_HIGHLIGHT_CACHE_ENTRIES = 120;
+const MAX_HIGHLIGHT_CACHE_MEMORY_BYTES = 6 * 1024 * 1024;
 
 interface MarkdownActionFailureContext {
   readonly operation: string;
@@ -447,6 +447,25 @@ const highlightedCodeCache = new LRUCache<string>(
   MAX_HIGHLIGHT_CACHE_ENTRIES,
   MAX_HIGHLIGHT_CACHE_MEMORY_BYTES,
 );
+
+const HIGHLIGHT_CACHE_HIDDEN_EVICT_MS = 2 * 60_000;
+let highlightCacheEvictTimer: ReturnType<typeof setTimeout> | undefined;
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (highlightCacheEvictTimer !== undefined) {
+      clearTimeout(highlightCacheEvictTimer);
+      highlightCacheEvictTimer = undefined;
+    }
+    if (document.visibilityState === "hidden") {
+      highlightCacheEvictTimer = setTimeout(() => {
+        highlightCacheEvictTimer = undefined;
+        if (document.visibilityState !== "hidden") return;
+        highlightedCodeCache.clear();
+      }, HIGHLIGHT_CACHE_HIDDEN_EVICT_MS);
+    }
+  });
+}
 
 function findTaskListMarkerOffset(markdown: string, listItemStart: number): number | null {
   const firstLineEnd = markdown.indexOf("\n", listItemStart);

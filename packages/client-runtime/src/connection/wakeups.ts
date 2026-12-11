@@ -6,6 +6,11 @@ export type ConnectionWakeup =
   | "application-active"
   | "application-active-probe"
   | "application-active-reconnect"
+  // A desktop window came back from being hidden or occluded. Its socket stayed
+  // live in the background, so probing catches silently dead remote sockets and
+  // route/backoff checks still run, without forcing healthy shells and open
+  // threads to resubscribe and flash "Syncing...".
+  | "desktop-window-active"
   | "credentials-changed"
   // The device moved to a different network (another Wi-Fi, Wi-Fi to
   // cellular) while staying online. Saved routes may have changed reach.
@@ -23,7 +28,8 @@ function isApplicationActiveWakeup(reason: ConnectionWakeup): boolean {
   return (
     reason === "application-active" ||
     reason === "application-active-probe" ||
-    reason === "application-active-reconnect"
+    reason === "application-active-reconnect" ||
+    reason === "desktop-window-active"
   );
 }
 
@@ -48,6 +54,8 @@ export function checksBetterRoute(reason: ConnectionWakeup): boolean {
 }
 
 // A long resume replaces the session, and the new session subscribes on its own.
+// A desktop window returning from occlusion probes the live socket and only
+// resubscribes if the probe fails and replaces the session.
 export function shouldResubscribeAfterWakeup(reason: ConnectionWakeup): boolean {
   return reason === "application-active" || reason === "application-active-probe";
 }
