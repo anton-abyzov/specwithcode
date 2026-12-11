@@ -11,18 +11,23 @@ import {
   nodeRuntimeUnavailableMessage,
 } from "@specweave-studio/shared/nodeRuntime";
 import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Clock from "effect/Clock";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type { AvailableCommand, SessionConfigOption } from "@specweave-studio/effect-acp/compat";
-import { supportsAntigravityUsageCommand } from "../antigravityUsageLimits.ts";
+import {
+  ANTIGRAVITY_USAGE_MIN_VERSION,
+  supportsAntigravityUsageCommand,
+} from "../antigravityUsageLimits.ts";
 import type { AcpError } from "@specweave-studio/effect-acp/errors";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
@@ -72,6 +77,9 @@ import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment
 import { withInstanceIdentity } from "./instanceIdentity.ts";
 import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
 import { withGitHubSpawnEnvironment } from "../../sourceControl/gitHubSpawnEnvironment.ts";
+
+/** A quota reading younger than this answers a demand for fresh usage. */
+export const ANTIGRAVITY_USAGE_FRESH_MS = 5 * 60_000;
 
 const DRIVER = ProviderDriverKind.make("antigravity");
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
@@ -343,16 +351,23 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             }
             return Effect.void;
           }).pipe(Effect.forkScoped);
+          let quotaNote: string | undefined;
           const readQuota = Effect.gen(function* () {
             yield* runtime.drainEvents;
-            if (
-              !antigravityAuthUsesBrowser(auth.authMethod) ||
-              !supportsAntigravityUsageCommand(started.initializeResult, true)
-            )
+            if (!antigravityAuthUsesBrowser(auth.authMethod)) {
+              quotaNote = "Google reports quota only for a Google account sign-in, not an API key.";
               return undefined;
+            }
+            if (!supportsAntigravityUsageCommand(started.initializeResult, true)) {
+              quotaNote = `Antigravity agent ${started.initializeResult.agentInfo?.version ?? "of unknown version"} cannot report quota. Version ${ANTIGRAVITY_USAGE_MIN_VERSION.join(".")} or newer can.`;
+              return undefined;
+            }
             // Some agents announce commands after the session/new response.
             yield* Deferred.await(usageAdvertised).pipe(Effect.timeoutOption("2 seconds"));
-            if (!commands?.some((command) => command.name === "usage")) return undefined;
+            if (!commands?.some((command) => command.name === "usage")) {
+              quotaNote = "This Antigravity session did not offer its /usage command.";
+              return undefined;
+            }
             report = "";
             const result = yield* runtime.prompt({ prompt: [{ type: "text", text: "/usage" }] });
             yield* runtime.drainEvents;
@@ -367,6 +382,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             readQuota.pipe(
               Effect.map((report) => ({
                 ...(report !== undefined ? { report } : {}),
+                ...(quotaNote ? { quotaNote } : {}),
                 ...(commands ? { commands } : {}),
                 ...(configOptions ? { configOptions } : {}),
               })),
@@ -572,6 +588,33 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         ),
       );
 
+      // Reading quota starts a disposable agent (a large one-file bundle), so a
+      // demand for fresh usage reuses a reading younger than this and never
+      // runs two reads at once.
+      let usageReadInFlight = false;
+      const refreshUsage = Effect.suspend(() => {
+        if (!enabled || usageReadInFlight || !antigravityAuthUsesBrowser(auth.authMethod)) {
+          return Effect.void;
+        }
+        return Effect.gen(function* () {
+          const snapshot = yield* provider.snapshot.getSnapshot;
+          if (snapshot.auth.status !== "authenticated") return;
+          const limits = snapshot.usageLimits;
+          const checkedAt = limits?.windows.length
+            ? Option.getOrUndefined(
+                Option.map(DateTime.make(limits.checkedAt), DateTime.toEpochMillis),
+              )
+            : undefined;
+          const nowMs = yield* Clock.currentTimeMillis;
+          if (checkedAt !== undefined && nowMs - checkedAt < ANTIGRAVITY_USAGE_FRESH_MS) return;
+          usageReadInFlight = true;
+          yield* refreshModels().pipe(
+            Effect.ignore,
+            Effect.ensuring(Effect.sync(() => (usageReadInFlight = false))),
+          );
+        });
+      });
+
       return {
         instanceId,
         driverKind: DRIVER,
@@ -601,6 +644,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         textGeneration,
         auth: authFlow.controller,
         refreshModels,
+        refreshUsage,
       } satisfies ProviderInstance;
     }),
 };

@@ -38,8 +38,29 @@ export function needsUsageRecheck(state: ModelAvailability, nowMs: number): bool
   }
 }
 
-/** Whether the chip's own state is unsure enough to ask while the picker is closed. */
-export function chipNeedsUsageRecheck(state: ModelAvailability): boolean {
+/**
+ * Providers that only learn usage when the machine starts their agent to read
+ * it (Antigravity's `/usage`). No turn refreshes their reading, so the chip
+ * asks again whenever it has gone old.
+ */
+export const ON_DEMAND_USAGE_DRIVERS: ReadonlySet<string> = new Set(["antigravity"]);
+
+/**
+ * Whether the chip's own state is unsure enough to ask while the picker is
+ * closed. A chip whose provider reads usage on demand asks whenever its
+ * reading is old, as the open picker does.
+ */
+export function chipNeedsUsageRecheck(
+  state: ModelAvailability,
+  options: { readonly readsOnDemand?: boolean; readonly nowMs?: number } = {},
+): boolean {
+  if (
+    options.readsOnDemand === true &&
+    ((state.kind === "unknown" && state.reason === "noWindows") ||
+      needsUsageRecheck(state, options.nowMs ?? Date.now()))
+  ) {
+    return true;
+  }
   return (
     (state.kind === "stale" && state.wasExhausted) ||
     (state.kind === "unknown" && state.reason === "notRead")

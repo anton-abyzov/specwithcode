@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   antigravityPlanLabel,
+  attachAntigravityModelSlugs,
   parseAntigravityQuota,
   supportsAntigravityUsageCommand,
 } from "./antigravityUsageLimits.ts";
@@ -33,7 +34,8 @@ describe("Antigravity usage", () => {
           modelScope: "Sample Group",
           modelIds: ["Example Model A", "Example Model B"],
           kind: "session",
-          label: "Sample Group: Five Hour Limit Remaining",
+          label: "Sample Group: Five Hour",
+          windowDurationMins: 300,
           usedPercent: 62,
           resetsAt: "2031-03-03T02:15:00.000Z",
         }),
@@ -88,5 +90,50 @@ describe("Antigravity usage", () => {
         true,
       ),
     ).toBe(false);
+    for (const [version, supported] of [
+      ["1.5.3", true],
+      ["1.10.0", true],
+      ["2.0.0-rc.1", true],
+      ["1.5.1", false],
+      ["unknown", false],
+    ] as const) {
+      expect(
+        supportsAntigravityUsageCommand(
+          { ...initialize, agentInfo: { name: "antigravity-acp", version } },
+          true,
+        ),
+      ).toBe(supported);
+    }
+  });
+
+  it("names only the kind of a quota service failure", () => {
+    const http = parseAntigravityQuota(
+      '### Quota Limits\n- Unable to retrieve quota status (retrieveUserQuotaSummary failed (HTTP 403): {"project": "example"})',
+      checkedAt,
+    );
+    expect(http.unavailable?.message).toContain("HTTP 403");
+    expect(http.unavailable?.message).not.toContain("example");
+  });
+
+  it("adds the session's model values to the members a group names", () => {
+    const limits = parseAntigravityQuota(
+      [
+        "### Quota Limits",
+        "- **Sample Group**",
+        "  *(Models within this group: Example Model A, Example Model B)*",
+        "  - **Weekly Limit Remaining:** 73% remaining",
+      ].join("\n"),
+      checkedAt,
+    );
+    const mapped = attachAntigravityModelSlugs(limits, [
+      { slug: "example-model-a", name: "Example Model A" },
+      { slug: "unrelated-slug", name: "Unrelated" },
+    ]);
+    expect(mapped.windows[0]?.modelIds).toEqual([
+      "Example Model A",
+      "example-model-a",
+      "Example Model B",
+    ]);
+    expect(attachAntigravityModelSlugs(limits, [])).toBe(limits);
   });
 });

@@ -295,6 +295,29 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   );
 
   it.effect.skipIf(windowsHost)(
+    "a demand for fresh usage reuses a recent reading and reads a stale one again",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ enabled: true, usageFixture: true });
+        const prompts = h.readRequests.pipe(
+          Effect.map(
+            (requests) => requests.filter((request) => request.method === "session/prompt").length,
+          ),
+        );
+        const refreshUsage = h.instance.refreshUsage!;
+        yield* h.refresh();
+        yield* h.refresh();
+        const read = yield* prompts;
+        yield* refreshUsage;
+        expect(yield* prompts).toBe(read);
+        yield* TestClock.adjust("6 minutes");
+        yield* Effect.all([refreshUsage, refreshUsage], { concurrency: "unbounded" });
+        expect(yield* prompts).toBe(read + 1);
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
     "preserves the Node install message when starting a standalone provider",
     () =>
       Effect.gen(function* () {

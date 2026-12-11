@@ -48,6 +48,15 @@ describe("usage re-check", () => {
     expect(chipNeedsUsageRecheck(room(10 * 60_000))).toBe(false);
   });
 
+  it("lets an on-demand chip ask again once its reading is old", () => {
+    const onDemand = { readsOnDemand: true, nowMs: now };
+    expect(chipNeedsUsageRecheck(room(60_000), onDemand)).toBe(false);
+    expect(chipNeedsUsageRecheck(room(6 * 60_000), onDemand)).toBe(true);
+    expect(chipNeedsUsageRecheck({ kind: "unknown", reason: "noWindows" }, onDemand)).toBe(true);
+    expect(chipNeedsUsageRecheck({ kind: "unknown", reason: "notSignedIn" }, onDemand)).toBe(false);
+    expect(chipNeedsUsageRecheck({ kind: "unreported" }, onDemand)).toBe(false);
+  });
+
   it("throttles each instance and skips one already being read", () => {
     const candidates = [
       { instanceId: "codex", state: staleLimit },

@@ -369,6 +369,10 @@ function resetPhrase(resetsAt: number | null, nowMs: number, formatAt?: (ms: num
   return formatAt ? `resets ${formatAt(resetsAt)} (in ${inText})` : `resets in ${inText}`;
 }
 
+/** `Fable` reads "Fable models"; a group already named "Gemini Models" stays as it is. */
+const familyModels = (family: string | null) =>
+  family && /\bmodels$/iu.test(family.trim()) ? family.trim() : `${family} models`;
+
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 function agoPhrase(checkedAt: number, nowMs: number) {
@@ -440,7 +444,7 @@ function ownAvailabilityText(
   const account = `the ${input.account?.trim() || provider} account${identity ? ` (${identity})` : ""}${input.machine ? ` on ${input.machine}` : ""}`;
   const scopeSentence = (window: UsageBinding) =>
     window.scope === "model" && window.family
-      ? `It counts only ${window.family} models.`
+      ? `It counts only ${familyModels(window.family)}.`
       : `Every ${provider} model on the account shares it, including use from other machines and apps.`;
   switch (availability.kind) {
     case "room": {
@@ -474,7 +478,7 @@ function ownAvailabilityText(
         return {
           short: `${window.family} limit reached${reset ? ` · ${reset}` : ""}`,
           label: `${window.name} limit reached${reset ? `, ${reset}` : ""}`,
-          long: `The ${window.name} limit is used up on ${account}, so ${window.family} models can't run ${until}. It counts only ${window.family} models; other ${provider} models still have their own room. ${readSentence(availability.checkedAt, nowMs)}`,
+          long: `The ${window.name} limit is used up on ${account}, so ${familyModels(window.family)} can't run ${until}. It counts only ${familyModels(window.family)}; other ${provider} models still have their own room. ${readSentence(availability.checkedAt, nowMs)}`,
           tone: "full",
         };
       }

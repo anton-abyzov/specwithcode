@@ -19,7 +19,11 @@ import type * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
 import type { AcpSessionRuntimeStartResult } from "./acp/AcpSessionRuntime.ts";
-import { antigravityPlanLabel, parseAntigravityQuota } from "./antigravityUsageLimits.ts";
+import {
+  antigravityPlanLabel,
+  attachAntigravityModelSlugs,
+  parseAntigravityQuota,
+} from "./antigravityUsageLimits.ts";
 import { makeUnavailableUsageLimits } from "./providerUsageLimits.ts";
 import type { CommandProbe } from "./commandWatch.ts";
 import { makeManagedServerProvider } from "./makeManagedServerProvider.ts";
@@ -285,6 +289,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     cwd?: string,
     readCatalog?: Effect.Effect<{
       readonly report?: string;
+      /** Why no `/usage` report was read, for the unavailable message. */
+      readonly quotaNote?: string;
       readonly commands?: ReadonlyArray<EffectAcpSchema.AvailableCommand>;
       readonly configOptions?: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
     }>,
@@ -310,10 +316,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         (!planLabel || planLabel === draft.usageLimits?.planLabel)
           ? draft.usageLimits
           : undefined;
+      const models = buildAntigravityModelsFromSession(
+        catalog?.configOptions
+          ? { configOptions: catalog.configOptions }
+          : started.sessionSetupResult,
+      );
       const observed =
         catalog?.report === undefined
           ? undefined
-          : parseAntigravityQuota(catalog.report, updatedAt);
+          : attachAntigravityModelSlugs(parseAntigravityQuota(catalog.report, updatedAt), models);
       // A failed or skipped read cannot renew the observation time of a prior balance.
       const limits = observed?.windows.length
         ? observed
@@ -323,7 +334,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             makeUnavailableUsageLimits({
               checkedAt: updatedAt,
               reason: "unsupported",
-              message: "This session supplied no quota percentages or reset times.",
+              message:
+                catalog?.quotaNote ?? "This session supplied no quota percentages or reset times.",
             }));
       return {
         authRevision: state.authRevision + 1,
@@ -345,11 +357,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             ...(planLabel ? { planLabel } : {}),
           },
           ...(catalog?.commands ? { slashCommands: nativeCommands(catalog.commands) } : {}),
-          models: buildAntigravityModelsFromSession(
-            catalog?.configOptions
-              ? { configOptions: catalog.configOptions }
-              : started.sessionSetupResult,
-          ),
+          models,
           supportsTextGeneration,
           ...(cwd
             ? {

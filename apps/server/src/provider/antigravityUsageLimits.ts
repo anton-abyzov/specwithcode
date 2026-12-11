@@ -8,7 +8,20 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { makeUnavailableUsageLimits, makeUsageLimits } from "./providerUsageLimits.ts";
 
-/** Only dispatch the slash command on a release whose local dispatch was verified. */
+/** The first release whose `/usage` handler answers before model inference. */
+export const ANTIGRAVITY_USAGE_MIN_VERSION = [1, 5, 2] as const;
+
+function versionAtLeast(version: string, floor: ReadonlyArray<number>): boolean {
+  const parts = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/u.exec(version.trim());
+  if (!parts) return false;
+  for (let index = 0; index < floor.length; index++) {
+    const part = Number(parts[index + 1]);
+    if (part !== floor[index]) return part > floor[index]!;
+  }
+  return true;
+}
+
+/** Only dispatch the slash command on a release at or after the verified one. */
 export function supportsAntigravityUsageCommand(
   initialize: InitializeResponse,
   advertised: boolean,
@@ -16,8 +29,45 @@ export function supportsAntigravityUsageCommand(
   return (
     advertised &&
     initialize.agentInfo?.name === "antigravity-acp" &&
-    initialize.agentInfo.version === "1.5.2"
+    versionAtLeast(initialize.agentInfo.version ?? "", ANTIGRAVITY_USAGE_MIN_VERSION)
   );
+}
+
+const normalizeModelName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/gu, "");
+
+/**
+ * `/usage` names each group's members by display name. Add the session's own
+ * model value for each member whose display name matches, so a window applies
+ * to the slug a turn actually runs.
+ */
+export function attachAntigravityModelSlugs(
+  limits: ServerProviderUsageLimits,
+  models: ReadonlyArray<{ readonly slug: string; readonly name: string }>,
+): ServerProviderUsageLimits {
+  if (models.length === 0) return limits;
+  const byName = new Map<string, string[]>();
+  for (const model of models) {
+    for (const key of [normalizeModelName(model.name), normalizeModelName(model.slug)]) {
+      if (!key) continue;
+      byName.set(key, [...(byName.get(key) ?? []), model.slug]);
+    }
+  }
+  let changed = false;
+  const windows = limits.windows.map((window) => {
+    if (!window.modelIds?.length) return window;
+    const ids = [
+      ...new Set(
+        window.modelIds.flatMap((member) => [
+          member,
+          ...(byName.get(normalizeModelName(member)) ?? []),
+        ]),
+      ),
+    ];
+    if (ids.length === window.modelIds.length) return window;
+    changed = true;
+    return { ...window, modelIds: ids };
+  });
+  return changed ? { ...limits, windows } : limits;
 }
 
 export function antigravityPlanLabel(meta: unknown): string | undefined {
@@ -80,21 +130,35 @@ export function parseAntigravityQuota(
           )
         : undefined;
     const id = [group, name].map((part) => encodeURIComponent(part.toWellFormed())).join("/");
+    const weekly = /^weekly\b/iu.test(name);
+    const fiveHour = /^five[ -]hour\b/iu.test(name);
+    // "Weekly Limit Remaining" names the window, not what is left of it.
+    const short = name.replace(/\s+limit remaining$/iu, "").trim() || name;
     windows.set(id, {
       id,
-      kind: /weekly/i.test(name) ? "weekly" : /five hour/i.test(name) ? "session" : "other",
+      kind: weekly ? "weekly" : fiveHour ? "session" : "other",
+      ...(weekly ? { windowDurationMins: 10_080 } : fiveHour ? { windowDurationMins: 300 } : {}),
       modelScope: group,
-      label: group + ": " + name,
+      label: group + ": " + short,
       ...(modelIds?.length ? { modelIds } : {}),
       usedPercent: 100 - remaining,
       ...(reset ? { resetsAt: reset } : {}),
     });
   }
-  return windows.size
-    ? makeUsageLimits({ checkedAt, windows: windows.values() })
-    : makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "probeFailed",
-        message: "Antigravity returned no readable percentage limits for this account.",
-      });
+  if (windows.size) return makeUsageLimits({ checkedAt, windows: windows.values() });
+  // Name only the kind of failure: the backend's own text may name a project.
+  const failure = /^- Unable to retrieve quota status \(([^\r\n]{1,300})\)$/mu.exec(report)?.[1];
+  const status = failure ? /\(HTTP (\d{3})\)/u.exec(failure)?.[1] : undefined;
+  const cause = status
+    ? `Google's quota service answered HTTP ${status}.`
+    : failure && /^Network connection failed/u.test(failure)
+      ? "Google's quota service could not be reached."
+      : undefined;
+  return makeUnavailableUsageLimits({
+    checkedAt,
+    reason: "probeFailed",
+    message: cause
+      ? `Antigravity could not read this account's quota. ${cause}`
+      : "Antigravity returned no readable percentage limits for this account.",
+  });
 }

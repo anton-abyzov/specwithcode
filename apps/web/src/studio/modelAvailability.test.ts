@@ -537,3 +537,45 @@ describe("accountEmailLine", () => {
     }
   });
 });
+
+describe("Antigravity group quota", () => {
+  const group = (
+    name: string,
+    members: string[],
+    usedPercent: number,
+    resetIn?: number,
+  ): ServerProviderUsageWindow => ({
+    id: `${name}/weekly`,
+    kind: "weekly",
+    label: `${name}: Weekly Limit Remaining`,
+    modelScope: name,
+    modelIds: members,
+    usedPercent,
+    ...(resetIn === undefined ? {} : { resetsAt: iso(now + resetIn) }),
+  });
+  const antigravity = claude(
+    [
+      group("Sample Gemini Group", ["Example Gemini", "example-gemini"], 27, 40 * HOUR),
+      group("Sample Other Group", ["Example Other", "example-other"], 90),
+    ],
+    {
+      instanceId: ProviderInstanceId.make("antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+    },
+  );
+
+  it("reads the chip's model from its own group and keeps the other group's apart", () => {
+    const gemini = modelAvailability({
+      provider: antigravity,
+      model: "example-gemini",
+      nowMs: now,
+    });
+    expect(gemini).toMatchObject({ kind: "room", leftPercent: 73 });
+    expect(availabilityText(gemini, { provider: "Antigravity", nowMs: now }).long).toMatch(
+      /reset/i,
+    );
+    expect(
+      modelAvailability({ provider: antigravity, model: "example-other", nowMs: now }),
+    ).toMatchObject({ kind: "room", leftPercent: 10 });
+  });
+});

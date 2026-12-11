@@ -55,6 +55,7 @@ import {
 import { environmentPresentations } from "../../state/presentation";
 import {
   chipNeedsUsageRecheck,
+  ON_DEMAND_USAGE_DRIVERS,
   CHIP_RECHECK_THROTTLE_MS,
   needsUsageRecheck,
   planUsageRecheck,
@@ -299,8 +300,17 @@ function useUsageRecheck(input: {
   // While the closed chip shows a limit it can't vouch for, ask again each
   // throttle period even when nothing else changes.
   const [tick, setTick] = useState(0);
+  const chipReadsOnDemand =
+    chipInstanceId !== null &&
+    entries.some(
+      (entry) =>
+        entry.instanceId === chipInstanceId && ON_DEMAND_USAGE_DRIVERS.has(entry.snapshot.driver),
+    );
+  // An on-demand chip ticks while it shows, since its reading only ages.
   const chipUnsure =
-    !open && chipInstanceId !== null && chipNeedsUsageRecheck(readState(chipInstanceId, null));
+    !open &&
+    chipInstanceId !== null &&
+    (chipReadsOnDemand || chipNeedsUsageRecheck(readState(chipInstanceId, null)));
   useEffect(() => {
     if (!chipUnsure) return;
     const timer = setInterval(() => setTick((value) => value + 1), CHIP_RECHECK_THROTTLE_MS);
@@ -357,7 +367,8 @@ function useUsageRecheck(input: {
             lastAskedAt,
             inFlight,
             throttleMs: CHIP_RECHECK_THROTTLE_MS,
-            needs: chipNeedsUsageRecheck,
+            needs: (state, at) =>
+              chipNeedsUsageRecheck(state, { readsOnDemand: chipReadsOnDemand, nowMs: at }),
           })
         : [];
     for (const instanceId of due) {
@@ -384,7 +395,17 @@ function useUsageRecheck(input: {
         timeout,
       ]).finally(done);
     }
-  }, [chipInstanceId, connected, entries, environmentId, open, readState, refresh, tick]);
+  }, [
+    chipInstanceId,
+    chipReadsOnDemand,
+    connected,
+    entries,
+    environmentId,
+    open,
+    readState,
+    refresh,
+    tick,
+  ]);
   return checking;
 }
 
