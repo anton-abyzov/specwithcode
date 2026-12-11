@@ -123,7 +123,7 @@ export type ModelAvailability =
       readonly reason: "probeFailed" | "notSignedIn" | "noWindows" | "notRead";
     }
   /** Billed per token (an API key or Bedrock): no subscription quota. */
-  | { readonly kind: "perToken" }
+  | { readonly kind: "perToken"; readonly balanceDetail?: string }
   /**
    * The provider reports no usage. `message` is the machine's reason when it
    * tried and could not read it (for Copilot: which GitHub CLI sign-in is
@@ -184,8 +184,34 @@ export function modelAvailability(input: ModelAvailabilityInput): ModelAvailabil
     return { kind: "offline", machineLabel: input.machineLabel ?? null };
   }
   if (provider === undefined) return { kind: "loading" };
-  if (isPerTokenProvider(provider)) return { kind: "perToken" };
   const limits = provider.usageLimits;
+  if (provider.openModelPreset === "deepseek") {
+    const checkedAt = parseMs(limits?.checkedAt) ?? 0;
+    if (
+      checkedAt < (parseMs(limits?.accountChangedAt) ?? 0) ||
+      (input.previousAccountReadAt != null && checkedAt <= input.previousAccountReadAt)
+    )
+      return { kind: "switching" };
+    const balance = limits?.deepSeekBalance;
+    const amounts = balance?.balances.map(
+      ({ currency, total, granted, toppedUp }) =>
+        `${total} ${currency} remaining (${granted} granted, ${toppedUp} topped up).`,
+    );
+    const detail = balance
+      ? [
+          balance.isAvailable ? "" : "DeepSeek reports this balance is unavailable for use.",
+          ...(amounts ?? []),
+          readSentence(checkedAt, nowMs),
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : (limits?.unavailable?.message ?? "Account balance unavailable.");
+    return {
+      kind: "perToken",
+      balanceDetail: `${detail} DeepSeek reports granted credit in currency. It does not provide a remaining free-token count.`,
+    };
+  }
+  if (isPerTokenProvider(provider)) return { kind: "perToken" };
   if (limits === undefined) {
     if (!SUBSCRIPTION_DRIVERS.has(provider.driver)) return { kind: "unreported" };
     if (provider.auth.status === "unauthenticated") {
@@ -547,7 +573,9 @@ function ownAvailabilityText(
       return {
         short: "Billed per token",
         label: "billed per token",
-        long: `This ${provider} sign-in is billed per token, not to a subscription, so it has no usage limit to show. It is never picked for you.`,
+        long:
+          availability.balanceDetail ??
+          `This ${provider} sign-in bills each turn to the API account.`,
         tone: "muted",
       };
     // No reader here or on another machine knows this account's limit.
@@ -562,7 +590,7 @@ function ownAvailabilityText(
         : {
             short: "Usage unknown",
             label: "usage unknown",
-            long: `${provider} does not report usage limits, so its room is unknown until a turn runs.`,
+            long: `Remaining usage is unavailable for this ${provider} account.`,
             tone: "muted",
           };
     case "offline":
@@ -639,7 +667,7 @@ export function accountEmailLine(provider: string, snapshot: ServerProvider): st
   const email = snapshot.auth.email?.trim();
   return email
     ? `Signed in as ${maskedAccountText(email) ?? "an account without an email"}`
-    : `${provider} does not report an account email`;
+    : `Account email unavailable for this ${provider} sign-in`;
 }
 
 /** Usage refusal text. Model pickers display it as an advisory warning. */
