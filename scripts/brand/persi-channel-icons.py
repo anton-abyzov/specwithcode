@@ -301,9 +301,13 @@ def check() -> int:
             f"{base}-windows.ico",
             f"assets/{name}/app-icon.icon/Assets/emblem.png",
             f"assets/{name}/app-icon.icon/Assets/channel.png",
+            f"assets/{name}/app-icon.icon/icon.json",
             f"apps/mobile/assets/android-splash-icon-{name}.png",
         ]
-        problems += [f"missing {p}" for p in expected if not (ROOT / p).is_file()]
+        missing = [p for p in expected if not (ROOT / p).is_file()]
+        problems += [f"missing {p}" for p in missing]
+        if missing:
+            continue
         if (ROOT / f"assets/{name}/app-icon.icon/Assets/emblem.png").read_bytes() != (PROD / "app-icon.icon/Assets/emblem.png").read_bytes():
             problems.append(f"assets/{name}/app-icon.icon/Assets/emblem.png differs from the production emblem")
         if json.loads((ROOT / f"assets/{name}/app-icon.icon/icon.json").read_text()) != icon_project(name):
