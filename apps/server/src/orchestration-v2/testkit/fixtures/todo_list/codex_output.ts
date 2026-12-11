@@ -36,4 +36,13 @@ export function assertTodoListOutput(
     todoLists.at(-1)?.steps.map((step) => step.status),
     ["completed", "completed", "completed"],
   );
+  // Codex never closes its list: the adapter closes it when the turn completes.
+  assert.deepEqual(
+    projection.nodes.filter((node) => node.kind === "todo_list").map((node) => node.status),
+    ["completed"],
+  );
+  assert.deepEqual(
+    projection.turnItems.filter((item) => item.type === "todo_list").map((item) => item.status),
+    ["completed"],
+  );
 }
