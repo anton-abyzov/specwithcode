@@ -17,7 +17,7 @@ import {
   type PersonalDataAccessStatus,
   PersonalDataLogEntry,
   type PersonalDataSetAccessInput,
-  PersonalDataSource,
+  type PersonalDataSource,
 } from "@specweave-studio/contracts";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Context from "effect/Context";
@@ -38,59 +38,42 @@ export const PERSONAL_DATA_LOG_LIMIT = 200;
 /** A repeat of the same read or refusal within this window is one log line. */
 export const PERSONAL_DATA_LOG_REPEAT_MS = 10 * 60 * 1000;
 
-const SourcesByMachine = Schema.Record(Schema.String, Schema.Array(PersonalDataSource));
-const AccessFile = Schema.fromJsonString(
-  Schema.Struct({
-    version: Schema.Literal(1),
-    grants: SourcesByMachine,
-    requests: SourcesByMachine,
-    /** Oldest first. */
-    log: Schema.Array(PersonalDataLogEntry),
-  }),
-);
-type AccessFile = typeof AccessFile.Type;
-const encodeFile = Schema.encodeSync(AccessFile);
-const EMPTY: AccessFile = { version: 1, grants: {}, requests: {}, log: [] };
-
 /**
- * The file as a newer server may have written it: sources and log lines this
- * server does not know are read as strings and unknown values, then dropped
- * one by one, so a newer source never resets every grant here.
+ * The file as this or a newer server wrote it. Sources and log lines this
+ * server does not know stay as written: they are never read as a grant for a
+ * known source, never shown, and saved back unchanged, so a newer server's
+ * grants, requests and log survive a read or a write here.
  */
-const LenientAccessFile = Schema.fromJsonString(
+const AccessFile = Schema.fromJsonString(
   Schema.Struct({
     version: Schema.Literal(1),
     grants: Schema.Record(Schema.String, Schema.Array(Schema.String)),
     requests: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+    /** Oldest first. */
     log: Schema.Array(Schema.Unknown),
   }),
 );
-const decodeLenientFile = Schema.decodeUnknownOption(LenientAccessFile);
-const isKnownSource = Schema.is(PersonalDataSource);
+type AccessFile = typeof AccessFile.Type;
+const encodeFile = Schema.encodeSync(AccessFile);
+const decodeFile = Schema.decodeUnknownOption(AccessFile);
+const EMPTY: AccessFile = { version: 1, grants: {}, requests: {}, log: [] };
 const decodeLogEntry = Schema.decodeUnknownOption(PersonalDataLogEntry);
 
-const knownSources = (map: Readonly<Record<string, ReadonlyArray<string>>>) => {
-  const kept: Record<string, ReadonlyArray<PersonalDataSource>> = {};
-  for (const [environmentId, sources] of Object.entries(map)) {
-    const known = sources.filter(isKnownSource);
-    if (known.length > 0) kept[environmentId] = known;
-  }
-  return kept;
-};
+/** The log lines this server understands, oldest first. */
+const knownLog = (log: ReadonlyArray<unknown>): ReadonlyArray<PersonalDataLogEntry> =>
+  log.flatMap((entry) => {
+    const decoded = decodeLogEntry(entry);
+    return decoded._tag === "Some" ? [decoded.value] : [];
+  });
 
-/** The saved file, keeping what this server understands; nothing readable is the empty file. */
+/** The known sources in a list, in the app's order. */
+const inOrder = (list: ReadonlyArray<string> | undefined) =>
+  PERSONAL_DATA_SOURCES.filter((source) => (list ?? []).includes(source));
+
+/** The saved file; nothing readable is the empty file. */
 function decodePersonalDataAccessFile(contents: string): AccessFile {
-  const loaded = decodeLenientFile(contents);
-  if (loaded._tag === "None") return EMPTY;
-  return {
-    version: 1,
-    grants: knownSources(loaded.value.grants),
-    requests: knownSources(loaded.value.requests),
-    log: loaded.value.log.flatMap((entry) => {
-      const decoded = decodeLogEntry(entry);
-      return decoded._tag === "Some" ? [decoded.value] : [];
-    }),
-  };
+  const loaded = decodeFile(contents);
+  return loaded._tag === "None" ? EMPTY : loaded.value;
 }
 
 export interface PersonalDataMachine {
@@ -153,9 +136,9 @@ const withValue = <A>(list: ReadonlyArray<A>, value: A) =>
 
 /** The map with one machine's list replaced; a machine left with nothing is dropped. */
 const setList = (
-  map: Readonly<Record<string, ReadonlyArray<PersonalDataSource>>>,
+  map: Readonly<Record<string, ReadonlyArray<string>>>,
   environmentId: string,
-  list: ReadonlyArray<PersonalDataSource>,
+  list: ReadonlyArray<string>,
 ) => {
   const { [environmentId]: _dropped, ...rest } = map;
   return list.length === 0 ? rest : { ...rest, [environmentId]: list };
@@ -192,7 +175,7 @@ const make = Effect.gen(function* () {
     now: DateTime.Utc,
   ): AccessFile => {
     const nowMs = DateTime.toEpochMillis(now);
-    const repeat = file.log.findLast(
+    const repeat = knownLog(file.log).findLast(
       (logged) =>
         logged.environmentId === entry.environmentId &&
         logged.source === entry.source &&
@@ -238,11 +221,7 @@ const make = Effect.gen(function* () {
   });
 
   const allowedSources: PersonalDataAccessShape["allowedSources"] = (environmentId) =>
-    Effect.sync(() =>
-      PERSONAL_DATA_SOURCES.filter((source) =>
-        (state.grants[environmentId] ?? []).includes(source),
-      ),
-    );
+    Effect.sync(() => inOrder(state.grants[environmentId]));
 
   const check: PersonalDataAccessShape["check"] = (input) =>
     Effect.gen(function* () {
@@ -312,16 +291,19 @@ const make = Effect.gen(function* () {
       const own = new Set<string>(
         machines.filter((machine) => machine.ownMachine === true).map((m) => m.environmentId),
       );
+      const log = knownLog(state.log);
       // A machine no longer allowed to run work here still shows what it holds, so it can be taken back.
-      for (const id of [...Object.keys(state.grants), ...Object.keys(state.requests)]) {
-        if (!labels.has(id))
+      // One that holds only sources this server does not know is not shown.
+      for (const [id, list] of [
+        ...Object.entries(state.grants),
+        ...Object.entries(state.requests),
+      ]) {
+        if (!labels.has(id) && inOrder(list).length > 0)
           labels.set(
             id,
-            state.log.findLast((entry) => entry.environmentId === id)?.label ?? "Another machine",
+            log.findLast((entry) => entry.environmentId === id)?.label ?? "Another machine",
           );
       }
-      const inOrder = (list: ReadonlyArray<PersonalDataSource> | undefined) =>
-        PERSONAL_DATA_SOURCES.filter((source) => (list ?? []).includes(source));
       return {
         machines: [...labels].map(([environmentId, label]) => ({
           environmentId: environmentId as EnvironmentId,
@@ -330,7 +312,7 @@ const make = Effect.gen(function* () {
           sources: inOrder(state.grants[environmentId]),
           requested: inOrder(state.requests[environmentId]),
         })),
-        log: state.log.toReversed(),
+        log: log.toReversed(),
       };
     });
 

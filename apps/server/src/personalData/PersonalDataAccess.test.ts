@@ -234,6 +234,62 @@ it.effect("a file a newer server wrote keeps every grant this server knows", () 
   ),
 );
 
+it.effect("a save keeps a newer server's sources and log lines in the file unchanged", () =>
+  withStateDir(
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const filePath = path.join(config.stateDir, PersonalDataAccess.PERSONAL_DATA_ACCESS_FILE);
+      const teamsUsed = {
+        at: "2026-12-10T10:00:00.000Z",
+        environmentId: "env-m4",
+        label: "m4",
+        source: "teams",
+        action: "used",
+      };
+      yield* fs.writeFileString(
+        filePath,
+        JSON.stringify({
+          version: 1,
+          grants: { "env-m4": ["gmail", "teams"], "env-m1": ["teams"] },
+          requests: { "env-m1": ["teams"] },
+          log: [teamsUsed],
+        }),
+      );
+      yield* withService((service) =>
+        Effect.gen(function* () {
+          // A source this server does not know never opens a known one.
+          assert.isFalse(
+            yield* service.check({ ...m1, source: "slack", tool: "studio_slack_search" }),
+          );
+          yield* service.set(
+            { environmentId: m4.environmentId, source: "gmail", change: "revoke" },
+            "m4",
+          );
+          // A machine holding only an unknown source is not listed.
+          assert.deepEqual(
+            (yield* service.status([])).machines.map((machine) => machine.label),
+            ["m1"],
+          );
+        }),
+      );
+      const saved = JSON.parse(yield* fs.readFileString(filePath));
+      assert.deepEqual(saved.grants, { "env-m4": ["teams"], "env-m1": ["teams"] });
+      assert.deepEqual(saved.requests, { "env-m1": ["teams", "slack"] });
+      assert.deepEqual(saved.log[0], teamsUsed);
+      assert.deepEqual(
+        saved.log.map((entry: { source: string; action: string }) => [entry.source, entry.action]),
+        [
+          ["teams", "used"],
+          ["slack", "refused"],
+          ["gmail", "revoked"],
+        ],
+      );
+    }),
+  ),
+);
+
 it("maps each Slack tool to Slack, except its status", () => {
   assert.equal(personalDataSourceOfTool("studio_slack_search"), "slack");
   assert.equal(personalDataSourceOfTool("studio_slack_read_channel"), "slack");
