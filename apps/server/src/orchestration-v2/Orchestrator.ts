@@ -13010,7 +13010,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           payload: updatedParentRun,
         },
       ]);
-      if (nextDelivery !== null) {
+      // An update that drains without holding dispatch would start the successor
+      // at once and cancel it again each stop round. It stays reserved on the
+      // cohort, and startup recovery offers it after the restart.
+      if (
+        nextDelivery !== null &&
+        (!cancelledForUpdate(deliveryRun) || (yield* updateHold.isHeld))
+      ) {
         yield* offerDelegatedCompletionDelivery(threadId, parentRun.id);
       }
     });

@@ -4,6 +4,7 @@ import {
   EventId,
   MessageId,
   NodeId,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   ProjectId,
   ProviderDriverKind,
@@ -14,11 +15,14 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
+import * as ServiceUpdateHold from "../serviceUpdate/ServiceUpdateHold.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProviderContinuationRequests from "./ProviderContinuationRequests.ts";
 import type { ProviderAdapterV2Shape } from "./ProviderAdapter.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
@@ -264,15 +268,13 @@ for (const stop of ["thread.stop", "run.interrupt"] as const) {
 }
 
 /**
- * A parent owes a delegated-completion wake that waits in its queue while a
- * second child still works. The queued wake is cancelled, the second child
- * finishes, and restart recovery runs. Returns both task rows and the cohort.
+ * Seeds a parent that owes a delegated-completion wake for its first task,
+ * queued behind its running turn; with `secondChild` a second child still works.
  */
-const secondChildFinishesAfterQueuedWakeCancel = (cause: Cause) =>
+const seedQueuedWake = (name: string, options: { readonly secondChild: boolean }) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const sink = yield* EventSink.EventSinkV2;
-    const name = `queued-wake-${cause}`;
     const parentThreadId = ThreadId.make(`thread:update-stop:${name}:parent`);
     const childThreadId = ThreadId.make(`thread:update-stop:${name}:child`);
     const firstTaskId = NodeId.make(`node:update-stop:${name}:first-task`);
@@ -391,42 +393,46 @@ const secondChildFinishesAfterQueuedWakeCancel = (cause: Cause) =>
             },
           },
         },
-        {
-          id: EventId.make(`event:update-stop:${name}:child-thread`),
-          type: "thread.created",
-          threadId: childThreadId,
-          occurredAt: now,
-          payload: {
-            createdBy: "agent",
-            creationSource: "server",
-            id: childThreadId,
-            projectId,
-            title: "Child",
-            providerInstanceId: instanceId,
-            modelSelection,
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-            activeProviderThreadId: null,
-            lineage: {
-              parentThreadId,
-              relationshipToParent: "subagent",
-              rootThreadId: parentThreadId,
-            },
-            forkedFrom: { type: "node", nodeId: secondTaskId },
-            createdAt: now,
-            updatedAt: now,
-            archivedAt: null,
-            settledOverride: null,
-            settledAt: null,
-            lastVisitedAt: null,
-            deletedAt: null,
-          },
-        },
         task({ id: firstTaskId, childThreadId: null, finished: true }),
-        task({ id: secondTaskId, childThreadId, finished: false }),
-        childRun("running"),
+        ...(options.secondChild
+          ? ([
+              {
+                id: EventId.make(`event:update-stop:${name}:child-thread`),
+                type: "thread.created",
+                threadId: childThreadId,
+                occurredAt: now,
+                payload: {
+                  createdBy: "agent",
+                  creationSource: "server",
+                  id: childThreadId,
+                  projectId,
+                  title: "Child",
+                  providerInstanceId: instanceId,
+                  modelSelection,
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  branch: null,
+                  worktreePath: null,
+                  activeProviderThreadId: null,
+                  lineage: {
+                    parentThreadId,
+                    relationshipToParent: "subagent",
+                    rootThreadId: parentThreadId,
+                  },
+                  forkedFrom: { type: "node", nodeId: secondTaskId },
+                  createdAt: now,
+                  updatedAt: now,
+                  archivedAt: null,
+                  settledOverride: null,
+                  settledAt: null,
+                  lastVisitedAt: null,
+                  deletedAt: null,
+                },
+              },
+              task({ id: secondTaskId, childThreadId, finished: false }),
+              childRun("running"),
+            ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>)
+          : []),
         {
           id: EventId.make(`event:update-stop:${name}:wake-message`),
           type: "message.updated",
@@ -481,6 +487,32 @@ const secondChildFinishesAfterQueuedWakeCancel = (cause: Cause) =>
         },
       ],
     });
+    return {
+      parentThreadId,
+      parentRun,
+      firstTaskId,
+      secondTaskId,
+      wakeRunId,
+      wakeMessageId,
+      now,
+      childRun,
+    };
+  });
+
+/**
+ * A parent owes a delegated-completion wake that waits in its queue while a
+ * second child still works. The queued wake is cancelled, the second child
+ * finishes, and restart recovery runs. Returns both task rows and the cohort.
+ */
+const secondChildFinishesAfterQueuedWakeCancel = (cause: Cause) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const name = `queued-wake-${cause}`;
+    const { parentThreadId, parentRun, firstTaskId, secondTaskId, wakeRunId, now, childRun } =
+      yield* seedQueuedWake(name, { secondChild: true });
+    const childThreadId = ThreadId.make(`thread:update-stop:${name}:child`);
+    const childRunId = RunId.make(`run:update-stop:${name}:child`);
 
     yield* orchestrator.dispatch({
       type: "queued-run.cancel",
@@ -550,4 +582,122 @@ it.effect("a person's queued-run.cancel of a wake still drops the cohort", () =>
     assert.equal(cohort?.disposition, "disposed");
     assert.isNull(cohort?.delivery ?? null);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+/**
+ * The harness with the continuation queue replaced by a recorder, and an update
+ * hold the test can close, so an offered wake is seen without starting a turn.
+ */
+const layerWithOfferRecorder = () => {
+  const offers: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
+  const hold = { held: false };
+  const layer = Layer.mergeAll(
+    layerDatabase,
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "update-stop-wake-offers" },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      { databaseLayer: layerDatabase, runEffectWorker: false },
+    ).pipe(
+      Layer.provide(
+        Layer.merge(
+          Layer.succeed(ProviderContinuationRequests.ProviderContinuationRequests, {
+            offer: (request) => Effect.sync(() => void offers.push(request)),
+            take: Effect.never,
+          }),
+          Layer.mock(ServiceUpdateHold.ServiceUpdateHold)({
+            isHeld: Effect.sync(() => hold.held),
+            awaitReleased: Effect.never,
+            current: Effect.succeedNone,
+            installGated: Effect.succeed(false),
+            recordRefusal: () => Effect.void,
+            withAdmission: (_action, effect) => effect,
+          }),
+        ),
+      ),
+    ),
+  );
+  return { offers, hold, layer };
+};
+
+/**
+ * An update cancels a parent's queued delegated-completion wake. Waits until the
+ * cancelled wake is finalized, then runs restart recovery. Returns the state the
+ * cancel left and the wake offers made before and through recovery.
+ */
+const queuedWakeCancelledByUpdate = (
+  name: string,
+  observed: ReturnType<typeof layerWithOfferRecorder>,
+  held: boolean,
+) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const { parentThreadId, parentRun, firstTaskId, wakeRunId } = yield* seedQueuedWake(name, {
+      secondChild: false,
+    });
+    const before = yield* orchestrator.getThreadProjection(parentThreadId);
+    const afterSequence = yield* sink.latestSequence();
+    observed.hold.held = held;
+    yield* orchestrator.dispatch({
+      type: "queued-run.cancel",
+      commandId: CommandId.make(`command:update-stop:${name}:cancel`),
+      threadId: parentThreadId,
+      runId: wakeRunId,
+      cause: "service_update",
+    });
+    // The terminal-run reactor reserves the successor under the parent's lock.
+    yield* sink.stream({ afterSequence, eventType: "run.updated" }).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.updated" &&
+          stored.event.payload.id === parentRun.id &&
+          stored.event.payload.delegatedCompletion?.delivery?.generation === 2,
+      ),
+      Stream.runHead,
+    );
+    const cancelled = yield* orchestrator.getThreadProjection(parentThreadId);
+    // Recovery takes the same lock, so any live offer the reactor made is in by now.
+    yield* orchestrator.recoverDelegatedTasks;
+    return { before, cancelled, parentRun, firstTaskId, offers: observed.offers };
+  });
+
+const updateStopOffers = layerWithOfferRecorder();
+it.effect("an unheld update's queued-run.cancel leaves the next wake to restart recovery", () =>
+  Effect.gen(function* () {
+    const { before, cancelled, parentRun, firstTaskId, offers } =
+      yield* queuedWakeCancelledByUpdate("unheld-cancel", updateStopOffers, false);
+    const cohort = cancelled.runs.find((row) => row.id === parentRun.id)!.delegatedCompletion;
+    assert.equal(cohort?.disposition, "open");
+    assert.equal(cohort?.delivery?.generation, 2);
+    assert.deepEqual(cohort?.delivery?.taskIds, [firstTaskId]);
+    assert.equal(
+      cancelled.subagents.find((row) => row.id === firstTaskId)!.completionDelivery?.state,
+      "claimed",
+    );
+    // Nothing started on the parent while the update drained.
+    assert.equal(cancelled.runs.length, before.runs.length);
+    assert.equal(cancelled.messages.length, before.messages.length);
+    // Only recovery offered the successor, once.
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0]!.delegatedCompletion?.generation, 2);
+    assert.equal(offers[0]!.delegatedCompletion?.messageId, cohort?.delivery?.messageId);
+  }).pipe(Effect.scoped, Effect.provide(updateStopOffers.layer)),
+);
+
+const heldUpdateStopOffers = layerWithOfferRecorder();
+it.effect("a held update's queued-run.cancel still offers the next wake to park", () =>
+  Effect.gen(function* () {
+    const { cancelled, parentRun, offers } = yield* queuedWakeCancelledByUpdate(
+      "held-cancel",
+      heldUpdateStopOffers,
+      true,
+    );
+    const delivery = cancelled.runs.find((row) => row.id === parentRun.id)!.delegatedCompletion
+      ?.delivery;
+    // The live offer waits for the hold to end; recovery offers it again after a restart.
+    assert.deepEqual(
+      offers.map((offer) => offer.delegatedCompletion?.messageId),
+      [delivery?.messageId, delivery?.messageId],
+    );
+  }).pipe(Effect.scoped, Effect.provide(heldUpdateStopOffers.layer)),
 );
