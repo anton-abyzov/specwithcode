@@ -269,6 +269,48 @@ describe("Slack tab", () => {
     expect(button("Disconnect")).toBeDefined();
   });
 
+  it("finishes from a pasted address that carries Slack's refusal", async () => {
+    runtime.status = connected({
+      connectionState: "signing-in",
+      signIn: { authorizationUrl: "https://slack.com/oauth/v2/authorize?x=1", expiresAt: "" },
+    });
+    await render();
+    const input = container.querySelector('input[aria-label="Address Slack sent you to"]')!;
+    const paste = async (value: string) =>
+      act(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        setValue.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const refused = "http://localhost:3773/api/slack/oauth/callback?error=access_denied&state=s";
+    await paste("http://localhost:3773/api/slack/oauth/callback?state=s");
+    expect((button("Finish sign-in") as HTMLButtonElement).disabled).toBe(true);
+    await paste(refused);
+    expect((button("Finish sign-in") as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => (button("Finish sign-in") as HTMLButtonElement).click());
+    expect(runtime.commands.completeSlackSignIn).toHaveBeenCalledWith({
+      environmentId: "m4",
+      input: { callbackUrl: refused },
+    });
+  });
+
+  it("links the workspace only at an https address", async () => {
+    runtime.status = connected();
+    await render();
+    const workspace = () => container.querySelector('[data-testid="slack-workspace"]')!;
+    expect(workspace().querySelector("a[href]")!.getAttribute("href")).toBe(
+      "https://acme.slack.com/",
+    );
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    runtime.status = connected({
+      workspace: { teamId: "T1", name: "Acme", url: "javascript:alert(1)" },
+    });
+    await render();
+    expect(workspace().textContent).toContain("Acme");
+    expect(workspace().querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
   it("locks every Slack control a team rule turns off, but not Disconnect or Remove", async () => {
     runtime.status = connected();
     runtime.teamRules = { status: "active", owner: "Acme", tools: { slack: false } };

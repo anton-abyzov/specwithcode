@@ -130,8 +130,8 @@ jobs:
             out server_matrix '[]'
           fi
           out first_run "$(any "^(apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/web/src/components/chat/Access(Recommendation|Glyph)\.tsx$|apps/web/src/components/ui/|apps/web/src/i18n/|apps/web/src/index\.css$|apps/web/src/styles/|apps/web/index\.html$|apps/web/vite\.config\.|apps/web/tests/first-run-walk/|apps/web/tests/access-recommendation/|scripts/studio-verify/first-run-walk\.mjs$)|$shared_re")"
-          out google "$(any "^(scripts/studio-google/|apps/server/src/integrations/google/|apps/server/src/mcp/toolkits/google/|apps/server/src/google/|apps/server/src/auth/|apps/server/src/scheduledTasks/|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http/|apps/server/src/rpc/|apps/server/src/mcp/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/google/|apps/web/src/components/studio/AssistantServices\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
-          out slack "$(any "^(scripts/studio-slack/|scripts/studio-chaos/lib/|apps/server/src/integrations/|apps/server/src/mcp/|apps/server/src/personalData/|apps/server/src/auth/|apps/server/src/orchestration-v2/CardAnswer|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http/|apps/server/src/rpc/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/chat/ComposerPendingUserInputPanel\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|packages/client-runtime/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
+          out google "$(any "^(scripts/studio-google/|apps/server/src/integrations/google/|apps/server/src/mcp/toolkits/google/|apps/server/src/google/|apps/server/src/auth/|apps/server/src/scheduledTasks/|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http\.ts$|apps/server/src/rpc/|apps/server/src/mcp/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/google/|apps/web/src/components/studio/AssistantServices\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
+          out slack "$(any "^(scripts/studio-slack/|scripts/studio-chaos/lib/|apps/server/src/integrations/|apps/server/src/mcp/|apps/server/src/personalData/|apps/server/src/auth/|apps/server/src/orchestration-v2/CardAnswer|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http\.ts$|apps/server/src/rpc/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/chat/ComposerPendingUserInputPanel\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|packages/client-runtime/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
           out fleet "$(any "^(scripts/studio-fleet/|apps/server/src/persistence/Migrations/|apps/server/src/project/|apps/server/src/serviceUpdate/|packages/contracts/src/settings\.ts$|apps/server/src/serverSettings\.ts$|packages/shared/src/serverSettings\.ts$|$wf$)")"
           out native "$(any "^(patches/|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|apps/mobile/scripts/|$wf$)")"
           out deps "$(any '^pnpm-lock\.yaml$')"
@@ -418,7 +418,22 @@ jobs:
   # can never pass silently. Server artifacts prove all 6 shards ran when server tests were selected.
   verdict:
     name: PR Gate
-    needs: [changes, attribution, gate, server, web, typecheck, security, google, slack, release, fleet, fleet-linux, native]
+    needs:
+      [
+        changes,
+        attribution,
+        gate,
+        server,
+        web,
+        typecheck,
+        security,
+        google,
+        slack,
+        release,
+        fleet,
+        fleet-linux,
+        native,
+      ]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

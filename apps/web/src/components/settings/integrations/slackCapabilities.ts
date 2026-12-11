@@ -134,3 +134,25 @@ export function describeSlackAccess(services: ReadonlyArray<SlackProjectService>
   if (send) return "Send with approval only";
   return "No access";
 }
+
+/**
+ * The workspace address to link to, or `undefined` when it is not an https
+ * URL. The address comes from Slack's `auth.test` (or a custom API URL), so a
+ * `javascript:` or other scheme is shown as text, never as a link.
+ */
+export function safeSlackWorkspaceUrl(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).protocol === "https:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a pasted address looks like Slack's callback: it carries `code=`
+ * after a sign-in, or `error=` after a refused one, which the server turns
+ * into a message and clears the pending sign-in.
+ */
+export const isSlackCallbackPaste = (text: string): boolean =>
+  /(?:^|[?&#])(?:code|error)=/.test(text.trim());

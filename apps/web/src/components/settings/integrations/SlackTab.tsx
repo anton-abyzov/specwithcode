@@ -49,7 +49,9 @@ import {
   SLACK_SCOPE_LIST,
   SLACK_SERVICE_INFO,
   describeSlackAccess,
+  isSlackCallbackPaste,
   isSlackScopeGranted,
+  safeSlackWorkspaceUrl,
   slackServiceGranted,
   toggleSlackService,
 } from "./slackCapabilities";
@@ -225,6 +227,7 @@ export function SlackSettingsPanel() {
   const state = status?.connectionState ?? null;
   // A workspace stays shown while signing in again, so its projects and Disconnect stay in reach.
   const hasWorkspace = status?.workspace != null;
+  const workspaceUrl = safeSlackWorkspaceUrl(status?.workspace?.url);
   const clientSaved = status?.clientId != null;
   const showClientInput = status !== null && (!clientSaved || replacingClient);
 
@@ -481,7 +484,7 @@ export function SlackSettingsPanel() {
             <Button
               size="sm"
               variant="outline"
-              disabled={!canWrite || busy || !pasted.includes("code=")}
+              disabled={!canWrite || busy || !isSlackCallbackPaste(pasted)}
               onClick={finishFromPaste}
             >
               {tx("Finish sign-in")}
@@ -497,10 +500,10 @@ export function SlackSettingsPanel() {
         >
           <div className="flex flex-col gap-0.5">
             <span className="font-medium text-sm">
-              {status.workspace?.url ? (
+              {workspaceUrl !== undefined ? (
                 <a
                   className="underline-offset-2 hover:underline"
-                  href={status.workspace.url}
+                  href={workspaceUrl}
                   target="_blank"
                   rel="noreferrer"
                 >

@@ -5,7 +5,9 @@ import {
   SLACK_SCOPE_INFO,
   SLACK_SCOPE_LIST,
   describeSlackAccess,
+  isSlackCallbackPaste,
   isSlackScopeGranted,
+  safeSlackWorkspaceUrl,
   slackServiceGranted,
   toggleSlackService,
 } from "./slackCapabilities";
@@ -42,5 +44,23 @@ describe("Slack capabilities", () => {
     expect(describeSlackAccess(["read"])).toBe("Search and read");
     expect(describeSlackAccess(["send"])).toBe("Send with approval only");
     expect(describeSlackAccess(["read", "send"])).toBe("Search, read and send with approval");
+  });
+
+  it("links a workspace only at an https address", () => {
+    expect(safeSlackWorkspaceUrl("https://acme.slack.com/")).toBe("https://acme.slack.com/");
+    expect(safeSlackWorkspaceUrl("javascript:alert(1)")).toBeUndefined();
+    expect(safeSlackWorkspaceUrl("http://acme.slack.com/")).toBeUndefined();
+    expect(safeSlackWorkspaceUrl("data:text/html,x")).toBeUndefined();
+    expect(safeSlackWorkspaceUrl("not a url")).toBeUndefined();
+    expect(safeSlackWorkspaceUrl(null)).toBeUndefined();
+  });
+
+  it("accepts a pasted callback carrying a code or Slack's refusal", () => {
+    const base = "http://localhost:3773/api/slack/oauth/callback";
+    expect(isSlackCallbackPaste(`${base}?code=abc&state=s`)).toBe(true);
+    expect(isSlackCallbackPaste(`${base}?error=access_denied&state=s`)).toBe(true);
+    expect(isSlackCallbackPaste(` ${base}?state=s&error=access_denied `)).toBe(true);
+    expect(isSlackCallbackPaste(`${base}?state=s`)).toBe(false);
+    expect(isSlackCallbackPaste("")).toBe(false);
   });
 });
