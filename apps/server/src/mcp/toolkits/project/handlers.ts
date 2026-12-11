@@ -1219,13 +1219,20 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           explicit,
         });
         // Work another machine sent here is that machine's to place, not this one's.
-        const busyNote =
+        const busyNote: string | undefined =
           work === undefined && projectMayMoveWork(targetProject)
             ? yield* busyMachineNote(
                 projectHolders(targetProject?.workspaceSettings),
                 placement.skipped.map((entry) => entry.machine),
               ).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
             : undefined;
+        const notedPlacement: typeof placement =
+          busyNote === undefined
+            ? placement
+            : {
+                ...placement,
+                note: placement.note === undefined ? busyNote : `${placement.note} ${busyNote}`,
+              };
         return {
           threadId: thread.id,
           threadLink: formatStudioThreadLink(thread.id, thread.title || input.title),
@@ -1242,13 +1249,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           // Tells a coordinator on another machine that this one applied its grant's checks.
           delegationChecked: true,
           loadObservedAt,
-          placement:
-            busyNote === undefined
-              ? placement
-              : {
-                  ...placement,
-                  note: placement.note === undefined ? busyNote : `${placement.note} ${busyNote}`,
-                },
+          placement: notedPlacement,
         };
       }),
   ),

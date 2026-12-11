@@ -93,7 +93,11 @@ const guardThread = (threadId: string, access: "read" | "write" | "send" = "read
  * The busy note for a delegated child, which always runs here. Work another
  * machine sent here is that machine's to place, so it gets none.
  */
-const delegateLoadNote = Effect.gen(function* () {
+const delegateLoadNote: Effect.Effect<
+  string | undefined,
+  never,
+  McpInvocationContext.McpInvocationContext
+> = Effect.gen(function* () {
   const caller = yield* loadCaller();
   const projectId = caller.caller?.projectId;
   if (projectId === undefined || (yield* workGrantOf(caller)) !== undefined) return undefined;
@@ -196,8 +200,10 @@ const handlers = {
       );
       // The child always runs here: say when here is busy and where is free.
       // A refused start (SpecWeave setup needed) started nothing to place.
-      const loadNote = isSpecweaveNeeded(result) ? undefined : yield* delegateLoadNote;
-      return loadNote === undefined ? result : { ...result, loadNote };
+      if (isSpecweaveNeeded(result)) return result;
+      const loadNote = yield* delegateLoadNote;
+      const noted: typeof result = loadNote === undefined ? result : { ...result, loadNote };
+      return noted;
     }),
   ),
   advisor: McpToolAccess.consults((input) =>
