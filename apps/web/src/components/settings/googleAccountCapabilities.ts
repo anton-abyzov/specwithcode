@@ -1,6 +1,6 @@
 /**
  * Plain-language capability metadata, OAuth scope descriptions, security
- * boundaries, and dependency helpers for Settings > Google account.
+ * boundaries, and dependency helpers for Settings > Persi > Google account.
  *
  * Wire IDs (`gmail`, `calendar`, `drive`, `gmailDrafts`) stay unchanged so
  * older and newer machines interoperate.
@@ -26,7 +26,7 @@ export interface GoogleCapabilityInfo {
   readonly scope: string;
   /** Full Google OAuth scope URI. */
   readonly scopeUrl: string;
-  /** Optional clarification when Google's scope is broader than what SpecWithCode allows. */
+  /** Optional clarification when Google's scope is broader than what Persi allows. */
   readonly scopeNote?: string;
   /** Capabilities that must also be enabled for this one to work. */
   readonly requires?: ReadonlyArray<GoogleService>;
@@ -72,14 +72,14 @@ export const GOOGLE_CAPABILITIES: Readonly<Record<GoogleService, GoogleCapabilit
     scope: "gmail.compose",
     scopeUrl: "https://www.googleapis.com/auth/gmail.compose",
     scopeNote:
-      "Google has no draft-only scope, so this requests gmail.compose. SpecWithCode limits agents to saving reply drafts and requires a person to click Send.",
+      "Google has no draft-only scope, so this requests gmail.compose. Persi limits agents to saving reply drafts and requires a person to click Send.",
     requires: ["gmail"],
     accessKind: "draft-with-approval",
   },
 };
 
 /**
- * What Drive and Gmail drafts mean on SpecWithCode's shared client, which asks only for
+ * What Drive and Gmail drafts mean on Persi's shared client, which asks only for
  * scopes that need no security audit. Read mail is not offered there.
  */
 export const GOOGLE_SHARED_CAPABILITIES: Readonly<
@@ -101,11 +101,11 @@ export const GOOGLE_SHARED_CAPABILITIES: Readonly<
     label: "Send mail you approve",
     shortLabel: "Send approved mail",
     summary:
-      "Agents write a message inside SpecWithCode; Gmail sends it only after you click Send on the reply card. Cannot read your mail.",
+      "Agents write a message inside Persi; Gmail sends it only after you click Send on the reply card. Cannot read your mail.",
     scope: "gmail.send",
     scopeUrl: "https://www.googleapis.com/auth/gmail.send",
     scopeNote:
-      "gmail.send cannot read, list or delete mail. SpecWithCode keeps the draft and refuses any send a person did not approve.",
+      "gmail.send cannot read, list or delete mail. Persi keeps the draft and refuses any send a person did not approve.",
     accessKind: "draft-with-approval",
   },
 };
@@ -131,19 +131,19 @@ export function capabilityOf(
 const requiresOf = (service: GoogleService, scopeSet: GoogleScopeSet) =>
   capabilityOf(service, scopeSet).requires ?? [];
 
-/** Two-part security boundary: what Google does not grant vs what SpecWithCode blocks. */
+/** Two-part security boundary: what Google does not grant vs what Persi blocks. */
 export const GOOGLE_SECURITY_BOUNDARIES = {
   notGrantedByGoogle:
     "Read-only permissions cannot delete mail, edit or delete Calendar events, or edit or delete Drive files.",
   blockedByApp:
-    "Even when Draft replies (gmail.compose) is granted, SpecWithCode blocks sending without a person clicking Send on a reply card (agent or automated answers are refused) and never deletes drafts.",
+    "Even when Draft replies (gmail.compose) is granted, Persi blocks sending without a person clicking Send on a reply card (agent or automated answers are refused) and never deletes drafts.",
   staysLocal:
     "Your Google sign-in token and these access switches stay on this machine and are never synced.",
 } as const;
 
-/** What SpecWithCode blocks on the shared client, in place of the gmail.compose note. */
+/** What Persi blocks on the shared client, in place of the gmail.compose note. */
 export const GOOGLE_SHARED_SECURITY_NOTE =
-  "With Send mail you approve (gmail.send), SpecWithCode keeps each draft and sends nothing without a person clicking Send on a reply card (agent or automated answers are refused). gmail.send cannot read, list or delete mail.";
+  "With Send mail you approve (gmail.send), Persi keeps each draft and sends nothing without a person clicking Send on a reply card (agent or automated answers are refused). gmail.send cannot read, list or delete mail.";
 
 /** Canonical ordering helper. */
 export function orderGoogleServices(services: Iterable<GoogleService>): GoogleService[] {

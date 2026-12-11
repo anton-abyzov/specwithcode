@@ -149,15 +149,12 @@ describe("percy --with", () => {
     }),
   );
 
-  it.effect("asks for the id when a name matches no machine", () =>
+  it.effect("names specwithcode for the other machine when typed as persi", () =>
     Effect.gen(function* () {
-      const refused = yield* resolveWithMachines(["Garage"], fleet, "specwithcode").pipe(
-        Effect.flip,
-      );
-      assert.instanceOf(refused, PercyCommandError);
+      const refused = yield* resolveWithMachines(["Garage"], fleet, "persi").pipe(Effect.flip);
       assert.strictEqual(
         refused.message,
-        'No machine named "Garage" is in this machine\'s list (`specwithcode fleet list`). Give its environment id instead; `specwithcode percy status` on that machine shows it.',
+        'No machine named "Garage" is in this machine\'s list (`persi fleet list`). Give its environment id instead; `specwithcode percy status` on that machine shows it.',
       );
     }),
   );
@@ -186,38 +183,18 @@ describe("percy status text", () => {
     assert.deepStrictEqual(text.split("\n"), [
       "Your Persi is on for Laptop.",
       `This machine's id: ${laptop}`,
-      "Link: ...76543210, the same on every machine of your SpecWithCode Connect account.",
+      "Link: ...76543210, the same on every machine of your Persi Connect account.",
       "Assistant here: Persi, linked with 1 other machine.",
       "The link starts from this machine.",
       "Other machines:",
       `- Desktop (${desktop}): joined. Last in step November 20, 2026 at 10:05 AM.`,
       `- Studio (${studio}): its Persi switch is off.`,
       `- ${unlisted}: it runs a version without the shared Persi; update it. It runs 1.0.400.`,
-      "Saved copies (`specwithcode percy undo --restore-point <id>` goes back to one):",
+      "Saved copies (`specwithcode persi undo --restore-point <id>` goes back to one):",
       "- rp-1: saved November 20, 2026 at 9:00 AM, before the link, 12 memory files.",
     ]);
     // The whole link id is never printed.
     assert.notInclude(text, LINK_ID);
-  });
-
-  it("says what is missing on a machine that is off and cannot be turned on", () => {
-    const text = formatPercyStatus(
-      { ...offStatus, connectLinked: false, linkId: null, refusal: "not_connected" },
-      { json: false, cliName: "specwithcode" },
-    );
-    assert.deepStrictEqual(text.split("\n"), [
-      "Your Persi is off for Laptop.",
-      `This machine's id: ${laptop}`,
-      "This machine is not linked to SpecWithCode Connect, so it has no link to join.",
-      "This machine has no personal assistant yet; turning Persi on makes one.",
-      "It cannot be turned on yet: this machine is not linked to SpecWithCode Connect.",
-      "No other machine is confirmed here. Confirm one with `specwithcode percy on --with <machine>`.",
-      "No copy of this machine's Persi has been saved yet.",
-    ]);
-  });
-
-  it("prints the service's answer as one JSON line", () => {
-    assert.deepStrictEqual(JSON.parse(formatPercyStatus(onStatus, { json: true })), onStatus);
   });
 });
 
@@ -379,7 +356,7 @@ describe("specwithcode percy", () => {
         writeFleet(baseDir);
         const service = yield* startService(baseDir);
         yield* runCli([
-          "percy",
+          "persi",
           "on",
           "--base-dir",
           baseDir,
@@ -406,7 +383,7 @@ describe("specwithcode percy", () => {
           `Before this machine first links, it saves a copy of its Persi in ${service.copies}.`,
         );
 
-        // Without --with the confirmed machines are left as they are.
+        // Without --with the confirmed machines are left as they are; `percy` is the same command.
         yield* runCli(["percy", "on", "--base-dir", baseDir]);
         assert.deepStrictEqual(service.seen.setShared[1], { enabled: true });
         yield* service.stop;
@@ -443,7 +420,7 @@ describe("specwithcode percy", () => {
       Effect.gen(function* () {
         const baseDir = temporaryHome();
         const sentence =
-          "This machine is not linked to SpecWithCode Connect, so it cannot use your Persi.";
+          "This machine is not linked to Persi Connect, so it cannot use your Persi.";
         const service = yield* startService(baseDir, {
           setShared: () =>
             Effect.fail(new PersonalLinkError({ code: "not_connected", message: sentence })),
@@ -485,7 +462,7 @@ describe("specwithcode percy", () => {
       Effect.gen(function* () {
         const baseDir = temporaryHome();
         const service = yield* startService(baseDir);
-        yield* runCli(["percy", "off", "--base-dir", baseDir]);
+        yield* runCli(["persi", "off", "--base-dir", baseDir]);
         assert.deepStrictEqual(service.seen.setShared, [{ enabled: false }]);
         assert.include(
           (yield* TestConsole.logLines).join("\n"),
@@ -496,7 +473,7 @@ describe("specwithcode percy", () => {
         assert.deepStrictEqual(JSON.parse(json), onStatus);
         assert.strictEqual(service.seen.statusCalls, 1);
 
-        yield* runCli(["percy", "undo", "--base-dir", baseDir]);
+        yield* runCli(["persi", "undo", "--base-dir", baseDir]);
         assert.deepStrictEqual(service.seen.undo, [{}]);
         assert.include(
           (yield* TestConsole.logLines).join("\n"),
@@ -514,7 +491,7 @@ describe("specwithcode percy", () => {
         const baseDir = temporaryHome();
         const error = yield* runCli(["percy", "status", "--base-dir", baseDir]).pipe(Effect.flip);
         assert.instanceOf(error, PercyCommandError);
-        assert.include(error.message, "SpecWithCode is not running for");
+        assert.include(error.message, "Persi is not running for");
       }).pipe(Effect.provide(layerCliRuntime)),
     60_000,
   );

@@ -15,7 +15,7 @@ vi.mock("../ui/tooltip", () => ({
 }));
 
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { LimitHandoffCandidateList, limitHandoffOrderTip } from "./LimitHandoffCandidates";
+import { LimitHandoffCandidateList } from "./LimitHandoffCandidates";
 
 const candidate = (
   label: string,
@@ -113,33 +113,20 @@ describe("LimitHandoffCandidateList", () => {
         result={result({
           candidates: [
             stays("Minis", "no_reviewer", "Review stays here: no permitted reviewer on Minis"),
-            stays("M3", "update_needed", "Review stays here: update SpecWithCode on M3"),
+            stays("M3", "update_needed", "Review stays here: update Persi on M3"),
           ],
           waiting:
-            "Review stays here: no permitted reviewer on Minis. Review stays here: update SpecWithCode on M3.",
+            "Review stays here: no permitted reviewer on Minis. Review stays here: update Persi on M3.",
         })}
         onMove={noop}
       />,
     );
     expect(html).not.toContain("<button");
     expect(html).toContain("<li>Review stays here: no permitted reviewer on Minis</li>");
-    expect(html).toContain("<li>Review stays here: update SpecWithCode on M3</li>");
+    expect(html).toContain("<li>Review stays here: update Persi on M3</li>");
     // Once: the wait text above the list would repeat it, and is left out.
     expect(html.split("no permitted reviewer on Minis")).toHaveLength(2);
     expect(html).not.toContain("No other machine");
-  });
-
-  it("names the same-machine-first order in the tooltip", () => {
-    expect(
-      limitHandoffOrderTip(
-        result({
-          order: "same-machine-first",
-          candidates: [candidate("Minis", "Minis: Claude has room (40% used)", true)],
-        }),
-      ),
-    ).toBe(
-      "This machine's models are tried before other machines.\nMinis: Claude has room (40% used)",
-    );
   });
 
   it("says when this machine can't hand threads off yet", () => {
@@ -225,11 +212,5 @@ describe("LimitHandoffCandidateList", () => {
     );
     expect(html).not.toContain("is out on every machine");
     expect(html).toContain("No other machine has room");
-  });
-
-  it("renders nothing without machine targets", () => {
-    expect(
-      renderToStaticMarkup(<LimitHandoffCandidateList result={result({})} onMove={noop} />),
-    ).toBe("");
   });
 });

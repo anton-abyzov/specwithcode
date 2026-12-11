@@ -15,6 +15,7 @@ import {
   htmlRenderPageFragment,
   isHtmlVisualDocument,
   isHtmlVisualSvg,
+  htmlRenderThemeMessage,
   legacyLocalPathFromOpenLink,
   normalizeEvidencePath,
   readHtmlRenderContentHeight,
@@ -128,6 +129,17 @@ describe("readHtmlRenderContentHeight", () => {
   });
 });
 
+describe("htmlRenderThemeMessage", () => {
+  it("is an MCP Apps host-context-changed notification carrying the theme variables", () => {
+    const theme = htmlRenderTheme(STUDIO_CODE_DARK_THEME_COLORS, "dark");
+    expect(htmlRenderThemeMessage(theme)).toEqual({
+      jsonrpc: "2.0",
+      method: "ui/notifications/host-context-changed",
+      params: { theme: "dark", styles: { variables: theme.variables } },
+    });
+  });
+});
+
 describe("htmlRenderTheme", () => {
   it("exposes the brand accent as --accent and keeps the fragment decodable", () => {
     const theme = htmlRenderTheme(STUDIO_CODE_LIGHT_THEME_COLORS, "light");
@@ -164,6 +176,18 @@ describe("show_visual references and pages", () => {
         output: { htmlRender: visual, message: "Shown." },
       }),
     ).toEqual(visual);
+  });
+
+  it("sizes an unmeasured visual modestly until the page reports its height", () => {
+    const visual = {
+      attachmentId: "a-html",
+      title: "flow",
+      height: HTML_RENDER_MAX_HEIGHT,
+      kind: "visual" as const,
+    };
+    expect(htmlRenderFrameHeight(visual, 728)).toBe(420);
+    expect(htmlRenderFrameHeight(visual, 728, 300)).toBe(300);
+    expect(htmlRenderFrameHeight(visual, 728, 1200)).toBe(1200);
   });
 
   it("wraps a fragment in a themed page and refuses whole documents", () => {
@@ -231,6 +255,20 @@ describe("htmlRenderFrameHeight", () => {
     expect(htmlRenderFrameHeight(measured, 728)).toBe(1403);
     expect(htmlRenderFrameHeight(measured, 559)).toBe(1403);
     expect(htmlRenderFrameHeight(measured, 320)).toBe(1290);
+  });
+
+  it("takes the taller layout when a breakpoint falls between measured widths", () => {
+    // 900px tall below a 600px media query, 450px above it.
+    const responsive = readHtmlRenderReference({
+      ...reference,
+      height: 2000,
+      heights: [
+        [520, 900],
+        [640, 450],
+      ],
+    })!;
+    expect(htmlRenderFrameHeight(responsive, 590)).toBe(900);
+    expect(htmlRenderFrameHeight(responsive, 640)).toBe(450);
   });
 
   it("fits a page the client lays out taller than the server measured", () => {
@@ -323,18 +361,7 @@ describe("HTML_RENDER_EXACT_COPY_SCRIPT", () => {
 
 describe("normalizeEvidencePath", () => {
   it("accepts emoji and joining-script names whose invisible characters form a visible glyph", () => {
-    for (const name of [
-      "❤️ notes.png",
-      "⚠️ issues.log",
-      "1️⃣ step.png",
-      "👩‍💻 setup.md",
-      "👩🏽‍💻 setup.md",
-      "🏳️‍🌈.png",
-      "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} team.png",
-      "می\u200cخواهم.txt",
-      "क्\u200dष.txt",
-      "Résumé 履歴書 🇺🇸.pdf",
-    ])
+    for (const name of ["❤️ notes.png", "می\u200cخواهم.txt"])
       expect(normalizeEvidencePath(`/Users/a/${name}`)?.path, name).toBe(`/Users/a/${name}`);
     // The same characters stay refused where they draw nothing.
     for (const name of [

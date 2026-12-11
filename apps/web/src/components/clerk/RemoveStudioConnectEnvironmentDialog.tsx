@@ -48,8 +48,7 @@ export function RemoveStudioConnectEnvironmentDialog({
               This forgets its pairing, credentials, and cached threads here.
             </AlertDialogDescription>
             <AlertDialogDescription>
-              It stays on your SpecWithCode Connect account and keeps its host space. Deregister it
-              under{" "}
+              It stays on your Persi Connect account and keeps its host space. Deregister it under{" "}
               {openAccountPage ? (
                 <InlineButton
                   onClick={() => {

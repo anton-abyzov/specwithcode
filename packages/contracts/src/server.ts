@@ -232,6 +232,11 @@ export const ServerProviderWorkspaceSnapshot = Schema.Struct({
    * missing from `skills` may still be installed. Absent when every folder read.
    */
   skillsIncomplete: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The agent skipped this folder's project skills because the folder is not
+   * trusted (Muse Code). `skillsIncomplete` is set too. Display only.
+   */
+  projectSkillsUntrusted: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerProviderWorkspaceSnapshot = typeof ServerProviderWorkspaceSnapshot.Type;
 
@@ -422,6 +427,8 @@ export const ServerProvider = Schema.Struct({
   skills: Schema.Array(ServerProviderSkill).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** As on a workspace snapshot: the machine-wide skill list missed folders it could not read. */
   skillsIncomplete: Schema.optionalKey(Schema.Boolean),
+  /** As on a workspace snapshot: the agent skipped project skills of an untrusted folder. */
+  projectSkillsUntrusted: Schema.optionalKey(Schema.Boolean),
   workspaceSnapshots: Schema.optionalKey(Schema.Array(ServerProviderWorkspaceSnapshot)),
   // Absent when the driver has no notion of subscription usage.
   usageLimits: Schema.optional(ServerProviderUsageLimits),
@@ -681,11 +688,11 @@ export const ServerSignalProcessResult = Schema.Struct({
 export type ServerSignalProcessResult = typeof ServerSignalProcessResult.Type;
 
 /**
- * A palette the environment's machine publishes for SpecWithCode to follow, read
+ * A palette the environment's machine publishes for Persi to follow, read
  * from a theme file next to the rest of the environment's state. Two seed
  * colors rather than a full palette: clients derive the remaining roles with
  * the same generator the guided theme editor uses, so a desktop theme carries
- * over as a coherent SpecWithCode palette instead of a foreign one.
+ * over as a coherent Persi palette instead of a foreign one.
  */
 export const EnvironmentThemeColor = Schema.String.check(
   Schema.isPattern(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/),

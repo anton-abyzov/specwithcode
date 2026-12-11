@@ -14,7 +14,7 @@ import { AsyncResult } from "effect/reactivity";
 import { type EnvironmentId, type ProjectIconOverride } from "@specweave-studio/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { SparklesIcon, Trash2Icon } from "lucide-react";
+import { GraduationCapIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -627,7 +627,7 @@ function ProjectDetail({
                   void navigate({ to: "/settings/skills", hash: "", hashScrollIntoView: false })
                 }
               >
-                <SparklesIcon />
+                <GraduationCapIcon />
                 {tx("Open skills")}
               </Button>
             }

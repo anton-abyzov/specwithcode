@@ -1,5 +1,5 @@
 /**
- * Retention of old thread history, on by default (Settings > Storage:
+ * Retention of old thread history, on by default (Settings > Machines > Storage:
  * deleted chats 7 days, archived chats 2 days, every other chat's raw event
  * log 7 days). A policy entry of null turns that part off.
  *
@@ -288,7 +288,7 @@ export const runThreadHistoryRetention = (
     if (!hasMarkers && !dryRun) {
       return yield* Effect.die(
         new Error(
-          `${MARKER_TABLE} is missing: start the updated SpecWithCode once so it migrates the database.`,
+          `${MARKER_TABLE} is missing: start the updated Persi once so it migrates the database.`,
         ),
       );
     }
@@ -730,7 +730,7 @@ export const runThreadHistoryRetention = (
      */
     const hasStaleUnfolded = (threadId: string, foldedThrough: number) =>
       Effect.gen(function* () {
-        if (historyStaleSequence === null) return false;
+        if (historyStaleSequence === null || historyStaleCutoff === null) return false;
         const rows = yield* sql<{ readonly sequence: number }>`
           SELECT sequence
           FROM orchestration_events INDEXED BY idx_orchestration_events_agent_stream_sequence
@@ -739,6 +739,7 @@ export const runThreadHistoryRetention = (
             AND stream_id = ${threadId}
             AND sequence > ${foldedThrough}
             AND sequence <= ${historyStaleSequence}
+            AND occurred_at < ${historyStaleCutoff}
             AND event_type <> 'thread.created'
           LIMIT 1
         `;

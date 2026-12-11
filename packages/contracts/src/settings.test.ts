@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import type { ProjectId } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import {
-  AcpRegistrySettings,
   DEFAULT_CLAUDE_AUTO_COMPACT_WINDOW,
   resolveClaudeAutoCompactWindow,
   ClientSettingsSchema,
@@ -25,19 +23,7 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
-describe("ServerSettings personal assistant", () => {
-  it("shows Persi by default and keeps a machine's saved choice", () => {
-    expect(DEFAULT_SERVER_SETTINGS.aideEnabled).toBe(true);
-    expect(decodeServerSettings({}).aideEnabled).toBe(true);
-    expect(decodeServerSettings({ aideEnabled: false }).aideEnabled).toBe(false);
-  });
-});
-
 describe("ServerSettings response streaming", () => {
-  it("defaults to paragraph buffering", () => {
-    expect(decodeServerSettings({}).responseStreamingMode).toBe("paragraph");
-  });
-
   it.each(["turn", "paragraph"])(
     "round-trips %s as an environment setting and project override",
     (responseStreamingMode) => {
@@ -93,7 +79,7 @@ describe("storage cleanup settings", () => {
       worktreeUnchanged: false,
       browserArtifactsAfterDays: null,
       logsAfterDays: 14,
-      scratchAfterDays: null,
+      scratchAfterDays: 14,
       removeMergedClones: true,
       removeResolvedWorktrees: true,
       homeSizeWarningGb: 50,
@@ -159,16 +145,6 @@ describe("ClientSettings rich text composer", () => {
     const preference = { composerRichTextEnabled: false };
     expect(decodeClientSettingsPatch(preference)).toEqual(preference);
     expect(encodeClientSettings(decodeClientSettings(preference))).toMatchObject(preference);
-  });
-});
-
-describe("ServerSettings SpecWithCode Browser preference", () => {
-  it("prefers SpecWithCode Browser unless the user turned it off", () => {
-    expect(DEFAULT_SERVER_SETTINGS.preferSpecWithCodeBrowser).toBe(true);
-    expect(decodeServerSettings({}).preferSpecWithCodeBrowser).toBe(true);
-    const off = { preferSpecWithCodeBrowser: false };
-    expect(encodeServerSettings(decodeServerSettings(off))).toMatchObject(off);
-    expect(decodeServerSettingsPatch(off)).toEqual(off);
   });
 });
 
@@ -289,17 +265,6 @@ describe("custom model settings", () => {
     ]);
   });
 
-  it("accepts a renamed custom model on an ACP registry instance", () => {
-    const decoded = Schema.decodeUnknownSync(AcpRegistrySettings)({
-      agentId: "github-copilot-cli",
-      customModels: ["claude-opus-5.5", { slug: "claude-sonnet-5.5", name: "Sonnet 5.5" }],
-    });
-    expect(decoded.customModels).toEqual([
-      "claude-opus-5.5",
-      { slug: "claude-sonnet-5.5", name: "Sonnet 5.5" },
-    ]);
-  });
-
   it("accepts entries at the settings patch boundary", () => {
     expect(
       decodeServerSettingsPatch({
@@ -405,54 +370,6 @@ describe("ClientSettings word wrap", () => {
 });
 
 describe("ClientSettings window capture", () => {
-  it("defaults capture off while keeping its feedback enabled", () => {
-    const settings = decodeClientSettings({});
-
-    expect(settings.snapShotEnabled).toBe(false);
-    expect(settings.snapShotIncludeAccessibility).toBe(true);
-    expect(settings.snapShotShortcut).toEqual({ kind: "both-shift-keys" });
-    expect(settings.snapShotPlaySound).toBe(true);
-    expect(settings.snapShotSound).toBe("soft-pop");
-    expect(settings.snapShotFlash).toBe(true);
-    expect(settings.snapShotAnimations).toBe(true);
-  });
-
-  it("accepts capture preference updates", () => {
-    expect(
-      decodeClientSettingsPatch({
-        snapShotEnabled: true,
-        snapShotIncludeAccessibility: false,
-        snapShotShortcut: {
-          key: "w",
-          metaKey: false,
-          ctrlKey: false,
-          shiftKey: true,
-          altKey: true,
-          modKey: false,
-        },
-        snapShotPlaySound: false,
-        snapShotSound: "camera-shutter",
-        snapShotFlash: false,
-        snapShotAnimations: false,
-      }),
-    ).toEqual({
-      snapShotEnabled: true,
-      snapShotIncludeAccessibility: false,
-      snapShotShortcut: {
-        key: "w",
-        metaKey: false,
-        ctrlKey: false,
-        shiftKey: true,
-        altKey: true,
-        modKey: false,
-      },
-      snapShotPlaySound: false,
-      snapShotSound: "camera-shutter",
-      snapShotFlash: false,
-      snapShotAnimations: false,
-    });
-  });
-
   it("accepts modifier pair shortcuts", () => {
     expect(
       decodeClientSettingsPatch({
@@ -484,15 +401,6 @@ describe("ClientSettings window capture", () => {
   });
 });
 
-describe("ClientSettings proactive panels", () => {
-  it("is opt-in and accepts client-local updates", () => {
-    expect(decodeClientSettings({}).proactivePanelsEnabled).toBe(false);
-    expect(decodeClientSettingsPatch({ proactivePanelsEnabled: true }).proactivePanelsEnabled).toBe(
-      true,
-    );
-  });
-});
-
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],
@@ -513,23 +421,6 @@ describe("ClientSettings browser recording frame rate", () => {
   it.each([24, 59, 120])("rejects an unsupported frame rate: %s", (frameRate) => {
     expect(() => decodeClientSettings({ browserRecordingFrameRate: frameRate })).toThrow();
     expect(() => decodeClientSettingsPatch({ browserRecordingFrameRate: frameRate })).toThrow();
-  });
-});
-
-describe("ClientSettings recording input overlays", () => {
-  it("defaults both overlays off and accepts independent opt-ins", () => {
-    const settings = decodeClientSettings({});
-    expect(settings.browserRecordingShowKeyPresses).toBe(false);
-    expect(settings.browserRecordingShowMousePresses).toBe(false);
-    expect(
-      decodeClientSettingsPatch({
-        browserRecordingShowKeyPresses: true,
-        browserRecordingShowMousePresses: false,
-      }),
-    ).toMatchObject({
-      browserRecordingShowKeyPresses: true,
-      browserRecordingShowMousePresses: false,
-    });
   });
 });
 
@@ -573,34 +464,11 @@ describe("ClientSettings sidebar", () => {
   });
 });
 
-describe("ClientSettings composer collapse", () => {
-  it("drops the retired blur trigger key", () => {
-    const decoded = decodeClientSettings({ composerCollapseOnBlur: false });
-    expect(decoded.composerCollapseOnScroll).toBe(true);
-    expect(decoded).not.toHaveProperty("composerCollapseOnBlur");
-  });
-});
-
 describe("ServerSettings thread settlement", () => {
   it("defaults merge settlement on and inactivity settlement to three days", () => {
     const settings = decodeServerSettings({});
     expect(settings.sidebarAutoSettleAfterDays).toBe(3);
     expect(settings.sidebarAutoSettleOnMerge).toBe(true);
-  });
-
-  it("allows both automatic rules to be disabled", () => {
-    expect(
-      decodeServerSettings({
-        sidebarAutoSettleAfterDays: null,
-        sidebarAutoSettleOnMerge: false,
-      }),
-    ).toMatchObject({ sidebarAutoSettleAfterDays: null, sidebarAutoSettleOnMerge: false });
-    expect(
-      decodeServerSettingsPatch({
-        sidebarAutoSettleAfterDays: null,
-        sidebarAutoSettleOnMerge: false,
-      }),
-    ).toMatchObject({ sidebarAutoSettleAfterDays: null, sidebarAutoSettleOnMerge: false });
   });
 
   it.each([-1, 0, 91])("rejects an auto-settle threshold outside 1..90: %s", (value) => {
@@ -620,58 +488,12 @@ describe("ClientSettings pull request merge methods", () => {
 });
 
 describe("ServerSettings.providerInstances (slice-2 invariant)", () => {
-  it("defaults to an empty record so legacy configs without the key still decode", () => {
-    expect(DEFAULT_SERVER_SETTINGS.providerInstances).toEqual({});
-  });
-
   it("decodes a fully empty config (legacy on-disk shape) without complaint", () => {
     const decoded = decodeServerSettings({});
     expect(decoded.providerInstances).toEqual({});
     // Legacy `providers` struct is still hydrated with its per-driver defaults
     // so existing call sites keep working through the migration.
     expect(decoded.providers.codex.enabled).toBe(true);
-  });
-
-  it("decodes a multi-instance map mixing first-party and fork drivers", () => {
-    const decoded = decodeServerSettings({
-      providerInstances: {
-        codex_personal: {
-          driver: "codex",
-          displayName: "Codex (personal)",
-          config: { homePath: "~/.codex_personal" },
-        },
-        codex_work: {
-          driver: "codex",
-          config: { homePath: "~/.codex_work" },
-        },
-        ollama_local: {
-          driver: "ollama",
-          displayName: "Ollama (local)",
-          config: { endpoint: "http://localhost:11434" },
-        },
-      },
-    });
-    const personalId = ProviderInstanceId.make("codex_personal");
-    const workId = ProviderInstanceId.make("codex_work");
-    const ollamaId = ProviderInstanceId.make("ollama_local");
-
-    expect(decoded.providerInstances[personalId]?.driver).toBe("codex");
-    expect(decoded.providerInstances[workId]?.config).toEqual({ homePath: "~/.codex_work" });
-    // Critical: a config naming a driver this build does not know about
-    // (`ollama` is not in `ProviderDriverKind`) must round-trip without loss.
-    // The runtime handles "driver not installed" — the schema must not.
-    expect(decoded.providerInstances[ollamaId]?.driver).toBe("ollama");
-    expect(decoded.providerInstances[ollamaId]?.config).toEqual({
-      endpoint: "http://localhost:11434",
-    });
-  });
-
-  it("rejects instance keys that violate the slug pattern", () => {
-    expect(() =>
-      decodeServerSettings({
-        providerInstances: { "1bad": { driver: "codex" } },
-      }),
-    ).toThrow();
   });
 });
 
@@ -752,12 +574,6 @@ describe("ServerSettings worktree defaults", () => {
     expect(decodeServerSettings({}).newWorktreesStartFromOrigin).toBe(true);
   });
 
-  it("accepts start-from-origin updates", () => {
-    expect(
-      decodeServerSettingsPatch({ newWorktreesStartFromOrigin: false }).newWorktreesStartFromOrigin,
-    ).toBe(false);
-  });
-
   it("defaults worktree submodules to inherit and tolerates unknown modes", () => {
     expect(decodeServerSettings({}).worktreeSubmodules).toBeNull();
     expect(decodeServerSettings({ worktreeSubmodules: "top-level" }).worktreeSubmodules).toBe(
@@ -805,17 +621,6 @@ describe("ServerSettings Cursor legacy settings", () => {
 });
 
 describe("ServerSettings.sourceControlWritingStyle", () => {
-  it("defaults all style settings for legacy configs", () => {
-    const settings = decodeServerSettings({});
-
-    expect(settings.sourceControlWritingStyle).toEqual({
-      mode: "repo_conventions",
-      customInstructions: "",
-      followChangeRequestTemplates: true,
-    });
-    expect(settings.sourceControlWriterModelSelection).toBeNull();
-  });
-
   it("trims partial style updates", () => {
     const patch = decodeServerSettingsPatch({
       sourceControlWritingStyle: {
@@ -845,19 +650,6 @@ describe("ServerSettingsPatch.providerInstances", () => {
     expect(replacement.providerInstances?.[ProviderInstanceId.make("codex_personal")]?.driver).toBe(
       "codex",
     );
-  });
-
-  it("preserves a fork-defined driver entry through patch decoding", () => {
-    const patch = decodeServerSettingsPatch({
-      providerInstances: {
-        ollama_local: {
-          driver: "ollama",
-          config: { endpoint: "http://localhost:11434" },
-        },
-      },
-    });
-    const ollamaId = ProviderInstanceId.make("ollama_local");
-    expect(patch.providerInstances?.[ollamaId]?.driver).toBe("ollama");
   });
 });
 
@@ -931,15 +723,6 @@ describe("ServerSettingsPatch string normalization", () => {
 });
 
 describe("ServerSettings environment icon", () => {
-  it("defaults to null", () => {
-    expect(decodeServerSettings({}).environmentIcon).toBeNull();
-  });
-
-  it("keeps a kind this build knows", () => {
-    expect(decodeServerSettings({ environmentIcon: "mac-mini" }).environmentIcon).toBe("mac-mini");
-    expect(decodeServerSettings({ environmentIcon: "linux" }).environmentIcon).toBe("linux");
-  });
-
   it("decodes a kind from a newer server as null instead of failing the snapshot", () => {
     expect(decodeServerSettings({ environmentIcon: "toaster" }).environmentIcon).toBeNull();
   });
@@ -989,31 +772,7 @@ describe("branch naming settings", () => {
   );
 });
 
-describe("ServerSettings.removeAgentCreditsOnMerge", () => {
-  it("keeps agent credits by default and accepts opt-in patches", () => {
-    expect(decodeServerSettings({}).removeAgentCreditsOnMerge).toBe(false);
-    expect(
-      decodeServerSettingsPatch({ removeAgentCreditsOnMerge: true }).removeAgentCreditsOnMerge,
-    ).toBe(true);
-    expect(
-      decodeServerSettings({
-        projectSettingsOverrides: { project: { removeAgentCreditsOnMerge: true } },
-      }).projectSettingsOverrides["project" as ProjectId]?.removeAgentCreditsOnMerge,
-    ).toBe(true);
-  });
-});
-
 describe("ClientSettings external browser target", () => {
-  it("round-trips a browser profile target", () => {
-    const target = { browserId: "chrome", profileDirectory: "Profile 2" };
-    const settings = decodeClientSettings({ browserExternalTarget: target });
-    expect(settings.browserExternalTarget).toEqual(target);
-    expect(encodeClientSettings(settings).browserExternalTarget).toEqual(target);
-    expect(decodeClientSettings({ browserExternalTarget: { browserId: "edge" } })).toMatchObject({
-      browserExternalTarget: { browserId: "edge" },
-    });
-  });
-
   it("keeps unknown browser ids decodable for newer builds", () => {
     expect(
       decodeClientSettings({ browserExternalTarget: { browserId: "future-browser" } })

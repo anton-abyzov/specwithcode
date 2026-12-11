@@ -18,8 +18,14 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { isArtifactAppFileName } from "./ArtifactAppName.ts";
 import { makeArtifactAppPrivateFileWriter } from "./ArtifactAppPrivateFile.ts";
+import { projectFilePath } from "./ArtifactAppSource.ts";
 
 export const ARTIFACT_APPS_RECORD_FILE = "artifact-apps-installed.json";
+/**
+ * Project file apps (1776), beside the page records. A build without them never
+ * reads this file, so its writes to the page records cannot drop a file app.
+ */
+export const ARTIFACT_APPS_FILE_RECORD_FILE = "artifact-apps-files.json";
 
 const RECORDS_VERSION = 1;
 
@@ -81,7 +87,12 @@ class UnsupportedRecordsVersion extends Error {
   }
 }
 
-function parseRecords(raw: string): RecordsRead {
+/** Which records a store keeps: the page store holds pages only, the file store files only. */
+type RecordKind = "page" | "file";
+const isKind = (app: DesktopArtifactApp, kind: RecordKind) =>
+  kind === "file" ? app.source !== undefined : app.source === undefined;
+
+function parseRecords(raw: string, kind: RecordKind): RecordsRead {
   const envelope = decodeEnvelope(raw);
   if (Option.isNone(envelope)) return { _tag: "Malformed" };
   const { version, apps: entries } = envelope.value;
@@ -93,6 +104,10 @@ function parseRecords(raw: string): RecordsRead {
     const app = decodeApp(entry);
     // A name no launcher could have is not a record this app wrote.
     if (Option.isNone(app) || !isArtifactAppFileName(app.value.name)) continue;
+    if (!isKind(app.value, kind)) continue;
+    // A file record names a path inside its project, exactly as the install checked it.
+    const source = app.value.source;
+    if (source !== undefined && projectFilePath(source.path) !== source.path) continue;
     if (seen.has(app.value.installId)) continue;
     seen.add(app.value.installId);
     apps.push(app.value);
@@ -100,7 +115,7 @@ function parseRecords(raw: string): RecordsRead {
   return { _tag: "Apps", apps };
 }
 
-const make = Effect.fnUntraced(function* (filePath: string) {
+const makeStore = Effect.fnUntraced(function* (filePath: string, kind: RecordKind) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const writeLock = yield* Semaphore.make(1);
@@ -108,7 +123,7 @@ const make = Effect.fnUntraced(function* (filePath: string) {
   const readRecords: Effect.Effect<RecordsRead, PlatformError.PlatformError> = fileSystem
     .readFileString(filePath)
     .pipe(
-      Effect.map(parseRecords),
+      Effect.map((raw) => parseRecords(raw, kind)),
       Effect.catchTags({
         PlatformError: (error) =>
           error.reason._tag === "NotFound"
@@ -223,6 +238,17 @@ const make = Effect.fnUntraced(function* (filePath: string) {
     );
   });
 
+  return { list, add, remove };
+});
+
+const make = Effect.fnUntraced(function* (filePath: string) {
+  const path = yield* Path.Path;
+  const pages = yield* makeStore(filePath, "page");
+  const files = yield* makeStore(
+    path.join(path.dirname(filePath), ARTIFACT_APPS_FILE_RECORD_FILE),
+    "file",
+  );
+  const list = Effect.zipWith(pages.list, files.list, (page, file) => [...page, ...file]);
   return ArtifactAppRecords.of({
     list,
     get: (installId) =>
@@ -231,8 +257,16 @@ const make = Effect.fnUntraced(function* (filePath: string) {
           Option.fromNullishOr(apps.find((existing) => existing.installId === installId)),
         ),
       ),
-    add,
-    remove,
+    add: (app) => (app.source === undefined ? pages.add(app) : files.add(app)),
+    // Each install is removed from its own file, so an unwritable page file never strands a file app.
+    remove: (installId) =>
+      files.list.pipe(
+        Effect.flatMap((apps) =>
+          apps.some((app) => app.installId === installId)
+            ? files.remove(installId)
+            : pages.remove(installId),
+        ),
+      ),
   });
 });
 

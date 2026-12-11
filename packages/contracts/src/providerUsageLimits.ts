@@ -29,6 +29,8 @@ export const ServerProviderUsageWindow = Schema.Struct({
    * the account-wide windows. Absent for windows that cap every model.
    */
   modelScope: Schema.optional(TrimmedNonEmptyString),
+  /** Models explicitly listed in this quota group by the provider. */
+  modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /**
    * What was used of the window's allowance, its size and their unit, when the
    * provider reports amounts (Copilot's 615 of 1,500 premium requests). The
@@ -86,6 +88,12 @@ export const ServerProviderCredits = Schema.Struct({
 });
 export type ServerProviderCredits = typeof ServerProviderCredits.Type;
 
+/** Decimal amounts in the provider's currency, including any outstanding debt. */
+export const DeepSeekBalanceAmount = Schema.String.check(
+  Schema.isPattern(/^-?\d{1,24}(?:\.\d{1,24})?$/),
+);
+export const DeepSeekCurrency = Schema.Literals(["CNY", "USD"]);
+
 export const ServerProviderUsageLimits = Schema.Struct({
   checkedAt: IsoDateTime,
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
@@ -109,6 +117,20 @@ export const ServerProviderUsageLimits = Schema.Struct({
   spendControlReached: Schema.optional(Schema.NullOr(Schema.Boolean)),
   rateLimitReachedType: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   credits: Schema.optional(Schema.NullOr(ServerProviderCredits)),
+  /** Display-only monetary balances from the routed DeepSeek account. */
+  deepSeekBalance: Schema.optional(
+    Schema.Struct({
+      isAvailable: Schema.Boolean,
+      balances: Schema.Array(
+        Schema.Struct({
+          currency: DeepSeekCurrency,
+          total: DeepSeekBalanceAmount,
+          granted: DeepSeekBalanceAmount,
+          toppedUp: DeepSeekBalanceAmount,
+        }),
+      ),
+    }),
+  ),
   /** SHA-256 of the supported native quota accountId, never a token/email. */
   quotaPoolId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^codex:sha256:[a-f0-9]{64}$/)),

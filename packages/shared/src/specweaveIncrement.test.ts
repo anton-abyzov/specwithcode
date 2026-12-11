@@ -85,3 +85,10 @@ it("respects the chosen work kind and never infers personal ownership from a tit
   expect(boardWorkKind({ title: "Weekly LinkedIn post" })).toBe("social-post");
   expect(boardWorkKind({ type: "hotfix" })).toBe("fix");
 });
+
+it("uses legacy engineering types regardless of capitalization", () => {
+  expect(boardWorkKind({ kind: "engineering", type: "HOTFIX", title: "Instagram login" })).toBe(
+    "fix",
+  );
+  expect(boardWorkKind({ kind: "engineering", type: "Release" })).toBe("release");
+});

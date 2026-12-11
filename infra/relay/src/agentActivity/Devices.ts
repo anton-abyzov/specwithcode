@@ -80,6 +80,8 @@ export class Devices extends Context.Service<
       /** The DPoP key and Clerk session of the registering request. */
       readonly proofKeyThumbprint?: string | undefined;
       readonly clerkSessionId?: string | undefined;
+      /** The account hash of the phone's grouping hint, for display only. */
+      readonly phoneIdentity?: string | undefined;
     }) => Effect.Effect<void, DeviceRegistrationPersistenceError>;
     /**
      * Records that a registered phone is in use with this DPoP key (and Clerk
@@ -215,6 +217,7 @@ export const make = Effect.gen(function* () {
           clerkSessionId: input.clerkSessionId ?? null,
           model: registration.model ?? null,
           lastSeenAt: updatedAt,
+          phoneIdentity: input.phoneIdentity ?? null,
           preferencesJson: registration.preferences,
           createdAt: updatedAt,
           updatedAt,
@@ -248,6 +251,12 @@ export const make = Effect.gen(function* () {
                 ${relayMobileDevices.clerkSessionId}
               )`,
             model: sql`coalesce(excluded.model, ${relayMobileDevices.model})`,
+            // An older build, or a launch that could not read the hint, keeps
+            // the stored group.
+            phoneIdentity: sql`coalesce(
+                excluded.phone_identity,
+                ${relayMobileDevices.phoneIdentity}
+              )`,
             lastSeenAt: updatedAt,
             // A registration without a push token (notifications not set up
             // on this install yet) keeps the preferences of a row that has one.

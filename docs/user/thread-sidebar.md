@@ -10,7 +10,7 @@ and mode selections, unless the destination project has its own model default.
 Its branch and workspace mode come from your configured defaults. To continue in
 an existing worktree, use **New thread in this worktree** from the branch toolbar.
 
-When you change a new thread's project, SpecWithCode stays in the current environment
+When you change a new thread's project, Persi stays in the current environment
 if that project exists there. Otherwise it selects an environment that has it.
 
 ### Start without a project
@@ -24,7 +24,7 @@ from the machine menu to move it there. To move a draft into a project, pick the
 project in the heading.
 
 Each thread without a project works in its own folder under `~/.specweave-studio/scratch` (the
-`scratch` folder of your SpecWithCode data directory), named after its date, the first words
+`scratch` folder of your Persi data directory), named after its date, the first words
 of its first message, and a short id, like
 `2026-09-25-convert-these-pngs-to-webp-a1b2c3d4`. Deleting a thread keeps its
 folder, so the files the agent wrote stay until you delete them. Branch, worktree, and diff controls stay hidden because
@@ -99,7 +99,7 @@ position, so using **Un-settle** returns it to the top. Pinning and snoozing pre
 position until you move it again. Thread activity does not change the order. The settled shelf
 continues to use settlement time.
 
-If dragging is unavailable for one environment, update the SpecWithCode server running in that
+If dragging is unavailable for one environment, update the Persi server running in that
 environment. Pinned and active reordering require server support. Threads from older servers keep
 their default order until the server is updated.
 
@@ -107,7 +107,7 @@ To generate a fresh title from the conversation, open a thread's menu and choose
 **Regenerate title**. The action is unavailable while title generation is in progress
 or when the connected environment needs a server update.
 
-Agents connected through SpecWithCode can use the same server-owned metadata workflow to
+Agents connected through Persi can use the same server-owned metadata workflow to
 rename a thread, regenerate its title, or link and unlink a pull request. These changes
 appear on web, desktop, and mobile without requiring the originating browser to remain
 open.
@@ -119,7 +119,7 @@ generated title from its task. Agents are asked to rename a thread when its job 
 
 ### Fold working threads (beta)
 
-Turn on **Settings → General → Working section (beta)** on web and desktop, or **Settings →
+Turn on **Settings → App → General → Working section (beta)** on web and desktop, or **Settings →
 Thread behavior → Working section** on iOS and Android, to move threads that are working or
 monitoring into a collapsed **Working** section below the active list. A thread returns to the top
 of the active list when it finishes, fails, or needs an approval or answer. The Working section
@@ -157,7 +157,7 @@ choose **Auto-settle behavior**, and pick **Disabled**. The current option is ch
 **Enabled** to return to the usual rules. Manual settle, snooze, and archive still work while it
 is disabled.
 
-Change these rules in **Settings → General** on web and desktop, or **Settings → Thread behavior** on mobile.
+Change these rules in **Settings → Projects → Threads** on web and desktop, or **Settings → Thread behavior** in the mobile app.
 They continue to run when your apps are closed. On web and desktop, choose an environment at the
 top to change only its rules, or **All environments** to update connected environments together.
 Mixed values show where the selected environments disagree. Mobile applies these
@@ -187,7 +187,7 @@ then the projects with the newest thread activity, then the rest in sidebar orde
 Return opens the first one. Actions and recent threads follow. Type to search all
 projects together with commands and threads.
 
-Use **Settings → Keybindings** to find or customize shortcuts for searching files
+Use **Settings → App → Keybindings** to find or customize shortcuts for searching files
 and copying a thread reference. A copied reference uses the thread's pull request
 link when available, otherwise its thread ID. See [keybindings](./keybindings.md)
 for custom configuration.
@@ -204,7 +204,7 @@ the continuation finishes. If the queue was held by a restart, resume it then.
 
 When the provider reports a reset time, tick **Auto-continue when the limit resets**
 to schedule a continuation. Untick it to cancel. **Auto-resume limited
-threads** in **Settings → General** on web and desktop, or **Settings → Thread
+threads** in **Settings → Projects → Threads** on web and desktop, or the mobile app's **Settings → Thread
 behavior** on mobile, schedules limit stops by default and is on unless you
 turn it off.
 The environment must be running when the reset arrives; it resumes overdue

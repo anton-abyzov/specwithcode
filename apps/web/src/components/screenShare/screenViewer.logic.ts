@@ -202,7 +202,7 @@ export interface ScreenViewerControl {
   readonly requested: boolean;
   /**
    * While controlling: why the machine is not taking input now. Under D-17 that is its lock (keys
-   * and clicks both stop); the other reasons come only from a machine on an older SpecWithCode.
+   * and clicks both stop); the other reasons come only from a machine on an older Persi.
    */
   readonly blocked?: ScreenShareTypingBlock;
   /** With `secure_input`: the app on the machine that turned it on, when it was named. */
@@ -341,9 +341,9 @@ export const screenViewerControlBlockWords = (model: ScreenViewerModel): string 
     case null:
       return null;
     case "accessibility":
-      return "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}. If it already reads as on, turn it off and on again. If control is still refused, macOS is keeping that switch for an older copy: select SpecWithCode there, remove it with the minus button, then add it again with the plus button. Request control comes on by itself once it is allowed.";
+      return "On {machine}: turn on Persi in System Settings > Privacy & Security > {permission}. If it already reads as on, turn it off and on again. If control is still refused, macOS is keeping that switch for an older copy: select Persi there, remove it with the minus button, then add it again with the plus button. Request control comes on by itself once it is allowed.";
     case "helper_missing":
-      return "On {machine}: update SpecWithCode. This version cannot be controlled from another device.";
+      return "On {machine}: update Persi. This version cannot be controlled from another device.";
     default:
       return "{machine} cannot be controlled right now.";
   }
@@ -630,7 +630,8 @@ function onRecord(
       const body: unknown = JSON.parse(decoder.decode(data));
       if (type === SCREEN_SHARE_RECORD.actionResult) {
         const last = decodeActionResult(body);
-        if (last.name !== "apps" || last.ok) return stay({ ...model, actions: { ...actions, last } });
+        if (last.name !== "apps" || last.ok)
+          return stay({ ...model, actions: { ...actions, last } });
         // The open apps were refused (locked as control began, or the ask waited too long in the
         // helper): asked again once it can act, and by the ticks a few times with a wait.
         const refusals = (actions.refusals ?? 0) + 1;
@@ -911,15 +912,14 @@ export const screenViewerTimeLeft = (endsAt: number, now: number): string => {
 };
 
 const REASON_WORDS: Readonly<Record<ScreenShareEndReason, string>> = {
-  off: "Screen sharing is off on {machine}. It can only be turned on at that machine, in SpecWithCode under Settings > Machines.",
+  off: "Screen sharing is off on {machine}. It can only be turned on at that machine, in Persi under Settings > Machines.",
   busy: "{machine} is already being viewed, or someone there is being asked. Try again in a moment.",
   cooldown: "{machine} was asked too often from this device. Wait 10 minutes, then try again.",
-  unsupported:
-    "{machine} cannot show its screen yet. Screen sharing needs the SpecWithCode app on a Mac.",
+  unsupported: "{machine} cannot show its screen yet. Screen sharing needs the Persi app on a Mac.",
   no_host:
-    "The SpecWithCode app is not open on {machine}. Its screen can be viewed only while the app runs there.",
+    "The Persi app is not open on {machine}. Its screen can be viewed only while the app runs there.",
   no_permission:
-    "SpecWithCode is not allowed to record the screen on {machine}. Allow it at that machine in System Settings > Privacy & Security > Screen & System Audio Recording.",
+    "Persi is not allowed to record the screen on {machine}. Allow it at that machine in System Settings > Privacy & Security > Screen & System Audio Recording.",
   denied: "The request was denied at {machine}.",
   prompt_timeout: "Nobody answered at {machine}. The request ran out after a minute.",
   stopped_at_machine: "Someone at {machine} pressed Stop.",
@@ -931,7 +931,7 @@ const REASON_WORDS: Readonly<Record<ScreenShareEndReason, string>> = {
   protocol_error: "Something unexpected arrived, so the view was ended to be safe.",
   banner_lost:
     "{machine} could not keep its notice that the screen is being viewed on screen, so it stopped showing it.",
-  app_quit: "The SpecWithCode app on {machine} was closed.",
+  app_quit: "The Persi app on {machine} was closed.",
   turned_off: "Screen sharing was turned off at {machine}.",
   wrong_code:
     "The code did not match three times. Start again and read the code from the screen of {machine}.",
@@ -982,7 +982,7 @@ export const screenViewerEndWords = (
       return {
         title: "The screen could not be opened",
         detail:
-          "{machine} did not let this device in, or cannot be reached. A device can view a screen when it is signed in to SpecWithCode Connect and is on that machine's list of devices that can use it.",
+          "{machine} did not let this device in, or cannot be reached. A device can view a screen when it is signed in to Persi Connect and is on that machine's list of devices that can use it.",
       };
     case "connection_lost":
       return {
@@ -993,7 +993,7 @@ export const screenViewerEndWords = (
       return {
         title: "This device is not set up for it",
         detail:
-          "This device has no device key. Sign in to SpecWithCode Connect here and approve this device on {machine} first.",
+          "This device has no device key. Sign in to Persi Connect here and approve this device on {machine} first.",
       };
     case "ended_here":
       return { title: "The view has ended", detail: "You ended the view." };
@@ -1086,11 +1086,11 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
       // then every key and click reaches the machine (1490 D-04 removed). Updating ends them.
       // Secure input is on for a password field or Secure Keyboard Entry; the holder is a hint.
       case "secure_input":
-        return "Typing is off: macOS secure input is on at {machine}, and its older SpecWithCode stops typing then. Update SpecWithCode on {machine} to type anywhere.";
+        return "Typing is off: macOS secure input is on at {machine}, and its older Persi stops typing then. Update Persi on {machine} to type anywhere.";
       case "system_prompt":
-        return "Typing and clicks are off: a system prompt is open on {machine}, and its older SpecWithCode stops input there. Update SpecWithCode on {machine} to answer it from here.";
+        return "Typing and clicks are off: a system prompt is open on {machine}, and its older Persi stops input there. Update Persi on {machine} to answer it from here.";
       case "browser":
-        return "Typing is off while a browser is in front on {machine}: its older SpecWithCode stops it. Update SpecWithCode on {machine} to type anywhere.";
+        return "Typing is off while a browser is in front on {machine}: its older Persi stops it. Update Persi on {machine} to type anywhere.";
       case "locked":
         return "{machine} is locked. Unlock it at the machine.";
       default:
@@ -1102,7 +1102,7 @@ export const screenViewerControlWords = (control: ScreenViewerControl): string |
     case "prompt_timeout":
       return "Nobody answered at {machine}, so control was not allowed.";
     case "no_permission":
-      return "{machine} cannot be controlled yet: turn on SpecWithCode there, in System Settings > Privacy & Security > {permission}.";
+      return "{machine} cannot be controlled yet: turn on Persi there, in System Settings > Privacy & Security > {permission}.";
     case "unavailable":
       return "Control is not available on {machine} right now.";
     case "asked_too_often":

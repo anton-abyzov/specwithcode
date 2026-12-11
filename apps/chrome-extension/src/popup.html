@@ -2,13 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>SpecWithCode Browser</title>
+    <title>Persi Browser</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header>
       <img src="../icons/icon-32.png" alt="" width="24" height="24" />
-      <h1>SpecWithCode Browser</h1>
+      <h1>Persi Browser</h1>
     </header>
 
     <p id="status" class="status" role="status" data-phase="not_paired">Not paired</p>
@@ -22,7 +22,7 @@
           <span id="label-value"></span>
           <button id="rename-toggle" type="button" class="link-btn" hidden>Rename</button>
         </dd>
-        <dt>SpecWithCode on</dt>
+        <dt>Persi on</dt>
         <dd id="machine-value"></dd>
         <dt>Agent tabs</dt>
         <dd id="tabs-value">0</dd>
@@ -55,7 +55,7 @@
       <summary id="repair-summary" hidden>Pair with a different code</summary>
       <form id="pair-form">
         <p class="where">
-          Copy the code from SpecWithCode: first-run setup, or Settings &gt; Chrome.
+          Copy the code from Persi: first-run setup, or Settings &gt; Machines &gt; Chrome.
         </p>
         <p id="replaces" class="note" hidden></p>
         <label for="code">Pairing code</label>
@@ -81,7 +81,7 @@
 
     <footer>
       Agents see only this Chrome profile, and only while it is paired. Tabs they use sit in the
-      blue SpecWithCode tab group; drag a tab out of it to take it back.
+      blue Persi tab group; drag a tab out of it to take it back.
     </footer>
     <script type="module" src="popup.js"></script>
   </body>

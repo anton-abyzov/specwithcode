@@ -1,13 +1,15 @@
 /**
  * The code a waiting device shows inside a join or first-run card (1327).
- * Light on imports, so the cards and their tests do not load the hosts.
+ * Light on imports, so the cards and their tests do not load the hosts. The
+ * one exception is the "Approve from" button for a fleet machine (1724).
  */
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useTx } from "../../i18n";
 import { Button } from "../ui/button";
+import { ApproveFromFleetMachine } from "./ApproveFromFleetMachine";
 import { useOwnDeviceShortId } from "./ownDeviceId";
 
 /** Copies one code; says so for a moment. */
@@ -53,17 +55,20 @@ export function DeviceApprovalCode({
   machine,
   code,
   deviceId = null,
+  approve = null,
 }: {
   machine: string;
   code: string;
   /** This device's own short ID, when it is known. */
   deviceId?: string | null;
+  /** Approves the code from this machine, when that machine is in its fleet (1724). */
+  approve?: ReactNode;
 }) {
   const tx = useTx();
   return (
     <div data-device-approval-code={machine}>
       <p className="text-sm font-medium" data-device-waiting-line>
-        {tx("Open SpecWithCode on {machine} and type this code:", { machine })}
+        {tx("Open Persi on {machine} and type this code:", { machine })}
       </p>
       <div className="mt-3 flex items-center gap-3">
         <output
@@ -74,11 +79,12 @@ export function DeviceApprovalCode({
         </output>
         <CopyCodeButton code={code} />
       </div>
+      {approve}
       <OwnDeviceIdLine deviceId={deviceId} />
       {/* 1517 D-01: away from {machine}, a phone or computer it already allows can type it. */}
       <p className="mt-2 text-xs text-muted-foreground" data-device-waiting-elsewhere="">
         {tx(
-          "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.",
+          "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.",
           { machine },
         )}
       </p>
@@ -194,7 +200,14 @@ export function InlineDeviceApprovalCode({
       className="rounded-lg border border-border bg-muted/40 p-3"
       data-inline-device-approval={environmentId}
     >
-      <DeviceApprovalCode machine={machine} code={code} deviceId={deviceId} />
+      <DeviceApprovalCode
+        machine={machine}
+        code={code}
+        deviceId={deviceId}
+        approve={
+          <ApproveFromFleetMachine environmentId={environmentId} machine={machine} code={code} />
+        }
+      />
     </div>
   );
 }

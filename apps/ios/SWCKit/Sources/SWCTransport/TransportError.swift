@@ -26,7 +26,7 @@ public enum TransportError: Error, Sendable, Hashable {
   case http(status: Int, code: String?)
   /// A 2xx answer the app could not read.
   case invalidResponse(String)
-  /// SpecWithCode Connect could not hand out access to the machine.
+  /// Persi Connect could not hand out access to the machine.
   case connect(ConnectError)
   /// The machine's Team rules refuse this phone or route. Nothing was revoked,
   /// so the app keeps trying and connects again once the rule is removed.

@@ -1,13 +1,49 @@
 # Naming
 
-The product is **SpecWithCode**. Tagline: _The spec travels with the code._
+The product is **Persi** (PUR-see): the app and the
+assistant inside it share the name. It was called SpecWithCode until December 2026.
 
-Why the name: every change an agent makes lands with its spec (what was asked, what counts as
-done, and the proof) in the same repo as the code, so any agent on any machine can pick it up.
+Persi is built on [SpecWeave](https://spec-weave.com). The open-source CLI and npm package
+`specweave` keep their name; Persi is the workspace that runs agents on top of it.
 
-SpecWithCode is built on [SpecWeave](https://spec-weave.com). The open-source CLI and npm
-package `specweave` keep their name; SpecWithCode is the workspace that runs agents on top of it.
-"Skill Studio" is a different product (the vskill desktop app) and is not part of this rename.
+## Renamed to Persi (December 2026)
+
+What people read says Persi: window titles, menus, the About panel, notifications, settings, CLI
+help and messages, the text agents receive, the docs, the mobile apps, the store listings, the
+website and the Chrome extension ("Persi Browser"). Persi is presented as a new product: nothing a
+person reads names the earlier brand or says "formerly" (owner's ruling, December 10, 2026). The
+brand audit fails on a new visible mention (`scripts/brand/persi-rename.mjs` holds the keep rules).
+
+Nothing an install depends on changed. Every identity in the table under "Rename scope" below
+still applies, and these stay SpecWithCode as well:
+
+| Identity                      | Value                                                                        | Why it stays                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop `productName`         | `SpecWithCode`, `SpecWithCode (Nightly)`                                     | It names the app bundle (`/Applications/SpecWithCode.app`), its executable and the Windows executable. Release scripts, the fleet updater, the command shim and install scripts address the app by that path.                                                                                                                                                                                                    |
+| macOS `CFBundleName`          | `SpecWithCode`                                                               | Electron finds its helper apps as `<CFBundleName> Helper.app`, and electron-builder names the helpers after `productName`. A `CFBundleName` that differs from `productName` stops the app at launch (`FATAL: Unable to find helper app`, tested December 9, 2026). The menu bar therefore says SpecWithCode until the bundle is renamed; window titles, the About panel and everything inside the app say Persi. |
+| Release assets                | `SpecWithCode-<version>-<arch>.<ext>`                                        | Download links and install scripts name them.                                                                                                                                                                                                                                                                                                                                                                    |
+| userData folder               | `SpecWithCode`                                                               | Chromium profile and Windows safeStorage keys.                                                                                                                                                                                                                                                                                                                                                                   |
+| Installed pages folder        | `SpecWithCode Apps`                                                          | Pages people installed and their shortcuts live there (`artifactAppsFolderName`).                                                                                                                                                                                                                                                                                                                                |
+| Session label                 | `SpecWithCode Desktop`                                                       | Saved sessions carry it and device lists match on it.                                                                                                                                                                                                                                                                                                                                                            |
+| Command shim markers          | the lines the command installer wrote into shell startup files               | Remove finds them by their text.                                                                                                                                                                                                                                                                                                                                                                                 |
+| Font family in rendered pages | `SpecWithCode Display`                                                       | Saved pages name it.                                                                                                                                                                                                                                                                                                                                                                                             |
+| Speech terms                  | `SpecWithCode` in the voice vocabulary                                       | It corrects how the earlier name is heard.                                                                                                                                                                                                                                                                                                                                                                       |
+| Commands, packages, home      | `specwithcode`, `specweave-studio`, `@specweave-studio/*`, `~/.specwithcode` | Installed launchers, services and data.                                                                                                                                                                                                                                                                                                                                                                          |
+
+Text that another machine or an older build wrote is read under both names (update messages,
+device messages, the app's own page, user agents): see the patterns marked
+`(?:Persi|SpecWithCode)`.
+
+`node scripts/brand/persi-rename.mjs --report` lists every mention with its class and reason, and
+`node scripts/studio-brand-audit.mjs` fails when the earlier name appears in visible text.
+
+The GitHub repository is renamed to `anton-abyzov/persi` separately. The desktop updater already
+asks that name first (`apps/desktop/src/updates/releaseRepository.ts`).
+
+## The SpecWithCode rename (1.0.0)
+
+The sections below record the earlier rename from SpecWeave Studio to SpecWithCode. They are kept
+as written.
 
 ## Rename scope
 

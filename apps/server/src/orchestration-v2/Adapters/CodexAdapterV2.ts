@@ -15,6 +15,7 @@ import {
 } from "./codexFileChanges.ts";
 import { makeCodexFileChangeApprovalGuard } from "./codexFileChangeApprovalGuard.ts";
 import { residentCreditPermission } from "./codexManualCredits.ts";
+import { CodexTurnPlans } from "./codexTurnPlans.ts";
 import * as Clock from "effect/Clock";
 import {
   subscriptionChangedSince,
@@ -1233,8 +1234,8 @@ function codexErrorInfoCode(value: unknown): string | null {
 const CODEX_AUTH_CHANGED_PATTERN = /logged out or signed in to another account/iu;
 export const CODEX_AUTH_CHANGED_FAILURE_CODE = "codex_auth_changed";
 export const CODEX_AUTH_CHANGED_RESTART_REASON =
-  "Codex was signed in to another account outside SpecWithCode, and its running process still holds the old sign-in.";
-export const CODEX_AUTH_CHANGED_FAILURE_MESSAGE = `${CODEX_AUTH_CHANGED_RESTART_REASON} SpecWithCode restarts Codex for the next message, so send this one again. If it fails again, sign in to Codex again.`;
+  "Codex was signed in to another account outside Persi, and its running process still holds the old sign-in.";
+export const CODEX_AUTH_CHANGED_FAILURE_MESSAGE = `${CODEX_AUTH_CHANGED_RESTART_REASON} Persi restarts Codex for the next message, so send this one again. If it fails again, sign in to Codex again.`;
 
 export type CodexSubscriptionRead = SubscriptionRead;
 
@@ -1253,7 +1254,7 @@ export function codexSubscriptionReplacement(
 }
 
 export const CODEX_SUBSCRIPTION_CHANGED_REASON =
-  "Codex was signed in to another subscription outside SpecWithCode; its process is replaced before the next turn.";
+  "Codex was signed in to another subscription outside Persi; its process is replaced before the next turn.";
 
 export function isCodexAuthChangedMessage(message: string | null | undefined): boolean {
   return message != null && CODEX_AUTH_CHANGED_PATTERN.test(message);
@@ -1279,8 +1280,8 @@ const CODEX_SIGN_IN_EXPIRED_PATTERN =
 export const CODEX_SIGN_IN_EXPIRED_RESTART_REASON =
   "Codex's sign-in expired while its process was running.";
 /** Names the machine to sign in again on: a coordinator elsewhere quotes it exactly. */
-export const codexSignInExpiredMessage = (machine: string | undefined) =>
-  `Codex's sign-in expired. SpecWithCode restarts Codex with a renewed sign-in for the next message, so press Continue once. If it fails again, sign in to Codex again in Settings > Providers on ${machine ?? "this machine"}.`;
+const codexSignInExpiredMessage = (machine: string | undefined) =>
+  `Codex's sign-in expired. Persi restarts Codex with a renewed sign-in for the next message, so press Continue once. If it fails again, sign in to Codex again in Settings > Providers on ${machine ?? "this machine"}.`;
 export const CODEX_SIGN_IN_EXPIRED_FAILURE_MESSAGE = codexSignInExpiredMessage(undefined);
 /** Renew a managed sign-in this long before it expires, so no turn starts on a dying token. */
 export const CODEX_ACCESS_RENEW_BEFORE_MS = 10 * 60_000;
@@ -2409,6 +2410,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
         // Native turns Codex reported ended, even after a local finalizer forgot them: a
         // Stop that Codex never confirmed holds the folder change until its turn is here.
         const nativelyEndedTurns = new Set<string>();
+        const turnPlans = new CodexTurnPlans();
         // Turns whose MCP cards are closing: a card registered after the sweep closes at once (1520).
         const closingCardTurns = new Set<string>();
         // The folder-change holds of such Stops, by native turn: its completion releases them.
@@ -4770,6 +4772,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               ...(explanation === undefined ? {} : { explanation }),
               steps,
             });
+            turnPlans.remember(payload.turnId, artifacts);
             yield* emitProviderEvent({
               type: "node.updated",
               driver: CODEX_PROVIDER,
@@ -6560,6 +6563,7 @@ export function makeCodexAdapterV2(adapterOptions: CodexAdapterV2Options): Provi
               for (const [key, part] of reasoningParts) {
                 if (part.turnId === input.nativeTurnId) reasoningParts.delete(key);
               }
+              for (const event of turnPlans.close(input)) yield* emitProviderEvent(event);
               const nativeThreadId = input.context.providerThread.nativeThreadRef?.nativeId;
               // Codex continues an active goal with another turn, so the run stays
               // open and this turn reads as running until that turn starts.

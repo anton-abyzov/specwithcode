@@ -38,7 +38,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsSection, useRelativeTimeTick } from "./settingsLayout";
 
 export const CHROME_EXTENSION_URL = "https://claude.ai/chrome";
-/** The Chrome profile agents should use; holds the accounts SpecWithCode publishes from. */
+/** The Chrome profile agents should use; holds the accounts Persi publishes from. */
 export const AGENT_CHROME_PROFILE = "SpecWithCode";
 /** An MCP entry that lets another provider share Claude Code's browser server. */
 export const SHARED_BRIDGE_JSON = `{
@@ -150,7 +150,7 @@ const ROUTE_LABELS: Record<BrowserBridgeProviderWiring["route"], { label: string
   built_in: { label: "Built in", tone: "success" },
   shared_bridge: { label: "Shares Claude's browser", tone: "success" },
   own_extension: { label: "Own Codex extension", tone: "info" },
-  specwithcode_browser: { label: "Off in threads: SpecWithCode Browser is paired", tone: "info" },
+  specwithcode_browser: { label: "Off in threads: Persi Browser is paired", tone: "info" },
   turned_off: { label: "Turned off", tone: "warning" },
   not_set_up: { label: "Not set up", tone: "warning" },
   not_installed: { label: "Not installed", tone: "info" },
@@ -196,7 +196,7 @@ export function ChromeSettings() {
         <div className="space-y-4 px-4 py-4">
           <p className="max-w-prose text-sm text-muted-foreground">
             {tx(
-              "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with SpecWithCode on its own computer.",
+              "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with Persi on its own computer.",
             )}
           </p>
           {environments.length === 0 ? (

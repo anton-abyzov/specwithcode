@@ -165,7 +165,7 @@ const runsBrowserMcp = (servers: unknown) =>
       server.args.includes(BROWSER_MCP_FLAG),
   );
 
-/** A Chrome profile has connected to SpecWithCode Browser with the current pairing code. */
+/** A Chrome profile has connected to Persi Browser with the current pairing code. */
 export function specWithCodeBrowserPaired(stateDir: string): boolean {
   try {
     return isPaired(
@@ -179,7 +179,7 @@ export function specWithCodeBrowserPaired(stateDir: string): boolean {
 export function providerWiring(
   paths: ChromeBridgePaths,
   claude: ClaudeChromeFacts,
-  /** SpecWithCode starts Claude threads with --no-chrome (paired, preferred, browser access on). */
+  /** Persi starts Claude threads with --no-chrome (paired, preferred, browser access on). */
   claudeThreadsUseSpecWithCodeBrowser = false,
 ): BrowserBridgeProviderWiring[] {
   const codexConfig = readToml(NodePath.join(paths.codexHome, "config.toml"));

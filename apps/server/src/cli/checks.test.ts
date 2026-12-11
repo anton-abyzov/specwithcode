@@ -440,6 +440,100 @@ describe("specweave-studio checks", () => {
       ),
   );
 
+  it.effect("recordChecksRunReceipt never writes a secret from the command line", () =>
+    withRoot((root) =>
+      Effect.sync(() => {
+        const fixture = fixtureRepository(root);
+        const receiptDir = NodePath.join(root, "receipts");
+        const token = `ghp_${"a1B2c3D4e5".repeat(4)}`;
+        const receiptPath = recordChecksRunReceipt({
+          cwd: fixture.source,
+          command: ["env", `GITHUB_TOKEN=${token}`, "pnpm", "test", "--api-key", "plain-secret"],
+          exitCode: 0,
+          env: { [CHECKS_RECEIPT_DIR_ENV]: receiptDir },
+        });
+        assert.isNotNull(receiptPath);
+        const text = NodeFS.readFileSync(receiptPath!, "utf8");
+        assert.notInclude(text, token);
+        assert.notInclude(text, "plain-secret");
+        const parsed = JSON.parse(text) as {
+          commands: ReadonlyArray<{ command: string; argv: ReadonlyArray<string> }>;
+        };
+        assert.deepStrictEqual(parsed.commands[0]?.argv, [
+          "env",
+          "GITHUB_TOKEN=[redacted]",
+          "pnpm",
+          "test",
+          "--api-key",
+          "[redacted]",
+        ]);
+        assert.strictEqual(
+          parsed.commands[0]?.command,
+          "env GITHUB_TOKEN=[redacted] pnpm test --api-key [redacted]",
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "recordChecksRunReceipt redacts an older receipt and replaces its entry for the command",
+    () =>
+      withRoot((root) =>
+        Effect.sync(() => {
+          const fixture = fixtureRepository(root);
+          const receiptDir = NodePath.join(root, "receipts");
+          const env = { [CHECKS_RECEIPT_DIR_ENV]: receiptDir };
+          const head = git(fixture.source, "rev-parse", "HEAD");
+          const resolvedRoot = snapshotGitStateForReceipt(fixture.source)!.resolvedRoot;
+          const secretArgv = ["env", "DB_PASSWORD=old;secret", "pnpm", "test"];
+          const otherArgv = ["gh", "--token", "older-secret", "run"];
+          // Written before redaction existed: raw argv, and a failing run of the same command.
+          NodeFS.mkdirSync(receiptDir, { recursive: true });
+          const entry = (argv: ReadonlyArray<string>, exitCode: number) => ({
+            command: argv.join(" "),
+            argv,
+            runCwd: ".",
+            ok: exitCode === 0,
+            exitCode,
+            finishedAt: "2026-12-01T00:00:00.000Z",
+          });
+          NodeFS.writeFileSync(
+            NodePath.join(receiptDir, `${head}.json`),
+            JSON.stringify({
+              sha: head,
+              cwd: resolvedRoot,
+              ok: false,
+              exitCode: 1,
+              commands: [entry(secretArgv, 1), entry(otherArgv, 0)],
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            }),
+          );
+
+          const receiptPath = recordChecksRunReceipt({
+            cwd: fixture.source,
+            command: secretArgv,
+            exitCode: 0,
+            env,
+          });
+          assert.isNotNull(receiptPath);
+          const text = NodeFS.readFileSync(receiptPath!, "utf8");
+          assert.notInclude(text, "secret");
+          const parsed = JSON.parse(text) as {
+            ok: boolean;
+            commands: ReadonlyArray<{ command: string; argv: ReadonlyArray<string>; ok: boolean }>;
+          };
+          assert.strictEqual(parsed.ok, true);
+          assert.deepStrictEqual(
+            parsed.commands.map((c) => ({ command: c.command, ok: c.ok })),
+            [
+              { command: "gh --token [redacted] run", ok: true },
+              { command: "env DB_PASSWORD=[redacted] pnpm test", ok: true },
+            ],
+          );
+        }),
+      ),
+  );
+
   it.effect(
     "run records receipt for a command that legitimately exits 75, and skips on wait-timeout",
     () =>

@@ -84,7 +84,7 @@ function makeController(input: {
 }
 
 /**
- * The SpecWithCode process in synthetic process tables, passed to the code under
+ * The Persi process in synthetic process tables, passed to the code under
  * test as `currentPid`. It is not `process.pid`: Windows runner PIDs are small
  * multiples of 4 (1076 on one run), so the real PID can equal a synthetic parent
  * and turn it into "this process", which is never signalled. Above every
@@ -291,7 +291,7 @@ describe("terminatePosixOwnedProcessTree", () => {
       const scratchRoot = NodePath.join(process.cwd(), "tmp");
       NodeFS.mkdirSync(scratchRoot, { recursive: true });
       const scratch = NodeFS.mkdtempSync(NodePath.join(scratchRoot, "acp-cgroup-wrapper-"));
-      const linkedNode = NodePath.join(scratch, "SpecWithCode AppImage 'quoted'");
+      const linkedNode = NodePath.join(scratch, "Persi AppImage 'quoted'");
       const bareGrok = NodePath.join(scratch, "grok");
       const relativeBin = NodePath.join(scratch, "relative-bin");
       const directoryBin = NodePath.join(scratch, "directory-bin");

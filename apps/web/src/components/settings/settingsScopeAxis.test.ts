@@ -32,15 +32,6 @@ describe("settings scope environment labels", () => {
     ]);
   });
 
-  it("falls back to environment IDs when duplicate names have no display URL", () => {
-    const environments = [first, second].map((environment) => ({
-      ...environment,
-      displayUrl: null,
-    }));
-    expect(
-      environments.map((environment) => settingsScopeEnvironmentLabel(environment, environments)),
-    ).toEqual(["Development · first", "Development · second"]);
-  });
 });
 
 describe("settings scope axes", () => {

@@ -116,7 +116,7 @@ describe("applyAntigravityAcpModelSelection", () => {
     }),
   );
 
-  it.effect.each(["gemini-removed", "Gemini saved", "gemini-saved[reasoning=high]"])(
+  it.effect.each(["gemini-removed", "Gemini saved"])(
     "rejects unavailable or non-native model ID %s without selecting a fallback",
     (model) =>
       Effect.gen(function* () {

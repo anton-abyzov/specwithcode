@@ -16,7 +16,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 
 /** The longest suggestion kept; longer ones are cut at a word. */
-export const PROMPT_SUGGESTION_MAX_LENGTH = 280;
+const PROMPT_SUGGESTION_MAX_LENGTH = 280;
 
 /** The run a suggested next prompt belongs to: the thread's latest by ordinal. */
 export function latestPromptSuggestionRun<Run extends Pick<OrchestrationV2Run, "ordinal">>(

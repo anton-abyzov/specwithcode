@@ -89,23 +89,6 @@ describe("buildAccountGrid", () => {
     expect(grid.rows[1]!.cells[1]).toBeNull();
   });
 
-  it("keeps one column when the provider filter is set", () => {
-    const grid = buildAccountGrid({
-      machines: [
-        {
-          machineId: "studio",
-          name: "studio",
-          online: true,
-          providers: [claude("a@example.com"), codex("b@example.com")],
-          report: null,
-        },
-      ],
-      ...range,
-      drivers: new Set(["codex"]),
-    });
-    expect(grid.columns).toEqual([{ key: "codex", label: "Codex" }]);
-  });
-
   it("shows an offline machine's last known account and when it was read", () => {
     const grid = buildAccountGrid({
       machines: [

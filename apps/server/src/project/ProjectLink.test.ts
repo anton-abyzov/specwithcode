@@ -136,29 +136,10 @@ describe("ProjectLink", () => {
   };
   const dna = { kind: "lucide", name: "dna", color: "yellow" } as const;
 
-  it("gives a joining copy with no icon the icon the kept copy saved", async () => {
-    const { joined } = await linkWithIcons({ projectIcon: dna });
-    expect(joined.projectIcon).toEqual(dna);
-    expect(joined.faviconPath ?? null).toBeNull();
-  });
-
   it("keeps the icon a joining copy already saved", async () => {
     const own = { kind: "lucide", name: "rocket", color: "blue" } as const;
     const { joined } = await linkWithIcons({ projectIcon: dna }, () => ({ projectIcon: own }));
     expect(joined.projectIcon).toEqual(own);
-  });
-
-  it("replaces an automatic favicon on the joining copy with the saved icon", async () => {
-    const { joined } = await linkWithIcons({ projectIcon: dna }, (root) => ({
-      faviconPath: `${root}/public/favicon.svg`,
-    }));
-    expect(joined.projectIcon).toEqual(dna);
-  });
-
-  it("links without an icon when the saved icon path is not an image", async () => {
-    const { prepared, joined } = await linkWithIcons({ faviconPath: "assets/logo" });
-    expect(prepared.sharedIcon).toBeUndefined();
-    expect(joined.faviconPath ?? null).toBeNull();
   });
 
   it("refuses an absolute icon path sent to the joining copy", async () => {

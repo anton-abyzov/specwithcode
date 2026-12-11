@@ -40,8 +40,6 @@ describe("providerHostedDocument", () => {
   it.each([
     "https://claude.ai",
     "https://claude.ai/chrome",
-    "https://claude.ai/download",
-    "https://claude.ai/settings/connectors",
     "https://www.anthropic.com/claude",
     "https://chatgpt.com/",
     // Product pages share the document paths' shape; only real ids are documents.

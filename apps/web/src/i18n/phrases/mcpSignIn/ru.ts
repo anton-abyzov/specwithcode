@@ -40,8 +40,8 @@ export const mcpSignInRu: PhraseCatalog = {
     "Инструмент отправляет ключ из своей конфигурации вместо входа.",
   "This address may imitate another site. Check {host} before you sign in.":
     "Этот адрес может подражать другому сайту. Проверьте {host}, прежде чем входить.",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "Обновите SpecWithCode на {machine}, чтобы проверять вход отсюда.",
+  "Update Persi on {machine} to check sign-in from here.":
+    "Обновите Persi на {machine}, чтобы проверять вход отсюда.",
   "Uses a key": "Использует ключ",
   "{tool} on {machine} is signed in to {name}.": "{tool} на {machine} вошёл в {name}.",
   "{tool} sign-in to {name}": "Вход {tool} в {name}",

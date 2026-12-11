@@ -113,7 +113,6 @@ describe("startProjectThread", () => {
       ok: false,
       message: NO_PROVIDER_MESSAGE,
     });
-    expect(NO_PROVIDER_MESSAGE).toContain("No provider is ready");
     expect([...calls.launch, ...calls.create, ...calls.hold]).toEqual([]);
   });
 

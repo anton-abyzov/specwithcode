@@ -44,6 +44,14 @@ describe("windowModelScope", () => {
 });
 
 describe("windowAppliesToModel", () => {
+  it("matches the models explicitly listed by a quota group", () => {
+    const grouped = { ...weekly(100), modelScope: "Gemini Models", modelIds: ["Gemini 4 Neon"] };
+    expect(windowAppliesToModel(grouped, "gemini-4-neon")).toBe(true);
+    expect(windowAppliesToModel(grouped, "gemini-4-neon-preview")).toBe(false);
+    expect(windowAppliesToModel(grouped, "gemini-4-carbon")).toBe(false);
+    expect(windowAppliesToModel(grouped, undefined)).toBe(false);
+  });
+
   it("caps every model with account-wide windows and only the named family with a scoped one", () => {
     expect(windowAppliesToModel(weekly(0), "claude-opus-5-5")).toBe(true);
     expect(windowAppliesToModel(weekly(0), undefined)).toBe(true);

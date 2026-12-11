@@ -333,7 +333,7 @@ export const readConnectClerkToken = (
     if (session === null) {
       return yield* new ConnectionBlockedError({
         reason: "authentication",
-        detail: "Sign in to SpecWithCode Connect to connect this environment.",
+        detail: "Sign in to Persi Connect to connect this environment.",
         connectSignInRequired: true,
       });
     }
@@ -349,7 +349,7 @@ export const readConnectClerkToken = (
     if (token === null) {
       return yield* new ConnectionBlockedError({
         reason: "authentication",
-        detail: "The SpecWithCode Connect session is unavailable.",
+        detail: "The Persi Connect session is unavailable.",
         connectSignInRequired: true,
       });
     }

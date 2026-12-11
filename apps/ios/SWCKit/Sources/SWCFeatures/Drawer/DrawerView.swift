@@ -60,11 +60,7 @@ struct DrawerView: View {
     HStack(spacing: WeaveSpacing.s2) {
       WeaveLogo(size: 30)
         .accessibilityHidden(true)
-      Text("Persi")
-        .weaveFont(.title, weight: .bold)
-        .foregroundStyle(Color.weave.ink)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
+      PersiWordmark(height: 22)
         .accessibilityAddTraits(.isHeader)
       Spacer(minLength: 0)
       if !router.isDrawerSearching {

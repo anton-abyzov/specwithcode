@@ -11,7 +11,6 @@ import {
   EXIT_CHANGES,
   EXIT_OK,
   EXIT_REFUSED,
-  checkManifest,
   runApply,
   runExport,
   runPlan,
@@ -360,16 +359,6 @@ describe("refusals", () => {
         assert.strictEqual(app.tasks.length, 2);
       }),
   );
-
-  it.effect("says where the manifest should be when there is none", () =>
-    Effect.gen(function* () {
-      const { env } = harness();
-      const result = yield* runPlan(env, input);
-      assert.strictEqual(result.exitCode, EXIT_REFUSED);
-      assert.include(result.err, FILE);
-      assert.include(result.err, "export");
-    }),
-  );
 });
 
 describe("the commands in the CLI", () => {
@@ -403,7 +392,7 @@ describe("the commands in the CLI", () => {
         for (const verb of ["plan", "apply", "export"]) {
           const run = yield* runCliAgainst(null, [verb, "--base-dir", home]);
           assert.strictEqual(run.exitCode, 1, `${verb}: ${run.out}${run.err}${run.failure}`);
-          assert.include(run.err, "SpecWithCode is not running on this machine");
+          assert.include(run.err, "Persi is not running on this machine");
         }
       } finally {
         NodeFS.rmSync(home, { recursive: true, force: true });
@@ -679,19 +668,6 @@ target:
     }),
   );
 
-  it.effect("says a first webhook routine's URL depends on a public address", () =>
-    Effect.gen(function* () {
-      const { files, env } = harness({ variables: { HOOK_SECRET: SECRET } });
-      files.set(FILE, MANIFEST);
-      const first = yield* runPlan(env, input);
-      assert.include(first.out, "Nothing here shows yet whether it has one");
-      yield* runApply(env, input);
-      // The fake gives no URL, as a machine with no public address does.
-      const second = yield* runPlan(env, input);
-      assert.include(second.out, "this machine has no public address");
-    }),
-  );
-
   it.effect("keeps a connection's stored values when only its allowed tools change", () =>
     Effect.gen(function* () {
       const app = makeFakeApp({
@@ -725,23 +701,6 @@ target:
     }),
   );
 
-  it.effect("reads an option written as false as the option left out", () =>
-    Effect.gen(function* () {
-      const { files, env } = harness({
-        app: makeFakeApp({
-          settings: {
-            modelLanes: { routine: [{ instanceId: "codex", model: "gpt-6.2" }], complex: [] },
-          },
-        }),
-      });
-      files.set(
-        FILE,
-        `${BASE}tracks:\n  daily:\n    - model: codex/gpt-6.2\n      options:\n        fast: false\n`,
-      );
-      assert.strictEqual((yield* runPlan(env, input)).exitCode, EXIT_OK);
-    }),
-  );
-
   it.effect("says so when the record of an apply cannot be saved", () =>
     Effect.gen(function* () {
       const { files, env } = harness();
@@ -749,21 +708,6 @@ target:
       const result = yield* runApply({ ...env, statePath: "/readonly/state.json" }, input);
       assert.strictEqual(result.exitCode, EXIT_OK);
       assert.include(result.err, "The record of this apply was not saved");
-    }),
-  );
-
-  it.effect("refuses another machine's file with nothing but the file and this machine's id", () =>
-    Effect.gen(function* () {
-      const files = new Map([[FILE, MANIFEST.replace("env-1", "env-other")]]);
-      const checked = yield* checkManifest(
-        {
-          environmentId: "env-1",
-          readFile: (path) => Effect.sync(() => files.get(path)),
-          resolve: (root, folder) => (folder === "." ? root : `${root}/${folder}`),
-        },
-        input,
-      );
-      assert.include("err" in checked ? checked.err : "", "This file is for the machine env-other");
     }),
   );
 

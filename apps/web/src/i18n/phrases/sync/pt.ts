@@ -2,12 +2,12 @@ import type { PhraseCatalog } from "../../phrases";
 
 /** Sync between machines: the Sync dialog, its results and the sync fact on machine rows. */
 export const syncPt: PhraseCatalog = {
-  'Update SpecWithCode on {machine} to sync with Git. "Compare all files…" works now.':
-    "Atualize o SpecWithCode em {machine} para sincronizar com o Git. “Comparar todos os arquivos…” já funciona.",
+  'Update Persi on {machine} to sync with Git. "Compare all files…" works now.':
+    "Atualize o Persi em {machine} para sincronizar com o Git. “Comparar todos os arquivos…” já funciona.",
   "{machine} is offline. Sync needs both machines connected.":
     "{machine} está offline. A sincronização precisa das duas máquinas conectadas.",
-  "This window can only read {machine}, so it cannot sync it. Open SpecWithCode on {machine}, or connect to it with full access.":
-    "Esta janela só pode ler {machine}, então não consegue sincronizá-la. Abra o SpecWithCode em {machine}, ou conecte-se com acesso total.",
+  "This window can only read {machine}, so it cannot sync it. Open Persi on {machine}, or connect to it with full access.":
+    "Esta janela só pode ler {machine}, então não consegue sincronizá-la. Abra o Persi em {machine}, ou conecte-se com acesso total.",
   "{machine} does not have this project.": "{machine} não tem este projeto.",
   "A personal project is not synced between machines.":
     "Um projeto pessoal não é sincronizado entre máquinas.",
@@ -97,8 +97,8 @@ export const syncPt: PhraseCatalog = {
     "Fica em {source}: {reason}. “Comparar todos os arquivos…” pode trazer isso.",
   'Stays on {source}: it is over a size limit. "Compare all files…" can bring it.':
     "Fica em {source}: passa de um limite de tamanho. “Comparar todos os arquivos…” pode trazer isso.",
-  "Stays on {source}: update SpecWithCode on {target} first.":
-    "Fica em {source}: atualize primeiro o SpecWithCode em {target}.",
+  "Stays on {source}: update Persi on {target} first.":
+    "Fica em {source}: atualize primeiro o Persi em {target}.",
   "Stays on {source}: {reason}.": "Fica em {source}: {reason}.",
   "Stays on {source}: it could not be sent.": "Fica em {source}: não foi possível enviar.",
   "Needs update · {version}": "Precisa atualizar · {version}",
@@ -211,8 +211,8 @@ export const syncPt: PhraseCatalog = {
     "A sincronização terminou, e nem tudo foi avançado ou enviado. Cada repositório diz o motivo.",
   'No answer came for this repository, and it may have moved. "Check again" shows where it stands':
     "Não chegou resposta sobre este repositório, e ele pode ter avançado. “Verificar de novo” mostra como ele está",
-  "{machine} answered in a way this version does not read. Update SpecWithCode on this machine, then check again.":
-    "{machine} respondeu de um jeito que esta versão não sabe ler. Atualize o SpecWithCode nesta máquina e verifique de novo.",
+  "{machine} answered in a way this version does not read. Update Persi on this machine, then check again.":
+    "{machine} respondeu de um jeito que esta versão não sabe ler. Atualize o Persi nesta máquina e verifique de novo.",
   "Nothing was moved or sent.": "Nada foi avançado nem enviado.",
   "The rest of the extras from {machine} were not sent.":
     "O restante dos extras de {machine} não foi enviado.",
@@ -313,9 +313,9 @@ export const syncPt: PhraseCatalog = {
   "Could not compare: a repository could not be read":
     "Não foi possível comparar: um repositório não pôde ser lido",
   "Over your local network": "Pela sua rede local",
-  "Over SpecWithCode Connect": "Pelo SpecWithCode Connect",
-  "Partly over your local network, the rest over SpecWithCode Connect":
-    "Em parte pela sua rede local, o restante pelo SpecWithCode Connect",
+  "Over Persi Connect": "Pelo Persi Connect",
+  "Partly over your local network, the rest over Persi Connect":
+    "Em parte pela sua rede local, o restante pelo Persi Connect",
   "{machine}: fetching…": "{machine}: buscando…",
   "{machine}: still fetching after {seconds} s…": "{machine}: ainda buscando após {seconds} s…",
   "{machine}: fetched": "{machine}: buscado",

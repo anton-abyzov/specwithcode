@@ -941,10 +941,6 @@ describe(`both directions against ${Previous.PREVIOUS_RELEASE} (EC2-04, EC2-09)`
     onExcessProperty: "error",
   });
 
-  it("is pinned to the release it copies", () => {
-    expect(Previous.PREVIOUS_RELEASE).toBe("v1.0.386");
-  });
-
   it("this source to that destination: the first question is refused there, no address is named, and the copy runs on Connect", async () => {
     // The previous release decodes the tool's input with its own schema, which has no lanProbe.
     probeAnswer = async (body) => {

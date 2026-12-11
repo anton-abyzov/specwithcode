@@ -3,7 +3,7 @@ import type { ResponseStyle } from "@specweave-studio/contracts";
 import { withGitHubSpawnEnvironment } from "../sourceControl/gitHubSpawnEnvironment.ts";
 
 /**
- * Set on every provider process SpecWithCode starts, so Playwright stays out of
+ * Set on every provider process Persi starts, so Playwright stays out of
  * its debugger and never opens an HTML report window whatever the agent runs.
  * Cursor's SDK runs inside the server process and Managed Agents run remotely,
  * so neither has a child environment to set. The prose below covers what an
@@ -51,7 +51,7 @@ export function specweaveAgentEnvironment(identity: SpecweaveAgentIdentity): {
 }
 
 /**
- * `environment` with specweaveAgentEnvironment applied last, plus SpecWithCode's
+ * `environment` with specweaveAgentEnvironment applied last, plus Persi's
  * GitHub access as it is at this spawn (see gitHubSpawnEnvironment.ts), so a
  * copy or removal reaches the next session without rebuilding the adapter. Every
  * spawn site that has a per-thread environment uses it; providerSpawnSites.test.ts
@@ -152,10 +152,10 @@ Never delete, shut down or close a cloud project, account, billing account, orga
  * so only pull requests the server cannot see need the tool.
  */
 const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_requests>
-SpecWithCode tracks the pull request for this thread's own branch by itself. Register any other pull request you open or work on (each stack layer, another repository) with link_pull_request when that tool is available. To monitor one, call watch_pull_request and end your turn instead of polling; call unwatch_pull_request before handing the work back.
+Persi tracks the pull request for this thread's own branch by itself. Register any other pull request you open or work on (each stack layer, another repository) with link_pull_request when that tool is available. To monitor one, call watch_pull_request and end your turn instead of polling; call unwatch_pull_request before handing the work back.
 </pull_requests>`;
 
-export const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
+const STUDIO_OUTPUT_FORMATTING_INSTRUCTIONS = `<output_formatting>
 Write dates with the month name, day and year (October 17, 2026), not ISO timestamps; give times in the user's timezone when known, otherwise the source's; never guess one. Leave code, commands, paths, URLs, identifiers, data and quoted errors exactly as they are.
 Fences \`\`\`status (\`ok|warn|fail: label | detail\`), \`\`\`kv (\`key: value\`) and \`\`\`json render as cards.
 </output_formatting>`;
@@ -198,14 +198,14 @@ The user's attention is scarce and tokens are cheap: lead with the visual that e
 </presentation>`;
 
 /**
- * Shared by both styles. Reports belong to SpecWithCode, whatever the provider:
+ * Shared by both styles. Reports belong to Persi, whatever the provider:
  * on November 13, 2026 a worker passed a claude.ai artifact link from a Claude
  * desktop session straight into its reply, where it opened only for that Claude
  * account. Saved reports open in the app's own viewer and list on the
  * Artifacts shelf. RuntimeInstructions.test.ts caps its length.
  */
 export const STUDIO_REPORTS_INSTRUCTIONS = `<reports>
-Documents you make or cite live in SpecWithCode: save each as a report with studio_report_save (or as Markdown in the increment's reports/ folder) and link the saved file. Never publish to or link a provider-hosted page (claude.ai artifacts or docs, ChatGPT canvases or shares); import a document another tool made first, with its source and original link.
+Documents you make or cite live in Persi: save each as a report with studio_report_save (or as Markdown in the increment's reports/ folder) and link the saved file. Never publish to or link a provider-hosted page (claude.ai artifacts or docs, ChatGPT canvases or shares); import a document another tool made first, with its source and original link.
 </reports>`;
 
 /**
@@ -222,7 +222,7 @@ const REPORT_RULES =
   "- Your work is finished when its owner accepts it or takes what remains: hand over your scope and evidence and never vouch for your own delivery. Required CI and readiness gates remain required.";
 
 /**
- * How every SpecWithCode agent writes, whatever its provider: the user's reply,
+ * How every Persi agent writes, whatever its provider: the user's reply,
  * a worker's report to its coordinator, and the briefs it writes. Concise
  * follows Claude Code's Concise output style. Include the shared writing and
  * formatting blocks in both constants: Pi embeds these directly.
@@ -269,7 +269,7 @@ export function buildRuntimeInstructions(runtime: {
   /** Concise unless the user chose detailed responses; see `responseStyleInstructions`. */
   readonly responseStyle?: ResponseStyle | undefined;
   /**
-   * Settings > Agents instructions, already resolved for the project. Claude
+   * Settings > Instructions rules, already resolved for the project. Claude
    * receives them through its own system-prompt append, so it leaves this out.
    */
   readonly agentInstructions?: string | undefined;
@@ -295,7 +295,7 @@ export function buildRuntimeInstructions(runtime: {
     agentInstructions.length === 0
       ? ""
       : `<agent_instructions>\n${agentInstructions}\n</agent_instructions>\n\n`;
-  return `${agentBlock}<runtime_info>You are running in SpecWithCode through the ${harness} harness${modelInfo}${effortInfo}; mention it only if asked. ${STUDIO_MEDIA_INSTRUCTIONS}</runtime_info>\n\n${responseStyleInstructions(runtime.responseStyle)}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${STUDIO_HEADLESS_INSTRUCTIONS}\n\n${STUDIO_CLOUD_RESOURCES_INSTRUCTIONS}\n\n${STUDIO_HEAVY_CHECKS_INSTRUCTIONS}${advisorBlock}`;
+  return `${agentBlock}<runtime_info>You are running in Persi through the ${harness} harness${modelInfo}${effortInfo}; mention it only if asked. ${STUDIO_MEDIA_INSTRUCTIONS}</runtime_info>\n\n${responseStyleInstructions(runtime.responseStyle)}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${STUDIO_HEADLESS_INSTRUCTIONS}\n\n${STUDIO_CLOUD_RESOURCES_INSTRUCTIONS}\n\n${STUDIO_HEAVY_CHECKS_INSTRUCTIONS}${advisorBlock}`;
 }
 
 function toSingleLine(value: string): string {

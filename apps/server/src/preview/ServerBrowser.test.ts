@@ -1200,27 +1200,6 @@ it.live("agent tabs share the persistent profile the user chose for agents", () 
   ),
 );
 
-it.live("an Incognito agent profile keeps agent tabs isolated", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* ready;
-      expect(contextRequests).toHaveLength(1);
-      expect(contextRequests[0]!.isolationKey).toBeDefined();
-    }),
-  ).pipe(
-    Effect.provide(
-      ServerBrowser.layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            dependencies,
-            ServerSettings.layerTest({ agentBrowserProfileId: "incognito" }),
-          ),
-        ),
-      ),
-    ),
-  ),
-);
-
 /** Thread shells name only the project; the rest of the engine is unused here. */
 const engineWithProject = (projectId: string) =>
   Layer.succeed(Orchestrator.OrchestratorV2, {

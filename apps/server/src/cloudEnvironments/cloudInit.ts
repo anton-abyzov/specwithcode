@@ -87,7 +87,7 @@ export function buildCloudInit(input: CloudInitInput): string {
   const ssh = input.origin === "ssh";
   const head = ssh
     ? `#!/bin/bash
-# SpecWithCode Connect via SSH ${input.environmentKey}.
+# Persi Connect via SSH ${input.environmentKey}.
 # Holds a single-use enrolment code only (it expires in 30 minutes).
 main() {
 set -euo pipefail
@@ -98,7 +98,7 @@ command -v apt-get >/dev/null 2>&1 || { echo "SPECWITHCODE_UNSUPPORTED: this hos
 command -v loginctl >/dev/null 2>&1 || { echo "SPECWITHCODE_UNSUPPORTED: this host has no systemd login manager (loginctl)."; exit 3; }
 `
     : `#!/bin/bash
-# SpecWithCode cloud environment ${input.environmentKey}.
+# Persi cloud environment ${input.environmentKey}.
 # Holds a single-use enrolment code only (it expires in 30 minutes).
 set -euo pipefail
 umask 077
@@ -106,7 +106,9 @@ exec >>/var/log/specwithcode-cloud.log 2>&1
 echo "== $(date -u +%FT%TZ) first boot (${input.wake ? "wake" : "create"})"
 `;
   // Over SSH the line is sent on every run: a second run repairs the host's place in the fleet.
-  const fleetGuard = ssh ? `[ "$WAKE" = "0" ]` : `[ "$WAKE" = "0" ] && [ ! -f "$MARKER" ]`;
+  // A cloud VM sends it until it has joined once, so one woken before it ever joined still
+  // joins (its snapshot carries no marker); one that joined keeps its place after a wake.
+  const fleetGuard = ssh ? `[ "$WAKE" = "0" ]` : `[ ! -f "$MARKER" ]`;
   return `${head}
 BROKER=${shellQuote(brokerAddress)}
 BROKER_STEP_URL=${shellQuote(brokerUrl)}
@@ -145,7 +147,7 @@ ${
     ? `# A host already linked to Connect keeps that link: it may be another account's, and the
 # code cannot prove otherwise. Say what to do rather than replace it.
 if as_user 'specwithcode connect status --json' 2>/dev/null | grep -q '"linked": *true'; then
-  echo "SPECWITHCODE_UNSUPPORTED: this host is already linked to SpecWithCode Connect. If it is not in your fleet, run 'specwithcode connect unlink' on it as $USER_NAME, then Connect via SSH again."
+  echo "SPECWITHCODE_UNSUPPORTED: this host is already linked to Persi Connect. If it is not in your fleet, run 'specwithcode connect unlink' on it as $USER_NAME, then Connect via SSH again."
   exit 3
 fi
 `
@@ -175,12 +177,19 @@ until linked; do
 done
 
 if ${fleetGuard}; then
-  LINE=$(as_user "specwithcode fleet invite --coordinator \\"$COORDINATOR\\" --via connect --label \\"$LABEL\\"" \\
-    | grep -oE 'swc-machine-[A-Za-z0-9_-]+' | head -1)
+  # Just after linking, the Connect address may not answer yet: retry for five minutes.
+  LINE=""
+  for _ in $(seq 1 20); do
+    LINE=$(as_user "specwithcode fleet invite --coordinator \\"$COORDINATOR\\" --via connect --label \\"$LABEL\\"" \\
+      | grep -oE 'swc-machine-[A-Za-z0-9_-]+' | head -1) || true
+    [ -n "$LINE" ] && break
+    echo "invitation not ready; retrying in 15 seconds"
+    sleep 15
+  done
   [ -n "$LINE" ] || { echo "no invitation line"; exit 1; }
   BODY=$(printf '{"code":"%s","step":"fleet","line":"%s"}' "$ENROLMENT" "$LINE")
   # Over standard input, so the code never shows in the host's process list.
-  printf '%s' "$BODY" | curl -fsS -X POST -H 'content-type: application/json' --data-binary @- "$BROKER_STEP_URL"
+  printf '%s' "$BODY" | curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -X POST -H 'content-type: application/json' --data-binary @- "$BROKER_STEP_URL"
   install -m 600 -o "$USER_NAME" /dev/null "$MARKER"
 fi
 echo "== $(date -u +%FT%TZ) ready"

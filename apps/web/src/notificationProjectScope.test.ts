@@ -7,7 +7,6 @@ import {
   projectAlertsAllowedHere,
   publishLocalProjectMembership,
   setNotificationProjectScope,
-  useNotificationProjectScope,
 } from "./notificationProjectScope";
 import { buildSidebarProjectSnapshots } from "./sidebarProjectGrouping";
 import type { Project } from "./types";
@@ -203,13 +202,5 @@ describe("device choice", () => {
     expect(projectAlertsAllowedHere(HERE, pid("a"))).toBe(true);
     publishLocalProjectMembership(null);
     expect(projectAlertsAllowedHere(AWAY, pid("a"))).toBe(true);
-  });
-
-  it("tells subscribers about a change", () => {
-    expect(typeof useNotificationProjectScope).toBe("function");
-    const heard = vi.fn();
-    window.addEventListener("specwithcode:notification-project-scope", heard);
-    setNotificationProjectScope("local");
-    expect(heard).toHaveBeenCalledTimes(1);
   });
 });

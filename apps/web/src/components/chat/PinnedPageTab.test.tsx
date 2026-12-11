@@ -136,13 +136,4 @@ describe("PinnedPageTab", () => {
     expect(container.textContent).toContain("This page is no longer available");
   });
 
-  it("shows a good page once the connection comes up after a restart", async () => {
-    env.connected = false;
-    await render();
-    await flush();
-    env.connected = true;
-    await render();
-    await flush();
-    expect(container.querySelector("iframe")).not.toBeNull();
-  });
 });

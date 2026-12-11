@@ -308,6 +308,19 @@ describe("observability", () => {
     );
   });
 
+  it("normalizes invalid dates without throwing", () => {
+    // @effect-diagnostics-next-line globalDate:off
+    const invalidDate = new Date("not-a-real-date");
+    assert.deepStrictEqual(
+      compactTraceAttributes({
+        invalidDate,
+      }),
+      {
+        invalidDate: "Invalid Date",
+      },
+    );
+  });
+
   nodeServicesIt("node services", (it) => {
     it.effect("rotates the trace file when the configured max size is exceeded", () =>
       Effect.scoped(

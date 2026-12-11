@@ -217,7 +217,7 @@ export function cloneFolderError(folder: string): string | null {
 
 /** The one line an older server's page shows instead of the list. */
 export const olderServerLine = (machine: string) =>
-  `Update SpecWithCode on ${machine} to find the repositories in this folder.`;
+  `Update Persi on ${machine} to find the repositories in this folder.`;
 
 /** What the page says under the list while the project's Use worktrees switch is off. */
 export const WORKTREES_OFF_LINE =

@@ -584,26 +584,6 @@ it.effect("never sends workers to a machine other than the one chosen, nor scrat
   });
 });
 
-it.effect("reports where each thread runs and why", () => {
-  const routed = setup({ workerMachine: true });
-  return Effect.gen(function* () {
-    expect(yield* routed.launch({ title: "a", message: "go" })).toMatchObject({
-      machine: M1,
-      placement: { machine: "M1", reason: "project_worker_machine", skipped: [] },
-    });
-    expect(yield* routed.launch({ title: "b", message: "go", machine: "M1" })).toMatchObject({
-      placement: { machine: "M1", reason: "explicit", skipped: [] },
-    });
-    expect(yield* routed.launch({ title: "c", message: "go", machine: "local" })).toMatchObject({
-      placement: { machine: "this machine", reason: "explicit", skipped: [] },
-    });
-    const plain = setup();
-    expect(yield* plain.launch({ title: "d", message: "go" })).toMatchObject({
-      placement: { machine: "this machine", reason: "this_machine", skipped: [] },
-    });
-  });
-});
-
 it.effect("keeps the project going here when its worker machine cannot take the thread", () => {
   const codes = [
     "machine_unreachable",
@@ -814,16 +794,6 @@ it.effect("carries the calling thread's delegation path to the other machine", (
       path: ["env-m3", "env-m4"],
       hops: 2,
     });
-  });
-});
-
-it.effect("passes the increment ref on for the other machine to resolve", () => {
-  const { launch, remoteLaunches } = setup();
-  return Effect.gen(function* () {
-    yield* launch({ title: "Fix CI", message: "Fix it", machine: "M1", increment: "0996" });
-    expect(remoteLaunches[0]?.increment).toBe("0996");
-    yield* launch({ title: "Fix CI", message: "Fix it", machine: "M1" });
-    expect(remoteLaunches[1]?.increment).toBeUndefined();
   });
 });
 

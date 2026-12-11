@@ -87,7 +87,7 @@ export type ServerInstallation = typeof ServerInstallation.Type;
 
 /** What update path a client should offer for a server: one of the RPC
     self-update methods above, or "desktop-managed" when the backend's
-    version belongs to the SpecWithCode desktop app supervising it — updating the
+    version belongs to the Persi desktop app supervising it — updating the
     app on that machine is the only way to update the server. */
 export const ServerSelfUpdateCapability = Schema.Literals([
   "boot-service",
@@ -130,6 +130,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cleanOldAppVersions: Schema.optionalKey(Schema.Boolean),
   /** Server answers `server.getStorageCleanupPlan` and `server.runStorageCleanup`. */
   storageCleanupPlan: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `server.getStorageReclaim` and `server.runStorageReclaim` (Settings > Machines > Storage > Reclaim). */
+  storageReclaim: Schema.optionalKey(Schema.Boolean),
   /** Server answers `cloudEnvironments.*` (Settings > Machines > Cloud environments). */
   cloudEnvironments: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
@@ -223,7 +225,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       never sent a review thread. */
   handoffReviewLock: Schema.optionalKey(Schema.Boolean),
   /** Knows the local-network path of a folder copy (1390 T-17): the code, never the
-      setting. Older servers omit it and their copies run on SpecWithCode Connect. */
+      setting. Older servers omit it and their copies run on Persi Connect. */
   folderCopyLan: Schema.optionalKey(Schema.Boolean),
   /** Answers `usage.machineReport`: recorded usage per subscription account (1357).
       Older servers omit it and are read through their usage summary instead. */
@@ -264,7 +266,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       coordinator asks the owner to add it there by hand. */
   fleetSelfAllowWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server adds a machine and allows its workers for a sign-in through this
-      account's SpecWithCode Connect at `/api/studio/fleet/workers/account-join`.
+      account's Persi Connect at `/api/studio/fleet/workers/account-join`.
       Absent on older servers: the other machine's owner uses a join line. */
   fleetAccountJoinWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server reports its disk room for a release at `/api/studio/fleet/disk-room`.

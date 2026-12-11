@@ -87,7 +87,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
 }
 
 /**
- * The recommended way for agents to use Chrome: the SpecWithCode Browser
+ * The recommended way for agents to use Chrome: the Persi Browser
  * extension, installed once per Chrome profile and paired with this machine.
  */
 export function BrowserExtensionCard({
@@ -100,7 +100,7 @@ export function BrowserExtensionCard({
   machine: string;
   /**
    * The computer this app runs on, when it is not `machine`. Chrome here connects
-   * only to this computer's SpecWithCode, so `machine`'s code fails in it.
+   * only to this computer's Persi, so `machine`'s code fails in it.
    */
   thisComputer?: string | null;
   onSwitchToThisComputer?: (() => void) | undefined;
@@ -350,7 +350,7 @@ export function BrowserExtensionCard({
             <p className="text-sm text-muted-foreground">
               {renderRich(
                 tx(
-                  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.",
+                  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue Persi tab group. Threads on your other connected machines can use it too, once you allow that machine here.",
                 ),
                 { machine: machine },
               )}
@@ -596,7 +596,7 @@ function PreferSpecWithCodeBrowser({
       data-testid="prefer-specwithcode-browser"
     >
       <div className="min-w-0 max-w-prose space-y-0.5">
-        <p className="text-sm font-medium">{tx("Use SpecWithCode Browser in Claude threads")}</p>
+        <p className="text-sm font-medium">{tx("Use Persi Browser in Claude threads")}</p>
         <p className="text-xs text-muted-foreground">
           {renderRich(
             tx(
@@ -607,7 +607,7 @@ function PreferSpecWithCodeBrowser({
         </p>
       </div>
       <Switch
-        aria-label={tx("Use SpecWithCode Browser in Claude threads")}
+        aria-label={tx("Use Persi Browser in Claude threads")}
         checked={prefer}
         disabled={!canWrite}
         onCheckedChange={(checked) =>
@@ -653,7 +653,7 @@ function AllowHandLoadedExtension({
         <p className="text-xs text-muted-foreground">
           {renderRich(
             tx(
-              "Off, only the SpecWithCode Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.",
+              "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.",
             ),
             { machine: machine },
           )}

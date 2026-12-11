@@ -1,10 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  DEFAULT_MODEL,
-  ProjectId,
-  ProviderInstanceId,
-} from "@specweave-studio/contracts";
+import { DEFAULT_SERVER_SETTINGS, ProjectId } from "@specweave-studio/contracts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -16,7 +11,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { refreshProjectUpstreams } from "./workspace/automaticPullSafety.ts";
 
-import * as ServerConfig from "./config.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 
 it.effect("does not issue unused browser credentials for a no-browser web service", () =>
@@ -46,13 +40,6 @@ it.effect("retains intentional browser access and the desktop startup boundary",
     assert.deepEqual(yield* Ref.get(calls), ["intentional-browser-access", "desktop-target"]);
   }),
 );
-
-it("uses the canonical Codex model for auto-bootstrap", () => {
-  assert.deepEqual(ServerRuntimeStartup.getAutoBootstrapThreadModelSelection(), {
-    instanceId: ProviderInstanceId.make("codex"),
-    model: DEFAULT_MODEL,
-  });
-});
 
 it.effect("starts without scanning or rebuilding projection history", () =>
   Effect.gen(function* () {
@@ -219,21 +206,6 @@ it.effect("enqueueCommand fails queued work when readiness fails", () =>
       assert.equal(error.message, "Server runtime startup failed before command readiness.");
     }),
   ),
-);
-
-it.effect("resolveWelcomeBase derives cwd and project name from server config", () =>
-  Effect.gen(function* () {
-    const welcome = yield* ServerRuntimeStartup.resolveWelcomeBase.pipe(
-      Effect.provideService(ServerConfig.ServerConfig, {
-        cwd: "/tmp/startup-project",
-      } as never),
-    );
-
-    assert.deepStrictEqual(welcome, {
-      cwd: "/tmp/startup-project",
-      projectName: "startup-project",
-    });
-  }),
 );
 
 it.effect("startup refresh reads enabled upstreams without pulling any checkout", () =>

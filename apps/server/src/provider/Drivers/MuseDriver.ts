@@ -40,6 +40,13 @@ import { museCatalogDownloadArgs, museCliAccount, museReadiness } from "../muse/
 import { museModels, museUsage, museFullEntitled } from "../muse/MuseDiscovery.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeMuseRuntime } from "../muse/MuseRuntime.ts";
+import {
+  listMuseSkills,
+  MUSE_SKILLS_MAX_OUTPUT_BYTES,
+  museMachineSkills,
+  withMuseWorkspaceSkills,
+} from "../muse/MuseSkills.ts";
+import { collectUint8StreamText } from "../../stream/collectUint8StreamText.ts";
 import { findMuseTurnFailure, museTurnProviderFailure } from "../muse/museTurnFailure.ts";
 import { makeMuseTextGeneration } from "../../textGeneration/MuseTextGeneration.ts";
 import { makeMetaTextGeneration, metaApiKey } from "../../textGeneration/MetaTextGeneration.ts";
@@ -49,7 +56,7 @@ import { withGitHubSpawnEnvironment } from "../../sourceControl/gitHubSpawnEnvir
 
 const driver = ProviderDriverKind.make("muse");
 
-/** How SpecWithCode threads drive Muse; the driver and its adapter tests share it. */
+/** How Persi threads drive Muse; the driver and its adapter tests share it. */
 export const museAdapterFlavor = (
   settings: MuseSettings,
   environment: NodeJS.ProcessEnv,
@@ -221,6 +228,33 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
         Effect.map(Option.getOrElse(() => undefined)),
         Effect.orElseSucceed(() => undefined),
       );
+      // `muse skills list --workspace <folder> --json` (see `MuseSkills.ts`), stdout bounded.
+      const runMuseSkillsCommand = (args: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const child = yield* spawner.spawn(
+            ChildProcess.make(settings.binaryPath || "muse", [...args], {
+              env: environment,
+              extendEnv: true,
+              stdin: "ignore",
+            }),
+          );
+          const [stdout, , exitCode] = yield* Effect.all(
+            [
+              collectUint8StreamText({
+                stream: child.stdout,
+                maxBytes: MUSE_SKILLS_MAX_OUTPUT_BYTES,
+              }),
+              child.stderr.pipe(Stream.runDrain),
+              child.exitCode,
+            ],
+            { concurrency: "unbounded" },
+          );
+          return { exitCode: Number(exitCode), stdout: stdout.text, truncated: stdout.truncated };
+        }).pipe(Effect.scoped);
+      const listSkills = (cwd: string) =>
+        listMuseSkills({ cwd, environment, run: runMuseSkillsCommand }).pipe(
+          Effect.provideService(Path.Path, path),
+        );
       // Asked once per server run, and again when a person chooses Check again
       // or the login changes: each ask leaves one empty session in Muse Code's
       // own list, so it is never repeated on a timer.
@@ -315,6 +349,7 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
           version,
           ...museReadiness({ models, limits, account, apiKey }),
           models,
+          skills: museMachineSkills(yield* listSkills(serverConfig.cwd)),
           ...(limits ? { usageLimits: limits } : {}),
         };
         return ready;
@@ -392,6 +427,13 @@ export const MuseDriver: ProviderDriver<MuseSettings, MuseDriverEnv> = {
         displayName: input.displayName,
         enabled: input.enabled,
         snapshot,
+        // Muse lists its own skills per folder, and says when the folder is untrusted.
+        snapshotForCwd: (cwd: string) =>
+          !input.enabled
+            ? snapshot.getSnapshot
+            : Effect.all([snapshot.getSnapshot, listSkills(cwd)]).pipe(
+                Effect.map(([machine, listing]) => withMuseWorkspaceSkills(machine, listing)),
+              ),
         // Check again asks for the model list once more.
         invalidateCaches: Effect.sync(() => {
           modelListAsked = false;

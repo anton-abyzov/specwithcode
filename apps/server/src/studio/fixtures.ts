@@ -1,13 +1,36 @@
 import * as DateTime from "effect/DateTime";
-import { ProviderDriverKind, ProviderInstanceId, ServerSettings, type ServerProvider } from "@specweave-studio/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ServerSettings,
+  type ServerProvider,
+} from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
 
 export const settings = Schema.decodeUnknownSync(ServerSettings)({});
-export function provider(id = "codex", driver = "codex", now = DateTime.toEpochMillis(DateTime.nowUnsafe())): ServerProvider {
-  return { instanceId: ProviderInstanceId.make(id), driver: ProviderDriverKind.make(driver), enabled: true,
-    installed: true, status: "ready", auth: { status: "authenticated", type: driver === "codex" ? "chatgpt" : "max" },
-    checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)), version: null, models: [], slashCommands: [], skills: [], usageLimits: {
-      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)), windows: [], nativeRouteVerified: true, nativeRouteObservedAt: DateTime.formatIso(DateTime.makeUnsafe(now)), quotaPoolId: `codex:sha256:${"a".repeat(64)}`,
+export function provider(
+  id = "codex",
+  driver = "codex",
+  now = DateTime.toEpochMillis(DateTime.nowUnsafe()),
+): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(id),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    status: "ready",
+    auth: { status: "authenticated", type: driver === "codex" ? "chatgpt" : "max" },
+    checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+    version: null,
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+      windows: [],
+      nativeRouteVerified: true,
+      nativeRouteObservedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+      quotaPoolId: `codex:sha256:${"a".repeat(64)}`,
       quotaPoolObservedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
     },
   };

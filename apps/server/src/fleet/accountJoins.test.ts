@@ -5,12 +5,7 @@ import * as NodeOS from "node:os";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { join } from "../nodePath.ts";
-import {
-  ACCOUNT_JOIN_NEWS_MS,
-  FLEET_ACCOUNT_JOINS_FILE,
-  readAccountJoins,
-  recordAccountJoin,
-} from "./accountJoins.ts";
+import { FLEET_ACCOUNT_JOINS_FILE, readAccountJoins, recordAccountJoin } from "./accountJoins.ts";
 
 const dirs: string[] = [];
 const makeDir = async () => {
@@ -51,16 +46,5 @@ describe("account joins", () => {
     // Windows reports no owner-only mode.
     if (process.platform !== "win32") expect(stat.mode & 0o777).toBe(0o600);
     expect((await NodeFSP.readdir(dir)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
-  });
-
-  it("forgets a join after a week and keeps the ten newest", async () => {
-    const dir = await makeDir();
-    await recordAccountJoin(dir, { id: "old", label: "Old" }, NOW - ACCOUNT_JOIN_NEWS_MS - 1);
-    for (let n = 0; n < 12; n += 1)
-      await recordAccountJoin(dir, { id: `m${n}`, label: `M${n}` }, NOW - (12 - n) * 1000);
-    const joins = await readAccountJoins(dir, NOW);
-    expect(joins).toHaveLength(10);
-    expect(joins[0]?.id).toBe("m2");
-    expect(joins.some((entry) => entry.id === "old")).toBe(false);
   });
 });

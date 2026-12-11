@@ -477,7 +477,7 @@ export const CLAUDE_READ_ONLY_ALLOWED_TOOLS = ["Read", "Glob", "Grep", "ToolSear
  * still defer the attached studio-code MCP tools instead of sending every
  * definition eagerly on each request.
  */
-export function claudeAiConnectorEnvironment(
+function claudeAiConnectorEnvironment(
   tools: ClaudeAgentSdkQueryTools,
 ): Readonly<Record<string, string>> {
   return isClaudeAgentSdkQueryToolList(tools) ? { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } : {};
@@ -1204,7 +1204,7 @@ export function makeClaudeQueryOptions(input: {
   /** The user's Claude Code default for Claude in Chrome. */
   readonly claudeInChromeDefault?: boolean;
   /**
-   * A Chrome profile is paired with SpecWithCode Browser here and the user
+   * A Chrome profile is paired with Persi Browser here and the user
    * prefers it: start without Claude in Chrome, whose unnamed browsers make
    * agents ask the user to pick one.
    */
@@ -1267,7 +1267,7 @@ export function makeClaudeQueryOptions(input: {
   if (requestThinkingSummaries && extraArgs["thinking-display"] === undefined) {
     extraArgs["thinking-display"] = "summarized";
   }
-  // Launch args win; then a paired SpecWithCode Browser; then the user's
+  // Launch args win; then a paired Persi Browser; then the user's
   // Claude Code default. `--no-chrome` is checked before CLAUDE_CODE_ENABLE_CFC
   // and the "Enabled by default" setting, so it also stops auto-enable.
   if (input.claudeInChromeRefused === true) {
@@ -1460,7 +1460,7 @@ export function subagentModelFor(apiModelId: string): string {
 /** How long Stop waits for the CLI to acknowledge an interrupt before closing it. */
 export const CLAUDE_INTERRUPT_ACK_TIMEOUT = "10 seconds";
 
-/** The name SpecWithCode's MCP server is attached under in every Claude query. */
+/** The name Persi's MCP server is attached under in every Claude query. */
 const STUDIO_MCP_SERVER_NAME = "studio-code";
 /**
  * The SDK passes `mcpServers` to Claude Code as a `--mcp-config` argument,
@@ -2880,10 +2880,7 @@ export const CLAUDE_ADVISOR_TOOL_NAME = "advisor";
  * The title of a consult of Claude's own advisor, naming its model when known,
  * and saying so when Claude Code's own settings chose it (the app passed none).
  */
-export function claudeAdvisorItemTitle(
-  model: string | undefined,
-  fromClaudeSettings = false,
-): string {
+function claudeAdvisorItemTitle(model: string | undefined, fromClaudeSettings = false): string {
   if (model === undefined) return "Asked the advisor";
   return fromClaudeSettings
     ? `Asked the advisor (${model}) from Claude's settings`
@@ -2895,7 +2892,7 @@ export function claudeAdvisorItemTitle(
  * the `advisor_message` entry Claude reports in `usage.iterations`. It is the
  * model that really answered, also when Claude's own settings chose it.
  */
-export function claudeAdvisorModelFromUsage(usage: unknown): string | undefined {
+function claudeAdvisorModelFromUsage(usage: unknown): string | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
   const iterations = Reflect.get(usage, "iterations");
   if (!Array.isArray(iterations)) return undefined;
@@ -3468,7 +3465,7 @@ function providerFailureFromResult(
 }
 
 /** Claude's result subtype names the reason when its error list is empty. */
-export function claudeResultSubtypeMessage(subtype: string): string | undefined {
+function claudeResultSubtypeMessage(subtype: string): string | undefined {
   switch (subtype) {
     case "error_max_turns":
       return "Claude stopped because the turn reached its maximum number of steps.";
@@ -3485,7 +3482,7 @@ export function claudeResultSubtypeMessage(subtype: string): string | undefined 
 
 /** Shown when the Claude process exits, or Studio restarts, while a turn is running. */
 export const CLAUDE_PROCESS_ENDED_MESSAGE =
-  "The Claude process stopped before this turn finished, for example because SpecWithCode restarted for an update. Send your message again to continue.";
+  "The Claude process stopped before this turn finished, for example because Persi restarted for an update. Send your message again to continue.";
 
 function providerFailureFromApiRetry(message: SDKAPIRetryMessage): OrchestrationV2ProviderFailure {
   const errorName = message.error.replaceAll("_", " ");
@@ -3980,7 +3977,7 @@ export function claudeProposedPlan(input: unknown): string | null {
 }
 
 export const CLAUDE_SUBSCRIPTION_CHANGED_REASON =
-  "Claude Code was signed in to another account outside SpecWithCode; its process is replaced before the next turn.";
+  "Claude Code was signed in to another account outside Persi; its process is replaced before the next turn.";
 
 export interface ClaudeAdapterV2Options {
   readonly modelCatalog?: () => ClaudeModelCatalog;
@@ -3989,9 +3986,9 @@ export interface ClaudeAdapterV2Options {
   readonly environment: NodeJS.ProcessEnv;
   readonly attachmentsDir: string;
   /**
-   * SpecWithCode Browser's pairing file. While it records a paired Chrome
+   * Persi Browser's pairing file. While it records a paired Chrome
    * profile, threads start without Claude in Chrome unless the user turned
-   * Settings › Chrome's preference off. Absent keeps Claude in Chrome.
+   * Settings › Machines › Chrome's preference off. Absent keeps Claude in Chrome.
    */
   readonly browserExtensionPairingFile?: string;
   /** Deny rules keeping every turn out of the server's credential stores. */
@@ -8671,7 +8668,7 @@ export function makeClaudeAdapterV2(
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          // Only a thread that gets SpecWithCode's chrome_* tools (studio MCP attached, agent
+          // Only a thread that gets Persi's chrome_* tools (studio MCP attached, agent
           // browser access on) loses Claude in Chrome; otherwise it would have no browser.
           const pairingFile = adapterOptions.browserExtensionPairingFile;
           // Team rules that turn off Chrome leave a thread no browser of that kind at all.
@@ -8782,7 +8779,7 @@ export function makeClaudeAdapterV2(
             });
             return false;
           });
-          // A reused process may have given up on SpecWithCode's MCP server
+          // A reused process may have given up on Persi's MCP server
           // after a 401 (its credential was revoked for a while, as when the
           // thread ran on another provider). The credential it carries is the
           // thread's current one again, so reconnect instead of leaving the

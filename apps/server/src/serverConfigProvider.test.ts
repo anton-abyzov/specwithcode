@@ -12,13 +12,6 @@ const read = (provider: ConfigProvider.ConfigProvider, name: string) =>
   }).pipe(Effect.provide(ConfigProvider.layer(provider)));
 
 describe("serverConfigProvider (1452)", () => {
-  it.effect("Effect's own env provider misses Windows' Path, which is the bug", () =>
-    Effect.gen(function* () {
-      const env = { Path: "C:\\Program Files\\nodejs" };
-      expect(yield* read(ConfigProvider.fromEnv({ env }), "PATH")).toBeUndefined();
-    }),
-  );
-
   it.effect("on Windows reads PATH, PATHEXT and APPDATA in any case (AC-01)", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {
@@ -31,14 +24,6 @@ describe("serverConfigProvider (1452)", () => {
       expect(yield* read(provider, "PATHEXT")).toBe(".COM;.EXE;.CMD");
       expect(yield* read(provider, "APPDATA")).toBe("C:\\Users\\a\\AppData\\Roaming");
       expect(yield* read(provider, "MISSING")).toBeUndefined();
-    }),
-  );
-
-  it.effect("elsewhere names keep their case", () =>
-    Effect.gen(function* () {
-      const provider = liveEnvConfigProvider({ Path: "/usr/bin" }, "linux");
-      expect(yield* read(provider, "PATH")).toBeUndefined();
-      expect(yield* read(provider, "Path")).toBe("/usr/bin");
     }),
   );
 

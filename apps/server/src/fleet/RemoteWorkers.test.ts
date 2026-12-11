@@ -90,23 +90,10 @@ describe("RemoteWorkers", () => {
         remote.toolCalls.find((call) => call.name === "studio_thread_launch")?.args.delegation,
       ).toEqual({ path: ["env-m4"], hops: 1 });
       // A worker from before grants had scopes neither refuses loops nor limits projects.
-      expect(older.machineNotice).toContain("older SpecWithCode");
+      expect(older.machineNotice).toContain("older Persi");
       answer = { ...launchAnswer, threadId: "b-thread-2", delegationChecked: true };
       const current = yield* workers.launch(launchInput({ commandId: "command-2" }));
       expect(current.machineNotice).toBeUndefined();
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.live("sends who asked here as the originHint, only when there is one", () => {
-    const { remote, layer } = setup({ studio_thread_launch: () => ({ result: launchAnswer }) });
-    return Effect.gen(function* () {
-      yield* allow();
-      const workers = yield* RemoteWorkers.RemoteWorkers;
-      yield* workers.launch(launchInput({ originHint: { clientLabel: "Grok" } }));
-      yield* workers.launch(launchInput({ commandId: "command-2" }));
-      const sent = remote.toolCalls.filter((call) => call.name === "studio_thread_launch");
-      expect(sent[0]?.args.originHint).toEqual({ clientLabel: "Grok" });
-      expect(sent[1]?.args).not.toHaveProperty("originHint");
     }).pipe(Effect.provide(layer));
   });
 

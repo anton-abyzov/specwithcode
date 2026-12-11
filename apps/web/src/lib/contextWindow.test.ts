@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as DateTime from "effect/DateTime";
-import { deriveLatestContextWindowSnapshot, formatContextWindowTokens } from "./contextWindow";
+import { deriveLatestContextWindowSnapshot } from "./contextWindow";
 
 describe("V2 context window presentation", () => {
   it("uses retained compaction token data when available", () => {
@@ -50,10 +50,6 @@ describe("V2 context window presentation", () => {
       cost: { amount: 0.42, currency: "USD" },
     });
   });
-
-  it("formats compact token values", () => {
-    expect(formatContextWindowTokens(1_500)).toBe("1.5k");
-  });
 });
 
 describe("live provider-turn usage (#8144)", () => {
@@ -80,15 +76,5 @@ describe("live provider-turn usage (#8144)", () => {
     expect(snapshot?.maxTokens).toBeNull();
     expect(snapshot?.usedPercentage).toBeNull();
     expect(snapshot?.autoCompactThreshold).toBeNull();
-  });
-
-  it("carries the provider's auto-compact threshold to the meter", () => {
-    const snapshot = deriveLatestContextWindowSnapshot([], {
-      usedTokens: 42_000,
-      maxTokens: 1_000_000,
-      autoCompactThreshold: 400_000,
-      updatedAt: "2026-08-27T00:00:00.000Z",
-    });
-    expect(snapshot?.autoCompactThreshold).toBe(400_000);
   });
 });

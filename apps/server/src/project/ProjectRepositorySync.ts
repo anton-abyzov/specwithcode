@@ -84,7 +84,7 @@ const REMEMBERED_RUNS = 1000;
  * True the first time it sees a run. A turn can come through prepare and then start, and a
  * failed start retries: one sync per run keeps those from spending the start's time limit.
  */
-export function makeFirstPassOfRun() {
+function makeFirstPassOfRun() {
   const seen = new Set<string>();
   return (runId: string): boolean => {
     if (seen.has(runId)) return false;

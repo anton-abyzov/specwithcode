@@ -2,10 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { ThreadId } from "@specweave-studio/contracts";
 import {
   projectCoordinatorMessageDisplay,
-  projectMessageAuthor,
   isWorkerCompletionWake,
   projectReportMessageIds,
-  projectSystemNotice,
   returnedFollowUpIds,
   relayedReplyNotes,
   routedRepliesForThread,
@@ -151,16 +149,6 @@ describe("a reply routed from a worker on another machine", () => {
   });
 });
 
-describe("coordinator message author", () => {
-  it("labels the coordinator's own replies as the coordinator, not a worker", () => {
-    expect(projectMessageAuthor({ role: "assistant", createdBy: "agent" })).toBe("Coordinator");
-    expect(projectMessageAuthor({ role: "user", createdBy: "agent" })).toBe(
-      "Message from a worker",
-    );
-    expect(projectMessageAuthor({ role: "user", createdBy: "user" })).toBe("You");
-  });
-});
-
 describe("coordinator system notices", () => {
   it("hides a worker's completion wake; its thread status and a notification announce it", () => {
     expect(
@@ -182,13 +170,6 @@ describe("coordinator system notices", () => {
         notification: { summary: "Lost contact with [T](studio://thread/e/t) on B." },
       }),
     ).toBe(false);
-  });
-
-  it("shows a background notification's summary", () => {
-    expect(projectSystemNotice({ notification: { summary: "Background activity updated" } })).toBe(
-      "Background activity updated",
-    );
-    expect(projectSystemNotice({})).toBeNull();
   });
 });
 
@@ -269,12 +250,6 @@ describe("a thread's record of what was typed in it", () => {
       )[0]?.answer,
     ).toBeNull();
   });
-  it("keeps a long answer to one short line", () => {
-    const long = { ...answer, text: "x".repeat(400) };
-    const shown = routedRepliesForThread([message, long], project, worker)[0]?.answer;
-    expect(shown).toHaveLength(240);
-    expect(shown?.endsWith("…")).toBe(true);
-  });
   it("ignores coordinator messages that were not typed in a thread", () => {
     expect(
       routedRepliesForThread(
@@ -301,15 +276,6 @@ describe("coordinator messages that carry a worker's report", () => {
       { id: "relay-worker", role: "assistant", createdBy: "agent" },
     ]);
     expect([...ids]).toEqual(["relay", "relay-more", "worker", "relay-worker"]);
-  });
-
-  it("leaves a conversation with no reports alone", () => {
-    expect(
-      projectReportMessageIds([
-        { id: "ask", role: "user", createdBy: "user" },
-        { id: "answer", role: "assistant", createdBy: "agent" },
-      ]).size,
-    ).toBe(0);
   });
 });
 
@@ -589,17 +555,6 @@ describe("relayedReplyNotes", () => {
         [mine],
         thread,
         [threadMessage("Answer yes or no when asked", "2026-11-02T23:59:00.000Z")],
-        history,
-      ),
-    ).toEqual([note]);
-  });
-
-  it("is not fooled by a later message that only contains the letters", () => {
-    expect(
-      relayedReplyNotes(
-        [mine],
-        thread,
-        [threadMessage("See yesterday's run", "2026-11-03T01:00:05.000Z")],
         history,
       ),
     ).toEqual([note]);

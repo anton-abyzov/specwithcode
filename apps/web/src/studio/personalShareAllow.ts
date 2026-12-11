@@ -6,7 +6,7 @@
  * the other machine run work here instead (this machine issues the grant).
  * Both use the management key this machine saved for the other one. When
  * that key is gone or refused (the other machine answers 401), the line goes
- * over this app's own SpecWithCode Connect sign-in there instead, as Settings
+ * over this app's own Persi Connect sign-in there instead, as Settings
  * > Machines does for a machine of the same account: no saved key is needed.
  * Either direction is enough for the two to keep Persi in step. The grant
  * this machine holds there keeps its access level; a grant the other machine
@@ -134,7 +134,7 @@ export async function allowShareMachine(
     return {
       ok: false,
       reason: "not_listed",
-      message: `${label} is not in this machine's list of machines, and this app is not signed in to it through SpecWithCode Connect. Press Allow on ${label}'s Persi card instead.`,
+      message: `${label} is not in this machine's list of machines, and this app is not signed in to it through Persi Connect. Press Allow on ${label}'s Persi card instead.`,
     };
   const said = [...new Set(failures)].join(" ");
   return {

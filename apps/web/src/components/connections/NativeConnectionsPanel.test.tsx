@@ -193,7 +193,7 @@ it("edits directly without preview on a machine that predates managing servers",
   expect(text()).not.toContain("Enter details by hand");
   // It gets no add box either: the page says to update that machine first.
   expect(byTestId("add-server")).toEqual([]);
-  expect(text()).toContain("Update SpecWithCode on Mac to add servers from here.");
+  expect(text()).toContain("Update Persi on Mac to add servers from here.");
   // An older machine cannot preview, so the list offers no edits of its own.
   expect(labelled("Turn on: docs")).toBeUndefined();
   await compare();
@@ -304,27 +304,6 @@ it("asks for a machine when none is connected", async () => {
   expect(state.request).not.toHaveBeenCalled();
 });
 
-it("shows the plain list first and keeps the matrix one click away, empty or not", async () => {
-  await renderTab();
-  expect(text()).toContain("Your servers on Mac");
-  expect(text()).toContain("No MCP servers on Mac yet");
-  expect(byTestId("connection-matrix")).toEqual([]);
-  expect(byTestId("built-in-tools")).toHaveLength(1);
-  expect(named("Compare by AI tool").props["aria-pressed"]).toBe(false);
-  await compare();
-  expect(byTestId("connection-matrix")).toHaveLength(1);
-  expect(named("Compare by AI tool").props["aria-pressed"]).toBe(true);
-  await compare();
-  expect(byTestId("server-list-empty")).toHaveLength(1);
-});
-it("keeps the sentence about declarations under About this list", async () => {
-  await renderTab();
-  const about = byTestId("server-list-about")[0]!;
-  const sentence = "No MCP declarations found in the inspected configuration files.";
-  expect(JSON.stringify(renderer.toJSON()).split(sentence)).toHaveLength(2);
-  expect(about.findAll((n) => n.type === "p" && n.children.includes(sentence))).toHaveLength(1);
-  expect(text()).toContain("It cannot tell whether a server is signed in or running.");
-});
 it("lists a server once with its kind, its tools and where other entries come from", async () => {
   state.query.data = {
     ...snapshot,
@@ -343,15 +322,24 @@ it("lists a server once with its kind, its tools and where other entries come fr
     rows[index]!.findAll((n) => typeof n.type === "string")
       .flatMap((n) => n.children.filter((child) => typeof child === "string"))
       .join(" ");
-  expect(shown(0)).toContain("figma");
-  expect(shown(0)).toContain("Program on this machine");
-  // A plugin's entry says where it comes from and is not edited from the list.
-  expect(text()).toContain("Codex: from the Figma plugin");
+  // The owner's own servers come first; the plugin's sits in its own group.
+  expect(shown(2)).toContain("figma");
+  expect(
+    byTestId("server-group").map((group) => [
+      group.props["data-group"],
+      group.findAll((n) => n.props["data-testid"] === "server-row").length,
+    ]),
+  ).toEqual([
+    ["own", 2],
+    ["plugin", 1],
+  ]);
+  // A plugin's entry is not edited from the list.
   expect(labelled("Remove: figma")).toBeUndefined();
-  expect(text()).toContain("Web address");
   // Off in one of two tools names the tool; off everywhere marks the row.
   expect(text()).toContain("Claude Code, off");
-  expect(rows[2]!.findAll((n) => n.children.includes("Off"))).not.toEqual([]);
+  expect(rows[1]!.findAll((n) => n.children.includes("Off"))).not.toEqual([]);
+  // A server that is on carries no status chip.
+  expect(rows[0]!.findAll((n) => n.children.includes("Added"))).toEqual([]);
   expect(labelled("Turn on: notes")).toBeDefined();
   expect(labelled("Turn off: notes")).toBeUndefined();
 });
@@ -367,8 +355,9 @@ it("marks what the project's own folder declares on the Project page", async () 
   await renderPanel();
   expect(byTestId("built-in-tools")).toEqual([]);
   const rows = byTestId("server-row");
-  expect(rows[0]!.findAll((n) => n.children.includes("This project"))).not.toEqual([]);
-  expect(rows[1]!.findAll((n) => n.children.includes("This project"))).toEqual([]);
+  // The owner's own server first, then the project's group.
+  expect(rows[1]!.findAll((n) => n.children.includes("This project"))).not.toEqual([]);
+  expect(rows[0]!.findAll((n) => n.children.includes("This project"))).toEqual([]);
   expect(text()).toContain("Claude Code: from this project's folder");
   expect(labelled("Remove: docs")).toBeUndefined();
 });
@@ -430,7 +419,7 @@ it("turns a server off in two tools with one review and an Undo per tool", async
   expect(labelled("Undo: Codex")).toBeDefined();
 });
 it("keeps the failure reason and the successful tool's Undo after a partial save", async () => {
-  const file = { tool: "SpecWithCode", path: "parked.json", lines: ["Turn off linear"] };
+  const file = { tool: "Persi", path: "parked.json", lines: ["Turn off linear"] };
   const preview = {
     _tag: "Success",
     value: { ...snapshot, change: { preview: true, files: [file] } },
@@ -475,23 +464,141 @@ it("writes nothing when one tool's preview is refused", async () => {
   expect(byTestId("change-preview")).toEqual([]);
   expect(text()).toContain("did not confirm the change");
 });
-it("offers a search once the list is longer than eight servers", async () => {
-  const many = (count: number) =>
-    Array.from({ length: count }, (_, index) => entry("codex", `server-${index}`));
-  state.query.data = { ...snapshot, plugins: [], connections: many(8) };
+it("collapses plugin servers on a long list and opens them for a search or a filter", async () => {
+  const plugins = Array.from({ length: 9 }, (_, index) =>
+    entry("codex", `plugin-${index}`, {
+      plugin: `Plugin ${index}`,
+      ...(index === 3 ? { state: "disabled" } : {}),
+    }),
+  );
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [entry("codex", "linear"), ...plugins],
+  };
   await renderTab();
-  expect(renderer.root.findAll((n) => n.type === "input")).toEqual([]);
-  state.query = { ...state.query, data: { ...snapshot, plugins: [], connections: many(9) } };
-  await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
-  const search = renderer.root.find((n) => n.type === "input");
-  await act(() => search.props.onChange({ target: { value: "server-7" } }));
+  const header = (group: string) =>
+    byTestId("server-group")
+      .find((node) => node.props["data-group"] === group)!
+      .find((n) => n.type === "button");
+  // Only the owner's own server shows; the plugin group previews its first names.
   expect(byTestId("server-row")).toHaveLength(1);
-  state.query = { ...state.query, data: { ...snapshot, plugins: [], connections: many(8) } };
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
+  expect(text()).toContain("plugin-0, plugin-1, plugin-2, plugin-3");
+  await act(() => header("plugin").props.onClick());
+  expect(header("plugin").props["aria-expanded"]).toBe(true);
+  expect(byTestId("server-row")).toHaveLength(10);
+  await act(() => header("plugin").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  // The Off filter shows the one off server, inside its collapsed group.
+  const filter = (label: string) =>
+    renderer.root.find(
+      (n) =>
+        n.type === "button" && n.props["aria-pressed"] !== undefined && n.children.includes(label),
+    );
+  expect(filter("All").props["aria-pressed"]).toBe(true);
+  await act(() => filter("Off").props.onClick());
+  expect(filter("Off").props["aria-pressed"]).toBe(true);
+  expect(byTestId("server-row")).toHaveLength(1);
+  expect(text()).toContain("plugin-3");
+  // While a filter is on, group headers are titles, not toggles.
+  expect(
+    byTestId("server-group").flatMap((g) =>
+      g.findAll((n) => n.props["aria-expanded"] !== undefined),
+    ),
+  ).toEqual([]);
+  await act(() => filter("Added").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(9);
+  await act(() => filter("All").props.onClick());
+  // The group stays as the person left it once the filter is off.
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
+  // A space is not a search.
+  await act(() =>
+    renderer.root.find((n) => n.type === "input").props.onChange({ target: { value: " " } }),
+  );
+  expect(header("plugin").props["aria-expanded"]).toBe(false);
+  // A search reaches into the collapsed group too.
+  const search = renderer.root.find((n) => n.type === "input");
+  await act(() => search.props.onChange({ target: { value: "plugin-7" } }));
+  expect(byTestId("server-row")).toHaveLength(1);
+  expect(text()).toContain("plugin-7");
+});
+it("keeps a group the person opened open when the list gets shorter", async () => {
+  const plugins = (count: number) =>
+    Array.from({ length: count }, (_, index) => entry("codex", `plugin-${index}`, { plugin: "P" }));
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [entry("codex", "linear"), ...plugins(8)],
+  };
+  await renderTab();
+  const header = () =>
+    byTestId("server-group")
+      .find((node) => node.props["data-group"] === "plugin")!
+      .find((n) => n.type === "button");
+  expect(header().props["aria-expanded"]).toBe(false);
+  await act(() => header().props.onClick());
+  expect(header().props["aria-expanded"]).toBe(true);
+  // Down to 8 servers, where nothing starts collapsed: the group stays open.
+  state.query = {
+    ...state.query,
+    data: { ...snapshot, plugins: [], connections: [entry("codex", "linear"), ...plugins(7)] },
+  };
   await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
-  const retainedSearch = renderer.root.find((n) => n.type === "input");
-  await act(() => retainedSearch.props.onChange({ target: { value: "" } }));
+  expect(header().props["aria-expanded"]).toBe(true);
   expect(byTestId("server-row")).toHaveLength(8);
-  expect(renderer.root.findAll((n) => n.type === "input")).toEqual([]);
+});
+it("says a filter, not the search, left nothing to show", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: [
+      entry("codex", "linear", { state: "disabled" }),
+      ...Array.from({ length: 9 }, (_, index) => entry("codex", `s-${index}`)),
+    ],
+  };
+  await renderTab();
+  const filter = (label: string) =>
+    renderer.root.find(
+      (n) =>
+        n.type === "button" && n.props["aria-pressed"] !== undefined && n.children.includes(label),
+    );
+  await act(() => filter("Off").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(1);
+  state.query = {
+    ...state.query,
+    data: {
+      ...snapshot,
+      plugins: [],
+      connections: [
+        entry("codex", "linear"),
+        ...Array.from({ length: 9 }, (_, index) => entry("codex", `s-${index}`)),
+      ],
+    },
+  };
+  await act(() => renderer.update(<NativeConnectionsPanel environmentId={mac} />));
+  expect(text()).toContain("No server matches this filter.");
+  // The filter stays, so the person can go back to All.
+  await act(() => filter("All").props.onClick());
+  expect(byTestId("server-row")).toHaveLength(10);
+});
+it("shows no group headers or Off filter when every server has one source and is on", async () => {
+  state.query.data = {
+    ...snapshot,
+    plugins: [],
+    connections: Array.from({ length: 12 }, (_, index) =>
+      entry("codex", `plugin-${index}`, { plugin: "Plugin" }),
+    ),
+  };
+  await renderTab();
+  expect(byTestId("server-row")).toHaveLength(12);
+  expect(byTestId("server-group")[0]!.findAll((n) => n.type === "button")).toEqual([]);
+  expect(
+    renderer.root.findAll(
+      (n) =>
+        n.type === "button" && n.props["aria-pressed"] !== undefined && n.children.includes("Off"),
+    ),
+  ).toEqual([]);
 });
 it.each(["mayWrite", "mayOperate"] as const)("needs %s for server list edits", async (scope) => {
   state.query.data = { ...snapshot, plugins: [], connections: [entry("codex", "linear")] };
@@ -502,14 +609,4 @@ it.each(["mayWrite", "mayOperate"] as const)("needs %s for server list edits", a
   expect(named("Enter details by hand")).toBeUndefined();
   expect(byTestId("add-server")).toEqual([]);
   expect(byTestId("add-server-update")).toEqual([]);
-});
-it("offers the guided add, with the by-hand form behind it, where the machine can preview", async () => {
-  state.query.data = { ...snapshot, plugins: [], connections: [entry("codex", "linear")] };
-  await renderTab();
-  expect(byTestId("add-server").length).toBeGreaterThan(0);
-  expect(text()).toContain("Popular servers");
-  expect(text()).toContain("Added");
-  await act(() => named("Enter details by hand").props.onClick());
-  expect(byTestId("connection-editor").length).toBeGreaterThan(0);
-  expect(byTestId("add-server")).toEqual([]);
 });

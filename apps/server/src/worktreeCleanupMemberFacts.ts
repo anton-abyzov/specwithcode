@@ -85,8 +85,10 @@ export interface MemberState {
 export interface Assessment {
   readonly group: FolderGroup;
   readonly decision: FinishedWorktreeDecision;
-  /** True when the folder's chats are all finished and past the 2-day reopen window. */
+  /** True when idle dependency installs may be pruned from it (`dependencyPruneBlocker`). */
   readonly dependenciesPrunable: boolean;
+  /** Why they may not, for the keep log; null when they may. */
+  readonly dependencyBlocker: string | null;
   readonly members: ReadonlyArray<MemberState>;
   /** The quickly changing facts; any difference at removal keeps the folder. */
   readonly fingerprint: string;
@@ -274,6 +276,7 @@ export function makeMemberFacts(deps: {
               .filter((entry) => !onlyRebuildableUntracked(entry))
               .map((entry) => path.basename(entry.replace(/\/$/, ""))),
       ignoredOther: classified?.other ?? null,
+      generatedWithMedia: classified?.generatedWithMedia ?? [],
       media:
         classified === null
           ? null
@@ -301,6 +304,7 @@ export function makeMemberFacts(deps: {
       // Files inside an ignored folder do not show in Git's listing of it.
       classified?.other ?? null,
       classified?.media ?? null,
+      classified?.generatedWithMedia ?? null,
       hidden,
       facts.stash,
       facts.unpushedCommits,

@@ -21,7 +21,6 @@ import {
   MIRRORING_REPEAT_HOLD_MS,
   JXA_AX_ACTION_SCRIPT,
   JXA_INPUT_SCRIPT,
-  JXA_MIRRORING_SCRIPT,
   JXA_WINDOWS_SCRIPT,
   latinKeystroke,
   type MirroringScene,
@@ -177,10 +176,10 @@ describe("applicationAtPoint", () => {
 
   it("counts windows above the normal layer as their own app", () => {
     const banner = window("Notification Center", 1100, 40, 23, 1, 360, 80);
-    const overlay = window("SpecWithCode", 0, 40, 1000, 1, 200, 200);
+    const overlay = window("Persi", 0, 40, 1000, 1, 200, 200);
     const windows = [overlay, banner, window("Terminal", 0, 0, 0, 1, 1512, 982)];
     expect(at(windows, 1200, 60)).toBe("Notification Center");
-    expect(at(windows, 50, 60)).toBe("SpecWithCode");
+    expect(at(windows, 50, 60)).toBe("Persi");
     expect(at(windows, 600, 600)).toBe("Terminal");
   });
 
@@ -263,7 +262,7 @@ describe("iPhone Mirroring", () => {
     windows: [
       ...systemWindows,
       sceneWindow("iPhone Mirroring", area, true),
-      sceneWindow("SpecWithCode", fullDisplay),
+      sceneWindow("Persi", fullDisplay),
     ],
   });
   const behind = scene("com.example.studio");
@@ -441,19 +440,6 @@ describe("iPhone Mirroring", () => {
   it("refuses text longer than one replay can type before pressing any key", () => {
     expect(mirroringTypeSteps("a".repeat(1_000), undefined).length).toBeGreaterThan(1_000);
     expect(() => mirroringTypeSteps("a".repeat(1_001), undefined)).toThrow(/at most 1000/);
-  });
-
-  it("handles the new steps in the input script and reads windows by bundle id", () => {
-    expect(JXA_INPUT_SCRIPT).toContain('step.type === "awaitFront"');
-    expect(JXA_INPUT_SCRIPT).toContain("not-frontmost");
-    // After the guard passes, every later event checks the app is still in front.
-    expect(JXA_INPUT_SCRIPT).toContain("guarded !== null && frontBundleId() !== guarded");
-    expect(JXA_INPUT_SCRIPT).toContain("left-front");
-
-    expect(JXA_MIRRORING_SCRIPT).toContain("visibleFrame");
-    expect(JXA_INPUT_SCRIPT).toContain("CGEventSourceCreate(1)");
-    expect(JXA_MIRRORING_SCRIPT).toContain("runningApplicationsWithBundleIdentifier");
-    expect(JXA_MIRRORING_SCRIPT).toContain("kCGWindowOwnerPID");
   });
 });
 
@@ -645,7 +631,7 @@ describe("background computer use helpers", () => {
           pid: 10,
         },
         {
-          owner: "SpecWithCode",
+          owner: "Persi",
           layer: 0,
           alpha: 1,
           x: 0,
@@ -859,10 +845,10 @@ describe("background computer use helpers", () => {
   it("blocks foreground HID fallback when an occluded or different app would receive input", () => {
     const ownPid = 999;
     const occludedBySpecWithCode = {
-      frontmost: "SpecWithCode",
+      frontmost: "Persi",
       windows: [
         {
-          owner: "SpecWithCode",
+          owner: "Persi",
           layer: 0,
           alpha: 1,
           pid: ownPid,
@@ -876,10 +862,10 @@ describe("background computer use helpers", () => {
     };
     expect(
       canSafelyFallbackHidClick(occludedBySpecWithCode, { x: 200, y: 200 }, "Notes", ownPid),
-    ).toEqual({ ok: false, actualOwner: "SpecWithCode" });
+    ).toEqual({ ok: false, actualOwner: "Persi" });
     expect(canSafelyFallbackHidType(occludedBySpecWithCode, "Notes")).toEqual({
       ok: false,
-      actualFrontmost: "SpecWithCode",
+      actualFrontmost: "Persi",
     });
 
     const visibleNotes = {
@@ -887,7 +873,7 @@ describe("background computer use helpers", () => {
       windows: [
         { owner: "Notes", layer: 0, alpha: 1, pid: 100, x: 100, y: 100, width: 500, height: 400 },
         {
-          owner: "SpecWithCode",
+          owner: "Persi",
           layer: 0,
           alpha: 1,
           pid: ownPid,

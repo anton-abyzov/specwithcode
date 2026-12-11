@@ -511,7 +511,7 @@ export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMod
 }
 
 /**
- * Whether the legacy sidebar (Settings → General → Legacy features) replaces
+ * Whether the legacy sidebar (Settings → App → General → Legacy features) replaces
  * the default one.
  *
  * Held at the default sidebar until client settings hydrate: the pre-hydration
@@ -533,7 +533,7 @@ export function useInboxSidebarEnabled(): boolean {
 }
 
 /**
- * Whether the personal assistant (Persi) is shown (Settings → General → Personal
+ * Whether the personal assistant (Persi) is shown (Settings → Persi → Personal
  * assistant). Saved per machine on the primary server and on by default; while
  * off, its sidebar rows, setup offers and pages are hidden, and nothing is deleted.
  * Stays off until the primary's saved value arrives, and where primary settings

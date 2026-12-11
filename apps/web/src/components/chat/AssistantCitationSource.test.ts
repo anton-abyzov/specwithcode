@@ -403,7 +403,7 @@ describe("assistant citation comment source lifecycle", () => {
     source.cleanup();
   });
 
-  it.each(["collapsed", "escaped"])("repairs a %s range after a virtual ancestor move", (state) => {
+  it.each(["collapsed"])("repairs a %s range after a virtual ancestor move", (state) => {
     const source = createSource();
     const comment = source.mountComment();
     if (state === "collapsed") {

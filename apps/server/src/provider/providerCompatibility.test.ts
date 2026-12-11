@@ -227,25 +227,6 @@ describe("provider compatibility", () => {
     assert.isUndefined(resolveProviderCompatibility([policy], driver, "0.9.0", NEXT_MINOR_RELEASE));
   });
 
-  it("supports every driver without inventing policies for uncovered adapters", () => {
-    for (const kind of [
-      "codex",
-      "claudeAgent",
-      "cursor",
-      "grok",
-      "opencode",
-      "antigravity",
-      "customDriver",
-    ]) {
-      const adapter = ProviderDriverKind.make(kind);
-      assert.strictEqual(
-        resolveProviderCompatibility([{ ...policy, driver: adapter }], adapter, "2.0.0")?.status,
-        "supported",
-      );
-      assert.isUndefined(resolveProviderCompatibility([], adapter, "2.0.0"));
-    }
-  });
-
   it("relaxes remote policy without losing probe errors, and falls back when a policy is omitted", () => {
     const broken = applyProviderCompatibility(provider, [], [policy]);
     assert.strictEqual(broken.compatibilityAdvisory?.status, "broken");

@@ -15,6 +15,8 @@ const IS_WINDOWS = HostProcessPlatform.defaultValue() === "win32";
 const SHIM_DIR = NodePath.resolve(import.meta.dirname, "../../resources/cli");
 const POSIX_SHIM = NodePath.join(SHIM_DIR, "specwithcode");
 const WINDOWS_SHIM = NodePath.join(SHIM_DIR, "specwithcode.cmd");
+const POSIX_PERSI_SHIM = NodePath.join(SHIM_DIR, "persi");
+const WINDOWS_PERSI_SHIM = NodePath.join(SHIM_DIR, "persi.cmd");
 
 const scratch: string[] = [];
 afterEach(() => {
@@ -22,7 +24,12 @@ afterEach(() => {
 });
 
 /** A bundle whose "executable" prints what it was started with. */
-const fakeBundle = (layout: "mac" | "linux", executable: string) => {
+const fakeBundle = (
+  layout: "mac" | "linux",
+  executable: string,
+  shim: string = POSIX_SHIM,
+  extraExecutables: ReadonlyArray<string> = [],
+) => {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swc-shim-"));
   scratch.push(root);
   const bundle =
@@ -31,12 +38,13 @@ const fakeBundle = (layout: "mac" | "linux", executable: string) => {
   NodeFS.mkdirSync(NodePath.join(resources, "cli"), { recursive: true });
   const exeDir = layout === "mac" ? NodePath.join(bundle, "MacOS") : bundle;
   NodeFS.mkdirSync(exeDir, { recursive: true });
-  NodeFS.writeFileSync(
-    NodePath.join(exeDir, executable),
-    '#!/bin/sh\nprintf "%s|" "$ELECTRON_RUN_AS_NODE" "$STUDIO_CLI_NAME" "$@"\nexit 7\n',
-    { mode: 0o755 },
-  );
-  NodeFS.copyFileSync(POSIX_SHIM, NodePath.join(resources, "cli", "specwithcode"));
+  for (const name of [executable, ...extraExecutables])
+    NodeFS.writeFileSync(
+      NodePath.join(exeDir, name),
+      `#!/bin/sh\nprintf "%s|" "${name}" "$ELECTRON_RUN_AS_NODE" "$STUDIO_CLI_NAME" "$@"\nexit 7\n`,
+      { mode: 0o755 },
+    );
+  NodeFS.copyFileSync(shim, NodePath.join(resources, "cli", "specwithcode"));
   NodeFS.chmodSync(NodePath.join(resources, "cli", "specwithcode"), 0o755);
   // ~/.local/bin/specwithcode -> a relative link -> the shim, as a user might chain them.
   const bin = NodePath.join(root, "home", ".local", "bin");
@@ -55,8 +63,25 @@ describe.skipIf(IS_WINDOWS)("POSIX shim", () => {
     const result = run(command, ["fleet", "invite", "a b"]);
     expect(result.status).toBe(7);
     expect(result.stdout).toBe(
-      `1|specwithcode|${resources}/app.asar/apps/server/dist/bin.mjs|fleet|invite|a b|`,
+      `SpecWithCode|1|specwithcode|${resources}/app.asar/apps/server/dist/bin.mjs|fleet|invite|a b|`,
     );
+  });
+
+  it("runs the Persi executable first, also inside a bundle an update has not renamed yet", () => {
+    const { command } = fakeBundle("mac", "Persi", POSIX_SHIM, ["SpecWithCode"]);
+    expect(run(command, ["--version"]).stdout).toMatch(/^Persi\|1\|specwithcode\|/);
+    expect(run(fakeBundle("mac", "Persi (Nightly)").command, []).stdout).toMatch(
+      /^Persi \(Nightly\)\|1\|specwithcode\|/,
+    );
+  });
+
+  it("the persi shim runs the same executable and answers as persi", () => {
+    const { command, resources } = fakeBundle("mac", "Persi", POSIX_PERSI_SHIM);
+    expect(run(command, ["--version"]).stdout).toBe(
+      `Persi|1|persi|${resources}/app.asar/apps/server/dist/bin.mjs|--version|`,
+    );
+    const linux = fakeBundle("linux", "specweave-studio-desktop", POSIX_PERSI_SHIM);
+    expect(run(linux.command, []).stdout).toMatch(/^specweave-studio-desktop\|1\|persi\|/);
   });
 
   it("finds the Nightly executable", () => {
@@ -67,7 +92,7 @@ describe.skipIf(IS_WINDOWS)("POSIX shim", () => {
   it("runs the Linux executable", () => {
     const { command, resources } = fakeBundle("linux", "specweave-studio-desktop");
     expect(run(command, ["--version"]).stdout).toBe(
-      `1|specwithcode|${resources}/app.asar/apps/server/dist/bin.mjs|--version|`,
+      `specweave-studio-desktop|1|specwithcode|${resources}/app.asar/apps/server/dist/bin.mjs|--version|`,
     );
   });
 
@@ -81,24 +106,44 @@ describe.skipIf(IS_WINDOWS)("POSIX shim", () => {
 
 describe("shim files", () => {
   it("carry the marker the installer looks for", () => {
-    expect(NodeFS.readFileSync(POSIX_SHIM, "utf8")).toContain(`# ${SHIM_MARKER}\n`);
-    expect(NodeFS.readFileSync(WINDOWS_SHIM, "utf8")).toContain(`rem ${SHIM_MARKER}\r\n`);
+    for (const shim of [POSIX_SHIM, POSIX_PERSI_SHIM])
+      expect(NodeFS.readFileSync(shim, "utf8")).toContain(`# ${SHIM_MARKER}\n`);
+    for (const shim of [WINDOWS_SHIM, WINDOWS_PERSI_SHIM])
+      expect(NodeFS.readFileSync(shim, "utf8")).toContain(`rem ${SHIM_MARKER}\r\n`);
   });
 
-  it("the Windows shim uses CRLF, keeps its variables local and passes every argument", () => {
-    const text = NodeFS.readFileSync(WINDOWS_SHIM, "utf8");
-    expect(text.split("\r\n").every((line) => !line.includes("\n"))).toBe(true);
-    expect(text).toContain("\r\nsetlocal\r\n");
-    expect(text).toContain('set "STUDIO_DESKTOP_CLI_LAUNCHER=1"');
-    expect(text).toContain(
-      '"%SWC_EXE%" "%SWC_RESOURCES%\\server.asar\\apps\\server\\dist\\bin.mjs" %*',
+  it("the persi shims differ from the specwithcode ones only in the name they answer to", () => {
+    const named = (file: string) =>
+      NodeFS.readFileSync(file, "utf8").replaceAll("persi", "specwithcode");
+    expect(named(POSIX_PERSI_SHIM)).toBe(NodeFS.readFileSync(POSIX_SHIM, "utf8"));
+    expect(named(WINDOWS_PERSI_SHIM)).toBe(NodeFS.readFileSync(WINDOWS_SHIM, "utf8"));
+    expect(NodeFS.readFileSync(WINDOWS_PERSI_SHIM, "utf8")).toContain(
+      'set "STUDIO_CLI_NAME=persi"',
     );
-    // No parenthesised block: an install folder such as "Program Files (x86)" would end it early.
-    expect(text).not.toMatch(/\(\r\n/);
+    // Persi first, the earlier names after it.
+    expect(NodeFS.readFileSync(WINDOWS_SHIM, "utf8")).toMatch(
+      /Persi\.exe"\r\n.*Persi \(Nightly\)\.exe"\r\n.*SpecWithCode\.exe"\r\n.*SpecWithCode \(Nightly\)\.exe"/s,
+    );
   });
 
-  it.skipIf(IS_WINDOWS)("the POSIX shim is executable", () => {
+  it.each([WINDOWS_SHIM, WINDOWS_PERSI_SHIM])(
+    "the Windows shim %s uses CRLF, keeps its variables local and passes every argument",
+    (shim) => {
+      const text = NodeFS.readFileSync(shim, "utf8");
+      expect(text.split("\r\n").every((line) => !line.includes("\n"))).toBe(true);
+      expect(text).toContain("\r\nsetlocal\r\n");
+      expect(text).toContain('set "STUDIO_DESKTOP_CLI_LAUNCHER=1"');
+      expect(text).toContain(
+        '"%SWC_EXE%" "%SWC_RESOURCES%\\server.asar\\apps\\server\\dist\\bin.mjs" %*',
+      );
+      // No parenthesised block: an install folder such as "Program Files (x86)" would end it early.
+      expect(text).not.toMatch(/\(\r\n/);
+    },
+  );
+
+  it.skipIf(IS_WINDOWS)("the POSIX shims are executable", () => {
     expect(NodeFS.statSync(POSIX_SHIM).mode & 0o111).not.toBe(0);
+    expect(NodeFS.statSync(POSIX_PERSI_SHIM).mode & 0o111).not.toBe(0);
   });
 });
 

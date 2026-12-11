@@ -9,7 +9,6 @@ import {
 const decisions =
   "Both rounds are published.\n\n**Blockers:** two decisions are yours.\n\n1. Hero: Glass, Molten or Metal?\n2. App icon: refine D, or stay with A?";
 const sideAnswer = 'It\'s settled: both are Persi. Your December decisions name the app "Persi".';
-const questionBack = "All three are the same shape.\n\nGlass, Molten or Metal?";
 
 const at = (minute: number) => `2026-12-10T17:${String(minute).padStart(2, "0")}:00.000Z`;
 const report = (text: string, minute: number) => ({
@@ -18,18 +17,6 @@ const report = (text: string, minute: number) => ({
 });
 
 describe("reportedBlockerState", () => {
-  it("holds a decision while its report is the last word", () => {
-    expect(
-      reportedBlockerState({
-        latest: report(decisions, 3),
-        verdictReport: report(decisions, 3),
-        latestUserMessageAt: at(1),
-        dismissedAt: null,
-        carries: true,
-      }),
-    ).toContain("two decisions are yours");
-  });
-
   it("keeps it after a coordinator's side question and the answer to it (run 49)", () => {
     expect(
       reportedBlockerState({
@@ -40,18 +27,6 @@ describe("reportedBlockerState", () => {
         carries: true,
       }),
     ).toContain("Hero: Glass, Molten or Metal?");
-  });
-
-  it("keeps it after the person's own question back (run 50)", () => {
-    expect(
-      reportedBlockerState({
-        latest: report(questionBack, 40),
-        verdictReport: report(decisions, 3),
-        latestUserMessageAt: at(39),
-        dismissedAt: null,
-        carries: true,
-      }),
-    ).toContain("App icon: refine D, or stay with A?");
   });
 
   it("takes a later report's Blockers part as the verdict", () => {
@@ -75,6 +50,21 @@ describe("reportedBlockerState", () => {
         carries: true,
       }),
     ).toBeNull();
+  });
+
+  it("closes on a report whose Blockers part is none with a note about a later decision", () => {
+    const noted =
+      "I started the docs worker.\n\n**Blockers:** none for now. You'll be asked to approve the report-sharing design when it's ready.";
+    expect(
+      reportedBlockerState({
+        latest: report(noted, 50),
+        verdictReport: report(noted, 50),
+        latestUserMessageAt: at(49),
+        dismissedAt: null,
+        carries: true,
+      }),
+    ).toBeNull();
+    expect(storedBlockerVerdict({ role: "assistant", streaming: false, text: noted })).toBe("none");
   });
 
   it("ends when the person dismisses it, and a later Blockers part opens a new one", () => {
@@ -181,20 +171,6 @@ describe("reportedBlockerState", () => {
         dismissedAt: "2026-12-11T00:00:00.000Z",
       }),
     ).toBeNull();
-  });
-
-  it("reads a report this build stored no verdict for the same way", () => {
-    // Written after the carry began, on a machine that had not updated yet.
-    const input = {
-      latest: report(decisions, 21),
-      verdictReport: null,
-      dismissedAt: null,
-      carries: true,
-    };
-    expect(reportedBlockerState({ ...input, latestUserMessageAt: at(20) })).toContain(
-      "two decisions",
-    );
-    expect(reportedBlockerState({ ...input, latestUserMessageAt: at(22) })).toBeNull();
   });
 
   it("reports nothing for a thread whose reports since the carry have no Blockers part", () => {

@@ -240,7 +240,9 @@ export const make = DesktopLifecycle.of({
       // Without an icon there is no tray; launching the app again still
       // reopens its window through the single-instance handoff.
       if (Option.isNone(iconPath)) return;
-      const name = yield* electronApp.name;
+      // The display name, not Electron's app.name: off macOS that keeps the legacy
+      // name for the secret store and must never be shown.
+      const name = environment.displayName;
       tray = yield* Effect.try({
         try: () =>
           createTray({

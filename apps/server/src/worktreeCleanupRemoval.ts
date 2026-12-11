@@ -130,23 +130,31 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
   readonly inside: (root: string, target: string) => boolean;
   readonly stillSafe: Effect.Effect<boolean, E, R>;
   readonly probeOpenFiles?: typeof openFilesUnder;
+  /** Told why the prune stopped short, for the sweep's log. */
+  readonly onSkip?: (why: string) => void;
 }): Effect.Effect<number, never, R> =>
   Effect.gen(function* () {
     const { realMember, installs, fs, path, platform, inside } = input;
+    const skip = (why: string) => {
+      input.onSkip?.(why);
+      return 0;
+    };
     const probeOpenFiles = input.probeOpenFiles ?? openFilesUnder;
     const stillSafe = input.stillSafe.pipe(Effect.orElseSucceed(() => false));
     if (installs.length === 0) return 0;
     const memberStat = yield* Effect.tryPromise(() =>
       NodeFSP.lstat(realMember, { bigint: true }),
     ).pipe(Effect.orElseSucceed(() => null));
-    if (memberStat === null || !memberStat.isDirectory() || memberStat.isSymbolicLink()) return 0;
+    if (memberStat === null || !memberStat.isDirectory() || memberStat.isSymbolicLink())
+      return skip("The worktree is not a plain folder.");
 
     // Fail closed before staging anything when open-file probing is unavailable
     // (e.g. Windows) or any process already holds a file open in the member.
     const initialHolders = yield* Effect.promise(() =>
       probeOpenFiles(realMember, platform, { requireVerified: true }),
     );
-    if (initialHolders === null || initialHolders.length > 0) return 0;
+    if (initialHolders === null || initialHolders.length > 0)
+      return skip("Open-file holders could not be verified, or a process holds a file in it.");
 
     const candidates: Array<{
       readonly install: string;
@@ -161,7 +169,8 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
       const identity = yield* Effect.promise(() =>
         verifyPrunableInstall(realMember, memberStat.dev, install, path, inside),
       );
-      if (identity === null) return 0;
+      if (identity === null)
+        return skip("A node_modules folder is a link, on another volume or outside the worktree.");
       if (seen.has(identity.realInstall)) continue;
       seen.add(identity.realInstall);
       candidates.push({ install, ...identity });
@@ -201,7 +210,7 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
       // or deleting any, so no partial pnpm graph is left behind and no new
       // process can open files via the `node_modules` path while we verify.
       for (const candidate of candidates) {
-        if (!(yield* stillSafe)) return 0;
+        if (!(yield* stillSafe)) return skip("Its use changed right before pruning.");
         const confirmed = yield* Effect.promise(() =>
           verifyPrunableInstall(realMember, memberStat.dev, candidate.install, path, inside),
         );
@@ -211,7 +220,7 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
           confirmed.dev !== candidate.dev ||
           confirmed.ino !== candidate.ino
         )
-          return 0;
+          return skip("A node_modules folder changed right before pruning.");
         const hi = yield* Random.nextIntBetween(0, 0x1_0000_0000);
         const lo = yield* Random.nextIntBetween(0, 0x1_0000_0000);
         const token = `${hi.toString(16).padStart(8, "0")}${lo.toString(16).padStart(8, "0")}`;
@@ -247,7 +256,7 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
             return ok;
           }),
         );
-        if (!renamed) return 0;
+        if (!renamed) return skip("A node_modules folder could not be set aside.");
       }
 
       // With `node_modules` moved aside, verify no process holds an open handle
@@ -255,20 +264,22 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
       const postStageHolders = yield* Effect.promise(() =>
         probeOpenFiles(realMember, platform, { requireVerified: true }),
       );
-      if (postStageHolders === null || postStageHolders.length > 0) return 0;
+      if (postStageHolders === null || postStageHolders.length > 0)
+        return skip("Open-file holders could not be verified, or a process holds a file in it.");
 
       for (const entry of staged) {
         const sameStaged = yield* Effect.promise(() =>
           isSameDirectoryIdentity(entry.stagedPath, { dev: entry.dev, ino: entry.ino }),
         );
-        if (!sameStaged) return 0;
+        if (!sameStaged) return skip("A node_modules folder changed while it was set aside.");
         const snapshot = yield* Effect.promise((signal) =>
           verifyPrunableDependencyDirWithSnapshot(entry.stagedPath, signal).catch(() => null),
         ).pipe(
           Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
           Effect.map((result) => (Option.isSome(result) ? result.value : null)),
         );
-        if (snapshot === null) return 0;
+        if (snapshot === null)
+          return skip("A node_modules folder holds a repository or a secret, or its walk ran out.");
         entry.snapshot = snapshot;
       }
 
@@ -282,19 +293,31 @@ export const pruneStagedDependencyInstalls = <E = never, R = never>(input: {
         const finalHolders = yield* Effect.promise(() =>
           probeOpenFiles(realMember, platform, { requireVerified: true }),
         );
-        if (finalHolders === null || finalHolders.length > 0) break;
-        if (!(yield* stillSafe)) break;
+        if (finalHolders === null || finalHolders.length > 0) {
+          skip("Open-file holders could not be verified, or a process holds a file in it.");
+          break;
+        }
+        if (!(yield* stillSafe)) {
+          skip("Its use changed right before pruning.");
+          break;
+        }
         const sameStaged = yield* Effect.promise(() =>
           isSameDirectoryIdentity(entry.stagedPath, { dev: entry.dev, ino: entry.ino }),
         );
-        if (!sameStaged || entry.snapshot === null) break;
+        if (!sameStaged || entry.snapshot === null) {
+          skip("A node_modules folder changed while it was set aside.");
+          break;
+        }
         const unchanged = yield* Effect.promise((signal) =>
           verifyTreeSnapshotUnchanged(entry.snapshot!, signal).catch(() => false),
         ).pipe(
           Effect.timeoutOption(DEP_NESTED_WALK_TIMEOUT),
           Effect.map((result) => Option.isSome(result) && result.value),
         );
-        if (!unchanged) break;
+        if (!unchanged) {
+          skip("A node_modules folder changed while it was checked.");
+          break;
+        }
         const removed = yield* Effect.uninterruptible(
           Effect.gen(function* () {
             entry.removalStarted = true;
@@ -765,7 +788,7 @@ export function makeRemoval(deps: {
         cwd: at,
         args: [
           "-c",
-          "user.name=SpecWithCode storage cleanup",
+          "user.name=Persi storage cleanup",
           "-c",
           "user.email=storage-cleanup@specwithcode.invalid",
           "commit-tree",
@@ -1035,6 +1058,24 @@ export function makeRemoval(deps: {
   );
 
   /**
+   * The gitignored `node_modules` folders an apply sweep would consider, as
+   * absolute paths, for the plan's size; null when any member's could not be listed.
+   */
+  const dependencyInstallFolders = Effect.fn("WorktreeCleanupSweep.dependencyInstallFolders")(
+    function* (assessment: Assessment) {
+      const folders: Array<string> = [];
+      for (const state of assessment.members) {
+        if (!(yield* memberRegistrationVerified(assessment, state))) continue;
+        const installs = yield* listMemberDependencyInstalls(state);
+        if (installs === null) return null;
+        for (const install of installs) folders.push(path.join(state.path, ...install.split("/")));
+      }
+      return folders;
+    },
+    Effect.orElseSucceed((): ReadonlyArray<string> | null => null),
+  );
+
+  /**
    * Prunes strictly gitignored, non-symlink, nested-repo-free and secret-free
    * `node_modules` directories inside a kept finished chat worktree, leaving
    * the worktree registration and every other file untouched.
@@ -1042,13 +1083,20 @@ export function makeRemoval(deps: {
   const pruneIdleDependencies = Effect.fn("WorktreeCleanupSweep.pruneIdleDependencies")(function* (
     assessment: Assessment,
     stillFree: Effect.Effect<boolean>,
+    onSkip?: (why: string) => void,
   ) {
     const depth = (state: MemberState) =>
       state.member.relativePath === "" ? 0 : state.member.relativePath.split(path.sep).length;
     let pruned = 0;
     for (const state of assessment.members.toSorted((left, right) => depth(right) - depth(left))) {
-      if (!(yield* stillFree)) return pruned;
-      if (!(yield* memberRegistrationVerified(assessment, state))) continue;
+      if (!(yield* stillFree)) {
+        onSkip?.("Its use changed right before pruning.");
+        return pruned;
+      }
+      if (!(yield* memberRegistrationVerified(assessment, state))) {
+        onSkip?.("A worktree's registration could not be verified.");
+        continue;
+      }
       const realMember = yield* realOrNull(state.path);
       if (realMember === null) continue;
       const installs = yield* listMemberDependencyInstalls(state);
@@ -1064,6 +1112,7 @@ export function makeRemoval(deps: {
           if (!(yield* stillFree)) return false;
           return yield* memberRegistrationVerified(assessment, state);
         }),
+        ...(onSkip === undefined ? {} : { onSkip }),
       });
     }
     return pruned;
@@ -1074,6 +1123,7 @@ export function makeRemoval(deps: {
     discardEvidence,
     removeMembers,
     hasPrunableDependencies,
+    dependencyInstallFolders,
     pruneIdleDependencies,
   };
 }

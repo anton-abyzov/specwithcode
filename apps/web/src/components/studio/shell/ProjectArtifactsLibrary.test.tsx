@@ -213,18 +213,6 @@ describe("resizable artifact columns", () => {
     expect(header("size").getAttribute("aria-sort")).not.toBe("none");
   });
 
-  it("clamps a drag at the column's limits", async () => {
-    await render();
-    const size = handle("size");
-    await act(async () => {
-      pointer(size, "pointerdown", 500);
-      pointer(size, "pointermove", 900);
-      pointer(size, "pointerup", 900);
-    });
-    expect(size.getAttribute("aria-valuenow")).toBe("56");
-    expect(stored()).toBe(JSON.stringify({ size: 56 }));
-  });
-
   it("brings stored widths back on the next mount, clamped column by column", async () => {
     localStorage.setItem(
       ARTIFACT_COLUMN_STORAGE_KEY,

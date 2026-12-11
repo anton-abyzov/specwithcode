@@ -67,7 +67,7 @@ export const dependencyState = Effect.fn("ThreadRepositories.dependencies")(func
 /** The add is refused while the disk is under the app's low-space threshold. */
 export function lowDiskRefusal(status: StorageStatus | null): string | null {
   if (status === null || status.level === "ok") return null;
-  return `Only ${formatStorageFreeSpace(status.freeBytes)} is free on this machine's disk, under the app's low-space limit, so no worktree was added. Free space (Settings > Storage, or remove finished thread worktrees), then add the repository again.`;
+  return `Only ${formatStorageFreeSpace(status.freeBytes)} is free on this machine's disk, under the app's low-space limit, so no worktree was added. Free space (Settings > Machines > Storage, or remove finished thread worktrees), then add the repository again.`;
 }
 
 /**
@@ -95,7 +95,7 @@ export const addRepositoryToThread = Effect.fn("ThreadRepositories.add")(functio
   if (!input.usesWorktrees)
     return yield* refuse(
       worktreePath === null ? "not_in_worktree" : "invalid_request",
-      "Use worktrees is off for this project, so a thread cannot add worktrees and works in the project folder. The user can turn on Use worktrees in the project's settings (in SpecWithCode, with the one-click button the thread shows).",
+      "Use worktrees is off for this project, so a thread cannot add worktrees and works in the project folder. The user can turn on Use worktrees in the project's settings (in Persi, with the one-click button the thread shows).",
     );
   if (worktreePath === null || branch === null)
     return yield* refuse(

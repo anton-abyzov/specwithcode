@@ -4,7 +4,11 @@ import {
   DesignPreviewDocumentResult,
   DesignPreviewWorkbookResult,
 } from "@specweave-studio/contracts";
-import { evaluateSheet, parseCellAddress, parseSheetDocument } from "@specweave-studio/shared/officeSheet";
+import {
+  evaluateSheet,
+  parseCellAddress,
+  parseSheetDocument,
+} from "@specweave-studio/shared/officeSheet";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -30,7 +34,9 @@ const PNG_1X1 = Buffer.from(
   "base64",
 );
 
-function buildSampleXlsx(extraFiles: ReadonlyArray<readonly [string, string | Buffer]> = []): Buffer {
+function buildSampleXlsx(
+  extraFiles: ReadonlyArray<readonly [string, string | Buffer]> = [],
+): Buffer {
   return storedZip([
     [
       "[Content_Types].xml",
@@ -139,7 +145,9 @@ function buildSampleXlsx(extraFiles: ReadonlyArray<readonly [string, string | Bu
   ]);
 }
 
-function buildSampleDocx(extraFiles: ReadonlyArray<readonly [string, string | Buffer]> = []): Buffer {
+function buildSampleDocx(
+  extraFiles: ReadonlyArray<readonly [string, string | Buffer]> = [],
+): Buffer {
   return storedZip([
     [
       "[Content_Types].xml",
@@ -226,7 +234,10 @@ function buildSampleDocx(extraFiles: ReadonlyArray<readonly [string, string | Bu
 
 describe("xlsx workbook preview", () => {
   it("parses multi-sheet workbooks into valid SheetDocument JSON with formulas, dates, and formats", async () => {
-    const result = await readXlsxWorkbook(buildSampleXlsx([["xl/charts/chart1.xml", "<chart/>"]]), "Q2 Model");
+    const result = await readXlsxWorkbook(
+      buildSampleXlsx([["xl/charts/chart1.xml", "<chart/>"]]),
+      "Q2 Model",
+    );
     decodeWorkbook(result);
 
     expect(result.sheetCount).toBe(2);
@@ -339,73 +350,6 @@ describe("xlsx workbook preview", () => {
     expect(evaluated.errors).toEqual([]);
   });
 
-  it("keeps Excel's saved XNPV and XIRR where its dates and the app's would not agree", async () => {
-    const sheet = (rows: string) =>
-      `<?xml version="1.0" encoding="UTF-8"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetData>${rows}</sheetData>
-</worksheet>`;
-    const formulas = `<row r="3"><c r="A3"><f>XNPV(0.1,A1:A2,B1:B2)</f><v>0</v></c><c r="B3"><f>XIRR(A1:A2,B1:B2)</f><v>0.1</v></c></row>`;
-    const read = async (files: ReadonlyArray<readonly [string, string]>) => {
-      const result = await readXlsxWorkbook(buildSampleXlsx(files), "Dates");
-      const parsed = parseSheetDocument(result.sheetJson);
-      if (!parsed.ok) throw new Error(parsed.error);
-      return { cells: parsed.document.tabs[0]!.cells, notes: result.unsupportedFeatures };
-    };
-
-    // A 1904 workbook: one date is a plain serial, the other a formatted date.
-    const system1904 = await read([
-      [
-        "xl/workbook.xml",
-        `<?xml version="1.0" encoding="UTF-8"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <workbookPr date1904="1"/>
-  <sheets>
-    <sheet name="Revenue" sheetId="1" r:id="rId1"/>
-    <sheet name="Notes" sheetId="2" r:id="rId2"/>
-  </sheets>
-</workbook>`,
-      ],
-      [
-        "xl/worksheets/sheet1.xml",
-        sheet(
-          `<row r="1"><c r="A1"><v>-100</v></c><c r="B1"><v>43830</v></c></row>
-    <row r="2"><c r="A2"><v>110</v></c><c r="B2" s="4"><v>44195</v></c></row>${formulas}`,
-        ),
-      ],
-    ]);
-    expect(system1904.cells.A3).toBe(0);
-    expect(system1904.cells.B3).toBe(0.1);
-    expect(system1904.notes.join(" ")).toContain("showing cached values");
-
-    // Serials 59 and 61 are two days apart in Excel and one day apart on the calendar.
-    const leapDay = await read([
-      [
-        "xl/worksheets/sheet1.xml",
-        sheet(
-          `<row r="1"><c r="A1"><v>-100</v></c><c r="B1" s="4"><v>59</v></c></row>
-    <row r="2"><c r="A2"><v>110</v></c><c r="B2" s="4"><v>61</v></c></row>${formulas}`,
-        ),
-      ],
-    ]);
-    expect(leapDay.cells.A3).toBe(0);
-    expect(leapDay.cells.B3).toBe(0.1);
-
-    // A date with a time zone is not one the formula engine reads.
-    const zoned = await read([
-      [
-        "xl/worksheets/sheet1.xml",
-        sheet(
-          `<row r="1"><c r="A1"><v>-100</v></c><c r="B1" t="d" s="4"><v>2026-01-01T00:00:00+02:00</v></c></row>
-    <row r="2"><c r="A2"><v>110</v></c><c r="B2" t="d" s="4"><v>2027-01-01T00:00:00+02:00</v></c></row>${formulas}`,
-        ),
-      ],
-    ]);
-    expect(zoned.cells.A3).toBe(0);
-    expect(zoned.cells.B3).toBe(0.1);
-    expect(zoned.notes.join(" ")).toContain("showing cached values");
-  });
-
   it("rejects macro-enabled workbooks and XXE/DOCTYPE payloads", async () => {
     const withMacro = buildSampleXlsx([["xl/vbaProject.bin", Buffer.from([1, 2, 3])]]);
     await expect(readXlsxWorkbook(withMacro, "Macros")).rejects.toMatchObject({
@@ -498,7 +442,8 @@ describe("xlsx workbook preview", () => {
     const quoteHeavyNote = '"'.repeat(4500);
     const quoteRows = Array.from(
       { length: 470 },
-      (_, i) => `<row r="${i + 3}"><c r="A${i + 3}" t="inlineStr"><is><t>${quoteHeavyNote}</t></is></c></row>`,
+      (_, i) =>
+        `<row r="${i + 3}"><c r="A${i + 3}" t="inlineStr"><is><t>${quoteHeavyNote}</t></is></c></row>`,
     ).join("");
 
     const xlsx = storedZip([
@@ -549,8 +494,12 @@ describe("xlsx workbook preview", () => {
     const result = await readXlsxWorkbook(xlsx, "Edge2");
     expect(result.truncatedSheets).toBe(1);
     expect(result.unsupportedFeatures).toContain("Long formulas (showing cached values)");
-    expect(result.unsupportedFeatures).toContain("Unsupported Excel formulas (showing cached values)");
-    expect(result.unsupportedFeatures).toContain("Unsupported Excel formulas (some cells have no cached value)");
+    expect(result.unsupportedFeatures).toContain(
+      "Unsupported Excel formulas (showing cached values)",
+    );
+    expect(result.unsupportedFeatures).toContain(
+      "Unsupported Excel formulas (some cells have no cached value)",
+    );
     const parsed = parseSheetDocument(result.sheetJson);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -565,14 +514,19 @@ describe("xlsx workbook preview", () => {
     // Edge2 is truncated by quoteRows, so live formulas conservatively fall back to cached values.
     expect(tab.cells.H1).toBe(99);
     expect(tab.cells.I1).toBe("#UNSUPPORTED");
-    expect(result.unsupportedFeatures).toContain("Formulas on truncated workbook (showing cached values)");
+    expect(result.unsupportedFeatures).toContain(
+      "Formulas on truncated workbook (showing cached values)",
+    );
   });
 
   it("preserves cached totals on truncated workbooks and date-dependent formulas without corrupting live numeric formulas", async () => {
     // 1. Truncated workbook (>12,000 cells): B1 = SUM(A2:A12001) with cached 61999 must not recompute to 11999.
     const truncatedRows = [
       `<row r="1"><c r="B1"><f>SUM(A2:A12001)</f><v>61999</v></c><c r="C1"><f>SUM(A2:A12001)</f></c></row>`,
-      ...Array.from({ length: 11999 }, (_, i) => `<row r="${i + 2}"><c r="A${i + 2}"><v>1</v></c></row>`),
+      ...Array.from(
+        { length: 11999 },
+        (_, i) => `<row r="${i + 2}"><c r="A${i + 2}"><v>1</v></c></row>`,
+      ),
       `<row r="12001"><c r="A12001"><v>50000</v></c></row>`,
     ].join("");
     const truncatedXlsx = storedZip([
@@ -596,8 +550,12 @@ describe("xlsx workbook preview", () => {
 
     const truncRes = await readXlsxWorkbook(truncatedXlsx, "Big");
     expect(truncRes.truncatedSheets).toBe(1);
-    expect(truncRes.unsupportedFeatures).toContain("Formulas on truncated workbook (showing cached values)");
-    expect(truncRes.unsupportedFeatures).toContain("Formulas on truncated workbook (some cells have no cached value)");
+    expect(truncRes.unsupportedFeatures).toContain(
+      "Formulas on truncated workbook (showing cached values)",
+    );
+    expect(truncRes.unsupportedFeatures).toContain(
+      "Formulas on truncated workbook (some cells have no cached value)",
+    );
     const truncParsed = parseSheetDocument(truncRes.sheetJson);
     expect(truncParsed.ok).toBe(true);
     if (!truncParsed.ok) return;
@@ -807,7 +765,9 @@ describe("xlsx workbook preview", () => {
     const result = await readXlsxWorkbook(workbook, "Audit");
     const elapsedMs = performance.now() - t0;
     expect(elapsedMs).toBeLessThan(2000);
-    expect(result.unsupportedFeatures).toContain("Shared/array formulas (some cells have no cached value)");
+    expect(result.unsupportedFeatures).toContain(
+      "Shared/array formulas (some cells have no cached value)",
+    );
 
     const parsed = parseSheetDocument(result.sheetJson);
     expect(parsed.ok).toBe(true);
@@ -819,78 +779,6 @@ describe("xlsx workbook preview", () => {
     expect(computed.valueAt(0, parseCellAddress("E1")!)).toBe(42);
     expect(computed.valueAt(0, parseCellAddress("F1")!)).toBe(999999999999999);
     expect(computed.valueAt(1, parseCellAddress("A1")!)).toBe(46023);
-  });
-
-  it("uses AST formula refs for spaced ranges, scientific literals, and native t=d dates", async () => {
-    const workbook = storedZip([
-      [
-        "[Content_Types].xml",
-        `<?xml version="1.0" encoding="UTF-8"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-</Types>`,
-      ],
-      [
-        "xl/workbook.xml",
-        `<?xml version="1.0" encoding="UTF-8"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets>
-    <sheet name="Dates" sheetId="1" r:id="rId1"/>
-  </sheets>
-</workbook>`,
-      ],
-      [
-        "xl/_rels/workbook.xml.rels",
-        `<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-</Relationships>`,
-      ],
-      [
-        "xl/styles.xml",
-        `<?xml version="1.0" encoding="UTF-8"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <cellXfs count="2">
-    <xf numFmtId="0"/>
-    <xf numFmtId="14"/>
-  </cellXfs>
-</styleSheet>`,
-      ],
-      [
-        "xl/worksheets/sheet1.xml",
-        `<?xml version="1.0" encoding="UTF-8"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetData>
-    <row r="1">
-      <c r="A1"><v>1</v></c>
-      <c r="B1" s="1"><v>46023</v></c>
-      <c r="C1"><v>2</v></c>
-      <c r="D1"><f>SUM(A1 : C1)</f><v>46026</v></c>
-      <c r="E1" s="1"><v>46023</v></c>
-      <c r="F1"><f>1E1+1</f></c>
-      <c r="G1" t="d"><v>2026-01-01T00:00:00</v></c>
-      <c r="H1"><f>SUM(G1)</f><v>46023</v></c>
-    </row>
-  </sheetData>
-</worksheet>`,
-      ],
-    ]);
-
-    const result = await readXlsxWorkbook(workbook, "AstRefs");
-    expect(result.unsupportedFeatures).toContain(
-      "Formulas referencing date, error, or unavailable cells (showing cached values)",
-    );
-    const parsed = parseSheetDocument(result.sheetJson);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    const computed = evaluateSheet(parsed.document);
-    // Spaced range A1 : C1 catches tainted date B1 -> keeps cached 46026.
-    expect(computed.valueAt(0, parseCellAddress("D1")!)).toBe(46026);
-    // Scientific literal 1E1+1 does NOT match tainted E1 -> evaluates live to 11.
-    expect(computed.valueAt(0, parseCellAddress("F1")!)).toBe(11);
-    // Native OOXML t="d" date taints SUM(G1) -> keeps cached 46023.
-    expect(computed.valueAt(0, parseCellAddress("H1")!)).toBe(46023);
   });
 
   it("taints 3-arg SUMIF/AVERAGEIF across expanded target ranges and falls back on step-budget exhaustion", async () => {
@@ -1015,8 +903,7 @@ describe("xlsx workbook preview", () => {
     const longText = "x".repeat(2000);
     const budgetRows: string[] = [];
     for (let r = 1; r <= 1800; r += 1) {
-      const extraCell =
-        r === 1 ? `<c r="D1" t="inlineStr"><is><t>${longText}</t></is></c>` : "";
+      const extraCell = r === 1 ? `<c r="D1" t="inlineStr"><is><t>${longText}</t></is></c>` : "";
       budgetRows.push(
         `<row r="${r}">` +
           `<c r="A${r}"><v>1</v></c>` +

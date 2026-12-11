@@ -1,14 +1,14 @@
 # ACP providers
 
-SpecWithCode can run installed ACP commands or coding agents from the official
+Persi can run installed ACP commands or coding agents from the official
 [ACP Registry](https://agentclientprotocol.com/get-started/registry). Registry agents bring their
-own models, tools, and sign-in, while SpecWithCode provides projects, threads, checkpoints, and task
+own models, tools, and sign-in, while Persi provides projects, threads, checkpoints, and task
 delegation.
 
 Google Antigravity is available through its official `antigravity-acp` Registry entry. Add it like
-any other Registry agent; it does not need an Antigravity-specific SpecWithCode provider.
+any other Registry agent; it does not need an Antigravity-specific Persi provider.
 
-SpecWithCode prefers the current ACP v2 preview protocol and uses its richer messages, usage, plans,
+Persi prefers the current ACP v2 preview protocol and uses its richer messages, usage, plans,
 configuration, compaction, and agent-terminal updates when the agent supports them. It also
 negotiates ACP v1 for Registry agents that have not migrated yet, so agents such as Pi continue to
 work through the same generic integration.
@@ -34,31 +34,31 @@ name. For DeepSeek Harness, use `dsh` with arguments `--profile` and `acp`.
 
 Local commands require no registry entry or download. Environment overrides apply to the command;
 credentials and skills remain managed by the installed agent or its wrapper. Models and reasoning
-options come from ACP, including model IDs that contain JSON. SpecWithCode launches the executable directly
+options come from ACP, including model IDs that contain JSON. Persi launches the executable directly
 without expanding shell expressions.
 
 ## Where agents run
 
-Registry agents always run on the machine that hosts your SpecWithCode server. That stays true when you
-connect through a hosted web app, SpecWithCode Connect, or a relay.
+Registry agents always run on the machine that hosts your Persi server. That stays true when you
+connect through a hosted web app, Persi Connect, or a relay.
 
-Agents install under `tools/<agent-id>/<version>/` inside SpecWithCode home. SpecWithCode verifies SHA-256 when the Registry entry
+Agents install under `tools/<agent-id>/<version>/` inside Persi home. Persi verifies SHA-256 when the Registry entry
 provides one; entries without a checksum retain the Registry's HTTPS distribution guarantee.
-Registry `npx` and `uvx` packages use SpecWithCode-owned npm prefixes and Python tool directories at the exact
+Registry `npx` and `uvx` packages use Persi-owned npm prefixes and Python tool directories at the exact
 version published by the Registry. Their commands are available in a new server terminal for
-sign-in and direct use. Removing an agent's last provider instance removes SpecWithCode-managed binary files
+sign-in and direct use. Removing an agent's last provider instance removes Persi-managed binary files
 but keeps package installs. To use an existing local binary, set **Executable override** explicitly.
 
 ## Signing in
 
 Open the agent's account section in **Settings → Providers** on web or desktop. Choose
 **Sign in** and, if the agent offers several methods, select one. For an installed, configured
-provider, mobile also offers **Settings → Provider accounts**.
+provider, mobile also offers **Settings → Provider accounts** in the mobile app.
 
 Browser sign-in shows the agent's URL and waits for you to open or copy it before telling the
 agent to proceed. The page opens on your device, while the agent runs on the environment.
 Terminal methods run in an in-app terminal on that environment. On mobile, send responses
-through the terminal response field. SpecWithCode reconnects after terminal login and waits for the
+through the terminal response field. Persi reconnects after terminal login and waits for the
 agent to confirm sign-in before reporting success. You can cancel or retry an expired attempt.
 
 Browser and terminal sign-in leave credentials in the agent's own store. Agents that use API keys
@@ -81,25 +81,25 @@ your own model IDs under **Custom models** in the instance settings.
 
 Other settings the agent offers, such as reasoning effort or approval mode, appear in the
 composer's model options menu like they do for built-in providers. Agents with their own plan and
-build modes follow SpecWithCode's Plan and Build toggle. Models and options that change while an agent
+build modes follow Persi's Plan and Build toggle. Models and options that change while an agent
 is running update the picker without waiting for another provider probe.
 
 ## Commands and skills
 
 Slash commands the agent provides appear under **Provider** in the `/` menu while a session is
-running. Commands the agent names with a `$` prefix appear in SpecWithCode's `$` skill menu instead.
+running. Commands the agent names with a `$` prefix appear in Persi's `$` skill menu instead.
 
 ## Native sessions
 
 When an agent advertises ACP session listing and import support, expand its provider card,
-choose a project, and select **List sessions**. Importing one creates a deterministic SpecWithCode thread
+choose a project, and select **List sessions**. Importing one creates a deterministic Persi thread
 backed by that native session. Importing the same agent session again returns the existing thread,
 including when another client performs the import.
 
 The thread keeps the native session's title and last-update value as provider metadata without
-overwriting a title you set in SpecWithCode. Agents that report ACP context usage drive the composer's
+overwriting a title you set in Persi. Agents that report ACP context usage drive the composer's
 context meter and cumulative cost metadata. Text resources and links render as assistant output;
-binary resources, images, and audio that SpecWithCode cannot render yet appear as explicit placeholders
+binary resources, images, and audio that Persi cannot render yet appear as explicit placeholders
 instead of disappearing.
 
 ## Permissions and terminals
@@ -109,16 +109,16 @@ approval rules. They start in their own default mode, and their mode picker in t
 menu switches it. How far an agent is confined depends on that mode and the agent's own settings,
 so use its sandbox and permission controls when that matters.
 
-When a registry agent asks for approval, SpecWithCode answers by the thread's
+When a registry agent asks for approval, Persi answers by the thread's
 [permission mode](./permission-modes.md): **Supervised** shows the request in the conversation,
 **Auto-accept edits** approves edits and shows the rest, and **Auto** and **Full access** approve
 automatically. File reads and searches never wait for approval.
 
-Devin runs its commands through SpecWithCode's terminals, and those commands follow the thread's
-permission mode. For other agents, SpecWithCode shows the command, output, and exit status the agent
+Devin runs its commands through Persi's terminals, and those commands follow the thread's
+permission mode. For other agents, Persi shows the command, output, and exit status the agent
 reports but does not run or stop their terminals.
 
-Registry agents can schedule work and use SpecWithCode's MCP tools. Child-task presentation depends on what
+Registry agents can schedule work and use Persi's MCP tools. Child-task presentation depends on what
 the agent exposes: ACP has no portable native subagent-lineage contract, so richer delegation views
 remain agent-specific.
 
@@ -128,7 +128,7 @@ Checkpoint rollback restores your files as usual. ACP agents cannot rewind their
 so the next turn after a rollback starts a fresh agent session that no longer remembers the
 conversation from before the checkpoint.
 
-Registry instances are not used for SpecWithCode's app-owned text generation, such as thread titles, commit
+Registry instances are not used for Persi's app-owned text generation, such as thread titles, commit
 messages, branch names, or pull request descriptions. Configure a text-generation-capable provider
 for those actions.
 

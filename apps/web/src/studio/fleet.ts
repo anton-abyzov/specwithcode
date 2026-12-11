@@ -19,6 +19,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useServerConfigs } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { environmentSession, readEnvironmentScope, readPreparedConnection } from "../state/session";
+import type { ConnectDevicesApproveResult } from "@specweave-studio/contracts/connectDevices";
 import type {
   StudioFleetAddResult,
   StudioFleetInviteProblem,
@@ -42,6 +43,7 @@ import {
   requestFleetPairing,
   requestFleetRemove,
   requestFleetWorkersAccountJoin,
+  requestApproveDeviceOnFleetMachine,
   requestFleetWorkersAllow,
   requestFleetWorkersIncoming,
   requestFleetWorkersStop,
@@ -264,6 +266,7 @@ export function fleetAddFailureMessage(cause: Cause.Cause<unknown>): string {
   );
 }
 
+// The older build's own words, under the earlier name it carried.
 const OLD_BUILD_ACCOUNT_JOIN_REFUSAL =
   "Only a sign-in through this machine's own SpecWithCode Connect account";
 
@@ -275,7 +278,7 @@ const OLD_BUILD_ACCOUNT_JOIN_REFUSAL =
 export function accountJoinFailureMessage(
   cause: Cause.Cause<unknown>,
   coordinatorLabel: string,
-  /** This app reaches that machine through its SpecWithCode Connect sign-in. */
+  /** This app reaches that machine through its Persi Connect sign-in. */
   overConnect = false,
 ): string {
   const said = messageOfDeclared(cause, [
@@ -287,7 +290,7 @@ export function accountJoinFailureMessage(
   // words, which send the owner to a different setup. Through Connect that
   // refusal can only be the old build, so say what fixes it.
   if (overConnect && said?.startsWith(OLD_BUILD_ACCOUNT_JOIN_REFUSAL))
-    return `${coordinatorLabel} runs an older SpecWithCode that cannot do this yet. Update SpecWithCode on ${coordinatorLabel}, then choose Allow again.`;
+    return `${coordinatorLabel} runs an older Persi that cannot do this yet. Update Persi on ${coordinatorLabel}, then choose Allow again.`;
   return (
     said ??
     `${coordinatorLabel} did not answer in time. Check that it is online, then retry; a retry is safe if it added this machine anyway. Afterwards, under Settings > Machines > Authorized clients on this machine, revoke a setup session it no longer uses.`
@@ -358,6 +361,39 @@ export async function allowStudioFleetWorkers(
 }
 
 /**
+ * Approves this device's code on fleet machine `machineId` from `environmentId`
+ * (1724): a cloud or SSH machine has no screen to type the code on. Throws the
+ * server's own words when it refuses.
+ */
+export async function approveDeviceOnFleetMachine(
+  environmentId: EnvironmentId,
+  input: { readonly machineId: string; readonly code: string },
+): Promise<ConnectDevicesApproveResult> {
+  const prepared = readPreparedConnection(environmentId);
+  if (
+    !prepared ||
+    !readEnvironmentScope(environmentId, AuthAccessWriteScope) ||
+    appAtomRegistry.get(environmentPresentations.presentationAtom(environmentId))?.connection
+      .phase !== "connected"
+  )
+    throw new Error("Approving a device from here needs Manage access on this machine.");
+  const action = connectionAtomRuntime.atom(requestApproveDeviceOnFleetMachine(prepared, input));
+  const result = await executeAtomQuery(appAtomRegistry, action, {
+    reportFailure: false,
+    reportDefect: false,
+  });
+  if (result._tag === "Failure")
+    throw new Error(
+      messageOfDeclared(result.cause, [
+        "EnvironmentHttpBadRequestError",
+        "EnvironmentHttpForbiddenError",
+        "EnvironmentHttpInternalServerError",
+      ]) ?? "Could not approve this device from here. Refresh, then retry.",
+    );
+  return result.value;
+}
+
+/**
  * Lets the fleet machine `machineId` run workers on `here`, from `here` alone:
  * its server asks that machine, with the management token it holds there, to
  * add and allow this one. The answer is that machine's grant.
@@ -390,7 +426,7 @@ export async function allowIncomingStudioFleetWorkers(
 }
 
 /**
- * Lets `coordinator`, another machine of the same SpecWithCode Connect
+ * Lets `coordinator`, another machine of the same Persi Connect
  * account, run workers on `here` with nothing to copy: this machine makes its
  * line and this app hands it over through its Connect sign-in there. That
  * machine adds this one and answers with its grant. A line it refuses is
@@ -565,7 +601,7 @@ export async function inviteStudioFleetMachine(
 /**
  * Revokes an invitation's credential on this machine: the management session
  * a Tailscale-only line holds, or the one-time credential of a line with a
- * SpecWithCode Connect address.
+ * Persi Connect address.
  */
 export async function revokeStudioFleetInvitation(
   invitation: Pick<StudioFleetInviteResult, "sessionId" | "pairingId">,
@@ -597,7 +633,7 @@ export async function addVisibleMachineToStudioFleet(
   if (!linked)
     throw new FleetInviteFailure(
       "connect_not_linked",
-      `${label} has no SpecWithCode Connect address to add it by. ${manually}`,
+      `${label} has no Persi Connect address to add it by. ${manually}`,
     );
   let code: string;
   try {
@@ -613,7 +649,7 @@ export async function addVisibleMachineToStudioFleet(
     if (failure instanceof FleetInviteFailure && failure.reason === "connect_unreachable")
       throw new FleetInviteFailure(
         failure.reason,
-        `${label}'s SpecWithCode Connect address is not answering. Try again.`,
+        `${label}'s Persi Connect address is not answering. Try again.`,
       );
     if (failure instanceof FleetInviteFailure && failure.reason !== "unknown")
       throw new FleetInviteFailure(failure.reason, `On ${label}: ${failure.message} ${manually}`);

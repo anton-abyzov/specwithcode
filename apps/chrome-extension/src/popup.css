@@ -1,6 +1,8 @@
 :root {
   color-scheme: light dark;
-  --accent: #4a58e8;
+  /* Persi purple: the mark's light-ground orbit, and its dark-ground lavender for text. */
+  --accent: #6d4fb5;
+  --accent-text: light-dark(#6d4fb5, #a88cf6);
   --ok: #2f9e44;
   --warn: #e8590c;
   --bad: #e03131;
@@ -121,7 +123,7 @@ button.quiet {
 
 button.link-btn {
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   padding: 0 0 0 6px;
   font-size: 12px;
   font-weight: 500;
@@ -196,8 +198,8 @@ button.chip {
 
 button.chip:hover,
 button.chip:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
 }
 
 button:disabled {

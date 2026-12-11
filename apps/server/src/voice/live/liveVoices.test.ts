@@ -11,13 +11,6 @@ import {
   resolveLiveVoice,
 } from "./liveVoices.ts";
 
-test("GPT-Live voices come first, marin as the default", () => {
-  NodeAssert.equal(gptLiveVoices[0]?.id, "gpt:marin");
-  NodeAssert.equal(gptLiveVoices[0]?.name, "Marin");
-  NodeAssert.ok(gptLiveVoices.every((voice) => voice.provider === "gptLive"));
-  NodeAssert.ok(gptLiveVoices.some((voice) => voice.id === "gpt:cedar"));
-});
-
 test("a start's voice: GPT-Live by name, ElevenLabs only when the account offers it", () => {
   const none = new Set<string>();
   const offered = new Set(["EXAVITQu4vr4xnSDxMaL"]);

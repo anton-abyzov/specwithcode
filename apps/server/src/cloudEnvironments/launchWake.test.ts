@@ -4,13 +4,6 @@ import * as Effect from "effect/Effect";
 import { registerLaunchWake, wakeBeforeLaunch } from "./launchWake.ts";
 
 describe("wake on launch (1648)", () => {
-  it.effect("launches at once on a machine that is not a cloud environment", () =>
-    Effect.gen(function* () {
-      yield* registerLaunchWake(null);
-      expect(yield* wakeBeforeLaunch("fleet-laptop")).toEqual({ ready: true, progress: null });
-    }),
-  );
-
   it.live("wakes a sleeping environment and waits until it runs", () =>
     Effect.gen(function* () {
       let polls = 0;

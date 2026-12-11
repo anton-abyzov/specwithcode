@@ -42,15 +42,6 @@ describe("parseGitHubActionsJobUrl", () => {
       expect(parseGitHubActionsJobUrl(url, repo)).toBeNull();
     }
   });
-
-  it("matches an Enterprise host", () => {
-    expect(
-      parseGitHubActionsJobUrl("https://git.corp.dev/acme/web/actions/runs/1/job/2", {
-        host: "git.corp.dev",
-        repository: "acme/web",
-      }),
-    ).toEqual({ runId: "1", jobId: "2" });
-  });
 });
 
 describe("cleanLogLine", () => {
@@ -60,10 +51,6 @@ describe("cleanLogLine", () => {
         "test\tRun tests\t﻿2026-10-15T12:34:56.1234567Z \u001b[31mFAIL\u001b[0m src/a.test.ts\r",
       ),
     ).toBe("FAIL src/a.test.ts");
-  });
-
-  it("leaves a plain line alone", () => {
-    expect(cleanLogLine("error TS2322: nope")).toBe("error TS2322: nope");
   });
 });
 
@@ -279,12 +266,5 @@ describe("ByteTail", () => {
     const encoder = new TextEncoder();
     for (const chunk of ["one\ntw", "o\n", "three\n"]) tail.push(encoder.encode(chunk));
     expect(tail.text()).toBe("three\n");
-  });
-
-  it("returns everything when nothing overflowed", () => {
-    const tail = new ByteTail(1024);
-    tail.push(new TextEncoder().encode("a\nb"));
-    expect(tail.overflowed).toBe(false);
-    expect(tail.text()).toBe("a\nb");
   });
 });

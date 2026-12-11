@@ -9,12 +9,7 @@ import { assemble } from "./assemble.ts";
 import { sourceText } from "./common.ts";
 import { collectCss } from "./extractCss.ts";
 import { MAX_REFERENCE_DEPTH } from "./resolveModes.ts";
-import {
-  ReadBudget,
-  readInsideRoot,
-  readInsideRootHooks,
-  scanCandidates,
-} from "./scanCandidates.ts";
+import { readInsideRoot, readInsideRootHooks, scanCandidates } from "./scanCandidates.ts";
 
 const temps: string[] = [];
 afterEach(async () => {
@@ -123,17 +118,6 @@ describe("scan read budget", () => {
     const byBytes = await scanCandidates(root, { maxReadBytes: oneFile * 3 });
     expect(byBytes.candidates).toHaveLength(3);
     expect(byBytes.skipped.map((skip) => skip.reason)).toEqual(["budget", "budget", "budget"]);
-  });
-
-  it("counts every read against one budget", async () => {
-    const root = await folder("design-budget-unit-", { "a.css": "aaaa", "b.css": "bb" });
-    const budget = new ReadBudget(5, 10);
-    await readInsideRoot(root, "a.css", undefined, budget);
-    expect(budget).toMatchObject({ bytes: 1, files: 9 });
-    await expect(readInsideRoot(root, "b.css", undefined, budget)).rejects.toMatchObject({
-      reason: "budget",
-    });
-    expect([...budget.refused]).toEqual(["b.css"]);
   });
 });
 

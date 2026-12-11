@@ -53,7 +53,12 @@ import {
   setNotificationBadge,
   unlockNotificationAudio,
 } from "../threadNotifications";
-import { useActiveNotificationThread } from "../hooks/useActiveNotificationThread";
+import {
+  useActiveNotificationThread,
+  useOnScreenProjects,
+} from "../hooks/useActiveNotificationThread";
+import { alertQuestion, alertThreadLabel, alertThreadName } from "./threadAlertText";
+import { isProjectCoordinatorThread } from "../studio/projectCoordinatorThreads";
 import { resolveThreadAlertStatus } from "./Sidebar.logic";
 import { notificationsConnected, useNotificationsConnected } from "../notificationConnection";
 import { deliverNotificationOnce } from "../notificationHistory";
@@ -76,6 +81,7 @@ import { CoordinatorStepNotifications } from "./CoordinatorStepNotifications";
 import { isAccessWait } from "../studio/accessWait";
 import { paneWords } from "../studio/assistantTerms";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
+import { projectDisplayTitle } from "@specweave-studio/contracts";
 import { currentRemoteWorkerLaunchers } from "../studio/remoteWorkerLaunchers";
 import { useMachineIdentities } from "../studio/machineIdentity";
 import { ActionMachineName, actionMachineAt, onMachineText } from "../studio/actionMachine";
@@ -309,6 +315,8 @@ function EnvironmentNotifications({
   const assistantIds = useRef(new Set<ProjectId>());
   // A coordinator under a custom id still has workers that ask the person.
   const coordinatorIds = useRef(new Map<ProjectId, string>());
+  // Alerts name a project, and a coordinator, by its current display name.
+  const projectTitles = useRef(new Map<ProjectId, string>());
   useLayoutEffect(() => {
     const here = projects.filter((project) => project.environmentId === environmentId);
     coordinatorIds.current = new Map(
@@ -323,6 +331,9 @@ function EnvironmentNotifications({
     );
     assistantIds.current = new Set(
       here.filter((project) => isPersonalAssistantProject(project)).map((project) => project.id),
+    );
+    projectTitles.current = new Map(
+      here.map((project) => [project.id, projectDisplayTitle(project)]),
     );
   }, [projects, environmentId]);
   const latest = useRef({ threads, mode, inAppNotificationsEnabled, inputNeededAlertsEnabled });
@@ -344,6 +355,11 @@ function EnvironmentNotifications({
   useLayoutEffect(() => {
     latestActiveThread.current = activeThread;
   }, [activeThread]);
+  const onScreenProjects = useOnScreenProjects();
+  const latestOnScreenProjects = useRef(onScreenProjects);
+  useLayoutEffect(() => {
+    latestOnScreenProjects.current = onScreenProjects;
+  }, [onScreenProjects]);
   // The person is looking at the thread now, so its question needs no card.
   useEffect(() => {
     if (activeEnvironmentId === environmentId && activeThreadId)
@@ -621,6 +637,44 @@ function EnvironmentNotifications({
                       id === environmentId ? identityOfRef.current.environmentLabel : undefined,
                   });
             const onActionMachine = (text: string) => onMachineText(text, actionMachine?.name);
+            // Which thread asks, by its current name, with its project when the
+            // person is looking at another one, and what it asks (1772).
+            const projectTitle =
+              thread.projectId == null
+                ? null
+                : (projectTitles.current.get(thread.projectId) ?? null);
+            const threadName = alertThreadName({
+              isCoordinator:
+                thread.projectId != null &&
+                isProjectCoordinatorThread(thread.id, {
+                  projectId: thread.projectId,
+                  coordinatorThreadId: coordinatorIds.current.get(thread.projectId) ?? null,
+                }),
+              title: thread.title,
+              projectTitle,
+            });
+            const onScreen = latestOnScreenProjects.current;
+            const activeNow = latestActiveThread.current;
+            const projectOnScreen =
+              onScreen !== null
+                ? onScreen.has(`${environmentId}:${thread.projectId}`)
+                : activeNow?.environmentId === environmentId &&
+                  latest.current.threads?.find((candidate) => candidate.id === activeNow.threadId)
+                    ?.projectId === thread.projectId;
+            const threadLabel = alertThreadLabel({ threadName, projectTitle, projectOnScreen });
+            // Only a question or a report's decision is quoted: a plan, a sign-in or
+            // an approval says what it needs in the title.
+            const question =
+              action?.reason === "input" || action?.reason === "message"
+                ? alertQuestion(currentRaw)
+                : null;
+            // The system notification posts while the window is not in front,
+            // so whatever it shows is not on screen: it always names the project.
+            const systemLabel = alertThreadLabel({
+              threadName,
+              projectTitle,
+              projectOnScreen: false,
+            });
             const baseTitle = say(
               kind === "stalled"
                 ? "No activity in thread"
@@ -743,7 +797,15 @@ function EnvironmentNotifications({
                       ? "error"
                       : "warning",
                 title: toastTitle,
-                description: thread.title,
+                description:
+                  question === null ? (
+                    threadLabel
+                  ) : (
+                    <>
+                      <span className="block">{threadLabel}</span>
+                      <span className="block text-muted-foreground">{question}</span>
+                    </>
+                  ),
                 // A question stays on screen until it is answered, opened or
                 // dismissed: the thread is blocked until then (1552).
                 ...(kind === "action" ? { timeout: 0 } : {}),
@@ -789,13 +851,12 @@ function EnvironmentNotifications({
               return false;
             const tag = `${environmentId}:${thread.id}`;
             // Like other macOS apps: the thread's name on top, what happened below.
-            const threadName = thread.title.trim();
             const systemTitle =
-              threadName.length === 0
+              systemLabel.length === 0
                 ? title
-                : threadName.length > SYSTEM_TITLE_MAX_LENGTH
-                  ? `${threadName.slice(0, SYSTEM_TITLE_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
-                  : threadName;
+                : systemLabel.length > SYSTEM_TITLE_MAX_LENGTH
+                  ? `${systemLabel.slice(0, SYSTEM_TITLE_MAX_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, "")}…`
+                  : systemLabel;
             const systemBody = onActionMachine(
               kind === "stalled" && health !== null
                 ? `No activity for ${Math.floor(health.idleMs / 60_000)} min. Stop or continue it.`
@@ -813,7 +874,7 @@ function EnvironmentNotifications({
                             ? "Usage limit reached"
                             : status === "failed"
                               ? "Stopped with an error"
-                              : "Waiting for your answer",
+                              : (question ?? "Waiting for your answer"),
             );
             const bridge = window.desktopBridge;
             if (bridge?.showThreadNotification) {

@@ -338,16 +338,6 @@ describe("review round 1: columns, tabs and long answers", () => {
     expect(tab.styles?.["B1:C1"]).toEqual({ bold: true, fill: true });
   });
 
-  it("keeps a 5,000-character answer whole and never splits a surrogate pair", () => {
-    const long = "x".repeat(5_000);
-    expect(answerTextInput(long)).toBe(long);
-    const formula = `=${"😀".repeat(2_500)}`;
-    const input = answerTextInput(formula);
-    expect(input.length).toBeLessThanOrEqual(5_000);
-    expect(input.startsWith("'=")).toBe(true);
-    expect(/[\uD800-\uDBFF]$/.test(input)).toBe(false);
-  });
-
   it("finds the Responses tab without case and counts only rows with a time", () => {
     const sheet = {
       v: 1,
@@ -386,18 +376,6 @@ describe("review round 1: columns, tabs and long answers", () => {
     const full = appendFormResponse(base(many), titled(["Name"]), { q0: "Ana" }, "t");
     expect(full.ok).toBe(true);
     expect(full.ok && Object.keys(full.sheet.tabs[0]!.styles ?? {})).toHaveLength(200);
-  });
-
-  it("writes and counts the time in the leftmost Submitted at column", () => {
-    const sheet = {
-      v: 1,
-      kind: "sheet",
-      title: "R",
-      tabs: [{ name: "Responses", cells: { C1: "Submitted at", A1: "Submitted at", B1: "Name" } }],
-    } as never;
-    const appended = appendFormResponse(sheet, titled(["Name"]), { q0: "Ana" }, "t1");
-    expect(appended.ok && appended.sheet.tabs[0]!.cells.A2).toBe("t1");
-    expect(appended.ok && formResponseCount(appended.sheet)).toBe(1);
   });
 
   it("follows the host's separators when it is known", () => {

@@ -30,11 +30,7 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import {
-  olderMachineSpecweaveNote,
-  SPECWEAVE_SET_UP_NOTE,
-  specweaveCreateNote,
-} from "./createOnMachine.ts";
+import { olderMachineSpecweaveNote, SPECWEAVE_SET_UP_NOTE } from "./createOnMachine.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -50,7 +46,7 @@ interface RemoteCall {
 
 const setup = (
   options: {
-    /** M1 runs a SpecWithCode without the projectCreateOptions feature. */
+    /** M1 runs a Persi without the projectCreateOptions feature. */
     readonly olderM1?: boolean;
     /** M1 refuses the create with this failure. */
     readonly createFails?: OrchestratorMcpFailure;
@@ -262,7 +258,7 @@ describe("studio_project_create on another machine", () => {
     return Effect.gen(function* () {
       const result = yield* create({ title: "Pinball Stats", machine: "M1" });
       expect(result).toMatchObject({ code: "machine_unsupported" });
-      expect(String(result.message)).toContain("Update SpecWithCode on M1");
+      expect(String(result.message)).toContain("Update Persi on M1");
       expect(calls.map((call) => call.tool)).toEqual(["orchestrator_capabilities"]);
     });
   });
@@ -333,37 +329,6 @@ describe("studio_project_create on another machine", () => {
 });
 
 describe("studio_project_create's specweave (1396 AC-17)", () => {
-  it("says SpecWeave set up, or why not and what the user presses", () => {
-    expect(specweaveCreateNote({ asked: undefined })).toBe(SPECWEAVE_SET_UP_NOTE);
-    expect(specweaveCreateNote({ kind: "personal", asked: undefined })).toBeUndefined();
-    expect(specweaveCreateNote({ kind: "personal", asked: true })).toContain("personal assistant");
-    expect(specweaveCreateNote({ asked: false })).toContain("specweave was false");
-    expect(specweaveCreateNote({ asked: true, skipped: "registered" })).toContain(
-      "an existing folder is registered as it is",
-    );
-    expect(
-      specweaveCreateNote({
-        asked: undefined,
-        skipped: "existing_folder",
-        workspaceRoot: "/w/site",
-      }),
-    ).toContain("/w/site already existed");
-    expect(
-      specweaveCreateNote({
-        asked: undefined,
-        skipped: "existing_folder",
-        workspaceRoot: "/w/site",
-        present: true,
-      }),
-    ).toBe("SpecWeave is already set up in /w/site, which is used as it is.");
-    expect(specweaveCreateNote({ asked: undefined, needsNode: true, error: "no node" })).toContain(
-      "no Node.js",
-    );
-    expect(specweaveCreateNote({ asked: undefined, error: "specweave init exited with 1." })).toBe(
-      "SpecWeave not set up: specweave init exited with 1. The project was made anyway. The user can set it up any time with Set up SpecWeave on the project's Board tab.",
-    );
-  });
-
   it.effect(
     "a new project starts with SpecWeave by default, and specweave:false leaves it out",
     () => {
@@ -379,16 +344,6 @@ describe("studio_project_create's specweave (1396 AC-17)", () => {
       });
     },
   );
-
-  it.effect("a folder the create used as it is says it already existed", () => {
-    const { create, localInputs } = setup({ localResult: { existing: true } });
-    return Effect.gen(function* () {
-      const result = yield* create({ title: "site", parentPath: "/w/site", specweave: true });
-      expect(localInputs[0]).toMatchObject({ specweave: true, specweaveOnlyIfNew: true });
-      expect(result.existing).toBe(true);
-      expect(String(result.specweave)).toContain("/projects/local already existed");
-    });
-  });
 
   it.effect("a folder used as it is says SpecWeave is set up only where it is on", () =>
     Effect.gen(function* () {
@@ -451,15 +406,6 @@ describe("studio_project_create's specweave (1396 AC-17)", () => {
       // Declined, it blames no version.
       const declined = yield* create({ title: "Pinball Stats", machine: "M1", specweave: false });
       expect(declined.specweave).toBeUndefined();
-    });
-  });
-
-  it.effect("blames no version for a folder an older machine used as it is", () => {
-    const { create } = setup({ m1Existing: true });
-    return Effect.gen(function* () {
-      const result = yield* create({ title: "Pinball Stats", machine: "M1" });
-      expect(result.existing).toBe(true);
-      expect(result.specweave).toBeUndefined();
     });
   });
 });

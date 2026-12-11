@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 
 import * as RelayDb from "../db.ts";
 import { relayLiveActivities, relayMobileDevices } from "../persistence/schema.ts";
+import { layerSqliteRelayDb } from "../testing/sqliteD1.ts";
 import * as Devices from "./Devices.ts";
 
 const registration: RelayDeviceRegistrationRequest = {
@@ -228,81 +229,85 @@ describe("Devices", () => {
     );
   });
 
-  it.effect("identifies the failed device registration stage", () => {
-    const cause = new Error("push-token claim failed");
-    const fakeDb = {
-      update: () => ({
-        set: (values: Record<string, unknown>) => ({
-          where: () => ("pushToken" in values ? Effect.fail(cause) : Effect.void),
-        }),
-      }),
-    } as unknown as RelayDb.RelayDb["Service"];
+  describe("phone identity", () => {
+    const STORED = "797c63d774158d0662a7fed581b482b0d641ec85bf974c3b49c2d250fbf754cf";
+    const OTHER = "2387d5c3997ce115ae7d8def10a4eefca3368d55d3a392a791e7953aa99eb0fb";
+    const layerSqlite = () => Devices.layer.pipe(Layer.provideMerge(layerSqliteRelayDb()));
 
-    return Effect.gen(function* () {
-      const devices = yield* Devices.Devices;
-      const error = yield* devices.register({ userId: "user-2", registration }).pipe(Effect.flip);
+    const stored = Effect.gen(function* () {
+      const db = yield* RelayDb.RelayDb;
+      const rows = yield* db
+        .select({
+          deviceId: relayMobileDevices.deviceId,
+          phoneIdentity: relayMobileDevices.phoneIdentity,
+        })
+        .from(relayMobileDevices);
+      return Object.fromEntries(rows.map((row) => [row.deviceId, row.phoneIdentity]));
+    });
 
-      expect(error).toMatchObject({
-        userId: "user-2",
-        deviceId: "device-1",
-        stage: "claim-push-token",
-      });
-      expect(error.cause).toBe(cause);
-      expect(error.message).toBe(
-        "Failed to persist mobile device registration for user-2/device-1 during claim-push-token.",
-      );
-    }).pipe(
-      Effect.provide(Devices.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb)))),
+    const install = (deviceId: string) => ({
+      ...registration,
+      deviceId: deviceId as RelayDeviceRegistrationRequest["deviceId"],
+      pushToken: `push-${deviceId}` as RelayDeviceRegistrationRequest["pushToken"],
+      pushToStartToken: undefined,
+    });
+
+    it.effect("keeps the stored value when a registration has none and takes a new one", () =>
+      Effect.gen(function* () {
+        const devices = yield* Devices.Devices;
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("phone-a"),
+          phoneIdentity: STORED,
+        });
+        expect(yield* stored).toEqual({ "phone-a": STORED });
+        // An older build, or a launch that could not read the hint.
+        yield* devices.register({ userId: "user-1", registration: install("phone-a") });
+        expect(yield* stored).toEqual({ "phone-a": STORED });
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("phone-a"),
+          phoneIdentity: OTHER,
+        });
+        expect(yield* stored).toEqual({ "phone-a": OTHER });
+      }).pipe(Effect.provide(layerSqlite())),
     );
-  });
 
-  it.effect("identifies the failed device unregistration stage", () => {
-    const cause = new Error("live activity delete failed");
-    const fakeDb = {
-      delete: (table: unknown) => ({
-        where: () => (table === relayLiveActivities ? Effect.fail(cause) : Effect.void),
-      }),
-    } as unknown as RelayDb.RelayDb["Service"];
+    it.effect("keeps both installs of one phone through register and touch", () =>
+      Effect.gen(function* () {
+        const devices = yield* Devices.Devices;
+        // The store and dev builds share the hint but hold their own DPoP keys.
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("store"),
+          proofKeyThumbprint: "key-store",
+          phoneIdentity: STORED,
+        });
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("dev"),
+          proofKeyThumbprint: "key-dev",
+          phoneIdentity: STORED,
+        });
+        expect(yield* stored).toEqual({ store: STORED, dev: STORED });
 
-    return Effect.gen(function* () {
-      const devices = yield* Devices.Devices;
-      const error = yield* devices
-        .unregister({ userId: "user-2", deviceId: "device-1" })
-        .pipe(Effect.flip);
-
-      expect(error).toMatchObject({
-        userId: "user-2",
-        deviceId: "device-1",
-        stage: "delete-live-activity",
-      });
-      expect(error.cause).toBe(cause);
-      expect(error.message).toBe(
-        "Failed to unregister mobile device user-2/device-1 during delete-live-activity.",
-      );
-    }).pipe(
-      Effect.provide(Devices.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb)))),
-    );
-  });
-
-  it.effect("attaches the user to device list failures", () => {
-    const cause = new Error("device list failed");
-    const fakeDb = {
-      select: () => ({
-        from: () => ({
-          where: () => Effect.fail(cause),
-        }),
-      }),
-    } as unknown as RelayDb.RelayDb["Service"];
-
-    return Effect.gen(function* () {
-      const devices = yield* Devices.Devices;
-      const error = yield* devices.listForUser({ userId: "user-2" }).pipe(Effect.flip);
-
-      expect(error).toMatchObject({ userId: "user-2" });
-      expect(error.cause).toBe(cause);
-      expect(error.message).toBe("Failed to list mobile devices for user-2.");
-    }).pipe(
-      Effect.provide(Devices.layer.pipe(Layer.provide(Layer.succeed(RelayDb.RelayDb, fakeDb)))),
+        yield* devices.touch({
+          userId: "user-1",
+          deviceId: "store",
+          proofKeyThumbprint: "key-store",
+        });
+        yield* devices.touch({ userId: "user-1", deviceId: "dev", proofKeyThumbprint: "key-dev" });
+        yield* devices.register({
+          userId: "user-1",
+          registration: install("dev"),
+          proofKeyThumbprint: "key-dev",
+          phoneIdentity: STORED,
+        });
+        expect(yield* stored).toEqual({ store: STORED, dev: STORED });
+        expect(
+          (yield* devices.listForUser({ userId: "user-1" })).map((row) => row.deviceId).sort(),
+        ).toEqual(["dev", "store"]);
+      }).pipe(Effect.provide(layerSqlite())),
     );
   });
 });

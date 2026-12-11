@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 
 import { areAllDirectoriesExpanded, setAllDirectoriesExpanded } from "./fileTreeExpansion";
 
@@ -48,13 +48,5 @@ describe("file tree expansion", () => {
     expect(expanded).toEqual({ "src/": true, "test/": true });
     setAllDirectoriesExpanded(model, ["src/", "test/"], false);
     expect(expanded).toEqual({ "src/": false, "test/": false });
-  });
-
-  it("skips directories already at the requested state", () => {
-    const model = makeModel({ "src/": true });
-    const item = model.getItem("src/");
-    const collapse = vi.spyOn(item, "collapse");
-    setAllDirectoriesExpanded(model, ["src/"], true);
-    expect(collapse).not.toHaveBeenCalled();
   });
 });

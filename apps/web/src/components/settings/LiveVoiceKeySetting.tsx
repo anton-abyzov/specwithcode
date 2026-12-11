@@ -33,7 +33,8 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 // A transport or validation error may include its input. Only fixed errors reach the UI.
 const quiet = { reportFailure: false, reportDefect: false };
 
-function canManage(session: AuthSessionState | null) {
+/** The owner gate shared by the voice rows that change this machine's voice settings. */
+export function canManageLiveVoice(session: AuthSessionState | null) {
   return (
     session?.machineOwner === true &&
     sessionGrantsScope(session, AuthSettingsWriteScope) &&
@@ -41,13 +42,19 @@ function canManage(session: AuthSessionState | null) {
   );
 }
 
-export function LiveVoiceKeySetting() {
-  const tx = useTx();
+/** The primary machine when this desktop window runs on it, else null. */
+export function useLocalVoiceMachine() {
   const machine = usePrimaryEnvironment();
   const local =
     isElectron &&
     machine?.entry.target._tag === "PrimaryConnectionTarget" &&
     isThisMachineTarget(machine.entry);
+  return local ? machine : null;
+}
+
+export function LiveVoiceKeySetting() {
+  const tx = useTx();
+  const machine = useLocalVoiceMachine();
   return (
     <SettingsRow {...searchableSetting("live-voice-key")}>
       <div className="grid gap-2 pb-2 text-xs leading-relaxed">
@@ -61,7 +68,7 @@ export function LiveVoiceKeySetting() {
             "Optional GPT-Live sends audio to OpenAI. OpenAI bills your API account separately from your ChatGPT or coding agent subscription.",
           )}
         </p>
-        {local && machine.connection.phase === "connected" ? (
+        {machine?.connection.phase === "connected" ? (
           <OwnerKeySetting key={machine.environmentId} environmentId={machine.environmentId} />
         ) : (
           <p>{tx("Manage the key in the desktop app on the machine that runs Persi.")}</p>
@@ -76,7 +83,7 @@ function OwnerKeySetting({ environmentId }: { environmentId: EnvironmentId }) {
   const atom = environmentSession.sessionStateAtom(environmentId);
   const result = useAtomValue(atom);
   const registry = useContext(RegistryContext);
-  if (result._tag !== "Success" || !canManage(result.value)) {
+  if (result._tag !== "Success" || !canManageLiveVoice(result.value)) {
     return <p>{tx("The machine owner can manage the live voice key here.")}</p>;
   }
   return (
@@ -84,7 +91,7 @@ function OwnerKeySetting({ environmentId }: { environmentId: EnvironmentId }) {
       environmentId={environmentId}
       stillOwner={() => {
         const current = registry.get(atom);
-        return current._tag === "Success" && canManage(current.value);
+        return current._tag === "Success" && canManageLiveVoice(current.value);
       }}
     />
   );

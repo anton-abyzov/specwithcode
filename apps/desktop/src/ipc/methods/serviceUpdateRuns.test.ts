@@ -523,7 +523,7 @@ describe("a request that is no longer the run's", () => {
       yield* runs.tick;
       expect(readRun(files)).toMatchObject({
         phase: "verified",
-        message: "The service runs SpecWithCode 1.0.70.",
+        message: "The service runs Persi 1.0.70.",
       });
       expect(configs).toEqual([]);
     }),

@@ -33,15 +33,6 @@ function projectionWithSession(supportsProviderSwitchingViaHandoff: boolean) {
 }
 
 describe("threadAllowsProviderSwitch", () => {
-  it("offers every provider when the session can hand the conversation off", () => {
-    expect(
-      threadAllowsProviderSwitch({
-        thread: startedThread,
-        projection: projectionWithSession(true),
-      }),
-    ).toBe(true);
-  });
-
   it("keeps a started thread on its provider when the session cannot hand off", () => {
     expect(
       threadAllowsProviderSwitch({

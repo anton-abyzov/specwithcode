@@ -611,7 +611,7 @@ export const ClientSettingsSchema = Schema.Struct({
   dictationMode: DictationMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto" as const))),
   /** Pair this browser with reachable private machines from the server's fleet list on load. */
   autoConnectPrivateMachines: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Overview's "What you can do" checklist was dismissed. Settings > General brings it back. */
+  /** Overview's "What you can do" checklist was dismissed. Settings > App > General brings it back. */
   whatYouCanDoDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * The answer to the one-time Full access recommendation (first-run Access
@@ -622,7 +622,7 @@ export const ClientSettingsSchema = Schema.Struct({
   fullAccessRecommendation: Schema.NullOr(FullAccessRecommendationAnswer).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  /** The first-run screen's "Star on GitHub" link was dismissed. Settings > About keeps its own. */
+  /** The first-run screen's "Star on GitHub" link was dismissed. Settings > App > General keeps its own. */
   starOnGitHubDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * Settings > Machines: machines whose "Add your phone" step was put off with
@@ -1407,7 +1407,7 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Server URL",
-        description: "Leave blank to let SpecWithCode spawn the server when needed.",
+        description: "Leave blank to let Persi spawn the server when needed.",
         providerSettingsForm: {
           placeholder: "http://127.0.0.1:4096",
           clearWhenEmpty: "omit",
@@ -2001,7 +2001,7 @@ export const ServerSettings = Schema.Struct({
   /** Concise by default: agents lead with the result and keep reports short. */
   responseStyle: ResponseStyle.pipe(Schema.withDecodingDefault(Effect.succeed("concise" as const))),
   /**
-   * Automatic crash and error reports to the SpecWithCode relay. On by default;
+   * Automatic crash and error reports to the Persi relay. On by default;
    * `STUDIO_CRASH_REPORTS=false` turns them off regardless of this setting.
    */
   crashReportsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2158,13 +2158,13 @@ export const ServerSettings = Schema.Struct({
   enableAgentComputerAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
    * While a Chrome profile is paired with this machine through the
-   * SpecWithCode Browser extension, Claude threads start without Claude
+   * Persi Browser extension, Claude threads start without Claude
    * Code's built-in Claude in Chrome, so agents use the named profile instead
    * of asking the user to pick an unnamed browser. Off keeps Claude in Chrome.
    */
   preferSpecWithCodeBrowser: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * Developer switch: the Chrome relay also admits a copy of the SpecWithCode
+   * Developer switch: the Chrome relay also admits a copy of the Persi
    * Browser extension loaded by hand (any extension id). Off, only the Chrome
    * Web Store copy may connect. The pairing token is still required either way.
    */
@@ -2206,7 +2206,7 @@ export const ServerSettings = Schema.Struct({
   /** The Android SDK folder chosen for this machine in device setup; empty when none was chosen. */
   androidSdkPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /**
-   * Most simulators and emulators SpecWithCode keeps booted at once on each
+   * Most simulators and emulators Persi keeps booted at once on each
    * device host, so a small Mac does not run out of memory; `null` is no limit.
    */
   maxBootedDevices: Schema.NullOr(MaxBootedDevices).pipe(

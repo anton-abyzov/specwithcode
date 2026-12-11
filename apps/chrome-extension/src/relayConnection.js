@@ -13,13 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified for SpecWithCode: derived from packages/extension/src/relayConnection.ts
+ * Modified for Persi: derived from packages/extension/src/relayConnection.ts
  * in https://github.com/microsoft/playwright. Changes: plain JavaScript, a
  * pairing handshake, a connection that stays open with no tabs attached, a few
  * more allow-listed tab calls, and agent tabs kept in one tab group. See NOTICE.
  */
 
-/** Allow-listed chrome.* calls the SpecWithCode service may make. Positional params are spread into the call. */
+/** Allow-listed chrome.* calls the Persi service may make. Positional params are spread into the call. */
 export const ALLOWED_CHROME_COMMANDS = new Set([
   "chrome.debugger.attach",
   "chrome.debugger.detach",

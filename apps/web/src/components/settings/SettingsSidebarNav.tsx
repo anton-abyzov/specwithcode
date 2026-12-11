@@ -15,10 +15,10 @@ import {
   PlugIcon,
   ScrollTextIcon,
   SlidersHorizontalIcon,
-  WandSparklesIcon,
   createLucideIcon,
   CalendarClockIcon,
   GitBranchIcon,
+  GraduationCapIcon,
   HardDriveIcon,
   PanelsTopLeftIcon,
   KeyboardIcon,
@@ -35,7 +35,6 @@ import {
   SearchIcon,
   Settings2Icon,
   ShieldCheckIcon,
-  SparklesIcon,
   SwatchBookIcon,
   UsersIcon,
   XIcon,
@@ -48,6 +47,7 @@ import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { PersiGlyph } from "../PersiGlyph";
 import {
   SidebarContent,
   SidebarGroup,
@@ -96,10 +96,13 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
 
+// Persi is a single-colour icon here so it takes the nav's icon colour like its neighbours.
+const PersiGlyphMono = (props: { className?: string }) => <PersiGlyph tone="mono" {...props} />;
+
 const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
-  "/settings/percy": SparklesIcon,
+  "/settings/percy": PersiGlyphMono,
   "/settings/threads": MessagesSquareIcon,
   "/settings/updates": RefreshCwIcon,
   "/settings/general": Settings2Icon,
@@ -108,7 +111,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/appearance": PaletteIcon,
   "/settings/design-systems": SwatchBookIcon,
   "/settings/projects": PanelsTopLeftIcon,
-  "/settings/skills": WandSparklesIcon,
+  "/settings/skills": GraduationCapIcon,
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/quick-ask": ZapIcon,
@@ -131,13 +134,13 @@ const SETTINGS_SECTION_ICONS: Readonly<
 };
 
 const SETTINGS_AREA_ICONS: Readonly<Record<string, ComponentType<{ className?: string }>>> = {
-  Persi: SparklesIcon,
+  Persi: PersiGlyphMono,
   Machines: LaptopIcon,
   Models: LayersIcon,
   Providers: PlugIcon,
   Instructions: ScrollTextIcon,
   Integrations: BlocksIcon,
-  Skills: WandSparklesIcon,
+  Skills: GraduationCapIcon,
   Mods: PuzzleIcon,
   Projects: PanelsTopLeftIcon,
   App: Settings2Icon,

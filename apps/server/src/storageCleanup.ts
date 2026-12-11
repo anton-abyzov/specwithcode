@@ -9,7 +9,6 @@
  *
  * @module storageCleanup
  */
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type {
   ProjectId,
@@ -18,6 +17,9 @@ import type {
   StorageCleanupPlan,
   StorageCleanupPlanItem,
   StorageCleanupRunResult,
+  StorageReclaim,
+  StorageReclaimRunInput,
+  StorageReclaimRunResult,
   TerminalSummary,
   WorktreeCleanupRules,
 } from "@specweave-studio/contracts";
@@ -46,6 +48,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "./config.ts";
 import { elapsedMs, olderThan } from "./failClosedAge.ts";
 import * as GitManager from "./git/GitManager.ts";
+import { BackupRetention } from "./homeUsage/backupRetention.ts";
 import { makeHomeUsageGuard } from "./homeUsage/guard.ts";
 import { listProcessCwds } from "./homeUsage/processCwds.ts";
 import {
@@ -83,7 +86,6 @@ import {
   linkedWorktreeGitDir,
   newestReflogEntryMs,
   onlyRebuildableUntracked,
-  ORPHAN_SWEEP_INTERVAL_MS,
   ORPHAN_MERGED_IDLE_MS,
   orphanDependenciesPrunable,
   orphanWorktreeRemovable,
@@ -113,6 +115,7 @@ import { withWorkspaceLease } from "./workspace/workspaceLease.ts";
 import { hiddenTrackedChangeReason, nestedRepositoryReason } from "./worktreeHiddenWork.ts";
 import { anyWorktreePolicy, makeWorktreeCleanupSweep } from "./worktreeCleanupSweep.ts";
 import { removableLogFile } from "./storageLogRetention.ts";
+import { makeStorageReclaim } from "./storageReclaim.ts";
 import {
   LowDiskBackoff,
   MERGED_PULL_REQUESTS_REMEMBERED,
@@ -121,7 +124,16 @@ import {
   sweepThreadAfterEvent,
 } from "./storageCleanupTriggers.ts";
 
+import {
+  decodeStorageCleanupState,
+  encodeStorageCleanupState,
+  MERGED_CLONE_SWEEP_INTERVAL_MS,
+  orphanSweepDue,
+  STORAGE_CLEANUP_STATE_FILE,
+} from "./storageCleanupState.ts";
+
 export { MERGED_PULL_REQUESTS_REMEMBERED, MergedPullRequests };
+export { MERGED_CLONE_SWEEP_INTERVAL_MS, orphanSweepDue, STORAGE_CLEANUP_STATE_FILE };
 
 const DAY_MS = 86_400_000;
 
@@ -140,34 +152,6 @@ export const STARTUP_SWEEP_DELAY_MS = 5 * 60_000;
  * once per chat.
  */
 export const EVENT_SWEEP_INTERVAL_MS = 2 * 60_000;
-
-/**
- * `storage-cleanup.json` in the state folder: when the orphan-worktree sweep
- * last ran, so a restart does not run it again within the hour.
- */
-export const STORAGE_CLEANUP_STATE_FILE = "storage-cleanup.json";
-/** A recorded sweep further ahead than this is a clock that moved back: sweep anyway. */
-const ORPHAN_SWEEP_FUTURE_SKEW_MS = 60_000;
-
-const StorageCleanupState = Schema.Struct({
-  schemaVersion: Schema.Literal(1),
-  /** When the orphan-worktree sweep last started. */
-  orphanSweepAt: Schema.String,
-});
-const decodeStorageCleanupState = Schema.decodeUnknownOption(
-  Schema.fromJsonString(StorageCleanupState),
-);
-const encodeStorageCleanupState = Schema.encodeSync(Schema.fromJsonString(StorageCleanupState));
-
-/** The merged-clone sweep runs at most this often. */
-export const MERGED_CLONE_SWEEP_INTERVAL_MS = 3_600_000;
-
-/** Whether the orphan sweep may run at `now`, given when it last started (null: never). */
-export function orphanSweepDue(lastSweepAt: number | null, now: number): boolean {
-  if (lastSweepAt === null || !Number.isFinite(lastSweepAt)) return true;
-  if (lastSweepAt > now + ORPHAN_SWEEP_FUTURE_SKEW_MS) return true;
-  return now - lastSweepAt >= ORPHAN_SWEEP_INTERVAL_MS;
-}
 
 const worktreeCleanupEnabled = (rules: WorktreeCleanupRules) =>
   rules.worktreeAfterDays !== null ||
@@ -193,7 +177,9 @@ interface RemovedItem {
 type SweepRequest =
   | { readonly kind: "scheduled" }
   | { readonly kind: "now"; readonly done: Deferred.Deferred<ReadonlyArray<RemovedItem>> }
-  | { readonly kind: "plan"; readonly done: Deferred.Deferred<StorageCleanupPlan> };
+  | { readonly kind: "plan"; readonly done: Deferred.Deferred<StorageCleanupPlan> }
+  /** A Reclaim check or run (storageReclaim.ts): it answers its own caller. */
+  | { readonly kind: "job"; readonly run: Effect.Effect<void> };
 
 function sameProjectWorktreePolicies(left: ServerSettings, right: ServerSettings): boolean {
   return [
@@ -276,7 +262,7 @@ export const make = Effect.gen(function* () {
   ) {
     const reason = yield* hiddenWorkReason(worktreePath, options);
     if (reason === null) return false;
-    yield* Effect.logDebug("storage cleanup kept worktree", { worktreePath, reason });
+    yield* Effect.logInfo("storage cleanup kept worktree", { worktreePath, reason });
     return true;
   });
 
@@ -522,7 +508,17 @@ export const make = Effect.gen(function* () {
   // Measures the app folder every few hours and runs scratch retention from
   // that walk; folders any owner uses are kept by the orphan sweep's own check.
   const diskSpace = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
+  const backupRetention = yield* Effect.serviceOption(BackupRetention);
   const platform = yield* HostProcessPlatform;
+  /** The database of another instance on this base dir (a dev server), or null. */
+  const anotherInstanceDatabase = Effect.sync(() => {
+    const r = findAnotherInstanceDatabaseSync(
+      config.baseDir,
+      config.stateDir,
+      casesFoldOn(platform),
+    );
+    return r.ok ? r.otherDb : r.reason;
+  });
   const homeUsage = yield* makeHomeUsageGuard({
     baseDir: config.baseDir,
     stateDir: config.stateDir,
@@ -536,6 +532,7 @@ export const make = Effect.gen(function* () {
       }),
     processCwds: listProcessCwds(platform),
     isOwned: orphanOwned,
+    anotherInstance: anotherInstanceDatabase,
     guardRemoval: withWorkspaceLease,
   });
 
@@ -570,15 +567,6 @@ export const make = Effect.gen(function* () {
       // Unrecorded, the next start sweeps again: slower, never unsafe.
       Effect.catch((error) => Effect.logWarning("storage cleanup state write failed", { error })),
     );
-  /** The database of another instance on this base dir (a dev server), or null. */
-  const anotherInstanceDatabase = Effect.sync(() => {
-    const r = findAnotherInstanceDatabaseSync(
-      config.baseDir,
-      config.stateDir,
-      casesFoldOn(platform),
-    );
-    return r.ok ? r.otherDb : r.reason;
-  });
   const cleanOrphanWorktrees = Effect.fn("StorageCleanup.cleanOrphanWorktrees")(function* (
     serverSettings: ServerSettings,
     now: number,
@@ -870,7 +858,7 @@ export const make = Effect.gen(function* () {
       }).pipe(
         (effect) => withWorkspaceLease(worktreePath, effect),
         Effect.catch((error) =>
-          Effect.logDebug("storage cleanup skipped orphan worktree", { worktreePath, error }),
+          Effect.logInfo("storage cleanup skipped orphan worktree", { worktreePath, error }),
         ),
       );
     }
@@ -1106,7 +1094,7 @@ export const make = Effect.gen(function* () {
   /** A scheduled sweep is queued and has not started; later requests join it. */
   let sweepWaiting = false;
   const sweep = Effect.fn("StorageCleanup.sweep")(function* (
-    request: Exclude<SweepRequest, { readonly kind: "plan" }>,
+    request: Exclude<SweepRequest, { readonly kind: "plan" | "job" }>,
     removed: Array<RemovedItem>,
   ) {
     if (request.kind === "scheduled") sweepWaiting = false;
@@ -1175,6 +1163,8 @@ export const make = Effect.gen(function* () {
     yield* cleanFiles(config.logsDir, settings.logsAfterDays, now, true).pipe(
       Effect.catch((error) => Effect.logWarning("rotated log cleanup failed", { error })),
     );
+    // Old pre-update database copies, hourly (1767): logs what it removed and what it left.
+    if (Option.isSome(backupRetention)) yield* backupRetention.value.pruneWhenDue;
     // Last: it measures what the cleanups above left.
     yield* homeUsage
       .run(serverSettings, now)
@@ -1269,6 +1259,7 @@ export const make = Effect.gen(function* () {
   // One worker runs sweeps and plans in turn: a plan fetches default branches
   // and asks hosts, and beside a sweep the two would fetch the same refs.
   const worker = yield* makeDrainableWorker((request: SweepRequest) => {
+    if (request.kind === "job") return request.run;
     if (request.kind === "plan")
       return makePlan.pipe(
         Effect.flatMap((made) => Deferred.succeed(request.done, made)),
@@ -1285,6 +1276,16 @@ export const make = Effect.gen(function* () {
         request.kind === "now" ? Deferred.succeed(request.done, removed) : Effect.void,
       ),
     );
+  });
+  // Settings > Machines > Storage > Reclaim (1767): its checks and removals run on this worker too.
+  const reclaim = yield* makeStorageReclaim({
+    enqueue: (run) => worker.enqueue({ kind: "job", run }),
+    settings: settingsService.getSettings,
+    anotherInstance: anotherInstanceDatabase,
+    worktreeRulesOn,
+    worktreeSweep,
+    backups: backupRetention,
+    homeUsage,
   });
   /** Queues a sweep unless one is already waiting to start: requests collapse into it. */
   const enqueueSweep = Effect.suspend(() => {
@@ -1461,6 +1462,8 @@ export const make = Effect.gen(function* () {
     plan,
     /** Removes what the plan lists now, whatever the startup delay, and reports it. */
     cleanNow,
+    reclaim: reclaim.get,
+    runReclaim: reclaim.run,
   };
 });
 
@@ -1473,6 +1476,9 @@ export class StorageCleanupService extends Context.Service<
     readonly runOnce: Effect.Effect<void>;
     readonly plan: Effect.Effect<StorageCleanupPlan>;
     readonly cleanNow: Effect.Effect<StorageCleanupRunResult>;
+    /** Settings > Machines > Storage > Reclaim: held, safe and offered per category. Removes nothing. */
+    readonly reclaim: Effect.Effect<StorageReclaim>;
+    readonly runReclaim: (input: StorageReclaimRunInput) => Effect.Effect<StorageReclaimRunResult>;
   }
 >()("specweave-studio/storageCleanup/StorageCleanupService") {}
 

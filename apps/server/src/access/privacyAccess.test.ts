@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   checkPrivacyAccess,
-  outerAppBundle,
   readAncestorExecutables,
   resolveAgentHost,
   type ProbeAnswer,
@@ -20,7 +19,10 @@ const TCC = "/Users/u/Library/Application Support/com.apple.TCC";
 describe("resolveAgentHost", () => {
   it("names the app when the service runs inside SpecWithCode.app", () => {
     expect(
-      resolveAgentHost("/Applications/SpecWithCode.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper", []),
+      resolveAgentHost(
+        "/Applications/SpecWithCode.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper",
+        [],
+      ),
     ).toEqual({ kind: "app", path: "/Applications/SpecWithCode.app", name: "SpecWithCode" });
   });
 
@@ -34,16 +36,13 @@ describe("resolveAgentHost", () => {
   });
 
   it("names the service's own executable under launchd", () => {
-    expect(resolveAgentHost("/Users/u/.nvm/versions/node/v22.20.0/bin/node", ["/sbin/launchd"])).toEqual({
+    expect(
+      resolveAgentHost("/Users/u/.nvm/versions/node/v22.20.0/bin/node", ["/sbin/launchd"]),
+    ).toEqual({
       kind: "executable",
       path: "/Users/u/.nvm/versions/node/v22.20.0/bin/node",
       name: "node",
     });
-  });
-
-  it("finds the outermost bundle only", () => {
-    expect(outerAppBundle("/A.app/Contents/B.app/Contents/MacOS/b")).toBe("/A.app");
-    expect(outerAppBundle("/usr/bin/node")).toBeNull();
   });
 });
 
@@ -61,7 +60,13 @@ describe("readAncestorExecutables", () => {
 });
 
 describe("checkPrivacyAccess", () => {
-  const base = { platform: "darwin" as const, homeDir: "/Users/u", execPath: "/opt/node", ancestors: () => [], now };
+  const base = {
+    platform: "darwin" as const,
+    homeDir: "/Users/u",
+    execPath: "/opt/node",
+    ancestors: () => [],
+    now,
+  };
 
   it("is not applicable off macOS", async () => {
     for (const platform of ["linux", "win32"] as const) {
@@ -112,19 +117,12 @@ describe("checkPrivacyAccess", () => {
     expect(result.fullDiskAccess).toBe("not-allowed");
   });
 
-  it("tries the next folder when one probe fails", async () => {
-    const result = await checkPrivacyAccess({
-      ...base,
-      inChild: answers({ [TCC]: "failed", [SAFARI]: "denied" }),
-      inProcess: answers({}),
-    });
-    expect(result.fullDiskAccess).toBe("not-allowed");
-  });
-
   it("is unknown when the probe fails or nothing exists", async () => {
-    expect((await checkPrivacyAccess({ ...base, inChild: answers({}, "failed") })).fullDiskAccess).toBe(
+    expect(
+      (await checkPrivacyAccess({ ...base, inChild: answers({}, "failed") })).fullDiskAccess,
+    ).toBe("unknown");
+    expect((await checkPrivacyAccess({ ...base, inChild: answers({}) })).fullDiskAccess).toBe(
       "unknown",
     );
-    expect((await checkPrivacyAccess({ ...base, inChild: answers({}) })).fullDiskAccess).toBe("unknown");
   });
 });

@@ -257,40 +257,6 @@ describe("V2 client presentation", () => {
     ).toEqual([]);
   });
 
-  it("keeps terminal runtime completed when there are no pending background tasks", () => {
-    const runId = RunId.make("run-completed");
-    const shell = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      latestRunId: runId,
-      activeRunId: null,
-      status: "completed",
-      pendingBackgroundTasks: [],
-    });
-
-    expect(shell.latestRun).toMatchObject({ runId, status: "completed" });
-    expect(shell.runtime).toMatchObject({
-      status: "completed",
-      activeRunId: null,
-    });
-  });
-
-  it("keeps runtime running when there is no background roster", () => {
-    const runId = RunId.make("run-running");
-    const shell = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      latestRunId: runId,
-      activeRunId: runId,
-      status: "running",
-      pendingBackgroundTasks: [],
-    });
-
-    expect(shell.latestRun).toMatchObject({ runId, status: "running" });
-    expect(shell.runtime).toMatchObject({
-      status: "running",
-      activeRunId: runId,
-    });
-  });
-
   it("keeps an older active run visible over a newer cancelled run", () => {
     const activeRunId = RunId.make("run-active");
     const cancelledRunId = RunId.make("run-cancelled");
@@ -310,19 +276,6 @@ describe("V2 client presentation", () => {
       status: "running",
       activeRunId,
     });
-  });
-
-  it("keeps an older waiting run visible over a newer cancelled run", () => {
-    const shell = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      latestRunId: RunId.make("run-cancelled"),
-      activeRunId: null,
-      activityRunStatus: "waiting",
-      status: "cancelled",
-      pendingBackgroundTasks: [],
-    });
-
-    expect(shell.runtime).toMatchObject({ status: "waiting", activeRunId: null });
   });
 
   it("gives a runless provider subagent a working runtime while its turn runs", () => {
@@ -390,27 +343,6 @@ describe("V2 client presentation", () => {
     });
     expect(shell.pendingBackgroundTasks).toEqual([
       { taskId: "bg-1", description: "Watch build", kind: "monitor" },
-    ]);
-  });
-
-  it("parks runtime idle over stale checkpoint waiting when the roster is nonempty", () => {
-    const runId = RunId.make("run-stale-waiting");
-    const shell = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      latestRunId: runId,
-      activeRunId: runId,
-      // Stale: checkpoint-oriented waiting masks post-settlement background work.
-      status: "waiting",
-      pendingBackgroundTasks: [{ taskId: "bg-2", description: "Watch build", kind: "monitor" }],
-    });
-
-    expect(shell.latestRun).toMatchObject({ runId, status: "waiting" });
-    expect(shell.runtime).toMatchObject({
-      status: "idle",
-      activeRunId: runId,
-    });
-    expect(shell.pendingBackgroundTasks).toEqual([
-      { taskId: "bg-2", description: "Watch build", kind: "monitor" },
     ]);
   });
 

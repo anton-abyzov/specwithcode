@@ -116,7 +116,7 @@ export function ProjectHandoffModeSettingsView(props: ProjectHandoffModeSettings
 }
 
 /**
- * Settings > Project: whether this project's threads stay ready to move. One
+ * Settings > Projects > Project: whether this project's threads stay ready to move. One
  * choice for the project, written to every machine that has a copy of it.
  */
 export function ProjectHandoffModeSettings({

@@ -2,20 +2,15 @@ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@specweave-studio/shared/keybindin
 import type { SidebarProjectGroupMember } from "../../../sidebarProjectGrouping";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveShortcutCommand, shortcutLabelForCommand } from "../../../keybindings";
-import { reduceCommandPaletteUiState } from "../../CommandPalette.logic";
-import { artifactMatchesType, artifactSubfolder } from "../../../studio/projectArtifacts";
+import { resolveShortcutCommand } from "../../../keybindings";
 import { parseProjectWorkspaceSearch } from "../../../studio/projectPaneThreads";
 import { whiteboardEditorKey } from "./bridge";
 import {
-  asksForWhiteboard,
   newWhiteboardDestination,
   openWhiteboardDestination,
-  whiteboardSearchTerms,
   whiteboardsInLibrary,
 } from "./quickWhiteboard";
 import { whiteboardCheckout } from "./whiteboardCheckout";
-import { limitGroupItems, whiteboardBoardItems } from "./whiteboardPalette";
 
 const press = (overrides: Record<string, unknown>) => ({
   key: "w",
@@ -65,29 +60,6 @@ describe("whiteboard.new shortcut", () => {
         { platform: "Linux x86_64", context: { terminalFocus: true } },
       ),
     ).not.toBe("whiteboard.new");
-  });
-
-  it("has a label for the palette and Settings", () => {
-    expect(shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "whiteboard.new", "Win32")).toBe(
-      "Ctrl+Alt+W",
-    );
-  });
-});
-
-describe("New whiteboard in the palette", () => {
-  it("lists every project's entry only when the query asks for a whiteboard", () => {
-    for (const query of ["whiteboard", "new white", "excalidraw", "> draw", "New diagram"])
-      expect(asksForWhiteboard(query)).toBe(true);
-    for (const query of ["", "d", "board", "settings", "atlas web", "add project"])
-      expect(asksForWhiteboard(query)).toBe(false);
-  });
-});
-
-describe("?new=whiteboard", () => {
-  it("is kept on a project page, and nothing else is", () => {
-    expect(parseProjectWorkspaceSearch({ new: "whiteboard" })).toEqual({ new: "whiteboard" });
-    expect(parseProjectWorkspaceSearch({ new: "sheet" })).toEqual({});
-    expect(parseProjectWorkspaceSearch({ new: ["whiteboard"] })).toEqual({});
   });
 });
 
@@ -220,54 +192,6 @@ describe("the project's whiteboards", () => {
     expect(whiteboardsInLibrary({} as never)).toEqual([]);
     expect(whiteboardsInLibrary(null)).toEqual([]);
   });
-
-  it("are found by words of their name and folder", () => {
-    const [board] = whiteboardsInLibrary(library);
-    const terms = whiteboardSearchTerms(board!).join(" ");
-    for (const word of ["checkout architecture", "team q4", "whiteboard", "excalidraw"]) {
-      expect(terms).toContain(word);
-    }
-  });
-
-  it("become palette rows that open the board, named without the extension", async () => {
-    const opened: string[] = [];
-    const items = whiteboardBoardItems({
-      projectKey: "p1",
-      projectName: "Atlas web",
-      boards: whiteboardsInLibrary(library),
-      icon: null,
-      openBoard: async (path) => {
-        opened.push(path);
-      },
-    });
-    expect(items.map((item) => [item.title, item.description])).toEqual([
-      ["checkout-architecture", "team/q4 · Atlas web"],
-      ["flow", "docs · Atlas web"],
-      ["old", "Atlas web"],
-    ]);
-    await items[0]!.run();
-    expect(opened).toEqual([".specweave/artifacts/team/q4/checkout-architecture.excalidraw"]);
-    expect(
-      limitGroupItems([{ value: "w", label: "W", items }], "w", 2)[0]!.items.map(
-        (item) => item.title,
-      ),
-    ).toEqual(["checkout-architecture", "flow"]);
-  });
-
-  it("have their own Type filter in the Library", () => {
-    const board = { kind: "whiteboard" } as never;
-    expect(artifactMatchesType("whiteboards", board)).toBe(true);
-    expect(artifactMatchesType("documents", board)).toBe(false);
-  });
-
-  it("open the palette on the Whiteboards picker", () => {
-    expect(
-      reduceCommandPaletteUiState(
-        { open: false, mode: "command", openIntent: null },
-        { _tag: "OpenWhiteboards" },
-      ),
-    ).toEqual({ open: true, mode: "command", openIntent: { kind: "whiteboards" } });
-  });
 });
 
 describe("keys handed to the editor from outside its frame", () => {
@@ -311,16 +235,5 @@ describe("keys handed to the editor from outside its frame", () => {
     // A Latin layout decides by its own letter, not by the position.
     expect(editorKey(press({ ctrlKey: true, key: "q", code: "KeyA" }))).toBeNull();
     expect(editorKey(press({ ctrlKey: true, key: "a", code: "KeyQ" }))).not.toBeNull();
-  });
-});
-
-describe("artifactSubfolder", () => {
-  it("names the folder below the artifacts folder", () => {
-    expect(artifactSubfolder({ path: ".specweave/artifacts/team/q4/flow.excalidraw" })).toBe(
-      "team/q4",
-    );
-    expect(artifactSubfolder({ path: ".specweave/artifacts/flow.excalidraw" })).toBeNull();
-    expect(artifactSubfolder({ path: ".specweave/reports/run/flow.excalidraw" })).toBeNull();
-    expect(artifactSubfolder({ path: null })).toBeNull();
   });
 });

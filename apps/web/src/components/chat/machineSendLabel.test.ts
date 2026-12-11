@@ -12,9 +12,6 @@ describe("machineSendLabel", () => {
     expect(machineSendLabel(english, "Build B", 5)).toBe("Start one thread per model on Build B");
   });
 
-  it("puts a machine's name in as it is", () => {
-    expect(machineSendLabel(english, "$& {machine}", 1)).toBe("Start a thread on $& {machine}");
-  });
 });
 
 describe("foldedMachineSend", () => {

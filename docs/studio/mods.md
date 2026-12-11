@@ -1,8 +1,8 @@
-# SpecWithCode Mods
+# Persi Mods
 
 Mods customize the workbench: they add command palette entries, a short status in the sidebar, toasts, and panes. They are shaped like [Claude Code mods](https://code.claude.com/docs/en/plugins/mods/overview): one module exports `register(on)`, and every hook is `($, e, next)`.
 
-A mod belongs to a SpecWithCode host. Every client of that host (browser, desktop app) runs the same approved mods. In this first version clients run the mods of their primary environment only.
+A mod belongs to a Persi host. Every client of that host (browser, desktop app) runs the same approved mods. In this first version clients run the mods of their primary environment only.
 
 ## Install a mod
 
@@ -176,7 +176,7 @@ With `specweave:read` a mod sees the increments under `<project>/.specweave/incr
 ```ts
 {
   increments: Array<{
-    project: string; // the SpecWithCode project's title
+    project: string; // the Persi project's title
     id: string; // "0894-consolidate-agent-skills"
     title: string | null;
     status: string; // metadata.json status: active, planned, completed...
@@ -226,7 +226,7 @@ Each summary is built and bounded by the host, and a mod never chooses what is r
 {
   projects: Array<{
     // up to 20: your projects on this host that are Git repositories
-    project: string; // the SpecWithCode project's title
+    project: string; // the Persi project's title
     branch: string | null; // null on a detached head
     ahead: number;
     behind: number;
@@ -267,7 +267,7 @@ Each approved mod runs in its own `<iframe sandbox="allow-scripts">` without `al
 
 The mod's code does not run in that frame. A frame can navigate itself (`location.href = …`, a link click, a meta refresh) and no content policy directive prevents it, so code in the frame could carry data out in a URL. The frame only holds a bridge that starts the mod in a dedicated worker and relays its messages. A worker has no document and cannot navigate; it inherits the frame's policy, so its fetches are blocked as well. Network constructors such as `fetch`, `XMLHttpRequest` and `WebSocket` are also removed from the worker and its prototypes before the mod runs. If a mod frame ever loads a second document, the workbench stops that mod. The only way out is `postMessage` to the workbench, which checks every message, bounds every text, and enforces permissions itself.
 
-Only a person's own session can approve a mod: the app on this machine, a window or phone paired with it, or an approved SpecWithCode Connect device. An agent, a routine, the command line and another machine's key are refused, even when they know the mod's name and fingerprint. A window opened with the service's startup link cannot approve either: Settings > Mods tells it to use the desktop app or to pair a window or phone first. Turning a mod off stays open to all of them.
+Only a person's own session can approve a mod: the app on this machine, a window or phone paired with it, or an approved Persi Connect device. An agent, a routine, the command line and another machine's key are refused, even when they know the mod's name and fingerprint. A window opened with the service's startup link cannot approve either: Settings > Mods tells it to use the desktop app or to pair a window or phone first. Turning a mod off stays open to all of them.
 
 The server reads a mod only from a real folder inside the mods folder. A link in the mods folder (to a folder, to a file or to nothing), or a linked `mod.json` or module, is listed as invalid and never runs, so the fingerprint you approve is always the fingerprint of the files in that folder.
 

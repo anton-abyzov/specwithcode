@@ -1,6 +1,6 @@
 import XCTest
 
-/// End-to-end checks against a real SpecWithCode server. Skipped unless
+/// End-to-end checks against a real Persi server. Skipped unless
 /// `SWC_LIVE_LINK` holds a fresh pairing link, for example:
 ///
 ///     TEST_RUNNER_SWC_LIVE_LINK='http://127.0.0.1:8431/#token=…' xcodebuild test \

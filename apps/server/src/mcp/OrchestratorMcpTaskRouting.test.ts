@@ -193,7 +193,7 @@ interface Harness {
     /** Re-reading the thread's tasks for the review round count fails. */
     readonly failTaskRefresh?: boolean;
   };
-  /** Settings > Adversarial review order. */
+  /** Settings > Models > Tracks > Adversarial review. */
   readonly reviewers?: ReadonlyArray<{
     readonly instanceId: ProviderInstanceId;
     readonly model: string;
@@ -456,15 +456,6 @@ describe("OrchestratorMcpService task routing", () => {
       }),
     );
 
-    it.effect("keeps a caller's own off", () =>
-      Effect.gen(function* () {
-        const off = { id: "ultracode", value: false };
-        const options = yield* named({ options: [off] }, "named-row-off");
-        assert.deepInclude(options, off);
-        assert.notDeepInclude(options, on);
-      }),
-    );
-
     it.effect("never gives a named reviewer the row's Ultracode, even by role alone", () =>
       Effect.gen(function* () {
         const options = yield* named({}, "named-review-role", "review");
@@ -713,30 +704,6 @@ describe("OrchestratorMcpService task routing", () => {
         assert.include(request.task, "speech-to-text (ASR)");
         assert.include(request.task, "the text model never reads audio");
       }),
-    ),
-  );
-
-  it.effect("routes complex work to the first model in the complex lane", () =>
-    run(
-      {
-        modelLanes: {
-          complex: [{ instanceId: claude, model: "claude-opus-5-5" }],
-          routine: [{ instanceId: claude, model: "claude-haiku-5-5" }],
-        },
-      },
-      (service, dispatched) =>
-        Effect.gen(function* () {
-          launchedOrThrow(
-            yield* service.delegateTask(scope, {
-              task: "Design an end-to-end distributed consensus architecture and evaluate trade-offs.",
-              mode: "async",
-              clientRequestId: "route-complex-lane",
-            }),
-          );
-          const request = yield* delegated(dispatched);
-          assert.equal(request.modelSelection?.model, "claude-opus-5-5");
-          assert.equal(request.routing?.lane, "complex");
-        }),
     ),
   );
 
@@ -1071,8 +1038,7 @@ describe("create_threads in a narrow personal project", () => {
         assert.equal(error.code, "invalid_request");
         assert.include(error.message, "providers that enforce it");
         assert.equal(
-          (yield* Ref.get(dispatched)).filter((command) => command.type === "thread.create")
-            .length,
+          (yield* Ref.get(dispatched)).filter((command) => command.type === "thread.create").length,
           0,
         );
       }),

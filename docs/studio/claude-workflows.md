@@ -1,6 +1,6 @@
 # Native Claude workflows
 
-SpecWithCode's native Claude workflow policy is separate from reasoning effort:
+Persi's native Claude workflow policy is separate from reasoning effort:
 
 - **Disabled** removes workflow preapprovals and denies the Workflow tool. A native disable flag also prevents advanced launch settings from enabling it.
 - **On request** keeps workflows available for explicit requests and saved workflow commands. Existing native permission checks still approve or deny each launch.
@@ -30,20 +30,20 @@ A project whose new threads use Tracks has no single model to carry the toggle, 
 
 On a Tracks project the Models popover on the coordinator's model shows the first Daily model with its effort and Ultracode, and opens Project settings to change them.
 
-Environment and project instructions are additive. SpecWithCode includes mandatory runtime rules, both instruction additions, and attached SpecWithCode MCP guidance in the main system append and the documented `--append-subagent-system-prompt` flag. The native agent's default system prompt and user/project/local Claude configuration remain enabled. A main SDK system append alone does not reach workflow workers.
+Environment and project instructions are additive. Persi includes mandatory runtime rules, both instruction additions, and attached Persi MCP guidance in the main system append and the documented `--append-subagent-system-prompt` flag. The native agent's default system prompt and user/project/local Claude configuration remain enabled. A main SDK system append alone does not reach workflow workers.
 
-Existing inline or file-based worker prompt additions are preserved in that compiled context. SpecWithCode reads a configured file relative to the project directory, limits it to 256 KiB, and passes one inline append; it never sends the conflicting inline and file flags together. Read failures report a fixed error without file contents.
+Existing inline or file-based worker prompt additions are preserved in that compiled context. Persi reads a configured file relative to the project directory, limits it to 256 KiB, and passes one inline append; it never sends the conflicting inline and file flags together. Read failures report a fixed error without file contents.
 
 Changing effective instructions or workflow policy changes the native query identity. An idle query is reopened with fresh instructions; an active native background workflow blocks replacement until it settles or the user stops it. System prompt snapshots are disabled so a resumed session uses the current instructions rather than its first prompt.
 
-Only actual user messages originating from SpecWithCode web or mobile are stamped as human input. Scheduled tasks, peer messages and other relayed text retain their original provenance. Claude's keyword trigger can therefore distinguish a typed `ultracode` prompt from relayed content. An explicit “use a workflow” request remains the route for programmatic smoke tests.
+Only actual user messages originating from Persi web or mobile are stamped as human input. Scheduled tasks, peer messages and other relayed text retain their original provenance. Claude's keyword trigger can therefore distinguish a typed `ultracode` prompt from relayed content. An explicit “use a workflow” request remains the route for programmatic smoke tests.
 
-Native workflow tasks remain on the provider thread's background roster after the lead's first result. The roster displays native phase/worker progress and clears on a native completion, failure or stop notification. SpecWithCode does not invent agent identities or pause/resume handles that the current SDK does not expose.
+Native workflow tasks remain on the provider thread's background roster after the lead's first result. The roster displays native phase/worker progress and clears on a native completion, failure or stop notification. Persi does not invent agent identities or pause/resume handles that the current SDK does not expose.
 
 The native path uses Claude Code authentication. Anthropic Managed Agents beta workflows use a separate API-authenticated executor; a subscription session is not an API credential.
 
 ## Local candidate
 
-`specweave-studio-workflows` starts a separate local candidate and prints its loopback URL. Open that URL, then Settings → Agents. The command does not open a browser automatically. Its default profile is `~/.local/share/specweave-studio-workflow-candidate`; projects and settings in the regular SpecWithCode profile are separate.
+`specweave-studio-workflows` starts a separate local candidate and prints its loopback URL. Open that URL, then Settings → Instructions. The command does not open a browser automatically. Its default profile is `~/.local/share/specweave-studio-workflow-candidate`; projects and settings in the regular Persi profile are separate.
 
 The installed candidate is retained under `~/.local/share/specweave-studio-workflows/releases/`, including its web client and runtime dependencies. Its launcher does not depend on a development worktree. The regular `specweave-studio` command continues to select the regular installation.

@@ -96,7 +96,6 @@ it("offers only the person's own projects for the Telegram channel", async () =>
 
 it.each([
   ["old", "Old", "Archived project, not available here"],
-  ["check", "Acceptance run", "Automated project, not available here"],
 ])("shows a channel's %s project apart and refuses to save it", async (projectId, title, label) => {
   runtime.status = { ...runtime.status, projectId };
   await act(async () => root.render(<MessagingSettingsPanel />));

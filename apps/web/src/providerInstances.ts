@@ -291,7 +291,7 @@ export function groupBySharedKey<T>(
 }
 const ACP_SOURCE_QUALIFIERS = {
   local: { label: "your install", present: /\b(?:your|local|install(?:ed)?)\b/iu },
-  registry: { label: "SpecWithCode-managed", present: /\bmanaged\b/iu },
+  registry: { label: "Persi-managed", present: /\bmanaged\b/iu },
 } as const;
 
 /**

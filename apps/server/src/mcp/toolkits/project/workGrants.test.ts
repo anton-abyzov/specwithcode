@@ -454,7 +454,7 @@ describe("work started here by another machine", () => {
       });
       expect(world.launched.at(-1)?.origin).toEqual({
         kind: "fleet_machine",
-        label: "SpecWithCode",
+        label: "Persi",
         machineLabel: "M4MAX",
         environmentId: M4,
       });

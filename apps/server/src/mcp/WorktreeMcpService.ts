@@ -94,7 +94,7 @@ const make = Effect.gen(function* () {
       ? Effect.fail(
           failure(
             "thread_credential_required",
-            "Worktree handoff and status act as the calling SpecWithCode thread, so they need an agent running inside SpecWithCode.",
+            "Worktree handoff and status act as the calling Persi thread, so they need an agent running inside Persi.",
           ),
         )
       : Effect.succeed(scope as McpThreadInvocationScope);
@@ -207,7 +207,7 @@ const make = Effect.gen(function* () {
     if (!projectUsesWorktrees(resolveProjectSettings(settings, project.id, project))) {
       return yield* failure(
         "invalid_request",
-        "Use worktrees is off for this project, so this thread cannot move into a new worktree. Keep working in the project folder and create or switch to your branch there; for a separate worktree the user can turn on Use worktrees in the project's settings (in SpecWithCode, with the one-click button the thread shows), then call this again.",
+        "Use worktrees is off for this project, so this thread cannot move into a new worktree. Keep working in the project folder and create or switch to your branch there; for a separate worktree the user can turn on Use worktrees in the project's settings (in Persi, with the one-click button the thread shows), then call this again.",
       );
     }
 

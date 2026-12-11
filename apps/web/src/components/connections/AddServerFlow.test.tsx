@@ -175,7 +175,7 @@ it("adds a pasted address on two machines, each with its own files, result and U
   // Every other machine starts unticked; the ones that cannot be asked say why.
   expect(box("Studio").props.checked).toBe(false);
   expect(box("Old").props.disabled).toBe(true);
-  expect(text()).toContain("Update SpecWithCode on Old to add servers from here.");
+  expect(text()).toContain("Update Persi on Old to add servers from here.");
   expect(text()).toContain("This sign-in cannot change files on Guest");
   expect(text()).toContain("Away is offline");
   await act(() => box("Studio").props.onCheckedChange(true));
@@ -300,7 +300,7 @@ it("does not save on a machine whose review carries no receipt", async () => {
   await paste("https://mcp.higgsfield.ai/mcp");
   await act(() => box("Studio").props.onCheckedChange(true));
   await act(() => button("Review").props.onClick());
-  expect(text()).toContain("Update SpecWithCode on Studio to add servers from here.");
+  expect(text()).toContain("Update Persi on Studio to add servers from here.");
   await act(() => button("Save on Laptop").props.onClick());
   expect(calls().filter((call) => call.startsWith("studio:"))).toEqual(["studio:add:preview"]);
 });
@@ -483,11 +483,6 @@ it("says which tools get a web address and why one cannot", async () => {
   expect(box("Claude Code").props.checked).toBe(true);
   expect(box("Claude Desktop").props.disabled).toBe(true);
   expect(box("Claude Desktop").props.checked).toBe(false);
-  expect(text()).toContain("SpecWithCode cannot add web addresses to Claude Desktop");
-  expect(words(rendered("add-tools-line")[0]!)).toContain(
-    "A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.",
-  );
-  expect(text()).toContain("appear here once they are installed on Laptop.");
   expect(byTestId("add-program-note")).toEqual([]);
 });
 
@@ -495,9 +490,6 @@ it("says a program runs with the account's rights and masks its secrets", async 
   await render();
   await paste("API_KEY=abc npx -y docs-mcp");
   expect(words(rendered("add-kind")[0]!)).toBe("Program on this machine");
-  expect(words(rendered("add-program-note")[0]!)).toContain(
-    "This is a program. It will run on each machine you tick, with your account's rights.",
-  );
   expect(box("Claude Desktop").props.checked).toBe(true);
   const secret = renderer.root.find(
     (n) => n.type === "input" && n.props["aria-label"] === "API_KEY",
@@ -518,9 +510,6 @@ it("refuses what it cannot read with the reason and keeps the by-hand form one c
 it("stops at a server that overlaps a built-in tool until Add anyway", async () => {
   await render();
   await paste("npx -y chrome-devtools-mcp@latest");
-  expect(text()).toContain("This overlaps with something built in");
-  expect(text()).toContain("Agents here already browse and click in your signed-in Chrome.");
-  expect(text()).toContain("/settings/chrome");
   expect(rendered("add-summary")).toEqual([]);
   await act(() => button("Add anyway").props.onClick());
   expect(rendered("add-summary")).toHaveLength(1);

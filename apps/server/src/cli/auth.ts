@@ -68,11 +68,11 @@ type OfflineServices = Layer.Success<typeof EnvironmentAuth.layerRuntime>;
 /** How far a phone's revoke reached beyond this machine, in the CLI's words (1690). */
 const accountWideNote = (accountWide: "removed" | "pending" | "failed" | "none") =>
   accountWide === "removed"
-    ? " The phone was also removed from your SpecWithCode Connect account."
+    ? " The phone was also removed from your Persi Connect account."
     : accountWide === "pending"
-      ? " Your SpecWithCode Connect account could not be reached yet; this machine retries it, and until then the phone keeps access on your other machines."
+      ? " Your Persi Connect account could not be reached yet; this machine retries it, and until then the phone keeps access on your other machines."
       : accountWide === "failed"
-        ? " Your SpecWithCode Connect account could not be reached, so the phone keeps access on your other machines. Remove it again once you are online."
+        ? " Your Persi Connect account could not be reached, so the phone keeps access on your other machines. Remove it again once you are online."
         : "";
 
 const runWithEnvironmentAuth = <A, E, A2, E2>(
@@ -345,7 +345,7 @@ const sessionIssueCommand = Command.make("issue", {
           liveServiceRefusal(
             access.state,
             "Issuing a bearer access token",
-            "Pair the device instead (`pair`, or Settings > Machines), or stop SpecWithCode and run this again.",
+            "Pair the device instead (`pair`, or Settings > Machines), or stop Persi and run this again.",
           ),
         ),
       {

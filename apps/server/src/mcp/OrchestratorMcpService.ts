@@ -13,6 +13,9 @@ import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.
 import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
+import { REVIEW_SKILL_LOAD_LINE, reviewSkillHintWith } from "./reviewSkillHint.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as NodeOS from "node:os";
 import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
@@ -953,14 +956,16 @@ function taskPrompt(
   input: OrchestratorMcpDelegateTaskInput,
   increment: LaunchIncrementOutcome = {},
   reviewBrief: string | null = null,
+  /** Where the worker finds sw-review, or null for none (reviewSkillHint.ts). */
+  skillLine: string | null = REVIEW_SKILL_LOAD_LINE,
 ): string {
   const task = withIncrementBrief(input.task, increment);
   // `role` is deprecated: it adds no persona, only a pointer to the skill that
   // holds the procedure, and only where such a skill exists. A review task
   // also says who reviews whose work (review/reviewDelegation.ts).
   const body = reviewBrief === null ? task : `${reviewBrief}\n\n${task}`;
-  return input.role === "review" || reviewBrief !== null
-    ? `Load the sw-review skill first, when it is installed.\n\n${body}`
+  return (input.role === "review" || reviewBrief !== null) && skillLine !== null
+    ? `${skillLine}\n\n${body}`
     : body;
 }
 
@@ -1427,6 +1432,8 @@ const make = Effect.gen(function* () {
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
+  // Read only to find where a review worker can load sw-review (reviewSkillHint.ts).
+  const reviewSkillFs = yield* Effect.serviceOption(FileSystem.FileSystem);
   // One lock per thread, dropped when no call holds or waits on it.
   const makeThreadLock = () => {
     const locks = new Map<ThreadId, { readonly lock: Semaphore.Semaphore; users: number }>();
@@ -1705,7 +1712,7 @@ const make = Effect.gen(function* () {
         : Effect.fail(
             failure(
               "target_required",
-              "Pass projectId: this MCP client is not running inside a SpecWithCode thread.",
+              "Pass projectId: this MCP client is not running inside a Persi thread.",
             ),
           );
 
@@ -1733,7 +1740,7 @@ const make = Effect.gen(function* () {
       if (parent === undefined)
         return yield* failure(
           "invalid_request",
-          "forwardMessageId needs a caller running inside a SpecWithCode thread.",
+          "forwardMessageId needs a caller running inside a Persi thread.",
         );
       const { messages } = yield* threadManagement
         .getThreadRecords(parent.thread.id, ["messages"], { messageIds: [messageId] })
@@ -2927,7 +2934,7 @@ const make = Effect.gen(function* () {
         return noRun("This MCP credential does not grant orchestration, which a consult needs.");
       if (callerScope.thread === undefined)
         return noRun(
-          "The advisor reviews a SpecWithCode thread's work, so only an agent running inside a thread can consult it.",
+          "The advisor reviews a Persi thread's work, so only an agent running inside a thread can consult it.",
         );
       const scope = callerScope as McpThreadInvocationScope;
       const parent = yield* loadThreadKinds(scope.thread.threadId, ["runs", "subagents"]);
@@ -3324,7 +3331,7 @@ const make = Effect.gen(function* () {
           return yield* failure(
             "invalid_request",
             parent === undefined
-              ? "bindToCurrentThread needs an agent running inside a SpecWithCode thread."
+              ? "bindToCurrentThread needs an agent running inside a Persi thread."
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }
@@ -3457,7 +3464,7 @@ const make = Effect.gen(function* () {
           return yield* failure(
             "invalid_request",
             parent === undefined
-              ? "bindToCurrentThread needs an agent running inside a SpecWithCode thread."
+              ? "bindToCurrentThread needs an agent running inside a Persi thread."
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }
@@ -4110,6 +4117,16 @@ const make = Effect.gen(function* () {
                     ? undefined
                     : reviewDeltaLines(reviewRounds, reviewRounds.tier),
               }),
+          // The worker runs in the parent's checkout (reviewRoot).
+          reviewTask
+            ? yield* reviewSkillHintWith(reviewSkillFs, {
+                workerCwd: reviewRoot,
+                projectRoot: project.workspaceRoot,
+                home: yield* Effect.try(() => NodeOS.homedir() || null).pipe(
+                  Effect.orElseSucceed(() => null),
+                ),
+              })
+            : undefined,
         );
         // Rounds start automatically; only an already-reviewed commit and the
         // loop ceiling stop one, never by asking a person (reviewRounds.ts).

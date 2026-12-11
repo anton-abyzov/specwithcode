@@ -86,7 +86,7 @@ const UNSENT_TOO_OLD =
 const RESUMED_HERE = "Resumed here before anything was sent.";
 const NO_MACHINE_ACCEPTED = "No machine accepted this handoff, so the thread runs here again.";
 const LEGACY_HOLD_WAITS =
-  "This thread was being handed off when SpecWithCode was updated. It stays paused until every machine that holds a copy confirms it did not continue it.";
+  "This thread was being handed off when Persi was updated. It stays paused until every machine that holds a copy confirms it did not continue it.";
 const NOT_RECORDED =
   "This machine could not save how the handoff ended, so the thread stays paused until it can.";
 const needsUpdateWaits = (label: string) =>

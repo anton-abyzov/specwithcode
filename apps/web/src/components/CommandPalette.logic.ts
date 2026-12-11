@@ -71,7 +71,7 @@ export type CommandPaletteUiAction =
       readonly linkedThreads?: CommandPaletteLinkedThreads;
     }
   | { readonly _tag: "OpenAddProject"; readonly environmentId?: EnvironmentId }
-  // `aideEnabled` false (Settings → General) leaves the palette as it is: no setup.
+  // `aideEnabled` false (Settings → Persi) leaves the palette as it is: no setup.
   | { readonly _tag: "OpenNewAssistant"; readonly aideEnabled: boolean }
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenChangeTheme" }

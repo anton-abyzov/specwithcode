@@ -12,6 +12,7 @@
  * machine cannot take the change, the double-click says why.
  */
 import { ThreadArtifactsMenu } from "../../chat/ThreadArtifacts";
+import { SkillsUsedMenu } from "../../chat/SkillsUsedMenu";
 import { TimelineDetailMenu } from "../../chat/TimelineDetailMenu";
 import { scopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
@@ -313,6 +314,7 @@ export function ProjectThreadHeader(props: {
           Resolved
         </span>
       ) : null}
+      <SkillsUsedMenu key={`${thread.environmentId}:${thread.id}`} threadRef={threadRef} />
       <ThreadArtifactsMenu
         threadRef={threadRef}
         cwd={thread.worktreePath ?? props.projectCwd ?? undefined}

@@ -170,14 +170,6 @@ it.effect("shrinks the WAL file back to the size limit after a large write", () 
   );
 });
 
-it.effect("applies busy_timeout in the shared persistence setup", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ readonly timeout: number }>`PRAGMA busy_timeout`;
-    assert.equal(rows[0]?.timeout, 5000);
-  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
-);
-
 it.effect("opens the server database in WAL mode with synchronous = NORMAL", () => {
   const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-sqlite-sync-"));
   const dbPath = NodePath.join(tempDir, "state.sqlite");

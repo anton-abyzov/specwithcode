@@ -2,7 +2,7 @@
 
 Open **Usage** from the account menu at the bottom of the sidebar or the command palette, or press `mod+u` on web and
 desktop when the terminal is not focused. Customize `usage.open` in
-**Settings → Keybindings**.
+**Settings → App → Keybindings**.
 
 ## Understand your usage
 
@@ -17,16 +17,16 @@ Totals depend on the history available on each server. Grok turns without a save
 record are missing from the totals.
 
 OpenCode reads its SQLite database and older JSON history. Antigravity reads local conversation
-databases, including SpecWithCode-managed profiles. Set `OPENCODE_DATA_DIR` or `ANTIGRAVITY_DATA_DIR` on the
+databases, including Persi-managed profiles. Set `OPENCODE_DATA_DIR` or `ANTIGRAVITY_DATA_DIR` on the
 server to read a different data directory; comma-separated paths read multiple directories.
 
 Cursor reads account usage from Cursor's dashboard API using the Cursor CLI login (`agent login`)
-saved on the server. This includes headless SpecWithCode sessions and desktop usage across machines;
+saved on the server. This includes headless Persi sessions and desktop usage across machines;
 the same account counts once across connected environments. Without an accessible CLI login,
-SpecWithCode shows a notice instead of incomplete local totals. Signing in to Cursor inside
-SpecWithCode, or setting `CURSOR_API_KEY`, runs Cursor but does not feed this history. SpecWithCode does not estimate missing tokens from conversation text.
-On macOS, choose **Enable Cursor usage** on Usage to allow SpecWithCode to read your existing CLI login
-from Keychain. You can turn it off in **Settings → Providers → Usage providers**. macOS may ask
+Persi shows a notice instead of incomplete local totals. Signing in to Cursor inside
+Persi, or setting `CURSOR_API_KEY`, runs Cursor but does not feed this history. Persi does not estimate missing tokens from conversation text.
+On macOS, choose **Enable Cursor usage** on Usage to allow Persi to read your existing CLI login
+from Keychain. You can turn it off in **Settings → Providers → Usage reporting**. macOS may ask
 you to allow access on the server Mac.
 
 Usage includes each configured account's history, including disabled accounts. Custom homes follow
@@ -85,7 +85,7 @@ part of a segment is what that reset restores. Tap a segment or account row for 
 where it is signed in, and its reset time. On web, you can hover too. Codex accounts
 with banked reset credits show a ticket count and the **Use reset** action in the account details.
 Claude banked resets are not shown: reading them needs Claude Code's own sign-in token, which
-Anthropic lets only Claude Code use, so redeem them in Claude Code. SpecWithCode reads Claude's
+Anthropic lets only Claude Code use, so redeem them in Claude Code. Persi reads Claude's
 limits from Claude Code itself and never opens its Keychain item or `.credentials.json`. On narrow screens, numbered rows below
 the bar show each account's quota, countdown, and credits. Tap a row to open its details.
 
@@ -102,10 +102,10 @@ closes when you dismiss it or send your next message. It uses the same snapshot 
 anything. The command is offered only for providers that appear under **Usage → Limits**.
 
 OpenCode Go reports its session, weekly, and monthly allowance when OpenCode runs locally in
-the environment. SpecWithCode cannot report limits for external OpenCode servers because their credentials
+the environment. Persi cannot report limits for external OpenCode servers because their credentials
 belong to the remote server. Cursor reports
 its allowance using the Cursor CLI login (`agent login`) or `CURSOR_AUTH_TOKEN`; signing in inside
-SpecWithCode does not provide it. For an instance signed in inside SpecWithCode, limits appear only
+Persi does not provide it. For an instance signed in inside Persi, limits appear only
 when the CLI login is the same Cursor account. On macOS, the CLI login is read from Keychain once you
 enable Cursor account usage. An explicit `CURSOR_API_KEY` does not report limits.
 X Subscription accounts show one weekly **Included usage** bar; that Grok pool is shared with the
@@ -130,7 +130,7 @@ at its own last limit reset.
 
 Each machine has its own colour, the same one it has everywhere else in the app:
 
-- The solid part is use in SpecWithCode on that machine.
+- The solid part is use in Persi on that machine.
 - The lighter part with the machine's colour on its edge is use outside the app on that machine,
   for example the provider's own command line in a terminal.
 - A dashed part comes from a machine on an older version that cannot split the two yet.
@@ -148,14 +148,14 @@ the account each one ran on: the account the app saw signed in at that time, els
 the nearest limit reading within 12 hours. A provider with no limit readings uses the account
 signed in now. Use it cannot name is listed as **account not known**, rather than guessed: with
 several accounts on one provider, a guess would charge old sessions to the wrong one. A session
-the app started counts as in SpecWithCode; any other session on that machine counts as outside
+the app started counts as in Persi; any other session on that machine counts as outside
 the app. A session two machines both hold is counted once.
 
 A project you work on from two machines is listed once, matched by its name. When one machine
 has two projects with the same name, they stay as separate rows.
 
 **Reset window** counts the day of the reset from the reset on, to the hour, separately for use
-in SpecWithCode and outside the app. The split of that day by model and project is in proportion.
+in Persi and outside the app. The split of that day by model and project is in proportion.
 Hours are kept for 14 days, so for a reset further back, or a machine on an older version, that
 day is counted whole and the card says so.
 
@@ -190,25 +190,25 @@ turned a thread's own auto-continue off. Claude threads get the reset from Claud
 **Continue on** another device of the project, for when waiting is not an option. Codex threads
 also get **Check now**. Continuing hands the thread over with its context, in the
 same worktree, and the stopped turn picks up where it left off. A thread the limit stopped on its
-very first message has nothing to continue, so SpecWithCode sends that message again on the fallback. See
+very first message has nothing to continue, so Persi sends that message again on the fallback. See
 [Context in portable handoffs](portable-handoffs.md) for what the handoff carries. Switching back
 works the same way from the model picker.
 
 When another device has the same project and a provider there has room (its own account, below
-**Switch before the limit**), the banner also offers **Continue on** that device. SpecWithCode starts a
+**Switch before the limit**), the banner also offers **Continue on** that device. Persi starts a
 new thread there with a written handoff: the thread's title, its branch, the first request and the
 latest messages. The thread runs in a new worktree from the branch as pushed, so the other device's
 own checkout is never switched; anything this device had not pushed stays behind. A device signed
 in to the same full account is not offered, and a Claude instance billed per token never is.
 
 The **When a provider runs out** rows under **Usage limits** in a project's settings (General tab)
-set the rule for that project; the same rows under **Settings → General** set it for every project:
+set the rule for that project; the same rows under **Settings → Models → Tracks** set it for every project:
 
-- **Switch automatically** (default): SpecWithCode continues a limited turn on the fallback without asking.
+- **Switch automatically** (default): Persi continues a limited turn on the fallback without asking.
 - **Offer the fallback**: the banner shows the continue action and nothing switches by itself.
 - **Wait for the reset**: the banner keeps its resume actions only.
 
-**Fallback model** picks the provider and model to continue on. Without one, SpecWithCode picks another
+**Fallback model** picks the provider and model to continue on. Without one, Persi picks another
 signed-in provider that is not full. A thread already running on the fallback goes back to the
 project's recommended model. A Claude instance billed per token (its own API key, a token for another
 endpoint, or Amazon Bedrock) is never picked as "another signed-in provider", because its turns
@@ -260,10 +260,10 @@ follow-up.
 
 A provider that reports no usage (Copilot and the other agents set up under
 [ACP providers](providers-acp.md)) counts as having room while it is signed in and ready, until a
-turn on it stops on a limit; SpecWithCode then leaves it alone until that limit resets, or for five
+turn on it stops on a limit; Persi then leaves it alone until that limit resets, or for five
 hours when the stop named no reset time.
 
-An ACP agent whose billing SpecWithCode cannot tell takes over only when you named it: in the
+An ACP agent whose billing Persi cannot tell takes over only when you named it: in the
 fallback order, as the project's recommended model or under **Also served by**. Advertising
 the same model is not enough, and a coordinator running on such an agent does not approve it for
 its workers. A verified GitHub Copilot instance keeps its subscription fallback. To keep a provider
@@ -275,7 +275,7 @@ fullest usage window is left when the thread moves on. Pick a preset, or **Custo
 share left as a whole number from 0 to 50. With **Switch automatically**, an idle thread moves to the fallback
 before its next turn. It never switches mid-turn, moves a thread once per usage window, and only to
 a provider below the same share, so two full providers never trade a thread back and forth. If you
-switch back by hand, SpecWithCode keeps your choice until the window resets. With **Offer the fallback**,
+switch back by hand, Persi keeps your choice until the window resets. With **Offer the fallback**,
 the thread suggests the switch above the composer at that share instead (**Switch to Codex** or
 **Not now**, once per usage window).
 
@@ -283,7 +283,7 @@ the thread suggests the switch above the composer at that share instead (**Switc
 that is full resets soon: finishing on the same provider after a short wait beats moving the work.
 When every window at or past the threshold resets within that time, nothing switches early, the
 suggestion stays hidden, and a turn that stops on the limit is not switched, redeemed or paid for.
-The banner says the thread waits, and SpecWithCode resumes it at the reset even where auto-resume is
+The banner says the thread waits, and Persi resumes it at the reset even where auto-resume is
 off. If the thread is still stopped 10 minutes after the reset, the rule acts as usual. A window
 without a reset time, or a full weekly window next to a nearly reset session one, counts as far
 off. **Never wait** turns this off.
@@ -292,20 +292,20 @@ Three more rows run before any fallback, under **Offer the fallback** and **Swit
 alike (never under **Wait for the reset**), and all are off until you turn them on:
 
 - **Redeem a banked reset first**: when a turn stops on the limit and the account holds a banked
-  reset (Codex's own reset grants, the ones **Use reset** redeems by hand), SpecWithCode
+  reset (Codex's own reset grants, the ones **Use reset** redeems by hand), Persi
   redeems one and continues the stopped turn on the same provider. Turning it on asks you to
-  confirm, because a redeemed reset is gone. Before redeeming, SpecWithCode re-reads the account's usage
+  confirm, because a redeemed reset is gone. Before redeeming, Persi re-reads the account's usage
   and redeems only when that fresh read shows a window at its limit (a stopped turn alone is not
   proof); it redeems at most once per limit window, and never while `STUDIO_SIMULATE_USAGE_LIMIT`
   is set. If the limit is still there afterwards, the fallback rule takes over on the next sweep.
 - **Spend Codex credits first**: when a Codex turn stops on the plan limit and the account holds
-  paid credits (**Credits** on ChatGPT's usage page), SpecWithCode continues that turn on credits. Turning
+  paid credits (**Credits** on ChatGPT's usage page), Persi continues that turn on credits. Turning
   it on asks you to confirm, because credits cost money. The continuation is the same one-request
   permission as **Send using credits** in the composer: Codex re-reads the account before the turn
-  and refuses if the account, model or balance changed. SpecWithCode never buys credits and never touches
+  and refuses if the account, model or balance changed. Persi never buys credits and never touches
   ChatGPT's **Automatic reload** setting. Claude's pay-as-you-go extra usage is a ChatGPT-style
   billing setting on the Claude side with no CLI switch; the Claude equivalent is the next row.
-- **Use API credits first**: when a Claude subscription turn stops on the limit, SpecWithCode continues
+- **Use API credits first**: when a Claude subscription turn stops on the limit, Persi continues
   that turn on a Claude instance that has its own Anthropic API key, so it is billed to that key's
   API organization (for example the monthly API credits a Max plan includes once an API
   organization is linked). It runs after a banked reset and before any fallback. The thread stays
@@ -314,17 +314,17 @@ alike (never under **Wait for the reset**), and all are off until you turn them 
   [Two Claude accounts](portable-handoffs.md#two-claude-accounts). Turning it on asks you to
   confirm, because API usage costs money, and the row names the instance it will use.
 
-  SpecWithCode moves a turn only when all of this holds: the stop is current (its reset time is still
+  Persi moves a turn only when all of this holds: the stop is current (its reset time is still
   ahead, or, when Claude named none, it happened in the last five hours) and happened on the
   subscription the thread is on, the thread is not snoozed, the stop was not a simulated one, the
   API-key instance lists the thread's model, and a usage read taken at that moment, past the cache,
   shows the subscription at its limit. With **Snooze limited threads** on, every stop is snoozed
   until its reset, so there a snooze until the reset does not hold the turn back; snooze the
   thread to another time, or turn this row off, to keep it waiting. A usage read that fails moves
-  nothing; SpecWithCode tries it again on the next two sweeps and then leaves that stop alone. A banked
+  nothing; Persi tries it again on the next two sweeps and then leaves that stop alone. A banked
   reset is tried the same way before any API credit is spent. A stop on a limit the usage read
   does not show as full (some per-model weekly limits, or a window read just under 100%) is not
-  confirmed, so that turn stays stopped and you continue it yourself. Just before it moves the turn, SpecWithCode looks at
+  confirmed, so that turn stays stopped and you continue it yourself. Just before it moves the turn, Persi looks at
   the thread again, so one you snoozed, settled or moved in the meantime stays put. It never moves
   while `STUDIO_SIMULATE_USAGE_LIMIT` is set.
 
@@ -334,20 +334,20 @@ alike (never under **Wait for the reset**), and all are off until you turn them 
   minutes when Claude named no reset time, and at once when you turn the row off. It does not move
   while it is working, while its session still hosts background work, or while a message is queued
   for it. A thread you moved to the
-  API-key instance yourself stays there, and so does one you move back there after SpecWithCode
+  API-key instance yourself stays there, and so does one you move back there after Persi
   returned it. Two limits remain: a thread you settled while it was on the API-key instance goes
   back only after its next turn, and a thread or scheduled task started from a moved thread
-  starts on the API-key instance and stays there until you change its model. SpecWithCode cannot read
+  starts on the API-key instance and stays there until you change its model. Persi cannot read
   or cap the API organization's balance: set a spend limit in the Claude Console.
 
   To set it up, link the API organization and create a key in the Claude Console, then add a
   second Claude instance under **Settings → Providers** with an environment variable named
   `ANTHROPIC_API_KEY`, marked sensitive, holding the key, and no custom endpoint
   (`ANTHROPIC_BASE_URL`) or other token. Leave its config home empty to share sessions with your
-  subscription instance. SpecWithCode keeps the value in its server secret store, not in the settings
+  subscription instance. Persi keeps the value in its server secret store, not in the settings
   file. An instance that reaches Claude through a router or proxy token is never used by this
   row. **Add an API key** on the row (or in the limit banner) does all of that in one step: paste
-  the key, optionally name the account, and SpecWithCode adds the instance. A key that is not
+  the key, optionally name the account, and Persi adds the instance. A key that is not
   scoped to a workspace (a Claude Console user key, `sk-ant-usr…`) is refused with "This API key
   is not scoped to a workspace" unless each request names one: fill in **Workspace ID**
   (`wrkspc_…`, from Settings → Workspaces in the Claude Console) and the app sends it with
@@ -355,7 +355,7 @@ alike (never under **Wait for the reset**), and all are off until you turn them 
 
   With several API accounts (for example hackathon credits on more than one organization), add
   one instance per key. When an account runs out of credits, Claude answers "Credit balance too
-  low"; SpecWithCode stops that turn like a usage limit (the banner reads **API credits used up**)
+  low"; Persi stops that turn like a usage limit (the banner reads **API credits used up**)
   and, with this row on, continues it on the next API-key instance that lists the thread's model,
   without a usage read, since an API key has none. The way back still leads to the subscription
   the first move came from.
@@ -380,10 +380,10 @@ the thread now runs on. The thread keeps its permission mode: in **Supervised**,
 read-only sandbox and asks before writing, so a continued turn that must edit files needs the
 thread in **Auto-accept edits** or above, as it would on Codex from the start.
 
-SpecWithCode sets `SPECWEAVE_STUDIO_THREAD_ID` for Claude and Codex turns. SpecWeave's
-`auto-handoff` hooks see it and only write local checkpoints inside SpecWithCode (the latest one for a
-thread at `~/.specweave/checkpoints/studio/<thread>.json`); SpecWithCode itself decides when to switch,
-so the CLI and SpecWithCode never both hand off the same turn. When the thread moves to another
+Persi sets `SPECWEAVE_STUDIO_THREAD_ID` for Claude and Codex turns. SpecWeave's
+`auto-handoff` hooks see it and only write local checkpoints inside Persi (the latest one for a
+thread at `~/.specweave/checkpoints/studio/<thread>.json`); Persi itself decides when to switch,
+so the CLI and Persi never both hand off the same turn. When the thread moves to another
 provider, the handoff starts with that checkpoint note (the increment, the task, what to do next
 and where the diff is), ahead of the conversation history, as long as it belongs to the thread's
 worktree and fits in the handoff budget.
@@ -395,7 +395,7 @@ resets in an hour. Use it only in a test home.
 
 ## Connect a CLIProxyAPI hub
 
-To see Codex accounts pooled in a hub, open **Settings → Providers → Usage providers → Add hub**. Choose the
+To see Codex accounts pooled in a hub, open **Settings → Providers → Usage reporting → Add hub**. Choose the
 environment that will connect to the hub and enter its URL and management key.
 
 The Codex accounts appear under **Usage → Limits** with their banked reset credits; select an
@@ -405,8 +405,8 @@ relay Claude.ai sign-ins ([Claude Code legal and compliance](https://code.claude
 
 ### A hub on the same machine
 
-When CLIProxyAPI is installed on the machine an environment runs on, **Usage providers** lists it as
-**CLI Proxy found on** that environment, with its loopback address and whether it is running. SpecWithCode
+When CLIProxyAPI is installed on the machine an environment runs on, **Usage reporting** lists it as
+**CLI Proxy found on** that environment, with its loopback address and whether it is running. Persi
 looks in `~/.local/share/specweave/proxy`, `~/.cli-proxy-api` and Homebrew's `etc` folder, and reads
 the port from the hub's own config.
 
@@ -423,17 +423,17 @@ settings section when you no longer need it.
 
 The management key is the most powerful secret in this setup. CLIProxyAPI's `api-call` management
 endpoint makes requests with any pooled account's OAuth token, so whoever holds the key can use
-every account on the hub. SpecWithCode keeps the key in its secret store and never sends it to a browser.
+every account on the hub. Persi keeps the key in its secret store and never sends it to a browser.
 It also protects the key in two ways:
 
-- SpecWithCode sends the key only over https, loopback (`127.0.0.1`, `localhost`, `[::1]`) or a Tailscale
+- Persi sends the key only over https, loopback (`127.0.0.1`, `localhost`, `[::1]`) or a Tailscale
   address (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`). A plain-http LAN address is refused.
 - Changing the hub's URL to a different origin discards the saved key. Enter it again for the new
   hub.
 
 Keep the hub itself private: bind CLIProxyAPI to `127.0.0.1`, leave remote management off, and use
 a long random management key and client API keys. Read
-[SpecWithCode security boundaries](../studio/security.md) before you route subscription accounts through
+[Persi security boundaries](../studio/security.md) before you route subscription accounts through
 a hub.
 
 ## Usage in a project
@@ -469,9 +469,9 @@ A model that ran out while selected stays selected; what your next message does 
 ## Subscription usage widget
 
 Add **Subscription usage** from your iOS or Android widget gallery to see remaining Codex and
-Claude quotas. Tap it to open **Usage → Limits**; on Android this works while SpecWithCode is running in
+Claude quotas. Tap it to open **Usage → Limits**; on Android this works while Persi is running in
 the background, otherwise open the app from the launcher. On iOS, use **Edit Widget** to choose
-Session, Weekly, or both for each provider. Reopen SpecWithCode to refresh expired readings.
+Session, Weekly, or both for each provider. Reopen Persi to refresh expired readings.
 
 ## Keyboard shortcuts
 
@@ -480,7 +480,7 @@ press `C`, `T`, `L`, or `M` for Cost, Tokens, Limits, or Machines while not typi
 Use `Ctrl+Shift+1/2/3/4` (`Cmd+Shift+1/2/3/4` on macOS) for the past
 24 hours, 7 days, 30 days, or 90 days. Period shortcuts do nothing on Limits or Machines.
 Press `Escape` to return to the previous page. Customize these shortcuts in
-**Settings → Keybindings**.
+**Settings → App → Keybindings**.
 
 ### Included limit reached, but credits remain
 

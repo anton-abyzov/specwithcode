@@ -114,6 +114,22 @@ export const makeFakeHetzner = (options: FakeHetznerOptions = {}) => {
             ],
           },
           {
+            name: "cpx02",
+            description: "CPX02",
+            cores: 1,
+            memory: 1,
+            disk: 20,
+            architecture: "x86",
+            deprecation: null,
+            prices: [
+              {
+                location: "hel1",
+                price_hourly: { net: "0.0080", gross: "0.0080" },
+                price_monthly: { net: "4.99", gross: "4.99" },
+              },
+            ],
+          },
+          {
             name: "cx11",
             description: "old",
             cores: 1,

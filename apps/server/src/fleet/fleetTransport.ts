@@ -5,7 +5,7 @@
  * The address that worked is remembered for a few minutes.
  *
  * Credentials (rule R1): a management or MCP token is sent over a
- * SpecWithCode Connect address only when it is bound to this machine's fleet
+ * Persi Connect address only when it is bound to this machine's fleet
  * proof key, and then only as `DPoP <token>` with a fresh proof per request.
  * An unbound token goes over the tailnet as a plain bearer, as it always has,
  * and never over Connect.

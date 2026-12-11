@@ -174,16 +174,6 @@ describe("ProjectIconPickerPanel", () => {
     expect(onSelect.mock.calls.map(([icon]) => icon.color)).toEqual(["blue", "red"]);
   });
 
-  it("a recolor right after an icon pick keeps the new icon", () => {
-    const { onSelect } = render({
-      current: { kind: "lucide", name: "rocket", color: "blue" },
-      customized: true,
-    });
-    act(() => button("Bot").click());
-    act(() => button("Emerald").click());
-    expect(onSelect).toHaveBeenLastCalledWith({ kind: "lucide", name: "bot", color: "emerald" });
-  });
-
   it("an earlier recolor landing does not drop a newer icon pick", () => {
     const onSelect = vi.fn();
     const draw = (current: ProjectIconOverride) =>

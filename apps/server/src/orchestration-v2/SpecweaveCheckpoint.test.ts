@@ -45,7 +45,10 @@ it.effect("puts the checkpoint note after a header naming the increment and diff
       home,
     });
     assert.ok(preface !== null);
-    assert.match(preface, /^SpecWeave checkpoint .*increment 0001-login.*\. Diff: .*handoff\.diff\n# Handoff/);
+    assert.match(
+      preface,
+      /^SpecWeave checkpoint .*increment 0001-login.*\. Diff: .*handoff\.diff\n# Handoff/,
+    );
     assert.ok(preface.includes("Next: finish T-02."));
     assert.equal(
       yield* readSpecweaveCheckpointPreface({ threadId: "thread:1", cwd: home, home }),

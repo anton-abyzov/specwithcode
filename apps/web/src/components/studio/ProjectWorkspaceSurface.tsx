@@ -201,7 +201,7 @@ import {
   PROJECT_PANE_TABS,
   type ProjectPaneTab,
 } from "../../studio/projectPaneModel";
-import { listedRunningSubagents } from "../../studio/threadSubagents";
+import { listedRunningSubagents, listedThreadDelegation } from "../../studio/threadSubagents";
 import { useThreadSubagents } from "./shell/SubagentsChip";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { ProjectWorkerPane } from "./ProjectWorkerPane";
@@ -1793,6 +1793,18 @@ export function ProjectWorkspaceSurface({
       }),
     [coordinatorIds, selectedThread, shells, subagents, unreachableHosts, workers],
   );
+  // An idle thread's children, read from shells only; the list asks on its own minute tick.
+  const delegation = useCallback(
+    (nowMs: number) =>
+      listedThreadDelegation({
+        threads: workers,
+        shells,
+        coordinatorIds,
+        unreachable: unreachableHosts,
+        nowMs,
+      }),
+    [coordinatorIds, shells, unreachableHosts, workers],
+  );
   const paneBar: ProjectPaneBarProps = {
     personal: snapshot?.settings.kind === "personal",
     tab: paneTab,
@@ -2600,6 +2612,7 @@ export function ProjectWorkspaceSurface({
                       });
                   }}
                   runningSubagents={runningSubagents}
+                  delegation={delegation}
                   canChange={canOperate && connected}
                   findRef={findRef}
                   findOpen={findOpen}

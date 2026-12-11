@@ -1,7 +1,7 @@
 import { ProviderInstanceId } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chipAccountTag, providerShortLabels } from "./providerShortLabel";
+import { chipAccountTag, providerColumnLabels, providerShortLabels } from "./providerShortLabel";
 
 const entry = (
   id: string,
@@ -25,6 +25,46 @@ describe("providerShortLabels", () => {
       entry("b", "acpRegistry", "Copilot personal (fixture-person)", undefined, "github-copilot"),
     ]);
     expect([...labels.values()]).toEqual(["Enterprise", "Personal"]);
+  });
+});
+
+describe("names a provider by its product (1761)", () => {
+  // The owner's picker on December 10, 2026: Antigravity on Agent Platform, Gemini CLI,
+  // two Copilot accounts.
+  const owner = [
+    entry("antigravity", "antigravity", "Antigravity", {
+      status: "authenticated",
+      label: "Agent Platform (Vertex AI)",
+    }),
+    entry("gemini", "acpRegistry", "Gemini CLI", { status: "authenticated" }, "gemini"),
+    entry("cop", "acpRegistry", "GitHub Copilot", undefined, "github-copilot-cli"),
+    entry("cop2", "acpRegistry", "GitHub Copilot Enterprise", undefined, "github-copilot-cli"),
+    entry("claudeAgent", "claudeAgent", "Claude", {
+      status: "authenticated",
+      label: "Claude Max Subscription",
+    }),
+  ];
+
+  it("never names a row by its sign-in method or plan", () => {
+    expect(Object.fromEntries(providerShortLabels(owner))).toEqual({
+      antigravity: "Antigravity",
+      gemini: "Gemini CLI",
+      cop: "Copilot",
+      cop2: "Copilot Enterprise",
+      claudeAgent: "Claude",
+    });
+  });
+
+  it("shortens only twins in the left column, so the word that differs is never cut", () => {
+    expect(Object.fromEntries(providerColumnLabels(owner))).toEqual({
+      antigravity: "Antigravity",
+      gemini: "Gemini CLI",
+      cop: "Copilot",
+      cop2: "Copilot Enterprise",
+      claudeAgent: "Claude",
+    });
+    const one = providerColumnLabels([owner[2]!]);
+    expect([...one.values()]).toEqual(["GitHub Copilot"]);
   });
 });
 

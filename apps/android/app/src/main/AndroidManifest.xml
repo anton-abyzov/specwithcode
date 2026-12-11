@@ -61,7 +61,7 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/attachment_paths" />
         </provider>
-        <!-- Agent alerts from SpecWithCode Connect; idle in builds without a Firebase project. -->
+        <!-- Agent alerts from Persi Connect; idle in builds without a Firebase project. -->
         <service
             android:name=".push.SpecWithCodeMessagingService"
             android:exported="false">
@@ -84,7 +84,7 @@
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="agent-alerts" />
 
-        <!-- Receives the SpecWithCode Connect sign-in redirect from the browser. -->
+        <!-- Receives the Persi Connect sign-in redirect from the browser. -->
         <activity
             android:name=".app.connect.ConnectCallbackActivity"
             android:exported="true"

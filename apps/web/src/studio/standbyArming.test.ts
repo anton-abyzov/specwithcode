@@ -101,7 +101,7 @@ function fakeFleet(
     setFails?: Error;
     /** Machines whose consent write fails. */
     consentFails?: string[];
-    /** The line goes over SpecWithCode Connect: it names its session only once redeemed. */
+    /** The line goes over Persi Connect: it names its session only once redeemed. */
     overConnect?: boolean;
     /** add fails after the line was redeemed, or its answer is lost. */
     addFails?: Error;
@@ -222,12 +222,12 @@ describe("standbyArmingProblem", () => {
   };
   it("runs only in the desktop app", () => {
     expect(standbyArmingProblem({ ...base, desktop: false })).toBe(
-      "Set this up in the SpecWithCode desktop app.",
+      "Set this up in the Persi desktop app.",
     );
   });
   it("needs a standby that can take over", () => {
     expect(standbyArmingProblem({ ...base, standbyCapable: false })).toBe(
-      "Update SpecWithCode on M1 to continue the coordinator automatically.",
+      "Update Persi on M1 to continue the coordinator automatically.",
     );
   });
   it("needs full access to every machine involved", () => {

@@ -17,12 +17,12 @@ One control in the conversation's header holds both, on desktop, web and the pho
 
 On desktop and web the header button is an icon with no text, the same in a thread, the coordinator and a chat. Hover or focus it to read both settings: "Agent replies in this project: Concise" and "Conversation shows: Folded steps", each with one line on what that value does, plus "Applies to: This thread" when the thread has its own level and the shortcut for the next level. Click it for the choices. The button's accessible name always carries both values ("Agent replies: Concise. Show: Folded steps (this thread)"), and it is highlighted while the thread has its own level.
 
-On desktop and web ⌥⌘O (Ctrl+Alt+O) moves what the open thread shows to its next level: a thread with its own level moves that level, any other moves the default. A thread opened beside its project's coordinator is the open thread; with no thread open the default moves. The toast says which ("Show: Everything", "Show in this thread: Results only"). Settings > Appearance > What threads show and the command palette's "Change what threads show" set the default.
+On desktop and web ⌥⌘O (Ctrl+Alt+O) moves what the open thread shows to its next level: a thread with its own level moves that level, any other moves the default. A thread opened beside its project's coordinator is the open thread; with no thread open the default moves. The toast says which ("Show: Everything", "Show in this thread: Results only"). Settings > App > Appearance > What threads show and the command palette's "Change what threads show" set the default.
 
 ### On the phone
 
-- **iPhone**: the conversation's menu has Agent replies, Show (the three levels) and Applies to, in threads and the coordinator. Settings > Conversations > Show is the default for every thread on that phone.
-- **Android**: the list button in the conversation's header opens the same three groups, in threads and the coordinator. Settings > Conversations > Show is the default for every thread on that phone.
+- **iPhone**: the conversation's menu has Agent replies, Show (the three levels) and Applies to, in threads and the coordinator. The mobile app's Settings > Conversations > Show is the default for every thread on that phone.
+- **Android**: the list button in the conversation's header opens the same three groups, in threads and the coordinator. The mobile app's Settings > Conversations > Show is the default for every thread on that phone.
 - Both keep the default and each thread's own level on the phone only. Agent replies changes the project's setting on the machine, when that machine takes per-project changes (`projectSettingsOverrideChanges`) and the phone may operate it; otherwise it is read-only with the reason, or absent on a server that predates the setting.
 
 ## Rows
@@ -43,6 +43,6 @@ On desktop and web ⌥⌘O (Ctrl+Alt+O) moves what the open thread shows to its 
 - A **settled turn** folds all its steps into one row before the reply: "Worked · Ran 2 commands · 4 tool calls".
 - A **running turn** keeps its notes in place. In Folded steps each run of two or more consecutive steps is one row ("Used 3 tools" on web, "Worked · …" on iOS); a single step between two notes shows as itself. The run still being worked on is the **live row**: it names the latest step or reads "Working · …", with a spinner, even when it holds one step. In Results only the turn shows its latest note and one live row for all its steps.
 - A **failed step** in a running turn stays on its own only while it is the turn's latest row, so you see what just went wrong. Once the agent has moved on (another step, a note, the reply or a question follows it), it folds with the steps around it and the fold counts it ("1 failed"), as a settled turn does. On web and desktop the latest failed step sits behind the Thinking row's disclosure instead, and the live row does not carry the count yet.
-- A failed tool row on the phone shows the reason it gave ("m4 is unavailable right now."); the tool's name shows when the row is opened. For a SpecWithCode tool the server sends that reason with the row; any other tool's error text is read only on demand.
+- A failed tool row on the phone shows the reason it gave ("m4 is unavailable right now."); the tool's name shows when the row is opened. For a Persi tool the server sends that reason with the row; any other tool's error text is read only on demand.
 - A turn waiting on your approval or answer counts as in progress.
 - Tap or click a fold to open its steps; open again to close. Opening is remembered per fold while the turn is in the same state; when a running turn settles, its folds become the one settled fold, closed.

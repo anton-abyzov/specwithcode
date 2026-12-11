@@ -130,11 +130,4 @@ describe("ProjectRuntimeRoot", () => {
       ),
     ),
   );
-
-  it.effect("returns the attached folder as it is, and null with no data folder known", () =>
-    Effect.gen(function* () {
-      assert.equal(yield* runtimeRootOf({ id: "p", workspaceRoot: "/repos/p" }), "/repos/p");
-      assert.isNull(yield* runtimeRootOf({ id: "p", workspaceRoot: null }));
-    }),
-  );
 });

@@ -112,7 +112,7 @@ const copilotManaged = provider(
   "acpRegistry_copilot",
   "acpRegistry",
   copilotMine.models,
-  { displayName: "GitHub Copilot (SpecWithCode-managed)" },
+  { displayName: "GitHub Copilot (Persi-managed)" },
   null,
 );
 const codex = provider("codex", "codex", [
@@ -496,6 +496,12 @@ describe("resolveTaskRouting", () => {
       moved: false,
       selection: sol,
     });
+  });
+
+  it("records no escalation when the policy turns it off", () => {
+    expect(
+      route("Translate the emails", { policy: { ...auto, escalate: false } }).escalation,
+    ).toBeNull();
   });
 
   it("plans long audio as ASR, then chunks sized to the routed model, then processing", () => {

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Signs in to SpecWithCode Connect. Screens only see this interface, injected through
+ * Signs in to Persi Connect. Screens only see this interface, injected through
  * [com.specwithcode.android.AppGraph]: [EngineConnectSignIn] in the app, fakes in tests.
  */
 interface ConnectSignIn {
@@ -61,7 +61,7 @@ class EngineConnectSignIn(private val account: ConnectAccount, private val engin
     }
 }
 
-/** For builds and tests without SpecWithCode Connect. */
+/** For builds and tests without Persi Connect. */
 class ConnectSignInUnavailable : ConnectSignIn {
     override val isSignedIn: Boolean = false
 

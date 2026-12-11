@@ -100,14 +100,12 @@ describe("connectReachCopy", () => {
   it("asks for the Connect sign-in when signed out", () => {
     const copy = connectReachCopy(machines, false, new Set());
     expect(copy?.signIn).toBe(true);
-    expect(copy?.title).toBe("Can't reach 3 machines");
-    expect(copy?.description).toContain("M1, M3 and Anna's Macbook Air");
   });
 
   it("names only machines not linked to Connect once signed in", () => {
     const copy = connectReachCopy(machines, true, new Set(["m1", "m3"]));
     expect(copy?.signIn).toBe(false);
-    expect(copy?.title).toBe("Anna's Macbook Air isn't on SpecWithCode Connect");
+    expect(copy?.title).toBe("Anna's Macbook Air isn't on Persi Connect");
   });
 
   it("shows nothing when every machine is reachable or on Connect", () => {

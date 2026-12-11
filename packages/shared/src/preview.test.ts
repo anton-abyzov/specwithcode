@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { isLoopbackHost, normalizePreviewUrl, PreviewUrlNormalizationError } from "./preview.ts";
 
 describe("isLoopbackHost", () => {
-  it.each(["localhost", "[::1]"])("%s is loopback", (host) => {
+  it.each(["localhost", "::1", "[::1]"])("%s is loopback", (host) => {
     expect(isLoopbackHost(host)).toBe(true);
   });
 

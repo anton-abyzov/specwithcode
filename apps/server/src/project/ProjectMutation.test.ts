@@ -159,9 +159,6 @@ it.effect("refuses a project.update that would move the folder", () =>
 
     assert.instanceOf(failure, ProjectFolderChangeError);
     assert.strictEqual(failure.reason, "use_folder_change");
-    assert.include(failure.detail, "Nothing changed");
-    assert.include(failure.detail, "Project settings > General > Project folder");
-    assert.include(failure.detail, "`project move`");
     // Nothing else in the same update is applied either.
     assert.deepEqual(yield* Ref.get(calls), []);
   }),

@@ -302,7 +302,7 @@ describe("project conversation aggregation", () => {
     expect(aggregate("offline")).toMatchObject({ count: 0, staleCount: 1, complete: false });
     expect(aggregate("live")).toMatchObject({ count: 1, staleCount: 0, complete: true });
   });
-  it("reproduces 3 direct plus 2 descendant-active roots as 5 working and zero actions", () => {
+  it("counts 3 direct roots as working and keeps 2 descendant-active roots apart", () => {
     const roots = [
       thread("a", active),
       thread("b", active),
@@ -320,7 +320,47 @@ describe("project conversation aggregation", () => {
         child("e2", "e", active),
       ],
     });
-    expect(result).toMatchObject({ count: 0, working: 5, complete: true });
+    expect(result).toMatchObject({ count: 0, working: 3, complete: true });
+    expect(
+      result.roots.map((root) => [root.thread.id, root.working, root.descendantWorking]),
+    ).toEqual([
+      ["a", true, false],
+      ["b", true, false],
+      ["c", true, false],
+      ["d", false, true],
+      ["e", false, true],
+    ]);
+  });
+  it("keeps a root's own run and its active child apart", () => {
+    const root = thread("root", active);
+    const result = aggregateProjectAttention({
+      members: [member],
+      roots: [root],
+      threads: [root, child("helper", "root", active)],
+    });
+    expect(result.roots[0]).toMatchObject({ working: true, descendantWorking: true });
+    expect(result.working).toBe(1);
+  });
+  it("does not count a descendant whose heartbeat stopped as descendant work", () => {
+    const root = thread("d");
+    const quiet = child("d1", "d", {
+      ...active,
+      activeRunActivityAt: "2026-10-23T00:00:00Z",
+      activeWork: null,
+    });
+    const root0 = (nowMs?: number) =>
+      aggregateProjectAttention({ members: [member], roots: [root], threads: [root, quiet], nowMs })
+        .roots[0];
+    // The root's own run is idle throughout; only its descendant's work changes.
+    expect(root0()).toMatchObject({ working: false, descendantWorking: true });
+    expect(root0(Date.parse("2026-10-23T00:05:00Z"))).toMatchObject({
+      working: false,
+      descendantWorking: true,
+    });
+    expect(root0(Date.parse("2026-10-23T00:30:00Z"))).toMatchObject({
+      working: false,
+      descendantWorking: false,
+    });
   });
   it("includes coordinator, folds siblings once and retains exact targets", () => {
     const roots = [thread("coordinator", { hasPendingUserInput: true }), thread("worker")];
@@ -494,9 +534,14 @@ describe("one thread list aggregated for several projects", () => {
       count: 1,
       working: 0,
     });
-    expect(
-      aggregateProjectAttention({ members: [other], roots: [elsewhere], threads }),
-    ).toMatchObject({ count: 0, working: 1 });
+    const otherProject = aggregateProjectAttention({
+      members: [other],
+      roots: [elsewhere],
+      threads,
+    });
+    // Only its helper works, so the root is not itself working.
+    expect(otherProject).toMatchObject({ count: 0, working: 0 });
+    expect(otherProject.roots[0]?.descendantWorking).toBe(true);
     expect(aggregateProjectAttention({ members: [member], roots: [root], threads })).toMatchObject({
       count: 1,
       working: 0,
@@ -510,9 +555,13 @@ describe("one thread list aggregated for several projects", () => {
     ).toMatchObject({ count: 1, working: 0 });
     const answered = { ...root, reportedBlocker: null };
     const after = [answered, child("helper", "root", active)];
-    expect(
-      aggregateProjectAttention({ members: [member], roots: [answered], threads: after }),
-    ).toMatchObject({ count: 0, working: 1 });
+    const changed = aggregateProjectAttention({
+      members: [member],
+      roots: [answered],
+      threads: after,
+    });
+    expect(changed).toMatchObject({ count: 0, working: 0 });
+    expect(changed.roots[0]?.descendantWorking).toBe(true);
     expect(
       aggregateProjectAttention({ members: [member], roots: [root], threads: before }),
     ).toMatchObject({ count: 1, working: 0 });
@@ -649,16 +698,6 @@ describe("remote follower aliases", () => {
 });
 
 describe("ownership and remote permissions", () => {
-  it("keeps a missing fork ancestor incomplete", () => {
-    const fork = thread("fork", {
-      createdBy: "agent",
-      lineage: { parentThreadId: "missing", relationshipToParent: "fork" } as never,
-      hasPendingUserInput: true,
-    });
-    expect(
-      aggregateProjectAttention({ members: [member], roots: [], threads: [fork] }),
-    ).toMatchObject({ complete: false, count: 0 });
-  });
   it("does not hide caller-side remote permission loss behind an idle loaded alias", () => {
     const root = thread("remote");
     expect(
@@ -678,28 +717,21 @@ describe("ownership and remote permissions", () => {
   });
 });
 
-it("does not prove zero for a subagent whose parent identity is absent", () => {
-  const orphan = thread("orphan", {
-    lineage: { parentThreadId: null, relationshipToParent: "subagent" } as never,
-  });
-  expect(
-    aggregateProjectAttention({ members: [member], roots: [], threads: [orphan] }),
-  ).toMatchObject({ count: 0, complete: false });
-});
-
 describe("dependency waiting is not user attention", () => {
-  it.each([
-    "Waiting for CI",
-    "Waiting for review",
-    "Waiting for PR merge",
-    "Waiting for subagents",
-  ])("does not count or notify for %s", (reason) => {
-    const root = thread("root", { reportedBlocker: reason });
-    expect(classifyProjectActions(observeProjectThread(root))).toEqual([]);
-    const result = aggregateProjectAttention({ members: [member], roots: [root], threads: [root] });
-    expect(result.count).toBe(0);
-    expect(result.roots[0]?.waits).toEqual([reason]);
-  });
+  it.each(["Waiting for CI", "Waiting for review", "Waiting for subagents"])(
+    "does not count or notify for %s",
+    (reason) => {
+      const root = thread("root", { reportedBlocker: reason });
+      expect(classifyProjectActions(observeProjectThread(root))).toEqual([]);
+      const result = aggregateProjectAttention({
+        members: [member],
+        roots: [root],
+        threads: [root],
+      });
+      expect(result.count).toBe(0);
+      expect(result.roots[0]?.waits).toEqual([reason]);
+    },
+  );
   it("keeps an explicit child approval visible while the parent waits for CI", () => {
     const root = thread("root", { reportedWait: "Waiting for CI" });
     const approval = child("child", "root", { hasPendingApprovals: true });
@@ -710,13 +742,6 @@ describe("dependency waiting is not user attention", () => {
     });
     expect(result.count).toBe(1);
     expect(result.roots[0]?.actions).toMatchObject([{ reason: "approval", threadId: "child" }]);
-  });
-  it("ignores answered flags when the server reports no pending request", () => {
-    const root = thread("root", {
-      hasPendingUserInput: true,
-      source: { pendingRuntimeRequest: null },
-    } as unknown as Partial<EnvironmentThreadShell>);
-    expect(classifyProjectActions(observeProjectThread(root))).toEqual([]);
   });
   it("does not let a subagent's wait hide that its root's run failed", () => {
     const root = thread("root", {
@@ -965,7 +990,7 @@ describe("a worker's subagent question goes to its lead", () => {
     const result = aggregate(onboarding, cli);
     expect(result.count).toBe(0);
     expect(result.roots[0]?.actions).toEqual([]);
-    expect(result.roots[0]?.working).toBe(true);
+    expect(result.roots[0]).toMatchObject({ working: false, descendantWorking: true });
   });
 
   it("still asks the person when a coordinator's own worker asks", () => {

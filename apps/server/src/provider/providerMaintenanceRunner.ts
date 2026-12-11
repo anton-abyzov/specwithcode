@@ -239,7 +239,7 @@ export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>)
  * else the binary the installer manages, never the installer (npm, brew) or
  * the bundled Node that runs a staged update.
  */
-export function checkedProviderBinary(
+function checkedProviderBinary(
   action:
     | Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable">
     | null
@@ -256,8 +256,8 @@ function updaterLabel(
   return action.staged ? "The staged update" : action.executable;
 }
 
-/** Every update result names the binary SpecWithCode checked afterwards. */
-export function withCheckedBinary(message: string, binaryPath: string): string {
+/** Every update result names the binary Persi checked afterwards. */
+function withCheckedBinary(message: string, binaryPath: string): string {
   return binaryPath.trim() ? `${message} Checked ${binaryPath}.` : message;
 }
 
@@ -270,7 +270,7 @@ function isOutdatedProvider(provider: ServerProvider | undefined): boolean {
  * and still reads behind. Say which version it read, the latest, and that the
  * updater may have written another copy than the one this machine runs.
  */
-export function stillOutdatedMessage(
+function stillOutdatedMessage(
   verifiedProviders: ReadonlyArray<ServerProvider>,
   updater: string,
 ): string {
@@ -279,7 +279,7 @@ export function stillOutdatedMessage(
   const latest = outdated?.versionAdvisory?.latestVersion ?? null;
   const versions =
     current && latest ? ` The provider still runs ${current}; the latest is ${latest}.` : "";
-  return `The update command finished, but nothing changed.${versions} ${updater} may have updated a different copy than the one SpecWithCode runs. If it did, restart SpecWithCode to switch to it, or set the binary path in this provider's Runtime settings.`;
+  return `The update command finished, but nothing changed.${versions} ${updater} may have updated a different copy than the one Persi runs. If it did, restart Persi to switch to it, or set the binary path in this provider's Runtime settings.`;
 }
 
 function isStillInstalled(provider: ServerProvider): boolean {
@@ -506,7 +506,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                   message:
                     targetVersion !== undefined
                       ? "This version is no longer recommended or this installer cannot install a specific version. Refresh provider settings."
-                      : "The latest provider version is incompatible with this SpecWithCode release. Review provider settings.",
+                      : "The latest provider version is incompatible with this Persi release. Review provider settings.",
                 }),
               );
             }
@@ -577,7 +577,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 finishedAt,
                 message: withCheckedBinary(
                   couldNotVerify
-                    ? "Update command completed, but SpecWithCode could not verify the provider version."
+                    ? "Update command completed, but Persi could not verify the provider version."
                     : stillOutdated
                       ? stillOutdatedMessage(verifiedProviders, updaterLabel(command))
                       : updatedMessage(verifiedProviders),

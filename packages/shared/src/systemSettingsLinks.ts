@@ -1,7 +1,7 @@
 import type { SystemSettingsPane } from "@specweave-studio/contracts";
 
 /**
- * Exact allowlist of macOS System Settings deep links that SpecWithCode opens.
+ * Exact allowlist of macOS System Settings deep links that Persi opens.
  * Never accept arbitrary `x-apple.systempreferences:` URLs or query anchors from
  * untrusted markdown; every link must resolve to one of these known panes.
  */

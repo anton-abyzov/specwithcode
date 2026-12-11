@@ -1,6 +1,6 @@
 # Workflow dependency checks
 
-A skill supplies instructions. A provider session supplies tools. SpecWithCode keeps those separate, with capability evidence scoped to the execution machine, provider instance, exact folder and native session/thread.
+A skill supplies instructions. A provider session supplies tools. Persi keeps those separate, with capability evidence scoped to the execution machine, provider instance, exact folder and native session/thread.
 
 In Settings > Skills, open a skill to see configuration, discovery, session registration and local check evidence. Every observation has a time and a reason. A discovered skill is not proof its instructions loaded. A registered tool is not proof the external account will authorize its next action.
 

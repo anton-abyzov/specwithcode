@@ -3,7 +3,6 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkLogPresentationEntry } from "@specweave-studio/client-runtime/work-log/presentation";
-import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@specweave-studio/contracts";
 import { withVisibleControlCharacters } from "@specweave-studio/client-runtime/work-log/command-label";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -12,7 +11,6 @@ import {
   toolExecutionInput,
   toolPresentationBlocks,
 } from "./toolOutputPresentation";
-import { V2ItemInspector } from "./V2ItemInspector";
 
 vi.mock("../../hooks/useTheme", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
 vi.mock("./HighlightedTokens", () => ({
@@ -207,76 +205,7 @@ describe("terminal output and paging", () => {
   });
 });
 
-describe("projected tool inspector", () => {
-  const inspect = (item: unknown) =>
-    renderToStaticMarkup(
-      <V2ItemInspector
-        environmentId={"fixture" as EnvironmentId}
-        projectedItem={
-          {
-            item,
-            sourceThreadId: "thread-1",
-            sourceItemId: "item-1",
-          } as OrchestrationV2ProjectedTurnItem
-        }
-        onOpenThread={() => undefined}
-        onOpenTurnDiff={() => undefined}
-      />,
-    );
-  it.each(["command_execution", "dynamic_tool"])(
-    "uses PowerShell highlighting in a projected %s inspector",
-    (type) => {
-      const command = "Get-Content package.json | Select-String version";
-      const markup = inspect({
-        type,
-        status: "completed",
-        ...(type === "command_execution"
-          ? { input: command, output: "ready" }
-          : { toolName: "functions.exec_command", input: { cmd: command }, output: "ready" }),
-      });
-      expect(markup).toContain('data-highlight-language="powershell"');
-      expect(markup).toContain(command);
-    },
-  );
-});
-
 describe("source output context", () => {
-  it("plumbs projected source metadata and preserves raw JSON copy", async () => {
-    const value = '{\r\n\t"ready":true\r\n}\r\n';
-    const copy = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: copy },
-    });
-    const element = await mount(
-      <V2ItemInspector
-        environmentId={"fixture" as EnvironmentId}
-        projectedItem={
-          {
-            item: {
-              type: "dynamic_tool",
-              status: "completed",
-              toolName: "read_file",
-              input: { path: "config.json" },
-              output: [{ type: "text", text: value }],
-            },
-            sourceThreadId: "thread-1",
-            sourceItemId: "item-1",
-          } as unknown as OrchestrationV2ProjectedTurnItem
-        }
-        onOpenThread={() => undefined}
-        onOpenTurnDiff={() => undefined}
-      />,
-    );
-    expect(
-      element.querySelector('[data-tool-code-panel="output"]')?.getAttribute("data-language"),
-    ).toBe("json");
-    expect(element.querySelector('[data-tool-code-panel="output"] code')?.textContent).toBe(value);
-    await act(async () =>
-      element.querySelector<HTMLButtonElement>('[aria-label="Copy output"]')!.click(),
-    );
-    expect(copy).toHaveBeenCalledWith(value);
-  });
 
   it("colors trusted TSX and keeps search output plain even when it looks like JSON", async () => {
     const source = "export const View = () => <main>Hello</main>;\r\n";

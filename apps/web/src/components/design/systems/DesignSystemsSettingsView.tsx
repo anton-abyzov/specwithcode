@@ -1,6 +1,6 @@
 import { renderRich } from "../../../i18n/rich";
 /**
- * Settings > Design systems, without data wiring: every system across the
+ * Settings > Projects > Design systems, without data wiring: every system across the
  * Playground and projects, proposals waiting for review, and the ways to
  * start a new one.
  */
@@ -368,7 +368,7 @@ export function DesignSystemsSettingsView(props: DesignSystemsSettingsViewProps)
     <div className="flex flex-col gap-8" data-testid="design-systems-settings">
       <p className="px-3 text-sm text-muted-foreground sm:px-4">
         {tx(
-          "Design systems give designs in SpecWithCode your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.",
+          "Design systems give designs in Persi your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.",
         )}
       </p>
 

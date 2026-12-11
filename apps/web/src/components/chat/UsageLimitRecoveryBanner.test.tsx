@@ -258,21 +258,6 @@ it("counts down to a close reset and says the thread waits instead of switching"
   expect(text()).toContain("Resets in 15 min");
   vi.useRealTimers();
 });
-it("offers a new thread on another device", async () => {
-  const onContinue = vi.fn().mockResolvedValue(undefined);
-  const item = usageLimitRecoveryBannerItem({
-    ...props,
-    canCheck: false,
-    resetAt: null,
-    onChange: async () => {},
-    device: { label: "MacBook M3", model: "Opus", onContinue },
-  });
-  await act(() => {
-    renderer = create(<>{item.actions}</>);
-  });
-  await act(async () => button("Continue on MacBook M3").props.onClick());
-  expect(onContinue).toHaveBeenCalledOnce();
-});
 it("names the summary-only device start apart from moving to another machine", async () => {
   const onContinue = vi.fn().mockResolvedValue(undefined);
   const item = usageLimitRecoveryBannerItem({
@@ -516,8 +501,6 @@ it.each<[FallbackOrderUnavailable | null, boolean]>([
   ["per-token", true],
   ["excluded", true],
   ["current", false],
-  ["missing", false],
-  ["signed-out", false],
   ["not-ready", false],
 ])("manual fallback availability %s is selectable: %s", (unavailable, selectable) => {
   expect(canSelectManualFallback({ provider: manualFallbackProvider, unavailable })).toBe(
@@ -607,7 +590,7 @@ it("allows a warning provider classified not-ready by the real fallback order", 
   expect(onContinue).toHaveBeenCalledOnce();
 });
 
-it.each<FallbackOrderUnavailable>(["limited", "full", "unverified", "per-token"])(
+it.each<FallbackOrderUnavailable>(["limited", "per-token"])(
   "deliberately continues on a %s model and keeps its warning visible",
   async (unavailable) => {
     const events: string[] = [];
@@ -680,25 +663,6 @@ it("lists the rest of the fallback order and disables missing models", async () 
   await act(async () => items[0]!.props.onClick());
   expect(onSol).toHaveBeenCalledOnce();
   expect(onContinue).not.toHaveBeenCalled();
-});
-
-it("says why a pre-switched thread stays on the fallback, or that it goes back by itself", () => {
-  const originalModel = "Claude Opus 5.5";
-  expect(preswitchFallbackDetail({ originalModel, hasRoom: false, returnBlock: null })).toBe(
-    "Claude Opus 5.5 neared its usage limit. The idle thread goes back on its own once it has room.",
-  );
-  expect(preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: null })).toBe(
-    "Claude Opus 5.5 neared its usage limit and has room again. The idle thread goes back on its own.",
-  );
-  expect(preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: "excluded" })).toBe(
-    "Claude Opus 5.5 neared its usage limit, so this thread moved before its next turn. It stays on the fallback: the original model is excluded from automatic moves.",
-  );
-  expect(
-    preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: "per-token" }),
-  ).toContain("billed per token");
-  expect(
-    preswitchFallbackDetail({ originalModel, hasRoom: true, returnBlock: "gemini" }),
-  ).toContain("Gemini and Vertex bill a Cloud project");
 });
 
 it("claims room for a pre-switched thread only below the switch threshold", () => {

@@ -4,10 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 // - muted text faded with an alpha suffix (muted is already tuned to ~4.5:1);
 // - status fills (`--destructive`, `--warning`, ...) used as text, which are
 //   meant for icons and backgrounds; text uses their `-foreground` pairs;
+// - the bright gold badge fill, a ground under `text-gold-fill-foreground`
+//   (under 3:1 on light surfaces; gold text uses `text-gold`);
 // - the fixed 0.64 disabled dim, replaced by `--disabled-opacity`.
 const UNREADABLE = [
   /(?<![-\w])text-(?:sidebar-muted-foreground|muted-foreground|secondary-label|placeholder)\/\d+/,
-  /(?<![-\w])text-(?:destructive|warning|success|info|error)(?:\/\d+)?(?![-\w/])/,
+  /(?<![-\w])text-(?:destructive|warning|success|info|error|gold-fill)(?:\/\d+)?(?![-\w/])/,
   /(?<![-\w])opacity-64(?!\d)/,
 ];
 

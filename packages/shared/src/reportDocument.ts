@@ -393,12 +393,39 @@ export function markdownDocument(text: string): MarkdownDocument {
 const BLOCKER_LABELS =
   /^(blockers?|blocked(?: on| by)?|decision needed|needs? from you|question for you)$/i;
 /**
- * An opening clause that says nothing blocks the work. The verdict comes from
- * the opening clause alone: `none. I also fixed X` is a report with notes, not
- * a blocker, however long the notes run, and `No access to staging` is one.
+ * Words that say when, or for whom, nothing blocks the work: `none for now`,
+ * `none for you right now`, `nothing yet`. They qualify the verdict without
+ * naming a blocker. Neither a scope nor the writer is in the list: `none for
+ * the fix`, `none for #913` and `none on my side` often go on to ask the
+ * reader for something else, so those stay open.
  */
-const NO_BLOCKER =
-  /^(?:none|no|nothing|n\/?a|-+|—|not blocked|unblocked|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?(?: (?:remain(?:ing)?|left|here|now|found))?|none (?:remain(?:ing)?|left|so far|now|here)|nothing (?:blocking|blocks)(?: (?:it|this|the work))?)$/i;
+const NO_BLOCKER_WHEN =
+  "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|for you(?: to decide)?|that needs? (?:you|a decision|your (?:decision|input|attention)))";
+/** What `none` and `no blockers` may also carry: `none left`, `no blockers found`. */
+const NO_BLOCKER_COUNT = "(?:here|left|remain(?:ing)?|found|known|to report|that I know of)";
+/**
+ * An opening clause that says nothing blocks the work. The verdict comes from
+ * the opening clause alone: `none. I also fixed X` and `none for now. You will
+ * be asked to approve Y later` are reports with notes, not blockers, however
+ * long the notes run, and `No access to staging` is one.
+ */
+const NO_BLOCKER = new RegExp(
+  `^(?:no|n/?a|-+|—|(?:none|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?)(?: (?:${NO_BLOCKER_WHEN}|${NO_BLOCKER_COUNT})){0,2}|(?:nothing|not blocked|unblocked|nothing (?:blocking|blocks)(?: (?:it|this|the work))?)(?: ${NO_BLOCKER_WHEN}){0,2})$`,
+  "i",
+);
+/**
+ * What follows the opening clause when it takes the verdict back: `none right
+ * now, but I need your call on AC-03` and `none (except the token)` name a
+ * blocker after all. Qualifiers and a bracketed note may come first: `none
+ * (for now), but`, `none (for you right now, but`, `none (CI is running), but`.
+ */
+const NO_BLOCKER_BREAK = "[\\s.;:,!?()\\u2014\\u2013-]*";
+const NO_BLOCKER_TAKEN_BACK = new RegExp(
+  `^${NO_BLOCKER_BREAK}(?:(?:${NO_BLOCKER_WHEN}|${NO_BLOCKER_COUNT})${NO_BLOCKER_BREAK}){0,2}(?:\\([^)]*\\)${NO_BLOCKER_BREAK})?(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from|yet|save for|barring|only)\\b`,
+  "i",
+);
+/** A list item's marker, with its indent. */
+const LIST_MARKER = /^(\s*)(?:[-*+]|\d+[.)])\s+/;
 /** Where a blocker part's opening clause ends. */
 const CLAUSE_END = /[.;:,!?()\u2014\u2013]|\s-\s/;
 /** Long enough to read in a tooltip and a row, short enough to never be a wall. */
@@ -431,20 +458,23 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
       const labeled = labelOf(block);
       if (labeled) {
         if (part !== null) break;
-        if (BLOCKER_LABELS.test(labeled.label)) part = labeled.body ? [labeled.body] : [];
+        if (BLOCKER_LABELS.test(labeled.label)) {
+          part = labeled.body ? [withFirstLineIndent(block, labeled.body)] : [];
+        }
       } else if (part !== null) {
         part.push(block);
       }
     }
-    if (part !== null) value = part.join(" ");
+    if (part !== null) value = part.join("\n");
   }
   if (value === null) return null;
-  const plain = value
-    .replace(/[*_`]/g, "")
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (plain.length === 0 || NO_BLOCKER.test(openingClause(plain))) return { kind: "none" };
+  const plain = plainBlockerText(value);
+  // A list says nothing blocks only when every item does: `none for now` in
+  // the first item does not answer for a request in the second.
+  const items =
+    field !== undefined && typeof field.value !== "string" ? field.value : listItems(value);
+  const parts = items.length > 1 ? items.map(plainBlockerText) : [plain];
+  if (parts.every(saysNoBlocker)) return { kind: "none" };
   return {
     kind: "open",
     text:
@@ -461,6 +491,61 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
 export function reportBlocker(text: string): string | null {
   const verdict = reportBlockerVerdict(text);
   return verdict?.kind === "open" ? verdict.text : null;
+}
+
+/**
+ * A labeled part's body with the indent of its first line put back when the
+ * body starts on its own line. The label reader trims it, and a list indented
+ * under `**Blockers:**` would otherwise read its second item as nested.
+ */
+function withFirstLineIndent(block: string, body: string): string {
+  const start = block.trimEnd().length - body.length;
+  if (start < 0) return body;
+  const indent = block.slice(block.lastIndexOf("\n", start - 1) + 1, start);
+  return /^[ \t]+$/.test(indent) ? indent + body : body;
+}
+
+/**
+ * The top-level items of a blocker part that is a list and nothing else. A
+ * part that opens with prose is read by its opening clause, whatever list
+ * follows: `none. Files:` with a list of paths is still no blocker, and a
+ * question with a list of options is still a question. A nested item and a
+ * paragraph after the list belong to the item above them.
+ */
+function listItems(value: string): string[] {
+  const lines = value.split("\n").filter((line) => line.trim().length > 0);
+  const first = LIST_MARKER.exec(lines[0] ?? "");
+  if (first === null) return [];
+  const items: string[] = [];
+  for (const line of lines) {
+    const marker = LIST_MARKER.exec(line);
+    if (marker !== null && marker[1]!.length <= first[1]!.length) {
+      items.push(line.slice(marker[0].length));
+    } else {
+      items[items.length - 1] += `\n${line}`;
+    }
+  }
+  return items;
+}
+
+/** A blocker part as plain text on one line: no emphasis marks, no list markers. */
+function plainBlockerText(value: string): string {
+  // Emphasis marks go, but never inside a link's destination: a thread ID
+  // in `studio://thread/...` may carry `_`, and losing it breaks the link (1772).
+  return value
+    .split(/(\]\([^)\s]*\))/)
+    .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/[*_`]/g, "")))
+    .join("")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Whether a blocker part, as plain text, says nothing blocks the work. */
+function saysNoBlocker(plain: string): boolean {
+  if (plain.length === 0) return true;
+  const opening = openingClause(plain);
+  return NO_BLOCKER.test(opening) && !NO_BLOCKER_TAKEN_BACK.test(plain.slice(opening.length));
 }
 
 /** The words before a blocker part's first clause break; a lone dash stays itself. */

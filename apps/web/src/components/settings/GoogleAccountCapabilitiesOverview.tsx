@@ -1,9 +1,9 @@
 /**
  * Visual capability overview, security boundaries, and 3-gate permission model
- * for Settings > Google account.
+ * for Settings > Persi > Google account.
  *
  * Keeps Google OAuth scopes separate from app-enforced guardrails so users can
- * immediately see what Google grants vs what SpecWithCode blocks.
+ * immediately see what Google grants vs what Persi blocks.
  *
  * @module GoogleAccountCapabilitiesOverview
  */
@@ -24,7 +24,7 @@ export interface GoogleAccountCapabilitiesOverviewProps {
   readonly connected: boolean;
   /** Capabilities granted by Google on the selected (or primary) connected account. */
   readonly grantedServices: ReadonlyArray<GoogleService>;
-  /** `shared` for SpecWithCode's shared client: no mail reading, chosen Drive files, send only. */
+  /** `shared` for Persi's shared client: no mail reading, chosen Drive files, send only. */
   readonly scopeSet?: GoogleScopeSet | undefined;
 }
 
@@ -42,13 +42,11 @@ export function GoogleAccountCapabilitiesOverview(props: GoogleAccountCapabiliti
       data-testid="google-capabilities-overview"
     >
       <div className="flex flex-col gap-0.5">
-        <h3 className="font-medium text-foreground text-sm">
-          {tx("What Google lets SpecWithCode do")}
-        </h3>
+        <h3 className="font-medium text-foreground text-sm">{tx("What Google lets Persi do")}</h3>
         <p className="text-muted-foreground text-xs">
           {scopeSet === "shared"
             ? tx(
-                "SpecWithCode's shared client asks only for these permissions. Reading mail and searching all of Drive need your own OAuth client.",
+                "Persi's shared client asks only for these permissions. Reading mail and searching all of Drive need your own OAuth client.",
               )
             : tx(
                 "Each capability maps to a separate Google permission. Read mail and Draft replies are separate on purpose.",
@@ -114,7 +112,7 @@ export function GoogleAccountCapabilitiesOverview(props: GoogleAccountCapabiliti
             {tx(GOOGLE_SECURITY_BOUNDARIES.notGrantedByGoogle)}
           </li>
           <li>
-            <span className="font-medium text-foreground">{tx("SpecWithCode blocks:")}</span>{" "}
+            <span className="font-medium text-foreground">{tx("Persi blocks:")}</span>{" "}
             {tx(
               scopeSet === "shared"
                 ? GOOGLE_SHARED_SECURITY_NOTE

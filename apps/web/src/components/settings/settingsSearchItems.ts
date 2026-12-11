@@ -104,6 +104,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "storage-reclaim",
+    title: "Reclaim space",
+    to: "/settings/storage",
+    scope: "environment-defaults",
+    searchTerms: [
+      "disk storage free space reclaim app folder warning size large finished worktrees dependency installs node_modules database copies backups before updates scratch folders remove",
+    ],
+  },
+  {
     id: "storage-cleanup-plan",
     title: "What cleanup would remove",
     to: "/settings/storage",
@@ -389,6 +398,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Live voice with OpenAI",
     to: "/settings/percy",
     searchTerms: ["Persi GPT-Live realtime speech OpenAI API key BYOK budget monthly spend limit"],
+    desktopOnly: true,
+  },
+  {
+    id: "locked-phone-voice",
+    title: "Talk while your iPhone is locked",
+    to: "/settings/percy",
+    searchTerms: [
+      "Persi lock screen locked iPhone Apple Watch voice talk without unlocking GPT-Live",
+    ],
     desktopOnly: true,
   },
   {
@@ -1058,7 +1076,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "chrome-browser-extension",
-    title: "SpecWithCode Browser extension",
+    title: "Persi Browser extension",
     to: "/settings/chrome",
     targetId: "chrome-browser-extension",
     searchTerms: [
@@ -1126,7 +1144,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "studio-connect",
     localEnvironmentOnly: true,
-    title: "SpecWithCode Connect",
+    title: "Persi Connect",
     to: "/settings/machines",
     targetId: "connections-environment",
     searchTerms: [

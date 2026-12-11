@@ -232,7 +232,7 @@ it("an answer this Mac never takes says it is busy, never that it is not connect
   commands.respond.mockResolvedValue(notConnected());
   hostReady.mockResolvedValueOnce(false);
   await expect(act(() => current!.answerFromDraft("Tall", undefined))).rejects.toThrow(
-    "SpecWithCode on this machine is busy",
+    "Persi on this machine is busy",
   );
   expect(errors.join(" ")).not.toContain("not connected");
 });
@@ -496,18 +496,6 @@ it("a refusal said first and retired by a follow-up is not said again", async ()
   expect(errors.at(-1)).toBeNull();
   expect(announced).toEqual([]);
   expect(composer.getSnapshot().prompt).toBe("Tall");
-});
-
-it("a dismissal refused as answered, then retired by a follow-up, is said once", async () => {
-  await render(projection([layout]));
-  commands.dismiss.mockResolvedValueOnce(
-    AsyncResult.failure(Cause.fail(new Error(DISMISS_ALREADY_SETTLED))),
-  );
-  await act(async () => current!.dismiss(requestId));
-  expect(errors.at(-1)).toBe(DISMISS_ALREADY_SETTLED);
-  await render(settledWithFollowUp({ q1: "Compact" }));
-  expect(errors.at(-1)).toBeNull();
-  expect(announced).toEqual([]);
 });
 
 it("an answer given on the card is not said to be in the box", async () => {

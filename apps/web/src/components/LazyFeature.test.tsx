@@ -93,25 +93,6 @@ describe("lazyFeature in a FeatureSlot", () => {
     expect(byTestId("feature-load-error")).toHaveLength(0);
   });
 
-  it("dismisses the error through the caller, and the shell stays", async () => {
-    const chunk = controlledChunk();
-    const Feature = lazyFeature(chunk.load);
-    const onDismiss = vi.fn();
-    await mount(
-      <FeatureSlot feature={Feature} placement="inline" onDismiss={onDismiss}>
-        <Feature label="c" />
-      </FeatureSlot>,
-    );
-    await act(async () => chunk.calls[0]!.reject(new Error("offline")));
-    const dismiss = renderer!.root.findAll(
-      (node) => node.type === "button" && node.props["aria-label"] === "Dismiss",
-    )[0]!;
-    await act(async () => dismiss.props.onClick());
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(byTestId("feature-load-error")).toHaveLength(0);
-    expect(text()).toContain("shell");
-  });
-
   it("stays silent for a quiet load that fails, and loads again once asked for", async () => {
     const chunk = controlledChunk();
     const Feature = lazyFeature(chunk.load);

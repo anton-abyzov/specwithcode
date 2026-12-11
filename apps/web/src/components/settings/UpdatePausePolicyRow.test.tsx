@@ -210,7 +210,7 @@ describe("UpdatePausePolicyRow", () => {
       expect.objectContaining({
         type: "error",
         description:
-          "Minisforum runs a SpecWithCode version without this setting. Update Minisforum first.",
+          "Minisforum runs a Persi version without this setting. Update Minisforum first.",
       }),
     );
   });
@@ -222,7 +222,7 @@ describe("UpdatePausePolicyRow", () => {
     expect(toggle().props.disabled).toBe(true);
     expect(toggle().props["aria-checked"]).toBe(false);
     expect(text()).toContain(
-      "Minisforum runs a SpecWithCode version without this setting. Update Minisforum first.",
+      "Minisforum runs a Persi version without this setting. Update Minisforum first.",
     );
     expect(text()).not.toContain("An update waits");
     await act(async () => {

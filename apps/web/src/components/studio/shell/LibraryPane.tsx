@@ -33,7 +33,7 @@ import {
   PresentationIcon,
   RotateCwIcon,
   SearchIcon,
-  SparklesIcon,
+  ShapesIcon,
 } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 
@@ -107,7 +107,7 @@ function typed(row: LibraryRow) {
 }
 
 function RowIcon({ row }: { row: LibraryRow }) {
-  if (row.id === ARTIFACTS_ROW) return <SparklesIcon aria-hidden />;
+  if (row.id === ARTIFACTS_ROW) return <ShapesIcon aria-hidden />;
   if (row.id === DESIGNS_ROW) return <PaletteIcon aria-hidden />;
   if (row.kind === "design")
     return row.design?.kind === "slides" ? (

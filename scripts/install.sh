@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs SpecWithCode from its own GitHub release and runs it as a background service, on
+# Installs Persi from its own GitHub release and runs it as a background service, on
 # macOS with Apple silicon and on Linux (x64 or arm64, glibc, systemd user services).
 #
 #   curl -fsSL https://github.com/anton-abyzov/specwithcode/releases/latest/download/install.sh | bash
@@ -27,8 +27,8 @@ usage() {
 Usage: install.sh [--join --coordinator ID] [--no-service] [--standalone] [--dry-run] [--version V]
                   [--node PATH]
 
-Installs SpecWithCode from its GitHub release, puts `specwithcode` (and its other name,
-`specweave-studio`) in ~/.local/bin and starts it as a background service. To prepare a
+Installs Persi from its GitHub release, puts `specwithcode` (and its other names,
+`persi` and `specweave-studio`) in ~/.local/bin and starts it as a background service. To prepare a
 new machine as a worker (git, Tailscale, gh, Claude Code, Codex and this service, all at
 pinned, checksum-verified versions), run `specwithcode provision` afterwards.
 
@@ -43,7 +43,7 @@ pinned, checksum-verified versions), run `specwithcode provision` afterwards.
                   (otherwise the app is reused)
   --dry-run       show what would happen; downloads only SHA256SUMS and changes nothing
   --version V     install exactly version V (default: the newest release on the channel)
-  --node PATH     run SpecWithCode with this Node.js 22 (22.20 or a later 22.x) instead of
+  --node PATH     run Persi with this Node.js 22 (22.20 or a later 22.x) instead of
                   a private Node.js 22.20.0 from nodejs.org
   -h, --help      show this help
 
@@ -52,7 +52,7 @@ Environment:
   STUDIO_VERSION           same as --version
   STUDIO_NODE              same as --node
   STUDIO_INSTALL_STANDALONE  1 is the same as --standalone
-  STUDIO_HOME              SpecWithCode home (default ~/.specwithcode; a legacy
+  STUDIO_HOME              Persi home (default ~/.specwithcode; a legacy
                            ~/.specweave-studio that still holds a profile keeps precedence)
   STUDIO_INSTALL_BIN_DIR   where the two command links go (default ~/.local/bin)
   STUDIO_RELEASE_BASE_URL  HTTPS mirror of releases/download (default: the app's GitHub releases)
@@ -177,7 +177,7 @@ main() {
   case "$(uname -s)" in
     Darwin) platform="darwin" ;;
     Linux) platform="linux" ;;
-    *) fail "SpecWithCode publishes no command-line build for $(uname -s); use macOS or Linux" ;;
+    *) fail "Persi publishes no command-line build for $(uname -s); use macOS or Linux" ;;
   esac
   case "$(uname -m)" in
     arm64 | aarch64) arch="arm64" ;;
@@ -189,7 +189,7 @@ main() {
     darwin-arm64) node_sha256="cc04a76a09f79290194c0646f48fec40354d88969bec467789a5d55dd097f949" ;;
     linux-x64) node_sha256="eeaccb0378b79406f2208e8b37a62479c70595e20be6b659125eb77dd1ab2a29" ;;
     linux-arm64) node_sha256="4181609e03dcb9880e7e5bf956061ecc0503c77a480c6631d868cb1f65a2c7dd" ;;
-    darwin-x64) fail "there is no SpecWithCode build for Intel Macs; build it from source (docs/user/install.md#build-from-source)" ;;
+    darwin-x64) fail "there is no Persi build for Intel Macs; build it from source (docs/user/install.md#build-from-source)" ;;
   esac
   if [ "$platform" = linux ]; then
     if [ -f /etc/alpine-release ] || { ldd --version 2>&1 | grep -qi musl; }; then
@@ -209,7 +209,7 @@ main() {
   # Checked before the download, so a missing sign-in is fixed before waiting for it.
   if "$join"; then ensure_tailscale; fi
 
-  # A desktop app or managed service already running SpecWithCode here is used as it is.
+  # A desktop app or managed service already running Persi here is used as it is.
   find_existing_install
   if [ -n "$existing" ]; then
     use_existing_install
@@ -232,7 +232,7 @@ main() {
   fetch_status=0
   fetch "${base_url}/v${version}/SHA256SUMS" "${scratch}/SHA256SUMS" || fetch_status=$?
   if [ "$fetch_status" -eq 44 ]; then
-    fail "SpecWithCode ${version} has no SHA256SUMS at ${base_url}/v${version}; is it a published release?"
+    fail "Persi ${version} has no SHA256SUMS at ${base_url}/v${version}; is it a published release?"
   elif [ "$fetch_status" -ne 0 ]; then
     fail "could not download the release checksums"
   fi
@@ -245,7 +245,7 @@ main() {
     archive_pattern="studio-${escaped_version}-linux-${arch}-[0-9a-f]\{12\}\.tar\.gz"
   fi
   matches="$(sed -n "s/^\([0-9a-fA-F]\{64\}\) [ *]\(${archive_pattern}\)$/\1 \2/p" "${scratch}/SHA256SUMS")"
-  [ -n "$matches" ] || fail "SpecWithCode ${version} publishes no server archive for ${platform}-${arch}"
+  [ -n "$matches" ] || fail "Persi ${version} publishes no server archive for ${platform}-${arch}"
   [ "$(printf '%s\n' "$matches" | wc -l | tr -d ' ')" = 1 ] ||
     fail "SHA256SUMS lists more than one ${platform}-${arch} archive"
   archive_sha256="$(printf '%s' "$matches" | cut -d' ' -f1 | tr 'A-F' 'a-f')"
@@ -282,7 +282,7 @@ setup_output() {
     muted="$(printf '\033[2m')"; accent="$(printf '\033[94m')"; green="$(printf '\033[32m')"
   fi
   if "$interactive"; then
-    printf '\n  %sSpecWithCode%s\n' "$bold" "$reset" >&2
+    printf '\n  %sPersi%s\n' "$bold" "$reset" >&2
     printf '  %sinstaller%s\n\n' "$muted" "$reset" >&2
   fi
 }
@@ -454,11 +454,11 @@ resolve_version() {
   fi
   version="${version#v}"
   printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' ||
-    fail "${version} is not a SpecWithCode version"
+    fail "${version} is not a Persi version"
   case "$version" in
     *-preview.*)
       printf '%s\n' \
-        "SpecWithCode ${version} is a preview build." \
+        "Persi ${version} is a preview build." \
         "  Preview builds are cut by maintainers from unreleased branches to exercise the release" \
         "  pipeline. They can be broken, receive no fixes, and are never offered as updates." \
         "  Set STUDIO_CHANNEL=stable (the default) for a supported build." >&2
@@ -511,16 +511,42 @@ wrapper_kind() {
   esac
 }
 
-# Sets existing to "managed" or "desktop" when SpecWithCode already runs on this machine, and
+# One string value of the desktop app's Info.plist: PlistBuddy where macOS has it, else the XML.
+plist_value() {
+  [ -f "$1/Contents/Info.plist" ] || return 0
+  if [ -x /usr/libexec/PlistBuddy ]; then
+    # It prints its errors on stdout: keep the output only when it succeeded.
+    plist_out="$(/usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null)" &&
+      printf '%s\n' "$plist_out" || true
+  else
+    sed -n "/<key>$2<\/key>/{n;s/^[[:space:]]*<string>\([^<]*\)<\/string>[[:space:]]*\$/\1/p;}" \
+      "$1/Contents/Info.plist" 2>/dev/null | head -n 1
+  fi
+}
+
+# The desktop app's executable: the one its Info.plist names, else Persi or SpecWithCode. An  # persi-rename-keep
+# update renames the bundle on its first launch, so SpecWithCode.app may hold Persi for a while.
+app_executable() {
+  for candidate in "$(plist_value "$1" CFBundleExecutable)" Persi SpecWithCode; do
+    case "$candidate" in '' | . | .. | */*) continue ;; esac
+    if [ -f "$1/Contents/MacOS/${candidate}" ] && [ -x "$1/Contents/MacOS/${candidate}" ]; then
+      printf '%s\n' "$1/Contents/MacOS/${candidate}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Sets existing to "managed" or "desktop" when Persi already runs on this machine, and
 # existing_cli to a command line that reaches it.
 find_existing_install() {
   existing='' existing_cli='' existing_reason=''
   # The fleet installer always writes its wrappers to ~/.local/bin, whatever bin_dir is here.
   for dir in "$bin_dir" "$HOME/.local/bin"; do
-    for name in specwithcode specweave-studio; do
+    for name in specwithcode specweave-studio persi; do
       if [ "$(wrapper_kind "${dir}/${name}")" = managed ]; then
         existing=managed existing_cli="${dir}/${name}"
-        existing_reason="a managed SpecWithCode install already provides ${dir}/${name}"
+        existing_reason="a managed Persi install already provides ${dir}/${name}"
         return 0
       fi
     done
@@ -532,16 +558,21 @@ find_existing_install() {
       com.specweave.studio.service.plist | *.updater.plist) ;;
       *)
         existing=managed
-        existing_reason="a managed SpecWithCode service already runs on this Mac (${plist##*/})"
+        existing_reason="a managed Persi service already runs on this Mac (${plist##*/})"
         return 0 ;;
     esac
   done
   # --standalone installs the command-line build next to the app instead of reusing it.
   "$standalone" && return 0
-  for app in /Applications/SpecWithCode.app "$HOME/Applications/SpecWithCode.app"; do
-    if [ -x "${app}/Contents/MacOS/SpecWithCode" ]; then
+  for app in /Applications/Persi.app "$HOME/Applications/Persi.app" \
+    /Applications/SpecWithCode.app "$HOME/Applications/SpecWithCode.app"; do
+    # Persi is a common name: that bundle counts only with this app's bundle id.
+    case "$app" in
+      */Persi.app) [ "$(plist_value "$app" CFBundleIdentifier)" = com.specweave.studio ] || continue ;;
+    esac
+    if app_executable "$app" >/dev/null; then
       existing=desktop existing_app="$app"
-      existing_reason="the SpecWithCode desktop app (${app}) runs SpecWithCode on this Mac"
+      existing_reason="the Persi desktop app (${app}) runs Persi on this Mac"
       return 0
     fi
   done
@@ -551,7 +582,7 @@ find_existing_install() {
 # runs, so `fleet invite` mints the token with matching code.
 existing_command() {
   if [ "$existing" = desktop ]; then
-    ELECTRON_RUN_AS_NODE=1 STUDIO_CLI_NAME=specwithcode "${existing_app}/Contents/MacOS/SpecWithCode" \
+    ELECTRON_RUN_AS_NODE=1 STUDIO_CLI_NAME=specwithcode "$(app_executable "$existing_app")" \
       "${existing_app}/Contents/Resources/app.asar/apps/server/dist/bin.mjs" "$@"
   else
     "$existing_cli" "$@"
@@ -560,7 +591,7 @@ existing_command() {
 
 use_existing_install() {
   if [ "$existing" = desktop ]; then
-    invite_command="$(build_invite_command "${existing_app}/Contents/MacOS/SpecWithCode" \
+    invite_command="$(build_invite_command "$(app_executable "$existing_app")" \
       "${existing_app}/Contents/Resources/app.asar/apps/server/dist/bin.mjs")"
   elif [ -n "$existing_cli" ]; then
     invite_command="$(build_invite_command "$existing_cli")"
@@ -587,7 +618,7 @@ use_existing_install() {
   staging='' node_staging='' download_pid=''
   trap 'cleanup_on_exit' EXIT
   if [ "$existing" = desktop ]; then
-    printf '  Using the desktop app'"'"'s server; open SpecWithCode first if it is not running.\n' >&2
+    printf '  Using the desktop app'"'"'s server; open Persi first if it is not running.\n' >&2
   fi
   run_invite 1 existing_command
   print_join_next_step
@@ -599,18 +630,24 @@ use_existing_install() {
 check_launchers() {
   for name in specwithcode specweave-studio; do
     launcher="${bin_dir}/${name}"
-    [ -e "$launcher" ] || [ -L "$launcher" ] || continue
-    [ "$(wrapper_kind "$launcher")" != ours ] || continue
-    if [ -L "$launcher" ]; then
-      case "$(readlink "$launcher" 2>/dev/null | tr -s /)" in
-        "${versions_dir}/"*) continue ;;
-        # A link written before the home moved still targets the linked legacy root.
-        "$(printf '%s' "$legacy_home" | tr -s /)/runtime/versions/"*)
-          if [ -z "${STUDIO_HOME:-}" ] && [ -L "$legacy_home" ]; then continue; fi ;;
-      esac
-    fi
-    fail "${launcher} already exists and is not a SpecWithCode launcher for ${studio_home}; move it, or set STUDIO_INSTALL_BIN_DIR to another directory"
+    launcher_replaceable "$launcher" ||
+      fail "${launcher} already exists and is not a Persi launcher for ${studio_home}; move it, or set STUDIO_INSTALL_BIN_DIR to another directory"
   done
+}
+
+# True when nothing is at the path or it holds a launcher check_launchers accepts as ours.
+launcher_replaceable() {
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  [ "$(wrapper_kind "$1")" != ours ] || return 0
+  if [ -L "$1" ]; then
+    case "$(readlink "$1" 2>/dev/null | tr -s /)" in
+      "${versions_dir}/"*) return 0 ;;
+      # A link written before the home moved still targets the linked legacy root.
+      "$(printf '%s' "$legacy_home" | tr -s /)/runtime/versions/"*)
+        if [ -z "${STUDIO_HOME:-}" ] && [ -L "$legacy_home" ]; then return 0; fi ;;
+    esac
+  fi
+  return 1
 }
 
 # The background service needs systemd user services on Linux.
@@ -819,7 +856,7 @@ print_plan() {
   else
     printf '  Install:   %s\n' "$target_dir"
   fi
-  printf '  Commands:  %s/specwithcode, %s/specweave-studio\n' "$bin_dir" "$bin_dir"
+  printf '  Commands:  %s/specwithcode, %s/persi, %s/specweave-studio\n' "$bin_dir" "$bin_dir" "$bin_dir"
   if [ -n "$service_skip" ]; then
     printf '  Service:   not installed, because %s\n' "$service_skip"
   else
@@ -868,7 +905,7 @@ manifest_value() {  # manifest_value FILE KEY: a top-level string of studio-mani
 install_runtime() {
   if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ] &&
     [ -x "$entry" ]; then
-    step "SpecWithCode ${version} is already downloaded."
+    step "Persi ${version} is already downloaded."
     # The installer's own launcher follows a changed Node.js; any other executable stays as it is.
     if grep -q '^# specwithcode-install launcher' "$entry" 2>/dev/null; then
       render_entry "$target_dir" > "${entry}.new"
@@ -880,18 +917,18 @@ install_runtime() {
   mkdir -p "$versions_dir"
   staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
   clear_line
-  printf '  %sInstalling%s SpecWithCode %s%s%s\n\n' "$muted" "$reset" "$bold" "$version" "$reset" >&2
+  printf '  %sInstalling%s Persi %s%s%s\n\n' "$muted" "$reset" "$bold" "$version" "$reset" >&2
   step "Downloading..."
   download "${base_url}/v${version}/${archive}" "${scratch}/${archive}" || fail "could not download ${archive}"
 
   step "Verifying the download..."
   [ "$(checksum "${scratch}/${archive}")" = "$archive_sha256" ] || fail "checksum mismatch for ${archive}"
 
-  step "Extracting SpecWithCode..."
+  step "Extracting Persi..."
   tar -xzf "${scratch}/${archive}" -C "$staging"
   rm -f "${scratch}/${archive}"
   manifest="${staging}/studio-manifest.json"
-  [ -f "$manifest" ] && [ -f "${staging}/bin.mjs" ] || fail "${archive} is not a SpecWithCode server archive"
+  [ -f "$manifest" ] && [ -f "${staging}/bin.mjs" ] || fail "${archive} is not a Persi server archive"
   [ "$(manifest_value "$manifest" version)" = "$version" ] &&
     [ "$(manifest_value "$manifest" platform)" = "$platform" ] &&
     [ "$(manifest_value "$manifest" arch)" = "$arch" ] ||
@@ -900,7 +937,7 @@ install_runtime() {
   render_entry "$target_dir" > "${staging}/specweave-studio"
   chmod 755 "${staging}/specweave-studio"
   reported="$("$node" "${staging}/bin.mjs" --version 2>/dev/null)" ||
-    fail "SpecWithCode ${version} does not start with ${node}"
+    fail "Persi ${version} does not start with ${node}"
   case "$reported" in *"v${version}") ;; *) fail "the downloaded archive reports ${reported}, not ${version}" ;; esac
   printf '%s\n' "$version" > "${staging}/.install-complete"
 
@@ -962,8 +999,33 @@ install_launchers() {
   mv -f "${bin_dir}/.specwithcode.install-new" "${bin_dir}/specwithcode"
   mv -f "${bin_dir}/.specweave-studio.install-new" "${bin_dir}/specweave-studio"
   "${bin_dir}/specwithcode" --version >/dev/null 2>&1 || fail "${bin_dir}/specwithcode does not run"
+  install_persi_launcher
   clear_line
-  printf '  %sInstalled SpecWithCode %s%s\n' "$green" "$version" "$reset" >&2
+  printf '  %sInstalled Persi %s%s\n' "$green" "$version" "$reset" >&2
+  if [ -n "$persi_note" ]; then printf '  %s\n' "$persi_note" >&2; fi
+}
+
+# `persi`: the same launcher under the new name, best effort. It is written where nothing is at
+# that name (a hard link, which never replaces anything) or over a launcher of ours; another
+# program's persi stays, and nothing here fails the install.
+install_persi_launcher() {
+  persi_note=''
+  persi="${bin_dir}/persi"
+  if ! launcher_replaceable "$persi"; then
+    persi_note="${persi} belongs to another program and was left as it is; use specwithcode."
+    return 0
+  fi
+  rm -f "${bin_dir}/.persi.install-new"
+  if cp -p "${bin_dir}/specwithcode" "${bin_dir}/.persi.install-new" 2>/dev/null; then
+    if [ -e "$persi" ] || [ -L "$persi" ]; then
+      mv -f "${bin_dir}/.persi.install-new" "$persi" 2>/dev/null && return 0
+    elif ln "${bin_dir}/.persi.install-new" "$persi" 2>/dev/null; then
+      rm -f "${bin_dir}/.persi.install-new"
+      return 0
+    fi
+  fi
+  rm -f "${bin_dir}/.persi.install-new"
+  persi_note="Could not add ${persi}; use specwithcode."
 }
 
 install_service() {
@@ -994,7 +1056,7 @@ run_invite() {
       return 0
     fi
     tries=$((tries + 1))
-    if ! grep -q 'No running SpecWithCode server found' "${scratch}/invite.out" "${scratch}/invite.err" ||
+    if ! grep -qE 'No running (Persi|SpecWithCode) server found' "${scratch}/invite.out" "${scratch}/invite.err" ||
       [ "$tries" -ge "$attempts" ]; then
       clear_line
       cat "${scratch}/invite.out" "${scratch}/invite.err" >&2
@@ -1031,7 +1093,7 @@ print_next_steps() {
   if "$join"; then
     print_join_next_step
   elif [ "$service_state" = installed ]; then
-    printf '  SpecWithCode runs in the background; check it with %sspecwithcode service status%s.\n' "$bold" "$reset" >&2
+    printf '  Persi runs in the background; check it with %sspecwithcode service status%s.\n' "$bold" "$reset" >&2
     printf '  To add this machine to your main one, sign in to Tailscale and run %s%s%s.\n  %s\n\n' "$bold" "$invite_command" "$reset" "$coordinator_help" >&2
   else
     printf '  Run %sspecwithcode%s to start it, or %sspecwithcode service install%s to keep it running.\n\n' "$bold" "$reset" "$bold" "$reset" >&2

@@ -118,7 +118,7 @@ function kindDisplayName(kind: ComposerContextKind): string {
 }
 
 /** `[Image: shot.png; ref=ctx_1]` — readable in place, with the id the payload is keyed by. */
-export function formatComposerContextProviderMarker(
+function formatComposerContextProviderMarker(
   kind: ComposerContextKind,
   label: string,
   contextId: ComposerContextId,

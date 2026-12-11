@@ -1,7 +1,4 @@
-import {
-  RELAY_TUNNEL_RELEASED_MESSAGE,
-  type Discovery,
-} from "@specweave-studio/client-runtime/relay";
+import { type Discovery } from "@specweave-studio/client-runtime/relay";
 import type { AtomCommandResult } from "@specweave-studio/client-runtime/state/runtime";
 import { EnvironmentId, ORCHESTRATION_PROTOCOL_VERSION } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
@@ -22,6 +19,8 @@ const discovery = vi.hoisted(() => ({
   listEnvironments: vi.fn<() => Promise<DiscoveredEnvironments>>(),
 }));
 
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("../devices/ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
 vi.mock("~/state/relay", () => ({
   relayEnvironmentDiscovery: { refresh: discovery.refreshCommand },
 }));
@@ -73,7 +72,6 @@ vi.mock("../ui/toast", () => ({ toastManager: { add: vi.fn() } }));
 vi.mock("../devices/ownDeviceId", () => ({ useOwnDeviceShortId: () => "R2DK" }));
 
 import { inlineCodeShown } from "../devices/inlineApprovalCode";
-import { toastManager } from "../ui/toast";
 import {
   CloudEnvironmentConnectRows,
   type SavedCloudEnvironmentConnection,
@@ -162,40 +160,6 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   vi.useRealTimers();
   vi.unstubAllGlobals();
-});
-
-describe("cloud environment offline reasons", () => {
-  it("tells the user to update a computer whose idle tunnel was removed", async () => {
-    const base = linkedMachines.get(newMachineId)!;
-    const offlineEntry = (offlineReason?: "tunnel_released") => ({
-      ...base,
-      availability: "offline" as const,
-      status: Option.some({
-        environmentId: newMachineId,
-        endpoint: base.environment.endpoint,
-        status: "offline" as const,
-        checkedAt: "2026-09-15T00:00:00Z",
-        error: "Managed endpoint health request failed.",
-        ...(offlineReason ? { offlineReason } : {}),
-      }),
-    });
-    const rowText = () =>
-      renderer!.root.findAllByType("p").flatMap((paragraph) => paragraph.children);
-
-    discovery.listEnvironments.mockResolvedValue(new Map([[newMachineId, offlineEntry()]]));
-    await mount();
-    expect(rowText()).toContain("SpecWithCode Connect · Not added · Offline");
-
-    await act(async () => {
-      publish({
-        environments: new Map([[newMachineId, offlineEntry("tunnel_released")]]),
-        refreshing: false,
-        offline: false,
-        error: Option.none(),
-      });
-    });
-    expect(rowText()).toContain(RELAY_TUNNEL_RELEASED_MESSAGE);
-  });
 });
 
 describe("cloud onboarding discovery", () => {
@@ -448,32 +412,6 @@ describe("cloud onboarding discovery", () => {
   });
 });
 
-describe("adding Connect to a machine saved another way", () => {
-  it("says Connect is another way in that leaves agents alone", async () => {
-    discovery.listEnvironments.mockResolvedValue(linkedMachines);
-    vi.mocked(toastManager.add).mockClear();
-    await mount(true, [
-      {
-        environmentId: newMachineId,
-        connection: { phase: "connected", error: null, traceId: null },
-        relayManaged: false,
-      },
-    ]);
-    const addRoute = renderer!.root
-      .findAllByType("button")
-      .find((button) => button.children.includes("Add route"));
-    await act(async () => {
-      await addRoute!.props.onClick();
-    });
-    expect(toastManager.add).toHaveBeenCalledWith({
-      type: "success",
-      title: "Another way to reach Work laptop",
-      description:
-        "This app can now also open Work laptop through SpecWithCode Connect. It doesn't change what agents can do.",
-    });
-  });
-});
-
 describe("a machine waiting to approve this device (1416)", () => {
   const waitingOn = (
     connection: SavedCloudEnvironmentConnection["connection"],
@@ -491,7 +429,7 @@ describe("a machine waiting to approve this device (1416)", () => {
     await mount(true, [
       waitingOn({
         phase: "reconnecting",
-        error: "Open SpecWithCode on Work laptop and type this code: ABC234",
+        error: "Open Persi on Work laptop and type this code: ABC234",
         traceId: null,
         deviceApprovalCode: "ABC234",
       }),
@@ -500,7 +438,7 @@ describe("a machine waiting to approve this device (1416)", () => {
     expect(text()).not.toContain("Reconnecting");
     expect(text()).toContain("ABC234");
     expect(text()).toContain(
-      "Open SpecWithCode on {machine} and type this code:".replace("{machine}", "Work laptop"),
+      "Open Persi on {machine} and type this code:".replace("{machine}", "Work laptop"),
     );
     expect(text()).toContain("R2DK");
     const buttons = renderer!.root.findAllByType("button").map((button) => button.props.children);
@@ -521,7 +459,7 @@ describe("a machine waiting to approve this device (1416)", () => {
           savedEnvironments={[
             waitingOn({
               phase: "reconnecting",
-              error: "Open SpecWithCode on Work laptop and type this code: XYZ789",
+              error: "Open Persi on Work laptop and type this code: XYZ789",
               traceId: null,
               deviceApprovalCode: "XYZ789",
             }),
@@ -540,21 +478,11 @@ describe("a machine waiting to approve this device (1416)", () => {
   it("shows no code when the machine turned this device away, and names the refusal", async () => {
     discovery.listEnvironments.mockResolvedValue(linkedMachines);
     const refusal =
-      "Work laptop turned this device away. Ask again tomorrow, or approve it in SpecWithCode on Work laptop.";
+      "Work laptop turned this device away. Ask again tomorrow, or approve it in Persi on Work laptop.";
     await mount(true, [waitingOn({ phase: "reconnecting", error: refusal, traceId: null })]);
     expect(text()).not.toContain("Waiting for approval");
     expect(text()).not.toContain("data-device-waiting-code");
     expect(inlineCodeShown(newMachineId)).toBe(false);
     expect(paragraphs().join(" ")).toContain(refusal);
-  });
-
-  it("shows no code when too many devices wait on the machine, and says so", async () => {
-    discovery.listEnvironments.mockResolvedValue(linkedMachines);
-    const full =
-      "Too many devices are waiting for approval on Work laptop. Try again in a few minutes.";
-    await mount(true, [waitingOn({ phase: "reconnecting", error: full, traceId: null })]);
-    expect(text()).not.toContain("Waiting for approval");
-    expect(inlineCodeShown(newMachineId)).toBe(false);
-    expect(paragraphs().join(" ")).toContain(full);
   });
 });

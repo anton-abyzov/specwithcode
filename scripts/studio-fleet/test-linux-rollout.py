@@ -490,6 +490,25 @@ def tool(path, body):
     return str(path)
 
 
+class LinuxDebNames(unittest.TestCase):
+    """The release's .deb under either name: Persi-<v>-<arch>.deb from the rename on, SpecWithCode-<v>-<arch>.deb
+    before it; the name SHA256SUMS-windows-linux lists reaches the worker script."""
+
+    def test_each_arch_takes_the_name_its_sums_list(self):
+        import desktop_app_rollout
+        sums = ('%s  Persi-%s-amd64.deb\n%s  SpecWithCode-%s-arm64.deb\n%s  SpecWithCode-amd64.deb\n'
+                % ('a' * 64, NEW_APP, 'b' * 64, NEW_APP, 'c' * 64)).encode()
+        debs, _source = desktop_app_rollout.linux_debs(NEW_APP, 'o/r', lambda url: sums)
+        self.assertEqual(debs, {'amd64': ('Persi-%s-amd64.deb' % NEW_APP, 'a' * 64),
+                                'arm64': ('SpecWithCode-%s-arm64.deb' % NEW_APP, 'b' * 64)})
+        program = desktop_app_rollout.LinuxDesktopApp(NEW_APP, repo='o/r').program(debs)
+        self.assertIn('\nDEB_AMD64=Persi-%s-amd64.deb\nDEB_ARM64=SpecWithCode-%s-arm64.deb\n' % (NEW_APP, NEW_APP),
+                      program)
+        with self.assertRaises(desktop_app_rollout.DesktopAppError) as caught:
+            desktop_app_rollout.linux_debs(NEW_APP, 'o/r', lambda url: ('%s  Persi-amd64.deb\n' % ('a' * 64)).encode())
+        self.assertIn('lists no Persi or SpecWithCode .deb for %s' % NEW_APP, str(caught.exception))
+
+
 @unittest.skipUnless(sys.platform.startswith('linux'), 'reads /proc, as on a Linux worker')
 class LinuxDesktopScript(unittest.TestCase):
     """desktop_app_update_linux.sh against fake dpkg, polkit, pkexec, systemd-run and helper tools."""
@@ -589,6 +608,17 @@ class LinuxDesktopScript(unittest.TestCase):
         deb = self.dir / 'cache' / ('SpecWithCode-%s-amd64.deb' % NEW_APP)
         self.assertIn('helper %s %s.asc' % (deb, deb), log)
         self.assertFalse(deb.exists())  # The cache is emptied once the version is read back.
+
+    def test_a_persi_named_deb_is_fetched_by_the_name_given_and_a_wrong_name_refused(self):
+        name = 'Persi-%s-amd64.deb' % NEW_APP
+        code, last, log = self.run_script(DEB_AMD64=name)
+        self.assertEqual((code, last), (0, 'RESULT before=%s after=%s how=helper relaunched=no' % (OLD_APP, NEW_APP)))
+        self.assertIn('curl https://github.com/anton-abyzov/specwithcode/releases/download/v%s/%s' % (NEW_APP, name), log)
+        self.assertIn('helper %s' % (self.dir / 'cache' / name), log)
+        self.state.write_text(OLD_APP)
+        code, last, _log = self.run_script(DEB_AMD64='Persi-1.0.1-amd64.deb')
+        self.assertEqual(code, 2)
+        self.assertIn('must be Persi-%s-amd64.deb or SpecWithCode-%s-amd64.deb' % (NEW_APP, NEW_APP), last)
 
     def test_a_running_app_is_quit_installed_under_and_reopened(self):
         app = self.app()

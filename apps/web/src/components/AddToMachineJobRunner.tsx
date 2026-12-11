@@ -320,7 +320,7 @@ async function runJob(job: AddToMachineJob, context: RunContext): Promise<void> 
         stackedThreadToast({
           type: "warning",
           title: `${title} is not fully copied to ${destName}`,
-          description: `${found.path} has no checked-out files yet. SpecWithCode checks again the next time it opens.`,
+          description: `${found.path} has no checked-out files yet. Persi checks again the next time it opens.`,
         }),
       );
       return;
@@ -337,7 +337,7 @@ async function runJob(job: AddToMachineJob, context: RunContext): Promise<void> 
           type: "warning",
           title: `Extra files were not copied to ${destName}`,
           description: transient
-            ? `${messageOf(cause)} SpecWithCode tries again the next time it opens.`
+            ? `${messageOf(cause)} Persi tries again the next time it opens.`
             : messageOf(cause),
         }),
       );
@@ -385,7 +385,7 @@ async function runJob(job: AddToMachineJob, context: RunContext): Promise<void> 
         type: "error",
         title: `${title} on ${destName} is not linked yet`,
         description: transient
-          ? `${messageOf(cause, "Linking stopped.")} SpecWithCode tries again the next time it opens.`
+          ? `${messageOf(cause, "Linking stopped.")} Persi tries again the next time it opens.`
           : messageOf(cause, "Linking stopped."),
         actionProps: { children: "Link…", onClick: openReview },
       }),

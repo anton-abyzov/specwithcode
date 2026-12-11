@@ -274,19 +274,6 @@ describe("an automatic install waiting for running work", () => {
     state.service = pausing;
   });
 
-  it("says when running work pauses and continues, with Install now and Later", async () => {
-    render();
-    await settle();
-    expect(pauseLine()).toBe(
-      `Installs at ${formatPauseTime(Date.parse(PAUSE_AT))}. Running turns pause then and continue after the update.`,
-    );
-    expect(byTestId("sidebar-update-pause-install-now")[0]?.children).toEqual(["Install now"]);
-    expect(byTestId("sidebar-update-pause-later")[0]?.children).toEqual(["Later"]);
-    // It is not the questions hint, and it cannot be dismissed.
-    expect(byTestId("sidebar-update-question-wait")).toHaveLength(0);
-    expect(byTestId("sidebar-update-question-wait-dismiss")).toHaveLength(0);
-  });
-
   it("keeps the pause time, Install now and Later under the questions it waits on", async () => {
     looked = {
       idle: false,

@@ -29,7 +29,7 @@ export const synchronizeAcpPermissions = Effect.fn("synchronizeAcpPermissions")(
       new AcpRequestError({
         method: "session/set_config_option",
         code: -32602,
-        errorMessage: `Cannot synchronize provider Allow All with SpecWithCode access mode (${runtimeMode}): ${detail}. Retry after checking the provider permission settings.`,
+        errorMessage: `Cannot synchronize provider Allow All with Persi access mode (${runtimeMode}): ${detail}. Retry after checking the provider permission settings.`,
       });
     if (value === undefined) return yield* failure("unsupported permission values");
     if (option.currentValue === value) continue;

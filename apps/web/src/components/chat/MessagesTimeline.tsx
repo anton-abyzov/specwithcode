@@ -79,7 +79,7 @@ import {
   type ToolActivityIcon,
 } from "@specweave-studio/contracts";
 import { parseScopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtime/environment";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomValueWhileShown } from "../../state/shownPage";
 import { environmentThreadDetails } from "../../state/threads";
 import { UserMessageExecutionOrigin, UserMessageProvenance } from "./UserMessageProvenance";
 import { RelayedMessage, type RelayedMessageSource } from "../studio/RelayedMessage";
@@ -129,6 +129,7 @@ import { toolActivityFaviconUrl } from "@specweave-studio/shared/favicon";
 import { formatDuration, thoughtLabel } from "@specweave-studio/shared/orchestrationTiming";
 import { getProjectFaviconCacheKey } from "@specweave-studio/shared/projectFavicon";
 import { claudeSkillInvocation } from "@specweave-studio/shared/toolActivity";
+import { SkillUseVersionTag } from "./SkillUseVersionTag";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   createContext,
@@ -181,7 +182,7 @@ import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown, { ChatMarkdownAssetImage } from "../ChatMarkdown";
 import { ThreadRoutineRun } from "./ThreadRoutineRun";
 import { ReasoningPreviewMarkdown } from "./reasoningPreview";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiGlyph } from "../PersiGlyph";
 import { ThreadContextChip } from "../ThreadContextChip";
 import {
   BotIcon,
@@ -3395,7 +3396,7 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>SpecWithCode</MessageAuthorHeading>
+        <MessageAuthorHeading>Persi</MessageAuthorHeading>
         <AssistantCitationSource
           messageId={row.message.id}
           {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
@@ -4031,10 +4032,11 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
   const members = (row.subagents ?? [row.projectedItem]).flatMap(({ item }) =>
     item.type === "subagent" ? [item] : [],
   );
-  const liveAgents = useAtomValue(
+  const liveAgents = useAtomValueWhileShown(
     environmentThreadDetails.threadAtom(
       scopeThreadRef(ctx.activeThreadEnvironmentId, row.projectedItem.item.threadId),
     ),
+    undefined,
     (thread) => thread?.projection.subagents,
   );
   const agents = members.map((item) => {
@@ -6475,7 +6477,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "device":
       return <SmartphoneIcon className={className} aria-hidden />;
     case "studio-code":
-      return <StudioWordmark className={className} aria-hidden />;
+      return <PersiGlyph tone="mono" className={className} />;
     case "check":
       return <CheckIcon className={className} aria-hidden />;
     case "circle-alert":
@@ -7349,6 +7351,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
           ) : null}
           {outcomeChip ? <WorkEntryOutcomeChip chip={outcomeChip} /> : null}
+          <SkillUseVersionTag item={payload} />
           {copyText ? (
             <Button
               size="icon-micro"

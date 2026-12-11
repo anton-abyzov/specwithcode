@@ -1,6 +1,6 @@
 # Design guidelines
 
-SpecWithCode has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
+Persi has one set of design tokens for the web app and the desktop window that wraps it. They live in `apps/web/src/styles/base.css` (typefaces, type scale, corner scale, shadows) and `apps/web/src/index.css` (colors, per theme). Every stylesheet and component reads those tokens. Nothing defines its own font stack, size, corner or status color.
 
 `apps/web/src/designTokens.guard.test.ts` fails when a stylesheet or component goes around the tokens. Run it with `node ../../node_modules/vite-plus/bin/vp test run src/designTokens.guard.test.ts` from `apps/web`.
 
@@ -14,11 +14,11 @@ SpecWithCode has one set of design tokens for the web app and the desktop window
 
 - Interface headings are sans. A model name, a provider name, a page title and an empty-state heading are interface text.
 - A count, a badge or a stat is sans with `tabular-nums` when digits must line up. Mono is not a style for small labels.
-- Settings > Appearance overrides `--font-sans` and `--font-mono` at runtime. A font stack written anywhere else ignores that setting, which is why stacks live only in the token sheet. `appearanceFonts.ts` mirrors the default sans and mono stacks; change both together.
+- Settings > App > Appearance overrides `--font-sans` and `--font-mono` at runtime. A font stack written anywhere else ignores that setting, which is why stacks live only in the token sheet. `appearanceFonts.ts` mirrors the default sans and mono stacks; change both together.
 
 ## Type scale
 
-Sizes are in rem, so Settings > Appearance > interface size scales all of them.
+Sizes are in rem, so Settings > App > Appearance > interface size scales all of them.
 
 | Token            | Class          | Size at 16px | Use it for                                        |
 | ---------------- | -------------- | ------------ | ------------------------------------------------- |
@@ -57,18 +57,22 @@ Every step follows `--radius`, which is smaller on Windows and Linux so corners 
 
 Colors come from the semantic tokens in `index.css`, which every theme and both light and dark modes redefine.
 
-| Meaning              | Text                      | Fill or dot      |
-| -------------------- | ------------------------- | ---------------- |
-| Default text         | `text-foreground`         |                  |
-| Secondary text       | `text-muted-foreground`   | `bg-muted`       |
-| Lines                | `border-border`           |                  |
-| Accent, selection    | `text-primary`            | `bg-primary`     |
-| Done, healthy        | `text-success-foreground` | `bg-success`     |
-| Waiting, caution     | `text-warning-foreground` | `bg-warning`     |
-| Failed               | `text-error-foreground`   | `bg-error`       |
-| Destructive action   | `text-destructive`        | `bg-destructive` |
-| Information, running | `text-info-foreground`    | `bg-info`        |
-| New, update, merged  | `text-update-foreground`  | `bg-update`      |
+| Meaning              | Text                        | Fill or dot      |
+| -------------------- | --------------------------- | ---------------- |
+| Default text         | `text-foreground`           |                  |
+| Secondary text       | `text-muted-foreground`     | `bg-muted`       |
+| Lines                | `border-border`             |                  |
+| Actions, links       | `text-primary`              | `bg-primary`     |
+| Done, healthy        | `text-success-foreground`   | `bg-success`     |
+| Waiting, caution     | `text-warning-foreground`   | `bg-warning`     |
+| Failed               | `text-error-foreground`     | `bg-error`       |
+| Destructive action   | `text-destructive`          | `bg-destructive` |
+| Information, running | `text-info-foreground`      | `bg-info`        |
+| New, update, merged  | `text-update-foreground`    | `bg-update`      |
+| Active, selected     | `text-gold`                 | `bg-gold`        |
+| Gold badge           | `text-gold-fill-foreground` | `bg-gold-fill`   |
+
+- Iris (`--primary`) is for actions, links and focus. Gold (`--gold`, Weave's `wv-accent`) is for active, selected and highlighted states, badges and markers; never a button, a link or a status. A selected row may sit on `bg-gold-surface` with `text-foreground`, and a gold label on it uses `text-gold-strong`. In light mode `--gold-fill` is only a badge ground under `text-gold-fill-foreground`: it is under 3:1 on light surfaces, so markers and text use `--gold`.
 
 - No raw palette classes (`text-emerald-600`, `bg-amber-500`) and no hex for a status or a tone. A token already switches between light and dark, so no `dark:` pair is needed.
 - A wash is the token with alpha: `bg-success/12`, or `color-mix(in oklab, var(--primary) 8%, transparent)` in CSS.

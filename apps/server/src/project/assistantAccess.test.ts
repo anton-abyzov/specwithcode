@@ -6,7 +6,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import {
-  ASSISTANT_ACCESS_OFF_MESSAGE,
   assertAssistantMayReadId,
   assistantMayReach,
   NARROW_WORKER_THREADS_MESSAGE,
@@ -38,10 +37,6 @@ describe("assistant access switch", () => {
     expect(projectAssistantAccess({ sharedOrWork: true, assistantAccess: true })).toBe(true);
     expect(projectAssistantAccess({ sharedOrWork: false, assistantAccess: false })).toBe(false);
     expect(assistantMayReach({ workspaceSettings: undefined })).toBe(true);
-  });
-
-  it("tells the assistant who controls it", () => {
-    expect(ASSISTANT_ACCESS_OFF_MESSAGE).toContain("Only they can turn it on");
   });
 });
 

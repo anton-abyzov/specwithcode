@@ -32,7 +32,7 @@ const owner = Schema.optional(DesignOwnerInput).annotate({
 });
 
 const REVIEW =
-  "Nothing is written: the user reviews the proposal in Settings > Design systems, unticks what they do not want and confirms. Tell the user it is waiting there.";
+  "Nothing is written: the user reviews the proposal in Settings > Projects > Design systems, unticks what they do not want and confirms. Tell the user it is waiting there.";
 
 /** What an agent gets back from a proposal: enough to tell the user what to review. */
 const ProposalReport = Schema.Struct({

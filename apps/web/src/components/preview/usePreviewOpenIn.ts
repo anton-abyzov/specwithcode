@@ -1,5 +1,5 @@
 /**
- * Sending the in-app browser's page to a browser outside SpecWithCode: the
+ * Sending the in-app browser's page to a browser outside Persi: the
  * address bar's button follows "Open links in", and the more-menu's
  * "Open in" submenu picks a specific installed browser profile.
  *

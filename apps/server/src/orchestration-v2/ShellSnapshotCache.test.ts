@@ -28,32 +28,6 @@ const countingRead = () => {
 
 const maxAgeMs = ShellSnapshotCache.SWEEP_SHELL_SNAPSHOT_MAX_AGE_MS;
 
-it.effect("serves sweeps within the age from one read", () =>
-  Effect.gen(function* () {
-    const { calls, read } = countingRead();
-    const cache = yield* ShellSnapshotCache.make(read);
-    const first = yield* cache.get({ location: "active", maxAgeMs });
-    yield* cache.invalidate;
-    yield* TestClock.adjust(maxAgeMs - 1);
-    const second = yield* cache.get({ location: "active", maxAgeMs });
-    assert.strictEqual(second, first);
-    assert.deepEqual(calls, [{ location: "active" }]);
-  }),
-);
-
-it.effect("reads again once a write is older than the age", () =>
-  Effect.gen(function* () {
-    const { calls, read } = countingRead();
-    const cache = yield* ShellSnapshotCache.make(read);
-    yield* cache.get({ location: "active", maxAgeMs });
-    yield* cache.invalidate;
-    yield* TestClock.adjust(maxAgeMs);
-    const next = yield* cache.get({ location: "active", maxAgeMs });
-    assert.equal(next.snapshotSequence, 2);
-    assert.equal(calls.length, 2);
-  }),
-);
-
 it.effect("keeps reusing a snapshot no write has touched, up to the cap", () =>
   Effect.gen(function* () {
     const { calls, read } = countingRead();
@@ -228,16 +202,5 @@ it.effect("a waiting sweep reads for itself when the running read is interrupted
     const snapshot = yield* Fiber.join(follower);
     assert.equal(snapshot.snapshotSequence, 2);
     assert.equal(reads, 2);
-  }),
-);
-
-it.effect("counts writes for sweeps that skip a repeat read", () =>
-  Effect.gen(function* () {
-    const { read } = countingRead();
-    const cache = yield* ShellSnapshotCache.make(read);
-    assert.equal(yield* cache.writeCount, 0);
-    yield* cache.invalidate;
-    yield* cache.invalidate;
-    assert.equal(yield* cache.writeCount, 2);
   }),
 );

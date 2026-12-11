@@ -284,7 +284,7 @@ function RunHeader({ run }: { run: ReleaseRun }) {
   return (
     <header className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-semibold text-base">SpecWithCode {run.version}</h3>
+        <h3 className="font-semibold text-base">Persi {run.version}</h3>
         <Chip tone={runTone(run.state)}>{RUN_STATE_LABELS[run.state]}</Chip>
         <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
           {run.channel}

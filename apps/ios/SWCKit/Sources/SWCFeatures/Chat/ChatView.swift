@@ -488,7 +488,7 @@ private struct ChatScreen: View {
     .padding(.top, WeaveSpacing.s2)
   }
 
-  /// "Open SpecWithCode on m1 and type this code:" over the code, which copies on tap.
+  /// "Open Persi on m1 and type this code:" over the code, which copies on tap.
   private func approvalRow(_ machine: MachineSummary, code: String) -> some View {
     VStack(spacing: WeaveSpacing.s1) {
       Text(machine.approvalInstruction)

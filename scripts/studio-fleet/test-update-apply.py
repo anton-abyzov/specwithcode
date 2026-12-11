@@ -388,7 +388,7 @@ class ApplyRecoveryTests(updater_base.ApplyRecovery):
   result=json.loads(self.output.read_text())
   self.assertEqual(result['phase'],'verified');self.assertEqual(result['cliAlias'],'changed-outside-left-untouched')
   self.assertEqual(alias.read_text(),'#!/bin/sh\necho another tool\n')
-  self.assertEqual(sorted(path.name for path in alias.parent.iterdir()),['specweave-studio','specwithcode'])
+  self.assertEqual(sorted(path.name for path in alias.parent.iterdir()),['persi','specweave-studio','specwithcode'])
  def test_a_link_replacing_an_owned_launcher_after_the_check_is_never_overwritten(self):
   alias=self.home/'.local/bin/specwithcode';alias.write_bytes(self.original[self.wrapper]);alias.chmod(0o700)
   target=self.home/'other-tool';target.write_text('another tool')

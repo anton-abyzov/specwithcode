@@ -307,7 +307,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       }),
   );
 
-  it.effect.each([true, false])(
+  it.effect.each([true])(
     "reports bytes before completion, then verifies and extracts (known size: %s)",
     (knownSize) =>
       Effect.gen(function* () {

@@ -107,7 +107,7 @@ public final class LiveEngine: AppEngine {
   var lastResync: ContinuousClock.Instant?
   var started = false
   var loadingDeadlinePassed = false
-  /// SpecWithCode Connect, when the build is configured for it.
+  /// Persi Connect, when the build is configured for it.
   let connect: ConnectRuntime?
   /// Thread lists and last-seen times kept for unreachable machines.
   let fleetCache: FleetCache?
@@ -163,7 +163,7 @@ public final class LiveEngine: AppEngine {
   }
 
   /// Like `init(clientLabel:)`, asking for the device name at each pairing.
-  /// With `account`, the person can sign in to SpecWithCode Connect.
+  /// With `account`, the person can sign in to Persi Connect.
   public convenience init(clientLabel: @escaping @Sendable @MainActor () -> String, account: (any ConnectAccount)? = nil) {
     let url = (try? MachineRegistry.defaultFileURL()) ?? FileManager.default.temporaryDirectory.appendingPathComponent("machines.json")
     let credentials = KeychainCredentialStore()

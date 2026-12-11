@@ -7,6 +7,7 @@ import {
   usageDeniesTurn,
   usageResetAt,
 } from "@specweave-studio/shared/providerFallback";
+import { isLiveWindow, windowModelScope } from "@specweave-studio/shared/usageWindows";
 
 const isoAt = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
@@ -88,6 +89,30 @@ export function providerUsageSummary(
     signedIn: provider.auth.status !== "unauthenticated",
     observedAt: Number.isFinite(observed) ? isoAt(observed) : null,
     ...(usageDeniesTurn(provider) ? { limited: true } : {}),
+    ...(read ? scopedUsage(limits.windows, nowMs) : {}),
+  };
+}
+
+/** The fullest live window of each model scope, in the order the provider listed them. */
+function scopedUsage(
+  windows: NonNullable<ServerProvider["usageLimits"]>["windows"],
+  nowMs: number,
+): Pick<OrchestratorMcpProviderUsage, "scopedUsage"> {
+  const fullest = new Map<string, (typeof windows)[number]>();
+  for (const window of windows) {
+    const scope = windowModelScope(window);
+    if (scope === null || !isLiveWindow(window, nowMs)) continue;
+    const current = fullest.get(scope);
+    if (!current || window.usedPercent > current.usedPercent) fullest.set(scope, window);
+  }
+  if (fullest.size === 0) return {};
+  return {
+    scopedUsage: [...fullest].map(([scope, window]) => ({
+      scope,
+      ...(window.modelIds?.length ? { modelIds: [...window.modelIds] } : {}),
+      usedPercent: Math.max(0, Math.min(100, window.usedPercent)),
+      resetsAt: window.resetsAt ?? null,
+    })),
   };
 }
 

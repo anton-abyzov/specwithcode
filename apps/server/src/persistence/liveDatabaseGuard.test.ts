@@ -250,7 +250,7 @@ describe("installLiveDatabaseGuard", () => {
             operation,
           );
           // Reaching it again through the same name is refused at open, so nothing more leaks.
-          assert.throws(() => NodeFS.openSync(link, "r"), /live SpecWithCode database/);
+          assert.throws(() => NodeFS.openSync(link, "r"), /live Persi database/);
           // Other files close as usual.
           const plain = NodeFS.openSync(other, "r");
           NodeFS.closeSync(plain);
@@ -291,7 +291,7 @@ describe("installLiveDatabaseGuard", () => {
       assert.strictEqual(installLiveDatabaseGuard(), uninstall);
       const shm = `${dbPath}-shm`;
       const refused = (run: () => unknown) => {
-        assert.throws(run, /live SpecWithCode database/);
+        assert.throws(run, /live Persi database/);
       };
       refused(() => NodeFS.openSync(shm, "r"));
       refused(() => NodeFS.readFileSync(dbPath));
@@ -435,7 +435,7 @@ const read = Effect.gen(function* () {
 const error = await Effect.runPromise(Effect.flip(read).pipe(Effect.provide(NodeFileSystem.layer)));
 console.log(JSON.stringify({
   reason: error.reason._tag,
-  live: String(error.reason.cause?.message).includes("live SpecWithCode database"),
+  live: String(error.reason.cause?.message).includes("live Persi database"),
 }));`,
           dbPath,
         ],

@@ -77,7 +77,7 @@ const ownerOf = (caller: DesignService.DesignCaller, owner: DesignOwnerInput | u
       : Effect.fail(
           new OrchestratorMcpFailure({
             code: "target_required",
-            message: "Pass owner: this MCP client is not running inside a SpecWithCode thread.",
+            message: "Pass owner: this MCP client is not running inside a Persi thread.",
           }),
         );
 

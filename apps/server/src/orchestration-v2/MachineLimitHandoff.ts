@@ -184,7 +184,7 @@ export interface LimitHandoffPortShape {
 }
 
 export const LIMIT_HANDOFF_UNAVAILABLE_MESSAGE =
-  "This SpecWithCode version can't hand threads to another machine yet.";
+  "This Persi version can't hand threads to another machine yet.";
 
 const unavailablePort: LimitHandoffPortShape = {
   available: false,

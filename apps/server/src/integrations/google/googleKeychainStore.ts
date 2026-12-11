@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { loginKeychainReachable } from "../../auth/loginKeychain.ts";
 import type * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 
 /**
@@ -88,7 +89,12 @@ export const makeGoogleKeychainStore = (
   namespace: string,
   platform: string,
 ): GoogleKeychainStoreShape => {
-  if (platform !== "darwin" || hasUnsafeKeychainChar(namespace)) {
+  // A redirected HOME (a scratch server) has no login Keychain: `security` would only raise a dialog.
+  if (
+    platform !== "darwin" ||
+    hasUnsafeKeychainChar(namespace) ||
+    !loginKeychainReachable({ platform })
+  ) {
     return unavailableGoogleKeychain;
   }
   const accountFor = (key: string): string | null =>

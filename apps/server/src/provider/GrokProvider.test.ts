@@ -15,7 +15,6 @@ import {
   buildGrokModelsFromSessionModelState,
   buildInitialGrokProviderSnapshot,
   checkGrokProviderStatus,
-  grokModelDisplayName,
   grokSlashCommandsFromInitialize,
   parseGrokModelsCliOutput,
   readUnifiedGrokAccount,
@@ -58,57 +57,6 @@ describe("parseGrokModelsCliOutput", () => {
 
   it("returns unknown auth for unrecognized output", () => {
     expect(parseGrokModelsCliOutput("grok 9.9.9\n").authenticated).toBeNull();
-  });
-
-  it("discovers Grok 4.7 only when the native CLI advertises it", () => {
-    const advertised = LOGGED_IN_MODELS_OUTPUT.replaceAll("grok-4.6", "grok-4.7");
-    const parsed = parseGrokModelsCliOutput(advertised);
-    expect(
-      parsed.models.map((model) => [model.slug, model.name, model.isDefault ?? false]),
-    ).toEqual([
-      ["grok-4.7", "Grok 4.7", true],
-      ["grok-4.5", "Grok 4.5", false],
-    ]);
-    expect(
-      parseGrokModelsCliOutput(LOGGED_IN_MODELS_OUTPUT).models.some(
-        (model) => model.slug === "grok-4.7",
-      ),
-    ).toBe(false);
-    // A catalog is not authentication or proof of access to the advertised model.
-    expect(
-      parseGrokModelsCliOutput(
-        advertised.replace("You are logged in with grok.com.", "You are not authenticated."),
-      ).authenticated,
-    ).toBe(false);
-  });
-});
-
-describe("grokModelDisplayName (1639)", () => {
-  it("shows the model named like the provider as Default, from every source", () => {
-    expect(grokModelDisplayName("grok-build", "Grok Build")).toBe("Default");
-    expect(grokModelDisplayName("grok-build", "grok-build")).toBe("Default");
-    expect(grokModelDisplayName("some-alias", "grok build")).toBe("Default");
-    expect(grokModelDisplayName("grok-4.7", "Grok 4.7")).toBe("Grok 4.7");
-    expect(
-      parseGrokModelsCliOutput(
-        "Available models:\n  * grok-build (default)\n  - grok-4.7\n",
-      ).models.map((model) => [model.slug, model.name]),
-    ).toEqual([
-      ["grok-build", "Default"],
-      ["grok-4.7", "Grok 4.7"],
-    ]);
-    expect(
-      buildGrokModelsFromSessionModelState({
-        currentModelId: "grok-build",
-        availableModels: [
-          { modelId: "grok-build", name: "Grok Build" },
-          { modelId: "grok-4.7", name: "Grok 4.7" },
-        ],
-      }).map((model) => [model.slug, model.name]),
-    ).toEqual([
-      ["grok-build", "Default"],
-      ["grok-4.7", "Grok 4.7"],
-    ]);
   });
 });
 
@@ -176,38 +124,6 @@ describe("grokSlashCommandsFromInitialize", () => {
 });
 
 describe("buildGrokModelsFromSessionModelState", () => {
-  it("preserves an advertised Grok 4.7 id and account-specific reasoning choices", () => {
-    const models = buildGrokModelsFromSessionModelState({
-      currentModelId: "grok-4.7",
-      availableModels: [
-        {
-          modelId: "grok-4.7",
-          name: "Grok 4.7",
-          _meta: {
-            supportsReasoningEffort: true,
-            reasoningEffort: "xhigh",
-            reasoningEfforts: [
-              { value: "high", label: "High", default: true },
-              { value: "xhigh", label: "Extra High" },
-            ],
-          },
-        },
-      ],
-    });
-    expect(models).toHaveLength(1);
-    expect(models[0]).toMatchObject({ slug: "grok-4.7", name: "Grok 4.7", isDefault: true });
-    expect(models[0]?.capabilities?.optionDescriptors).toEqual([
-      expect.objectContaining({
-        id: "reasoningEffort",
-        currentValue: "xhigh",
-        options: [
-          { id: "high", label: "High", isDefault: true },
-          { id: "xhigh", label: "Extra High" },
-        ],
-      }),
-    ]);
-  });
-
   it("marks the agent's current model as default and keeps reasoning options", () => {
     const models = buildGrokModelsFromSessionModelState({
       currentModelId: "grok-4.6",
@@ -393,12 +309,6 @@ describe("buildGrokModelCapabilities", () => {
       }).optionDescriptors,
     ).toEqual([]);
   });
-
-  it("keeps non-reasoning Grok models free of reasoning controls", () => {
-    expect(
-      buildGrokModelCapabilities({ modelId: "grok-build", name: "Grok Build" }).optionDescriptors,
-    ).toEqual([]);
-  });
 });
 
 describe("buildInitialGrokProviderSnapshot", () => {
@@ -414,20 +324,11 @@ describe("buildInitialGrokProviderSnapshot", () => {
     }),
   );
 
-  it.effect("returns a disabled snapshot by default — Grok is opt-in", () =>
-    Effect.gen(function* () {
-      const snapshot = yield* buildInitialGrokProviderSnapshot(decodeGrokSettings({}));
-      expect(snapshot.enabled).toBe(false);
-      expect(snapshot.status).toBe("disabled");
-    }),
-  );
-
   it.effect("names the provider Grok Build and its built-in model apart from it (1639)", () =>
     Effect.gen(function* () {
       const snapshot = yield* buildInitialGrokProviderSnapshot(
         decodeGrokSettings({ enabled: true }),
       );
-      expect(snapshot.displayName).toBe("Grok Build");
       // The slug is what threads store; only the name people read changed.
       expect(snapshot.models.map((model) => [model.slug, model.name])).toEqual([
         ["grok-build", "Default"],

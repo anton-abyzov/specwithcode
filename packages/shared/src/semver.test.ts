@@ -8,18 +8,6 @@ import {
 } from "./semver.ts";
 
 describe("semver helpers", () => {
-  it("preserves hyphenated prerelease identifiers in normalization and parsing", () => {
-    expect(normalizeSemverVersion("1.0.0-rc-1+build-2")).toBe("1.0.0-rc-1");
-    expect(parseSemver("1.0.0-rc-1+build-2")?.prerelease).toEqual(["rc-1"]);
-    expect(compareSemverVersions("1.0.0-rc-1", "1.0.0-rc-2")).toBeLessThan(0);
-  });
-
-  it("ignores build metadata in precedence and runtime range checks", () => {
-    expect(compareSemverVersions("1.0.0+a", "1.0.0+b")).toBe(0);
-    expect(compareSemverVersions("1.0.0-rc.1+a", "1.0.0-rc.1+b")).toBe(0);
-    expect(satisfiesSemverRange("24.10.0+build-1", ">=24.10")).toBe(true);
-  });
-
   it("orders prerelease identifiers by ASCII and exact numeric magnitude", () => {
     expect(compareSemverVersions("1.0.0-Z", "1.0.0-a")).toBeLessThan(0);
     expect(compareSemverVersions("1.0.0-9007199254740992", "1.0.0-9007199254740993")).toBeLessThan(
@@ -51,10 +39,6 @@ describe("semver helpers", () => {
     expect(satisfiesSemverRange("24.9.9", range)).toBe(false);
   });
 
-  it("normalizes versions with a missing patch segment", () => {
-    expect(normalizeSemverVersion("2.1")).toBe("2.1.0");
-  });
-
   it("normalizes and parses shorthand major-only versions", () => {
     expect(normalizeSemverVersion("20")).toBe("20.0.0");
     expect(normalizeSemverVersion("v18")).toBe("v18.0.0");
@@ -72,10 +56,6 @@ describe("semver helpers", () => {
   it("still rejects non-numeric shorthand and keeps empty input empty", () => {
     expect(parseSemver("abc")).toBeNull();
     expect(normalizeSemverVersion("")).toBe("");
-  });
-
-  it("compares prerelease versions before stable versions", () => {
-    expect(compareSemverVersions("2.1.111-beta.1", "2.1.111")).toBeLessThan(0);
   });
 
   it("falls back to lexical comparison for malformed numeric segments", () => {

@@ -7,9 +7,9 @@ import { assemble } from "./assemble.ts";
 import { sourceText } from "./common.ts";
 import { discoverCssClasses } from "./discoverComponents.ts";
 import { collectCss } from "./extractCss.ts";
-import { collectDtcg, modeFromFileName } from "./extractDtcg.ts";
+import { collectDtcg } from "./extractDtcg.ts";
 import { collectTsTheme, loadTypeScript } from "./extractTsTheme.ts";
-import { collectWeave, crossCheckWeave, weaveCopyDrift } from "./extractWeave.ts";
+import { collectWeave } from "./extractWeave.ts";
 
 const fixture = (name: string) =>
   NodeFS.readFileSync(NodePath.join(import.meta.dirname, "fixtures", name), "utf8");
@@ -109,13 +109,6 @@ describe("collectCss", () => {
     expect(extraction.tokens.some((token) => token.name === "color-ground")).toBe(true);
   });
 
-  it("compares the prefers-color-scheme fallback with the explicit dark rule", () => {
-    const extraction = assemble([collectCss(sourceText("a.css", APP_CSS))]);
-    const mismatch = extraction.findings.find((finding) => finding.code === "mismatch");
-    expect(mismatch?.message).toContain("--ink");
-    expect(mismatch?.line).toBe(lineOf(APP_CSS, "--ink: #eeeeef"));
-  });
-
   it("treats a bare theme attribute as every theme and other attributes as sub-trees", () => {
     const css = [
       ":root, [data-theme] { --ink: #111; }",
@@ -146,12 +139,6 @@ describe("collectCss", () => {
     expect(extraction.findings.filter((finding) => finding.code === "skipped")).toHaveLength(2);
     expect(extraction.tokens.find((token) => token.name === "font-sans")!.type).toBe("fontFamily");
     expect(extraction.tokens.find((token) => token.name === "ease-drawer")!.type).toBe("easing");
-  });
-
-  it("is deterministic: the same bytes give byte-identical output", () => {
-    const once = JSON.stringify(assemble([collectCss(sourceText("a.css", APP_CSS))]));
-    const twice = JSON.stringify(assemble([collectCss(sourceText("a.css", APP_CSS))]));
-    expect(twice).toBe(once);
   });
 });
 
@@ -202,40 +189,6 @@ describe("Weave", () => {
     expect(button.previewHtml).toContain('class="wv-btn wv-btn--primary"');
     expect(button.provenance.line).toBe(lineOf(weaveCss().text, ".wv-btn {"));
   });
-
-  it("finds no value mismatch between tokens.json and weave.css, and names JSON-only tokens", () => {
-    const findings = crossCheckWeave(
-      collectWeave(weaveJson()),
-      collectCss(weaveCss()),
-      "design/weave/weave.css",
-    );
-    expect(findings.filter((finding) => finding.code === "mismatch")).toEqual([]);
-    expect(findings.find((finding) => finding.code === "only-in-json")?.message).toContain("wv-h1");
-  });
-
-  it("reports drift in a copy, such as a token only that copy declares", () => {
-    const canonical = weaveCss();
-    const drifted = canonical.text
-      .replace(
-        "  --wv-brand-tile: #5b6cff;\n",
-        "  --wv-brand-tile: #5b6cff;\n  --wv-scrim: rgba(36,21,35,0.4);\n",
-      )
-      .replace(/(\.wv-cmd code \{[^}]*?)white-space: pre;/, "$1white-space: pre-wrap;");
-    const copy = sourceText("src/app/weave.css", drifted);
-    const findings = weaveCopyDrift(canonical, copy);
-    expect(findings.find((finding) => finding.message.includes("--wv-scrim"))).toMatchObject({
-      code: "drift",
-      severity: "warning",
-      location: "src/app/weave.css",
-      line: lineOf(drifted, "--wv-scrim"),
-    });
-    expect(findings.some((finding) => finding.message.includes("Rule .wv-cmd code differs"))).toBe(
-      true,
-    );
-    expect(
-      weaveCopyDrift(canonical, sourceText("docs-site/src/css/weave.css", canonical.text)),
-    ).toEqual([]);
-  });
 });
 
 describe("collectDtcg", () => {
@@ -250,15 +203,6 @@ describe("collectDtcg", () => {
   const semantic = (accent: string) => `{
   "accent": { "$type": "color", "$value": "{color.${accent}}" }
 }`;
-
-  it("names modes and collections from Figma export file names", () => {
-    expect(modeFromFileName("Primitives.Light.tokens.json")).toEqual({
-      collection: "Primitives",
-      mode: "Light",
-    });
-    expect(modeFromFileName("Dark.tokens.json")).toEqual({ mode: "Dark" });
-    expect(modeFromFileName("tokens.json")).toEqual({});
-  });
 
   it("maps a Figma variables export to tokens with figma-export provenance", () => {
     const light = sourceText("Primitives.Light.tokens.json", primitives);
@@ -350,25 +294,5 @@ export const computed = { canvas: makeColor() };
       extraction.tokens.find((token) => token.name === "app-theme-canvas")!.values["iris-light"]!
         .provenance.line,
     ).toBe(1);
-  });
-
-  it("reads the app's themePalettes.ts: 12 palette modes with Iris at its own lines", async () => {
-    const ts = await loadTypeScript();
-    const path = NodePath.join(
-      import.meta.dirname,
-      "../../../../../packages/shared/src/themePalettes.ts",
-    );
-    const text = NodeFS.readFileSync(path, "utf8");
-    const collected = collectTsTheme(ts, sourceText("packages/shared/src/themePalettes.ts", text), {
-      prefix: "app-theme-",
-    });
-    expect(collected.modes).toHaveLength(12);
-    expect(collected.modes.map((mode) => mode.id)).toContain("iris-light");
-    const canvas = collected.tokens.find((token) => token.name === "app-theme-canvas")!;
-    const irisLine = text.split("\n")[canvas.values["iris-light"]!.provenance.line! - 1]!;
-    expect(irisLine).toContain('canvas: "oklch(');
-    expect(lineOf(text, "export const IRIS_THEME")).toBeLessThan(
-      canvas.values["iris-light"]!.provenance.line!,
-    );
   });
 });

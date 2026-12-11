@@ -60,29 +60,6 @@ const disabled = (entries: DesignMenuEntry[]) =>
   );
 
 describe("designMenuEntries", () => {
-  it("lists every action for a project design in the gallery", () => {
-    const entries = designMenuEntries({
-      surface: "gallery",
-      ownerKind: "project",
-      canWrite: true,
-      copyTargets: 1,
-      canOpenProject: true,
-    });
-    expect(labels(entries)).toEqual([
-      "Open",
-      "Rename…",
-      "Duplicate",
-      "Copy link",
-      "Open project",
-      "---",
-      "Copy to project…",
-      "Copy to Playground",
-      "---",
-      "Delete…",
-    ]);
-    expect(disabled(entries)).toEqual([]);
-  });
-
   it("hides Open project and Copy to Playground for a Playground design", () => {
     const entries = designMenuEntries({
       surface: "gallery",
@@ -158,17 +135,6 @@ describe("designMenuEntries", () => {
         designMenuEntries({ ...base, ownerKind: "playground", canConnect: true, canWrite: false }),
       ),
     ).toContain("Connect to a project…");
-  });
-
-  it("disables Copy to project… when there is no other project", () => {
-    const entries = designMenuEntries({
-      surface: "gallery",
-      ownerKind: "project",
-      canWrite: true,
-      copyTargets: 0,
-      canOpenProject: true,
-    });
-    expect(disabled(entries)).toEqual(["Copy to project…"]);
   });
 });
 
@@ -269,14 +235,6 @@ describe("DesignMenuItems", () => {
     await flush();
     expect(document.querySelector('[data-action="connect-to-project"]')).toBeNull();
     expect(document.querySelector('[data-action="duplicate"]')).not.toBeNull();
-  });
-
-  it("shows no Open project for a Playground design", async () => {
-    const { item } = renderMenu(playground, handlers());
-    await flush();
-    expect(item("duplicate")).not.toBeNull();
-    expect(item("open-project")).toBeNull();
-    expect(item("copy-to-playground")).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 /**
  * Dedicated Persi access section and cross-machine Persi sharing disclosure
- * inside Settings > Google account.
+ * inside Settings > Persi > Google account.
  *
  * Explains why Persi starts with access on newly connected accounts, renders
  * Persi's capability switches, and accurately distinguishes what stays local

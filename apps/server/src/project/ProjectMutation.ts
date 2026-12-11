@@ -139,7 +139,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         return yield* new ProjectFolderChangeError({
           projectId: mutation.projectId,
           reason: "folder_missing",
-          detail: "Start SpecWithCode to change a project's folder.",
+          detail: "Start Persi to change a project's folder.",
         });
       const changed = yield* projects.changeFolder({
         commandId: mutation.commandId,
@@ -160,7 +160,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         return yield* new ProjectFolderChangeError({
           projectId: mutation.projectId,
           reason: "folder_missing",
-          detail: "Start SpecWithCode to detach a project's folder.",
+          detail: "Start Persi to detach a project's folder.",
         });
       return yield* projects.detachFolder({
         commandId: mutation.commandId,

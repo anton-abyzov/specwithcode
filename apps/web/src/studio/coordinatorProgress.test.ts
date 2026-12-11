@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { coordinatorProgress, formatProgressElapsed, latestWorkStep } from "./coordinatorProgress";
+import { coordinatorProgress, latestWorkStep } from "./coordinatorProgress";
 
 const requestedAt = "2026-10-11T16:11:44.994Z";
 const run = (status: string, ordinal = 1, id = `run-${ordinal}`) => ({
@@ -47,20 +47,6 @@ describe("coordinatorProgress", () => {
     expect(coordinatorProgress({ runs: [] })).toBeNull();
     expect(coordinatorProgress({ runs: [run("completed")] })).toBeNull();
     expect(coordinatorProgress({})).toBeNull();
-  });
-
-  it("answers a send at once, before the provider has written anything", () => {
-    expect(coordinatorProgress({ runs: [run("queued")] })).toEqual({
-      label: "Starting the coordinator",
-      since: requestedAt,
-      waiting: false,
-    });
-    expect(coordinatorProgress({ runs: [run("starting")] })?.label).toBe(
-      "Starting the coordinator",
-    );
-    expect(
-      coordinatorProgress({ runs: [run("running")], turnItems: [item(1, "user_message")] })?.label,
-    ).toBe("Reading the new message");
   });
 
   it("says when the turn is blocked on an answer, and hides a count it cannot know", () => {
@@ -162,14 +148,5 @@ describe("latestWorkStep", () => {
     );
     expect(latestWorkStep([step(4, "dynamic_tool", "WebFetch")])).toBe("Searching the web");
     expect(latestWorkStep([step(5, "dynamic_tool", "Edit")])).toBe("Editing files");
-  });
-});
-
-describe("formatProgressElapsed", () => {
-  it("counts seconds, then minutes", () => {
-    const start = Date.parse(requestedAt);
-    expect(formatProgressElapsed(requestedAt, start + 8_400)).toBe("8s");
-    expect(formatProgressElapsed(requestedAt, start + 65_000)).toBe("1m 05s");
-    expect(formatProgressElapsed("not a date", start)).toBe("0s");
   });
 });

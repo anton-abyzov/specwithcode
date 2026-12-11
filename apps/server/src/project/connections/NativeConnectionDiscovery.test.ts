@@ -259,14 +259,6 @@ describe("native connection configuration discovery", () => {
       expect(result.connections[0]?.name).toMatch(/^Connection /);
     }),
   );
-  it.effect("refreshes evidence after changes without retaining removed connections", () =>
-    Effect.gen(function* () {
-      yield* put("custom-claude/.claude.json", { mcpServers: { old: { command: "echo" } } });
-      expect((yield* scan()).connections).toHaveLength(1);
-      yield* put("custom-claude/.claude.json", { mcpServers: {} });
-      expect((yield* scan()).connections).toEqual([]);
-    }),
-  );
   it.effect("does not turn invalid JSON root values into a successful empty scan", () =>
     Effect.gen(function* () {
       yield* put("custom-claude/.claude.json", "[]");

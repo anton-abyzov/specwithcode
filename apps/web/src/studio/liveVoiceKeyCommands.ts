@@ -17,3 +17,9 @@ export const removeLiveVoiceKey = createEnvironmentRpcCommand(connectionAtomRunt
   label: "live-voice:remove-key",
   tag: VOICE_RPC_METHODS.clearLiveKey,
 });
+
+// Send only the fields that change: the 1719 sync stamps all three preferences together.
+export const updateLiveVoicePreferences = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "live-voice:update-preferences",
+  tag: VOICE_RPC_METHODS.updatePreferences,
+});

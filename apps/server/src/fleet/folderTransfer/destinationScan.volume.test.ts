@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import * as Scan from "./destinationScan.ts";
 
@@ -45,20 +45,6 @@ const listing = (folder: string) =>
   );
 
 describe("caseInsensitiveAt", () => {
-  it("leaves a file alone that already has the name its probe used to take", async () => {
-    const parent = NodePath.join(base, "occupied");
-    NodeFS.mkdirSync(parent);
-    const now = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
-    try {
-      const occupant = NodePath.join(parent, `.swc-case-probe-${process.pid}-1700000000000`);
-      NodeFS.writeFileSync(occupant, "someone's file\n");
-      await Scan.caseInsensitiveAt(NodePath.join(parent, "target"));
-      expect(NodeFS.readFileSync(occupant, "utf8")).toBe("someone's file\n");
-    } finally {
-      now.mockRestore();
-    }
-  });
-
   it("creates and removes nothing", async () => {
     const parent = NodePath.join(base, "quiet");
     NodeFS.mkdirSync(NodePath.join(parent, "Target"), { recursive: true });

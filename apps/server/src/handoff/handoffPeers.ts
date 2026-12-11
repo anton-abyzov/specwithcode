@@ -566,7 +566,7 @@ export const make = Effect.gen(function* () {
               : error instanceof FleetError && error.kind === "connect-unbound"
                 ? new HandoffPeerError({
                     code: "needs_grant",
-                    message: `${target.label} answers only through SpecWithCode Connect, and this machine's work grant there works only over Tailscale.`,
+                    message: `${target.label} answers only through Persi Connect, and this machine's work grant there works only over Tailscale.`,
                     check: "grant",
                     uncertain: false,
                     local: true,
@@ -599,7 +599,7 @@ export const make = Effect.gen(function* () {
       if (link.book.peerRules?.(fleetMachineKey(target))?.carried === true) return;
       return yield* new HandoffPeerError({
         code: "invalid",
-        message: `Team rules travel with this thread, and ${target.label} runs a SpecWithCode too old to enforce them. Update SpecWithCode on ${target.label}.`,
+        message: `Team rules travel with this thread, and ${target.label} runs a Persi too old to enforce them. Update Persi on ${target.label}.`,
         uncertain: false,
         local: true,
       });
@@ -689,7 +689,7 @@ export const make = Effect.gen(function* () {
       if (answer.status === 404 && (path === "extras-negotiate" || path === "extras-replicate")) {
         return yield* new HandoffPeerError({
           code: "failed",
-          message: `${target.label} runs a SpecWithCode from before Sync. Update SpecWithCode on ${target.label}.`,
+          message: `${target.label} runs a Persi from before Sync. Update Persi on ${target.label}.`,
           uncertain: false,
           needsUpdate: true,
         });
@@ -698,7 +698,7 @@ export const make = Effect.gen(function* () {
       if (answer.status === 404 && (path === "transfer-status" || path === "transfer-pull")) {
         return yield* new HandoffPeerError({
           code: "invalid",
-          message: `Needs update: ${target.label} runs a SpecWithCode from before handoff transfer records. Update SpecWithCode on ${target.label} first.`,
+          message: `Needs update: ${target.label} runs a Persi from before handoff transfer records. Update Persi on ${target.label} first.`,
           check: "version",
           uncertain: false,
           needsUpdate: true,
@@ -736,7 +736,7 @@ export const make = Effect.gen(function* () {
       ) {
         return yield* new HandoffPeerError({
           code: "invalid",
-          message: `Needs update: ${target.label} runs a SpecWithCode from before coordinator messages. Update SpecWithCode on ${target.label}.`,
+          message: `Needs update: ${target.label} runs a Persi from before coordinator messages. Update Persi on ${target.label}.`,
           check: "version",
           uncertain: false,
           needsUpdate: true,
@@ -753,7 +753,7 @@ export const make = Effect.gen(function* () {
       ) {
         return yield* new HandoffPeerError({
           code: "invalid",
-          message: `Needs update: ${target.label} runs a SpecWithCode from before the shared Persi. Update SpecWithCode on ${target.label}.`,
+          message: `Needs update: ${target.label} runs a Persi from before the shared Persi. Update Persi on ${target.label}.`,
           check: "version",
           uncertain: false,
           needsUpdate: true,

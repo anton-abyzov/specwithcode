@@ -496,7 +496,7 @@ export const makeSending = (access: {
     GoogleAccountError
   >;
   /**
-   * The raw message of a draft kept inside SpecWithCode (the shared client's
+   * The raw message of a draft kept inside Persi (the shared client's
    * `gmail.send` path, which cannot save drafts in Gmail), or null when the id is a
    * Gmail draft. A local id that is unknown or expired fails.
    */

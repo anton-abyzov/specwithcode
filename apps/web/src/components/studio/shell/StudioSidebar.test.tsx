@@ -1196,7 +1196,7 @@ describe("cleaning up the projects list", () => {
     expect(state.requestMove).toHaveBeenCalledWith({ environmentId: "host", threadId: "loose" });
   });
 
-  it("keeps archived projects out of the sidebar; Settings > Archive lists them", async () => {
+  it("keeps archived projects out of the sidebar; Settings > Projects > Archive lists them", async () => {
     state.groups.push(archivedSample);
     await render();
     expect(projectNames()).toEqual(["Atlas", "Borealis"]);
@@ -1420,6 +1420,15 @@ describe("cleaning up the projects list", () => {
     await openMenu("Borealis");
     await act(async () => designsItem()!.click());
     expect(state.navigate).toHaveBeenCalledWith({ to: "/design", search: { project: "p2" } });
+  });
+
+  it("has no Design row: designs are found in each project's Artifacts", async () => {
+    await render();
+    const labels = [...container.querySelectorAll(".sws-side-row-label")].map(
+      (label) => label.textContent,
+    );
+    expect(labels).toContain("Overview");
+    expect(labels).not.toContain("Design");
   });
 
   it("renames a double-clicked project in place, keeping the single click", async () => {

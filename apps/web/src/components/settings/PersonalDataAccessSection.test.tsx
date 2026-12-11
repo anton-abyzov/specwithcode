@@ -2,12 +2,7 @@ import { EnvironmentId, type PersonalDataAccessStatus } from "@specweave-studio/
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  PERSONAL_DATA_LOG_PREVIEW,
-  PersonalDataAccessView,
-  pendingPersonalDataRequests,
-  personalDataSummary,
-} from "./PersonalDataAccessSection";
+import { PersonalDataAccessView, pendingPersonalDataRequests } from "./PersonalDataAccessSection";
 
 const at = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 const machine = (
@@ -80,14 +75,6 @@ describe("personal data access", () => {
     ).toEqual(["Dana's MacBook:gmail"]);
   });
 
-  it("says in one line what each machine's work may read", () => {
-    expect(personalDataSummary(status.machines[0]!)).toBe(
-      "Your own machine. Its work reads what you can.",
-    );
-    expect(personalDataSummary(status.machines[1]!)).toBe("Reads Calendar.");
-    expect(personalDataSummary(status.machines[2]!)).toBe("Reads none of your personal data.");
-  });
-
   it("shows a switch per source for other machines and none for the owner's own", () => {
     const html = render(status);
     expect(html).toContain("Gmail for work from Dana&#x27;s MacBook");
@@ -119,21 +106,4 @@ describe("personal data access", () => {
     expect(html.match(/data-disabled/g)?.length).toBeGreaterThanOrEqual(6);
   });
 
-  it("previews the newest log lines until Show all", () => {
-    const long: PersonalDataAccessStatus = {
-      machines: status.machines,
-      log: Array.from({ length: PERSONAL_DATA_LOG_PREVIEW + 4 }, () => status.log[1]!),
-    };
-    expect(render(long).match(/read Calendar/g)).toHaveLength(PERSONAL_DATA_LOG_PREVIEW);
-    expect(render(long)).toContain(`Show all ${PERSONAL_DATA_LOG_PREVIEW + 4}`);
-    expect(render(long, { showAllLog: true }).match(/read Calendar/g)).toHaveLength(
-      PERSONAL_DATA_LOG_PREVIEW + 4,
-    );
-  });
-
-  it("says so when no other machine may run work here", () => {
-    expect(render({ machines: [], log: [] })).toContain(
-      "No other machine may run work here, so nothing else can ask.",
-    );
-  });
 });

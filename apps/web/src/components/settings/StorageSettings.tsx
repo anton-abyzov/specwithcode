@@ -27,6 +27,7 @@ import {
 } from "./settingsLayout";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { StorageCleanupPlanSection } from "./StorageCleanupPlanSection";
+import { StorageReclaimSection } from "./StorageReclaimSection";
 import {
   AppFolderSizeWarningControl,
   AppFolderUsage,
@@ -514,7 +515,7 @@ export function StorageSettingsPanel() {
             title={tx("Delete worktrees of resolved chats")}
             status={ruleStatus("removeResolvedWorktrees")}
             mixed={ruleMixed("removeResolvedWorktrees")}
-            description="Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back."
+            description="Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back."
             serverScoped
             control={
               <Switch
@@ -529,6 +530,8 @@ export function StorageSettingsPanel() {
           />
         )}
       </SettingsSection>
+
+      {!isProjectScope && <StorageReclaimSection />}
 
       {!isProjectScope && <StorageCleanupPlanSection />}
 
@@ -569,7 +572,7 @@ export function StorageSettingsPanel() {
             title={tx("Delete old scratch folders")}
             status={ruleStatus("scratchAfterDays")}
             mixed={ruleMixed("scratchAfterDays")}
-            description="Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on."
+            description="Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere."
             serverScoped
             control={
               <RetentionControl

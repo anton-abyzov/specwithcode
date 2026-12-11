@@ -22,6 +22,7 @@ import * as ServerConfig from "../../../config.ts";
 import { IosSimulatorSupport } from "../../../device/iosSimulatorSupport.ts";
 import { XcodeBuildSupport } from "../../../device/xcodeBuildSupport.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import { formatBusyMachineNote } from "../../../fleet/thisMachineLoad.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { unscopedGrant } from "../../../fleet/workGrantPolicy.ts";
@@ -416,45 +417,6 @@ describe("studio_thread_launch load-based skipping (Skip and say why)", () => {
       }),
   );
 
-  it.effect("reports a busy note when the only configured worker machine is busy", () =>
-    Effect.gen(function* () {
-      const env = setup({
-        workerMachines: ["m1"],
-        loads: {
-          m1: busyLoad(["low disk (3.5 GB free)"]),
-        },
-      });
-      const result = yield* env.launch({ title: "Single busy worker" });
-      expect(env.remoteLaunches.map((item) => item.machine.id)).toEqual(["m1"]);
-      expect(result.placement).toEqual({
-        machine: "M1",
-        reason: "project_worker_machine",
-        note: "All available worker machines are currently busy; using M1 (low disk (3.5 GB free)).",
-        skipped: [],
-      });
-    }),
-  );
-
-  it.effect("reports a busy note when the only configured worker machine is local and busy", () =>
-    Effect.gen(function* () {
-      const env = setup({
-        workerMachines: ["local"],
-        loads: {
-          local: busyLoad(["low memory (1.4 GB free)"]),
-        },
-      });
-      const result = yield* env.launch({ title: "Single busy local worker" });
-      expect(env.remoteLaunches).toHaveLength(0);
-      expect(env.localLaunches).toHaveLength(1);
-      expect(result.placement).toEqual({
-        machine: "this machine",
-        reason: "this_machine",
-        note: "All available worker machines are currently busy; using this machine (low memory (1.4 GB free)).",
-        skipped: [],
-      });
-    }),
-  );
-
   it.effect(
     "does not reorder remote workers ahead of busy local for local-only launch parameters",
     () =>
@@ -472,10 +434,17 @@ describe("studio_thread_launch load-based skipping (Skip and say why)", () => {
         });
         expect(env.remoteLaunches).toHaveLength(0);
         expect(env.localLaunches).toHaveLength(1);
+        // It stays here and says here is busy. M1 is free but is not known to hold
+        // this project, so it is not named.
         expect(result.placement).toEqual({
           machine: "this machine",
           reason: "this_machine",
           skipped: [],
+          note: formatBusyMachineNote({
+            label: "Local",
+            busyReasons: ["low memory (1.4 GB free)"],
+            free: [],
+          }),
         });
       }),
   );

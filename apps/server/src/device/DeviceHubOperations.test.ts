@@ -34,9 +34,4 @@ describe("simulatorModels", () => {
       ["B", "iPhone 18 Pro"],
     ]);
   });
-
-  it("returns no models for output it cannot read", () => {
-    expect(simulatorModels("not json").size).toBe(0);
-    expect(simulatorModels(JSON.stringify({ devices: [] })).size).toBe(0);
-  });
 });

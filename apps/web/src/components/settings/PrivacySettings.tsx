@@ -270,7 +270,7 @@ export function PrivacySettingsPanel() {
         ) : null}
         <SettingsSection
           id="privacy-report"
-          title="Help improve SpecWithCode"
+          title="Help improve Persi"
           icon={<FileSearchIcon className="size-4" />}
         >
           <div className="space-y-3 p-4 sm:p-5">

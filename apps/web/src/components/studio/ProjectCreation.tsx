@@ -3,7 +3,8 @@ import {
   DEFAULT_PERSONAL_ASSISTANT_NAME,
   PERSONAL_ASSISTANT_LABEL,
 } from "@specweave-studio/contracts";
-import { CheckIcon, ConciergeBellIcon, FolderGit2Icon, ListChecksIcon } from "lucide-react";
+import { CheckIcon, FolderGit2Icon, ListChecksIcon } from "lucide-react";
+import { PersiGlyph } from "../PersiGlyph";
 import { AssistantIconGlyph, type AssistantLucideIcon } from "./AssistantIconChoice";
 import { useId, type ReactNode } from "react";
 import type { CommandPaletteView } from "../CommandPalette.logic";
@@ -26,11 +27,11 @@ export const SPECWEAVE_SETUP_SUMMARY =
   "Plans each piece of work as a short spec with tasks in your repository, and gives the project a board.";
 
 /** The row where the server cannot set SpecWeave up: shown off, never hidden (1396 AC-16). */
-export const SPECWEAVE_TOO_OLD = "This machine's SpecWithCode is too old to set it up.";
+export const SPECWEAVE_TOO_OLD = "This machine's Persi is too old to set it up.";
 
 /** What a project without SpecWeave goes without, checked against the features gated on it. */
 export const SPECWEAVE_OFF_DESCRIPTION =
-  "Without it, threads keep SpecWithCode's own plan and memory, but there are no increments to link threads to, no spec and acceptance-criteria plan card, no SpecWeave pickup and no saved reports. You can turn it on later in Project settings > General.";
+  "Without it, threads keep Persi's own plan and memory, but there are no increments to link threads to, no spec and acceptance-criteria plan card, no SpecWeave pickup and no saved reports. You can turn it on later in Project settings > General.";
 
 export function SpecweaveSetupDetails() {
   return (
@@ -215,7 +216,7 @@ export function ProjectCreationPreview({
           icon ? (
             <AssistantIconGlyph icon={icon} />
           ) : (
-            <ConciergeBellIcon className="size-4 shrink-0" />
+            <PersiGlyph tone="gold" className="size-4 shrink-0" />
           )
         ) : (
           <FolderGit2Icon className="size-4 shrink-0" />

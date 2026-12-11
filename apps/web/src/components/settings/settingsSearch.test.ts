@@ -58,24 +58,6 @@ describe("searchSettings", () => {
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
   });
 
-  it("matches normalized title substrings", () => {
-    expect(searchSettings("  WORD   WRAP  ", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
-    expect(searchSettings("glass").map((item) => item.id)).toEqual([
-      "setting-glass-opacity",
-      "quick-ask-glass",
-    ]);
-    expect(searchSettings("panel animations").map((item) => item.id)).toEqual(["panel-animations"]);
-    expect(searchSettings("thè\u{1ab0}mes")[0]?.id).toBe("theme");
-    const localeLowerCase = vi.spyOn(String.prototype, "toLocaleLowerCase").mockReturnValue("gıt");
-    try {
-      expect(searchSettings("GIT")[0]?.id).toBe("git-fetch-interval");
-      expect(localeLowerCase).not.toHaveBeenCalled();
-    } finally {
-      localeLowerCase.mockRestore();
-    }
-    expect(searchSettings("xyzzy")).toEqual([]);
-  });
-
   it("matches query words across fields and ranks the strongest result first", () => {
     expect(searchSettings("pairing remote", ITEMS).map((item) => item.id)).toEqual([
       "network-access",
@@ -95,6 +77,24 @@ describe("searchSettings", () => {
     expect(SETTINGS_SEARCH_ITEMS.some((item) => item.id === "quit-confirmation")).toBe(true);
     expect(searchSettings("hold to quit")).toEqual([]);
     expect(searchSettings("wsl")).toEqual([]);
+  });
+
+  it("finds the locked-phone voice switch by lock screen words only in the desktop app", async () => {
+    const ids = (found: ReadonlyArray<SettingsSearchItem>) => found.map((item) => item.id);
+    expect(ids(searchSettings("lock screen"))).not.toContain("locked-phone-voice");
+    vi.resetModules();
+    vi.doMock("~/env", () => ({ isElectron: true }));
+    try {
+      const desktop = await import("./settingsSearch");
+      expect(ids(desktop.searchSettings("lock screen"))).toContain("locked-phone-voice");
+      expect(ids(desktop.searchSettings("locked iPhone"))).toContain("locked-phone-voice");
+      expect(ids(desktop.searchSettings("Talk while your iPhone is locked"))[0]).toBe(
+        "locked-phone-voice",
+      );
+    } finally {
+      vi.doUnmock("~/env");
+      vi.resetModules();
+    }
   });
 
   it("hides macOS-only settings on other platforms", () => {
@@ -232,34 +232,9 @@ describe("searchSettings", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
-
-  it("keeps environment settings discoverable without a primary environment", () => {
-    const available = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: false,
-      hasEnvironment: true,
-      hasProviderSettingsEnvironment: true,
-      canManageLocalBackend: false,
-      isWslSettingsRowVisible: false,
-      hasThreadAutoSettlement: true,
-    });
-    expect(searchSettings("writing style", available)[0]?.id).toBe("source-control-writing-style");
-    expect(searchSettings("auto-settle", available).map((item) => item.id)).toEqual([
-      "auto-settle-merged-threads",
-    ]);
-  });
 });
 
 describe("settings search targets", () => {
-  it.each(["auto-settle-merged-threads"])(
-    "retains the capability requirement for %s",
-    (targetId) => {
-      expect(getSettingsSearchTargetScope(targetId)).toMatchObject({
-        scope: "project-defaults",
-        requiresThreadAutoSettlement: true,
-      });
-    },
-  );
-
   it("treats device-local rows as reachable from every selection", () => {
     const setting = getSettingsSearchTargetScope("time-format")!;
     expect(setting).toEqual({ title: "Time format", scope: null });

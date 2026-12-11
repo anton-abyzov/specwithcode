@@ -1,6 +1,6 @@
-# SpecWithCode Connect launch on spec-weave.com
+# Persi Connect launch on spec-weave.com
 
-The runbook for turning on hosted SpecWithCode Connect. You end with:
+The runbook for turning on hosted Persi Connect. You end with:
 
 | What        | Where                                                                     |
 | ----------- | ------------------------------------------------------------------------- |
@@ -52,10 +52,10 @@ team that signs the iPhone app:
 1. **App ID.** Identifiers > `com.specwithcode.ios`: turn on **Push Notifications** and
    **Sign in with Apple** (primary App ID). Save.
 2. **Services ID** for web sign-in. Identifiers > + > Services IDs: `com.specwithcode.signin`,
-   description `SpecWithCode`. Turn on Sign in with Apple and configure it with primary App ID
+   description `Persi`. Turn on Sign in with Apple and configure it with primary App ID
    `com.specwithcode.ios`. Leave the domain and return URL fields until Clerk gives them in
    step 3.4.
-3. **Key.** Keys > +, named `SpecWithCode Connect`, with **Apple Push Notifications service
+3. **Key.** Keys > +, named `Persi Connect`, with **Apple Push Notifications service
    (APNs)** and **Sign in with Apple** (primary App ID `com.specwithcode.ios`) turned on.
    Download the `.p8` once and record:
    - the Key ID, as `APNS_KEY_ID`
@@ -100,7 +100,7 @@ team that signs the iPhone app:
 
 7. **JWT template.** Configure > JWT templates > New > Blank, name `studio-relay`, claims
    `{"aud": "studio-code-relay"}`. Save.
-8. **CLI OAuth application.** Configure > OAuth applications > Add: name `SpecWithCode CLI`,
+8. **CLI OAuth application.** Configure > OAuth applications > Add: name `Persi CLI`,
    **Public** client (PKCE), redirect URI `http://127.0.0.1:34338/callback`, scopes `openid`,
    `profile`, `email` and `offline_access`. Record the client ID. Device authorization grant is a
    beta that Clerk turns on per account: email Clerk support asking for it on this application.
@@ -172,7 +172,7 @@ does not answer in 3 seconds the sign-up part is left out and the rest still ans
 counts in that section are read by the page itself from the public GitHub and npm APIs, without a
 credential.
 
-The same owners can change three things from Settings > Connect admin: one account's machine limit,
+The same owners can change three things from Settings > Machines > Connect admin: one account's machine limit,
 one machine's link and one phone (`POST /v1/admin/accounts/:userId/machine-limit`,
 `.../machines/:environmentId/unlink`, `.../phones/:deviceId/remove`). A limit change applies to the
 account's next link and never unlinks a machine that is already linked. Unlink and remove do what
@@ -267,8 +267,8 @@ attached yet. Wait two minutes and try again before reading the deploy log.
 ## 8. Ship a Mac build and try it end to end (60 to 90 minutes, mostly waiting)
 
 1. Run the release: `bash scripts/release/request-release.sh --urgent "Connect launch"` (the workflow picks the version), or leave it to the next scheduled window. The run log prints
-   `build: SpecWithCode Connect on (relay https://relay.spec-weave.com)` when it picked up the values.
-2. After the update installs, open SpecWithCode > Settings > Machines > **Use SpecWithCode on
+   `build: Persi Connect on (relay https://relay.spec-weave.com)` when it picked up the values.
+2. After the update installs, open Persi > Settings > Machines > **Use Persi on
    your phone** and sign in with Apple. The Mac publishes itself and starts its tunnel.
 3. In a terminal on the Mac: `specweave-studio connect status`. It should show the account,
    this Mac as linked, and a `https://prod-....spec-weave.com/` endpoint. Then
@@ -353,7 +353,7 @@ App Store submission does.
 Each account links 3 machines free; founders keep 10 while the free pool has room. An extra link
 costs $8 a month or $80 a year. Checkout is off until a payment provider is approved, so the app
 offers only the free choices (your own route, unlinking a machine). To grant extra links by hand,
-either set the account's limit in Settings > Connect admin (an override replaces the computed
+either set the account's limit in Settings > Machines > Connect admin (an override replaces the computed
 limit), or add an entitlement row, which adds to it:
 
 ```sh

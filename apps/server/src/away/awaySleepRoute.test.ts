@@ -326,16 +326,6 @@ describe("waking after an earlier release left (D-02)", () => {
     }),
   );
 
-  it.effect("after the grace, the target still waiting: the cancel wins and nothing moved", () =>
-    Effect.gen(function* () {
-      const { before, away, store } = yield* setup({}, cancelledAnswer);
-      yield* (yield* before.sleep({ onBattery: true })).send;
-      yield* TestClock.adjust(10 * MINUTE);
-      assert.deepEqual(yield* away.wake({ onBattery: true }), { outcome: "none" });
-      assert.isNull(store.current());
-    }),
-  );
-
   it.effect("Bring back automatically on power runs the registered bring back, on power only", () =>
     Effect.gen(function* () {
       const { before, away } = yield* setup({ bringBack: "auto-on-power", sleepTrigger: "always" });

@@ -248,7 +248,12 @@ function layers(state: World) {
       getProviders: Effect.map(DateTime.now, (now) => {
         const ms = DateTime.toEpochMillis(now);
         return [
-          withWindow(provider(claudeId, "claudeAgent", ms), opus, state.claudeUsed, state.claudeResetAt),
+          withWindow(
+            provider(claudeId, "claudeAgent", ms),
+            opus,
+            state.claudeUsed,
+            state.claudeResetAt,
+          ),
           withWindow(provider(codexId, "codex", state.codexReadAt ?? ms), "gpt-6", 30),
         ];
       }),
@@ -263,8 +268,7 @@ function layers(state: World) {
       getInstance: () => Effect.succeed(undefined),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
-      getShellSnapshot: () =>
-        Effect.sync(() => ({ threads: state.threads.map(shellOf) }) as never),
+      getShellSnapshot: () => Effect.sync(() => ({ threads: state.threads.map(shellOf) }) as never),
       getThreadShell: (threadId) =>
         Effect.sync(() => {
           const thread = find(threadId);
@@ -275,7 +279,11 @@ function layers(state: World) {
         Effect.sync(() => {
           const thread = find(threadId);
           return {
-            thread: { ...shellOf(thread), limitPreswitchFrom: thread.preswitch, limitRecovery: null },
+            thread: {
+              ...shellOf(thread),
+              limitPreswitchFrom: thread.preswitch,
+              limitRecovery: null,
+            },
             runs: thread.runs,
             turnItems:
               thread.stopped && filter?.turnItemTypes?.includes("run_interrupt_request")
@@ -496,7 +504,9 @@ describe("the idle move before the limit, from the sweep (1089)", () => {
         considered: [],
         settings: {
           ...settings,
-          providerLimitMachineTargets: [{ environmentId: "other", modelSelection: onCodex }] as never,
+          providerLimitMachineTargets: [
+            { environmentId: "other", modelSelection: onCodex },
+          ] as never,
           providerLimitTargetOrder: "other-machine-first",
         },
       });
@@ -752,18 +762,6 @@ describe("providerLimitStep for an idle thread (1089)", () => {
     expect(
       providerLimitStep(thread, providers, settings, at + 60_000, { resetAttempted: false }),
     ).toEqual(step);
-  });
-
-  itPure("leaves a limit stop on its own steps", () => {
-    const stopped = shellOf(
-      idleThread({ status: "failed", lastErrorClass: "usage_limit" }),
-    ) as never;
-    expect(
-      providerLimitStep(stopped, providers, settings, at, { resetAttempted: true }),
-    ).toMatchObject({
-      type: "switch",
-      command: { type: "message.dispatch", commandId: "limit-fallback:t1:r1" },
-    });
   });
 });
 

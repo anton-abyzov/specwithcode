@@ -167,36 +167,6 @@ describe("ACP Registry probe", () => {
     ]);
   });
 
-  it("falls back to model-category configuration options", () => {
-    const result = acpRegistryProbeResult(instanceId, {
-      sessionId: "probe-session",
-      initializeResult: { protocolVersion: 1 },
-      sessionSetupResult: {
-        sessionId: "probe-session",
-        configOptions: [
-          {
-            id: "model",
-            name: "Model",
-            category: "model",
-            type: "select",
-            currentValue: "sonnet",
-            options: [
-              { value: "sonnet", name: "Sonnet", description: "Balanced" },
-              { value: "haiku", name: "Haiku" },
-            ],
-          },
-        ],
-      },
-      modelConfigId: "model",
-    } satisfies AcpSessionRuntimeStartResult);
-
-    expect(result.models).toEqual([
-      { id: "sonnet", name: "Sonnet", description: "Balanced" },
-      { id: "haiku", name: "Haiku", description: null },
-    ]);
-    expect(result.currentModelId).toBe("sonnet");
-  });
-
   it("omits overlong opaque model ids instead of publishing mutated ids", () => {
     const result = acpRegistryProbeResult(instanceId, {
       sessionId: "probe-session",

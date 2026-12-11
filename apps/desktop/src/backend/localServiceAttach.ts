@@ -167,15 +167,15 @@ export function embeddedBackendRefusal(input: {
 }): string | null {
   const samePort = input.services.find((service) => service.port === input.port);
   if (samePort !== undefined) {
-    return `port ${input.port} belongs to the installed SpecWithCode service for ${samePort.stateDir}`;
+    return `port ${input.port} belongs to the installed Persi service for ${samePort.stateDir}`;
   }
   const sameHome = input.services.find((service) => service.stateDir === input.stateDir);
   if (sameHome !== undefined) {
-    return `the installed SpecWithCode service owns ${sameHome.stateDir}; a second server would write the same store`;
+    return `the installed Persi service owns ${sameHome.stateDir}; a second server would write the same store`;
   }
   const elsewhere = input.defaultHome ? input.services[0] : undefined;
   if (elsewhere !== undefined) {
-    return `the installed SpecWithCode service keeps your projects in ${elsewhere.stateDir}; a server on ${input.stateDir} would show none of them`;
+    return `the installed Persi service keeps your projects in ${elsewhere.stateDir}; a server on ${input.stateDir} would show none of them`;
   }
   return null;
 }

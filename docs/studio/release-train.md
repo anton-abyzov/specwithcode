@@ -1,6 +1,6 @@
 # Release channel and cadence
 
-Decisions, November 30 and December 5, 2026. SpecWithCode has one release channel. A build reaches
+Decisions, November 30 and December 5, 2026. Persi has one release channel. A build reaches
 everyone as soon as it is complete. `main` is released on a schedule, four times a day, so work
 merged between two windows goes out together; only an urgent fix is released in between. This page is the decision and the runbook. The mechanics of a single release run are in
 [releasing](./releasing.md).

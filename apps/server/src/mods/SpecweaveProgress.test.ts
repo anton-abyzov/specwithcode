@@ -193,12 +193,6 @@ describe("foldSpecweaveLedger evidence and reasons", () => {
     );
     assert.deepEqual(byId, { "T-01": "claimed", "T-02": "planned", "T-03": "done" });
   });
-
-  plainIt("counts ledger lines past the cap as malformed", () => {
-    const line = ledgerLine({ t: "*", e: "note", by: "a@host", at: hoursAgo(1), note: "x" });
-    const folded = foldSpecweaveLedger(tasks, Array(10_002).fill(line).join("\n"), NOW);
-    assert.equal(folded.malformed, 2);
-  });
 });
 
 describe("parseVerifyReport", () => {

@@ -88,7 +88,7 @@ export const rearmProblemText = (problem: RearmProblem): string =>
 
 /** Shown when the chosen standby cannot hold a list. */
 export const rearmStandbyOldText = (standby: string) =>
-  `Update SpecWithCode on ${standby} to arm the next machine after it takes over.`;
+  `Update Persi on ${standby} to arm the next machine after it takes over.`;
 
 /* ---------- View ---------- */
 

@@ -147,9 +147,7 @@ export function makeSessionDoctor(sinceMs = -Infinity) {
             `${row.label}: ${row.count} calls, p50 ${formatMs(row.p50)}, p90 ${formatMs(row.p90)}, max ${formatMs(row.max)}`,
         ),
         ...(worstSend >= SEND_WARN_MS
-          ? [
-              "The database reads below show where the time went. Update SpecWithCode if one is listed.",
-            ]
+          ? ["The database reads below show where the time went. Update Persi if one is listed."]
           : []),
       ],
     });
@@ -202,7 +200,7 @@ export function checkMachineLoad(load: {
     level: "warn",
     title,
     details: [
-      "This computer is busy with other processes, so timings from the last few minutes are slower than SpecWithCode alone would be. Run doctor again once it is quiet.",
+      "This computer is busy with other processes, so timings from the last few minutes are slower than Persi alone would be. Run doctor again once it is quiet.",
     ],
   };
 }

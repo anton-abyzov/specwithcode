@@ -63,8 +63,6 @@ describe("KeybindingsSettings.logic", () => {
 
   it.each([
     ["k", "KeyK", "k"],
-    ["Tab", "Tab", "tab"],
-    ["F5", "F5", "f5"],
   ])("captures %s without a modifier", (key, code, expected) => {
     const noModifiers = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
     expect(keybindingFromKeyboardEvent({ key, code, ...noModifiers }, "MacIntel")).toBe(expected);

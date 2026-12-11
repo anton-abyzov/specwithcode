@@ -492,7 +492,7 @@ it("teaches the personal assistant its one proactive briefing, which sends only 
   assert.include(text, "titled 'Proactive briefing'");
   assert.include(text, "prompt '/proactive-briefing'");
   assert.include(text, "never a second");
-  assert.include(text, "SpecWithCode sets up");
+  assert.include(text, "Persi sets up");
   assert.include(text, "studio_google_gmail_propose_send");
   const project = Workspace.projectContextText({
     projectId: "p",
@@ -689,7 +689,10 @@ it("keeps the worker and personal coordinator roles within their budgets", () =>
   // memory, topics and services lines (November 3, 2026).
   // Plus the clock and question-only delivery lines (November 13, 2026).
   // Plus when a route goes straight through and when the user confirms on a card (1687).
-  assert.isAtMost(role("c", "personal").length, 8_650);
+  // Plus owner-first routing, the reach card for an outside owner and routing a
+  // topic reply that asks for a project's work (increment 1771, 9,602 measured
+  // December 11, 2026).
+  assert.isAtMost(role("c", "personal").length, 9_650);
 });
 it("tells a coordinator how to run workers on another machine and where this project's go", () => {
   const settings = {
@@ -761,6 +764,8 @@ it("tells a coordinator how to run workers on another machine and where this pro
   const hereFirst = listed([machine("local", "env-here"), machine("m3", "env-m3")]);
   assert.include(hereFirst, "This project's workers run on this machine, then M3:");
   assert.notInclude(hereFirst, "delegate_task runs here");
+  // A fleet coordinator is told what a busy note is for.
+  assert.include(hereFirst, "When a delegate_task result has loadNote");
   assert.include(listed([machine("m3", "env-m3")]), "This project's workers run on M3 only");
   assert.notInclude(listed([machine("local", "env-here")]), "This project's workers run on");
   const worker = Workspace.projectContextText({
@@ -796,6 +801,19 @@ it("makes the personal assistant route owned work and every other coordinator ac
   assert.include(assistant, "send it only after the user says yes");
   assert.notInclude(assistant, "When a request is about a product");
   assert.include(assistant, "Never add approved folders");
+  // Owners are settled before the follow-up rule and the topics (1771).
+  assert.include(assistant, "settle owners first");
+  assert.isBelow(
+    assistant.indexOf("settle owners first"),
+    assistant.indexOf("Before starting work"),
+  );
+  assert.isBelow(
+    assistant.indexOf("settle owners first"),
+    assistant.indexOf("A topic holds the user's own matters"),
+  );
+  assert.include(assistant, "studio_route_reach_propose");
+  assert.include(assistant, "never investigates, fixes or changes a project's product");
+  assert.notInclude(assistant, "Post into a project only when");
   // Repeating work becomes a routine that runs when asked and only prepares.
   assert.include(assistant, "{type:'manual'} and a brief");
   assert.include(assistant, "Turn on a cadence (monthly, daily) only when the user asks");
@@ -812,7 +830,21 @@ it("makes the personal assistant route owned work and every other coordinator ac
   assert.include(coordinator, "Never restart or revive a cancelled or stopped thread");
   assert.notInclude(coordinator, "studio_route_targets");
   assert.notInclude(coordinator, "ownThread true");
-  // Workers get neither.
+  assert.notInclude(coordinator, "settle owners first");
+  // A reply in a topic that asks for a project's work is routed, not forwarded there (1771).
+  assert.include(assistant, "unless clearly misdirected or it asks for work a project owns");
+  assert.include(coordinator, "Keep it with that worker unless clearly misdirected; for a new");
+  // Narrow mode sends no project's repository work to a worker here.
+  const narrow = Workspace.projectContextText({
+    projectId: "p",
+    threadId: "c",
+    settings: { ...settings, kind: "personal", narrowConversations: true },
+    files: [],
+    index: "",
+  });
+  assert.include(narrow, "route a project's repository work to that project");
+  assert.notInclude(narrow, "repository work to a worker here");
+  // Workers get neither; the assistant's topics leave a project's work to it.
   const worker = Workspace.projectContextText({
     projectId: "p",
     threadId: "w",
@@ -821,6 +853,16 @@ it("makes the personal assistant route owned work and every other coordinator ac
     index: "",
   });
   assert.notInclude(worker, "studio_project_route");
+  assert.notInclude(worker, "settle owners first");
+  assert.include(worker, "the assistant should route it to that project");
+  const codeWorker = Workspace.projectContextText({
+    projectId: "p",
+    threadId: "w",
+    settings,
+    files: [],
+    index: "",
+  });
+  assert.notInclude(codeWorker, "the assistant should route it to that project");
 });
 
 it("tells every agent its machine and to name the machine in each step the user takes", () => {

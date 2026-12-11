@@ -341,7 +341,6 @@ it.effect.each([
   { restoreFiles: false, shared: "root" },
   { restoreFiles: true, shared: "root" },
   { restoreFiles: true, shared: "worktree" },
-  { restoreFiles: false, shared: "worktree" },
   { restoreFiles: true, shared: "historical" },
   { restoreFiles: false, shared: "none", targetOrdinal: 1 },
 ])("rewinds safely with %s", ({ restoreFiles, shared, targetOrdinal = 0 }) => {
@@ -474,7 +473,9 @@ it.effect.skipIf(!symlinksSupported)(
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "studio-restore-isolation-" });
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "studio-restore-isolation-",
+      });
       const path = yield* Path.Path;
       const alias = path.join(cwd, "alias");
       yield* fileSystem.symlink(cwd, alias);

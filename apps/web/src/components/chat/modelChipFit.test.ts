@@ -14,10 +14,6 @@ describe("chooseModelChipFit", () => {
     expect(chooseModelChipFit(widths, 139)).toBe("icon");
   });
 
-  it("stays on the icon when even the icon does not fit", () => {
-    expect(chooseModelChipFit(widths, 10)).toBe("icon");
-  });
-
   it("needs a pixel of slack to grow back, but shrinks at once", () => {
     expect(chooseModelChipFit(widths, 300, "model")).toBe("model");
     expect(chooseModelChipFit(widths, 301, "model")).toBe("full");

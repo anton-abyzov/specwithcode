@@ -172,18 +172,20 @@ describe("routine check and provider picks refuse a narrow conversation", () => 
   ] as const;
 
   for (const [tool, input, message] of cases) {
-    it.effect(`${tool} refuses ${message === NARROW_CONVERSATION_CHECK_MESSAGE ? "a shell check" : message === NARROW_CONVERSATION_ROUTING_MESSAGE ? "a routing hint" : "a provider pick"}`, () =>
-      Effect.gen(function* () {
-        const toolkit = yield* OrchestratorToolkit.pipe(
-          Effect.provide(McpToolAccess.HandlersLayer.layer(Handlers.layer)),
-        );
-        const output = yield* toolkit
-          .handle(tool, input as never)
-          .pipe(Stream.unwrap, Stream.runCollect);
-        const result = Array.from(output).at(-1)?.result as { code?: string; message?: string };
-        expect(result.code).toBe("capability_denied");
-        expect(result.message).toContain(message);
-      }).pipe(Effect.provide(services)),
+    it.effect(
+      `${tool} refuses ${message === NARROW_CONVERSATION_CHECK_MESSAGE ? "a shell check" : message === NARROW_CONVERSATION_ROUTING_MESSAGE ? "a routing hint" : "a provider pick"}`,
+      () =>
+        Effect.gen(function* () {
+          const toolkit = yield* OrchestratorToolkit.pipe(
+            Effect.provide(McpToolAccess.HandlersLayer.layer(Handlers.layer)),
+          );
+          const output = yield* toolkit
+            .handle(tool, input as never)
+            .pipe(Stream.unwrap, Stream.runCollect);
+          const result = Array.from(output).at(-1)?.result as { code?: string; message?: string };
+          expect(result.code).toBe("capability_denied");
+          expect(result.message).toContain(message);
+        }).pipe(Effect.provide(services)),
     );
   }
 });

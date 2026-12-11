@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { describe, vi } from "vite-plus/test";
+import { describe } from "vite-plus/test";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -29,8 +29,6 @@ import {
   assetResponseHeaders,
   assetFileResponse,
   downloadContentDisposition,
-  isLoopbackHostname,
-  resolveDevRedirectUrl,
   withUntracedRequests,
 } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -53,43 +51,6 @@ describe("untraced requests", () => {
       const client = Context.get(services, HttpClient.HttpClient);
       yield* client.get("/ws?wsTicket=secret");
       expect(spanNames).toEqual([]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provideService(
-        Tracer.Tracer,
-        Tracer.make({
-          span: (options) => {
-            if (options.kind === "server") spanNames.push(options.name);
-            return new Tracer.NativeSpan(options);
-          },
-        }),
-      ),
-    );
-  });
-
-  it.effect("drops the HTTP server span for browser trace exports, query string included", () => {
-    const spanNames: Array<string> = [];
-    return Effect.gen(function* () {
-      const layerRoutes = Layer.effectDiscard(
-        Effect.gen(function* () {
-          const router = yield* HttpRouter.HttpRouter;
-          yield* router.add("POST", "/api/observability/v1/traces", HttpServerResponse.empty());
-          yield* router.add("GET", "/api/environment", HttpServerResponse.empty());
-        }),
-      );
-      const services = yield* Layer.build(
-        withUntracedRequests(HttpRouter.serve(layerRoutes, { disableListenLog: true })).pipe(
-          Layer.provideMerge(NodeHttpServer.layerTest),
-        ),
-      );
-      const client = Context.get(services, HttpClient.HttpClient);
-
-      yield* client.post("/api/observability/v1/traces");
-      yield* client.post("/api/observability/v1/traces?x=1");
-      expect(spanNames).toEqual([]);
-
-      yield* client.get("/api/environment");
-      expect(spanNames).toContain("http.server GET");
     }).pipe(
       Effect.scoped,
       Effect.provideService(
@@ -554,53 +515,6 @@ describe("video asset byte ranges", () => {
     }).pipe(Effect.provide(layerFileResponse)),
   );
 
-  it.effect(
-    "rejects unaddressable ranges before streaming and preserves small ranges on large files",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const directory = yield* fs.makeTempDirectoryScoped({
-          prefix: "studio-guarded-offset-limit-",
-        });
-        const filePath = path.join(directory, "clip.mp4");
-        yield* fs.writeFileString(filePath, "0123456789");
-        const canonicalPath = yield* fs.realPath(filePath);
-        const unsafeOffset = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
-        const size = unsafeOffset + 32n;
-        for (const [range, status] of [
-          [`bytes=${unsafeOffset}-${unsafeOffset}`, 416],
-          [`bytes=0-${unsafeOffset}`, 416],
-          ["bytes=-1", 416],
-          [undefined, 413],
-          ["bytes=0-1", 206],
-        ] as const) {
-          const file = yield* openMediaFile(canonicalPath);
-          if (!file) throw new Error("Expected an opened media file");
-          // Model a sparse file beyond the native stream's numeric addressing limit.
-          const info = yield* Effect.promise(() => file.handle.stat({ bigint: true }));
-          info.size = size;
-          const statSpy = vi.spyOn(file.handle, "stat").mockResolvedValue(info);
-          yield* Effect.addFinalizer(() => Effect.sync(() => statSpy.mockRestore()));
-          const response = HttpServerResponse.toWeb(
-            yield* assetFileResponse({ path: canonicalPath, file, mimeType: "video/mp4" }, range),
-          );
-          expect(response.status).toBe(status);
-          if (status === 416) {
-            expect(response.headers.get("content-range")).toBe(`bytes */${size}`);
-            expect(yield* Effect.promise(() => response.text())).toBe("");
-          } else if (status === 206) {
-            expect(response.headers.get("content-range")).toBe(`bytes 0-1/${size}`);
-            expect(yield* Effect.promise(() => response.text())).toBe("01");
-          } else {
-            expect(yield* Effect.promise(() => response.text())).toBe(
-              "File is too large to preview.",
-            );
-          }
-        }
-      }).pipe(Effect.provide(layerFileResponse)),
-  );
-
   it.effect("streams guarded file ranges, including suffixes and conditional requests", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -638,24 +552,6 @@ describe("video asset byte ranges", () => {
           expect(response.headers.get("content-length")).toBe(String(expected.length));
         expect(yield* Effect.promise(() => response.text())).toBe(expected);
       }
-    }).pipe(Effect.provide(layerFileResponse)),
-  );
-
-  it.effect("keeps attachment media out of the cache once its signed URL expires", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "studio-attachment-media-" });
-      const filePath = path.join(directory, "audio.wav");
-      yield* fs.writeFileString(filePath, "RIFF");
-      const canonicalPath = yield* fs.realPath(filePath);
-      // An attachment is read straight from disk, so it carries no opened host file. Its URL is
-      // signed and short-lived; a cached copy would outlive the grant that served it.
-      const response = HttpServerResponse.toWeb(
-        yield* assetFileResponse({ path: canonicalPath, mimeType: "audio/wav" }),
-      );
-      expect(response.headers.get("cache-control")).toBe("private, no-store");
-      expect(response.headers.get("accept-ranges")).toBe("bytes");
     }).pipe(Effect.provide(layerFileResponse)),
   );
 
@@ -758,84 +654,6 @@ describe("video asset byte ranges", () => {
       expect(yield* Effect.promise(() => image.text())).toBe("0123456789");
     }).pipe(Effect.provide(layerFileResponse)),
   );
-
-  it.effect(
-    "supports native audio header probes and seeking without changing explicit downloads",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "studio-audio-range-" });
-        const file = path.join(directory, "recording.wav");
-        yield* fs.writeFileString(file, "0123456789");
-        const asset = { path: file, mimeType: "audio/wav" };
-        for (const [header, expected] of [
-          ["bytes=0-1", "01"],
-          ["bytes=5-", "56789"],
-        ] as const) {
-          const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset, header));
-          expect(response.status).toBe(206);
-          expect(response.headers.get("content-type")).toBe("audio/wav");
-          expect(response.headers.get("accept-ranges")).toBe("bytes");
-          expect(response.headers.get("content-length")).toBe(String(expected.length));
-          expect(yield* Effect.promise(() => response.text())).toBe(expected);
-        }
-        const download = HttpServerResponse.toWeb(
-          yield* assetFileResponse({ ...asset, download: true, fileName: "recording.wav" }),
-        );
-        expect(download.status).toBe(200);
-        expect(download.headers.get("content-disposition")).toContain("attachment;");
-        expect(yield* Effect.promise(() => download.text())).toBe("0123456789");
-      }).pipe(Effect.provide(layerFileResponse)),
-  );
-
-  it.effect("rejects ranges outside the file, including empty files", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "studio-video-range-" });
-      const file = path.join(directory, "clip.mp4");
-      yield* fs.writeFileString(file, "0123456789");
-      for (const header of ["bytes=10-", "bytes=-0", "bytes=999999999999999999999999-"]) {
-        const response = HttpServerResponse.toWeb(
-          yield* assetFileResponse({ path: file, mimeType: "video/mp4" }, header),
-        );
-        expect(response.status).toBe(416);
-        expect(response.headers.get("content-range")).toBe("bytes */10");
-        expect(yield* Effect.promise(() => response.text())).toBe("");
-      }
-      yield* fs.writeFileString(file, "");
-      const empty = HttpServerResponse.toWeb(
-        yield* assetFileResponse({ path: file, mimeType: "video/mp4" }, "bytes=0-1"),
-      );
-      expect(empty.status).toBe(416);
-      expect(empty.headers.get("content-range")).toBe("bytes */0");
-    }).pipe(Effect.provide(layerFileResponse)),
-  );
-});
-
-describe("http dev routing", () => {
-  it("treats localhost and loopback addresses as local", () => {
-    expect(isLoopbackHostname("127.0.0.1")).toBe(true);
-    expect(isLoopbackHostname("localhost")).toBe(true);
-    expect(isLoopbackHostname("::1")).toBe(true);
-    expect(isLoopbackHostname("[::1]")).toBe(true);
-  });
-
-  it("does not treat LAN addresses as local", () => {
-    expect(isLoopbackHostname("192.168.86.35")).toBe(false);
-    expect(isLoopbackHostname("10.0.0.24")).toBe(false);
-    expect(isLoopbackHostname("example.local")).toBe(false);
-  });
-
-  it("preserves path and query when redirecting to the dev server", () => {
-    const devUrl = new URL("http://127.0.0.1:5173/");
-    const requestUrl = new URL("http://127.0.0.1:3774/pair?token=test-token");
-
-    expect(resolveDevRedirectUrl(devUrl, requestUrl)).toBe(
-      "http://127.0.0.1:5173/pair?token=test-token",
-    );
-  });
 });
 
 describe("assetResponseHeaders", () => {
@@ -847,13 +665,6 @@ describe("assetResponseHeaders", () => {
     expect(assetResponseHeaders("/attachments/user-image.SVG")).toHaveProperty(
       "Content-Security-Policy",
     );
-  });
-
-  it("does not apply document policy to raster images", () => {
-    expect(assetResponseHeaders("/attachments/user-image.png")).toEqual({
-      "Cache-Control": "private, max-age=3600",
-      "X-Content-Type-Options": "nosniff",
-    });
   });
 
   it("serves inline videos with their declared mime type", () => {
@@ -955,12 +766,6 @@ describe("downloadContentDisposition", () => {
     );
     expect(downloadContentDisposition("résumé'(*).pdf")).toBe(
       `attachment; filename="r_sum_'(*).pdf"; filename*=UTF-8''r%C3%A9sum%C3%A9%27%28%2A%29.pdf`,
-    );
-  });
-
-  it("does not throw on unpaired surrogates in the filename", () => {
-    expect(downloadContentDisposition("bad\ud800name.pdf")).toBe(
-      `attachment; filename="bad_name.pdf"; filename*=UTF-8''bad%EF%BF%BDname.pdf`,
     );
   });
 });

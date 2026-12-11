@@ -1,6 +1,6 @@
 /**
  * Read-only Excel (.xlsx) OOXML preview parser.
- * Converts an `.xlsx` workbook into SpecWithCode's canonical `SheetDocument` JSON
+ * Converts an `.xlsx` workbook into Persi's canonical `SheetDocument` JSON
  * so `SheetView` renders multi-sheet workbooks with tabs, formatted values,
  * formulas, column widths, and honest disclosure of unsupported workbook features.
  */

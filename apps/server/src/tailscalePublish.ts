@@ -53,7 +53,7 @@ export class ServesOtherEnvironmentError extends Schema.TaggedError<ServesOtherE
   { servePort: Schema.Number },
 ) {
   override get message(): string {
-    return `Tailscale Serve on HTTPS port ${String(this.servePort)} already fronts a different SpecWithCode server. Pass --tailscale-serve-port to publish this one on another port.`;
+    return `Tailscale Serve on HTTPS port ${String(this.servePort)} already fronts a different Persi server. Pass --tailscale-serve-port to publish this one on another port.`;
   }
 }
 
@@ -71,7 +71,7 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
   { servePort: Schema.Number },
 ) {
   override get message(): string {
-    return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a SpecWithCode server. Pass --tailscale-serve-port to publish this one on another port.`;
+    return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a Persi server. Pass --tailscale-serve-port to publish this one on another port.`;
   }
 }
 
@@ -122,9 +122,9 @@ export const resolveTailscaleLocalTarget = (
 };
 
 /**
- * Three outcomes, because they drive different decisions: a SpecWithCode
+ * Three outcomes, because they drive different decisions: a Persi
  * descriptor (pair with it), nothing answering (safe to configure Tailscale
- * Serve), or something answering that is not a SpecWithCode server (do NOT
+ * Serve), or something answering that is not a Persi server (do NOT
  * overwrite its mapping).
  */
 export type EnvironmentProbeResult =
@@ -175,7 +175,7 @@ const awaitEnvironmentDescriptor = Effect.fn(function* (baseUrl: string) {
  * Publishes the server described by `state` on this machine's MagicDNS name
  * at `servePort`, and returns its tailnet HTTPS base URL with notes for the
  * person. Never replaces a Serve mapping that fronts another server or
- * something that is not a SpecWithCode server.
+ * something that is not a Persi server.
  */
 export const publishOnTailscale = Effect.fn("tailscale.publishOnTailscale")(function* (input: {
   readonly environmentId: string;
@@ -195,7 +195,7 @@ export const publishOnTailscale = Effect.fn("tailscale.publishOnTailscale")(func
   });
 
   // Only an unreachable port, or a mapping already fronting this exact
-  // environment, is safe to (re)configure. Any other responder — SpecWithCode
+  // environment, is safe to (re)configure. Any other responder — Persi
   // or not — must not have its mapping silently replaced.
   const existing = yield* probeEnvironmentDescriptor(baseUrl);
   if (existing._tag === "descriptor") {

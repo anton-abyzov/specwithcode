@@ -314,7 +314,7 @@ const sweepCommand = Command.make("sweep", {
           if (!sibling.ok)
             return `cannot check for sibling app instances, so nothing is removed: ${sibling.reason}`;
           if (sibling.otherDb !== null)
-            return `another SpecWithCode instance keeps a database at ${sibling.otherDb}, so nothing is removed.`;
+            return `another Persi instance keeps a database at ${sibling.otherDb}, so nothing is removed.`;
           return null;
         };
         if (flags.apply) {

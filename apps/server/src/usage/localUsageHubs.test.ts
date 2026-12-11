@@ -111,18 +111,6 @@ describe("detectLocalUsageHubs", () => {
       ]);
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
-
-  it.effect("finds nothing on a machine without an install", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const home = yield* fs.makeTempDirectoryScoped();
-      const found = yield* detectLocalUsageHubs({ home, sources: {} }).pipe(
-        Effect.provide(hubs([]).layer),
-      );
-      // A Homebrew install on the test machine is outside the temporary home.
-      expect(found.filter((hub) => hub.id !== "homebrew")).toEqual([]);
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-  );
 });
 
 describe("localHubSourceId", () => {

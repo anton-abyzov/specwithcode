@@ -624,7 +624,7 @@ const make = Effect.gen(function* () {
             "provision-worktree",
             threadId,
           )(
-            `The worktree location "${placementSettings.worktreesDirectory}" must be an absolute folder on this machine, not a drive root, and outside the project folder. Change it in Settings → Storage.`,
+            `The worktree location "${placementSettings.worktreesDirectory}" must be an absolute folder on this machine, not a drive root, and outside the project folder. Change it in Settings → Machines → Storage.`,
           );
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
         yield* services(

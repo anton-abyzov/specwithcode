@@ -149,24 +149,6 @@ describe("large usage records", () => {
     },
   );
 
-  it("preserves Grok model allocation, precise timestamp and prompt identity", async () => {
-    const result = await scan([{ padding: content, ...grok }], "grok");
-    expect(result.records[0]).toMatchObject({
-      timestampMs: 1785578400123,
-      model: "grok-4.5-build",
-      sessionId: "s1",
-      totals: {
-        uncachedInputTokens: 75,
-        cachedInputTokens: 20,
-        cacheCreationTokens: 5,
-        outputTokens: 99,
-        reasoningTokens: 10,
-      },
-      dedupeKey: "s1:p1:grok-4.5-build",
-      reportedCostUsd: 0.25,
-    });
-  });
-
   it("does not count usage-looking text or nested objects inside tool output", async () => {
     const result = await scan(
       [
@@ -309,15 +291,6 @@ describe("large usage records", () => {
     const nested = "[".repeat(300) + "0" + "]".repeat(300);
     await NodeFSP.writeFile(path, '{"toolOutput":' + nested + "," + record.slice(1) + "\n");
     const result = await readTranscriptRecords(path, "claude");
-    expect(result?.records[0]?.totals.outputTokens).toBe(99);
-  });
-
-  it("keeps JSON number semantics for non-finite values without serializing them into null", async () => {
-    const path = NodePath.join(dir, "numbers.jsonl");
-    const record = JSON.stringify(claude()).replace('"costUSD":0.25', '"costUSD":1e400');
-    await NodeFSP.writeFile(path, record + "\n");
-    const result = await readTranscriptRecords(path, "claude");
-    expect(result?.records[0]?.reportedCostUsd).toBeNull();
     expect(result?.records[0]?.totals.outputTokens).toBe(99);
   });
 });

@@ -1,6 +1,5 @@
 import {
   CommandId,
-  isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
   projectExecutionIsFenced,
@@ -33,7 +32,11 @@ import * as IdAllocator from "./IdAllocator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
-import { cancelledRosterTaskWork, isRestartNoteSource } from "./RestartBackgroundNote.ts";
+import {
+  cancelledRosterTaskWork,
+  isRestartNoteSource,
+  settledParentTaskNote,
+} from "./RestartBackgroundNote.ts";
 import {
   cancelledForUpdate,
   RESTART_CONTINUATION_MESSAGE_PREFIX,
@@ -104,17 +107,22 @@ const BLOCKING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "waiting",
 ]);
 
-export const LOST_WORK_WAKE_PROMPT =
+const LOST_WORK_WAKE_PROMPT =
   "Background work this thread was waiting on was cut off before it reported back, so no completion notice is coming. Check what it finished (output files, commits, the working tree) before repeating anything with side effects. Then rerun or continue what is still needed and carry on with the task.";
 
 /** Claude Code keeps what the native routes need on disk. */
-export const LOST_WORK_CLAUDE_ROUTES =
+const LOST_WORK_CLAUDE_ROUTES =
   "A stopped subagent continues from its saved transcript when you SendMessage its agent id. A Workflow run continues with resumeFromRunId. A background shell does not restart: read its output file first.";
 
-export function lostWorkWakeText(driver: string | null | undefined): string {
-  return driver === "claudeAgent"
-    ? `${LOST_WORK_WAKE_PROMPT}\n\n${LOST_WORK_CLAUDE_ROUTES}`
-    : LOST_WORK_WAKE_PROMPT;
+export function lostWorkWakeText(
+  driver: string | null | undefined,
+  settledParentThreadId: string | null = null,
+): string {
+  return [
+    LOST_WORK_WAKE_PROMPT,
+    ...(driver === "claudeAgent" ? [LOST_WORK_CLAUDE_ROUTES] : []),
+    ...(settledParentThreadId === null ? [] : [settledParentTaskNote(settledParentThreadId)]),
+  ].join("\n\n");
 }
 
 export const lostWorkWakeMessageId = (runId: OrchestrationV2Run["id"]) =>
@@ -461,30 +469,50 @@ export const make = Effect.gen(function* () {
       nowMs: yield* Clock.currentTimeMillis,
     });
     if (found === undefined) return false;
-    // A delegated task that is over, or that its parent was told to stop, owes
-    // nothing more: its thread stays as it ended.
+    // A delegated task that was cancelled, or that its parent was told to stop,
+    // owes nothing more: its thread stays as it ended. One that already
+    // reported a first result is still woken: the work it waited on is lost.
     const { lineage } = thread;
+    let parentWaitsNoMore: ThreadId | null = null;
     if (lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null) {
       const parent = yield* projections.getThreadRecords(lineage.parentThreadId, ["subagents"]);
-      const taskRunIds = parent.subagents.flatMap((task) =>
-        task.childThreadId === threadId &&
-        task.result === null &&
-        isOrchestrationV2WorkActive(task.status) &&
-        task.runId !== null
-          ? [task.runId]
-          : [],
-      );
-      if (taskRunIds.length === 0) return false;
-      const stops = yield* projections.getThreadRecords(lineage.parentThreadId, ["turnItems"], {
-        turnItemTypes: ["run_interrupt_request"],
-        turnItemRunIds: taskRunIds,
-      });
+      // An archived, deleted or resolved parent takes no more reports.
       if (
-        stops.turnItems.some(
-          (item) => item.type === "run_interrupt_request" && item.cause !== "service_update",
-        )
+        parent.thread.archivedAt !== null ||
+        parent.thread.deletedAt !== null ||
+        parent.thread.settledOverride === "settled" ||
+        (parent.thread.settledAt ?? null) !== null
       )
         return false;
+      const taskRows = parent.subagents.filter(
+        (task) => task.childThreadId === threadId && task.origin === "app_owned",
+      );
+      if (taskRows.length === 0) return false;
+      // Disposed: a Stop, cancel or abandon dropped the parent's wakes for this
+      // task, and recovery hands it no later result either.
+      if (taskRows.some((task) => task.completionDelivery?.state === "disposed")) return false;
+      // A cancelled row is a cancel, unless recovery itself cancelled the run
+      // that lost the work: no one stopped that one (stops on it end above).
+      if (found.run.status !== "cancelled" && taskRows.some((task) => task.status === "cancelled"))
+        return false;
+      const taskRunIds = taskRows.flatMap((task) => (task.runId === null ? [] : [task.runId]));
+      if (taskRunIds.length > 0) {
+        const stops = yield* projections.getThreadRecords(lineage.parentThreadId, ["turnItems"], {
+          turnItemTypes: ["run_interrupt_request"],
+          turnItemRunIds: taskRunIds,
+        });
+        if (
+          stops.turnItems.some(
+            (item) => item.type === "run_interrupt_request" && item.cause !== "service_update",
+          )
+        )
+          return false;
+      }
+      // A completed result is final: recovery hands the parent no later one (a
+      // failed or interrupted one it does), so the agent has to send it itself.
+      if (taskRows.every((task) => task.status === "completed" && task.result !== null)) {
+        parentWaitsNoMore = lineage.parentThreadId;
+      }
     }
     if (
       !resolveProjectSettings(preferences, thread.projectId).settings
@@ -510,7 +538,7 @@ export const make = Effect.gen(function* () {
       commandId: CommandId.make(`command:lost-work-wake:${found.messageRun.id}`),
       threadId,
       messageId,
-      text: lostWorkWakeText(driver),
+      text: lostWorkWakeText(driver, parentWaitsNoMore),
       attachments: [],
       modelSelection: found.run.modelSelection,
       dispatchMode: { type: "start_immediately" },

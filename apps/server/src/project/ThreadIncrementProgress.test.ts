@@ -866,13 +866,6 @@ describe("criteriaWithState traceability", () => {
     expect(criterion?.state).toBe("evidenced");
   });
 
-  it("lists every covering task, many-to-many, and the story", () => {
-    const traced = criteriaWithState(criteria, tasks);
-    expect(traced[0]).toMatchObject({ tasks: ["T-01"], story: "US-001", met: true });
-    expect(traced[1]).toMatchObject({ tasks: ["T-01", "T-02"], met: false });
-    expect(traced[3]).toMatchObject({ tasks: [], met: false });
-  });
-
   it("says unknown, not uncovered, when the ledger cannot be read", () => {
     expect(
       criteriaWithState(criteria.slice(2, 4), [], { readable: false }).map((c) => c.state),

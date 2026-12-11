@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { AideSetting } from "./AideSetting";
 import { PercySharedSetting } from "./PercySharedSetting";
 import { LiveVoiceKeySetting } from "./LiveVoiceKeySetting";
+import { LockedPhoneVoiceSetting } from "./LockedPhoneVoiceSetting";
 import { PercyVoiceRows } from "./PercyVoiceRows";
 import {
   SettingsCompactDescriptions,
@@ -54,6 +55,7 @@ export function PercySettingsPanel() {
           <PercyVoiceRows />
           {canHostVoiceCall() ? <DictationShortcutLink /> : null}
           <LiveVoiceKeySetting />
+          <LockedPhoneVoiceSetting />
         </SettingsSection>
       </SettingsPageContainer>
     </SettingsCompactDescriptions>

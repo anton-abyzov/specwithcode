@@ -1,4 +1,4 @@
-Persi for Android (formerly SpecWithCode) is the companion to Persi on your computers. Persi is a personal assistant and a software factory in one: it runs the AI coding tools you already use, on your own machines. Connect your phone once, then follow and steer the work from wherever you are.
+Persi is one SI (super intelligence) for all your work: the models you already use, working as one. Persi for Android is the companion to Persi on your computers. Persi is a personal assistant and a software factory in one: it runs the AI coding tools you already use, on your own machines. Connect your phone once, then follow and steer the work from wherever you are.
 
 Two ways to connect
 Sign in with Persi Connect, using the same account as on your computer, and reach your machines from anywhere. Or pair directly: on your computer, open Persi, go to Settings > Machines and choose Pair a phone, then scan the QR code, paste the pairing link or type the address and code. Direct pairing needs no account.
@@ -19,6 +19,6 @@ Try it before you connect
 Tap Explore with sample data on the welcome screen to look around with made-up machines and projects.
 
 Requirements
-Persi running on at least one computer your phone can reach. Push notifications need a Persi Connect account.
+Persi running on at least one computer your phone can reach.
 
 Learn more at persi.dev.

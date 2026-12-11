@@ -328,7 +328,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       if (text === "crash") {
         process.exit(1);
       }
-      // SpecWithCode threads add their instructions around the prompt; the scenario is a line of its own.
+      // Persi threads add their instructions around the prompt; the scenario is a line of its own.
       const lines = p.input.flatMap((part) => String(part.text ?? "").split("\n"));
       const scenario = ["recorded", "recorded-hidden"].find((name) =>
         lines.some((line) => line.trim() === name),

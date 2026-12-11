@@ -146,6 +146,71 @@ describe("reportBlocker", () => {
     }
   });
 
+  it("reads none with a time or addressee qualifier, then a note, as not blocked", () => {
+    for (const text of [
+      "**Blockers:** none for now. You'll be asked to approve the report-sharing design when it's ready.",
+      "**Blockers:** None at this time.",
+      "**Blockers:** none yet; the review is still running.",
+      "**Blockers:** Nothing right now.",
+      "**Blockers:** not blocked for now. You'll be asked when it's ready.",
+      "**Blockers:**\n\n- None for now.\n- None yet.",
+      "**Blockers:** none. Files are in the increment:\n- spec.md\n- reports/review-rounds-2-3.md",
+      "**Blockers:**\n\n- None for now.\n  - CI is still running.",
+      "**Blockers:** none for now. Checked steps\n1. build and\n2. tests; both passed.",
+      "**Blockers:** no blockers at the moment, the build is green.",
+      "Blockers: none so far",
+      "**Blockers:** none currently (CI is running).",
+      "**Blockers:** none for you right now. When the new deck ships, I'll ask you for two minutes.",
+      "**Blockers:** none that need you. The app updates itself when a machine is idle.",
+      "**Blockers:** none today; the scheduled retry is the next step.",
+      "**Blockers:**\n  - None for now.\n    - CI is still running.",
+      "## Blockers\n  - None for now.\n  - None yet.",
+      "**Blockers:** none (CI is running). The next step is the scheduled retry.",
+    ]) {
+      expect(reportBlocker(text)).toBeNull();
+    }
+  });
+
+  it("reads none followed by an exception as a blocker", () => {
+    for (const text of [
+      "**Blockers:** None except the staging token. Can you grant it?",
+      "**Blockers:** none for now unless you want the Windows build too",
+      "**Blockers:** Nothing until you approve the plan.",
+      "**Blockers:** none other than the expired certificate",
+      "**Blockers:** no blockers besides the signing key",
+      "**Blockers:** none for #913. On M5, if you want to settle it: #937 needs your call.",
+      "**Blockers:** none for the fix. The open question is the review requirement.",
+      "**Blockers:** Unchanged. Anton needs to unlock the M5.",
+      "**Blockers:** none right now, but I need your call on AC-03 before 1646 closes.",
+      "**Blockers:** None; however, the release needs your approval.",
+      "**Blockers:** none - except the signing key",
+      "**Blockers:** none for now (except the staging token).",
+      "**Blockers:** none right now (but I need your call on AC-03).",
+      "**Blockers:** none (for now), but I need your approval.",
+      "**Blockers:** none, yet I need your approval on AC-03.",
+      "**Blockers:** None on my side. The locked-phone test still needs you to leave the phone locked.",
+      "**Blockers:** None from me. Your only remaining step is to change your password.",
+      "**Blockers:** Nothing found. Can you tell me which account holds the certificate?",
+      "---\nblockers:\n  - none for now\n  - Approve the payment flow on M5\n---\n\nBody",
+      "**Blockers:**\n\n- None for now.\n- On M5: approve the redirect URI.",
+      "**Blockers:**\n\n- None for now.\n\n- On M5: approve the redirect URI.",
+      "**Blockers:**\n\n1. None for now.\n\n2. On M5: approve the redirect URI.",
+      "**Blockers:** Should we ship 1.1.76 without the Windows signer?\n- No (wait for the signer - recommended)\n- N/A (cancel this release)",
+      "**Blockers:** On M5: approve the redirect URI before merge. Status by track:\n- None for now (iOS)\n- None yet (Windows)",
+      "**Blockers:** none (for now, but I need your call on AC-03).",
+      "**Blockers:** none (for now — except the staging token).",
+      "**Blockers:**\n  - None for now.\n  - On M5: approve the redirect URI.",
+      "## Blockers\n  - None for now.\n  - On M5: approve the redirect URI.",
+      "**Blockers:**\n  - None for now.\n\n  - On M5: approve the redirect URI.",
+      "**Blockers:** none (CI is running), but I need your approval on AC-03.",
+      "**Blockers:** none (for you right now), but I need your call on AC-03.",
+      "**Blockers:** none (remaining), except the staging token.",
+      "**Blockers:** none (for you right now, but I need your call on AC-03).",
+    ]) {
+      expect(reportBlocker(text)).not.toBeNull();
+    }
+  });
+
   it("reads a blocker that opens with no as a blocker", () => {
     expect(reportBlocker("**Blockers:** No access to the staging token; can you grant it?")).toBe(
       "No access to the staging token; can you grant it?",

@@ -32,7 +32,7 @@ describe("HetznerCloudProvider contract", () => {
     Effect.gen(function* () {
       const { provider } = setup();
       const catalog = yield* (yield* provider).listSizes();
-      expect(catalog.sizes.map((size) => size.id)).toEqual(["cpx22"]);
+      expect(catalog.sizes.map((size) => size.id)).toEqual(["cpx22", "cpx02"]);
       expect(catalog.sizes[0]?.prices[0]).toEqual({
         location: "hel1",
         hourlyNet: 0.0272,

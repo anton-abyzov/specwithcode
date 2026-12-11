@@ -3,15 +3,15 @@ import type { PhraseCatalog } from "../../phrases";
 /** The claude.ai connectors group of Settings > Integrations (1559). */
 export const accountConnectorsKo: PhraseCatalog = {
   "From your claude.ai account ({machine})": "claude.ai 계정에서 ({machine})",
-  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them at claude.ai > Settings > Connectors. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
+  "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them in Claude's Settings > Connectors on claude.ai. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.":
     "{machine}의 Claude Code는 로그인한 claude.ai 계정에서 이 항목들을 가져옵니다. claude.ai > 설정 > 커넥터에서 추가하거나 제거하세요. {machine}의 Claude Code 스레드만 사용하며, 다른 기기는 다른 계정에 로그인되어 있을 수 있습니다.",
   "Not responding": "응답 없음",
   "Checking {machine}…": "{machine} 확인 중…",
   "Claude Code on {machine} did not answer.": "{machine}의 Claude Code가 응답하지 않았습니다.",
   "Claude Code on {machine} is not signed in to claude.ai.":
     "{machine}의 Claude Code가 claude.ai에 로그인되어 있지 않습니다.",
-  "Update SpecWithCode on {machine} to see its claude.ai connectors.":
-    "claude.ai 커넥터를 보려면 {machine}의 SpecWithCode를 업데이트하세요.",
+  "Update Persi on {machine} to see its claude.ai connectors.":
+    "claude.ai 커넥터를 보려면 {machine}의 Persi를 업데이트하세요.",
   "This claude.ai account has no connectors.": "이 claude.ai 계정에는 커넥터가 없습니다.",
   "As reported by Claude Code on {machine}, {time}": "{machine}의 Claude Code 보고 기준, {time}",
   "Sign in once": "한 번 로그인",

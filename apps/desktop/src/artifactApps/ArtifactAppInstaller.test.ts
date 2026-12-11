@@ -778,6 +778,29 @@ describe("ArtifactAppInstaller on Linux", () => {
     ),
   );
 
+  it.effect("still removes an entry whose comment names the app as older builds did", () =>
+    withHome(({ home, recordsPath, fileSystem, path }) =>
+      Effect.gen(function* () {
+        const h = yield* harness({ platform: "linux", fileSystem }, home, recordsPath);
+        const result = yield* h.installer.install(input);
+        if (result.status !== "installed") return assert.fail("not installed");
+        const entryPath = path.join(
+          home,
+          ".local/share/applications",
+          `specwithcode-app-${result.app.installId}.desktop`,
+        );
+        const entry = yield* fileSystem.readFileString(entryPath);
+        yield* fileSystem.writeFileString(
+          entryPath,
+          entry.replace(/^Comment=.*$/m, "Comment=A page installed from an older build"),
+        );
+
+        assert.isTrue(yield* h.installer.uninstall(result.app.installId));
+        assert.isFalse(yield* fileSystem.exists(entryPath));
+      }),
+    ),
+  );
+
   it.effect("leaves an entry whose Exec was pointed at another program", () =>
     withHome(({ home, recordsPath, fileSystem, path }) =>
       Effect.gen(function* () {
@@ -898,7 +921,7 @@ describe("ArtifactAppInstaller on Windows", () => {
         const options: Electron.ShortcutDetails = {
           target: "C:\\Program Files\\SpecWithCode\\SpecWithCode.exe",
           args: `"studio://app/artifact-app/${result.app.installId}"`,
-          description: "Morning dashboard, a page installed from SpecWithCode",
+          description: "Morning dashboard, a page installed from Persi",
           icon: "C:\\Program Files\\SpecWithCode\\SpecWithCode.exe",
           iconIndex: 0,
           appUserModelId: `com.specweave.studio.artifactapp.${result.app.installId}`,

@@ -21,8 +21,8 @@ export const skillInstallScopeJa: PhraseCatalog = {
   "For this project only.": "このプロジェクトのみ。",
   "Adding it on other machines works for skills installed for you in every project.":
     "他のマシンへの追加は、あなた用（すべてのプロジェクト）にインストールしたスキルで使えます。",
-  "{machine} runs an older SpecWithCode, so installs there follow the open view. Update it to choose.":
-    "{machine} は古い SpecWithCode を実行しているため、そこでのインストールは開いているビューに従います。選べるようにするには更新してください。",
+  "{machine} runs an older Persi, so installs there follow the open view. Update it to choose.":
+    "{machine} は古い Persi を実行しているため、そこでのインストールは開いているビューに従います。選べるようにするには更新してください。",
   "The install did not answer. Check the skill list, then try again.":
     "インストールから応答がありません。スキル一覧を確認してから、もう一度お試しください。",
   "Where skills install": "スキルのインストール先",

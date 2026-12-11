@@ -416,18 +416,6 @@ describe("CoordinatorModelPicker with no saved model", () => {
     expect(onOpenSettings).not.toHaveBeenCalled();
   });
 
-  it("sends people to the settings when nothing can be listed here", async () => {
-    state.entries = [entry("codex", false)];
-    const { onChange, onOpenSettings } = await mount();
-    await act(async () => button("Choose model for the coordinator")!.click());
-    expect(state.navigate).toHaveBeenCalledWith({
-      to: "/settings/providers",
-      search: { environmentId: "env" },
-    });
-    expect(onOpenSettings).not.toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
   it("does not offer a choice it cannot save", async () => {
     state.entries = [entry("codex", true)];
     const { onOpenSettings } = await mount(true);

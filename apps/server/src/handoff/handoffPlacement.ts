@@ -76,7 +76,7 @@ export const resolveHandoffPlacement = (input: {
       return yield* Effect.fail(
         new HandoffPlacementError({
           message:
-            "The destination worktree location is unsafe or unavailable. Change it in Settings → Storage.",
+            "The destination worktree location is unsafe or unavailable. Change it in Settings → Machines → Storage.",
         }),
       );
     const worktreePath = NodePath.join(parent, input.name);

@@ -155,7 +155,7 @@ const recordIdentities = (database: RegisteredDatabase): void => {
       database.checkEveryPath = true;
       report(
         `'${file}' has ${stats.nlink} hard links. Any other name for it reaches the live ` +
-          "SpecWithCode database, so every path opened through node:fs is now checked by file identity.",
+          "Persi database, so every path opened through node:fs is now checked by file identity.",
         undefined,
       );
     }
@@ -285,7 +285,7 @@ export class LiveDatabaseFileAccessError extends Error {
 
   constructor(operation: string, path: string) {
     super(
-      `EACCES: ${operation} refused for '${path}': it is the live SpecWithCode database. ` +
+      `EACCES: ${operation} refused for '${path}': it is the live Persi database. ` +
         "Opening it outside SQLite drops the service's SQLite locks. " +
         "Use `specweave-studio db snapshot` or `specweave-studio db query` instead.",
     );
@@ -316,7 +316,7 @@ const keepOpen = (operation: string, path: string, fd: number, handle?: object):
   if (handle !== undefined) guard.kept.push(handle);
   for (const database of guard.databases.values()) database.checkEveryPath = true;
   const error = new Error(
-    `${operation} refused for '${path}' (descriptor ${fd}): it is the live SpecWithCode database. ` +
+    `${operation} refused for '${path}' (descriptor ${fd}): it is the live Persi database. ` +
       "Closing it would drop the service's SQLite locks, so the descriptor stays open, and every " +
       "path opened through node:fs is now checked by file identity. " +
       "Use `specweave-studio db snapshot` or `specweave-studio db query` instead.",

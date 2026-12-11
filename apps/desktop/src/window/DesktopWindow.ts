@@ -30,6 +30,7 @@ import { isDesktopOffscreenTest } from "../electron/DesktopOffscreen.ts";
 import * as WindowPlacement from "./windowPlacement.ts";
 import {
   BACKEND_READY_CHANNEL,
+  FRAME_ESCAPE_CHANNEL,
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
@@ -37,6 +38,7 @@ import {
   WINDOW_FULLSCREEN_STATE_CHANNEL,
 } from "../ipc/channels.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import { isPlainEscapeDown } from "./frameEscape.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
@@ -250,8 +252,8 @@ function windowBoundsEqual(
 }
 
 const CONNECTING_TO_WSL_LABEL = "Connecting to WSL…";
-const WAITING_FOR_SERVICE_UPDATE_LABEL = "Waiting for the SpecWithCode service update…";
-const WAITING_FOR_SERVICE_START_LABEL = "Waiting for the SpecWithCode service to start…";
+const WAITING_FOR_SERVICE_UPDATE_LABEL = "Waiting for the Persi service update…";
+const WAITING_FOR_SERVICE_START_LABEL = "Waiting for the Persi service to start…";
 
 // A self-contained splash, shown immediately in wsl-only mode while the WSL
 // backend (which serves the renderer) cold-boots, or while the installed
@@ -1129,6 +1131,8 @@ export const make = Effect.gen(function* () {
       // machine's, so nothing here quits or closes (the menu shortcuts stand aside too).
       if (viewerMenuShortcuts.keysAway(window.webContents.id)) return;
       quitShortcutHandler(event, input);
+      // A viewer's PDF keeps Escape from the page; the page closes the viewer if focus is there.
+      if (isPlainEscapeDown(input)) window.webContents.send(FRAME_ESCAPE_CHANNEL);
       if (input.type !== "keyDown" || !input.isAutoRepeat) return;
       const modifier = environment.platform === "darwin" ? input.meta : input.control;
       if (modifier && !input.alt && !input.shift && input.key.toLowerCase() === "w") {

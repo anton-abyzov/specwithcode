@@ -4,11 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import {
-  handOffPrimaryLabel,
-  HandOffThreadDialogView,
-  type HandOffThreadDialogViewProps,
-} from "./HandOffThreadDialog";
+import { HandOffThreadDialogView, type HandOffThreadDialogViewProps } from "./HandOffThreadDialog";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -242,18 +238,6 @@ it("keeps blaming the destination when its own folder is not a Git repository", 
   expect(text()).toContain("Minis can't take it yet");
   expect(text()).not.toContain("This thread can't move:");
   expect(button("Can't hand off")).toBeUndefined();
-});
-
-it("labels the main button for each state", () => {
-  const base = { mode: "move", submitting: false, checking: false, machine: "Minis" } as const;
-  expect(handOffPrimaryLabel(base)).toBe("Hand off to Minis");
-  expect(handOffPrimaryLabel({ ...base, checking: true })).toBe("Checking…");
-  expect(handOffPrimaryLabel({ ...base, submitting: true })).toBe("Handing off…");
-  expect(handOffPrimaryLabel({ ...base, blockedHere: true })).toBe("Can't hand off");
-  expect(handOffPrimaryLabel({ ...base, mode: "switch-model" })).toBe("Switch and continue");
-  expect(handOffPrimaryLabel({ ...base, mode: "switch-model", submitting: true })).toBe(
-    "Switching…",
-  );
 });
 
 it("keeps confirm disabled and says why while Bring back is refused", async () => {

@@ -17,9 +17,16 @@ export function SheetTabs(props: {
   readonly onDelete: (index: number) => void;
 }): ReactNode {
   const tx = useTx();
-  const [renaming, setRenaming] = useState<{ readonly index: number; readonly name: string } | null>(null);
+  const [renaming, setRenaming] = useState<{
+    readonly index: number;
+    readonly name: string;
+  } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [menu, setMenu] = useState<{ readonly index: number; readonly x: number; readonly y: number } | null>(null);
+  const [menu, setMenu] = useState<{
+    readonly index: number;
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
   const finish = (save: boolean) => {
     if (!renaming) return;
     if (save) {
@@ -45,6 +52,7 @@ export function SheetTabs(props: {
             value={renaming.name}
             autoFocus
             data-sheet-tab-rename
+            data-viewer-escape="own"
             onChange={(event) => setRenaming({ index, name: event.target.value })}
             onBlur={() => finish(true)}
             onKeyDown={(event) => {
@@ -100,14 +108,18 @@ export function SheetTabs(props: {
           width="sm"
           anchor={
             menu
-              ? { getBoundingClientRect: () => DOMRect.fromRect({ x: menu.x, y: menu.y, width: 0, height: 0 }) }
+              ? {
+                  getBoundingClientRect: () =>
+                    DOMRect.fromRect({ x: menu.x, y: menu.y, width: 0, height: 0 }),
+                }
               : undefined
           }
         >
           <MenuItem
             data-sheet-tab-menu="rename"
             onClick={() => {
-              if (menu) setRenaming({ index: menu.index, name: props.tabs[menu.index]?.name ?? "" });
+              if (menu)
+                setRenaming({ index: menu.index, name: props.tabs[menu.index]?.name ?? "" });
             }}
           >
             {tx("Rename")}

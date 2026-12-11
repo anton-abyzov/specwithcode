@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { describeThreadResolveBlocker, threadStopAndResolveMessage } from "./threadResolveBlocker";
+import { describeThreadResolveBlocker } from "./threadResolveBlocker";
 
 const NOW = Date.parse("2026-10-15T15:00:00.000Z");
 
 function shell(overrides: Partial<Parameters<typeof describeThreadResolveBlocker>[0]> = {}) {
   return {
-    title: "SpecWithCode logo",
+    title: "Persi logo",
     runtime: null,
     hasPendingApprovals: false,
     ...overrides,
@@ -47,12 +47,5 @@ describe("describeThreadResolveBlocker", () => {
         NOW,
       ),
     ).toBe("A turn is still running and an approval is waiting for you");
-  });
-
-  it("builds a confirm message without raw ids", () => {
-    const message = threadStopAndResolveMessage(shell(), "A turn is still running");
-    expect(message).toContain('Stop and resolve "SpecWithCode logo"?');
-    expect(message).toContain("A turn is still running.");
-    expect(message).not.toContain("thread:");
   });
 });

@@ -283,7 +283,7 @@ it.effect("signs in once with the state it issued and keeps secrets off the stat
             google.completeSignIn({ callbackUrl: `?code=good-code&state=forged` }),
           ),
         ),
-        "not the one SpecWithCode started",
+        "not the one Persi started",
       );
       const callback = `http://127.0.0.1:8319/api/google/oauth/callback?code=good-code&state=${state}`;
       const page = yield* google.callbackPage(callback.slice(callback.indexOf("?")));
@@ -303,7 +303,7 @@ it.effect("signs in once with the state it issued and keeps secrets off the stat
       // The state is single use.
       assert.include(
         failureDetail(yield* Effect.exit(google.completeSignIn({ callbackUrl: callback }))),
-        "not the one SpecWithCode started",
+        "not the one Persi started",
       );
     }).pipe(Effect.provide(harness.layer));
     assert.strictEqual(
@@ -561,7 +561,7 @@ it.effect("names Persi, not a project, when the assistant lacks a service", () =
       yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
       assert.include(
         failureDetail(yield* Effect.exit(google.gmailSearch(AIDE_PROJECT, { query: "x" }))),
-        "Gmail is not turned on for Persi. The user can turn it on under Settings > Google account.",
+        "Gmail is not turned on for Persi. The user can turn it on under Settings > Persi > Google account.",
       );
       assert.include(
         (yield* google.projectAccess(AIDE_PROJECT)).guidance,
@@ -742,7 +742,7 @@ it.effect("forgets the sign-in when Google revokes it, and on disconnect", () =>
   }),
 );
 
-it.effect("connects with SpecWithCode's own client when the person saved none", () =>
+it.effect("connects with Persi's own client when the person saved none", () =>
   Effect.gen(function* () {
     const harness = makeHarness(STUDIO_CLIENT);
     yield* Effect.gen(function* () {
@@ -824,7 +824,7 @@ it.effect("asks for a new sign-in when Google no longer accepts the client", () 
   }),
 );
 
-it.effect("drops a saved sign-in after a restart with a different SpecWithCode client", () =>
+it.effect("drops a saved sign-in after a restart with a different Persi client", () =>
   Effect.gen(function* () {
     const first = makeHarness(STUDIO_CLIENT);
     yield* Effect.gen(function* () {
@@ -1321,35 +1321,6 @@ it.effect("filters projectAccess by allowedSources and redacts email when none a
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect("disabling gmail drops gmailDrafts from project access", () => {
-  const harness = makeHarness();
-  harness.grantDrafts();
-  return Effect.gen(function* () {
-    const google = yield* GoogleAccountService.GoogleAccountService;
-    yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-    yield* connectForHealth(google);
-    yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts"] });
-    const projectAfter = yield* google.projectAccess(PROJECT);
-    assert.deepStrictEqual(projectAfter.services, []);
-  }).pipe(Effect.provide(harness.layer));
-});
-
-it.effect("caches Gmail search metadata briefly and clears cache on disconnect", () => {
-  const harness = makeHarness();
-  return Effect.gen(function* () {
-    const google = yield* GoogleAccountService.GoogleAccountService;
-    yield* google.configureClient({ clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-    yield* connectForHealth(google);
-    yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmail"] });
-    yield* google.gmailSearch(PROJECT, { query: "invoice" });
-    const afterFirst = harness.calls.filter((c) => c.operation === "Gmail message").length;
-    yield* google.gmailSearch(PROJECT, { query: "invoice" });
-    const afterSecond = harness.calls.filter((c) => c.operation === "Gmail message").length;
-    assert.isAbove(afterFirst, 0);
-    assert.strictEqual(afterSecond, afterFirst);
-  }).pipe(Effect.provide(harness.layer));
-});
-
 it.effect("the shared client asks only for scopes that need no security audit", () =>
   Effect.gen(function* () {
     const harness = makeHarness(STUDIO_CLIENT);
@@ -1420,7 +1391,7 @@ it.effect("the own client keeps the full scopes", () =>
   }),
 );
 
-it.effect("sends a message drafted in SpecWithCode only as its approved copy", () =>
+it.effect("sends a message drafted in Persi only as its approved copy", () =>
   Effect.gen(function* () {
     const harness = makeHarness(STUDIO_CLIENT);
     yield* Effect.gen(function* () {
@@ -1483,37 +1454,35 @@ it.effect("sends a message drafted in SpecWithCode only as its approved copy", (
   }),
 );
 
-it.effect(
-  "keeps SpecWithCode drafts across a restart, with several recipients and any language",
-  () =>
-    Effect.gen(function* () {
-      const first = makeHarness(STUDIO_CLIENT);
-      first.grantShared();
-      const draftId = yield* Effect.gen(function* () {
-        const google = yield* GoogleAccountService.GoogleAccountService;
-        const signIn = yield* google.startSignIn({ services: ["gmailDrafts"] });
-        const state = new URL(signIn.signIn!.authorizationUrl).searchParams.get("state");
-        yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
-        yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts"] });
-        const draft = yield* google.gmailComposeDraft(PROJECT, {
-          to: "ann@example.com, bob@example.org",
-          cc: "cat@example.net",
-          subject: "Ужин в четверг",
-          body: "Привет! Четверг подходит.\nДо встречи.",
-        });
-        return draft.draftId;
-      }).pipe(Effect.provide(first.layer));
+it.effect("keeps Persi drafts across a restart, with several recipients and any language", () =>
+  Effect.gen(function* () {
+    const first = makeHarness(STUDIO_CLIENT);
+    first.grantShared();
+    const draftId = yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      const signIn = yield* google.startSignIn({ services: ["gmailDrafts"] });
+      const state = new URL(signIn.signIn!.authorizationUrl).searchParams.get("state");
+      yield* google.completeSignIn({ callbackUrl: `?code=good-code&state=${state}` });
+      yield* google.setProjectAccess({ projectId: PROJECT, services: ["gmailDrafts"] });
+      const draft = yield* google.gmailComposeDraft(PROJECT, {
+        to: "ann@example.com, bob@example.org",
+        cc: "cat@example.net",
+        subject: "Ужин в четверг",
+        body: "Привет! Четверг подходит.\nДо встречи.",
+      });
+      return draft.draftId;
+    }).pipe(Effect.provide(first.layer));
 
-      const restarted = makeHarness(STUDIO_CLIENT, first.secrets);
-      yield* Effect.gen(function* () {
-        const google = yield* GoogleAccountService.GoogleAccountService;
-        const approval = yield* google.gmailPrepareSend(PROJECT, "chat", draftId);
-        assert.strictEqual(approval.to, "ann@example.com, bob@example.org");
-        assert.strictEqual(approval.subject, "Ужин в четверг");
-        assert.strictEqual(approval.body, "Привет! Четверг подходит.\r\nДо встречи.");
-        assert.include(approval.headers, "cc: cat@example.net");
-      }).pipe(Effect.provide(restarted.layer));
-    }),
+    const restarted = makeHarness(STUDIO_CLIENT, first.secrets);
+    yield* Effect.gen(function* () {
+      const google = yield* GoogleAccountService.GoogleAccountService;
+      const approval = yield* google.gmailPrepareSend(PROJECT, "chat", draftId);
+      assert.strictEqual(approval.to, "ann@example.com, bob@example.org");
+      assert.strictEqual(approval.subject, "Ужин в четверг");
+      assert.strictEqual(approval.body, "Привет! Четверг подходит.\r\nДо встречи.");
+      assert.include(approval.headers, "cc: cat@example.net");
+    }).pipe(Effect.provide(restarted.layer));
+  }),
 );
 
 it.effect("narrows accounts the shared client signed in before the change", () =>

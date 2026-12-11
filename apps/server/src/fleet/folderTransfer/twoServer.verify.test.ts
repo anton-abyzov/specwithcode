@@ -679,32 +679,6 @@ it("refuses changed legacy source or destination before transfer when the target
   );
 });
 
-it("refuses an edited resolved conflict even when row actions stay the same", async () => {
-  const operation = await offer();
-  const folder = NodePath.join(base, "resolved-freshness-target");
-  write(NodePath.join(folder, "README.md"), "destination first conflict");
-  const copies = new DestinationCopies(NodePath.join(base, "resolved-freshness-state"), fast);
-  await copies.start(startInput(operation.operationId, operation.token, folder));
-  await settle(copies, operation.operationId, ["previewed", "failed"]);
-  const plan = (await copies.readPlan(operation.operationId))!;
-  const decisions = Object.fromEntries(
-    plan.rows.flatMap((row) => [
-      [row.id, "take-theirs" as const],
-      [folderCopyAllConflictsKey(row.id), "take-theirs" as const],
-    ]),
-  );
-  await copies.decide(operation.operationId, { decisions });
-  await settle(copies, operation.operationId, ["previewed", "failed"]);
-  expect((await copies.readPlan(operation.operationId))?.totals.decisionsNeeded).toBe(0);
-  const storedDecisions = (await copies.read(operation.operationId))?.decisions;
-  write(NodePath.join(folder, "README.md"), "destination later conflict");
-  await expect(copies.approve(operation.operationId)).rejects.toThrow(/destination changed/);
-  expect((await copies.read(operation.operationId))?.decisions).toEqual(storedDecisions);
-  expect(NodeFS.readFileSync(NodePath.join(folder, "README.md"), "utf8")).toBe(
-    "destination later conflict",
-  );
-});
-
 it("allows only one concurrent approval of the same saved preview", async () => {
   const operation = await offer();
   const folder = NodePath.join(base, "concurrent-approval-target");

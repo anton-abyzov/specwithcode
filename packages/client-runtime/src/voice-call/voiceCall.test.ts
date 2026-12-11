@@ -259,7 +259,7 @@ describe("VoiceCallController", () => {
   it("ends the call when transcription keeps failing the same way", async () => {
     const { controller, close, utterance } = harness({
       transcribe: vi.fn(async () => {
-        throw new Error("Speech recognition is turned off for SpecWithCode in System Settings.");
+        throw new Error("Speech recognition is turned off for Persi in System Settings.");
       }),
     });
     await controller.start();
@@ -270,7 +270,7 @@ describe("VoiceCallController", () => {
     await flush();
     expect(controller.getState()).toMatchObject({
       phase: "error",
-      error: "Speech recognition is turned off for SpecWithCode in System Settings.",
+      error: "Speech recognition is turned off for Persi in System Settings.",
     });
     expect(close).toHaveBeenCalledOnce();
     expect(controller.active).toBe(false);

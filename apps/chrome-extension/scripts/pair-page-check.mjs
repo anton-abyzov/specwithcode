@@ -96,7 +96,7 @@ try {
   const where = await page.locator(".where").textContent();
   check(
     "page says where to copy the code",
-    where.trim() === "Copy the code from SpecWithCode: first-run setup, or Settings > Chrome.",
+    where.trim() === "Copy the code from Persi: first-run setup, or Settings > Machines > Chrome.",
     where.trim(),
   );
   check("name field starts empty", (await page.locator("#label").inputValue()) === "");
@@ -225,10 +225,10 @@ try {
       }, agentTabId)
     : { groupId: -1, title: null, color: null };
   check(
-    "agent tab is placed in a SpecWithCode blue tab group",
+    "agent tab is placed in a Persi blue tab group",
     groupBeforeDrop.groupId > 0 &&
       typeof groupBeforeDrop.title === "string" &&
-      groupBeforeDrop.title.startsWith("SpecWithCode") &&
+      groupBeforeDrop.title.startsWith("Persi") &&
       groupBeforeDrop.color === "blue",
     JSON.stringify(groupBeforeDrop),
   );
@@ -258,7 +258,7 @@ try {
 
   // MV3 service worker restart: stop the worker via CDP ServiceWorker.stopWorker
   // (preserving chrome.storage.session), wake a fresh worker via a popup message, and confirm
-  // sessionId, agentTabs and the SpecWithCode tab group survive across the restart.
+  // sessionId, agentTabs and the Persi tab group survive across the restart.
   const hellosBeforeWorkerRestart = hellos.length;
   const cdp = await context.newCDPSession(popup);
   let swVersionId = null;

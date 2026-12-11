@@ -1,6 +1,7 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { ThreadArtifactsMenu } from "./ThreadArtifacts";
+import { SkillsUsedMenu } from "./SkillsUsedMenu";
 import { ThreadOriginBadge } from "./ThreadOriginBadge";
 import { HelperChatBreadcrumb, useHelperChatOrigin } from "./HelperChatBreadcrumb";
 import {
@@ -411,6 +412,7 @@ export const ChatHeader = memo(function ChatHeader({
         projectId={activeThreadShell?.projectId}
         environmentId={activeThreadRef.environmentId}
       />
+      <SkillsUsedMenu key={scopedThreadKey(activeThreadRef)} threadRef={activeThreadRef} />
       <ThreadArtifactsMenu
         threadRef={activeThreadRef}
         cwd={artifactsCwd ?? activeProjectCwd ?? undefined}

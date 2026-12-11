@@ -172,7 +172,7 @@ public struct MachineHTTP: Sendable {
     return WebSocketTicket(ticket: body.ticket, expiresAt: body.expiresAt.flatMap(WireCoding.parseDate))
   }
 
-  /// Spends a one-time SpecWithCode Connect credential. The machine accepts
+  /// Spends a one-time Persi Connect credential. The machine accepts
   /// it only with a DPoP proof from the key the relay bound it to, and the
   /// token it returns is bound to the same key.
   public func redeemConnectCredential(_ credential: String, at httpBase: URL, clientLabel: String, key: any DpopKey) async throws -> TokenGrant {

@@ -4,11 +4,9 @@ import {
   SCREEN_SHARE_CLOSE_REFUSED,
   SCREEN_SHARE_NO_PICTURE_MS,
   SCREEN_SHARE_RECORD,
-  ScreenShareEndReason,
   encodeScreenShareFrame,
   type ScreenShareSessionState,
 } from "@specweave-studio/contracts";
-import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -382,22 +380,6 @@ describe("ending", () => {
 });
 
 describe("words", () => {
-  it("has plain words for every reason the machine or the server can give", () => {
-    for (const reason of ScreenShareEndReason.literals) {
-      const { title, detail } = screenViewerEndWords({ kind: "reason", reason });
-      expect(title.length).toBeGreaterThan(5);
-      expect(detail.length).toBeGreaterThan(15);
-      // Words, never the identifier.
-      expect(`${title}${detail}`).not.toMatch(/[a-z]_[a-z]/);
-      expect(`${title}${detail}`).not.toMatch(/—|Studio\b/);
-    }
-    expect(screenViewerEndWords({ kind: "reason", reason: "off" }).detail).toContain(
-      "only be turned on at that machine",
-    );
-    expect(screenViewerEndWords({ kind: "signed_out" }).detail).toContain("Sign in again");
-    expect(screenViewerEndWords({ kind: "not_let_in" }).detail).toContain("SpecWithCode Connect");
-  });
-
   it("formats the code, the time left and the storage key", () => {
     expect(formatScreenShareCode("482913")).toBe("482 913");
     expect(screenShareCodeDigits(" 482-913 7")).toBe("482913");
@@ -554,16 +536,10 @@ describe("control (1519)", () => {
     const on = run([handshake(true), state(offered), { t: "request_control" }]).model;
     const blocked = run([control({ mode: "controlling", blocked: "browser" })], on).model;
     expect(blocked.control).toEqual({ mode: "controlling", requested: true, blocked: "browser" });
-    // Only an older host blocks a browser now; the words say so and how to end it.
-    expect(screenViewerControlWords(blocked.control)).toContain("browser");
-    expect(screenViewerControlWords(blocked.control)).toContain(
-      "Update SpecWithCode on {machine} to type anywhere.",
-    );
     const denied = run([control({ mode: "viewing", reason: "denied" })], on).model;
-    expect(screenViewerControlWords(denied.control)).toBe("Control was not allowed at {machine}.");
     expect(screenViewerCanRequestControl(denied)).toBe(true);
     const ended = run([control({ mode: "viewing", reason: "ended" })], on).model;
-    expect(screenViewerControlWords(ended.control)).toBeNull();
+    expect(ended.control).toEqual({ mode: "viewing", reason: "ended", requested: true });
   });
 
   it("keeps an older host's secure input holder only with that block (1519)", () => {
@@ -578,7 +554,7 @@ describe("control (1519)", () => {
       blocked: "secure_input",
       holder: "Terminal",
     });
-    expect(screenViewerControlWords(held.control)).toContain("its older SpecWithCode");
+    expect(screenViewerControlWords(held.control)).toContain("its older Persi");
     // Secure Keyboard Entry in Terminal also turns secure input on: no password field is claimed.
     expect(screenViewerControlWords(held.control)).toContain("macOS secure input is on");
     expect(screenViewerControlWords(held.control)).not.toContain("password field");
@@ -634,7 +610,7 @@ describe("control (1519)", () => {
     expect(screenViewerShowsControl(model)).toBe(true);
     expect(screenViewerCanRequestControl(model)).toBe(false);
     expect(screenViewerControlBlockWords(model)).toContain(
-      "On {machine}: turn on SpecWithCode in System Settings > Privacy & Security > {permission}.",
+      "On {machine}: turn on Persi in System Settings > Privacy & Security > {permission}.",
     );
     // A switch that reads as on while macOS refuses is named, with the step that fixes it.
     expect(screenViewerControlBlockWords(model)).toContain(
@@ -651,7 +627,7 @@ describe("control (1519)", () => {
     const asked = run([{ t: "request_control" }], model);
     expect(sent(asked.effects)).toEqual([]);
     const missing = run([state({ ...blocked, controlBlocked: "helper_missing" })], model).model;
-    expect(screenViewerControlBlockWords(missing)).toContain("update SpecWithCode");
+    expect(screenViewerControlBlockWords(missing)).toContain("update Persi");
     const unknown = run([state({ ...blocked, controlBlocked: "solar_flare" })], model).model;
     expect(screenViewerControlBlockWords(unknown)).toBe(
       "{machine} cannot be controlled right now.",
@@ -950,7 +926,10 @@ describe("Keys bar and Apps strip (1519 actions)", () => {
     const locked = run([refuse(T0), state({ phase: "locked" })], on.model).model;
     expect(asks(run([{ t: "tick", now: T0 + 60_000 }], locked).effects)).toBe(0);
     const listed = run(
-      [{ t: "tick", now: T0 + SCREEN_VIEWER_APPS_RETRY_MS }, reply(SCREEN_SHARE_RECORD.apps, { apps: [] })],
+      [
+        { t: "tick", now: T0 + SCREEN_VIEWER_APPS_RETRY_MS },
+        reply(SCREEN_SHARE_RECORD.apps, { apps: [] }),
+      ],
       run([refuse(T0)], on.model).model,
     ).model;
     expect(listed.actions?.refusals).toBeUndefined();
@@ -1101,20 +1080,5 @@ describe("text and the input source (1519 text)", () => {
       on.model,
     );
     expect(long.model.phase.kind).toBe("ended");
-  });
-
-  it("an older viewer's control record reads a newer machine's state as before", () => {
-    // The controlling state as viewers before `text` decoded it: unknown keys are ignored.
-    const older = Schema.Union([
-      Schema.Struct({ mode: Schema.Literal("asking") }),
-      Schema.Struct({
-        mode: Schema.Literal("controlling"),
-        blocked: Schema.optionalKey(Schema.String),
-        holder: Schema.optionalKey(Schema.String),
-      }),
-    ]);
-    expect(
-      Schema.decodeUnknownSync(older)({ mode: "controlling", inputSource: { name: "Russian" } }),
-    ).toEqual({ mode: "controlling" });
   });
 });

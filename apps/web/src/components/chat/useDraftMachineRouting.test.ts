@@ -354,7 +354,6 @@ it.each([
   "permission-revoked",
   "offline",
   "removed-project",
-  "archived-project",
 ])("delayed Auto completion rejects %s", async (kind) => {
   const logicalProjectEnvironments = input.logicalProjectEnvironments.map((item) =>
     item.environmentId === m1 ? { ...item, projectId: p1 } : item,

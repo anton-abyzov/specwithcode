@@ -60,7 +60,7 @@ describe("connection routes", () => {
     expect(connectionRouteKind(direct("ts6", "http://[fd7a:115c:a1e0::1]:8319/"))).toBe("tailnet");
   });
 
-  it("places SpecWithCode Connect first and direct routes behind it as fallbacks", () => {
+  it("places Persi Connect first and direct routes behind it as fallbacks", () => {
     expect(insertRoute([RELAY], LAN)).toEqual([RELAY, LAN]);
     expect(insertRoute([LAN, RELAY], TAILNET)).toEqual([LAN, RELAY, TAILNET]);
     expect(insertRoute([TAILNET], LAN)).toEqual([LAN, TAILNET]);
@@ -113,7 +113,7 @@ describe("learned routes", () => {
     ).toEqual([PUBLIC]);
   });
 
-  it("keeps a learned SpecWithCode Connect route on plain HTTP while connected over the paired bearer", () => {
+  it("keeps a learned Persi Connect route on plain HTTP while connected over the paired bearer", () => {
     const proofBound = new BearerConnectionProfile({
       connectionId: "lan",
       environmentId: ENVIRONMENT_ID,
@@ -150,7 +150,7 @@ describe("learned routes", () => {
     routes?.map((route) => connectionRouteId(route.target)) ?? null;
   const profileOf = (route: ConnectionRoute) => Option.getOrThrow(route.profile);
 
-  it("learns a LAN address over SpecWithCode Connect, behind it, using the SpecWithCode Connect credential", () => {
+  it("learns a LAN address over Persi Connect, behind it, using the Persi Connect credential", () => {
     const routes = mergeLearnedRoutes({
       entry: relayOnly,
       activeRoute: RELAY,
@@ -292,7 +292,7 @@ describe("learned routes", () => {
     expect(ids(routesAfterRemoving(overLan, "relay"))).toHaveLength(2);
   });
 
-  it("counts an environment reached only through SpecWithCode Connect as removed with it", () => {
+  it("counts an environment reached only through Persi Connect as removed with it", () => {
     const learned = mergeLearnedRoutes({
       entry: relayOnly,
       activeRoute: RELAY,
@@ -320,7 +320,7 @@ describe("learned routes", () => {
     expect(gitHubRoutingConnectionKey(withLearned)).toBe(gitHubRoutingConnectionKey(relayOnly));
   });
 
-  it("keeps the SpecWithCode Connect credential when learning over a learned SpecWithCode Connect route", () => {
+  it("keeps the Persi Connect credential when learning over a learned Persi Connect route", () => {
     const first = mergeLearnedRoutes({
       entry: relayOnly,
       activeRoute: RELAY,

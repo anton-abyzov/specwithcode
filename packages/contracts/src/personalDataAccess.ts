@@ -91,4 +91,4 @@ export const personalDataRefusalMessage = (input: {
   readonly machine: string;
   readonly source: PersonalDataSource;
 }): string =>
-  `${PERSONAL_DATA_SOURCE_LABELS[input.source]} on this machine is personal data. Work started from ${input.machine} cannot read it until this machine's owner allows it under Settings > Google > Other machines. The request is now listed there.`;
+  `${PERSONAL_DATA_SOURCE_LABELS[input.source]} on this machine is personal data. Work started from ${input.machine} cannot read it until this machine's owner allows it under Settings > Persi > Google account > Other machines. The request is now listed there.`;

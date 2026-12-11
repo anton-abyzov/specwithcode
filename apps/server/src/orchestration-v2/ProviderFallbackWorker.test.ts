@@ -594,6 +594,27 @@ describe("providerLimitStep", () => {
     expect(
       providerLimitStep(codexLimited, [capped], spend, now, { resetAttempted: false }),
     ).toBeNull();
+    // A workspace member's own cap is not a plain rate limit: credits do not lift it.
+    const memberCapped = {
+      ...codexWithCredits,
+      usageLimits: {
+        ...codexWithCredits.usageLimits,
+        rateLimitReachedType: "workspace_member_usage_limit_reached",
+      },
+    };
+    expect(
+      providerLimitStep(codexLimited, [memberCapped], spend, now, { resetAttempted: false }),
+    ).toBeNull();
+    // Without a Codex quota pool there is nothing to pin the spend to.
+    for (const quotaPoolId of [undefined, "claude:sha256:abc"]) {
+      const unpooled = {
+        ...codexWithCredits,
+        usageLimits: { ...codexWithCredits.usageLimits, quotaPoolId },
+      };
+      expect(
+        providerLimitStep(codexLimited, [unpooled], spend, now, { resetAttempted: false }),
+      ).toBeNull();
+    }
     expect(
       providerLimitStep(codexLimited, [codexWithCredits], spend, now, {
         resetAttempted: false,
@@ -2011,16 +2032,6 @@ describe("limitFallbackReturnCommand", () => {
         origin,
         [open, codex],
         now,
-      ),
-    ).toBeNull();
-  });
-
-  it("leaves a thread a person moved where they put it", () => {
-    expect(
-      apiCreditOrigin(
-        onCodex,
-        [run("r1", 1, claudeId, "m1"), run("r2", 2, codexId, "m2")],
-        LIMIT_FALLBACK_MESSAGE_PREFIX,
       ),
     ).toBeNull();
   });

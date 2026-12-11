@@ -1,5 +1,5 @@
 /**
- * Remembers, for this window, that a SpecWithCode Connect sign-in was started
+ * Remembers, for this window, that a Persi Connect sign-in was started
  * and from where. A sign-in through another site (Google, GitHub) reloads the
  * window, so what completes it is a load, not a change the app sees happen.
  * Without this note such a sign-in reads as a session restored from before,

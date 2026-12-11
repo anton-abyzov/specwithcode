@@ -190,7 +190,7 @@ describe("Project knowledge card", () => {
     state.supported = undefined;
     await render();
     expect(container.textContent).toContain(
-      "Update SpecWithCode on Mac mini to see this project's knowledge.",
+      "Update Persi on Mac mini to see this project's knowledge.",
     );
     expect(state.queried.every((atom) => atom === null)).toBe(true);
     expect(container.querySelector("button")).toBeNull();

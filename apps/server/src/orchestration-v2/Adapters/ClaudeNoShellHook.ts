@@ -127,9 +127,7 @@ function normalizeExisting(absolute: string): string {
 
 function canonicalize(absolute: string, state: { hops: number }): string {
   const fsRoot = nodePath.parse(absolute).root;
-  return normalizeExisting(
-    resolveFrom(fsRoot, pathSegments(absolute.slice(fsRoot.length)), state),
-  );
+  return normalizeExisting(resolveFrom(fsRoot, pathSegments(absolute.slice(fsRoot.length)), state));
 }
 
 /**
@@ -165,9 +163,7 @@ function writeToolPaths(toolInput: unknown): Array<string> | null {
     (value) => value !== undefined && value !== null,
   );
   if (named.length === 0) return null;
-  return named.every(
-    (value): value is string => typeof value === "string" && value.length > 0,
-  )
+  return named.every((value): value is string => typeof value === "string" && value.length > 0)
     ? named
     : null;
 }
@@ -198,11 +194,7 @@ export function makeNoShellHooks(writableRoot: string): {
       targets === null
         ? null
         : targets.map((target) =>
-            nodePath.isAbsolute(target)
-              ? target
-              : cwd === null
-                ? null
-                : nodePath.join(cwd, target),
+            nodePath.isAbsolute(target) ? target : cwd === null ? null : nodePath.join(cwd, target),
           );
     // A write whose target the hook cannot read is denied, never guessed.
     const relatives =

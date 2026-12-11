@@ -1,4 +1,4 @@
-/*! SpecWithCode motion deck runtime: sound | MIT License | Copyright 2026 SpecWithCode contributors */
+/*! Persi motion deck runtime: sound | MIT License | Copyright 2026 Persi contributors */
 // Part of specwithcode:motion-deck, joined after the core. Everything is synthesized: no files.
 (function () {
   "use strict";

@@ -1,6 +1,6 @@
 # Data and privacy
 
-Open **Settings > Data & privacy** to inspect diagnostic export settings and prepare a voluntary support report.
+Open **Settings > App > Data & privacy** to inspect diagnostic export settings and prepare a voluntary support report.
 
 Chat history, uploaded attachments, server settings, provider activity and diagnostic logs are
 stored on the selected environment's host. Drafts, preferences and cached interface data can also
@@ -11,7 +11,7 @@ directory without inspecting it.
 
 Starting an agent turn sends the context required for that turn to the selected provider. Connected
 services receive the requests you initiate. Those providers and services have their own privacy
-policies; SpecWithCode's diagnostic report controls do not change their processing or retention.
+policies; Persi's diagnostic report controls do not change their processing or retention.
 
 Product usage collection is off by default, with no built-in PostHog destination. It is enabled only
 through the server's environment configuration; see [Product usage data](telemetry.md). The privacy
@@ -44,4 +44,4 @@ a new preview resets the review choice. This report never shares raw logs.
 Automatic crash and error reports are separate from this report. They are on by default and send
 a small sanitized report when something crashes or a turn fails. See
 [Crash and error reports](telemetry.md#crash-and-error-reports) for exactly what is sent and how
-to turn them off in **Settings** > **Data & privacy** or with `STUDIO_CRASH_REPORTS=false`.
+to turn them off in **Settings** > **App** > **Data & privacy** or with `STUDIO_CRASH_REPORTS=false`.

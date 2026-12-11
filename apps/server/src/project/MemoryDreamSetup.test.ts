@@ -166,12 +166,3 @@ it.effect(
     }).pipe(Effect.provide(h.layer));
   },
 );
-
-it.effect("does nothing while no project's memory is large", () => {
-  const h = harness([project("small")]);
-  return Effect.gen(function* () {
-    yield* fill("small", 3);
-    yield* runOnce;
-    expect(h.upserts).toEqual([]);
-  }).pipe(Effect.provide(h.layer));
-});

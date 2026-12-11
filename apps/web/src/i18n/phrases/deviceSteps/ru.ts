@@ -41,7 +41,7 @@ export const deviceStepsRu: PhraseCatalog = {
   "Press Check again to see what this machine has.":
     "Нажмите «Проверить снова», чтобы увидеть, что есть на этом компьютере.",
   "Some Android SDK tools are missing.": "Некоторые инструменты Android SDK отсутствуют.",
-  "Tell SpecWithCode where the Android SDK is": "Указать SpecWithCode, где находится Android SDK",
+  "Tell Persi where the Android SDK is": "Указать Persi, где находится Android SDK",
   "The Android SDK was not found in the usual place.": "Android SDK не найден в обычном месте.",
   "The command line tools are selected instead of Xcode. Run this in Terminal:":
     "Вместо Xcode выбраны инструменты командной строки. Выполните это в Терминале:",
@@ -54,8 +54,8 @@ export const deviceStepsRu: PhraseCatalog = {
   "The folder was not saved on {machine}.": "Папка не сохранена на {machine}.",
   "The iOS Simulator comes with Xcode, a free download from the App Store.":
     "Симулятор iOS входит в Xcode, его можно бесплатно загрузить из App Store.",
-  "This machine did not say which step is next. Update SpecWithCode there, or open Details.":
-    "Этот компьютер не сообщил, какой шаг следующий. Обновите на нём SpecWithCode или откройте «Подробности».",
+  "This machine did not say which step is next. Update Persi there, or open Details.":
+    "Этот компьютер не сообщил, какой шаг следующий. Обновите на нём Persi или откройте «Подробности».",
   "Turn on Device hub first": "Сначала включите Device hub",
   "Turn on Device hub to set up simulators.": "Включите Device hub, чтобы настроить симуляторы.",
   "Turning this on installs its tools": "При включении будут установлены нужные инструменты",

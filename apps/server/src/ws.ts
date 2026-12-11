@@ -57,6 +57,7 @@ import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import { subscribeCodexAuthCallback } from "./provider/CodexAuthCallback.ts";
+import { listOpenModels } from "./provider/openModelCatalog.ts";
 import {
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
   AcpRegistryOperationError,
@@ -1769,7 +1770,7 @@ const layerWsRpc = (
               if (racedImport !== null) return { threadId, imported: false } as const;
               return yield* new AcpRegistryOperationError({
                 reason: "session_import_failed",
-                message: "Could not create a SpecWithCode thread for the ACP session.",
+                message: "Could not create a Persi thread for the ACP session.",
                 cause: launched.failure,
               });
             }
@@ -1810,8 +1811,7 @@ const layerWsRpc = (
             if (importedThread !== null) {
               return yield* new AcpRegistryOperationError({
                 reason: "session_delete_failed",
-                message:
-                  "Delete the imported SpecWithCode thread before deleting its native ACP session.",
+                message: "Delete the imported Persi thread before deleting its native ACP session.",
               });
             }
             yield* manager.deleteSession({
@@ -2572,6 +2572,15 @@ const layerWsRpc = (
                 { concurrency: "unbounded", discard: true },
               );
             }
+            // An untargeted refresh a person pressed reads on-demand usage too;
+            // a targeted one does so in the registry's refreshInstance.
+            if (!input.refreshModels && input.instanceId === undefined && input.fresh === true) {
+              const instances = yield* providerInstances.listInstances;
+              yield* Effect.forEach(instances, (instance) => instance.refreshUsage ?? Effect.void, {
+                concurrency: "unbounded",
+                discard: true,
+              });
+            }
             let providers = yield* input.cwd !== undefined && input.instanceId !== undefined
               ? providerRegistry.refreshWorkspaceSnapshot({
                   instanceId: input.instanceId,
@@ -2581,6 +2590,8 @@ const layerWsRpc = (
               : input.instanceId !== undefined
                 ? providerRegistry.refreshInstance(input.instanceId, {
                     fresh: input.fresh === true,
+                    // A model refresh below reads usage itself.
+                    readUsage: input.refreshModels !== true,
                   })
                 : providerRegistry.refresh();
             if (input.refreshModels) {
@@ -2607,7 +2618,9 @@ const layerWsRpc = (
                       }),
                   ),
                 );
-                providers = yield* providerRegistry.refreshInstance(instance.instanceId);
+                providers = yield* providerRegistry.refreshInstance(instance.instanceId, {
+                  readUsage: false,
+                });
               }
             }
             return { providers };
@@ -3609,6 +3622,12 @@ const layerWsRpc = (
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,
         PullRequestCheckFailureLogRpc.handler,
+      ),
+    ),
+    Layer.merge(
+      // The key stays in the payload only: no span attribute or log names it.
+      ServerWsRpcGroup.toLayerHandler(WS_METHODS.serverListOpenModels, (input) =>
+        Effect.promise(() => listOpenModels(input)),
       ),
     ),
     Layer.merge(

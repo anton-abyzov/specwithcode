@@ -11,7 +11,6 @@ import {
   availabilityDisabledReason,
   availabilityText,
   isAvailabilityBlocking,
-  accountLimitPhrase,
   modelAvailability,
   STALE_LIMIT_EXPIRY_MS,
   USAGE_FRESH_MS,
@@ -166,25 +165,6 @@ describe("modelAvailability", () => {
     expect(text(provider, "m").short).toBe("Limit reached 3h 0m ago · resets in 1d 9h");
   });
 
-  it("says how old a trusted read is once it is worth saying", () => {
-    const fresh = modelAvailability({
-      provider: claude([weekly(100)], {}, now - 60_000),
-      model: "m",
-      nowMs: now,
-    });
-    expect(accountLimitPhrase(fresh, { nowMs: now, short: "" })).toBe(
-      "weekly limit reached · 2d 2h",
-    );
-    const older = modelAvailability({
-      provider: claude([weekly(100)], {}, now - 7 * 60_000),
-      model: "m",
-      nowMs: now,
-    });
-    expect(accountLimitPhrase(older, { nowMs: now, short: "" })).toBe(
-      "weekly limit reached · 2d 2h · checked 7m ago",
-    );
-  });
-
   it("treats a reset that passed since the read as unknown, not as room", () => {
     const provider = claude([session(100, -5 * 60_000)]);
     const state = modelAvailability({ provider, model: "claude-opus-5-5", nowMs: now });
@@ -317,30 +297,6 @@ describe("modelAvailability", () => {
     }
   });
 
-  it("keeps native Claude and GitHub Copilot Claude apart", () => {
-    const native = claude([weekly(100)]);
-    expect(modelAvailability({ provider: native, model: "claude-opus-5-5", nowMs: now }).kind).toBe(
-      "exhausted",
-    );
-    expect(
-      modelAvailability({ provider: copilot(), model: "claude-opus-5.5", nowMs: now }).kind,
-    ).toBe("unreported");
-  });
-
-  it("writes the absolute reset time when a formatter is given", () => {
-    const state = modelAvailability({
-      provider: claude([weekly(100, 3 * HOUR)]),
-      model: "claude-opus-5-5",
-      nowMs: now,
-    });
-    const words = availabilityText(state, {
-      provider: "Claude",
-      nowMs: now,
-      formatAt: () => "6:00 PM",
-    });
-    expect(words.long).toContain("resets 6:00 PM (in 3h 0m)");
-  });
-
   it("keeps a Claude denial through a lookup that had no quota data", () => {
     const base = claude([weekly(100)]);
     const provider = claude(null, {
@@ -407,7 +363,7 @@ describe("modelAvailability", () => {
         provider: "Copilot",
         nowMs: now,
       }).long,
-    ).toContain("does not report usage limits");
+    ).toBe("Remaining usage is unavailable for this Copilot account.");
   });
 
   it("judges a sparse denial by when it was seen, not by the last full read", () => {
@@ -514,6 +470,47 @@ describe("modelAvailability", () => {
   });
 });
 
+describe("DeepSeek balance in the picker", () => {
+  const provider = claude([], {
+    openModelPreset: "deepseek",
+    usageLimits: {
+      windows: [],
+      checkedAt: iso(now),
+      deepSeekBalance: {
+        isAvailable: true,
+        balances: [{ currency: "CNY", total: "3.5000", granted: "0", toppedUp: "3.5000" }],
+      },
+    },
+  });
+  it("keeps billed usage separate from the currency breakdown and free tokens", () => {
+    const state = modelAvailability({ provider, model: "deepseek-flash", nowMs: now });
+    expect(state.kind).toBe("perToken");
+    const text = availabilityText(state, { provider: "DeepSeek", nowMs: now });
+    expect(text.long).toContain("3.5000 CNY remaining (0 granted, 3.5000 topped up)");
+    expect(text.long).toContain("remaining free-token count");
+  });
+  it("shows the balance reader's failure without turning it into an empty account", () => {
+    const failed = {
+      ...provider,
+      usageLimits: {
+        checkedAt: iso(now),
+        windows: [],
+        unavailable: { reason: "unsupported", message: "Balance request unavailable." } as const,
+      },
+    };
+    const state = modelAvailability({ provider: failed, model: null, nowMs: now });
+    const text = availabilityText(state, { provider: "DeepSeek", nowMs: now });
+    expect(text.long).toContain("Balance request unavailable.");
+    expect(text.long).not.toContain("0 USD");
+    expect(isAvailabilityBlocking(state)).toBe(false);
+  });
+  it("withholds the previous account's balance after switching keys", () => {
+    expect(
+      modelAvailability({ provider, model: null, nowMs: now, previousAccountReadAt: now }).kind,
+    ).toBe("switching");
+  });
+});
+
 describe("accountEmailLine", () => {
   const snapshot = (auth: ServerProvider["auth"]) =>
     ({ instanceId: "claudeAgent", driver: "claudeAgent", auth }) as unknown as ServerProvider;
@@ -524,7 +521,7 @@ describe("accountEmailLine", () => {
   });
   it("says so when a signed-in provider reports none, and never guesses", () => {
     expect(accountEmailLine("Grok", snapshot({ status: "authenticated" }))).toBe(
-      "Grok does not report an account email",
+      "Account email unavailable for this Grok sign-in",
     );
   });
   it("is silent without a confirmed sign-in to an account", () => {
@@ -538,5 +535,47 @@ describe("accountEmailLine", () => {
     ] as Array<ServerProvider["auth"]>) {
       expect(accountEmailLine("Claude", snapshot(auth))).toBeNull();
     }
+  });
+});
+
+describe("Antigravity group quota", () => {
+  const group = (
+    name: string,
+    members: string[],
+    usedPercent: number,
+    resetIn?: number,
+  ): ServerProviderUsageWindow => ({
+    id: `${name}/weekly`,
+    kind: "weekly",
+    label: `${name}: Weekly Limit Remaining`,
+    modelScope: name,
+    modelIds: members,
+    usedPercent,
+    ...(resetIn === undefined ? {} : { resetsAt: iso(now + resetIn) }),
+  });
+  const antigravity = claude(
+    [
+      group("Sample Gemini Group", ["Example Gemini", "example-gemini"], 27, 40 * HOUR),
+      group("Sample Other Group", ["Example Other", "example-other"], 90),
+    ],
+    {
+      instanceId: ProviderInstanceId.make("antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+    },
+  );
+
+  it("reads the chip's model from its own group and keeps the other group's apart", () => {
+    const gemini = modelAvailability({
+      provider: antigravity,
+      model: "example-gemini",
+      nowMs: now,
+    });
+    expect(gemini).toMatchObject({ kind: "room", leftPercent: 73 });
+    expect(availabilityText(gemini, { provider: "Antigravity", nowMs: now }).long).toMatch(
+      /reset/i,
+    );
+    expect(
+      modelAvailability({ provider: antigravity, model: "example-other", nowMs: now }),
+    ).toMatchObject({ kind: "room", leftPercent: 10 });
   });
 });

@@ -16,10 +16,12 @@ import { cn } from "../../lib/utils";
 import { currentPlatform, keyLabel } from "../../lib/platformConventions";
 import { StarOnGitHubLink } from "../github/StarOnGitHub";
 import { LanguageSelect } from "../settings/LanguageSelect";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiWordmark } from "../PersiWordmark";
+import { SiLabel } from "../SiLabel";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { DialogCloseButton } from "../ui/dialog-close-button";
+import { APP_TAGLINE, SI_MEANING_LINE } from "../../branding";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
 import { FirstRunUpdateNotice } from "./FirstRunUpdateNotice";
 import { stepStartControl } from "./wizardFocus";
@@ -444,17 +446,28 @@ export function FirstRunFrame<Id extends string>({
         <WizardHeader
           title={t("wizard.title")}
           identity={
-            <div className="flex flex-wrap items-center justify-between gap-3 pe-10">
-              <div className="flex items-center gap-2" role="img" aria-label="SpecWithCode">
-                <StudioWordmark className="size-6 shrink-0" aria-hidden />
-                <span className="text-2xl font-medium tracking-tight text-muted-foreground">
-                  SpecWithCode
-                </span>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-3 pe-10">
+                <div
+                  className="flex items-center gap-2"
+                  role="img"
+                  aria-label={`Persi. ${APP_TAGLINE}`}
+                >
+                  <PersiWordmark className="h-7 w-auto shrink-0 text-foreground" aria-hidden />
+                  <span className="text-xs text-muted-foreground" data-tagline="">
+                    {APP_TAGLINE}
+                  </span>
+                </div>
+                {/* Wraps on a narrow window, so the language select is never cut off at the edge. */}
+                <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
+                  <StarOnGitHubLink />
+                  <LanguageSelect showIcon className="w-auto sm:w-auto" />
+                </div>
               </div>
-              {/* Wraps on a narrow window, so the language select is never cut off at the edge. */}
-              <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
-                <StarOnGitHubLink />
-                <LanguageSelect showIcon className="w-auto sm:w-auto" />
+              {/* Its own row, so the controls above stay on one line at every width. */}
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5" data-si-meaning="">
+                <SiLabel />
+                <span className="text-xs text-muted-foreground">{SI_MEANING_LINE}</span>
               </div>
             </div>
           }

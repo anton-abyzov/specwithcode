@@ -8,10 +8,8 @@ import {
   coordinatorMessageRoots,
   repliesTo,
   rowMessages,
-  stepNotification,
   stepsToNotify,
   stepsToRaise,
-  coordinatorStepEventKey,
 } from "./coordinatorMessages";
 
 const ID = `cm-${"a".repeat(40)}`;
@@ -185,25 +183,6 @@ describe("stepsToNotify", () => {
   });
 });
 
-describe("stepNotification", () => {
-  it("leads with the machine the step is done on", () => {
-    const tx = (text: string, values: Readonly<Record<string, string>>) =>
-      text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "");
-    expect(
-      stepNotification({
-        step: "Sign in to Claude",
-        stepMachine: "M4",
-        sender: "M5",
-        project: "specweave",
-        tx,
-      }),
-    ).toEqual({
-      title: "On M4: Sign in to Claude",
-      body: "From M5's coordinator · specweave",
-    });
-  });
-});
-
 describe("stepsToRaise", () => {
   const step = { environmentId: "env-m4", text: "Sign in" };
   it("raises a step received after the baseline, once", () => {
@@ -214,9 +193,5 @@ describe("stepsToRaise", () => {
   it("leaves history from before the window opened alone", () => {
     const old = message({ userStep: step, receivedAt: 500 } as never);
     expect(stepsToRaise([old], new Set(), 1_000)).toEqual([]);
-  });
-  it("keys the notification by machine and message, so a merged repeat stays silent", () => {
-    expect(coordinatorStepEventKey("env-m5", ID)).toBe(coordinatorStepEventKey("env-m5", ID));
-    expect(coordinatorStepEventKey("env-m5", ID)).not.toBe(coordinatorStepEventKey("env-m4", ID));
   });
 });

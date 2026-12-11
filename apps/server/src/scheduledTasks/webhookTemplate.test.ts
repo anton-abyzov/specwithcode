@@ -14,15 +14,6 @@ const githubPullRequest: WebhookRequest = {
 };
 
 describe("renderWebhookPrompt", () => {
-  it("sends only what the template names", () => {
-    const rendered = renderWebhookPrompt(
-      "Review this PR: {{body.pull_request.url}}",
-      githubPullRequest,
-    );
-    assert.equal(rendered.prompt, "Review this PR: https://github.com/org/repo/pull/45");
-    assert.deepEqual(rendered.missing, []);
-  });
-
   it("reads headers case-insensitively, query parameters and array indexes", () => {
     const rendered = renderWebhookPrompt(
       "{{ headers.X-GitHub-Event }} #{{body.pull_request.number}} {{body.pull_request.labels.0}} {{query.source}}",

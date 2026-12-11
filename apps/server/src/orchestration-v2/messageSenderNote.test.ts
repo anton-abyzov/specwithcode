@@ -25,7 +25,7 @@ describe("withMessageSenderNote", () => {
     expect(withMessageSenderNote(agent, "/skill:deploy staging", known)).toBe(
       "/skill:deploy staging",
     );
-    expect(withMessageSenderNote(agent, "/skill:other", known)).toContain("[SpecWithCode:");
+    expect(withMessageSenderNote(agent, "/skill:other", known)).toContain("[Persi:");
   });
 
   it("leaves the app's own /compact as sent, in any case, even when the provider does not list it", () => {
@@ -52,27 +52,21 @@ describe("withMessageSenderNote", () => {
       "$unknown x",
     ]) {
       expect(withMessageSenderNote(agent, text, known)).toBe(
-        `[SpecWithCode: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\n${text}`,
+        `[Persi: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\n${text}`,
       );
     }
   });
 
   it("notes even a known command when the provider's commands cannot be read", () => {
-    expect(withMessageSenderNote(agent, "/review")).toContain("[SpecWithCode:");
-  });
-
-  it("notes an agent's text that only mentions a command later", () => {
-    expect(withMessageSenderNote(agent, "Please run /compact")).toBe(
-      '[SpecWithCode: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\nPlease run /compact',
-    );
+    expect(withMessageSenderNote(agent, "/review")).toContain("[Persi:");
   });
 
   it("notes a prompt that starts with a path, not a command", () => {
     expect(withMessageSenderNote(agent, "/Users/anton/notes.md says to sign out")).toBe(
-      '[SpecWithCode: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\n/Users/anton/notes.md says to sign out',
+      '[Persi: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\n/Users/anton/notes.md says to sign out',
     );
-    expect(withMessageSenderNote(agent, "/tmp/build.log")).toContain("[SpecWithCode:");
-    expect(withMessageSenderNote(agent, "/ hello")).toContain("[SpecWithCode:");
+    expect(withMessageSenderNote(agent, "/tmp/build.log")).toContain("[Persi:");
+    expect(withMessageSenderNote(agent, "/ hello")).toContain("[Persi:");
     expect(withMessageSenderNote(agent, "/review\nthe diff", known)).toBe("/review\nthe diff");
   });
 
@@ -83,7 +77,7 @@ describe("withMessageSenderNote", () => {
       senderThreadId: ThreadId.make("thread-a"),
     } as const;
     expect(withMessageSenderNote(forwarded, "Ship it")).toBe(
-      '[SpecWithCode: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\nShip it',
+      '[Persi: the agent in thread "thread-a" sent this message, not the person using this chat.]\n\nShip it',
     );
     expect(
       withMessageSenderNote(
@@ -168,5 +162,31 @@ describe("messageSentByPerson", () => {
         senderThreadId: ThreadId.make("thread-a"),
       }),
     ).toBe(false);
+  });
+
+  it("counts a linked machine's message and provider text as not a person's", () => {
+    expect(
+      messageSentByPerson({
+        createdBy: "user",
+        creationSource: "server",
+        peerMessage: { direction: "incoming", fromEnvironmentId: "env-m4" } as never,
+      }),
+    ).toBe(false);
+    expect(messageSentByPerson({ createdBy: "user", creationSource: "provider" })).toBe(false);
+  });
+
+  it("names a routine as the sender of its scheduled prompt", () => {
+    expect(
+      withMessageSenderNote(
+        {
+          createdBy: "user",
+          creationSource: "server",
+          scheduledTaskId: ScheduledTaskId.make("routine-a"),
+        },
+        "Check CI",
+      ),
+    ).toBe(
+      '[Persi: routine "routine-a" sent this prompt on its schedule, not the person using this chat.]\n\nCheck CI',
+    );
   });
 });

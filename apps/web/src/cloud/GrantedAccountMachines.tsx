@@ -59,7 +59,7 @@ interface Attempt {
 }
 
 /**
- * Saves, with a SpecWithCode Connect route, each machine of this account that
+ * Saves, with a Persi Connect route, each machine of this account that
  * let this one run work on it (so it is in this server's fleet) and has no
  * Tailscale address. The grant given there is the consent: nothing needs
  * pressing here. Runs while Connect automatically is on, and always for a
@@ -83,11 +83,11 @@ export function GrantedAccountMachines({
   const autoConnect = useClientSettings((settings) => settings.autoConnectPrivateMachines);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const register = useAtomCommand(environmentCatalog.register, {
-    label: "Add SpecWithCode Connect route",
+    label: "Add Persi Connect route",
     reportFailure: false,
   });
   const refresh = useAtomCommand(relayEnvironmentDiscovery.refresh, {
-    label: "Refresh SpecWithCode Connect machines",
+    label: "Refresh Persi Connect machines",
     reportFailure: false,
   });
   // Machines whose last try reported success yet were not added here.

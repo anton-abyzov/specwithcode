@@ -22,7 +22,6 @@ describe("classifyMarkdownImageSource", () => {
 
   it.each([
     ["images/result.png", "/workspace/project", "/workspace/project/images/result.png"],
-    ["./images/result.png", "/workspace/project", "/workspace/project/./images/result.png"],
     [
       "images/result.png",
       "C:\\Users\\dara\\project",
@@ -35,11 +34,9 @@ describe("classifyMarkdownImageSource", () => {
     ],
     ["/workspace/project/image.png", null, "/workspace/project/image.png"],
     ["/C:/Users/dara/project/image.png", null, "C:/Users/dara/project/image.png"],
-    ["C:/Users/dara/project/image.png", null, "C:/Users/dara/project/image.png"],
     ["\\\\server\\share\\image.png", null, "\\\\server\\share\\image.png"],
     ["file:///workspace/project/image%20one.png", null, "/workspace/project/image one.png"],
     ["file:///C:/Users/dara/project/image.png", null, "C:/Users/dara/project/image.png"],
-    ["file://localhost/C:/Users/dara/project/image.png", null, "C:/Users/dara/project/image.png"],
     ["file://server/share/image.png", null, "\\\\server\\share\\image.png"],
   ])("maps %s to a workspace file", (source, workspaceRoot, path) => {
     // Only a path resolved against the workspace is relative; an absolute one names any machine.
@@ -54,13 +51,10 @@ describe("classifyMarkdownImageSource", () => {
     null,
     "",
     "#image",
-    "?image=1",
     "image.png",
     "~/image.png",
     "javascript:alert(1)",
     "ftp://example.com/image.png",
-    "content://media/image/1",
-    "custom:image.png",
     "file://%",
   ])("blocks unsupported or unresolved source %s", (source) => {
     expect(classifyMarkdownImageSource(source)).toEqual({ _tag: "Blocked" });

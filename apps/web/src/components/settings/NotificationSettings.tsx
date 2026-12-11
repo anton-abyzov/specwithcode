@@ -76,7 +76,7 @@ export function NotificationSettings() {
           ? native
             ? "Test sent to the system. Check Notification Center; Focus or system settings may hide banners."
             : "Test sent. Your browser and system settings control whether a banner appears."
-          : "The notification was not accepted. Allow SpecWithCode in system notification settings, or this site in your browser, then retry.",
+          : "The notification was not accepted. Allow Persi in system notification settings, or this site in your browser, then retry.",
       );
       setAvailability(notificationAvailability());
     } catch {
@@ -106,7 +106,7 @@ export function NotificationSettings() {
           <>
             {native
               ? tx(
-                  "Alerts on this device from connected machines while a SpecWithCode window is open or minimized. No mobile app needed.",
+                  "Alerts on this device from connected machines while a Persi window is open or minimized. No mobile app needed.",
                 )
               : tx(
                   "Alerts on this device from connected machines while this browser page is open. Closing it stops delivery.",

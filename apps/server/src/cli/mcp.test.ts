@@ -55,10 +55,7 @@ describe("mcp and project list against a running app", () => {
     withFakeStudio(
       {
         preview_open: () =>
-          refuse(
-            "thread_credential_required",
-            "preview_open acts as the calling SpecWithCode thread.",
-          ),
+          refuse("thread_credential_required", "preview_open acts as the calling Persi thread."),
       },
       (studio) =>
         Effect.gen(function* () {
@@ -71,7 +68,7 @@ describe("mcp and project list against a running app", () => {
           assert.strictEqual(run.exitCode, 1);
           assert.strictEqual(
             run.err,
-            "preview_open acts as the calling SpecWithCode thread. (thread_credential_required)",
+            "preview_open acts as the calling Persi thread. (thread_credential_required)",
           );
         }),
     ),

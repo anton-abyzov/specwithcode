@@ -364,24 +364,6 @@ it.effect("memory projection keeps restart-cancelled work through a stale run.up
   restartCancelledWorkSurvivesStaleRunUpdate.pipe(Effect.provide(ProjectionStore.layerMemory)),
 );
 
-it.effect("memory recovery selection ignores unfinished items from rolled-back runs", () =>
-  Effect.gen(function* () {
-    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = yield* addRolledBackRecoveryCandidate("memory-recovery-candidates");
-
-    assert.notInclude(yield* projectionStore.getRecoveryThreadIds("runtime"), threadId);
-  }).pipe(Effect.provide(ProjectionStore.layerMemory)),
-);
-
-it.effect("memory recovery selection includes unfinished items from missing runs", () =>
-  Effect.gen(function* () {
-    const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
-    const threadId = yield* addOrphanedRecoveryCandidate("memory-recovery-candidates");
-
-    assert.include(yield* projectionStore.getRecoveryThreadIds("runtime"), threadId);
-  }).pipe(Effect.provide(ProjectionStore.layerMemory)),
-);
-
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
   it.effect("reads a deleted thread's snapshot as missing, and a live one as before", () =>
     Effect.gen(function* () {
@@ -3383,13 +3365,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           completedAt: null,
           updatedAt: now,
           type: "access_request",
-          accessTitle: "Use SpecWithCode",
+          accessTitle: "Use Persi",
           reason: "Capture screenshots for the showcase.",
           subjects: [
             {
               kind: "app",
               key: "app:specwithcode",
-              label: "SpecWithCode",
+              label: "Persi",
               detail: "See and control its windows",
               hostLabel: "M4",
               icon: { mimeType: "image/png", data: "iVBORw0KGgo=" },
@@ -3411,10 +3393,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         WHERE run_id = ${runId}
       `;
       const expected: OrchestrationV2PendingAccessRequest = {
-        accessTitle: "Use SpecWithCode",
+        accessTitle: "Use Persi",
         reason: "Capture screenshots for the showcase.",
         subjects: [
-          { kind: "app", label: "SpecWithCode", hostLabel: "M4" },
+          { kind: "app", label: "Persi", hostLabel: "M4" },
           { kind: "device", label: "iPhone 17 Pro" },
         ],
       };

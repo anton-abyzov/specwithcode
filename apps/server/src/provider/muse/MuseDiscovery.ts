@@ -50,7 +50,7 @@ const MUSE_EFFORT_LABELS: Readonly<Record<string, string>> = {
  * A readable name for a catalog row whose label is its bare id, as Muse Code
  * 1.4 reports them: `muse-wonder-full-1.0` reads "Muse Wonder Full 1.0".
  */
-export function museModelName(modelId: string, displayLabel: string): string {
+function museModelName(modelId: string, displayLabel: string): string {
   if (displayLabel.trim() !== "" && displayLabel !== modelId) return displayLabel;
   return modelId
     .split("-")

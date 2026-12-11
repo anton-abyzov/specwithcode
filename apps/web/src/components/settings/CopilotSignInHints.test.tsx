@@ -58,7 +58,7 @@ afterEach(() => {
 
 describe("Copilot sign-in hints", () => {
   it("offers Install Node.js when Copilot CLI cannot run without it", () => {
-    render({ message: `${COPILOT_NEEDS_NODE_PREFIX} SpecWithCode can install it.` });
+    render({ message: `${COPILOT_NEEDS_NODE_PREFIX} Persi can install it.` });
     const button = renderer.root.find((node) => node.type === "button");
     act(() => button.props.onClick());
     expect(readMachineToolInstallRequest()).toEqual({

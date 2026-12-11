@@ -49,7 +49,7 @@ const waitingForSignIn = {
 } satisfies RelayAnswer;
 
 export const SSH_LINK_LIMIT_DETAIL =
-  "Your SpecWithCode Connect machine limit is reached, so the host was not linked. Free a slot, or set the host up on your own route (docs/user/linux-worker.md).";
+  "Your Persi Connect machine limit is reached, so the host was not linked. Free a slot, or set the host up on your own route (docs/user/linux-worker.md).";
 
 export function makeSshHostRecords(deps: SshHostRecordDeps) {
   const { ports, mutate, now, iso } = deps;
@@ -105,7 +105,7 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
       if (broker.address === null)
         return yield* fail(
           "no_broker",
-          `The host links through ${broker.machineLabel}, so turn on SpecWithCode Connect here first (Settings > Connect). Or set the host up on your own route: docs/user/linux-worker.md.`,
+          `The host links through ${broker.machineLabel}, so turn on Persi Connect here first (Settings > Machines). Or set the host up on your own route: docs/user/linux-worker.md.`,
         );
       const bearer = yield* deps.currentBearer;
       if (bearer !== null) {
@@ -121,7 +121,7 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
         label,
         destination: input.destination,
         state: "installing",
-        detail: "Installing SpecWithCode over SSH. This takes a few minutes.",
+        detail: "Installing Persi over SSH. This takes a few minutes.",
         environmentId: null,
         fleetMachineId: null,
         slotHeld: false,
@@ -152,7 +152,7 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
           () => ({
             state: "linking",
             detail:
-              "Installed and waiting to link. Open SpecWithCode on this machine and it links on its own.",
+              "Installed and waiting to link. Open Persi on this machine and it links on its own.",
           }),
         );
         bearer = yield* deps.waitForBearer;
@@ -299,7 +299,7 @@ export function makeSshHostRecords(deps: SshHostRecordDeps) {
           enrolmentExpiresAt: null,
           detail:
             current.environmentId === null
-              ? "It did not link within 30 minutes. Run Connect via SSH again while a SpecWithCode window is open on this machine."
+              ? "It did not link within 30 minutes. Run Connect via SSH again while a Persi window is open on this machine."
               : "It linked but did not join the fleet within 30 minutes. Run Connect via SSH again, or read /var/log/specwithcode-ssh.log on the host.",
         }),
       );

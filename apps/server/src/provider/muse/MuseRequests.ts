@@ -7,7 +7,7 @@ import { museToolInput, museToolKind } from "./MuseItems.ts";
 /**
  * Muse's default permission profile (`:auto-review`) lets its own LLM reviewer
  * approve tool calls before any client sees them. `:ask-me` keeps the same
- * sandbox but names the person as reviewer, so requests reach SpecWithCode.
+ * sandbox but names the person as reviewer, so requests reach Persi.
  */
 export const MUSE_ASK_PROFILE = ":ask-me";
 
@@ -40,7 +40,7 @@ export function museRequireHumanReviewer(session: unknown): void {
     ?.permissionState;
   if (state !== undefined && state.reviewerAuthority !== "human")
     throw new Error(
-      "Muse Code kept its automated reviewer for this session, so SpecWithCode cannot ask you before tool calls run.",
+      "Muse Code kept its automated reviewer for this session, so Persi cannot ask you before tool calls run.",
     );
 }
 
@@ -55,7 +55,7 @@ export function museRequireProfile(session: unknown, profile: string): void {
     ?.permissionState?.profileId;
   if (committed !== undefined && committed !== MUSE_FULL_ACCESS_PROFILE)
     throw new Error(
-      "Muse Code kept a sandboxed permission profile for this session, so Full access did not apply and its commands cannot reach SpecWithCode.",
+      "Muse Code kept a sandboxed permission profile for this session, so Full access did not apply and its commands cannot reach Persi.",
     );
 }
 
@@ -70,7 +70,7 @@ export async function watchMuseRequests(input: {
   request: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
   command: (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown>>;
   permission: () => Permission | undefined;
-  /** Tells SpecWithCode the person's answer reached Muse (or did not); it waits for this. */
+  /** Tells Persi the person's answer reached Muse (or did not); it waits for this. */
   acknowledge?: (requestId: string, error?: unknown) => Promise<void>;
   failed: (error: unknown) => void;
 }) {

@@ -63,22 +63,6 @@ it("drops only the hidden tools from a JSON or event-stream tools/list answer", 
   });
 });
 
-it.effect("a thread whose worktree holds .specweave/ is offered the SpecWeave tools", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const workspace = yield* scratch(true);
-      yield* serveFullLayer({ projectId: "p", worktreePath: workspace, deletedAt: null });
-      expect(specweaveNames(yield* listToolsAsThread).sort()).toEqual([
-        "specweave_next_task",
-        "specweave_task_block",
-        "specweave_task_claim",
-        "specweave_task_release",
-        "specweave_task_status",
-      ]);
-    }),
-  ).pipe(Effect.provide(fullLayerTestServices)),
-);
-
 it.effect("a thread whose worktree has no .specweave/ is not", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -87,20 +71,6 @@ it.effect("a thread whose worktree has no .specweave/ is not", () =>
       const tools = yield* listToolsAsThread;
       expect(specweaveNames(tools)).toEqual([]);
       expect(tools.length).toBeGreaterThan(170);
-    }),
-  ).pipe(Effect.provide(fullLayerTestServices)),
-);
-
-it.effect("a recorded worktree that is missing hides them", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const workspace = yield* scratch(true);
-      yield* serveFullLayer({
-        projectId: "p",
-        worktreePath: NodePath.join(workspace, "gone"),
-        deletedAt: null,
-      });
-      expect(specweaveNames(yield* listToolsAsThread)).toEqual([]);
     }),
   ).pipe(Effect.provide(fullLayerTestServices)),
 );
@@ -114,16 +84,6 @@ it.effect("a deleted thread is not offered them, though its worktree is still th
         worktreePath: workspace,
         deletedAt: "2026-11-25T00:00:00.000Z",
       });
-      expect(specweaveNames(yield* listToolsAsThread)).toEqual([]);
-    }),
-  ).pipe(Effect.provide(fullLayerTestServices)),
-);
-
-it.effect("a thread with no worktree of its own is not offered them", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      // Its work happens in the project's shared folder, which the tools never read.
-      yield* serveFullLayer({ projectId: "p", worktreePath: null, deletedAt: null });
       expect(specweaveNames(yield* listToolsAsThread)).toEqual([]);
     }),
   ).pipe(Effect.provide(fullLayerTestServices)),

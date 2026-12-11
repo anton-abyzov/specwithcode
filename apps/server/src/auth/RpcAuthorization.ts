@@ -119,6 +119,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsKnowledgeReindex]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsThreadReportsRead]: AuthFilesystemReadScope,
   [WS_METHODS.projectsThreadIncrementProgressRead]: AuthFilesystemReadScope,
+  // The same permission as reading the threads themselves (1781 AC-04).
+  [WS_METHODS.projectsThreadSkillUsesRead]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsIncrementsList]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoard]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoardIncrement]: AuthFilesystemReadScope,
@@ -159,6 +161,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
   [WS_METHODS.serverUpdateSettings]: AuthSettingsWriteScope,
   [WS_METHODS.serverSearchAcpRegistry]: AuthOrchestrationReadScope,
+  // It sends the typed key to the vendor, so only a device that may add providers can ask.
+  [WS_METHODS.serverListOpenModels]: AuthProvidersManageScope,
   [WS_METHODS.serverPrepareAcpRegistryAgent]: AuthProvidersManageScope,
   [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: AuthProvidersManageScope,
   [WS_METHODS.serverAcceptAcpRegistryUrlAuth]: AuthProvidersManageScope,
@@ -231,6 +235,9 @@ export const RPC_REQUIRED_SCOPES = {
   // the run removes folders. Both are this machine's storage settings.
   [WS_METHODS.serverGetStorageCleanupPlan]: AuthSettingsWriteScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
+  // Reclaim names the same folders and runs the same removals.
+  [WS_METHODS.serverGetStorageReclaim]: AuthSettingsWriteScope,
+  [WS_METHODS.serverRunStorageReclaim]: AuthSettingsWriteScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
@@ -625,7 +632,7 @@ const voiceScopeDecision = (
 };
 
 export const VOICE_PHONE_NOT_APPROVED_MESSAGE =
-  "This phone is no longer approved on this machine. Unlock it and sign in to SpecWithCode Connect again.";
+  "This phone is no longer approved on this machine. Unlock it and sign in to Persi Connect again.";
 
 /**
  * A voice-only call goes on only while this machine approves the phone now

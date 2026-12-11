@@ -39,6 +39,13 @@ const { createHash } = NodeCrypto;
 const { existsSync, lstatSync, readFileSync, readdirSync } = NodeFS;
 const { dirname, join, resolve } = NodePath;
 const { fileURLToPath } = NodeURL;
+import {
+  scan as scanBrandMentions,
+  scanSiSpellings,
+  scanSpellings,
+} from "./brand/persi-rename.mjs";
+import { staleOutputs as staleWordmarkOutputs } from "./brand/persi-wordmark.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const expectedVersion = sourceVersion(root);
 const upstream = "10f39eb9ac80c9a4b7f5097575dd2addc3b6f631";
@@ -92,9 +99,9 @@ function check(name, fn) {
   }
 }
 check("independent runtime values", () => {
-  // Display name is SpecWithCode; the runtime identities below keep their
+  // Display name is Persi; the runtime identities below keep their
   // pre-rename values so installed services, homes and update feeds keep working.
-  assert.equal(STUDIO_NAME, "SpecWithCode");
+  assert.equal(STUDIO_NAME, "Persi");
   assert.equal(STUDIO_CLI, "specweave-studio");
   assert.equal(STUDIO_DEFAULT_PORT, 8319);
   assert.equal(studioDefaultHome("/tmp/studio-user"), "/tmp/studio-user/.specwithcode");
@@ -111,8 +118,12 @@ check("CLI package and alpha version", () => {
   const p = JSON.parse(read("apps/server/package.json"));
   assert.equal(p.name, STUDIO_CLI);
   assert.equal(p.version, expectedVersion);
-  // `specwithcode` is a display-name alias for the same entry; the CLI keeps its name.
-  assert.deepEqual(p.bin, { [STUDIO_CLI]: "./dist/bin.mjs", specwithcode: "./dist/bin.mjs" });
+  // `specwithcode` and `persi` are display-name aliases for the same entry; the CLI keeps its name.
+  assert.deepEqual(p.bin, {
+    [STUDIO_CLI]: "./dist/bin.mjs",
+    specwithcode: "./dist/bin.mjs",
+    persi: "./dist/bin.mjs",
+  });
   assert.match(read("apps/server/src/config.ts"), /DEFAULT_PORT = STUDIO_DEFAULT_PORT/);
   assert.match(read("apps/server/src/os-jank.ts"), /studioDefaultHome\(NodeOS.homedir\(\)\)/);
 });
@@ -335,20 +346,38 @@ check("owned runtime has no original brand, env or origin", () => {
   assert.deepEqual(findings, []);
 });
 check("real first-party mark replaced", () => {
-  // The current SpecWithCode mark is the path data of assets/brand/specwithcode-mark.svg;
-  // scripts/export-studio-icons.py copies it into each of these files.
-  const mark = /<path[^>]*\sd="([^"]+)"/.exec(read("assets/brand/specwithcode-mark.svg"))?.[1];
-  assert.ok(mark, "assets/brand/specwithcode-mark.svg has no path data");
-  assert.ok(read("assets/prod/logo.svg").includes(mark));
-  assert.ok(read("apps/web/src/components/StudioWordmark.tsx").includes(mark));
-  assert.doesNotMatch(read("apps/web/src/components/StudioWordmark.tsx"), /M33.4509/);
-  assert.match(read("apps/web/index.html"), /SpecWithCode/);
+  // The Persi mark is the path data of assets/brand/persi-mark-dark.svg (persi.dev's mark);
+  // scripts/brand/persi-mark.mjs writes it into the components, the DMG backgrounds and the
+  // Android and widget silhouettes. assets/prod/logo.svg is persi.dev's mark-light.svg.
+  const masters = ["persi-mark-dark.svg", "persi-mark-light.svg"].map((n) =>
+    read(`assets/brand/${n}`),
+  );
+  const outlines = [...masters[0].matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(outlines.length >= 4, "assets/brand/persi-mark-dark.svg has no mark paths");
+  for (const d of outlines) assert.ok(masters[1].includes(d), "the light mark master differs");
+  // The earlier ">=" tile, and the upstream marks before it.
+  const old = /M318\.38 331\.459|#6E7DFF|#4A58E8|M33\.4509/i;
+  for (const p of [
+    "assets/prod/logo.svg",
+    "apps/web/src/components/StudioWordmark.tsx",
+    "apps/mobile/src/components/StudioWordmark.tsx",
+    "apps/mobile/assets/widget/StudioMark.svg",
+    "apps/mobile/modules/studio-agent-notifications/android/src/main/res/drawable/agent_activity_mark.xml",
+    "apps/desktop/resources/dmg/dmg-background-latest.svg",
+    "apps/desktop/resources/dmg/dmg-background-nightly.svg",
+  ]) {
+    const s = read(p);
+    for (const d of outlines)
+      assert.ok(s.includes(d), `${p} does not carry the current Persi mark`);
+    assert.doesNotMatch(s, old, `${p} still carries the old mark`);
+  }
+  assert.doesNotMatch(read("assets/prod/logo-small.svg"), old);
+  assert.match(read("apps/web/index.html"), /<title>Persi<\/title>/);
   for (const p of [
     "apps/desktop/resources/dmg/dmg-background-latest.svg",
     "apps/desktop/resources/dmg/dmg-background-nightly.svg",
   ]) {
-    assert.ok(read(p).includes(mark), `${p} does not carry the current mark`);
-    assert.doesNotMatch(read(p), /M33\.4509|base64,|M16 22H40/);
+    assert.doesNotMatch(read(p), /base64,|M16 22H40/);
   }
 });
 // Upstream leftovers anywhere in the tree. The checks above pin known files;
@@ -873,6 +902,40 @@ check("approval default and propagated headless policy", () => {
       /buildRuntimeInstructions|STUDIO_HEADLESS_INSTRUCTIONS/.test(source) || viaClaudePolicy,
       p + " sends orchestration instructions without the runtime instructions",
     );
+  }
+});
+check("the earlier product name stays out of visible text", () => {
+  // scripts/brand/persi-rename.mjs holds the rules: identifiers, paths, notices and the surfaces
+  // with their own release keep the earlier name; anything else a person reads says Persi.
+  const visible = scanBrandMentions(root).rows.filter((row) => row[2] === "a");
+  assert.deepEqual(
+    visible.slice(0, 20).map(([file, line]) => `${file}:${line}`),
+    [],
+    `${visible.length} visible mention(s) of the earlier name; rename them or add a keep rule`,
+  );
+  assert.deepEqual(scanSpellings(root).slice(0, 20), [], "another spelling of the earlier name");
+  assert.deepEqual(
+    scanSiSpellings(root).slice(0, 20),
+    [],
+    'SI is spelled out only as the two words "super intelligence"',
+  );
+});
+check("the paired Chrome extension is named Persi", () => {
+  // Chrome shows this name in its "started debugging this browser" bar. The extension ID comes
+  // from the store item or the key, never from the name, so pairings survive a rename.
+  const manifest = JSON.parse(read("apps/chrome-extension/manifest.json"));
+  assert.equal(manifest.name, "Persi Browser");
+  assert.equal(manifest.short_name, "Persi");
+  assert.doesNotMatch(JSON.stringify(manifest), /SpecWithCode|Spec With Code/);
+});
+check("the Persi wordmark is drawn from its masters", () => {
+  assert.deepEqual(staleWordmarkOutputs(root), []);
+  for (const master of [
+    "persi-wordmark-dark.svg",
+    "persi-wordmark-light.svg",
+    "persi-wordmark-mono.svg",
+  ]) {
+    assert.doesNotMatch(read(`assets/brand/${master}`), /<text|<image|stroke=|font-family/, master);
   }
 });
 console.log(

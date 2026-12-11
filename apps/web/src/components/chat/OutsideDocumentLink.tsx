@@ -72,7 +72,7 @@ export function OutsideDocumentLink(props: {
           render={<button type="button" className="sws-thread-link" />}
           data-outside-document={document.provider}
           data-markdown-copy={props.copyMarkdown}
-          aria-label={`${title}, ${providerHostedDocumentNoun(document)} outside SpecWithCode`}
+          aria-label={`${title}, ${providerHostedDocumentNoun(document)} outside Persi`}
         >
           <FileTextIcon className="sws-thread-link-icon" aria-hidden />
           <span className="sws-thread-link-title">{title}</span>

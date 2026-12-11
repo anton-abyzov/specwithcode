@@ -104,19 +104,6 @@ describe("CollapsibleReport", () => {
     expect(json).toContain('"data-report-collapsed":"false"');
   });
 
-  it("keeps the toggle when the rendered report overflows", () => {
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(
-        <CollapsibleReport text={LONG}>
-          <p>body</p>
-        </CollapsibleReport>,
-        { createNodeMock: () => ({ scrollHeight: 900, clientHeight: 240 }) },
-      );
-    });
-    expect(JSON.stringify(renderer.toJSON())).toContain("Show full report");
-  });
-
   it("opens for a citation inside it and reports each toggle", () => {
     const onToggle = vi.fn();
     let renderer!: ReturnType<typeof create>;

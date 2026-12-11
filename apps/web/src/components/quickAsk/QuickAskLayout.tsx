@@ -13,7 +13,6 @@ import {
   MessageCircleIcon,
   MonitorIcon,
   PlusIcon,
-  SparklesIcon,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
@@ -22,6 +21,7 @@ import { useAideEnabled } from "~/hooks/useSettings";
 import { useTx } from "~/i18n";
 import { useProjects, useThreadShell } from "~/state/entities";
 import { resolveThreadRouteTarget } from "~/threadRoutes";
+import { PersiGlyph } from "~/components/PersiGlyph";
 
 import {
   Menu,
@@ -222,7 +222,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
         <Menu>
           <MenuTrigger className={chip} aria-label={tx("Send to")} data-quick-ask-target={target}>
             {target === "assistant" ? (
-              <SparklesIcon className="size-3.5" aria-hidden="true" />
+              <PersiGlyph tone="mono" className="size-3.5" />
             ) : (
               <MessageCircleIcon className="size-3.5" aria-hidden="true" />
             )}
@@ -346,7 +346,7 @@ export function QuickAskLayout({ children }: { readonly children: ReactNode }) {
           onClick={openInApp}
           data-quick-ask-open="true"
         >
-          <span>{tx("Open in SpecWithCode")}</span>
+          <span>{tx("Open in Persi")}</span>
           <ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
         </button>
       </div>

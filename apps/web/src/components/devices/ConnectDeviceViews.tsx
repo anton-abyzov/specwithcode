@@ -13,7 +13,7 @@ import {
   TabletIcon,
   XIcon,
 } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   type ConnectDevice,
@@ -229,7 +229,7 @@ export function DeviceApprovalPrompt({
   onLater,
 }: {
   machine: string;
-  /** The SpecWithCode Connect account the devices signed in with, when known here. */
+  /** The Persi Connect account the devices signed in with, when known here. */
   account?: string | null;
   /** For a phone: the hub machine it was paired through, by the name this app knows it under. */
   hubName?: ((environmentId: string) => string | null) | undefined;
@@ -268,12 +268,12 @@ export function DeviceApprovalPrompt({
             {only === null
               ? tx("Each one shows its own code. Type the code from the device you want to allow.")
               : only.kind === "connect" && account
-                ? tx("{device} is asking. It signed in to SpecWithCode Connect as {account}.", {
+                ? tx("{device} is asking. It signed in to Persi Connect as {account}.", {
                     device: connectDeviceName(only, tx),
                     account,
                   })
                 : only.kind === "connect"
-                  ? tx("{device} is asking. It signed in to your SpecWithCode Connect account.", {
+                  ? tx("{device} is asking. It signed in to your Persi Connect account.", {
                       device: connectDeviceName(only, tx),
                     })
                   : hubOf(only)
@@ -331,8 +331,8 @@ export function DeviceApprovalPrompt({
                       <p className="text-xs text-muted-foreground" data-device-approval-source>
                         {request.kind === "connect"
                           ? account
-                            ? tx("Signed in to SpecWithCode Connect as {account}", { account })
-                            : tx("Signed in to your SpecWithCode Connect account")
+                            ? tx("Signed in to Persi Connect as {account}", { account })
+                            : tx("Signed in to your Persi Connect account")
                           : hub
                             ? tx("Paired through {hub}", { hub })
                             : tx("Paired through another of your machines")}
@@ -350,7 +350,7 @@ export function DeviceApprovalPrompt({
           </ul>
           <p className="text-sm" data-device-approval-grants>
             {tx(
-              "Allow lets that device's SpecWithCode app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.",
+              "Allow lets that device's Persi app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.",
               { machine },
             )}
           </p>
@@ -436,11 +436,14 @@ export function DeviceWaitingCard({
   machine,
   code,
   deviceId = null,
+  approve = null,
   onClose,
 }: {
   machine: string;
   code: string;
   deviceId?: string | null;
+  /** Approves the code from this machine, when that machine is in its fleet (1724). */
+  approve?: ReactNode;
   /** Shows a close button; closing only hides the card. */
   onClose?: () => void;
 }) {
@@ -451,7 +454,7 @@ export function DeviceWaitingCard({
       className={onClose ? `relative pr-10 ${WAITING_CARD_CLASS}` : WAITING_CARD_CLASS}
     >
       {onClose ? <WaitingCardClose onClose={onClose} /> : null}
-      <DeviceApprovalCode machine={machine} code={code} deviceId={deviceId} />
+      <DeviceApprovalCode machine={machine} code={code} deviceId={deviceId} approve={approve} />
     </section>
   );
 }
@@ -471,10 +474,13 @@ export interface WaitingOnMachine {
 export function DeviceWaitingList({
   waiting,
   deviceId = null,
+  renderApprove,
   onClose,
 }: {
   waiting: ReadonlyArray<WaitingOnMachine>;
   deviceId?: string | null;
+  /** The "Approve from" button for one machine, when that machine is in this one's fleet (1724). */
+  renderApprove?: (entry: WaitingOnMachine) => ReactNode;
   onClose?: () => void;
 }) {
   const tx = useTx();
@@ -486,6 +492,7 @@ export function DeviceWaitingList({
         machine={first.machine}
         code={first.code}
         deviceId={deviceId}
+        approve={renderApprove?.(first) ?? null}
         {...(onClose ? { onClose } : {})}
       />
     );
@@ -497,30 +504,29 @@ export function DeviceWaitingList({
     >
       {onClose ? <WaitingCardClose onClose={onClose} /> : null}
       <p className="text-sm font-medium" data-device-waiting-line>
-        {tx("Open SpecWithCode on each machine below and type its code:")}
+        {tx("Open Persi on each machine below and type its code:")}
       </p>
       <ul className="mt-3 space-y-2">
         {waiting.map((entry) => (
-          <li
-            key={entry.id}
-            className="flex items-center gap-3"
-            data-device-waiting={entry.machine}
-          >
-            <span className="min-w-0 flex-1 truncate text-sm">{entry.machine}</span>
-            <output
-              className="select-all font-mono text-xl font-semibold tracking-widest"
-              data-device-waiting-code
-            >
-              {entry.code}
-            </output>
-            <CopyCodeButton code={entry.code} />
+          <li key={entry.id} data-device-waiting={entry.machine}>
+            <div className="flex items-center gap-3">
+              <span className="min-w-0 flex-1 truncate text-sm">{entry.machine}</span>
+              <output
+                className="select-all font-mono text-xl font-semibold tracking-widest"
+                data-device-waiting-code
+              >
+                {entry.code}
+              </output>
+              <CopyCodeButton code={entry.code} />
+            </div>
+            {renderApprove?.(entry)}
           </li>
         ))}
       </ul>
       <OwnDeviceIdLine deviceId={deviceId} />
       <p className="mt-2 text-xs text-muted-foreground" data-device-waiting-elsewhere="">
         {tx(
-          "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.",
+          "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.",
         )}
       </p>
       <p className="mt-2 text-xs text-muted-foreground">
@@ -759,7 +765,7 @@ export function ConnectDevicesList({
       {snapshot.devices.length === 0 && snapshot.pending.length === 0 ? (
         <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
           {tx(
-            "No other devices yet. A phone or computer signed in to SpecWithCode Connect asks here first, with a code.",
+            "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.",
           )}
         </p>
       ) : null}

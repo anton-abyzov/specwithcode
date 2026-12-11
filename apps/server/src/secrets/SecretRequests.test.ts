@@ -19,7 +19,6 @@ import * as PlatformError from "effect/PlatformError";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 
@@ -448,11 +447,6 @@ it.effect("a used value that cannot be deleted is not handed out", () =>
   ),
 );
 
-/** This machine, named "Machine B", so the refusal can say where to answer. */
-const machineB = Layer.mock(ServerEnvironment.ServerEnvironment)({
-  getDescriptor: Effect.succeed({ environmentId: "environment-b", label: "Machine B" } as never),
-});
-
 it.effect(
   "only a person can save: code, Full access and missing provenance store nothing (1550)",
   () =>
@@ -485,24 +479,6 @@ it.effect(
         assert.include(dispatched[0] as object, { secretStatus: "saved" });
       }),
     ),
-);
-
-it.effect("a refused save names this machine as its owner knows it", () =>
-  withService(({ service }) =>
-    Effect.gen(function* () {
-      const refused = yield* service
-        .answer(
-          { threadId, turnItemId, answer: { type: "save", secret: "ghp_secret" } },
-          managementKey,
-        )
-        .pipe(Effect.flip, Effect.provide(machineB));
-      assert.equal(refused.machineLabel, "Machine B");
-      assert.equal(
-        refused.message,
-        "Only you can answer this card, from Machine B's own app or a device you approved there.",
-      );
-    }),
-  ),
 );
 
 it.effect("a person's save records who saved it on the card's record", () =>

@@ -22,7 +22,7 @@ import java.util.logging.Level
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * The signed-in SpecWithCode Connect account. The app implements it with the hosted sign-in;
+ * The signed-in Persi Connect account. The app implements it with the hosted sign-in;
  * tests use a fake. [sessionToken] returns the short-lived relay JWT (template `studio-relay`).
  */
 interface ConnectAccount {

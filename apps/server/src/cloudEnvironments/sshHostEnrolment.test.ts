@@ -73,6 +73,8 @@ const setup = (
           Effect.sync(() => {
             fleetRemoves.push(id);
           }),
+        // An SSH host is the owner's choice: never allowed by the broker.
+        allowWorkers: () => Effect.die(new Error("an SSH host must not be auto-allowed")),
         activity: () => Effect.succeed({ activeRuns: 0, quiet: true }),
       },
       userData: () => {

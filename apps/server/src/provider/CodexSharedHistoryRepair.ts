@@ -91,10 +91,10 @@ export function recapOfRevertedTurns(turns: ReadonlyArray<RepairTurn>): string {
     }),
   );
   const header =
-    "[SpecWithCode: earlier turns of this Codex session were removed from its history because " +
+    "[Persi: earlier turns of this Codex session were removed from its history because " +
     "they held Codex native subagent messages, which a managed ChatGPT sign-in cannot send. " +
     "Files and commits from those turns are still on disk; check them before redoing work. " +
-    "Native subagents are off on this sign-in: delegate through SpecWithCode's delegate_task " +
+    "Native subagents are off on this sign-in: delegate through Persi's delegate_task " +
     "instead. What those turns said, oldest first:]";
   const kept: Array<string> = [];
   let size = header.length;

@@ -8,7 +8,7 @@ In the app: Settings > Account > Delete account (`DELETE /v1/client/account` on 
 
 No web page exists yet. The owner publishes one on spec-weave.com, or a section of https://spec-weave.com/privacy with an anchor, that:
 
-- names the app as on the listing, Persi (formerly SpecWithCode);
+- names the app as on the listing, Persi;
 - lets a person ask for deletion without the app (a form, a link or a support email);
 - says what is deleted (above) and what is kept, if anything, and for how long.
 

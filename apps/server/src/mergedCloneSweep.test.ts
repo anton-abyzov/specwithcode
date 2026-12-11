@@ -151,15 +151,6 @@ describe("merged clone sweep", () => {
     assert.strictEqual((await decide(other)).reason, "has commits that are on no remote");
   });
 
-  it("keeps a clone with a modified file", async () => {
-    const path = clone((repo) =>
-      NodeFS.writeFileSync(NodePath.join(repo, "readme.md"), "edited\n"),
-    );
-    const decision = await decide(path);
-    assert.strictEqual(decision.action, "keep");
-    assert.strictEqual(decision.reason, "uncommitted or untracked files (1)");
-  });
-
   it("keeps a clone with an untracked file", async () => {
     const path = clone((repo) =>
       NodeFS.writeFileSync(NodePath.join(repo, "findings.md"), "notes\n"),

@@ -311,7 +311,7 @@ export const DesignReuse = Schema.Struct({
   tokens: NonNegativeInt,
   components: NonNegativeInt,
   modes: Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(12)),
-  /** The import proposal waiting for review in Settings > Design systems, if one was made. */
+  /** The import proposal waiting for review in Settings > Projects > Design systems, if one was made. */
   proposalId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(80))),
   foundAt: Schema.String,
 });

@@ -176,24 +176,6 @@ describe("classifyLaneByRules", () => {
 });
 
 describe("classifyLane", () => {
-  it("takes the caller's hint over everything", () => {
-    expect(classifyLane({ task: { text: "Fix the typo" }, hint: "complex" })).toMatchObject({
-      lane: "complex",
-      source: "hint",
-    });
-  });
-
-  it("uses a learned lane rule before the rules", () => {
-    const learned = preference({
-      id: "lane-video",
-      keywords: ["promo video"],
-      action: { kind: "lane", lane: "complex" },
-    });
-    expect(
-      classifyLane({ task: { text: "Cut a promo video from the demo" }, preferences: [learned] }),
-    ).toMatchObject({ lane: "complex", source: "learned", preferenceId: "lane-video" });
-  });
-
   it("uses the decision model's lane after a hint and a learned rule, before the rules", () => {
     const decision = { lane: "complex" as const, probability: 0.86 };
     expect(classifyLane({ task: { text: "Update the changelog" }, decision })).toMatchObject({

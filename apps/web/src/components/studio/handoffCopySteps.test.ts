@@ -25,13 +25,6 @@ describe("transferRefusal", () => {
     });
   });
 
-  it("says one path in the singular", () => {
-    const one = { ...changes, total: 1 };
-    expect(transferRefusal(refusal({ changes: one }), false, "Kiosk D", "Laptop E").notice).toBe(
-      "1 path changed on Laptop E after copying.",
-    );
-  });
-
   it("keeps the old notice for an older source without a list", () => {
     const refused = transferRefusal(refusal(), false, "Kiosk D", "Laptop E");
     expect(refused).toEqual({

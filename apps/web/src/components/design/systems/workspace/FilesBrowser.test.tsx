@@ -98,23 +98,6 @@ function render(api: SystemFilesApi, extra: { canEdit?: boolean } = {}) {
 }
 
 describe("FilesBrowser", () => {
-  it("groups the files with where each one shows, and hides dot paths", async () => {
-    const { api } = fakeFilesApi(FILES);
-    render(api);
-    await flush();
-    const headings = [...document.querySelectorAll("[data-group]")].map((group) =>
-      group.getAttribute("data-group"),
-    );
-    expect(headings).toEqual(["Folders", "Stylesheets", "Documents", "Data", "Sources"]);
-    expect(row("README.md").textContent).toContain("Markdown · Shown in Overview");
-    expect(row("tokens.css").textContent).toContain(
-      "Stylesheet · Generated from this design system",
-    );
-    expect(row("src/theme.css").textContent).toContain("Read from the repository");
-    expect($('[data-path="src/.env.css"]')).toBeNull();
-    expect(folder("fonts").textContent).toContain("Folder · 1 file");
-  });
-
   it("previews markdown when a file is clicked, with its details and Go to", async () => {
     const { api } = fakeFilesApi(FILES);
     const { onGoToSection } = render(api);
@@ -127,22 +110,6 @@ describe("FilesBrowser", () => {
     expect($('[data-testid="files-size"]')!.textContent).toBe("23 B · MD");
     await click(button("Go to Overview")!);
     expect(onGoToSection).toHaveBeenCalledWith("readme");
-  });
-
-  it("splits list and preview by its own width, not the window's", async () => {
-    const { api } = fakeFilesApi(FILES);
-    render(api);
-    await flush();
-    const browser = $('[data-testid="files-browser"]')!;
-    const list = $('nav[aria-label="System files"]')!;
-    expect(browser.className).toContain("@container/files");
-    expect(list.className).toContain("@2xl/files:flex");
-    await click(row("README.md"));
-    // A narrow browser shows one pane: the list hides behind All files.
-    expect(list.classList.contains("hidden")).toBe(true);
-    expect(button("All files")!.parentElement!.className).toContain("@2xl/files:hidden");
-    const layout = [browser, list, button("All files")!.parentElement!].map((el) => el.className);
-    expect(layout.join(" ")).not.toMatch(/(^|\s)(md|lg):/);
   });
 
   it("opens folders in place and shows an image through a blob URL, never inline SVG", async () => {
@@ -170,41 +137,6 @@ describe("FilesBrowser", () => {
     expect(api.read).toHaveBeenCalledWith({ origin: "source", path: "src/theme.css" });
     expect($('[data-testid="source"]')!.textContent).toBe(":root { --ink: #111; }");
     expect(button("Rename")).toBeNull();
-  });
-
-  it("renders a font as a specimen from its bytes", async () => {
-    const loaded: string[] = [];
-    const fonts = { add: vi.fn(), delete: vi.fn() };
-    class FakeFontFace {
-      constructor(
-        readonly family: string,
-        readonly source: ArrayBuffer,
-      ) {
-        loaded.push(family);
-      }
-      load() {
-        return Promise.resolve(this);
-      }
-    }
-    vi.stubGlobal("FontFace", FakeFontFace);
-    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
-    try {
-      const { api } = fakeFilesApi(FILES);
-      render(api);
-      await click(folder("fonts"));
-      await click(row("fonts/Inter.woff2"));
-      const specimen = $('[data-testid="font-specimen"]')!;
-      expect(specimen.getAttribute("data-state")).toBe("ready");
-      expect(specimen.textContent).toContain("The quick brown fox jumps over the lazy dog");
-      expect(specimen.textContent).toContain("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
-      expect(fonts.add).toHaveBeenCalledTimes(1);
-      expect($('[data-testid="files-where"]')!.textContent).toBe("Font · Shown in Typography");
-      await click(button("Go to Typography")!);
-    } finally {
-      vi.unstubAllGlobals();
-      delete (document as { fonts?: unknown }).fonts;
-    }
-    expect(loaded).toHaveLength(1);
   });
 
   it("explains a PDF and an unreadable source, and downloads the PDF", async () => {
@@ -255,35 +187,5 @@ describe("FilesBrowser", () => {
     expect(button("Rename")).toBeNull();
     expect(button("Delete")).toBeNull();
     expect(button("Download")).not.toBeNull();
-  });
-
-  it("closes from its button and from Esc", async () => {
-    const { api } = fakeFilesApi(FILES);
-    const { onClose } = render(api);
-    await click($('[aria-label="Close the file browser"]')!);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    await act(async () =>
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
-    );
-    expect(onClose).toHaveBeenCalledTimes(2);
-  });
-
-  it("says when it is listing, when listing failed, and when there are no files", async () => {
-    const pending = fakeFilesApi([], { listing: { data: null } });
-    render(pending.api);
-    expect($('[data-testid="files-browser"]')!.textContent).toContain("Listing files…");
-
-    const failed = fakeFilesApi([], { listing: { data: null, error: "Network down" } });
-    render(failed.api);
-    expect($('[data-testid="files-browser"]')!.textContent).toContain("Couldn't list the files.");
-    await click(button("Try again")!);
-    expect(failed.api.listing.refresh).toHaveBeenCalled();
-
-    const empty = fakeFilesApi([]);
-    render(empty.api);
-    expect($('[data-testid="files-empty"]')!.textContent).toContain(
-      "This design system has no stored files yet",
-    );
-    expect(row("tokens.json")).not.toBeNull();
   });
 });

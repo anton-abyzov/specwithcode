@@ -183,7 +183,7 @@ export function useStarOnGitHubNotice(
         priority: "notice",
         icon: <StarIcon />,
         title: tx("Did this help?"),
-        description: tx("A GitHub star helps other developers find SpecWithCode."),
+        description: tx("A GitHub star helps other developers find Persi."),
         actionsLayout: "wrap-below",
         actions: <StarNoticeActions covered={covered} onHide={hide} onSeen={onSeen} />,
         dismissLabel: tx("Dismiss notice"),

@@ -8,6 +8,7 @@ import {
   ThreadReviewMode,
 } from "./adversarialReview.ts";
 import { AdvisorTaskPurpose, ThreadAdvisorMode } from "./advisor.ts";
+import { SkillUseStamp } from "./skillUse.ts";
 export {
   ManualCodexCreditIntent,
   manualCreditBindingMatches,
@@ -1676,7 +1677,7 @@ export const OrchestrationV2CommandAction = Schema.Struct({
 export type OrchestrationV2CommandAction = typeof OrchestrationV2CommandAction.Type;
 
 /**
- * What SpecWithCode cut from a tool item's body when it saved it: the item
+ * What Persi cut from a tool item's body when it saved it: the item
  * keeps a head and a tail of each named field with a note between them. Old
  * clients ignore it and show the kept text as the output.
  */
@@ -1706,17 +1707,21 @@ const OrchestrationV2FileChangeExtraFields = {
 
 const OrchestrationV2CommandExtraFields = {
   bodyCut: Schema.optional(OrchestrationV2TurnItemBodyCut),
-  /** SpecWithCode's ingestion kept only this many trailing characters of the output. */
+  /** Persi's ingestion kept only this many trailing characters of the output. */
   outputKeptTailChars: Schema.optional(NonNegativeInt),
   commandActions: Schema.optional(Schema.Array(OrchestrationV2CommandAction)),
   /** The user declined the command. Status stays `cancelled` for older clients. */
   declined: Schema.optional(Schema.Boolean),
+  /** The skill this command read, stamped at ingest (1781). */
+  skillUse: Schema.optional(SkillUseStamp),
 };
 
 const OrchestrationV2DynamicToolExtraFields = {
   bodyCut: Schema.optional(OrchestrationV2TurnItemBodyCut),
-  /** SpecWithCode's ingestion kept only this many trailing characters of the output. */
+  /** Persi's ingestion kept only this many trailing characters of the output. */
   outputKeptTailChars: Schema.optional(NonNegativeInt),
+  /** The skill this tool used, stamped at ingest (1781). */
+  skillUse: Schema.optional(SkillUseStamp),
 };
 
 export const OrchestrationV2ProviderFailureClass = Schema.Literals([
@@ -1799,7 +1804,7 @@ export function runInterruptResultMessage(cause: OrchestrationV2RunInterruptCaus
     case "agent":
       return "Stopped by an agent";
     case "service_update":
-      return "Stopped for the SpecWithCode update";
+      return "Stopped for the Persi update";
     case "delegated_cancel":
       return "Cancelled by its coordinator";
     case null:
@@ -2520,6 +2525,12 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   reportedBlocker: Schema.optional(Schema.NullOr(Schema.String)),
   /** Explicit dependency named by the latest report; never user attention. */
   reportedWait: Schema.optional(Schema.NullOr(Schema.String)),
+  /**
+   * Labels of the background work the latest run was left waiting on when a
+   * restart or update ended it, while no later run has started. The thread is
+   * stalled until something runs it again. Omitted by servers that predate it.
+   */
+  lostBackgroundWork: Schema.optional(Schema.Array(Schema.String)),
   /** Latest parent receipt for a provider-native child, even when parent detail is closed. */
   nativeSubagentStatus: Schema.optional(Schema.NullOr(OrchestrationV2Subagent.fields.status)),
   nativeSubagentCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),

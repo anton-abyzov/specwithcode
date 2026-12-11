@@ -50,7 +50,7 @@ export function whatYouCanDoItems(state: WhatYouCanDoState): WhatYouCanDoItem[] 
     {
       id: "project",
       title: "Add a project",
-      detail: "Point SpecWithCode at a folder or repository.",
+      detail: "Point Persi at a folder or repository.",
       done: state.hasProject,
       action: { kind: "link", to: "/settings/projects", label: "Open Projects" },
     },

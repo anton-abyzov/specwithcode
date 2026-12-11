@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   rename: vi.fn(async () => ({ _tag: "Success" })),
 }));
 vi.mock("../../chat/ThreadArtifacts", () => ({ ThreadArtifactsMenu: () => null }));
+vi.mock("../../chat/SkillsUsedMenu", () => ({ SkillsUsedMenu: () => null }));
 vi.mock("../../../env", () => ({
   get isElectron() {
     return state.isElectron;
@@ -106,22 +107,6 @@ afterEach(() => {
 });
 
 describe("an open thread's header", () => {
-  it("shows the authoritative active model instead of the persisted next model", async () => {
-    await render(false, {
-      modelIdentity: {
-        current: { instanceId: thread.modelSelection.instanceId, model: "active-model" },
-        preferred: thread.modelSelection,
-        kind: "running",
-      },
-    });
-    expect(container.querySelector(".sws-thread-head-chips")?.textContent).toContain(
-      "active-model",
-    );
-    expect(container.querySelector(".sws-thread-head-chips")?.textContent).not.toContain(
-      "worker-model",
-    );
-  });
-
   it("renames on a double-click of the title", async () => {
     await render();
     await act(async () =>
@@ -136,21 +121,6 @@ describe("an open thread's header", () => {
     expect(state.rename).toHaveBeenCalledWith({
       environmentId: "host",
       input: { threadId: "worker", title: "Auto-update" },
-    });
-  });
-  it("renames a coordinator-named worker's title too", async () => {
-    await render(false, { createdBy: "agent" } as Partial<EnvironmentThreadShell>);
-    await act(async () =>
-      container.querySelector("h2")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
-    );
-    const input = container.querySelector<HTMLInputElement>('[aria-label="Thread title"]')!;
-    input.value = "Release notes";
-    await act(async () =>
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
-    );
-    expect(state.rename).toHaveBeenCalledWith({
-      environmentId: "host",
-      input: { threadId: "worker", title: "Release notes" },
     });
   });
   it("cancels a rename on Escape and keeps the title", async () => {

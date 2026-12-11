@@ -21,7 +21,7 @@ export const guidedAddZh: PhraseCatalog = {
   "This is a program. It will run on each machine you tick, with your account's rights.":
     "这是一个程序。它会在你勾选的每台电脑上以你账户的权限运行。",
   "Which AI tools get it": "哪些 AI 工具会获得它",
-  "SpecWithCode cannot add web addresses to {tool}": "SpecWithCode 无法向 {tool} 添加网址",
+  "Persi cannot add web addresses to {tool}": "Persi 无法向 {tool} 添加网址",
   "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
     "每个工具各有自己的列表。会话所运行的工具被勾选时，该会话才能看到此服务器。Grok Build 会话读取 Claude Code 的列表。",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
@@ -38,13 +38,13 @@ export const guidedAddZh: PhraseCatalog = {
   "Not added": "未添加",
   "Where it was added": "已添加的位置",
   "One step left: sign in once in each tool": "还差一步：在每个工具中登录一次",
-  "If {server} asks for sign-in, do it once in each tool. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "如果 {server} 要求登录，请在每个工具中各登录一次。SpecWithCode 无法得知你是否已登录，因此不做猜测。",
+  "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
+    "如果 {server} 要求登录，请在每个工具中各登录一次。Persi 无法得知你是否已登录，因此不做猜测。",
   "In a terminal on {machine}, run": "在 {machine} 的终端中运行",
   "Tools pick the change up when they next start.": "工具会在下次启动时应用此更改。",
   "This sign-in cannot change files on {machine}": "此登录无法更改 {machine} 上的文件",
-  "Update SpecWithCode on {machine} to add servers from here.":
-    "更新 {machine} 上的 SpecWithCode，即可从这里添加服务器。",
+  "Update Persi on {machine} to add servers from here.":
+    "更新 {machine} 上的 Persi，即可从这里添加服务器。",
   "None of the ticked AI tools is installed on {machine}.":
     "勾选的 AI 工具均未安装在 {machine} 上。",
   "A tool on {machine} already has a server named {name}. {machine} will be skipped. Rename this one or remove that one to include it.":
@@ -66,18 +66,18 @@ export const guidedAddZh: PhraseCatalog = {
   "On {machine} only.": "仅在 {machine} 上。",
   "Save on {machines}": "保存到 {machines}",
   "This is not a web address, a command or a settings block.": "这不是网址、命令或设置块。",
-  "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.":
-    "这是 SSE 服务器。SpecWithCode 添加的是使用 streamable HTTP 的网址；请向供应商索取该地址。",
+  "This is an SSE server. Persi adds web addresses that use streamable HTTP; ask the vendor for that address.":
+    "这是 SSE 服务器。Persi 添加的是使用 streamable HTTP 的网址；请向供应商索取该地址。",
   "The program path {command} is relative, so it would not be the same file for every tool. Use the full path.":
     "程序路径 {command} 是相对路径，因此对各个工具而言不一定是同一个文件。请使用完整路径。",
-  "SpecWithCode cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
-    "SpecWithCode 无法将 {cli} 的选项 {flag} 带到其他工具。请移除它，或使用“手动输入详细信息”。",
+  "Persi cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
+    "Persi 无法将 {cli} 的选项 {flag} 带到其他工具。请移除它，或使用“手动输入详细信息”。",
   "This command uses {feature}, which a settings file cannot hold. Paste the plain command that starts the server.":
     "此命令使用了 {feature}，设置文件无法保存它。请粘贴启动服务器的普通命令。",
-  "SpecWithCode reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
-    "SpecWithCode 读取“{cli} mcp add …”形式的行。这一行是“{cli} mcp {verb}”。",
-  "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.":
-    "设置“{key}”只在编写此设置块所针对的工具中有效，因此 SpecWithCode 无法将它添加到其他工具。请移除它，或使用“手动输入详细信息”。",
+  "Persi reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
+    "Persi 读取“{cli} mcp add …”形式的行。这一行是“{cli} mcp {verb}”。",
+  "The setting “{key}” only works in the tool this block was written for, so Persi cannot add it to the others. Remove it, or use “Enter details by hand”.":
+    "设置“{key}”只在编写此设置块所针对的工具中有效，因此 Persi 无法将它添加到其他工具。请移除它，或使用“手动输入详细信息”。",
   "This block has {count} servers. Paste one at a time.":
     "此设置块包含 {count} 个服务器。请一次粘贴一个。",
   "Images and video. Browser sign-in, uses your Higgsfield credits.":
@@ -108,8 +108,8 @@ export const guidedAddZh: PhraseCatalog = {
     "{machine} 运行的版本无法在写入之前向你显示更改。更新后，此页面会显示添加框。",
   "Pick one below, or paste what the server's setup page gives you.":
     "在下方选择一个，或粘贴服务器安装页面提供的内容。",
-  "{server} opens a browser window to sign in. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server} 会打开浏览器窗口进行登录。SpecWithCode 无法得知你是否已登录，因此不做猜测。",
+  "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server} 会打开浏览器窗口进行登录。Persi 无法得知你是否已登录，因此不做猜测。",
   "{machine} did not answer": "{machine} 未响应",
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "登录",

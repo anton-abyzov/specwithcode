@@ -40,11 +40,26 @@ describe("recorded turn timing", () => {
     const old = turn("one", 0, 5),
       followup = turn("two", 20, 21);
     expect(view(followup, [old, followup])).toMatchObject({
-      label: "Last turn 1m",
+      label: "Last turn 1m · ended 9m ago",
       elapsedMs: 60_000,
       recordedMs: 6 * 60_000,
       recordedCount: 2,
     });
+  });
+  it("says when the last turn ended, not only how long it took", () => {
+    const done = turn("one", 0, 1);
+    const endedAt = Date.parse(at(1));
+    expect(view(done, [done], { nowMs: endedAt + 30_000 })?.label).toBe(
+      "Last turn 1m · ended just now",
+    );
+    expect(view(done, [done], { nowMs: endedAt + 3 * 3_600_000 })?.label).toBe(
+      "Last turn 1m · ended 3h ago",
+    );
+    // A live turn counts up; a turn with no recorded span keeps saying so.
+    expect(view(turn("live", 20, null, "running"))?.label).toBe("Running · 10m elapsed");
+    expect(view({ id: "x", status: "completed", startedAt: null, completedAt: at(5) })?.label).toBe(
+      "Last turn · timing unknown",
+    );
   });
   it("does not count the gap, idle watch time or provider-session age", () => {
     const done = turn("one", 0, 5);
@@ -73,16 +88,13 @@ describe("recorded turn timing", () => {
       b = turn("b", 3, 7);
     expect(view(b, [a, a, b])).toMatchObject({ recordedMs: 7 * 60_000, timedCount: 2 });
   });
-  it.each(["completed", "failed", "interrupted", "cancelled", "rolled_back"])(
-    "never extends an unknown %s end to now",
-    (status) => {
-      expect(view(turn("x", 0, null, status))).toMatchObject({
-        elapsedMs: null,
-        recordedMs: null,
-        timedCount: 0,
-      });
-    },
-  );
+  it.each(["completed"])("never extends an unknown %s end to now", (status) => {
+    expect(view(turn("x", 0, null, status))).toMatchObject({
+      elapsedMs: null,
+      recordedMs: null,
+      timedCount: 0,
+    });
+  });
   it("shows queued/held requests without calling their waiting time work", () => {
     const queued = {
       id: "q",

@@ -2,20 +2,20 @@
 
 ## Purpose
 
-SpecWithCode exposes V2 orchestration through its app-owned MCP endpoint. A provider
+Persi exposes V2 orchestration through its app-owned MCP endpoint. A provider
 agent can use this endpoint to:
 
 - create an app-owned sub-agent on any supported provider instance;
 - wait for or poll the sub-agent's durable result;
 - cancel an active delegated task; and
-- create one or more ordinary top-level SpecWithCode threads;
+- create one or more ordinary top-level Persi threads;
 - list a project's threads and incrementally read any thread;
 - rename threads, regenerate titles, and link or unlink pull requests;
 - send or steer follow-up messages; and
 - wait for or interrupt ordinary thread runs.
 
-These are SpecWithCode orchestration operations, not provider-native sub-agent APIs.
-Delegated tasks always create a SpecWithCode child thread and run. The child receives
+These are Persi orchestration operations, not provider-native sub-agent APIs.
+Delegated tasks always create a Persi child thread and run. The child receives
 only the supplied task prompt. Parent conversation history is not copied into
 the child. The `role` field is deprecated and accepted only for compatibility:
 it adds no persona line. `role: "review"` prepends a pointer to load the
@@ -50,8 +50,8 @@ preview toolkit and the orchestration toolkit.
 Before `ProviderSessionManager` opens a new V2 provider session, it asks
 `McpSessionRegistry` for a credential scoped to:
 
-- the SpecWithCode environment;
-- the parent SpecWithCode thread;
+- the Persi environment;
+- the parent Persi thread;
 - the concrete provider instance; and
 - the provider session.
 
@@ -116,7 +116,7 @@ instance again before the adapter reads. A credential is never
 revoked to stop another instance from acting, because a 401 makes Claude
 Code's MCP client give up on the server for the rest of the process; who may
 change things is decided per call instead (below). When a reused Claude
-process reports SpecWithCode's server as `failed` or `needs-auth`, the next
+process reports Persi's server as `failed` or `needs-auth`, the next
 turn reconnects it before prompting.
 
 The MCP HTTP server resolves the bearer token and supplies the resulting
@@ -236,7 +236,7 @@ provider-specific extensions; those remain in flavors such as Grok.
 ### Pi V2
 
 Pi core has no MCP client. When a provider session credential exists, the
-adapter writes a SpecWithCode-owned extension into the server cache and spawns
+adapter writes a Persi-owned extension into the server cache and spawns
 `pi --mode rpc --extension <cache>/pi-studio-mcp-extension.ts` with:
 
 ```text
@@ -249,12 +249,12 @@ one with `pi.registerTool` under a `mcp__studio-code__` namespace
 (`mcp__studio-code__delegate_task`, `mcp__studio-code__studio_thread_launch`, and the rest).
 The bridge calls the original MCP tool name over HTTP. Follow-up requests send
 `mcp-protocol-version: 2025-06-18`; Effect's MCP transport returns 400
-without it. The first turn of a session also receives the shared SpecWithCode
+without it. The first turn of a session also receives the shared Persi
 orchestration instructions.
 
-Pi keeps ownership of native extension discovery. SpecWithCode does not replace Pi's
+Pi keeps ownership of native extension discovery. Persi does not replace Pi's
 `subagent` tool or reproduce Pi's package and project-trust loader. Durable
-delegation goes through the namespaced SpecWithCode MCP `delegate_task` tool and the
+delegation goes through the namespaced Persi MCP `delegate_task` tool and the
 shared orchestration child-thread lifecycle. When Pi's example `subagent`
 extension is installed, the adapter observes its documented `details.results`
 shape and projects task cards with no child thread id. Unknown result shapes
@@ -290,7 +290,7 @@ adapter support, disabled state, missing executable, or missing authentication.
 
 ### `delegate_task`
 
-Creates a SpecWithCode-owned child thread and immediately dispatches the supplied task
+Creates a Persi-owned child thread and immediately dispatches the supplied task
 prompt.
 
 ```ts
@@ -350,7 +350,7 @@ the first read only the change since the last reviewed commit.
 The instructions every provider receives repeat the rule (`StudioOrchestrationInstructions.ts`):
 an agent never asks the user to approve a review, a re-review, merging a green pull request, a
 retry or planned work, in a card or in chat. Which model reviews is set by the project's Review
-track (Settings > Adversarial review), and whether a finished feature is reviewed by the
+track (Settings > Models > Tracks > Adversarial review), and whether a finished feature is reviewed by the
 project's and the thread's review mode.
 
 Before a reviewer is picked, usage is read again for reviewer-order entries whose reading is
@@ -414,7 +414,7 @@ optional cancellation reason.
 
 ### `create_threads`
 
-Creates between one and twenty ordinary top-level SpecWithCode threads:
+Creates between one and twenty ordinary top-level Persi threads:
 
 ```ts
 type CreateThreadsInput = {

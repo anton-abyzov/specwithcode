@@ -137,7 +137,7 @@ function ChatRouteGlobalShortcuts() {
             stackedThreadToast({
               type: "info",
               title: "Preview is desktop-only",
-              description: "Open SpecWithCode in the desktop app to use the in-app preview.",
+              description: "Open Persi in the desktop app to use the in-app preview.",
             }),
           );
           return;
@@ -204,7 +204,7 @@ function ChatRouteLayout() {
     strict: false,
     select: (params) => resolveThreadRouteTarget(params),
   });
-  // A hidden personal assistant's chat (Settings → General) has no page: links,
+  // A hidden personal assistant's chat (Settings → Persi) has no page: links,
   // notifications, history and reloads that name it land on Overview. Nothing is
   // deleted; turning Persi back on opens the same chat again.
   const aideHidden = useHiddenAideThread(

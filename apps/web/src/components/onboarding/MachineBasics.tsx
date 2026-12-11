@@ -116,12 +116,9 @@ export function MachineToolRow({
               "Version {version} is older than SpecWeave and Copilot need (Node.js 20 or newer). Update it where you installed it.",
               { version: version ?? "?" },
             )
-          : tx(
-              "Version {version} is older than SpecWithCode needs. Update it where you installed it.",
-              {
-                version: version ?? "?",
-              },
-            )}
+          : tx("Version {version} is older than Persi needs. Update it where you installed it.", {
+              version: version ?? "?",
+            })}
       </span>
     ) : present ? (
       tool === "gh" ? (
@@ -139,12 +136,12 @@ export function MachineToolRow({
       </span>
     ) : updatable ? (
       readOnly ? (
-        tx("SpecWithCode's copy is version {version}, older than this release uses.", {
+        tx("Persi's copy is version {version}, older than this release uses.", {
           version: version ?? "?",
         })
       ) : (
         tx(
-          "SpecWithCode's copy is version {version}. One click replaces it with the version this release uses.",
+          "Persi's copy is version {version}. One click replaces it with the version this release uses.",
           { version: version ?? "?" },
         )
       )
@@ -168,16 +165,14 @@ export function MachineToolRow({
       tx("Not installed. Install Git with your system's package manager, then press Check again.")
     ) : tool === "specweave" && installable ? (
       tx(
-        "Not installed. One click installs it in SpecWithCode's own folder with Node.js, with no admin password.",
+        "Not installed. One click installs it in Persi's own folder with Node.js, with no admin password.",
       )
     ) : installable && tool === "node" ? (
       tx(
-        "Not installed. One click installs Node.js 22 in SpecWithCode's own folder, with no admin password. A Node.js you install yourself later still comes first.",
+        "Not installed. One click installs Node.js 22 in Persi's own folder, with no admin password. A Node.js you install yourself later still comes first.",
       )
     ) : installable ? (
-      tx(
-        "Not installed. One click installs it in SpecWithCode's own folder, with no admin password.",
-      )
+      tx("Not installed. One click installs it in Persi's own folder, with no admin password.")
     ) : (
       tx("Not installed. Get it from its own site, then press Check again.")
     );
@@ -283,7 +278,7 @@ function SweepLine({ sweep }: { readonly sweep: MachineReadinessSweep | undefine
   const text =
     sweep.state === "waiting"
       ? tx(
-          "After the update to {version}, SpecWithCode checks these again once no work runs on this machine.",
+          "After the update to {version}, Persi checks these again once no work runs on this machine.",
           { version: sweep.version },
         )
       : sweep.state === "failed"
@@ -292,7 +287,7 @@ function SweepLine({ sweep }: { readonly sweep: MachineReadinessSweep | undefine
             detail: sweep.detail ?? "",
           })
         : names !== ""
-          ? tx("After the update to {version}, SpecWithCode installed {tools}.", {
+          ? tx("After the update to {version}, Persi installed {tools}.", {
               version: sweep.version,
               tools: names,
             })
@@ -319,7 +314,7 @@ const MAIN_TOOLS = ["git", "node", "specweave"] as const;
  * publishing, the GitHub CLI. Quiet when they are all there. Each missing or
  * too old one gets its own row and at most one button, and Install everything
  * runs the installs one after another; nothing here blocks Continue, and
- * skipping is always fine. A machine on an older SpecWithCode answers for Git,
+ * skipping is always fine. A machine on an older Persi answers for Git,
  * Node.js and gh only, and shows no SpecWeave row.
  */
 export function MachineBasics({
@@ -332,7 +327,7 @@ export function MachineBasics({
   readonly os: ExecutionEnvironmentPlatformOs | undefined;
   /** The person may not install on this machine. */
   readonly readOnly: boolean;
-  /** Shown instead when the machine runs a SpecWithCode too old to answer. */
+  /** Shown instead when the machine runs a Persi too old to answer. */
   readonly fallback: ReactNode;
 }) {
   const tx = useTx();

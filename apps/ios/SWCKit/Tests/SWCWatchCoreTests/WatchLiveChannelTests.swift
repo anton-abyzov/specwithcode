@@ -88,6 +88,32 @@ private actor HeldWatchExchange {
     #expect(channel.stall == .link(domain: "WCErrorDomain", code: 7007))
   }
 
+  @Test func aStartAnsweredAfterHangingUpIsEndedAgain() async throws {
+    let phone = LatePhone()
+    let channel = WatchLiveChannel { await phone.exchange($0) }
+    let opening = Task { try await channel.open(.init(turnId: "watch-test", surface: .watch)) { _ in } }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while await phone.held == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    channel.cancel()
+    while await phone.ends < 1, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    // The iPhone opens the session after that end reached it.
+    await phone.start()
+    await #expect(throws: LiveUnavailable.unreachable) { _ = try await opening.value }
+    while await phone.ends < 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await phone.ends == 2)
+  }
+
+  @Test func aRefusedStartSendsNoEnd() async throws {
+    let phone = RefusingPhone()
+    let channel = WatchLiveChannel { await phone.exchange($0) }
+    await #expect(throws: LiveUnavailable.lockedDisabled) {
+      _ = try await channel.open(.init(turnId: "watch-test", surface: .watch)) { _ in }
+    }
+    channel.cancel()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await phone.packets == 1, "Only the start: the iPhone holds nothing to end")
+  }
+
   @Test func theIPhonesOwnReasonIsNotALinkFailure() async throws {
     let channel = WatchLiveChannel { _ in .failed(.unreachable) }
     await #expect(throws: LiveUnavailable.unreachable) {
@@ -109,6 +135,29 @@ private actor HeldWatchExchange {
 }
 
 /// An iPhone that takes the start and never replies.
+/// Holds the start until told, then opens; counts the ends it is sent.
+private actor LatePhone {
+  var held: CheckedContinuation<WatchLiveAnswer, Never>?
+  var ends = 0
+  func exchange(_ packet: WatchLivePacket) async -> WatchLiveAnswer {
+    if case .end = packet { ends += 1; return .messages([]) }
+    return await withCheckedContinuation { held = $0 }
+  }
+  func start() {
+    held?.resume(returning: .started(LiveSessionInfo(sessionId: "late", secondsLeft: 1200)))
+    held = nil
+  }
+}
+
+/// Refuses every start and counts what it is sent.
+private actor RefusingPhone {
+  var packets = 0
+  func exchange(_ packet: WatchLivePacket) -> WatchLiveAnswer {
+    packets += 1
+    return .failed(.lockedDisabled)
+  }
+}
+
 private actor SilentPhone {
   var held: [CheckedContinuation<WatchLiveAnswer, Never>] = []
   var ended = false

@@ -21,10 +21,10 @@ import {
   reviewerLockPermits,
 } from "@specweave-studio/shared/reviewPolicy";
 
-type Routing = Pick<
-  TaskRoutingDecision,
-  "reviewFamily" | "reviewModel" | "reviewAuthorFamily"
-> | null | undefined;
+type Routing =
+  | Pick<TaskRoutingDecision, "reviewFamily" | "reviewModel" | "reviewAuthorFamily">
+  | null
+  | undefined;
 type LockedThread = {
   readonly providerInstanceId: string;
   readonly modelSelection: ModelSelection;
@@ -91,9 +91,10 @@ export function lockedProven(
 ) {
   if (proven == null) return null;
   const lock = lockOf(routing);
-  const permitted = lock === null
-    ? selectionFamily(providers, proven) !== routing?.reviewAuthorFamily
-    : reviewerLockPermits(lock, proven.model);
+  const permitted =
+    lock === null
+      ? selectionFamily(providers, proven) !== routing?.reviewAuthorFamily
+      : reviewerLockPermits(lock, proven.model);
   return permitted ? proven : null;
 }
 
@@ -132,7 +133,8 @@ export function lockedStep<S extends object>(
   if (
     step === null ||
     (lockOf(thread.routing) === null && thread.routing?.reviewAuthorFamily === undefined)
-  ) return step;
+  )
+    return step;
   const key = "command" in step ? "command" : "continuation" in step ? "continuation" : null;
   if (key === null) return step;
   const command = (step as Record<string, unknown>)[key] as {

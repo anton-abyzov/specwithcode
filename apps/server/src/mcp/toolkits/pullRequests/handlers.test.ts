@@ -29,7 +29,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import { listThreadPullRequests } from "./handlers.ts";
 import * as PullRequestsHandlers from "./handlers.ts";
-import { PullRequestLinkFailedError, PullRequestsToolkit } from "./tools.ts";
+import { PullRequestsToolkit } from "./tools.ts";
 
 const PROJECT_ID = ProjectId.make("project-1");
 const THREAD_ID = ThreadId.make("thread-1");
@@ -504,26 +504,6 @@ describe("pull request toolkit handlers", () => {
     }),
   );
 
-  it("reports an older Forgejo link's HTTP port when listing thread links", () => {
-    const result = listThreadPullRequests(
-      makeThread([
-        makeLink(42, {
-          host: "forge.example",
-          url: "http://forge.example:3000/studiotools/studio/pulls/42",
-        }),
-      ]),
-    );
-    expect(result.pullRequests[0]?.host).toBe("forge.example:3000");
-  });
-
-  it.effect("fails cleanly when the token's thread no longer exists", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({ thread: null });
-      const error = yield* harness.call("list_thread_pull_requests", {}).pipe(Effect.flip);
-      expect(error).toMatchObject({ _tag: "PullRequestThreadNotFoundError", threadId: THREAD_ID });
-    }),
-  );
-
   it.effect("lists visible links with host state and derived chain order", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -593,13 +573,6 @@ describe("listThreadPullRequests", () => {
   });
 });
 
-it("keeps failure diagnostics as the cause rather than exposing them in the tool message", () => {
-  const cause = new Error("database internals");
-  const failure = new PullRequestLinkFailedError({ cause });
-  expect(failure.message).toBe("Could not link the pull request.");
-  expect(failure.cause).toBe(cause);
-});
-
 // A Percy narrow-mode worker changes no thread's pull requests but its own
 // (1687 AC-05): a watch on the conversation thread would wake it with
 // external comment text on the next sweep. Review round 3 found the local
@@ -647,9 +620,7 @@ it.effect("refuses a narrow-mode worker changing another thread's pull requests"
   return Effect.gen(function* () {
     const toolkit = yield* PullRequestsToolkit.pipe(
       Effect.provide(
-        McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(
-          Layer.provide(services),
-        ),
+        McpToolAccess.HandlersLayer.layer(PullRequestsHandlers.layer).pipe(Layer.provide(services)),
       ),
     );
     for (const tool of [

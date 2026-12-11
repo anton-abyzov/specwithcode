@@ -74,7 +74,7 @@ export function usePersonOnlyAcceptBlockFor(environmentId: EnvironmentId | null)
   return usePersonOnlyAnswerMachine(environmentId, elsewhere ? (environment?.label ?? null) : null);
 }
 
-/** "Answer this over SpecWithCode Connect or in {machine}'s own app." under a blocked card. */
+/** "Answer this over Persi Connect or in {machine}'s own app." under a blocked card. */
 export function PersonOnlyTailnetNote(props: {
   readonly machine: string;
   readonly className?: string;

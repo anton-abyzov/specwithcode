@@ -90,7 +90,7 @@ class MachineHttpTest {
                 """{"access_token":"tok-1","issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":2592000,"scope":"orchestration:read orchestration:operate"}""",
             ),
         )
-        val grant = http.exchangePairingCode("7KQ2MZ9XPTB4", base, "Pixel 9 (SpecWithCode)")
+        val grant = http.exchangePairingCode("7KQ2MZ9XPTB4", base, "Pixel 9 (Persi)")
         assertEquals("tok-1", grant.accessToken)
         assertEquals(now.plusSeconds(2_592_000), grant.expiresAt)
         assertEquals(listOf("orchestration:read", "orchestration:operate"), grant.scopes)
@@ -107,7 +107,7 @@ class MachineHttpTest {
                 "&subject_token=7KQ2MZ9XPTB4" +
                 "&subject_token_type=urn%3Aspecweave-studio%3Aparams%3Aoauth%3Atoken-type%3Aenvironment-bootstrap" +
                 "&requested_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aaccess_token" +
-                "&client_device_type=mobile&client_os=Android&client_label=Pixel+9+%28SpecWithCode%29",
+                "&client_device_type=mobile&client_os=Android&client_label=Pixel+9+%28Persi%29",
             request.body.readUtf8(),
         )
     }

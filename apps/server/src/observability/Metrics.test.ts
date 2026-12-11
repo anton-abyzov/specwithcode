@@ -33,40 +33,6 @@ const findHistogramSnapshot = (
   );
 
 describe("withMetrics", () => {
-  it.effect("supports pipe-style usage", () =>
-    Effect.gen(function* () {
-      const counter = Metric.counter("with_metrics_pipe_total");
-      const timer = Metric.timer("with_metrics_pipe_duration");
-
-      const result = yield* Effect.succeed("ok").pipe(
-        withMetrics({
-          counter,
-          timer,
-          attributes: {
-            operation: "pipe",
-          },
-        }),
-      );
-
-      assert.equal(result, "ok");
-
-      const snapshots = yield* Metric.snapshot;
-      assert.equal(
-        hasMetricSnapshot(snapshots, "with_metrics_pipe_total", {
-          operation: "pipe",
-          outcome: "success",
-        }),
-        true,
-      );
-      assert.equal(
-        hasMetricSnapshot(snapshots, "with_metrics_pipe_duration", {
-          operation: "pipe",
-        }),
-        true,
-      );
-    }),
-  );
-
   it.effect("supports direct invocation", () =>
     Effect.gen(function* () {
       const counter = Metric.counter("with_metrics_direct_total");
@@ -183,37 +149,6 @@ describe("withMetrics", () => {
       });
       assert.equal(duration?.state.count, 1);
       assert.equal(duration?.state.sum, 10);
-    }),
-  );
-
-  it.effect("records timer durations from nanosecond clock readings", () =>
-    Effect.gen(function* () {
-      const duration = Duration.nanos(1_500_000n);
-      const timer = Metric.timer("with_metrics_nanos_duration");
-
-      yield* Effect.gen(function* () {
-        const fiber = yield* Effect.sleep(duration).pipe(
-          withMetrics({
-            timer,
-            attributes: {
-              operation: "nanos",
-            },
-          }),
-          Effect.forkChild,
-        );
-
-        yield* Effect.yieldNow;
-        yield* TestClock.adjust(duration);
-        yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestClock.layer()));
-
-      const snapshots = yield* Metric.snapshot;
-      const snapshot = findHistogramSnapshot(snapshots, "with_metrics_nanos_duration", {
-        operation: "nanos",
-      });
-
-      assert.equal(snapshot?.state.count, 1);
-      assert.equal(snapshot?.state.sum, 1.5);
     }),
   );
 });

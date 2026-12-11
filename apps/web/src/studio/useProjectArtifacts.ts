@@ -150,7 +150,23 @@ export function useProjectArtifacts(input: {
     return map;
   }, [threads]);
 
-  const apps = useProjectArtifactApps(threads);
+  // A report names a thread on the Library's own machine; a deleted shell or a
+  // same-id thread elsewhere must not stand in for it.
+  const reportThreads = useMemo(() => {
+    const map = new Map<string, ProjectArtifactThread>();
+    for (const thread of threads) {
+      if (thread.environmentId !== environmentId || thread.deletedAt !== null) continue;
+      map.set(thread.id, {
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        title: thread.title || "Untitled thread",
+        root: thread.worktreePath,
+      });
+    }
+    return map;
+  }, [threads, environmentId]);
+
+  const apps = useProjectArtifactApps(threads, { environmentId, projectId });
   const artifactRoot = library?.workspaceRoot ?? workspaceRoot;
   const artifacts = useMemo(
     () =>
@@ -163,10 +179,11 @@ export function useProjectArtifacts(input: {
             designs,
             threadArtifacts,
             threadOf: (threadId) => threadsById.get(threadId) ?? null,
+            reportThreadOf: (threadId) => reportThreads.get(threadId) ?? null,
             pinned,
             apps,
           }),
-    [library, artifactRoot, designs, threadArtifacts, threadsById, pinned, apps],
+    [library, artifactRoot, designs, threadArtifacts, threadsById, reportThreads, pinned, apps],
   );
 
   return {

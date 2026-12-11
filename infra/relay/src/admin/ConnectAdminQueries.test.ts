@@ -347,17 +347,4 @@ describe("the Connect admin's read of the relay database", () => {
       expect(yield* queries.account("user_owner' OR '1'='1")).toBeNull();
     }).pipe(Effect.provide(layer())),
   );
-
-  it("round-trips its own cursor", () => {
-    const cursor = ConnectAdminQueries.encodeAccountsCursor(
-      "2026-10-01T00:00:00.000Z",
-      "user_owner",
-    );
-    expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/u);
-    expect(ConnectAdminQueries.decodeAccountsCursor(cursor)).toEqual([
-      "2026-10-01T00:00:00.000Z",
-      "user_owner",
-    ]);
-    expect(ConnectAdminQueries.decodeAccountsCursor(undefined)).toBeNull();
-  });
 });

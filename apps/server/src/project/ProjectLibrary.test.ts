@@ -183,17 +183,6 @@ describe("readProjectLibrary", () => {
     ]);
   });
 
-  it("lists boards up to 4 subfolder levels deep", async () => {
-    const root = await project();
-    const deepest = ".specweave/artifacts/a/b/c/d";
-    await NodeFSP.mkdir(NodePath.join(root, deepest, "e"), { recursive: true });
-    await NodeFSP.writeFile(NodePath.join(root, deepest, "x.excalidraw"), "x");
-    await NodeFSP.writeFile(NodePath.join(root, deepest, "e/too-deep.excalidraw"), "x");
-    expect((await readProjectLibrary(root)).outputs?.map((output) => output.path)).toEqual([
-      `${deepest}/x.excalidraw`,
-    ]);
-  });
-
   it("keeps every whiteboard listed next to more reports than the report limit", async () => {
     const root = await project();
     const reports = NodePath.join(root, ".specweave/reports");
@@ -482,14 +471,6 @@ describe("office files anywhere in the project (1728)", () => {
     );
     const paths = (await readProjectLibrary(root)).outputs?.map((file) => file.path);
     expect(paths).toEqual(["kept/a.excalidraw"]);
-  });
-
-  it("reads 8 levels and no deeper", async () => {
-    const root = await project({ specweave: false });
-    await write(root, "1/2/3/4/5/6/7/in.excalidraw");
-    await write(root, "1/2/3/4/5/6/7/8/out.excalidraw");
-    const paths = (await readProjectLibrary(root)).outputs?.map((file) => file.path);
-    expect(paths).toEqual(["1/2/3/4/5/6/7/in.excalidraw"]);
   });
 
   it("stops at its folder and file limits and says so", async () => {

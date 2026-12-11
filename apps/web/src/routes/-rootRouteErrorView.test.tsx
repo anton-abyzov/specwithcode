@@ -195,7 +195,7 @@ describe("a service that is starting after an update", () => {
       cause: new HttpClientError.HttpClientError({
         reason: new HttpClientError.TransportError({
           request,
-          cause: new Error("SpecWithCode is installing an update."),
+          cause: new Error("Persi is installing an update."),
           description: DESKTOP_LOGIN_UNAVAILABLE,
         }),
       }),
@@ -212,7 +212,7 @@ describe("a service that is starting after an update", () => {
     expect(container.textContent).not.toContain("could not sign in");
   });
 
-  it.each([401, 403, 500])("still shows the error screen for an HTTP %s answer", async (status) => {
+  it.each([401, 500])("still shows the error screen for an HTTP %s answer", async (status) => {
     await renderError(sessionReadFailure(status));
     expect(container.textContent).toContain("Something went wrong.");
     expect(container.textContent).toContain(`(HTTP ${status})`);

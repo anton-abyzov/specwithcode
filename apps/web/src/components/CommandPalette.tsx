@@ -76,7 +76,6 @@ import {
   CheckIcon,
   ChevronRightIcon,
   FileSearchIcon,
-  ConciergeBellIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
@@ -102,6 +101,7 @@ import {
 } from "lucide-react";
 import { requestAway } from "../studio/awayRequest";
 import { requestHandOffMachine } from "./handoff/HandOffMachineDialog";
+import { PersiGlyph } from "./PersiGlyph";
 import { useModsStore } from "../mods/modsStore";
 import {
   useCallback,
@@ -995,7 +995,7 @@ function OpenCommandPaletteDialog(props: {
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
-  // A hidden personal assistant (Settings → General) is neither listed nor set up here.
+  // A hidden personal assistant (Settings → Persi) is neither listed nor set up here.
   const aideEnabled = useAideEnabled();
   const allProjects = useProjects();
   const projects = useMemo(
@@ -2158,7 +2158,7 @@ function OpenCommandPaletteDialog(props: {
       pushPaletteView({
         addonIcon:
           kind === "personal" ? (
-            <ConciergeBellIcon className={ADDON_ICON_CLASS} />
+            <PersiGlyph tone="gold" className={ADDON_ICON_CLASS} />
           ) : (
             <FolderGit2Icon className={ADDON_ICON_CLASS} />
           ),
@@ -2443,7 +2443,7 @@ function OpenCommandPaletteDialog(props: {
         return;
       }
       pushPaletteView({
-        addonIcon: <ConciergeBellIcon className={ADDON_ICON_CLASS} />,
+        addonIcon: <PersiGlyph tone="gold" className={ADDON_ICON_CLASS} />,
         groups: [
           {
             value: "assistant-choose-machine",
@@ -2819,7 +2819,7 @@ function OpenCommandPaletteDialog(props: {
       environments.length,
     ),
     description: PERSONAL_ASSISTANT_LABEL,
-    icon: <ConciergeBellIcon className={ITEM_ICON_CLASS} />,
+    icon: <PersiGlyph tone="gold" className={ITEM_ICON_CLASS} />,
     run: async () => {
       openMachineAssistant(assistant);
     },
@@ -2846,7 +2846,7 @@ function OpenCommandPaletteDialog(props: {
       ],
       title: PERSONAL_ASSISTANT_LABEL,
       description: tx(PERSONAL_ASSISTANT_SHARED_LINE),
-      icon: <ConciergeBellIcon className={ITEM_ICON_CLASS} />,
+      icon: <PersiGlyph tone="gold" className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
         openNewProjectFlow("personal");

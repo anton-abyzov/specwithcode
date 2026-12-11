@@ -222,7 +222,7 @@ it.effect.each([
         );
       assert.include(
         native?.type === "subagent.updated" ? (native.payload.progress ?? "") : "",
-        "Stopped when SpecWithCode",
+        "Stopped when Persi",
       );
       // The already-completed subagent and node are left untouched.
       assert.isFalse(

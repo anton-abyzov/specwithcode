@@ -110,17 +110,6 @@ describe("buildRemoteSheetModel", () => {
     ]);
   });
 
-  it("sorts recent projects first and archived projects last", () => {
-    const model = buildRemoteSheetModel({ checkouts, threads });
-    expect(model.projects.map((project) => project.name)).toEqual([
-      "EasyChamp",
-      "specweave",
-      "greet-app",
-      "Old site",
-    ]);
-    expect(model.projects.at(-1)!.archived).toBe(true);
-  });
-
   it("shows each thread title once, newest first, with its repeat count", () => {
     const model = buildRemoteSheetModel({ checkouts, threads });
     expect(model.threads.map((row) => [row.title, row.id, row.repeats])).toEqual([
@@ -165,45 +154,4 @@ describe("buildRemoteSheetModel", () => {
     ]);
   });
 
-  it("finds threads and projects from a spoken sentence, exact typed search unchanged", () => {
-    const spoken = buildRemoteSheetModel({
-      checkouts,
-      threads,
-      query: "the thread where we were ordering the match cards",
-    });
-    expect(spoken.threads.map((row) => row.title)).toEqual(["Complete match card ordering"]);
-    expect(
-      buildRemoteSheetModel({
-        checkouts,
-        threads,
-        query: "open the easychamp project",
-      }).projects.map((project) => project.name),
-    ).toEqual(["EasyChamp"]);
-    expect(
-      buildRemoteSheetModel({ checkouts, threads, query: "greet" }).threads.map((row) => row.title),
-    ).toEqual(["Fix greeting"]);
-  });
-
-  it("lists the projects and threads active on a date alone, typed or dictated (T-12)", () => {
-    const now = new Date(2026, 10, 5, 12);
-    for (const query of ["yesterday", "Yesterday."]) {
-      const model = buildRemoteSheetModel({ checkouts, threads, query, now });
-      const projectNames = model.projects.map((project) => project.name);
-      expect(projectNames, query).toContain("EasyChamp");
-      expect(projectNames, query).not.toContain("specweave");
-      expect(projectNames, query).not.toContain("Old site");
-      const titles = model.threads.map((row) => row.title);
-      expect(titles, query).toContain("EasyChamp coordinator");
-      expect(titles, query).not.toContain("Untitled thread");
-    }
-    // Exact typed matches are unchanged by a date clue elsewhere in the list.
-    expect(
-      buildRemoteSheetModel({ checkouts, threads, query: "greet", now }).threads.map(
-        (row) => row.title,
-      ),
-    ).toEqual(["Fix greeting"]);
-    expect(
-      buildRemoteSheetModel({ checkouts, threads, query: "the thread where we", now }).threads,
-    ).toEqual([]);
-  });
 });

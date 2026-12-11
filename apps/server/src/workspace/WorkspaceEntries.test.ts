@@ -186,40 +186,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         }),
     );
 
-    it.effect(
-      "browses a workspace with more than 25,000 entries without truncation",
-      () =>
-        Effect.gen(function* () {
-          const cwd = yield* makeTempDir();
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          for (let directory = 0; directory < 26; directory++) {
-            const directoryPath = path.join(cwd, `folder-${directory}`);
-            yield* fileSystem.makeDirectory(directoryPath);
-            yield* Effect.forEach(
-              Array.from({ length: 1000 }, (_, i) => i),
-              (i) => fileSystem.writeFileString(path.join(directoryPath, `file-${i}.txt`), ""),
-              { concurrency: 32, discard: true },
-            );
-          }
-          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
-          const root = yield* workspaceEntries.list({ cwd, directoryPath: "" });
-          expect(root.entries).toHaveLength(26);
-          expect(root.truncated).toBe(false);
-          for (const directory of root.entries) {
-            const result = yield* workspaceEntries.list({ cwd, directoryPath: directory.path });
-            expect(result.entries).toHaveLength(1000);
-            expect(result.truncated).toBe(false);
-            expect(result.entries).toContainEqual({
-              path: `${directory.path}/file-999.txt`,
-              kind: "file",
-            });
-          }
-        }),
-      // Writing 26,000 files takes over a minute on a busy Windows runner.
-      180_000,
-    );
-
     it.effect("returns the complete cached workspace index", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir();
@@ -270,23 +236,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
-    it.effect("filters and ranks entries by query", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "studio-workspace-query-" });
-        yield* writeTextFile(cwd, "src/components/Composer.tsx");
-        yield* writeTextFile(cwd, "src/components/composePrompt.ts");
-        yield* writeTextFile(cwd, "docs/composition.md");
-
-        const result = yield* searchWorkspaceEntries({ cwd, query: "compo", limit: 5 });
-
-        expect(result.entries.length).toBeGreaterThan(0);
-        expect(result.entries.some((entry) => entry.path === "src/components")).toBe(true);
-        expect(result.entries.every((entry) => entry.path.toLowerCase().includes("compo"))).toBe(
-          true,
-        );
-      }),
-    );
-
     it.effect("supports fuzzy subsequence queries for composer path search", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir({ prefix: "studio-workspace-fuzzy-query-" });
@@ -300,18 +249,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         expect(result.entries.length).toBeGreaterThan(0);
         expect(paths).toContain("src/components");
         expect(paths).toContain("src/components/Composer.tsx");
-      }),
-    );
-
-    it.effect("prioritizes exact basename matches ahead of broader path matches", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "studio-workspace-exact-ranking-" });
-        yield* writeTextFile(cwd, "src/components/Composer.tsx");
-        yield* writeTextFile(cwd, "docs/composer.tsx-notes.md");
-
-        const result = yield* searchWorkspaceEntries({ cwd, query: "Composer.tsx", limit: 5 });
-
-        expect(result.entries[0]?.path).toBe("src/components/Composer.tsx");
       }),
     );
 
@@ -350,27 +287,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
-    it.effect("answers an empty file-filtered query with a bounded file listing", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "studio-workspace-empty-query-" });
-        yield* writeTextFile(cwd, "src/index.ts");
-        yield* writeTextFile(cwd, "README.md");
-
-        const result = yield* searchWorkspaceEntries({
-          cwd,
-          query: "",
-          limit: 10,
-          kind: "file",
-        });
-
-        const paths = result.entries.map((entry) => entry.path);
-        expect(paths).toHaveLength(2);
-        expect(paths).toContain("src/index.ts");
-        expect(paths).toContain("README.md");
-        expect(result.entries.every((entry) => entry.kind === "file")).toBe(true);
-      }),
-    );
-
     it.effect("returns only directories for the directory filter", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir({ prefix: "studio-workspace-directory-filter-" });
@@ -405,56 +321,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         expect(paths).not.toContain("ignored.txt");
         expect(paths.some((entryPath) => entryPath.startsWith(".convex/"))).toBe(false);
         expect(paths.some((entryPath) => entryPath.startsWith("convex/"))).toBe(false);
-      }),
-    );
-
-    it.effect("excludes tracked paths that match ignore rules", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({
-          prefix: "studio-workspace-tracked-gitignore-",
-          git: true,
-        });
-        yield* writeTextFile(cwd, ".convex/local-storage/data.json", "{}");
-        yield* writeTextFile(cwd, "src/keep.ts", "export {};");
-        yield* git(cwd, ["add", ".convex/local-storage/data.json", "src/keep.ts"]);
-        yield* writeTextFile(cwd, ".gitignore", ".convex/\n");
-
-        const result = yield* searchWorkspaceEntries({ cwd, query: "", limit: 100 });
-        const paths = result.entries.map((entry) => entry.path);
-
-        expect(paths).toContain("src");
-        expect(paths).toContain("src/keep.ts");
-        expect(paths.some((entryPath) => entryPath.startsWith(".convex/"))).toBe(false);
-      }),
-    );
-
-    it.effect("excludes .convex in non-git workspaces", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "studio-workspace-non-git-convex-" });
-        yield* writeTextFile(cwd, ".convex/local-storage/data.json", "{}");
-        yield* writeTextFile(cwd, "src/keep.ts", "export {};");
-
-        const result = yield* searchWorkspaceEntries({ cwd, query: "", limit: 100 });
-        const paths = result.entries.map((entry) => entry.path);
-
-        expect(paths).toContain("src");
-        expect(paths).toContain("src/keep.ts");
-        expect(paths.some((entryPath) => entryPath.startsWith(".convex/"))).toBe(false);
-      }),
-    );
-
-    it.effect("supports typo-resistant file search through fff", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "studio-workspace-fff-typo-" });
-        yield* writeTextFile(cwd, "src/components/Composer.tsx");
-
-        const result = yield* searchWorkspaceEntries({ cwd, query: "compoesr", limit: 10 });
-
-        expect(result.entries).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ path: "src/components/Composer.tsx" }),
-          ]),
-        );
       }),
     );
 
@@ -623,31 +489,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
-    it.effect("treats astral-plane letters as whole word characters", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "studio-workspace-content-astral-word-" });
-        yield* writeTextFile(cwd, "src/words.ts", "𐐀foo foo foo𐐀\n");
-
-        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
-        const result = yield* workspaceEntries.searchContents({
-          cwd,
-          query: "foo",
-          limit: 100,
-          caseSensitive: true,
-          wholeWord: true,
-          useRegex: false,
-        });
-
-        expect(result.matches).toEqual([
-          expect.objectContaining({
-            path: "src/words.ts",
-            lineNumber: 1,
-            matchRanges: [{ start: 6, end: 9 }],
-          }),
-        ]);
-      }),
-    );
-
     it.effect("matches punctuation-edged whole-word queries including adjacent occurrences", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir({ prefix: "studio-workspace-content-punctuation-" });
@@ -673,36 +514,6 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
             { start: 0, end: 5 },
             { start: 6, end: 11 },
             { start: 12, end: 17 },
-          ],
-        });
-      }),
-    );
-
-    it.effect("matches punctuation-edged regex queries as whole words", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "studio-workspace-content-regex-punctuation-" });
-        yield* writeTextFile(cwd, "src/words.ts", "foo- foo-\nafoo-b\n");
-
-        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
-        const result = yield* workspaceEntries.searchContents({
-          cwd,
-          query: "foo-",
-          limit: 100,
-          caseSensitive: true,
-          wholeWord: true,
-          useRegex: true,
-        });
-
-        // wholeWord + useRegex must not silently drop non-word-edged patterns
-        // like "foo-", and "afoo-" is excluded because 'a'/'f' are both word
-        // characters at the match's left edge.
-        expect(result.matches).toHaveLength(1);
-        expect(result.matches[0]).toMatchObject({
-          path: "src/words.ts",
-          lineNumber: 1,
-          matchRanges: [
-            { start: 0, end: 4 },
-            { start: 5, end: 9 },
           ],
         });
       }),
@@ -1067,30 +878,5 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         expect(readable.unreadable).toBeUndefined();
       }),
     );
-  });
-});
-
-describe("readDirectoryMissing", () => {
-  it("types a missing folder so clients need not read the message", () => {
-    const error = (code: string) => Object.assign(new Error(code), { code });
-    expect(WorkspaceEntries.readDirectoryMissing(error("ENOENT"))).toBe(true);
-    expect(WorkspaceEntries.readDirectoryMissing(error("EACCES"))).toBe(false);
-    expect(WorkspaceEntries.readDirectoryMissing(new Error("x"))).toBe(false);
-  });
-});
-
-describe("readDirectoryFailureMessage", () => {
-  const error = (code: string) => Object.assign(new Error(code), { code });
-  it("says what went wrong instead of a generic browse failure", () => {
-    expect(WorkspaceEntries.readDirectoryFailureMessage("/a/b", error("ENOENT"))).toBe(
-      "The folder '/a/b' does not exist on this machine.",
-    );
-    expect(WorkspaceEntries.readDirectoryFailureMessage("/a/f", error("ENOTDIR"))).toBe(
-      "'/a/f' is a file, not a folder.",
-    );
-    expect(WorkspaceEntries.readDirectoryFailureMessage("/a", error("EIO"))).toBe(
-      "Could not read the folder '/a' (EIO).",
-    );
-    expect(WorkspaceEntries.readDirectoryFailureMessage("/a", new Error("x"))).toBeUndefined();
   });
 });

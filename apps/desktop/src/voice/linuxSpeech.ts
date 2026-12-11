@@ -309,7 +309,7 @@ export class LinuxSpeech {
       return "Voice needs a 64-bit Intel, AMD or ARM computer.";
     }
     if ((await fileSize(this.options.whisperPath)) === null) {
-      return "Speech recognition is not in this build. Update SpecWithCode and try again.";
+      return "Speech recognition is not in this build. Update Persi and try again.";
     }
     if (arch === "x64") {
       // Asked every half second while setup shows; the processor does not change.

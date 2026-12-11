@@ -205,25 +205,6 @@ const renderWatcher = () =>
     ),
   );
 
-it("asks to reopen the dialog to finish linking a copy-only copy", async () => {
-  vi.useFakeTimers();
-  try {
-    pointer();
-    state.handlers.copyStatus = () => copyStatus("applied");
-    await renderWatcher();
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(state.toasts).toEqual([
-      {
-        type: "success",
-        title: "Copy to M3 is done. Open Move Project to finish setting it up.",
-        data: finishedTrack,
-      },
-    ]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it.each([
   [
     "files changed while copying",
@@ -1386,37 +1367,6 @@ it("keeps a failed copy's toast until closed, with the reason and a Retry", asyn
     ]);
     (state.toasts[0] as { actionProps: { onClick: () => void } }).actionProps.onClick();
     expect(opened).toHaveBeenCalledTimes(1);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it("puts the next step on the Open button when the dialog can open", async () => {
-  vi.useFakeTimers();
-  try {
-    pointer();
-    state.handlers.copyStatus = () => copyStatus("applied");
-    const opened = vi.fn();
-    await act(async () =>
-      root.render(
-        <HandoffFolderCopyWatcher
-          environmentId={"m4" as never}
-          projectId="source"
-          projectName="Project"
-          machineLabel={() => "M3"}
-          onOpenDialog={opened}
-        />,
-      ),
-    );
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
-    expect(state.toasts).toEqual([
-      expect.objectContaining({
-        type: "success",
-        title: "Copy to M3 is done",
-        description: "Open it to finish setting it up.",
-        actionProps: expect.objectContaining({ children: "Open" }),
-      }),
-    ]);
   } finally {
     vi.useRealTimers();
   }

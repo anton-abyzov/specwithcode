@@ -1,7 +1,7 @@
 /**
- * SpecWithCode Browser service worker.
+ * Persi Browser service worker.
  *
- * Holds one WebSocket to the SpecWithCode service on this computer
+ * Holds one WebSocket to the Persi service on this computer
  * (ws://127.0.0.1:<port>/api/browser-relay), proves itself with the pairing
  * token, and then answers allow-listed chrome.* calls through RelayConnection.
  * Reconnects on its own while paired; nothing leaves this computer.
@@ -22,7 +22,7 @@ const BADGE_GRACE_MS = 5_000;
 const STABLE_CONNECTION_MS = 15_000;
 const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /**
- * A rejected code is retried slowly instead of never: another SpecWithCode server can hold the
+ * A rejected code is retried slowly instead of never: another Persi server can hold the
  * port for a moment while the real one restarts. The service still checks the token, so a code
  * that was reset keeps being refused.
  */
@@ -77,7 +77,7 @@ let connecting = false;
 let serverSupportsLiveRename = false;
 /** Browser-session nonce in chrome.storage.session; survives SW restarts, clears on Chrome restart. */
 let sessionId = "";
-/** Agent tab ids held in our SpecWithCode tab group during this browser session. */
+/** Agent tab ids held in our Persi tab group during this browser session. */
 let persistedAgentTabs = new Set();
 /** Timestamps of recent 4409 closes within REPLACED_WINDOW_MS. */
 let replacedTimestamps = [];
@@ -370,7 +370,7 @@ function teardown(reason, { preserveGroups = false } = {}) {
   if (!preserveGroups) {
     persistedAgentTabs.clear();
     persistAgentTabs();
-    // Even if groups was null (e.g. paused/unpaired during backoff), clear any preserved SpecWithCode group.
+    // Even if groups was null (e.g. paused/unpaired during backoff), clear any preserved Persi group.
     if (!currentGroups) {
       void cleanupStaleGroups(chrome, []).catch(() => {});
       void pendingGroupWork.then(() => cleanupStaleGroups(chrome, [])).catch(() => {});
@@ -440,7 +440,7 @@ function dropSilentSocket() {
     missedPongs: MISSED_PONGS_LIMIT,
   });
   teardown("no heartbeat", { preserveGroups: true });
-  setPhase("reconnecting", "SpecWithCode stopped answering. Reconnecting…");
+  setPhase("reconnecting", "Persi stopped answering. Reconnecting…");
   scheduleRetry();
 }
 
@@ -477,7 +477,7 @@ async function connect() {
   // Wait (bounded) for any in-flight tab-group naming from a prior transient disconnect before pruning.
   const groupWorkSettled = await waitForPendingGroupWork();
   if (run !== generation) return;
-  // Prune any tab the user closed or dragged out of our SpecWithCode group while disconnected.
+  // Prune any tab the user closed or dragged out of our Persi group while disconnected.
   // If group naming is still in flight after the bounded wait, keep tabs still inside an unnamed
   // group so hello preserves ownership while still pruning closed/ungrouped/moved tabs.
   if (persistedAgentTabs.size > 0) {
@@ -589,7 +589,7 @@ async function connect() {
         },
       });
       if (keptAgentTabs.length) groups.adopt(keptAgentTabs);
-      // Ungroup any leftover SpecWithCode group tabs the service did not keep (e.g. after server
+      // Ungroup any leftover Persi group tabs the service did not keep (e.g. after server
       // restart). Use a live ownership predicate + socket check so tabs attached while group
       // membership queries are pending are never ungrouped.
       const isKeptLive = (id) => persistedAgentTabs.has(id);
@@ -602,7 +602,7 @@ async function connect() {
           if (tabIds.some((id) => pendingRestored.has(id))) await reconcileDone;
           if (stale()) throw new Error("Connection closed.");
           if (tabIds.some((id) => rejectedRestored.has(id))) {
-            throw new Error("Tab was removed from the SpecWithCode group.");
+            throw new Error("Tab was removed from the Persi group.");
           }
         },
         onTabAttached: (tabId) => {
@@ -634,7 +634,7 @@ async function connect() {
             changed = true;
             rejectedRestored.add(tabId);
             persistedAgentTabs.delete(tabId);
-            // Tab is no longer in our SpecWithCode group; release ownership without ungrouping
+            // Tab is no longer in our Persi group; release ownership without ungrouping
             // so we never pull a tab out of a user's own tab group.
             currentGroups.remove(tabId, { ungroup: false });
             currentRelay.detachTab(tabId);
@@ -743,14 +743,14 @@ async function connect() {
     if (event.code === CLOSE_NOT_ALLOWED) {
       setPhase(
         "rejected",
-        "SpecWithCode accepts only the extension from the Chrome Web Store. Install it from there, or turn on the developer switch in Settings > Chrome for a copy you loaded by hand.",
+        "Persi accepts only the extension from the Chrome Web Store. Install it from there, or turn on the developer switch in Settings > Machines > Chrome for a copy you loaded by hand.",
       );
       return scheduleRetry();
     }
     if (event.code === CLOSE_REJECTED) {
       setPhase(
         "rejected",
-        "SpecWithCode did not accept this pairing code. Trying again on its own; if it keeps failing, copy the code again from SpecWithCode: first-run setup, or Settings > Chrome.",
+        "Persi did not accept this pairing code. Trying again on its own; if it keeps failing, copy the code again from Persi: first-run setup, or Settings > Machines > Chrome.",
       );
       return scheduleRetry();
     }
@@ -776,12 +776,9 @@ async function connect() {
       if (!current.pairing) return setPhase("not_paired");
       if (current.paused) return setPhase("paused", "Paused. Agents cannot use this profile.");
       if (wasWelcomed) {
-        setPhase("reconnecting", "The connection to SpecWithCode closed. Reconnecting…");
+        setPhase("reconnecting", "The connection to Persi closed. Reconnecting…");
       } else {
-        setPhase(
-          "disconnected",
-          "SpecWithCode is not reachable. Is the app running on this computer?",
-        );
+        setPhase("disconnected", "Persi is not reachable. Is the app running on this computer?");
       }
       scheduleRetry();
     });

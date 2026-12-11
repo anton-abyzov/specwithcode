@@ -226,7 +226,6 @@ import {
   deriveThreadActivityRun,
   deriveLatestThreadRun,
   deriveThreadRuntime,
-  presentPendingBackgroundWork,
   presentProviderGoal,
 } from "@specweave-studio/client-runtime/state/thread-execution";
 import { threadSupportsProviderHandoff } from "@specweave-studio/client-runtime/state/thread-workflows";
@@ -636,6 +635,7 @@ import {
   useThreadStatus,
   useThreadHistory,
   useThreadShell,
+  useThreadShellsForProjectRefs,
   useThreadRefs,
   useThreadVisibleTurnItems,
   waitForThreadShell,
@@ -831,11 +831,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
-import {
-  BackgroundWorkIcon,
-  BackgroundWorkLabel,
-  BackgroundWorkStopButton,
-} from "./chat/BackgroundWorkStrip";
+import { backgroundWorkBannerItem as buildBackgroundWorkBanner } from "./chat/backgroundWorkBanner";
 import { useAssetUrls } from "../assets/assetUrls";
 import { useOpenLink } from "../browser/useOpenLink";
 import {
@@ -876,7 +872,11 @@ import {
   MachineSendTargetContext,
   useMachineIdentity,
 } from "../studio/machineIdentity";
-import { isNestedSubagentThread } from "../studio/threadSubagents";
+import {
+  isNestedSubagentThread,
+  listedThreadDelegation,
+  waitedOnBackgroundTasks,
+} from "../studio/threadSubagents";
 import { isCoordinatorNamedThread } from "../studio/threadTitles";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -9390,32 +9390,54 @@ function useChatViewActions(
     };
   }, [activeGoal, activeThread, isWorking, sendStandaloneCommand]);
 
+  // An idle thread also waits on its children at work; the strip names and opens them.
+  // Only its project's shells are read, and only while its own run is over.
+  const delegationProjects = useMemo(
+    () =>
+      isWorking || activeThreadShell === null
+        ? []
+        : [
+            {
+              environmentId: activeThreadShell.environmentId,
+              projectId: activeThreadShell.projectId,
+            },
+          ],
+    [activeThreadShell, isWorking],
+  );
+  const delegationShells = useThreadShellsForProjectRefs(delegationProjects);
+  const delegationUnreachable = useUnreachableHosts();
+  const waitedOnTasks = useMemo(() => {
+    if (activeThreadShell === null || delegationShells.length === 0) return [];
+    const delegation = listedThreadDelegation({
+      threads: [activeThreadShell],
+      shells: delegationShells,
+      coordinatorIds: new Set(coordinatorThreadId ? [coordinatorThreadId] : []),
+      unreachable: delegationUnreachable,
+      nowMs: Date.parse(`${nowMinute}:00Z`),
+    });
+    const key = `${activeThreadShell.environmentId}:${activeThreadShell.id}`;
+    return waitedOnBackgroundTasks(delegation.get(key), activeBackgroundTasks);
+  }, [
+    activeBackgroundTasks,
+    activeThreadShell,
+    coordinatorThreadId,
+    delegationShells,
+    delegationUnreachable,
+    nowMinute,
+  ]);
   const backgroundWorkBannerItem = useMemo<ComposerBannerStackItem | null>(() => {
-    const presentation = presentPendingBackgroundWork(activeBackgroundTasks);
-    if (presentation === null || !activeThread) {
-      return null;
-    }
-    return {
-      id: `background-work:${activeThread.id}`,
-      variant: "default",
-      priority: "activity",
-      // A dev server can run for hours after the agent is done, so only work that
-      // will wake the agent pulses.
-      icon: <BackgroundWorkIcon kind={presentation.kind} running={presentation.waiting} />,
-      title: (
-        <BackgroundWorkLabel
-          presentation={presentation}
-          onOpenRelatedThread={onOpenRelatedThread}
-        />
-      ),
-      actions: (
-        <BackgroundWorkStopButton
-          stopping={isStoppingBackgroundWork}
-          disabled={!canOperateThread}
-          onStop={() => void handleStopBackgroundWork()}
-        />
-      ),
-    };
+    if (!activeThread) return null;
+    return buildBackgroundWorkBanner({
+      threadId: activeThread.id,
+      providerTasks: activeBackgroundTasks,
+      waitedOn: waitedOnTasks,
+      onOpenRelatedThread,
+      stop: {
+        stopping: isStoppingBackgroundWork,
+        disabled: !canOperateThread,
+        onStop: () => void handleStopBackgroundWork(),
+      },
+    });
   }, [
     activeBackgroundTasks,
     activeThread,
@@ -9423,6 +9445,7 @@ function useChatViewActions(
     handleStopBackgroundWork,
     isStoppingBackgroundWork,
     onOpenRelatedThread,
+    waitedOnTasks,
   ]);
   // A woken thread announces itself in the open view, not just the sidebar
   // pill. Dismissing marks the wake as seen (same acknowledgment as the
@@ -9453,7 +9476,7 @@ function useChatViewActions(
       priority: "urgent",
       icon: <MonitorIcon />,
       title: `The agent is waiting for ${title}`,
-      description: `Allow ${title} for SpecWithCode and its action continues by itself.`,
+      description: `Allow ${title} for Persi and its action continues by itself.`,
       children: <ComputerUsePermissionWaitNotice permission={computerUsePermissionWait} />,
     };
   }, [activeThread?.id, computerUsePermissionWait]);
@@ -15711,7 +15734,7 @@ export default function ChatView(props: ChatViewProps) {
     ) : renderedRightPanelSurface?.kind === "pull-request" && !supportsPullRequests ? (
       <PullRequestsUnavailableState
         title={tx("Pull requests unavailable")}
-        error="Update this environment's SpecWithCode server to browse pull requests."
+        error="Update this environment's Persi server to browse pull requests."
       />
     ) : renderedRightPanelSurface?.kind === "pull-request" ? (
       // No onClose: the surface tab's own X owns closing here, and a second X in the header

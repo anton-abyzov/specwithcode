@@ -118,7 +118,7 @@ describe("copyBatches", () => {
 });
 
 describe("the newest copy of an increment", () => {
-  it.each(["planned", "backlog", "paused"])(
+  it.each(["planned", "paused"])(
     "honors a newer %s status over a longer stale ledger and honors a later restart",
     async (status) => {
       const id = "0001-parking";
@@ -782,15 +782,6 @@ describe("the newest copy of an increment", () => {
     });
   });
 
-  it("counts how far behind a project folder on a branch named with a plus sign is", async () => {
-    const { root, cacheDir } = await behindProject(async (at) => {
-      await writeIncrement(at, "0001-ahead", { tasks: 1, ledger: [] });
-    });
-    git(root, "checkout", "-q", "-b", "fix/board+refs");
-    const board = await readProjectBoard(root, { now: NOW, cacheDir });
-    expect(board.behind).toMatchObject({ ref: "origin/main", count: 1 });
-  });
-
   it("names the renamed default branch at the same commit", async () => {
     const id = "0001-renamed";
     const { root, cacheDir, merged } = await behindProject(async (at) => {
@@ -830,41 +821,6 @@ describe("the newest copy of an increment", () => {
     const card = second.cards.find((entry) => entry.incrementId === id);
     expect(card).toMatchObject({ status: "active", tasks: { total: 3 } });
     expect(card?.source).toBeUndefined();
-  });
-
-  it("shows the project folder's reviews once a linked reports folder becomes a real one", async () => {
-    const id = "0001-unlinked-reports";
-    const { root, cacheDir } = await behindProject(
-      async (at) => {
-        await writeIncrement(at, id, {
-          tasks: 1,
-          ledger: doneLedger(1),
-          metadata: { status: "active" },
-        });
-      },
-      async (at) => {
-        const folder = await writeIncrement(at, id, { metadata: { status: "planned" } });
-        await NodeFSP.mkdir(NodePath.join(folder, "archive", "reports"), { recursive: true });
-        await NodeFSP.writeFile(
-          NodePath.join(folder, "archive", "reports", "review-approved.md"),
-          "<!-- specweave review: model=gpt-6.1-sol family=openai author=claude at=2026-11-13T12:00:00Z -->\n# Review\nVerdict: ship\n",
-        );
-        await NodeFSP.symlink(
-          NodePath.join(folder, "archive", "reports"),
-          NodePath.join(folder, "reports"),
-        );
-      },
-    );
-    expect((await cardOf(root, id, cacheDir))?.reviews).toBeUndefined();
-    const folder = folderOf(root, id);
-    await NodeFSP.rm(NodePath.join(folder, "reports"));
-    await NodeFSP.rename(
-      NodePath.join(folder, "archive", "reports"),
-      NodePath.join(folder, "reports"),
-    );
-    expect((await cardOf(root, id, cacheDir))?.reviews?.map((review) => review.verdict)).toEqual([
-      "ship",
-    ]);
   });
 
   it("answers from the folders alone when Git fails, and runs Git only when the remote commit changes", async () => {

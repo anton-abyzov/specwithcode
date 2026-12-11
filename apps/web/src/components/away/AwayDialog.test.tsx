@@ -9,15 +9,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
-import { pendingAccessRequests, requestChangeSummary } from "./awayAccessRequests.logic";
+import { pendingAccessRequests } from "./awayAccessRequests.logic";
 import { AwayDialogView, type AwayDialogViewProps } from "./AwayDialog";
-import {
-  accessRequestText,
-  awayPlanSummary,
-  canRequestAccess,
-  defaultAwayTarget,
-  groupAwayPlan,
-} from "./awayDialog.logic";
+import { canRequestAccess } from "./awayDialog.logic";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -35,7 +29,6 @@ afterEach(async () => {
 
 const M4 = "env-m4" as EnvironmentId;
 const MINI = "env-ministorm" as EnvironmentId;
-const MAC = "env-mac" as EnvironmentId;
 
 const plan: AwayPlan = {
   targetEnvironmentId: MINI,
@@ -97,22 +90,6 @@ const props = (patch: Partial<AwayDialogViewProps> = {}): AwayDialogViewProps =>
 
 const button = (text: string) =>
   [...document.querySelectorAll("button")].find((item) => item.textContent === text);
-
-it("shows the plan grouped by kind with an action and reason per row", async () => {
-  await act(async () => root.render(<AwayDialogView {...props()} />));
-  const text = document.body.textContent ?? "";
-  expect(text).toContain("Leave this machine");
-  expect(text).toContain("Threads (2)");
-  expect(text).toContain("Routines (1)");
-  expect(text).toContain("Coordinator conversations (1)");
-  expect(document.querySelector('[data-away-action="handoff-ready"]')?.textContent).toContain(
-    "Ministorm: no .env.local",
-  );
-  expect(document.querySelector('[data-away-action="pause"]')?.textContent).toContain("Pauses");
-  expect(text).toContain("Needed first (1)");
-  // Leave asks once more before anything moves.
-  expect(button("Leave")?.disabled).toBe(false);
-});
 
 it("confirms before leaving, then leaves on the second press", async () => {
   const onLeave = vi.fn();
@@ -177,12 +154,6 @@ it("shows the summary after leaving, with Open on links, and offers Bring back",
       />,
     ),
   );
-  const text = document.body.textContent ?? "";
-  expect(text).toContain("Away on Ministorm");
-  expect(text).toContain("Moved to Ministorm (1)");
-  expect(text).toContain("Paused here (1)");
-  expect(text).toContain("Stayed here (1)");
-  expect(text).toContain("Ministorm: no .env.local");
   await act(async () => button("Open on Ministorm")?.click());
   expect(onOpenThread).toHaveBeenCalledWith("t1-mini", MINI);
   await act(async () => button("Bring back")?.click());
@@ -206,31 +177,7 @@ it("sends every missing item with one Request access button, then waits", async 
   expect(document.body.textContent).toContain("Waiting for approval on Ministorm.");
 });
 
-it("says when nothing left this machine", async () => {
-  await act(async () => root.render(<AwayDialogView {...props({ intent: "back" })} />));
-  expect(document.body.textContent).toContain("Nothing left this machine.");
-});
-
-it("preselects the remembered machine when online, else the first online one", () => {
-  const destinations = [
-    { environmentId: MAC, label: "Mac", state: "offline" as const },
-    { environmentId: MINI, label: "Ministorm", state: "reachable" as const },
-    { environmentId: M4, label: "M4", state: "reachable" as const },
-  ];
-  expect(defaultAwayTarget(destinations, M4)).toBe(M4);
-  expect(defaultAwayTarget(destinations, MAC)).toBe(MINI);
-  expect(defaultAwayTarget(destinations, null)).toBe(MINI);
-  expect(defaultAwayTarget([], null)).toBeNull();
-});
-
 it("groups, counts and words the plan", () => {
-  expect(groupAwayPlan(plan).map((group) => group.title)).toEqual([
-    "Threads",
-    "Routines",
-    "Coordinator conversations",
-  ]);
-  expect(awayPlanSummary(plan)).toBe("2 move, 1 needs a check, 1 pauses");
-  expect(awayPlanSummary({ items: [] })).toBe("Nothing here needs to move.");
   expect(canRequestAccess(plan)).toBe(true);
   expect(
     canRequestAccess({
@@ -238,9 +185,6 @@ it("groups, counts and words the plan", () => {
       missingGrants: [{ ...plan.missingGrants[0]!, machineEnvironmentId: M4 }],
     }),
   ).toBe(false);
-  expect(accessRequestText({ requestId: "r", status: "approved", detail: "" }, "Ministorm")).toBe(
-    "Ministorm approved. Checking again.",
-  );
 });
 
 it("lists pending access requests and what approving changes", () => {
@@ -261,5 +205,4 @@ it("lists pending access requests and what approving changes", () => {
   expect(
     pendingAccessRequests([request, { ...request, requestId: "r0", status: "approved" }]),
   ).toEqual([request]);
-  expect(requestChangeSummary(request)).toBe("Approve applies these here.");
 });

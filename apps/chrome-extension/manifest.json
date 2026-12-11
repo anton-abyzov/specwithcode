@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "SpecWithCode Browser",
-  "short_name": "SpecWithCode",
-  "version": "1.0.8",
-  "description": "Let the coding agents you run in SpecWithCode use this Chrome profile and attach files to pages, on this computer only.",
+  "name": "Persi Browser",
+  "short_name": "Persi",
+  "version": "1.0.9",
+  "description": "Let the coding agents you run in Persi use this Chrome profile and attach files to pages, on this computer only.",
   "minimum_chrome_version": "120",
   "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],
   "background": {
@@ -11,7 +11,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "SpecWithCode Browser",
+    "default_title": "Persi Browser",
     "default_popup": "src/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",

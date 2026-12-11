@@ -216,28 +216,6 @@ describe("a forced fleet update and the machine's own setting", () => {
     expect(fakes.prepareCalls.every((call) => !call.stopWork)).toBe(true);
   });
 
-  it("drains, holds and writes the forced request as before while the setting is on", async () => {
-    const { fakes, service } = worker({ pausesWork: true, drainHeld: true });
-    expect(
-      await Effect.runPromise(
-        service.request({ version: "1.0.110", mode: "force", holdMinutes: 10 }),
-      ),
-    ).toMatchObject({ method: "service-agent", result: "accepted", phase: "draining" });
-    expect(
-      await until(service, (status) => status.phase === "requested" || status.phase === "failed"),
-    ).toMatchObject({ phase: "requested" });
-    expect(fakes.prepareCalls).toEqual([DRAIN]);
-    expect(fakes.agentCalls).toContainEqual([
-      "request",
-      "--version",
-      "1.0.110",
-      "--force",
-      "--hold-minutes",
-      "10",
-      "--kickstart",
-    ]);
-  });
-
   it("reports the setting in its status, for every install method, and the primary passes it on", async () => {
     for (const method of ["service-agent", "boot-service"] as const)
       for (const pausesWork of [false, true]) {

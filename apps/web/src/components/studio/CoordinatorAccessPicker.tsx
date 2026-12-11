@@ -23,7 +23,7 @@ import { InlineButton } from "../ui/button";
 import { Tip } from "./shell/Tip";
 
 /**
- * Same project setting as Settings → Default permissions, never a chat-local draft.
+ * Same project setting as Settings → Projects → Threads → Permissions, never a chat-local draft.
  * Shows the mode the coordinator runs in: a global default change leaves
  * existing chats as they were, so the setting alone can say Full access while
  * the coordinator still asks.

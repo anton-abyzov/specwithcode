@@ -8,6 +8,10 @@
       "types": "./src/destructiveCloudAction.ts",
       "import": "./src/destructiveCloudAction.ts"
     },
+    "./settingsMenu": {
+      "types": "./src/settingsMenu.ts",
+      "import": "./src/settingsMenu.ts"
+    },
     "./systemSettingsLinks": {
       "types": "./src/systemSettingsLinks.ts",
       "import": "./src/systemSettingsLinks.ts"
@@ -195,6 +199,10 @@
     "./toolActivity": {
       "types": "./src/toolActivity.ts",
       "import": "./src/toolActivity.ts"
+    },
+    "./skillUse": {
+      "types": "./src/skillUse.ts",
+      "import": "./src/skillUse.ts"
     },
     "./toolOutput": {
       "types": "./src/toolOutput.ts",

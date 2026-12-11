@@ -6,7 +6,6 @@ import type { SkillSourceRead } from "../project/SkillRepoSources.ts";
 import { type FleetSkillAsk, type FleetSkillRun, makeFleetSkillWorker } from "./fleetSkills.ts";
 import {
   type GithubSkillDeps,
-  githubSkillLink,
   prepareGithubSkill,
   runGithubSkill,
 } from "./fleetSkillsGithubSource.ts";
@@ -133,12 +132,6 @@ const refusalOf = (deps: GithubSkillDeps, value: FleetSkillAsk) =>
   );
 
 describe("a GitHub-source skill install on a fleet machine", () => {
-  it("installs exactly the reviewed commit with a fixed argv", () => {
-    expect(githubSkillLink("anton-abyzov/vskill", ask().source!)).toBe(
-      `https://github.com/anton-abyzov/vskill/tree/${COMMIT}/skills/html-report`,
-    );
-  });
-
   it.effect("installs with the installed vskill, reads the lock back and records the branch", () =>
     Effect.gen(function* () {
       const { deps, runs, locks } = fake({ lock: null });

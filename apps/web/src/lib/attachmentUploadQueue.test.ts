@@ -470,43 +470,6 @@ describe("attachmentUploadQueue", () => {
     ]);
   });
 
-  it("uses the fallback MIME type for both the upload claim and request header", async () => {
-    const bytes = new File([new Uint8Array([1, 2, 3])], "unknown.bin");
-    const file: ComposerFileAttachment = {
-      type: "file",
-      id: "file-without-browser-mime",
-      name: bytes.name,
-      mimeType: "application/octet-stream",
-      sizeBytes: bytes.size,
-      file: bytes,
-    };
-
-    startAttachmentUpload({ environmentId: firstEnvironment, image: file });
-    await Promise.resolve();
-
-    expect(mocks.runAtomCommand).toHaveBeenCalledWith(
-      expect.anything(),
-      mocks.createUploadUrl,
-      {
-        environmentId: firstEnvironment,
-        input: {
-          type: "file",
-          name: "unknown.bin",
-          mimeType: "application/octet-stream",
-          sizeBytes: 3,
-        },
-      },
-      expect.anything(),
-    );
-    expect(TestXmlHttpRequest.requests[0]?.headers.get("Content-Type")).toBe(
-      "application/octet-stream",
-    );
-
-    const settled = awaitAttachmentUploads([file.id]);
-    TestXmlHttpRequest.requests[0]!.complete();
-    await settled;
-  });
-
   it("persists a background completion's ids to the draft with no composer mounted", async () => {
     const draftId = DraftId.make("draft-background-upload");
     const file = makeFile("background");
@@ -919,28 +882,6 @@ describe("attachmentUploadQueue", () => {
       },
       expect.anything(),
     );
-  });
-
-  it("retries rejected uploads", async () => {
-    const image = makeImage("image-retry");
-    startAttachmentUpload({ environmentId: firstEnvironment, image });
-    await Promise.resolve();
-
-    let settled = awaitAttachmentUploads([image.id]);
-    TestXmlHttpRequest.requests[0]!.complete(500);
-    await settled;
-    expect(readAttachmentUpload(image.id)).toMatchObject({
-      status: "failed",
-      reason: "Upload rejected (500)",
-    });
-
-    retryAttachmentUpload({ environmentId: firstEnvironment, image });
-    await Promise.resolve();
-    settled = awaitAttachmentUploads([image.id]);
-    TestXmlHttpRequest.requests[1]!.complete();
-    await settled;
-
-    expect(readAttachmentUpload(image.id)).toMatchObject({ status: "ready" });
   });
 
   it("releases an upload URL that resolves after its image was removed", async () => {

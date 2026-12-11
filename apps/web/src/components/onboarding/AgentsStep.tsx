@@ -570,7 +570,7 @@ function ConnectedAgentsStep({
         environmentId={environmentId}
         os={os}
         readOnly={!canMaintain}
-        // A machine on an older SpecWithCode answers only whether it has Git.
+        // A machine on an older Persi answers only whether it has Git.
         fallback={
           gitMissing || (gitWasMissing && git === "present") ? (
             <div className="mt-3">

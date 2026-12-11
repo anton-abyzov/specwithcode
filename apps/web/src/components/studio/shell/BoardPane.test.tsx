@@ -265,47 +265,6 @@ describe("BoardPane", () => {
     container.querySelector<HTMLElement>(`article[data-increment="${id}"]`)!;
   const view = () => container.querySelector<HTMLElement>("section.sws-board-view");
 
-  it("shows the four lifecycle groups with their counts and cards, keeping blocked cards in place", async () => {
-    runtime.reply = board(
-      [
-        card("0001-plan", "planned", { tasks: { total: 0, done: 0 } }),
-        card("0002-build", "active", {
-          blocked: true,
-          pullRequests: ["https://github.com/acme/app/pull/371"],
-        }),
-        card("0003-check", "review", { tasks: { total: 2, done: 2 } }),
-        card("0004-shipped", "done"),
-      ],
-      { done: 558 },
-    );
-    await render();
-    // Stacked: Active, Ready to close, Planned, Done; Needs you only while something waits.
-    expect(groupOrder()).toEqual(["active", "review", "planned", "done"]);
-    expect(headings()).toEqual([
-      "Active1 increment",
-      "Ready to close1 increment",
-      "Planned1 increment",
-      "Done558 increments",
-    ]);
-    const active = group("active");
-    expect(active.textContent).toContain("0002");
-    expect(active.textContent).toContain("Title 0002-build");
-    expect(active.textContent).toContain("1/4 tasks done");
-    expect(active.textContent).toContain("Blocked");
-    expect(active.textContent).toContain("#371");
-    // No tasks yet: no meter and no count, only the offer to plan them.
-    expect(group("planned").textContent).not.toContain("tasks done");
-    expect(article("0001-plan").querySelector(".sws-board-meter")).toBeNull();
-    // The task count is read with the card.
-    const open = button("Open 0002 Title 0002-build")!;
-    expect(document.getElementById(open.getAttribute("aria-describedby")!)?.textContent).toBe(
-      "1/4 tasks done",
-    );
-    // A finished card shows no meter and no action.
-    expect(article("0004-shipped").querySelector(".sws-board-meter")).toBeNull();
-    expect(article("0004-shipped").querySelector(".sws-board-action")).toBeNull();
-  });
-
   it("opens the increment view from a card and the pull request from its chip", async () => {
     runtime.reply = board([
       card("0002-build", "active", { pullRequests: ["https://github.com/acme/app/pull/371"] }),

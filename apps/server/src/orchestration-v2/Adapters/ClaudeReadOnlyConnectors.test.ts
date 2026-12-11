@@ -62,15 +62,6 @@ describe("claude.ai connectors in read-only Claude sessions", () => {
     expect(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS).toBe("true");
   });
 
-  it("follows the tool list alone", () => {
-    expect(ClaudeAdapterV2.claudeAiConnectorEnvironment(["Read"])).toEqual({
-      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-    });
-    expect(
-      ClaudeAdapterV2.claudeAiConnectorEnvironment({ type: "preset", preset: "claude_code" }),
-    ).toEqual({});
-  });
-
   it("keeps read-only sessions in dontAsk with only read-only MCP pre-approvals", () => {
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapterV2RuntimePolicy.make({

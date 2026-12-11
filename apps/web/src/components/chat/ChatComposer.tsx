@@ -61,6 +61,7 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   ProviderDriverKind,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -1209,7 +1210,8 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePhoneKeyboard } from "../../hooks/usePhoneKeyboard";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { AddOpenModelDialog } from "../settings/AddOpenModelDialog";
 import { serverEnvironment } from "../../state/server";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { isAppSheetOpen } from "../ui/appSheetState";
@@ -2785,6 +2787,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  // The picker's "Add open model" action opens this dialog for the thread's machine (1775).
+  const [addingOpenModel, setAddingOpenModel] = useState(false);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const isMobileViewport = useMediaQuery("max-sm");
   // Layout follows the width; whether Enter sends follows the keyboard.
   const isPhoneKeyboard = usePhoneKeyboard();
@@ -6092,6 +6097,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onProviderModelSelect(instanceId, model, { saveToThread: true });
         }}
         onOpenProviderSetup={onOpenProviderSetup}
+        {...(canManageProviders ? { onAddOpenModel: () => setAddingOpenModel(true) } : {})}
         {...(props.onEditFallbackOrder && !routesProjectMessage
           ? { onEditFallbackOrder: props.onEditFallbackOrder }
           : {})}
@@ -7318,6 +7324,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         </div>
       ) : null}
       <VoiceDictationBar dictation={dictation} />
+      {addingOpenModel ? (
+        <AddOpenModelDialog open environmentId={environmentId} onOpenChange={setAddingOpenModel} />
+      ) : null}
       {/* Outside the resting toolbar: the shortcut can ask for consent while it rests. */}
       {dictation.available ? (
         <VoiceConsentDialog

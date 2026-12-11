@@ -1308,13 +1308,13 @@ const PROVIDER_REQUIREMENT: Partial<
     missing:
       "No GitHub credential on the server. Set GH_TOKEN, or install the GitHub CLI (https://cli.github.com/) and run `gh auth login`.",
     unauthenticated:
-      "GitHub has no working credential for this host. Run `gh auth login`, or check the account and hosts in Settings → Source Control.",
+      "GitHub has no working credential for this host. Run `gh auth login`, or check the account and hosts in Settings → Projects → Source Control.",
   },
   forgejo: {
     missing:
       "Install Forgejo CLI (`fj` 0.6 or later) from https://codeberg.org/forgejo-contrib/forgejo-cli or Gitea CLI (`tea` 0.16 or later) from https://gitea.com/gitea/tea to browse Forgejo pull requests.",
     unauthenticated:
-      "Authenticate your Forgejo or Gitea server with `fj --host <server-url> auth add-token` on the SpecWithCode server. If fj is missing or unconfigured for that server, use `tea login add`. A configured fj account must be repaired with fj.",
+      "Authenticate your Forgejo or Gitea server with `fj --host <server-url> auth add-token` on the Persi server. If fj is missing or unconfigured for that server, use `tea login add`. A configured fj account must be repaired with fj.",
   },
   gitlab: {
     missing:
@@ -1328,9 +1328,9 @@ const PROVIDER_REQUIREMENT: Partial<
   },
   bitbucket: {
     missing:
-      "Bitbucket needs API credentials on the server. Add them in Settings → Source Control.",
+      "Bitbucket needs API credentials on the server. Add them in Settings → Projects → Source Control.",
     unauthenticated:
-      "Bitbucket rejected the configured credentials. Check them in Settings → Source Control.",
+      "Bitbucket rejected the configured credentials. Check them in Settings → Projects → Source Control.",
   },
 };
 

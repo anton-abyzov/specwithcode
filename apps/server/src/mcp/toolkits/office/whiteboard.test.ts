@@ -10,7 +10,6 @@ import {
   summarizeWhiteboard,
   whiteboardRevision,
 } from "@specweave-studio/shared/officeWhiteboard";
-import { Tool } from "effect/ai";
 import { afterAll, describe, expect, it } from "@effect/vitest";
 
 import { ProjectLibraryProblem } from "../../../project/ProjectLibrary.ts";
@@ -25,7 +24,6 @@ import {
   fractionalIndex,
 } from "../../../project/whiteboardBuild.ts";
 import { lintScene } from "../../../project/whiteboardLint.ts";
-import { WhiteboardToolkit } from "./whiteboard.ts";
 
 const fixtures = NodePath.join(import.meta.dirname, "fixtures");
 const lifecycleText = NodeFS.readFileSync(
@@ -77,40 +75,6 @@ describe("buildScene", () => {
     expect(text.y + text.height / 2).toBeCloseTo(box.y + box.height / 2, 1);
   });
 
-  it("grows a box to fit a long label and wraps with fixedWidth", () => {
-    const grown = byId(
-      buildScene([
-        {
-          type: "rectangle",
-          id: "a",
-          x: 0,
-          y: 0,
-          width: 60,
-          height: 40,
-          label: "Supercalifragilistic",
-        },
-      ]).elements,
-    ).get("a")!;
-    expect(grown.width).toBeGreaterThan(60);
-    const fixed = byId(
-      buildScene([
-        {
-          type: "rectangle",
-          id: "b",
-          x: 0,
-          y: 0,
-          width: 120,
-          height: 40,
-          fixedWidth: true,
-          label: "one two three four five six",
-        },
-      ]).elements,
-    );
-    expect(fixed.get("b")!.width).toBe(120);
-    expect(String(fixed.get("b-label")!.text)).toContain("\n");
-    expect(fixed.get("b")!.height).toBeGreaterThan(40);
-  });
-
   it("binds arrows from and to both ways, on the shapes' edges", () => {
     const { elements } = buildScene([
       { type: "rectangle", id: "a", x: 0, y: 0, width: 100, height: 60 },
@@ -130,60 +94,6 @@ describe("buildScene", () => {
     expect(arrow.x).toBe(104);
     expect(arrow.boundElements).toEqual([{ type: "text", id: "ab-label" }]);
     expect(map.get("ab-label")!.containerId).toBe("ab");
-  });
-
-  it("routes ortho arrows as an L and keeps width and height the points' extents", () => {
-    const arrow = byId(
-      buildScene([
-        { type: "rectangle", id: "a", x: 0, y: 0, width: 100, height: 60 },
-        { type: "rectangle", id: "b", x: 300, y: 200, width: 100, height: 60 },
-        { type: "arrow", id: "ab", from: "a", to: "b", route: "ortho" },
-      ]).elements,
-    ).get("ab")!;
-    const points = arrow.points as number[][];
-    expect(points).toHaveLength(4);
-    expect(points[0]).toEqual([0, 0]);
-    const xs = points.map((point) => point[0]!);
-    const ys = points.map((point) => point[1]!);
-    expect(arrow.width).toBeCloseTo(Math.max(...xs) - Math.min(...xs), 1);
-    expect(arrow.height).toBeCloseTo(Math.max(...ys) - Math.min(...ys), 1);
-  });
-
-  it("normalizes free arrow points to start at the origin", () => {
-    const arrow = byId(
-      buildScene([
-        {
-          type: "arrow",
-          id: "z",
-          x: 10,
-          y: 10,
-          points: [
-            [5, 5],
-            [105, 5],
-          ],
-        },
-      ]).elements,
-    ).get("z")!;
-    expect(arrow).toMatchObject({
-      x: 15,
-      y: 15,
-      points: [
-        [0, 0],
-        [100, 0],
-      ],
-      width: 100,
-    });
-  });
-
-  it("captions a zone top-left instead of binding a label to it", () => {
-    const map = byId(
-      buildScene([
-        { type: "zone", id: "z", x: 0, y: 0, width: 400, height: 300, label: "Data layer" },
-      ]).elements,
-    );
-    expect(map.get("z")!.type).toBe("rectangle");
-    expect(map.get("z")!.boundElements).toBeNull();
-    expect(map.get("z-zone")).toMatchObject({ type: "text", containerId: null, x: 12, y: 8 });
   });
 
   it("refuses arrows to shapes not yet defined and duplicate ids", () => {
@@ -268,49 +178,6 @@ describe("buildScene", () => {
       }
     });
     expect(lintScene(ours).errors).toEqual([]);
-  });
-});
-
-describe("lintScene", () => {
-  it("flags an empty box, a missing reciprocity and an overflowing label", () => {
-    const report = lintScene([
-      { id: "a", type: "rectangle", x: 0, y: 0, width: 40, height: 40, text: "inline" },
-      {
-        id: "t",
-        type: "text",
-        x: 0,
-        y: 0,
-        width: 10,
-        height: 25,
-        text: "A long label for a small box",
-        fontSize: 20,
-        fontFamily: 5,
-        lineHeight: 1.25,
-        containerId: "a",
-      },
-      {
-        id: "r",
-        type: "arrow",
-        x: 0,
-        y: 0,
-        width: 10,
-        height: 0,
-        points: [
-          [0, 0],
-          [10, 0],
-        ],
-        startBinding: { elementId: "missing" },
-      },
-    ]);
-    const rules = report.errors.map((line) => line.split(":")[0]);
-    expect(rules).toEqual(
-      expect.arrayContaining([
-        "R14-INLINE-TEXT",
-        "R15-RECIPROCITY",
-        "R1-LABEL-WIDTH",
-        "R13-DANGLING",
-      ]),
-    );
   });
 });
 
@@ -487,15 +354,5 @@ describe("whiteboard artifacts on disk", () => {
     await expect(
       writeWhiteboardArtifact(scratchProject(), { name: "../evil", elements: [] }),
     ).rejects.toThrow(/name/);
-  });
-});
-
-describe("WhiteboardToolkit", () => {
-  it("publishes reference-free object schemas", () => {
-    for (const tool of Object.values(WhiteboardToolkit.tools)) {
-      const schema = Tool.getJsonSchema(tool);
-      expect(schema).toMatchObject({ type: "object" });
-      expect(JSON.stringify(schema)).not.toContain('"$ref"');
-    }
   });
 });

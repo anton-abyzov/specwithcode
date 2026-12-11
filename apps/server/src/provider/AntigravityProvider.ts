@@ -19,6 +19,12 @@ import type * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
 import type { AcpSessionRuntimeStartResult } from "./acp/AcpSessionRuntime.ts";
+import {
+  antigravityPlanLabel,
+  attachAntigravityModelSlugs,
+  parseAntigravityQuota,
+} from "./antigravityUsageLimits.ts";
+import { makeUnavailableUsageLimits } from "./providerUsageLimits.ts";
 import type { CommandProbe } from "./commandWatch.ts";
 import { makeManagedServerProvider } from "./makeManagedServerProvider.ts";
 import {
@@ -37,6 +43,9 @@ const HEALTH_CHECK_TIMEOUT = "90 seconds";
 const SIGN_IN_MESSAGE = "Sign in with Google to use Antigravity.";
 const AUTH_UNCHECKED_MESSAGE =
   "Antigravity is installed. Google account access is not checked yet.";
+// An API key or Agent Platform method signs in with the settings' credential, not Google.
+const CREDENTIAL_MESSAGE = "Antigravity needs the credential set in its provider settings.";
+const CREDENTIAL_UNCHECKED_MESSAGE = "Antigravity is installed. Its credential is not checked yet.";
 
 type SessionSetupResult = Pick<
   AcpSessionRuntimeStartResult["sessionSetupResult"],
@@ -115,6 +124,7 @@ function isMissingInstallation(error: EffectAcpErrors.AcpError | ProviderSetupEr
 interface AntigravityProviderState {
   readonly draft: ServerProviderDraft;
   readonly authRevision: number;
+  readonly lastClearRevision: number;
 }
 
 interface AntigravityProviderOptions {
@@ -148,6 +158,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const signInCapabilities = options.auth?.freshSignIn
     ? { signOut: "app" as const, freshSignIn: true }
     : {};
+  // No method configured is the default Google sign-in.
+  const usesGoogle = options.auth === undefined || options.auth.freshSignIn === true;
+  const signInMessage = usesGoogle ? SIGN_IN_MESSAGE : CREDENTIAL_MESSAGE;
+  const uncheckedMessage = usesGoogle ? AUTH_UNCHECKED_MESSAGE : CREDENTIAL_UNCHECKED_MESSAGE;
   const initialDraft = {
     ...buildServerProvider({
       presentation: { displayName: "Antigravity", showInteractionModeToggle: false },
@@ -167,7 +181,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         },
         message: settings.enabled
           ? "Checking Antigravity availability."
-          : "Antigravity is disabled in SpecWithCode settings.",
+          : "Antigravity is disabled in Persi settings.",
       },
     }),
     setup: { canAuthenticate: true, canInstall: true },
@@ -178,6 +192,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const metadata = yield* SubscriptionRef.make<AntigravityProviderState>({
     draft: initialDraft,
     authRevision: 0,
+    lastClearRevision: 0,
   });
   // Skills the driver discovered on disk per workspace. Session callbacks
   // rewrite the workspace entry with native commands and must keep these, or
@@ -220,8 +235,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         (authenticated
           ? undefined
           : draft.auth.status === "unauthenticated"
-            ? SIGN_IN_MESSAGE
-            : AUTH_UNCHECKED_MESSAGE);
+            ? signInMessage
+            : uncheckedMessage);
       return {
         ...state,
         draft: {
@@ -273,26 +288,81 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         ),
       ),
   });
+  // Session metadata owns the plan and quota: the managed health snapshot has
+  // no account identity, so its own usage merge could carry a previous
+  // sign-in's reading forward. Every published snapshot takes them from here.
+  const withSessionUsage = (provider: ServerProvider) =>
+    SubscriptionRef.get(metadata).pipe(
+      Effect.map((state): ServerProvider => {
+        const { usageLimits: _managed, ...rest } = provider;
+        const usageLimits = state.draft.usageLimits;
+        return usageLimits ? { ...rest, usageLimits } : rest;
+      }),
+    );
 
+  let latestCatalogRead = 0;
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntimeStartResult,
     cwd?: string,
+    readCatalog?: Effect.Effect<{
+      readonly report?: string;
+      /** Why no `/usage` report was read, for the unavailable message. */
+      readonly quotaNote?: string;
+      readonly commands?: ReadonlyArray<EffectAcpSchema.AvailableCommand>;
+      readonly configOptions?: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+    }>,
   ) {
     const before = yield* SubscriptionRef.get(metadata);
+    const catalogRead = readCatalog ? ++latestCatalogRead : undefined;
+    const catalog = readCatalog ? yield* readCatalog : undefined;
+    const planLabel = antigravityPlanLabel(started.sessionSetupResult._meta);
     const supportsTextGeneration = yield* options.supportsTextGeneration;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     yield* SubscriptionRef.update(metadata, (state) => {
       if (
-        state.authRevision !== before.authRevision &&
-        state.draft.auth.status === "unauthenticated"
+        before.authRevision < state.lastClearRevision ||
+        (catalogRead !== undefined && catalogRead !== latestCatalogRead)
       ) {
         return state;
       }
       const { message: _previousMessage, ...draft } = state.draft;
       const workspaces = draft.workspaceSnapshots ?? [];
       const workspace = cwd ? workspaces.find((entry) => entry.cwd === cwd) : undefined;
+      const previous =
+        draft.auth.status === "authenticated" &&
+        (!planLabel || planLabel === draft.usageLimits?.planLabel)
+          ? draft.usageLimits
+          : undefined;
+      const models = buildAntigravityModelsFromSession(
+        catalog?.configOptions
+          ? { configOptions: catalog.configOptions }
+          : started.sessionSetupResult,
+      );
+      const observed =
+        catalog?.report === undefined
+          ? undefined
+          : attachAntigravityModelSlugs(parseAntigravityQuota(catalog.report, updatedAt), models);
+      // A failed or skipped read cannot renew the observation time of a prior balance.
+      // A session that read nothing (an ordinary turn, or the first after a
+      // restart) says nothing about quota: it is unread, not unsupported, so
+      // the chip keeps asking for a read.
+      const limits = observed?.windows.length
+        ? observed
+        : previous?.windows.length
+          ? previous
+          : catalog === undefined
+            ? { checkedAt: updatedAt, windows: [] }
+            : (observed ??
+              makeUnavailableUsageLimits({
+                checkedAt: updatedAt,
+                reason: "unsupported",
+                message:
+                  catalog?.quotaNote ??
+                  "This session supplied no quota percentages or reset times.",
+              }));
       return {
         authRevision: state.authRevision + 1,
+        lastClearRevision: state.lastClearRevision,
         draft: {
           ...draft,
           installed: true,
@@ -305,7 +375,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             ...signInCapabilities,
           },
           checkedAt: updatedAt,
-          models: buildAntigravityModelsFromSession(started.sessionSetupResult),
+          usageLimits: {
+            ...limits,
+            ...(planLabel ? { planLabel } : {}),
+          },
+          ...(catalog?.commands ? { slashCommands: nativeCommands(catalog.commands) } : {}),
+          models,
           supportsTextGeneration,
           ...(cwd
             ? {
@@ -376,11 +451,18 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       (state) =>
         ({
           authRevision: state.authRevision + 1,
+          lastClearRevision: state.authRevision + 1,
           draft: {
             ...state.draft,
-            auth: { status: "unauthenticated", ...signInCapabilities },
+            usageLimits: undefined,
+            // The configured method stays, so the card keeps naming the right sign-in.
+            auth: {
+              status: "unauthenticated",
+              ...(options.auth ? { type: options.auth.type } : {}),
+              ...signInCapabilities,
+            },
             status: settings.enabled ? "warning" : "disabled",
-            message: SIGN_IN_MESSAGE,
+            message: signInMessage,
             checkedAt: updatedAt,
             models: [],
             slashCommands: [],
@@ -391,6 +473,25 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         }) satisfies AntigravityProviderState,
     );
     discoveredSkills.clear();
+  });
+
+  /**
+   * A finished sign-in may be another Google account, even when the provider
+   * stayed signed in throughout ("Change account"). Drop the previous plan and
+   * quota and discard reads started before, so only the new account's read shows.
+   */
+  const forgetAccountUsage = Effect.fn("AntigravityProvider.forgetAccountUsage")(function* () {
+    // A new check time makes the change publish: the managed snapshot only
+    // republishes when it differs from the last one.
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    yield* SubscriptionRef.update(metadata, (state) => {
+      const { usageLimits: _previous, ...draft } = state.draft;
+      return {
+        authRevision: state.authRevision + 1,
+        lastClearRevision: state.authRevision + 1,
+        draft: { ...draft, checkedAt: updatedAt },
+      } satisfies AntigravityProviderState;
+    });
   });
 
   const snapshotForCwd = Effect.fn("AntigravityProvider.snapshotForCwd")(function* (
@@ -424,7 +525,16 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   return {
-    snapshot: { ...managed, getSnapshot },
+    snapshot: {
+      ...managed,
+      getSnapshot,
+      refresh: managed.refresh.pipe(Effect.flatMap(withSessionUsage)),
+      // The managed stream ends with the provider's scope; only its usage is replaced.
+      get streamChanges() {
+        return managed.streamChanges.pipe(Stream.mapEffect(withSessionUsage));
+      },
+    },
+    forgetAccountUsage: forgetAccountUsage(),
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,

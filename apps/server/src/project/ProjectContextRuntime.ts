@@ -47,6 +47,24 @@ export function withProjectContext(
             ...identity,
             inlineKnowledge: RECEIPT_DRIVERS.has(session.driver) && !nativeCommand,
           });
+      // The personal assistant's owner check (1771), on the stored words a person
+      // typed, never this composed text. Outside the receipt, so a same-run retry
+      // computes it again.
+      const note =
+        nativeOnly || nativeCommand || delivery.ownerNote === undefined
+          ? ""
+          : yield* delivery
+              .ownerNote({
+                projectId,
+                threadId: input.threadId,
+                runId: input.runId,
+                messageId: input.message.messageId,
+              })
+              .pipe(
+                // A hint never stops a turn.
+                Effect.catchCause(() => Effect.succeed("")),
+              );
+      const lead = [prepared?.text ?? "", note].filter((part) => part !== "").join("\n\n");
       const contextInput: ProviderAdapterV2TurnInput = {
         ...input,
         projectContext: {
@@ -63,11 +81,8 @@ export function withProjectContext(
             ) ?? Effect.void,
         },
         message:
-          prepared?.text && !nativeCommand
-            ? {
-                ...input.message,
-                text: `${prepared.text}\n\nCurrent user message:\n${input.message.text}`,
-              }
+          lead !== "" && !nativeCommand
+            ? { ...input.message, text: `${lead}\n\nCurrent user message:\n${input.message.text}` }
             : input.message,
       };
       return yield* compact && session.compactThread

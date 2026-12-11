@@ -54,7 +54,10 @@ describe("what asks for a sweep of one chat's folders", () => {
     ["a run starting", event("run.updated", { status: "running" })],
     ["a run failing", event("run.updated", { status: "failed" })],
     ["a session turning ready", event("provider-session.updated", { status: "ready" })],
-    ["a session stopping with no delete rule", event("provider-session.updated", { status: "stopped" })],
+    [
+      "a session stopping with no delete rule",
+      event("provider-session.updated", { status: "stopped" }),
+    ],
     ["a chat deleted with no delete rule", event("thread.deleted")],
     ["a message", event("message.created")],
     [
@@ -103,7 +106,12 @@ describe("what asks for a sweep of one chat's folders", () => {
       ),
     ).toBe(THREAD);
     expect(
-      sweepThreadAfterEvent(event("provider-session.updated", { status: "ready" }), on, merged, true),
+      sweepThreadAfterEvent(
+        event("provider-session.updated", { status: "ready" }),
+        on,
+        merged,
+        true,
+      ),
     ).toBeNull();
   });
 });

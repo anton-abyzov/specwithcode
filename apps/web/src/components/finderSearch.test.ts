@@ -107,7 +107,7 @@ describe("threadActiveInWindow", () => {
 describe("rankProjectsByMeaning", () => {
   const projects = [
     { key: "p-umb", name: "specweave-umb" },
-    { key: "p-app", name: "SpecWithCode app" },
+    { key: "p-app", name: "Persi app" },
     { key: "p-football", name: "Football sim" },
   ];
   const rank = (query: string, matches: ReadonlyArray<FinderContentMatch> = []) =>
@@ -156,8 +156,8 @@ describe("applyMeaningRanks", () => {
 
 describe("filterByFinderQuery", () => {
   const rows = [
-    { title: "Android build cache", project: "SpecWithCode app" },
-    { title: "Fix iPhone notification badge", project: "SpecWithCode app" },
+    { title: "Android build cache", project: "Persi app" },
+    { title: "Fix iPhone notification badge", project: "Persi app" },
     { title: "Morning triage", project: "specweave-umb" },
   ];
   const find = (query: string, contentTitles: ReadonlyArray<string> = []) =>
@@ -264,7 +264,7 @@ describe("a date alone (T-10)", () => {
   const local = [yesterdayThread, lastWeekThread, oldThread];
   const projects = [
     { key: "p-umb", name: "specweave-umb" },
-    { key: "p-app", name: "SpecWithCode app" },
+    { key: "p-app", name: "Persi app" },
     { key: "p-football", name: "Football sim" },
   ];
   const rankProjects = (
@@ -288,12 +288,6 @@ describe("a date alone (T-10)", () => {
         query.trim(),
       );
     }
-  });
-
-  it("keeps filler, short input and plain one-word rules", () => {
-    expect(finderContentLookupQuery("the thread where we", { now: NOW })).toBe("");
-    expect(finderContentLookupQuery("y", { now: NOW })).toBe("");
-    expect(finderContentLookupQuery("badge", { now: NOW, phrasesOnly: true })).toBe("");
   });
 
   it("lists projects from the server's in-window matches (sidebar scope menu, palette)", () => {
@@ -360,15 +354,5 @@ describe("filterByFinderQuery with activity dates (T-12)", () => {
     ]);
     expect(find("pricing")).toEqual(["Pricing page"]);
     expect(find("the thread where we")).toEqual([]);
-  });
-
-  it("ignores date clues without activity, as before", () => {
-    expect(
-      filterByFinderQuery(rows, "yesterday", {
-        kind: "thread",
-        texts: (row) => [row.title],
-        now: NOW,
-      }),
-    ).toEqual([]);
   });
 });

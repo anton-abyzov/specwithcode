@@ -100,6 +100,12 @@ export interface ProviderInstance {
     cwd: string,
   ) => Effect.Effect<ProviderWorkspaceSnapshot, ProviderDriverError>;
   readonly refreshModels?: () => Effect.Effect<void, ProviderDriverError>;
+  /**
+   * Read the account's usage again when a person or the picker asks for a
+   * fresh reading and the provider only reports usage from a live agent.
+   * Implementations throttle themselves and never fail.
+   */
+  readonly refreshUsage?: Effect.Effect<void>;
   /** Invalidate Studio-owned discovery caches before an explicit provider refresh. */
   readonly invalidateCaches?: Effect.Effect<void>;
   /**

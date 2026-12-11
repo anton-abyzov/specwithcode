@@ -93,8 +93,8 @@ export const offersSignIn = (state: McpSignInState) =>
   state === "needs-sign-in" || state === "failed" || state === "unknown";
 
 /**
- * Tools with no sign-in command SpecWithCode can run: what the person does there.
- * From the vendors' docs; not run by SpecWithCode.
+ * Tools with no sign-in command Persi can run: what the person does there.
+ * From the vendors' docs; not run by Persi.
  */
 const ELSEWHERE: Partial<
   Record<NativeTool, { readonly kind: "command" | "note"; readonly text: string }>

@@ -41,7 +41,7 @@ function ProjectWorkspaceRoute() {
     open,
   } = search;
   const navigate = Route.useNavigate();
-  // A hidden personal assistant (Settings → General) has no page: links, history
+  // A hidden personal assistant (Settings → Persi) has no page: links, history
   // and reloads that name it land on Overview instead. Nothing is deleted.
   const aideHidden = useHiddenAideRoute(projectKey);
   // A machine's "No project" folder holds chats; it is not a project and has no page.

@@ -14,9 +14,11 @@ import type { RelayManagedEndpointRuntimeConfig } from "@specweave-studio/contra
 import * as Clock from "effect/Clock";
 import * as Random from "effect/Random";
 import * as Semaphore from "effect/Semaphore";
+import * as BackupRetention from "./homeUsage/backupRetention.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as StorageCleanupRpc from "./storageCleanupRpc.ts";
 import * as CloudEnvironments from "./cloudEnvironments/CloudEnvironments.ts";
+import * as LeakedNodeSettlement from "./orchestration-v2/LeakedNodeSettlement.ts";
 import * as CloudEnvironmentsRpc from "./cloudEnvironments/rpc.ts";
 import * as CloudEnvironmentsBroker from "./cloudEnvironments/brokerRoute.ts";
 import * as VoiceLive from "./voice/live/layer.ts";
@@ -254,7 +256,7 @@ import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as AgentMemoryLimit from "./resourceTelemetry/AgentMemoryLimit.ts";
-import * as AgentMemoryNotice from "./resourceTelemetry/AgentMemoryNotice.ts";
+import * as AgentProcessWatchers from "./resourceTelemetry/AgentProcessWatchers.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as MemoryGuard from "./resourceTelemetry/MemoryGuard.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
@@ -839,8 +841,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(ScheduledTaskRunReactor.start),
   // Wakes the thread that launched a worker on this machine when the worker's run ends.
   Layer.effectDiscard(LaunchedWorkerWake.start),
-  // Tells a thread when its command was ended for passing the agent memory limit.
-  Layer.effectDiscard(AgentMemoryNotice.start),
+  // Tells a thread when its command was ended for passing the agent memory limit,
+  // and stops programs that idle or finished threads left running.
+  Layer.effectDiscard(AgentProcessWatchers.start),
   // Starts the background checks of whether iOS Simulators and Xcode builds run here, which machines report to each other.
   Layer.effectDiscard(
     Effect.map(HostProcessPlatform, (platform) => {
@@ -957,13 +960,18 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.mergeAll(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
     ),
   ),
+  // Closes nodes and items a provider left open on runs that ended.
+  Layer.effectDiscard(
+    LeakedNodeSettlement.make.pipe(Effect.flatMap((sweeper) => sweeper.start())),
+  ).pipe(Layer.provide(Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer))),
   // Deletes projects that scripts made with temporary tokens once the token ends.
   Layer.effectDiscard(
     TemporaryProjects.make.pipe(Effect.flatMap((sweeper) => sweeper.start())),
   ).pipe(Layer.provide(Layer.merge(ProjectionStoreV2.layer, AuthSessions.layer))),
-  // Settings > Storage uses the sweeps' own cleanup service: never a second sweeper.
+  // Settings > Machines > Storage uses the sweeps' own cleanup service: never a second sweeper.
   StorageCleanupRpc.layerRpcHandlers.pipe(
     Layer.provideMerge(StorageCleanup.layerStart),
+    Layer.provide(BackupRetention.layer.pipe(Layer.provide(ProcessRunner.layer))),
     Layer.provide(ProjectionStoreV2.layer),
   ),
   // Cloud environments (1648): Settings > Machines, the VM broker's service, idle sleep.

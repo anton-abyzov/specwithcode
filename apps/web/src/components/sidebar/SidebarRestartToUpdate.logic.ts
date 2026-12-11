@@ -116,26 +116,35 @@ const SERVICE_TAKES_REQUESTS: ReadonlySet<StudioServiceUpdateState["status"]> = 
 /**
  * The refusals for a service on a deleted database log or without its SQLite
  * locks, as service_handles.py words them. Agents before 1085 end them with
- * "Restart SpecWithCode, then update", which nobody can do from the app: Cmd+Q
+ * "Restart Persi, then update", which nobody can do from the app: Cmd+Q
  * leaves the background service running. Their wording since says that Update
  * now (or Try again) restarts the service and updates, which update.py
  * (database_restart_refusal) does for an explicit request.
  */
 export const DETACHED_DATABASE_REFUSAL =
-  "The SpecWithCode service is using a database log that was deleted from disk. Press Update now: SpecWithCode saves that log, restarts its background service and then updates";
+  "The Persi service is using a database log that was deleted from disk. Press Update now: Persi saves that log, restarts its background service and then updates";
 export const LOCKS_LOST_REFUSAL =
-  "The SpecWithCode service lost its SQLite locks on its database. Press Update now: SpecWithCode restarts its background service and then updates";
+  "The Persi service lost its SQLite locks on its database. Press Update now: Persi restarts its background service and then updates";
 const LEGACY_REFUSALS: ReadonlyArray<readonly [legacy: string, current: string]> = [
   [
-    "The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update",
+    "The Persi service is using a database log that was deleted from disk. Restart Persi, then update",
     DETACHED_DATABASE_REFUSAL,
   ],
   [
-    "The SpecWithCode service lost its SQLite locks on its database. Restart SpecWithCode, then update",
+    "The Persi service lost its SQLite locks on its database. Restart Persi, then update",
     LOCKS_LOST_REFUSAL,
   ],
 ];
-const REFUSAL_PREFIX = "SpecWithCode cannot be updated right now: ";
+const REFUSAL_PREFIX = "Persi cannot be updated right now: ";
+
+/**
+ * The update agent's text in today's words. The agent on a machine is updated on its own
+ * schedule and its Python source still writes the earlier product name, so its messages are
+ * compared and shown with the name replaced. // persi-rename-keep
+ */
+export function agentTextInCurrentWords(message: string): string {
+  return message.replaceAll("SpecWithCode", "Persi"); // persi-rename-keep
+}
 
 /**
  * The agent's refusals that an Update now request gets past, exactly as
@@ -152,10 +161,11 @@ const RESTART_NEEDED_REFUSALS: ReadonlySet<string> = new Set(
 
 /**
  * The agent's message as the person reads it: an older agent's "Restart
- * SpecWithCode, then update" for these refusals becomes the current wording,
+ * Persi, then update" for these refusals becomes the current wording,
  * which offers Update now instead. Any other message is returned unchanged.
  */
-export function serviceRefusalText(message: string): string {
+export function serviceRefusalText(rawMessage: string): string {
+  const message = agentTextInCurrentWords(rawMessage);
   for (const [legacy, current] of LEGACY_REFUSALS) {
     if (message.includes(legacy)) return message.replace(legacy, current);
   }
@@ -183,9 +193,9 @@ export function isServiceRequestExpired(message: string | null | undefined): boo
  * routine, say) rewrites the rows the helper compares while it installs.
  */
 const FAILED_INSTALL_HELD =
-  /^SpecWithCode (\S+) did not install automatically; choose Install now to retry\.$/;
+  /^(?:Persi|SpecWithCode) (\S+) did not install automatically; choose Install now to retry\.$/;
 const FAILED_INSTALL =
-  /^SpecWithCode \S+ did not install; SpecWithCode stayed on \S+\. See the update receipt\.$/;
+  /^(?:Persi|SpecWithCode) \S+ did not install; (?:Persi|SpecWithCode) stayed on \S+\. See the update receipt\.$/;
 
 /** The agent failed to install a release and waits for a person to ask again. */
 export function isFailedInstallHeld(message: string | null | undefined): boolean {
@@ -201,7 +211,7 @@ export function isFailedInstallHeld(message: string | null | undefined): boolean
  */
 function failedInstallText(message: string): string {
   const held = FAILED_INSTALL_HELD.exec(message);
-  return held === null ? message : `SpecWithCode ${held[1]} did not install automatically.`;
+  return held === null ? message : `Persi ${held[1]} did not install automatically.`;
 }
 
 /**
@@ -228,7 +238,7 @@ export function isAgentStartFailure(state: StudioServiceUpdateState): boolean {
 export function isServiceErrorWithRelease(
   state: StudioServiceUpdateState | null,
 ): state is StudioServiceUpdateState & { readonly message: string } {
-  const message = state?.message ?? "";
+  const message = agentTextInCurrentWords(state?.message ?? "");
   return (
     state?.status === "error" &&
     !isAgentStartFailure(state) &&
@@ -244,7 +254,10 @@ export function isServiceErrorWithRelease(
  * (update.py restarts the service for one), with the release on disk.
  */
 export function isRestartRefusalWithRelease(state: StudioServiceUpdateState | null): boolean {
-  return isServiceErrorWithRelease(state) && RESTART_NEEDED_REFUSALS.has(state.message);
+  return (
+    isServiceErrorWithRelease(state) &&
+    RESTART_NEEDED_REFUSALS.has(agentTextInCurrentWords(state.message))
+  );
 }
 
 function takesRequests(state: StudioServiceUpdateState): boolean {
@@ -306,12 +319,12 @@ export function runningAppRelease(state: DesktopUpdateState | null): string | nu
 
 /** What "Update now" does, shown wherever it is offered. */
 export const SERVICE_UPDATE_NOW_DESCRIPTION =
-  "Stops running work, closes terminals and restarts SpecWithCode. You can continue interrupted tasks afterwards.";
+  "Stops running work, closes terminals and restarts Persi. You can continue interrupted tasks afterwards.";
 
 /** `SERVICE_UPDATE_NOW_DESCRIPTION` naming the machine it stops and restarts. */
 export function serviceUpdateNowDescription(machine: string | null | undefined): string {
   return machine
-    ? `Stops running work on ${machine}, closes terminals and restarts SpecWithCode there. You can continue interrupted tasks afterwards.`
+    ? `Stops running work on ${machine}, closes terminals and restarts Persi there. You can continue interrupted tasks afterwards.`
     : SERVICE_UPDATE_NOW_DESCRIPTION;
 }
 
@@ -368,8 +381,8 @@ export function getRestartToUpdateView(
   // Nothing is on disk yet when only the running app is ahead: say what runs.
   const what =
     app || ready || !serviceState?.installedVersion
-      ? `SpecWithCode ${version ?? "update"} is downloaded.`
-      : `The SpecWithCode service on ${options.machine || "this machine"} still runs ${serviceState.installedVersion}; this installs ${version ?? "the update"}.`;
+      ? `Persi ${version ?? "update"} is downloaded.`
+      : `The Persi service on ${options.machine || "this machine"} still runs ${serviceState.installedVersion}; this installs ${version ?? "the update"}.`;
 
   // The agent stops at "downloaded" only while automatic installs are off;
   // a release it is waiting to install says "waiting-for-quiet" instead.
@@ -394,7 +407,7 @@ export function getRestartToUpdateView(
       ]
     : [
         failure ? `The last install failed: ${failure}` : null,
-        `SpecWithCode ${version ?? "update"} is downloaded.`,
+        `Persi ${version ?? "update"} is downloaded.`,
         "Restarts the app to install it.",
         "If work is still running you are asked first, and can let it finish.",
         options.installOnQuit ? "Or keep working: it installs the next time you quit." : null,
@@ -424,7 +437,7 @@ function describeServiceBehind(state: DesktopUpdateActionResult["state"]): strin
   const status = gate?.serviceStatus ?? null;
   const next =
     (status === "error" || status === "manual-required") && message !== null
-      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > App > General shows what it needs.`
+      ? `It cannot update yet: ${failedInstallText(serviceRefusalText(message)).replace(/\.?$/, ".")} Settings > Machines > Updates shows what it needs.`
       : status === "waiting-for-quiet"
         ? "It installs once running work finishes."
         : status === "installing"
@@ -435,7 +448,7 @@ function describeServiceBehind(state: DesktopUpdateActionResult["state"]): strin
               ? "It has the update and installs it when you press Update now."
               : null;
   return [
-    `SpecWithCode ${target} installs after the SpecWithCode service on this machine updates to it.${runs}`,
+    `Persi ${target} installs after the Persi service on this machine updates to it.${runs}`,
     next,
     "You can keep working on the current version.",
   ]
@@ -453,25 +466,25 @@ export function describeInstallOutcome(
 ): string | null {
   if (result.accepted) {
     if (!result.failed) return null;
-    return result.state.message?.trim() || "The update did not install. SpecWithCode stayed open.";
+    return result.state.message?.trim() || "The update did not install. Persi stayed open.";
   }
   switch (result.reason) {
     case "quitting":
-      return "SpecWithCode is already quitting to install the update. If it stays open, quit and reopen SpecWithCode.";
+      return "Persi is already quitting to install the update. If it stays open, quit and reopen Persi.";
     case "no-download":
       return result.state.status === "downloading" || options.downloadsInBackground
-        ? "A newer release replaced this download. SpecWithCode is fetching it now."
-        : "A newer release replaced this download. Download it from Settings > About.";
+        ? "A newer release replaced this download. Persi is fetching it now."
+        : "A newer release replaced this download. Download it from Settings > App > General > About.";
     case "disabled":
       return "Updates are off in this build.";
     case "service-behind":
       return describeServiceBehind(result.state);
     default:
       return result.state.status === "downloading"
-        ? `SpecWithCode is still downloading ${result.state.availableVersion ?? "the update"}${result.state.downloadPercent === null ? "" : ` (${Math.round(result.state.downloadPercent)}%)`}. Restart to update once it finishes.`
+        ? `Persi is still downloading ${result.state.availableVersion ?? "the update"}${result.state.downloadPercent === null ? "" : ` (${Math.round(result.state.downloadPercent)}%)`}. Restart to update once it finishes.`
         : result.state.status === "checking"
-          ? "SpecWithCode is still checking for updates. Restart to update once the check finishes."
-          : "The updater stayed busy for 2 minutes. It frees itself within 30 minutes; quit and reopen SpecWithCode to install sooner.";
+          ? "Persi is still checking for updates. Restart to update once the check finishes."
+          : "The updater stayed busy for 2 minutes. It frees itself within 30 minutes; quit and reopen Persi to install sooner.";
   }
 }
 
@@ -813,7 +826,7 @@ export function advanceServiceUpdateProgress(
         return {
           ...progress,
           phase: "failed",
-          message: `The install has not finished after ${INSTALL_TIMEOUT_MS / 60_000} minutes. See Settings > About for the receipt.`,
+          message: `The install has not finished after ${INSTALL_TIMEOUT_MS / 60_000} minutes. See Settings > Machines > Updates for the receipt.`,
         };
       }
       return {
@@ -833,7 +846,7 @@ export function advanceServiceUpdateProgress(
           phase: "failed",
           message:
             state.message ??
-            `The update was rolled back; SpecWithCode stayed on ${state.installedVersion ?? "its current version"}.`,
+            `The update was rolled back; Persi stayed on ${state.installedVersion ?? "its current version"}.`,
         };
       }
       // The agent ran for this request and found nothing to install: its feed
@@ -851,7 +864,7 @@ export function advanceServiceUpdateProgress(
         return {
           ...progress,
           phase: "failed",
-          message: `SpecWithCode ${target} is not available to the service on this machine yet.`,
+          message: `Persi ${target} is not available to the service on this machine yet.`,
           unavailable: true,
         };
       }
@@ -865,7 +878,7 @@ export function advanceServiceUpdateProgress(
       // the agent's own message, or none, replaces them.
       const message =
         state.status === "downloading"
-          ? (state.message ?? (target !== null ? `Downloading SpecWithCode ${target}…` : null))
+          ? (state.message ?? (target !== null ? `Downloading Persi ${target}…` : null))
           : state.message;
       // The agent left the install for another pass that fetches or checks
       // again: nothing installs now, and the next install is timed on its own.
@@ -889,13 +902,14 @@ export function advanceServiceUpdateProgress(
         ...progress,
         phase: "failed",
         message:
-          state.message ?? "The update did not install. See Settings > About for the receipt.",
+          state.message ??
+          "The update did not install. See Settings > Machines > Updates for the receipt.",
       };
     case "installed":
       return {
         ...progress,
         phase: "failed",
-        message: `SpecWithCode stayed on ${state.installedVersion ?? "its current version"}.`,
+        message: `Persi stayed on ${state.installedVersion ?? "its current version"}.`,
       };
     default:
       // The agent has not picked the request up yet; it runs within seconds.
@@ -1121,7 +1135,7 @@ export function describeAppRestartWarning(
   // The app restart takes its bundled service down, and a folder copy it serves or pulls with it.
   const copies = check.folderCopies ?? 0;
   if (groups.length === 0 && copies === 0) return null;
-  const version = options.version ? ` SpecWithCode ${options.version}` : " the update";
+  const version = options.version ? ` Persi ${options.version}` : " the update";
   // Restarting now drains the service as Update now does (0991): the questions
   // and approvals it closes are named, and said to be asked again. An older
   // service that does not split them adds no line.
@@ -1151,7 +1165,7 @@ export function describeAppRestartWarning(
 
 /** Under the restart warning: what "Restart when idle" does. */
 export const RESTART_WHEN_IDLE_NOTE =
-  "Wait until quiet lets it finish first: SpecWithCode restarts once nothing runs, or after the wait set in Settings, and the stopped work continues after the restart.";
+  "Wait until quiet lets it finish first: Persi restarts once nothing runs, or after the wait set in Settings, and the stopped work continues after the restart.";
 
 /** Under the listed restart warning: what "Restart when idle" waits for, and how long. */
 export function restartWhenIdleNote(holdMinutes: number): string {
@@ -1180,11 +1194,11 @@ export function describeReaskedRequests(
 
 /** What the restart warning asks when the service cannot say what runs. */
 export const APP_RESTART_UNKNOWN =
-  "Restart to install the update now?\nSpecWithCode could not check for running work. Any running task is interrupted.";
+  "Restart to install the update now?\nPersi could not check for running work. Any running task is interrupted.";
 
 /** What the toast says while the work of a restarted service is held again. */
 export const SERVICE_RESTARTED =
-  "The SpecWithCode service restarted. Holding its work again, then installing…";
+  "The Persi service restarted. Holding its work again, then installing…";
 
 export interface ServiceUpdateToastView {
   readonly type: "loading" | "warning" | "success" | "error";
@@ -1215,7 +1229,7 @@ export function serviceUpdateToast(
   waitedLong: boolean,
   options: ServiceUpdateToastOptions = {},
 ): ServiceUpdateToastView {
-  const version = progress.targetVersion ? `SpecWithCode ${progress.targetVersion}` : "the update";
+  const version = progress.targetVersion ? `Persi ${progress.targetVersion}` : "the update";
   const now = options.now;
   const elapsed =
     now !== undefined && progress.startedAt !== undefined
@@ -1243,7 +1257,7 @@ export function serviceUpdateToast(
           : "Waiting for the last work to finish…";
       const running =
         progress.fromVersion && progress.fromVersion !== progress.targetVersion
-          ? `The SpecWithCode service on this machine still runs ${progress.fromVersion}. `
+          ? `The Persi service on this machine still runs ${progress.fromVersion}. `
           : "";
       // The work listed was the restarted service's: until the stop that holds
       // the work again says what runs now, the restart is what the toast says.
@@ -1300,11 +1314,11 @@ export function serviceUpdateToast(
       return {
         type: "error",
         title: `Could not install ${version}`,
-        // An older agent's "Restart SpecWithCode, then update" reads as what Update now does.
+        // An older agent's "Restart Persi, then update" reads as what Update now does.
         description:
           progress.message !== null
             ? serviceRefusalText(progress.message)
-            : "See Settings > About for the update receipt.",
+            : "See Settings > Machines > Updates for the update receipt.",
         action: "retry",
         cancel: false,
       };

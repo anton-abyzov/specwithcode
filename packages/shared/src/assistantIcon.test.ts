@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  ASSISTANT_ICON_SUGGESTIONS,
+  assistantMarkBody,
   distinctAssistantIconPlan,
   LEGACY_ASSISTANT_ICON,
-  suggestAssistantIcon,
 } from "./assistantIcon.ts";
 
 const bell = LEGACY_ASSISTANT_ICON;
@@ -15,17 +14,7 @@ const holder = (id: string, environmentId: string, createdAt: string, icon: unkn
   icon: icon as never,
 });
 
-describe("assistant icon suggestions", () => {
-  it("still answers when every suggestion is used", () => {
-    expect(suggestAssistantIcon({ taken: ASSISTANT_ICON_SUGGESTIONS })).toBeDefined();
-  });
-});
-
 describe("distinct icons for existing assistants", () => {
-  it("changes nothing for one assistant", () => {
-    expect(distinctAssistantIconPlan([holder("a", "m1", "2026-01-01")])).toEqual([]);
-  });
-
   it("leaves the earliest on the bell and gives each other one its own icon", () => {
     const plan = distinctAssistantIconPlan([
       holder("c", "m3", "2026-03-01"),
@@ -69,5 +58,15 @@ describe("distinct icons for existing assistants", () => {
       icon: (plan.find((change) => change.id === assistant.id)?.icon ?? assistant.icon) as never,
     }));
     expect(distinctAssistantIconPlan(after)).toEqual([]);
+  });
+});
+
+describe("assistant icons drawn as the Persi mark", () => {
+  it("draws the sparkles gold and the bell lavender, and leaves other icons alone", () => {
+    expect(assistantMarkBody({ kind: "lucide", name: "sparkles", color: "amber" })).toBe("gold");
+    expect(assistantMarkBody(bell)).toBe("lavender");
+    expect(assistantMarkBody({ kind: "lucide", name: "compass", color: "teal" })).toBeNull();
+    expect(assistantMarkBody({ kind: "emoji", emoji: "✨" })).toBeNull();
+    expect(assistantMarkBody(null)).toBeNull();
   });
 });

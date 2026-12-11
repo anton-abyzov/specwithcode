@@ -69,7 +69,7 @@ public struct WatchSnapshot: Codable, Hashable, Sendable {
   public var coordinators: [WatchCoordinator]
   public var needsYou: [WatchThread]
   public var recent: [WatchThread]
-  /// The iPhone app is not signed in to SpecWithCode Connect. Optional so a
+  /// The iPhone app is not signed in to Persi Connect. Optional so a
   /// watch and a phone on different versions still read each other.
   public var signedOut: Bool?
   /// The live voices Persi can speak in, and the chosen one (1705). Nil from an

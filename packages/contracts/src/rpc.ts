@@ -71,6 +71,11 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { TeamRulesSummary } from "./teamRules.ts";
 import { StorageCleanupPlan, StorageCleanupRunResult } from "./storageCleanupPlan.ts";
+import {
+  StorageReclaim,
+  StorageReclaimRunInput,
+  StorageReclaimRunResult,
+} from "./storageReclaim.ts";
 import { NonNegativeInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   CodexAuthCallbackInput,
@@ -112,6 +117,7 @@ import {
   AcpRegistrySetProviderInput,
   AcpRegistrySetProviderResult,
 } from "./acpRegistry.ts";
+import { OpenModelListInput, OpenModelListResult } from "./openModels.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {} from "./serviceUpdatePreparation.ts";
 import {
@@ -622,6 +628,7 @@ export const WS_METHODS = {
   serverDetectLocalUsageHubs: "server.detectLocalUsageHubs",
   serverAdoptLocalUsageHub: "server.adoptLocalUsageHub",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
+  serverListOpenModels: "server.listOpenModels",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
   serverAcceptAcpRegistryUrlAuth: "server.acceptAcpRegistryUrlAuth",
@@ -695,6 +702,8 @@ export const WS_METHODS = {
   serverCleanOldAppVersions: "server.cleanOldAppVersions",
   serverGetStorageCleanupPlan: "server.getStorageCleanupPlan",
   serverRunStorageCleanup: "server.runStorageCleanup",
+  serverGetStorageReclaim: "server.getStorageReclaim",
+  serverRunStorageReclaim: "server.runStorageReclaim",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -960,6 +969,13 @@ const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry
   payload: AcpRegistrySearchInput,
   success: AcpRegistrySearchResult,
   error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+});
+
+/** Never fails: a refused key or an unreachable vendor comes back as a bundled list. */
+const WsServerListOpenModelsRpc = Rpc.make(WS_METHODS.serverListOpenModels, {
+  payload: OpenModelListInput,
+  success: OpenModelListResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerPrepareAcpRegistryAgentRpc = Rpc.make(WS_METHODS.serverPrepareAcpRegistryAgent, {
@@ -2196,6 +2212,20 @@ const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup
   error: EnvironmentAuthorizationError,
 });
 
+/** Settings > Machines > Storage's Reclaim view: held, safe and offered per category. Removes nothing. */
+const WsServerGetStorageReclaimRpc = Rpc.make(WS_METHODS.serverGetStorageReclaim, {
+  payload: Schema.Struct({}),
+  success: StorageReclaim,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Removes what the server itself calls safe in one category, or one offered scratch folder. */
+const WsServerRunStorageReclaimRpc = Rpc.make(WS_METHODS.serverRunStorageReclaim, {
+  payload: StorageReclaimRunInput,
+  success: StorageReclaimRunResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -2487,7 +2517,7 @@ export const WsBrowserBridgeRpcGroup = RpcGroup.make(...browserBridgeRpcs).middl
   RpcScopeAuthorization,
 );
 
-/** The SpecWithCode Browser extension; its own group for the same depth reason. */
+/** The Persi Browser extension; its own group for the same depth reason. */
 export const WsBrowserExtensionRpcGroup = RpcGroup.make(...browserExtensionRpcs).middleware(
   RpcScopeAuthorization,
 );
@@ -2568,6 +2598,10 @@ export const WsCloneDestinationRpcGroup = RpcGroup.make(
   WsSourceControlCheckRemoteAccessRpc,
   WsSourceControlInspectDestinationRpc,
 ).middleware(RpcScopeAuthorization);
+
+/** Open-model vendor lists for the Add open model dialog; its own group for the same depth reason. */
+const WsOpenModelsRpcGroup =
+  RpcGroup.make(WsServerListOpenModelsRpc).middleware(RpcScopeAuthorization);
 
 /** Folder checks and SpecWeave increments; their own group for the same depth reason. */
 export const WsProjectPlanningRpcGroup = RpcGroup.make(...projectPlanningRpcs).middleware(
@@ -2674,6 +2708,8 @@ export const WsAppVersionsRpcGroup = RpcGroup.make(WsServerCleanOldAppVersionsRp
 export const WsStorageCleanupRpcGroup = RpcGroup.make(
   WsServerGetStorageCleanupPlanRpc,
   WsServerRunStorageCleanupRpc,
+  WsServerGetStorageReclaimRpc,
+  WsServerRunStorageReclaimRpc,
 ).middleware(RpcScopeAuthorization);
 
 /** Messages between linked coordinators (1427); its own group for the same depth reason. */
@@ -2714,6 +2750,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsProjectSyncRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
+  .merge(WsOpenModelsRpcGroup)
   .merge(WsProvisionRpcGroup)
   .merge(WsMachineToolsRpcGroup)
   .merge(WsCloudEnvironmentsRpcGroup)

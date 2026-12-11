@@ -10,6 +10,8 @@ import {
   isChatWorktreeDependenciesPrunable,
   isEvidenceFile,
   isMediaFile,
+  DEPENDENCY_IDLE_MS,
+  FINISHED_WORKTREE_QUIET_MS,
   MEDIA_LIMIT_BYTES,
   WORKTREE_REOPEN_WINDOW_MS,
 } from "./finishedWorktrees.ts";
@@ -863,15 +865,25 @@ describe("build-output secret classification", () => {
 });
 
 describe("idle dependency pruning eligibility for kept chat worktrees", () => {
-  it("allows finished, resolved, or archived worktrees quiet for two days", () => {
-    expect(isChatWorktreeDependenciesPrunable(folder(), rules(), NOW)).toBe(true);
+  const idleFor = (ms: number) => ({ ...folder().chats!, newestActivityAt: NOW - ms });
+
+  it("allows finished, resolved, or archived worktrees idle for three days", () => {
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: idleFor(DEPENDENCY_IDLE_MS) }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(true);
+    // The two-day reopen window no longer prunes dependencies.
+    expect(isChatWorktreeDependenciesPrunable(folder(), rules(), NOW)).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
         folder({
           chats: {
             heads: [{ title: "Worker", state: "finished" }],
             notQuiet: null,
-            newestActivityAt: NOW - WORKTREE_REOPEN_WINDOW_MS,
+            newestActivityAt: NOW - DEPENDENCY_IDLE_MS,
             pullRequestFinished: false,
           },
           members: [member({ changes: true, ignoredOther: ["custom.db"] })],
@@ -882,7 +894,43 @@ describe("idle dependency pruning eligibility for kept chat worktrees", () => {
     ).toBe(true);
   });
 
+  it("allows an open chat only when every chat of the folder is known idle", () => {
+    const open = { ...openChat(DEPENDENCY_IDLE_MS, false), anyOpen: true };
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...open, allIdle: true } }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(true);
+    // A run in progress, or a chat whose stored row is missing, is not idle.
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...open, allIdle: false } }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(isChatWorktreeDependenciesPrunable(folder({ chats: open }), rules(), NOW)).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...open, allIdle: true, notQuiet: "Worker" } }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(
+      isChatWorktreeDependenciesPrunable(
+        folder({ chats: { ...open, allIdle: true }, inUse: "A terminal is open in it." }),
+        rules(),
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
   it("refuses open, recent, running, in-use, locked, broken, or cleanup-off worktrees", () => {
+    const ready = (overrides: Partial<FinishedFolderFacts> = {}) =>
+      folder({ chats: idleFor(DEPENDENCY_IDLE_MS), ...overrides });
     const off = rules({
       worktreeAfterDays: null,
       worktreeOnMerge: false,
@@ -890,61 +938,61 @@ describe("idle dependency pruning eligibility for kept chat worktrees", () => {
       worktreeUnchanged: false,
       removeResolvedWorktrees: false,
     });
-    expect(isChatWorktreeDependenciesPrunable(folder(), off, NOW)).toBe(false);
+    expect(isChatWorktreeDependenciesPrunable(ready(), off, NOW)).toBe(false);
     expect(
-      isChatWorktreeDependenciesPrunable(folder({ chats: openChat(3 * DAY) }), rules(), NOW),
+      isChatWorktreeDependenciesPrunable(ready({ chats: openChat(3 * DAY) }), rules(), NOW),
     ).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
-        folder({ chats: { ...folder().chats!, newestActivityAt: NOW - 47 * HOUR } }),
+        ready({ chats: idleFor(DEPENDENCY_IDLE_MS - HOUR) }),
         rules(),
         NOW,
       ),
     ).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
-        folder({ chats: { ...folder().chats!, newestActivityAt: null } }),
+        ready({ chats: { ...idleFor(DEPENDENCY_IDLE_MS), newestActivityAt: null } }),
         rules(),
         NOW,
       ),
     ).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
-        folder({ chats: { ...folder().chats!, notQuiet: "Sub-chat" } }),
+        ready({ chats: { ...idleFor(DEPENDENCY_IDLE_MS), notQuiet: "Sub-chat" } }),
         rules(),
         NOW,
       ),
     ).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
-        folder({ chats: { ...folder().chats!, anyOpen: true } }),
+        ready({ chats: { ...idleFor(DEPENDENCY_IDLE_MS), anyOpen: true } }),
         rules(),
         NOW,
       ),
     ).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
-        folder({ chats: null, deleted: { cleanupPending: false } }),
+        ready({ chats: null, deleted: { cleanupPending: false } }),
         rules({ worktreeOnDelete: true }),
         NOW,
       ),
     ).toBe(false);
     expect(
-      isChatWorktreeDependenciesPrunable(folder({ inUse: "Terminal open" }), rules(), NOW),
+      isChatWorktreeDependenciesPrunable(ready({ inUse: "Terminal open" }), rules(), NOW),
     ).toBe(false);
     expect(
-      isChatWorktreeDependenciesPrunable(folder({ processesUnknown: true }), rules(), NOW),
+      isChatWorktreeDependenciesPrunable(ready({ processesUnknown: true }), rules(), NOW),
     ).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
-        folder({ members: [member({}, "", { locked: true })] }),
+        ready({ members: [member({}, "", { locked: true })] }),
         rules(),
         NOW,
       ),
     ).toBe(false);
     expect(
       isChatWorktreeDependenciesPrunable(
-        folder({ members: [member({}, "", { registration: "broken" })] }),
+        ready({ members: [member({}, "", { registration: "broken" })] }),
         rules(),
         NOW,
       ),
@@ -976,5 +1024,76 @@ describe("ignored files copied to evidence", () => {
     "reports/.envrc",
   ])("does not copy %s", (relative) => {
     expect(isEvidenceFile(relative)).toBe(false);
+  });
+});
+
+describe("finished and pushed: removed after 7 quiet days", () => {
+  const finished = (
+    quietMs: number,
+    chats: Partial<NonNullable<FinishedFolderFacts["chats"]>> = {},
+  ) =>
+    folder({
+      chats: {
+        heads: [{ title: "Worker", state: "finished" }],
+        anyOpen: false,
+        notQuiet: null,
+        newestActivityAt: NOW - quietMs,
+        pullRequestFinished: false,
+        ...chats,
+      },
+    });
+  const decide = (facts: FinishedFolderFacts, applied = rules()) =>
+    decideFinishedWorktree(facts, applied, NOW);
+
+  it("removes at 7 quiet days and not at 6, with or without the merged rule", () => {
+    for (const applied of [rules(), rules({ worktreeOnMerge: false })]) {
+      expect(decide(finished(FINISHED_WORKTREE_QUIET_MS), applied)).toMatchObject({
+        action: "remove",
+        reason: "inactive",
+      });
+      expect(decide(finished(FINISHED_WORKTREE_QUIET_MS - DAY), applied).action).toBe("keep");
+    }
+    // Under 7 days the existing answers stand.
+    expect(decide(finished(FINISHED_WORKTREE_QUIET_MS - DAY))).toMatchObject({
+      reason: "open",
+      detail: "Worker is finished, but its work is not merged.",
+    });
+  });
+
+  it("never removes with an open chat, unsaved work, or the resolved rule off", () => {
+    const week = FINISHED_WORKTREE_QUIET_MS + DAY;
+    const withMember = (overrides: Partial<FinishedMemberGit>) => ({
+      ...finished(week),
+      members: [member(overrides)],
+    });
+    for (const [facts, applied] of [
+      // A head whose last run failed, was cancelled or interrupted reads "open".
+      [finished(week, { heads: [{ title: "Worker", state: "open" }], anyOpen: true }), rules()],
+      // An open sub-chat keeps it too, and so does an unknown one.
+      [finished(week, { anyOpen: true }), rules()],
+      [
+        folder({
+          chats: {
+            heads: [{ title: "Worker", state: "finished" }],
+            notQuiet: null,
+            newestActivityAt: NOW - week,
+            pullRequestFinished: false,
+          },
+        }),
+        rules(),
+      ],
+      [withMember({ changes: true }), rules()],
+      [withMember({ untracked: ["notes.md"] }), rules()],
+      [withMember({ unpushedCommits: 2 }), rules()],
+      [withMember({ unpushedCommits: null }), rules()],
+      [withMember({ stash: true }), rules()],
+      [withMember({ reflogOnlyCommits: 1 }), rules()],
+      [withMember({ nestedRepository: true }), rules()],
+      [withMember({ generatedWithMedia: ["build/"] }), rules()],
+      [finished(week), rules({ removeResolvedWorktrees: false })],
+    ] as const)
+      expect(decide(facts, applied).action).toBe("keep");
+    expect(decide(withMember({ unpushedCommits: 2 })).reason).toBe("unpushed");
+    expect(decide(withMember({ generatedWithMedia: ["build/"] })).reason).toBe("media");
   });
 });

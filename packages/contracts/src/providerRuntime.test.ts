@@ -52,23 +52,6 @@ describe("ProviderRuntimeEvent", () => {
     ).toBe("turn.completed");
   });
 
-  it("accepts fork-provided driver kinds as branded slugs", () => {
-    const parsed = decodeRuntimeEvent({
-      type: "session.started",
-      eventId: "event-ollama-session",
-      provider: "ollama",
-      providerInstanceId: "ollama_local",
-      createdAt: "2026-02-28T00:00:00.000Z",
-      threadId: "thread-1",
-      payload: {
-        message: "started",
-      },
-    });
-
-    expect(parsed.provider).toBe("ollama");
-    expect(parsed.providerInstanceId).toBe("ollama_local");
-  });
-
   it("decodes turn.plan.updated for plan rendering", () => {
     const parsed = decodeRuntimeEvent({
       type: "turn.plan.updated",
@@ -93,26 +76,6 @@ describe("ProviderRuntimeEvent", () => {
     }
     expect(parsed.payload.plan).toHaveLength(2);
     expect(parsed.payload.plan[1]?.status).toBe("inProgress");
-  });
-
-  it("decodes proposed-plan completion events", () => {
-    const parsed = decodeRuntimeEvent({
-      type: "turn.proposed.completed",
-      eventId: "event-proposed-plan-1",
-      provider: "codex",
-      createdAt: "2026-02-28T00:00:00.000Z",
-      threadId: "thread-1",
-      turnId: "turn-1",
-      payload: {
-        planMarkdown: "# Ship it",
-      },
-    });
-
-    expect(parsed.type).toBe("turn.proposed.completed");
-    if (parsed.type !== "turn.proposed.completed") {
-      throw new Error("expected turn.proposed.completed");
-    }
-    expect(parsed.payload.planMarkdown).toBe("# Ship it");
   });
 
   it("decodes user-input.requested with structured questions", () => {

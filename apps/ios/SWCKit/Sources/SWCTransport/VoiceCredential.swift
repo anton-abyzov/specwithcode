@@ -32,7 +32,7 @@ public protocol VoiceCredentialMinting: Sendable {
   func mintVoiceCredential(environmentId: String) async throws -> VoiceCredential
 }
 
-/// The mint through SpecWithCode Connect (contract section 2): a relay token
+/// The mint through Persi Connect (contract section 2): a relay token
 /// holding `voice:converse`, a connect asking for that scope, and a redeem at
 /// the machine with the same key. The machine answers only while its owner
 /// has locked-phone voice on.

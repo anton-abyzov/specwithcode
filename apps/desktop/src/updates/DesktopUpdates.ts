@@ -113,7 +113,7 @@ const DOWNLOAD_STALL_LIMIT = Duration.minutes(30);
 const SQUIRREL_STAGE_WAIT_POLLS = 240;
 const SQUIRREL_STAGE_POLL = Duration.millis(500);
 const INSTALL_NOT_STAGED = "macOS did not prepare the update. Try restarting to update again.";
-const INSTALL_DID_NOT_QUIT = "SpecWithCode did not restart to install the update.";
+const INSTALL_DID_NOT_QUIT = "Persi did not restart to install the update.";
 // A quitAndInstall that really quits starts the app's quit at once (Electron
 // emits before-quit-for-update, then before-quit). No quit begun by then, it
 // did nothing, as when Squirrel.Mac lost its staged bundle.
@@ -126,7 +126,7 @@ export const STALE_CHECK_MIN_AGE_MS = 10 * 60 * 1000;
 // While checks keep failing (offline, feed errors), those re-checks still wait
 // this long after the last attempt instead of firing on every focus.
 const STALE_RETRY_MIN_AGE_MS = 5 * 60 * 1000;
-// Opening Settings > General, where the version row is, checks when the last
+// Opening Settings > App > General, where the version row is, checks when the last
 // check is older than this, so the row never shows an old "Up to date".
 export const SETTINGS_CHECK_MIN_AGE_MS = 60 * 1000;
 
@@ -1402,7 +1402,7 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.withSpan("desktop.updates.startPollers"));
 
-  // Brings an app window forward on Settings > General, where the version
+  // Brings an app window forward on Settings > App > General, where the version
   // row shows the update.
   const openUpdateSettings = Effect.gen(function* () {
     const window = yield* electronWindow.focusedMainOrFirst;

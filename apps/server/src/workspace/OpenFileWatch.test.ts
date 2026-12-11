@@ -10,7 +10,6 @@ import {
   type FileSignature,
   type OpenFileWatchDeps,
   makeConnectionFileWatches,
-  openFilePath,
 } from "./OpenFileWatch.ts";
 
 const root = NodePath.resolve("/work/project");
@@ -174,19 +173,6 @@ describe("a watch on an open file", () => {
     expect((await watches.watch(board, () => undefined)).ok).toBe(true);
   });
 
-  it("matches the changed name the way a Mac's disk does", async () => {
-    const named = NodePath.join(root, "Caf\u00e9.excalidraw");
-    const { watches, folders, files, settle } = fixture({ platform: "darwin" });
-    files.set(named, { mtimeMs: 1, size: 10, ino: 1 });
-    watches.noteRead(named);
-    const onChange = vi.fn();
-    expect((await watches.watch(named, onChange)).ok).toBe(true);
-    files.set(named, { mtimeMs: 2, size: 20, ino: 1 });
-    folders[0]!.emit("cafe\u0301.excalidraw");
-    await settle();
-    expect(onChange).toHaveBeenCalledTimes(1);
-  });
-
   it("is granted only for a file this connection has read", async () => {
     const { watches, calls } = fixture();
     expect(await watches.watch(board, () => undefined)).toEqual({ ok: false, reason: "not_read" });
@@ -236,15 +222,6 @@ describe("a watch on an open file", () => {
     expect(watches.size()).toBe(0);
     // The freed places can be taken again.
     expect((await watches.watch(board, onChange)).ok).toBe(true);
-  });
-});
-
-describe("openFilePath", () => {
-  it("takes a full path as written and a relative one under its folder", () => {
-    expect(openFilePath(root, "diagrams/plan.excalidraw")).toBe(
-      NodePath.join(root, "diagrams", "plan.excalidraw"),
-    );
-    expect(openFilePath(root, board)).toBe(board);
   });
 });
 

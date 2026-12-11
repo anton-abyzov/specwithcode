@@ -58,7 +58,7 @@ export function limitHandoffOrderTip(result: LimitHandoffCandidatesResult): stri
 /** Why a review thread stays, per machine: the lock travels only where it is kept. */
 const REVIEW_STAYS = {
   no_reviewer: "Review stays here: no permitted reviewer on {machine}",
-  update_needed: "Review stays here: update SpecWithCode on {machine}",
+  update_needed: "Review stays here: update Persi on {machine}",
 } as const;
 
 /**

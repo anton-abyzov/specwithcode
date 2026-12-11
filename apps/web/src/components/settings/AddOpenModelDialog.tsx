@@ -4,22 +4,26 @@ import {
   AuthProvidersManageScope,
   DEFAULT_UNIFIED_SETTINGS,
   type EnvironmentId,
+  type OpenModelListResult,
   type ProviderInstanceId,
 } from "@specweave-studio/contracts";
 import {
   OPEN_MODEL_PRESETS,
+  type OpenModelPreset,
   type OpenModelPresetId,
   openModelPresetById,
 } from "@specweave-studio/shared/openModelPresets";
 import * as Equal from "effect/Equal";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   useEnvironmentSettings,
   usePersistEnvironmentProviderInstanceMutation,
 } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { isProviderBrand, ProviderLogo } from "../ProviderLogo";
 import { Button } from "../ui/button";
 import {
@@ -34,11 +38,18 @@ import {
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { toastManager } from "../ui/toast";
+import { openModelInstance } from "./openModelInstance";
+import { OpenModelSelector } from "./OpenModelSelector";
 import {
-  canCreateOpenModelInstance,
-  openModelInstance,
-  openModelPresetNeedsModel,
-} from "./openModelInstance";
+  bundledOpenModelList,
+  canAddOpenModel,
+  defaultOpenModelSelection,
+} from "./openModelSelector.logic";
+
+/** Wait after the last keystroke before asking the vendor for its list. */
+const LIST_DEBOUNCE_MS = 600;
+/** Shorter keys are still being typed; no vendor issues keys this short. */
+const MIN_KEY_LENGTH = 8;
 
 /**
  * Adds an open model as a Claude Code instance: a vendor's own
@@ -62,9 +73,25 @@ export function AddOpenModelDialog({
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const [presetId, setPresetId] = useState<OpenModelPresetId | null>(null);
   const [key, setKey] = useState("");
-  const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
+  const [selected, setSelected] = useState<ReadonlyArray<string>>([]);
+  const [list, setList] = useState<OpenModelListResult | null>(null);
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const listOpenModels = useAtomCommand(serverEnvironment.listOpenModels, {
+    reportFailure: false,
+  });
+  // Refs, so a late reply reads what is current rather than what was when it was sent.
+  const requestSeq = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touched = useRef(false);
+  const pasted = useRef(false);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
   const existingIds = useMemo(() => {
     const ids = new Set(["codex", "claudeAgent", ...Object.keys(settings.providerInstances ?? {})]);
     const defaults = DEFAULT_UNIFIED_SETTINGS.providers as Record<string, unknown>;
@@ -75,25 +102,95 @@ export function AddOpenModelDialog({
   }, [settings.providerInstances, settings.providers]);
   const preset = openModelPresetById(presetId);
   const local = preset?.kind === "local";
+  const keyInvalid = !local && list?.keyStatus === "invalid";
   const canSave =
     canManage &&
     preset !== undefined &&
-    canCreateOpenModelInstance({ preset, key, model }) &&
+    canAddOpenModel({ preset, key, keyStatus: list?.keyStatus ?? null, selected }) &&
     !saving;
+
+  /** Drops any pending or in-flight list request; its reply is ignored. */
+  const cancelLoad = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    requestSeq.current += 1;
+    setLoading(false);
+  };
+
+  const load = async (target: OpenModelPreset, typedKey: string, typedBaseUrl: string) => {
+    cancelLoad();
+    const seq = requestSeq.current;
+    setLoading(true);
+    const result = await listOpenModels({
+      environmentId,
+      input: {
+        presetId: target.id,
+        ...(target.kind === "key" && typedKey.trim() ? { key: typedKey.trim() } : {}),
+        ...(target.kind === "local" && typedBaseUrl.trim() ? { baseUrl: typedBaseUrl.trim() } : {}),
+      },
+    });
+    if (seq !== requestSeq.current) return;
+    setLoading(false);
+    const next =
+      result._tag === "Success"
+        ? result.value
+        : bundledOpenModelList(
+            target,
+            tx("Could not load the model list. Showing the models Persi knows."),
+          );
+    setList(next);
+    if (!touched.current) setSelected(defaultOpenModelSelection(target, next.models));
+  };
+
+  const scheduleLoad = (target: OpenModelPreset, typedKey: string, typedBaseUrl: string) => {
+    cancelLoad();
+    const delay = pasted.current ? 0 : LIST_DEBOUNCE_MS;
+    pasted.current = false;
+    timer.current = setTimeout(() => void load(target, typedKey, typedBaseUrl), delay);
+  };
+
+  const reset = (next: OpenModelPreset | undefined) => {
+    cancelLoad();
+    touched.current = false;
+    pasted.current = false;
+    setPresetId(next?.id ?? null);
+    setKey("");
+    setBaseUrl("");
+    const seeded = next ? bundledOpenModelList(next) : null;
+    setList(seeded);
+    setSelected(next && seeded ? defaultOpenModelSelection(next, seeded.models) : []);
+  };
 
   const choose = (id: OpenModelPresetId) => {
     if (id === presetId) return;
-    setPresetId(id);
-    setKey("");
-    setModel("");
-    setBaseUrl("");
+    const next = openModelPresetById(id);
+    reset(next);
+    // OpenRouter lists its models without a key; a local runtime answers at once.
+    if (next && (next.kind === "local" || next.id === "openrouter")) void load(next, "", "");
+  };
+
+  const changeKey = (value: string) => {
+    if (!preset) return;
+    setKey(value);
+    // A refused key is forgotten once the person edits it.
+    if (list?.keyStatus === "invalid") setList(bundledOpenModelList(preset));
+    if (value.trim().length >= MIN_KEY_LENGTH) scheduleLoad(preset, value, "");
+    else cancelLoad();
+  };
+
+  const changeBaseUrl = (value: string) => {
+    if (!preset) return;
+    setBaseUrl(value);
+    scheduleLoad(preset, "", value);
+  };
+
+  const changeSelection = (next: ReadonlyArray<string>) => {
+    touched.current = true;
+    setSelected(next);
   };
 
   const close = () => {
-    setPresetId(null);
-    setKey("");
-    setModel("");
-    setBaseUrl("");
+    reset(undefined);
     onOpenChange(false);
   };
 
@@ -104,7 +201,7 @@ export function AddOpenModelDialog({
     const { instanceId, instance } = openModelInstance({
       preset,
       ...(local ? { baseUrl } : { key }),
-      model,
+      models: selected,
       existingIds,
     });
     setSaving(true);
@@ -178,7 +275,7 @@ export function AddOpenModelDialog({
               </div>
               <p className="text-xs text-muted-foreground">
                 {tx(
-                  "Your key goes from this machine straight to the vendor. SpecWithCode never sells, pools or resells model access.",
+                  "Your key goes from this machine straight to the vendor. Persi never sells, pools or resells model access.",
                 )}
               </p>
             </div>
@@ -203,57 +300,65 @@ export function AddOpenModelDialog({
                   type="password"
                   autoComplete="off"
                   value={key}
-                  onChange={(event) => setKey(event.target.value)}
+                  aria-invalid={keyInvalid || undefined}
+                  aria-describedby={keyInvalid ? "open-model-key-error" : undefined}
+                  onPaste={() => {
+                    pasted.current = true;
+                  }}
+                  onChange={(event) => changeKey(event.target.value)}
                   autoFocus
                 />
-              </div>
-            ) : null}
-
-            {preset && openModelPresetNeedsModel(preset) ? (
-              <div className="grid gap-1.5">
-                <Label htmlFor="open-model-model">{tx("Model ID")}</Label>
-                <Input
-                  id="open-model-model"
-                  autoComplete="off"
-                  value={model}
-                  onChange={(event) => setModel(event.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {tx("Copy the model ID from the vendor's model list.")}
-                </p>
+                {keyInvalid ? (
+                  <p
+                    id="open-model-key-error"
+                    role="alert"
+                    className="text-xs text-destructive-foreground"
+                  >
+                    {tx("The vendor refused this key. Check it, or get a new one.")}
+                  </p>
+                ) : null}
               </div>
             ) : null}
 
             {preset && local ? (
               <details className="group grid gap-3 text-sm">
                 <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-                  {tx("Address and model (optional)")}
+                  {tx("Address (optional)")}
                 </summary>
-                <div className="mt-3 grid gap-3">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="open-model-address">{tx("Address")}</Label>
-                    <Input
-                      id="open-model-address"
-                      autoComplete="off"
-                      placeholder={preset.baseUrl}
-                      value={baseUrl}
-                      onChange={(event) => setBaseUrl(event.target.value)}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="open-model-local-model">{tx("Model ID")}</Label>
-                    <Input
-                      id="open-model-local-model"
-                      autoComplete="off"
-                      value={model}
-                      onChange={(event) => setModel(event.target.value)}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      {tx("Leave it empty to use the models the runtime lists.")}
-                    </p>
-                  </div>
+                <div className="mt-3 grid gap-1.5">
+                  <Label htmlFor="open-model-address">{tx("Address")}</Label>
+                  <Input
+                    id="open-model-address"
+                    autoComplete="off"
+                    placeholder={preset.baseUrl}
+                    value={baseUrl}
+                    onChange={(event) => changeBaseUrl(event.target.value)}
+                  />
                 </div>
               </details>
+            ) : null}
+
+            {preset ? (
+              <div className="grid gap-1.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <Label render={<span />}>{tx("Models")}</Label>
+                  {local ? (
+                    <span className="text-xs text-muted-foreground">
+                      {tx("Leave all unchecked to use every model the runtime lists.")}
+                    </span>
+                  ) : null}
+                </div>
+                <OpenModelSelector
+                  key={preset.id}
+                  label={tx("Models")}
+                  models={list?.models ?? []}
+                  selected={selected}
+                  onChange={changeSelection}
+                  loading={loading}
+                  message={keyInvalid ? null : (list?.message ?? null)}
+                  onRetry={() => void load(preset, key, baseUrl)}
+                />
+              </div>
             ) : null}
 
             {!canManage ? (

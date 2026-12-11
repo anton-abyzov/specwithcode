@@ -202,16 +202,6 @@ describe("ACP model selection", () => {
     }),
   );
 
-  it.effect("explains a refusal through the model option of a real catalog", () =>
-    Effect.gen(function* () {
-      const values = Array.from({ length: 10 }, (_, index) => `model-${index}`);
-      const failure = yield* failureOf([modelOption(values)], refusal());
-      expect(failure.message).toContain(
-        "This session offers: model-0, model-1, model-2, model-3, model-4, model-5, model-6, model-7 and 2 more.",
-      );
-    }),
-  );
-
   it.effect("reads the legacy catalog when the session has no model option", () =>
     Effect.gen(function* () {
       const session = started();

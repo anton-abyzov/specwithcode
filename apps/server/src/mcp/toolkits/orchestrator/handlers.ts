@@ -3,6 +3,7 @@ import { continueHere, listHandoffReady } from "./continueHere.ts";
 import { migrateThreads } from "./migrate.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 import { requestAccess } from "./requestAccess.ts";
+import { isSpecweaveNeeded } from "./requestSpecweaveSetup.ts";
 import { waitThreads } from "./threadsWait.ts";
 import * as Effect from "effect/Effect";
 import { OrchestratorMcpFailure, type ProjectId, ThreadId } from "@specweave-studio/contracts";
@@ -29,7 +30,12 @@ import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { accountInGrant } from "../../../fleet/workGrantPolicy.ts";
 import { thisMachineHardware } from "../../../fleet/thisMachineHardware.ts";
-import { thisMachineLoadSample } from "../../../fleet/thisMachineLoad.ts";
+import {
+  busyMachineNote,
+  projectHolders,
+  projectMayMoveWork,
+  thisMachineLoadSample,
+} from "../../../fleet/thisMachineLoad.ts";
 import { thisMachinePlatform } from "../../../fleet/thisMachinePlatform.ts";
 import {
   assertPersonalThreadReadable,
@@ -82,6 +88,24 @@ const guardThread = (threadId: string, access: "read" | "write" | "send" = "read
     // A message runs the thread on its own sign-in.
     if (access === "send") yield* assertThreadSignInInGrant(work, shell);
   });
+
+/**
+ * The busy note for a delegated child, which always runs here. Work another
+ * machine sent here is that machine's to place, so it gets none.
+ */
+const delegateLoadNote = Effect.gen(function* () {
+  const caller = yield* loadCaller();
+  const projectId = caller.caller?.projectId;
+  if (projectId === undefined || (yield* workGrantOf(caller)) !== undefined) return undefined;
+  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  if (Option.isNone(projects)) return undefined;
+  const project = Option.getOrUndefined(yield* projects.value.getById(projectId));
+  if (!projectMayMoveWork(project)) return undefined;
+  return yield* busyMachineNote(
+    yield* RemoteWorkers.RemoteWorkers,
+    projectHolders(project?.workspaceSettings),
+  );
+}).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
 
 /** ...and starts its subagents and threads only on the sign-ins that grant allows. */
 const guardTargets = (
@@ -168,7 +192,17 @@ const handlers = {
       yield* guardTargets([input.target]);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.delegateTask(scope, withoutMachine(input), yield* routingOptions);
+      const result = yield* service.delegateTask(
+        scope,
+        withoutMachine(input),
+        yield* routingOptions,
+      );
+      // The child always runs here: say when here is busy and where is free.
+      // A refused start (SpecWeave setup needed) started nothing to place.
+      if (isSpecweaveNeeded(result)) return result;
+      const loadNote = yield* delegateLoadNote;
+      const noted: typeof result = loadNote === undefined ? result : { ...result, loadNote };
+      return noted;
     }),
   ),
   advisor: McpToolAccess.consults((input) =>
@@ -226,10 +260,7 @@ const handlers = {
       yield* refuseNarrowWorkerThreadControl(caller);
       // Clearing check or modelSelection (null) narrows; setting one does not.
       yield* refuseNarrowProjectRoutineCheck(caller?.projectId, input.check != null);
-      yield* refuseNarrowConversationProviderPick(
-        caller?.projectId,
-        input.modelSelection != null,
-      );
+      yield* refuseNarrowConversationProviderPick(caller?.projectId, input.modelSelection != null);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.updateScheduledTask(scope, input);

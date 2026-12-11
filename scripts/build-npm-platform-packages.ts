@@ -107,7 +107,7 @@ export function npmPlatformPackageManifest(
   return {
     name: npmPlatformPackageName(platformKey),
     version,
-    description: `SpecWithCode CLI executable for ${platformKey}`,
+    description: `Persi CLI executable for ${platformKey}`,
     license: serverPackageJson.license,
     repository: serverPackageJson.repository,
     os: [os],
@@ -162,7 +162,7 @@ export function npmPlatformPackageReadme(platformKey: CliArchivePlatformKey): st
   return [
     `# ${npmPlatformPackageName(platformKey)}`,
     "",
-    `The SpecWithCode CLI executable for ${platformKey}. Do not install this package directly:`,
+    `The Persi CLI executable for ${platformKey}. Do not install this package directly:`,
     `it is an optional dependency of \`${NPM_LAUNCHER_PACKAGE_NAME}\`, which picks the package for the`,
     "current platform and runs the executable inside it.",
     "",
@@ -183,7 +183,7 @@ export function npmLauncherPackageManifest(
   return {
     name: NPM_LAUNCHER_PACKAGE_NAME,
     version,
-    description: "SpecWithCode CLI. Installs the self-contained executable for this platform.",
+    description: "Persi CLI. Installs the self-contained executable for this platform.",
     license: serverPackageJson.license,
     repository: serverPackageJson.repository,
     bin: {
@@ -223,7 +223,7 @@ try {
 } catch {
   process.stderr.write(
     [
-      "specweave-studio: no SpecWithCode CLI build is available for this platform (" + key + ").",
+      "specweave-studio: no Persi CLI build is available for this platform (" + key + ").",
       "Supported platforms: " + SUPPORTED.join(", ") + ".",
       "If yours is listed, reinstall specweave-studio so npm fetches its optional dependency.",
       "The desktop app and release archives are at https://github.com/anton-abyzov/specwithcode/releases",

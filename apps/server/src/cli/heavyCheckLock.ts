@@ -30,6 +30,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { redactArgv, redactCommandText } from "./redactArgv.ts";
+
 /** Set for the command a gate runs, so a nested `checks run` runs directly. */
 export const HEAVY_CHECK_LOCK_ID_ENV = "STUDIO_HEAVY_CHECKS_LOCK_ID";
 /** Overrides the folder that holds the lock and the queue. */
@@ -235,14 +237,23 @@ function readText(path: string): string | null {
   }
 }
 
+/**
+ * A record read back, its command redacted again: one written before
+ * redaction existed (or by an older build) never reaches `checks status`.
+ */
 function parseRecord(raw: string): HeavyCheckRecord | null {
   try {
     const value = JSON.parse(raw) as Partial<HeavyCheckRecord>;
-    return typeof value.id === "string" &&
-      typeof value.pid === "number" &&
-      typeof value.host === "string"
-      ? (value as HeavyCheckRecord)
-      : null;
+    if (
+      typeof value.id !== "string" ||
+      typeof value.pid !== "number" ||
+      typeof value.host !== "string"
+    )
+      return null;
+    const command = Array.isArray(value.command)
+      ? value.command.filter((arg): arg is string => typeof arg === "string")
+      : [];
+    return { ...(value as HeavyCheckRecord), command: redactArgv(command) };
   } catch {
     return null;
   }
@@ -420,7 +431,7 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
           host,
           ...(identity === undefined ? {} : { machineIdentity: identity }),
           label,
-          command: options.command,
+          command: redactArgv(options.command),
           cwd,
           threadId,
           acquiredAt: new Date().toISOString(),
@@ -484,7 +495,7 @@ export function tryAcquireHeavyCheckLock(
     host: NodeOS.hostname(),
     ...(identity === undefined ? {} : { machineIdentity: identity }),
     label: options.label ?? null,
-    command: options.command,
+    command: redactArgv(options.command),
     cwd: options.cwd ?? process.cwd(),
     threadId: (options.env ?? process.env)[THREAD_ID_ENV]?.trim() || null,
     acquiredAt: new Date().toISOString(),
@@ -505,7 +516,8 @@ const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
 
 /** `label (command) in cwd, thread X, PID n, since <time>` for one holder. */
 export function describeHolder(record: HeavyCheckRecord, now = Date.now()): string {
-  const command = record.command.join(" ");
+  // Redacted again: a record written before redaction existed may still hold a secret.
+  const command = redactArgv(record.command).join(" ");
   const shown = command.length > 120 ? `${command.slice(0, 117)}...` : command;
   const held = now - Date.parse(record.acquiredAt);
   return [
@@ -586,7 +598,10 @@ async function spawnAndWait(
     };
     child.once("spawn", () => onSpawn(child));
     child.once("error", (cause) => {
-      options.log?.(`checks: cannot start ${file}: ${cause.message}`);
+      // The program name and Node's message both repeat the raw argv[0].
+      const shown = redactArgv([file!])[0]!;
+      const message = redactCommandText(cause.message.split(file!).join(shown));
+      options.log?.(`checks: cannot start ${shown}: ${message}`);
       done({ exitCode: HEAVY_CHECK_EXIT_NOT_STARTED, signal: null });
     });
     child.once("exit", (code, signal) => {

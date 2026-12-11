@@ -81,7 +81,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     /** Cards after Computers: machine defaults and team rules. */
     machineCards: @Composable () -> Unit = {},
-    /** SpecWithCode Connect's Account and Your phones cards, shown while signed in. */
+    /** Persi Connect's Account and Your phones cards, shown while signed in. */
     connectSection: @Composable () -> Unit = {},
     /** This phone's own settings after Conversations: dictation language and its name on computers. */
     phoneSection: @Composable () -> Unit = {},

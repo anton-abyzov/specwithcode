@@ -87,34 +87,6 @@ it("re-suggests the prerelease channel only for prerelease builds", () => {
   }
 });
 
-it("formats serve suggestions to match the launching command", () => {
-  assert.equal(
-    formatCliCommand({
-      subcommand: "serve",
-      entryPath: "/home/dev/.npm/_npx/abc/node_modules/specweave-studio/dist/bin.mjs",
-      version: "0.0.31-nightly.20260729",
-    }),
-    "npx specweave-studio@nightly serve",
-  );
-  assert.equal(
-    formatCliCommand({
-      subcommand: "serve",
-      entryPath:
-        "/tmp/bunx-1000-specweave-studio@latest/node_modules/specweave-studio/dist/bin.mjs",
-      version: "0.0.31",
-    }),
-    "bunx specweave-studio serve",
-  );
-  assert.equal(
-    formatCliCommand({
-      subcommand: "serve",
-      entryPath: "/usr/local/lib/node_modules/specweave-studio/dist/bin.mjs",
-      version: "0.0.31-nightly.20260729",
-    }),
-    "specweave-studio serve",
-  );
-});
-
 it.effect("keeps a user-installed Node reachable when the command runs under sudo", () =>
   Effect.gen(function* () {
     const command = (node: string, entry: string) =>

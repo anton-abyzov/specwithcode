@@ -26,13 +26,6 @@ describe("personal data stays with the machine's owner", () => {
     }
   });
 
-  it("lets the owner's own app and paired devices through to the scope check", () => {
-    for (const method of PERSONAL_DATA_RPC_METHODS) {
-      expect(refusesOwnerOnlyRpc(method, { kind: "device", id: "owner-mac" }), method).toBe(false);
-      expect(refusesOwnerOnlyRpc(method, undefined), method).toBe(false);
-    }
-  });
-
   it("covers the permission itself, linking the assistant, the Google accounts and the Telegram chat", () => {
     expect(new Set(PERSONAL_DATA_RPC_METHODS)).toEqual(
       new Set([

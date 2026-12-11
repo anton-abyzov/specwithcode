@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot CLI that seeds files.
-// Seeds a fresh SpecWithCode state directory for the load benchmark, through the
+// Seeds a fresh Persi state directory for the load benchmark, through the
 // real event sink and projections, before the server under test starts on it.
 // Usage: node apps/server/integration/loadBenchSeed.ts <base-dir> [default|small]
 import * as NodeChildProcess from "node:child_process";

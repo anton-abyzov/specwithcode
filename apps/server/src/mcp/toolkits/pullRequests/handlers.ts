@@ -330,7 +330,11 @@ const make = Effect.gen(function* () {
           // own (1687 AC-05): a watch on another thread would wake it with
           // external comment text on the next sweep.
           const { caller } = yield* loadCaller();
-          if (caller !== undefined && params.threadId !== undefined && params.threadId !== caller.id)
+          if (
+            caller !== undefined &&
+            params.threadId !== undefined &&
+            params.threadId !== caller.id
+          )
             yield* refuseNarrowWorkerThreadControl(caller);
           return yield* handle(params);
         }),

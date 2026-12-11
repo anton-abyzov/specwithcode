@@ -80,9 +80,9 @@ export function agentMemoryNotice(input: {
   const limit = formatBytes(limitBytes);
   return {
     text: [
-      `SpecWithCode ended \`${ended.command}\` (process ${ended.pid}, ${formatBytes(ended.rssBytes)})`,
+      `Persi ended \`${ended.command}\` (process ${ended.pid}, ${formatBytes(ended.rssBytes)})`,
       `because agent work on this machine reached its memory limit of ${limit}.`,
-      "The limit keeps the machine and SpecWithCode answering while checks run.",
+      "The limit keeps the machine and Persi answering while checks run.",
       "Run fewer heavy checks at once (typechecks, builds, test suites), then run it again.",
     ].join(" "),
     notification: {
@@ -138,7 +138,10 @@ export const makeAgentMemoryNotice = Effect.fn("makeAgentMemoryNotice")(function
       const pids = yield* pidsUnder(path);
       const entries = yield* Effect.forEach(
         pids,
-        (pid) => readText(`${procRoot}/${pid}/stat`).pipe(Effect.map((stat) => parseProcessStat(stat, pageBytes))),
+        (pid) =>
+          readText(`${procRoot}/${pid}/stat`).pipe(
+            Effect.map((stat) => parseProcessStat(stat, pageBytes)),
+          ),
         { concurrency: 16 },
       );
       const largest = entries
@@ -158,7 +161,12 @@ export const makeAgentMemoryNotice = Effect.fn("makeAgentMemoryNotice")(function
             };
             state.known.set(key, described);
           }
-          return { pid: entry.pid, startTime: entry.startTime, rssBytes: entry.rssBytes, ...described };
+          return {
+            pid: entry.pid,
+            startTime: entry.startTime,
+            rssBytes: entry.rssBytes,
+            ...described,
+          };
         }),
       );
     });
@@ -184,9 +192,7 @@ export const makeAgentMemoryNotice = Effect.fn("makeAgentMemoryNotice")(function
       const gone = yield* Effect.forEach(state.recorded, isGone);
       // The kernel ends the largest first, and says how many: a recorded
       // process that finished on its own in the same pass is not one of them.
-      const ended = state.recorded
-        .filter((_, index) => gone[index])
-        .slice(0, kills - state.kills);
+      const ended = state.recorded.filter((_, index) => gone[index]).slice(0, kills - state.kills);
       const now = yield* Clock.currentTimeMillis;
       if (ended.length === 0) {
         yield* Effect.logWarning("agent work passed its memory limit; the kernel ended a process", {

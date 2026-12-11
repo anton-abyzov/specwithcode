@@ -3,8 +3,12 @@ import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/st
 import type { ScopedThreadRef } from "@specweave-studio/contracts";
 import { resolveSelectedThreadShell } from "./selectedThreadShell";
 
-const archived = { environmentId: "host", id: "history", deletedAt: null,
-  archivedAt: "2026-10-14T00:00:00Z" } as EnvironmentThreadShell;
+const archived = {
+  environmentId: "host",
+  id: "history",
+  deletedAt: null,
+  archivedAt: "2026-10-14T00:00:00Z",
+} as EnvironmentThreadShell;
 const ref = { environmentId: "host", threadId: "history" } as ScopedThreadRef;
 describe("selected history shell", () => {
   it("supplies a selected archived shell when absent from the live index", () => {
@@ -15,9 +19,19 @@ describe("selected history shell", () => {
     expect(resolveSelectedThreadShell(ref, live, archived)).toBe(live);
   });
   it("never leaks history into a different host, thread, draft or deleted selection", () => {
-    expect(resolveSelectedThreadShell({ ...ref, environmentId: "other" } as ScopedThreadRef, null, archived)).toBeNull();
-    expect(resolveSelectedThreadShell({ ...ref, threadId: "other" } as ScopedThreadRef, null, archived)).toBeNull();
+    expect(
+      resolveSelectedThreadShell(
+        { ...ref, environmentId: "other" } as ScopedThreadRef,
+        null,
+        archived,
+      ),
+    ).toBeNull();
+    expect(
+      resolveSelectedThreadShell({ ...ref, threadId: "other" } as ScopedThreadRef, null, archived),
+    ).toBeNull();
     expect(resolveSelectedThreadShell(null, null, archived)).toBeNull();
-    expect(resolveSelectedThreadShell(ref, null, { ...archived, deletedAt: "2026-10-14T01:00:00Z" })).toBeNull();
+    expect(
+      resolveSelectedThreadShell(ref, null, { ...archived, deletedAt: "2026-10-14T01:00:00Z" }),
+    ).toBeNull();
   });
 });

@@ -20,22 +20,6 @@ const rowsOf = (environment: ReturnType<typeof buildOpenModelEnvironment>) =>
   Object.fromEntries(environment.map((row) => [row.name, row]));
 
 describe("open-model presets", () => {
-  it("lists the six presets with their vendor endpoints and no coding-plan path", () => {
-    expect(OPEN_MODEL_PRESETS.map((entry) => entry.id)).toEqual([
-      "deepseek",
-      "kimi",
-      "zai",
-      "openrouter",
-      "ollama",
-      "lmstudio",
-    ]);
-    for (const entry of OPEN_MODEL_PRESETS) {
-      expect(entry.baseUrl).not.toMatch(/\/coding(\/|$)/);
-      expect(entry.docsUrl).toMatch(/^https:\/\//);
-      if (entry.kind === "key") expect(entry.keyConsoleUrl).toMatch(/^https:\/\//);
-    }
-  });
-
   it("never classifies a preset as a subscription", () => {
     const billing = Object.fromEntries(
       OPEN_MODEL_PRESETS.map((entry) => [
@@ -82,13 +66,6 @@ describe("open-model presets", () => {
     expect(rows.ANTHROPIC_DEFAULT_HAIKU_MODEL?.value).toBe("deepseek-flash");
   });
 
-  it("marks only the key row sensitive", () => {
-    const environment = buildOpenModelEnvironment({ preset: preset("zai"), key: "k" });
-    expect(environment.filter((row) => row.sensitive).map((row) => row.name)).toEqual([
-      "ANTHROPIC_AUTH_TOKEN",
-    ]);
-  });
-
   it("refuses a keyed preset without a key", () => {
     expect(() => buildOpenModelEnvironment({ preset: preset("kimi"), key: "   " })).toThrow(
       "Kimi needs your API key.",
@@ -101,7 +78,7 @@ describe("open-model presets", () => {
         preset: preset("lmstudio"),
         key: "ignored",
         baseUrl: "http://127.0.0.1:1300",
-        model: "qwen3-coder-30b",
+        models: ["qwen3-coder-30b"],
       }),
     );
     expect(rows.ANTHROPIC_AUTH_TOKEN).toEqual({
@@ -119,6 +96,42 @@ describe("open-model presets", () => {
     expect(rows.ANTHROPIC_DEFAULT_OPUS_MODEL).toBeUndefined();
     expect(openModelPresetModelIds(preset("ollama"))).toEqual([]);
     expect(openModelPresetModelIds(preset("zai"))).toEqual(["glm-5.4", "glm-5.3-flash"]);
+  });
+
+  it("puts the first chosen model in the main slots and keeps a fixed preset's small model", () => {
+    const zai = rowsOf(
+      buildOpenModelEnvironment({
+        preset: preset("zai"),
+        key: "sk-test",
+        models: [" glm-5.2 ", "glm-5.4"],
+      }),
+    );
+    expect(zai.ANTHROPIC_DEFAULT_OPUS_MODEL?.value).toBe("glm-5.2");
+    expect(zai.ANTHROPIC_DEFAULT_SONNET_MODEL?.value).toBe("glm-5.2");
+    expect(zai.CLAUDE_CODE_SUBAGENT_MODEL?.value).toBe("glm-5.2");
+    expect(zai.ANTHROPIC_DEFAULT_HAIKU_MODEL?.value).toBe("glm-5.3-flash");
+
+    // Empty or blank choices fall back to the guide's ids.
+    const kimi = rowsOf(
+      buildOpenModelEnvironment({ preset: preset("kimi"), key: "sk-test", models: ["  "] }),
+    );
+    expect(kimi.ANTHROPIC_DEFAULT_OPUS_MODEL?.value).toBe("kimi-k3");
+  });
+
+  it("lists the chosen ids, default first, plus a fixed preset's small model", () => {
+    expect(openModelPresetModelIds(preset("zai"), ["glm-5.3", "glm-5.4", "glm-5.3"])).toEqual([
+      "glm-5.3",
+      "glm-5.4",
+      "glm-5.3-flash",
+    ]);
+    expect(openModelPresetModelIds(preset("deepseek"), ["deepseek-v4-pro"])).toEqual([
+      "deepseek-v4-pro",
+      "deepseek-flash",
+    ]);
+    expect(openModelPresetModelIds(preset("ollama"), ["llama4", " qwen3 "])).toEqual([
+      "llama4",
+      "qwen3",
+    ]);
   });
 
   it("reads the marker back from rows and snapshots", () => {

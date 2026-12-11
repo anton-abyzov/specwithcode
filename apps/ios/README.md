@@ -1,6 +1,6 @@
-# SpecWithCode for iPhone
+# Persi for iPhone
 
-A native SwiftUI app for controlling SpecWithCode on your own machines from your phone. You can talk to Persi, follow project coordinators and threads, answer approvals and change a few settings. It talks to the server each machine already runs (orchestration protocol 2). It reaches that server in one of two ways: through SpecWithCode Connect, where you sign in with the same account as on the Mac and it works from anywhere, or through a direct pairing with a link or QR code.
+A native SwiftUI app for controlling Persi on your own machines from your phone. You can talk to Persi, follow project coordinators and threads, answer approvals and change a few settings. It talks to the server each machine already runs (orchestration protocol 2). It reaches that server in one of two ways: through Persi Connect, where you sign in with the same account as on the Mac and it works from anywhere, or through a direct pairing with a link or QR code.
 
 The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short, `App/` contains only the `@main` entry point, its scene-phase and device-name glue, assets, the privacy manifest and the shell's unit tests (`App/Tests`). Everything else lives in the local Swift package `SWCKit`:
 
@@ -55,7 +55,7 @@ xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulat
 xcrun simctl launch booted com.specwithcode.ios.dev
 ```
 
-Debug builds use the bundle id `com.specwithcode.ios.dev` and appear as "SpecWithCode Dev". This means they can sit next to the release build and the Expo app.
+Debug builds use the bundle id `com.specwithcode.ios.dev` and appear as "Persi Dev". This means they can sit next to the release build and the Expo app.
 
 Simulator builds need no signing. To build for a device, set `STUDIO_APPLE_TEAM_ID` to your team id before you run `make project`.
 
@@ -124,7 +124,7 @@ Without `-SWCFixture` the app uses `LiveEngine` and connects to your paired mach
 
 Environment variables: `ROUTES` (the routes to shoot), `WAIT` (seconds after each launch, default 3), `CONTENT_SIZE` (a content size category such as `accessibility-large`), `SHEET=0` (skip the contact sheets). Run `Tools/shots.sh` directly to pass a different derived data folder or output folder.
 
-## Sign in with SpecWithCode Connect
+## Sign in with Persi Connect
 
 With Connect configured, the welcome screen leads with sign-in: Sign in with Apple, plus Google and GitHub when the build offers them. After sign-in the app lists every Mac linked to that account, online or offline (with when it was last checked). Tap one to open it. There is nothing to pair, and it works on any network because each Mac is reached through its managed tunnel hostname. The relay is never in the traffic path.
 
@@ -169,14 +169,18 @@ What the owner sets up in Clerk and Apple (not in this repo):
 
 In a build signed with `Config/Connect.entitlements`, the app asks for notification permission after sign-in and registers its APNs token with the relay at `POST /v1/mobile/devices` (scope `mobile:registration`), with `apsEnvironment` `sandbox` in Debug and `production` in Release. Signing out removes the registration (`DELETE /v1/mobile/devices/:id`) first; deleting the account leaves that to the relay. The device id is a random UUID kept in `UserDefaults` (`SWCConnectDeviceId`).
 
+### Phone identity
+
+Each install keeps its own device id, so the store build and the dev build on one phone are two registrations. So that the desktop can show them as one phone, each install also sends `phoneIdentity` when it registers: a SHA-256 hash of a random seed kept in the Keychain (service `com.specwithcode.ios.phone`, account `phone-seed-v1`) in the App Group `group.com.specwithcode.ios`, readable after first unlock on this device only and never synced. The seed never leaves the phone, and the relay uses the hint only to group rows in Your phones, never for push, removal or sign-in. A dev build groups with the store build only when it is signed with `STUDIO_CODE_SIGN_ENTITLEMENTS=Config/Connect.entitlements` under the same team as the store build. A build without that entitlement (the default, the simulator, `Tools/device.sh` without the variable, or `Config/CarPlay.entitlements`) cannot read the App Group, sends no hint and shows as its own phone.
+
 ## Pair with a link or QR code (advanced)
 
 Direct pairing works without an account and without Connect. On the welcome screen it is "Pair with a link or QR code"; once you are signed in it is under Machines.
 
-1. On your computer, open SpecWithCode, go to Settings > Machines and choose Pair a phone. It shows a QR code for the address the phone can reach: with Network access on, its address on your Wi-Fi, or, if you use Tailscale, the machine's Tailscale HTTPS name (the phone needs the Tailscale app). If no address is offered, turn on Network access or Tailscale HTTPS first. A pairing link works once and expires after 5 minutes.
+1. On your computer, open Persi, go to Settings > Machines and choose Pair a phone. It shows a QR code for the address the phone can reach: with Network access on, its address on your Wi-Fi, or, if you use Tailscale, the machine's Tailscale HTTPS name (the phone needs the Tailscale app). If no address is offered, turn on Network access or Tailscale HTTPS first. A pairing link works once and expires after 5 minutes.
 2. On the phone, tap Pair a machine. Then either scan the QR code, or paste the pairing link (it looks like `https://host:port/pair#token=…`) and tap Connect.
 
-The phone must be able to reach the machine on your local network, at a public address or over Tailscale. To reach it from anywhere without any of these, sign in with SpecWithCode Connect instead. Before it uses the pairing code, the app checks that the machine speaks orchestration protocol 2. It then exchanges the code for a 30-day token and stores the token in the Keychain. There is no refresh: when the token expires, pair again. Removing a machine in the app deletes its token from the phone but does not tell the machine; revoke the phone under Settings > Machines > Authorized clients on the computer to end its access sooner.
+The phone must be able to reach the machine on your local network, at a public address or over Tailscale. To reach it from anywhere without any of these, sign in with Persi Connect instead. Before it uses the pairing code, the app checks that the machine speaks orchestration protocol 2. It then exchanges the code for a 30-day token and stores the token in the Keychain. There is no refresh: when the token expires, pair again. Removing a machine in the app deletes its token from the phone but does not tell the machine; revoke the phone under Settings > Machines > Authorized clients on the computer to end its access sooner.
 
 The computer lists each paired phone by the name the phone sends when it pairs. The app sends the name stored under the `deviceLabel` user default when one is set (for example by a field bound to `@AppStorage("deviceLabel")`; the app reads it at launch), and otherwise the system device name. iOS only gives apps the name the user gave the phone when they hold the `com.apple.developer.device-information.user-assigned-device-name` entitlement; without it the system name is just "iPhone". The app does not request that entitlement yet, because automatic signing fails while the provisioning profile lacks it. Once Apple grants it, add `App/SpecWithCode.entitlements` with that key set to `true` and set `CODE_SIGN_ENTITLEMENTS: App/SpecWithCode.entitlements` under `targets.SpecWithCode.settings.base` in `project.yml`. A new name only applies to pairings made after it; the server cannot rename an existing pairing.
 
@@ -199,10 +203,10 @@ The fonts are registered the first time they are used. No `project.yml` change i
 
 Open **Connection options** in a loading or unavailable chat, or **Menu > Machines > the machine**. These controls work without a response from the computer.
 
-- **SpecWithCode Connect** is the primary path. Sign in with the same account on the phone and computer, with Connect enabled in the computer’s Settings > Machines. This control stays available during an outage.
+- **Persi Connect** is the primary path. Sign in with the same account on the phone and computer, with Connect enabled in the computer’s Settings > Machines. This control stays available during an outage.
 - **Reconnect** retries Connect first when configured. Saved local/Tailscale pairings are fallback routes if Connect fails. Neither route can reach a powered-off computer.
 - **Disconnect** pauses automatic connection attempts on this phone, including after relaunch or an account refresh. Pairing credentials, saved conversations and drafts remain. Use **Reconnect** in the machine details to resume.
 - **Pair again** accepts a fresh link or QR code from that computer’s Settings > Machines > Pair a phone. Do this for an expired/revoked pairing or to add a direct route; an ordinary outage does not invalidate pairing. Connect-only machines can add a direct pairing here too.
 - **Remove machine** is separate: it forgets the direct pairing on this phone. It does not stop the desktop app or revoke access on the server.
 
-Start with Connect, the phone’s internet, the computer’s power state, and whether SpecWithCode is running. Only when using a fallback, check Tailscale on both devices or the same Wi-Fi for a local address. A Connect sign-in problem offers account settings; version incompatibility asks for an update.
+Start with Connect, the phone’s internet, the computer’s power state, and whether Persi is running. Only when using a fallback, check Tailscale on both devices or the same Wi-Fi for a local address. A Connect sign-in problem offers account settings; version incompatibility asks for an update.

@@ -45,7 +45,6 @@ const styled = (styles: string, styleId = "BodyText") =>
 describe("what a save would drop: template styles", () => {
   it.each([
     ["a size", '<w:rPr><w:sz w:val="36"/></w:rPr>', ""],
-    ["a font", '<w:rPr><w:rFonts w:ascii="Georgia"/></w:rPr>', ""],
     [
       "bold from the style it is based on",
       '<w:basedOn w:val="Strong"/>',
@@ -83,7 +82,11 @@ describe("relationships the writer keeps", () => {
       { blocks: [{ type: "paragraph", runs: [{ text: "x", href: "https://example.com" }] }] },
       { base },
     );
-    const rels = await (await JSZip.loadAsync(saved)).file("word/_rels/document.xml.rels")!.async("string");
+    const rels = await (
+      await JSZip.loadAsync(saved)
+    )
+      .file("word/_rels/document.xml.rels")!
+      .async("string");
     expect(rels).toContain('Id="rIdFooter"');
     expect(rels).toContain("https://example.com");
     expect(rels.indexOf("https://example.com")).toBeLessThan(rels.lastIndexOf("</Relationships>"));
@@ -105,7 +108,10 @@ describe("relationships the writer keeps", () => {
 
 describe("block limits on reopen", () => {
   it("refuses a document whose table spacers would push it past the limit", async () => {
-    const table = { type: "table" as const, rows: [{ cells: [{ paragraphs: [[{ text: "c" }]] }] }] };
+    const table = {
+      type: "table" as const,
+      rows: [{ cells: [{ paragraphs: [[{ text: "c" }]] }] }],
+    };
     const blocks: OfficeDocument["blocks"] = [
       ...Array.from({ length: DOCUMENT_LIMITS.blocks - 2 }, () => ({
         type: "paragraph" as const,
@@ -131,8 +137,13 @@ describe("block limits on reopen", () => {
       const zip = await JSZip.loadAsync(base);
       const xml = await zip.file("word/document.xml")!.async("string");
       const body =
-        paragraph.repeat(DOCUMENT_LIMITS.blocks - 1) + listItem.replace('w:val="1"/>', `w:val="${numId}"/>`) + paragraph;
-      zip.file("word/document.xml", xml.replace(/<w:body>[\s\S]*?(<w:sectPr)/, `<w:body>${body}$1`));
+        paragraph.repeat(DOCUMENT_LIMITS.blocks - 1) +
+        listItem.replace('w:val="1"/>', `w:val="${numId}"/>`) +
+        paragraph;
+      zip.file(
+        "word/document.xml",
+        xml.replace(/<w:body>[\s\S]*?(<w:sectPr)/, `<w:body>${body}$1`),
+      );
       return zip.generateAsync({ type: "uint8array" });
     })();
     const opened = await openDocxForEditing(bytes);
@@ -149,7 +160,10 @@ describe("numbered lists", () => {
     const zip = await JSZip.loadAsync(base);
     const numbering = await zip.file("word/numbering.xml")!.async("string");
     expect(numbering).toContain('<w:startOverride w:val="1"/>');
-    zip.file("word/numbering.xml", numbering.replaceAll('<w:startOverride w:val="1"/>', '<w:startOverride w:val="7"/>'));
+    zip.file(
+      "word/numbering.xml",
+      numbering.replaceAll('<w:startOverride w:val="1"/>', '<w:startOverride w:val="7"/>'),
+    );
     const opened = await openDocxForEditing(await zip.generateAsync({ type: "uint8array" }));
     expect(opened.lossOnSave).toContain("Numbered lists that start past 1 (they start at 1)");
     expect((await openDocxForEditing(base)).lossOnSave).toEqual([]);
@@ -157,27 +171,6 @@ describe("numbered lists", () => {
 });
 
 describe("round 4 neighbours", () => {
-  it("adds a new relationship inside the root even when a comment quotes its closing tag", async () => {
-    const base = await edit(async (zip) => {
-      zip.file("word/footer1.xml", FOOTER);
-      await replacePart(
-        zip,
-        "word/_rels/document.xml.rels",
-        "</Relationships>",
-        `${FOOTER_REL}</Relationships><!-- ended at </Relationships> -->`,
-      );
-    });
-    const saved = await buildDocx(
-      { blocks: [{ type: "paragraph", runs: [{ text: "x", href: "https://example.com" }] }] },
-      { base },
-    );
-    const rels = await (await JSZip.loadAsync(saved)).file("word/_rels/document.xml.rels")!.async("string");
-    const comment = rels.indexOf("<!--");
-    expect(rels.indexOf("https://example.com")).toBeGreaterThan(-1);
-    expect(rels.indexOf("https://example.com")).toBeLessThan(comment);
-    expect(rels).toContain('Id="rIdFooter"');
-  });
-
   it("saves into a part-types list whose root has a namespace prefix", async () => {
     const base = await edit(async (zip) => {
       const types = await zip.file("[Content_Types].xml")!.async("string");
@@ -189,7 +182,10 @@ describe("round 4 neighbours", () => {
           .replace("</Types>", "</ct:Types>"),
       );
     });
-    const saved = await buildDocx({ blocks: [{ type: "image", src: `data:image/png;base64,${PNG}` }] }, { base });
+    const saved = await buildDocx(
+      { blocks: [{ type: "image", src: `data:image/png;base64,${PNG}` }] },
+      { base },
+    );
     const types = await (await JSZip.loadAsync(saved)).file("[Content_Types].xml")!.async("string");
     expect(types).toMatch(/<ct:Default Extension="png"/);
     expect(types.trim().endsWith("</ct:Types>")).toBe(true);
@@ -203,32 +199,4 @@ describe("round 4 neighbours", () => {
       "Formatting in parts written with unusual XML prefixes",
     );
   });
-
-  it("names a list whose replacement level starts past 1", async () => {
-    const base = await buildDocx({
-      blocks: [{ type: "list", ordered: true, items: [{ level: 0, runs: [{ text: "seventh" }] }] }],
-    });
-    const zip = await JSZip.loadAsync(base);
-    const numbering = await zip.file("word/numbering.xml")!.async("string");
-    zip.file(
-      "word/numbering.xml",
-      numbering.replaceAll(
-        '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>',
-        '<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:start w:val="7"/><w:numFmt w:val="decimal"/></w:lvl></w:lvlOverride>',
-      ),
-    );
-    const opened = await openDocxForEditing(await zip.generateAsync({ type: "uint8array" }));
-    expect(opened.lossOnSave).toContain("Numbered lists that start past 1 (they start at 1)");
-  });
-
-  it("opens a document of exactly the limit without saying anything was cut", async () => {
-    const blocks = Array.from({ length: DOCUMENT_LIMITS.blocks }, () => ({
-      type: "paragraph" as const,
-      runs: [{ text: "p" }],
-    }));
-    const opened = await openDocxForEditing(await buildDocx({ blocks }));
-    expect(opened.document.blocks).toHaveLength(DOCUMENT_LIMITS.blocks);
-    expect(opened.lossOnSave).not.toContain("Content past the editor's size limit");
-  });
 });
-

@@ -82,7 +82,7 @@ sealed class TransportException(message: String, cause: Throwable? = null) : Exc
     /** A 2xx answer the app could not read. */
     class InvalidResponse(val detail: String) : TransportException("The computer sent an answer the app could not read.")
 
-    /** SpecWithCode Connect could not hand out access to the machine. */
+    /** Persi Connect could not hand out access to the machine. */
     class Connect(val error: ConnectError) : TransportException(error.message ?: "Persi Connect failed.", error)
 
     /**

@@ -2,7 +2,6 @@ import { EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@specweave-stu
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
-import { isVideoAttachment, videoMimeType } from "../../types";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   classifyComposerAttachmentFile,
@@ -63,12 +62,6 @@ describe("composer attachment files", () => {
     expect(classifyComposerAttachmentFile({ name: "report.pdf", type: "application/pdf" })).toBe(
       "file",
     );
-  });
-
-  it("keeps native image sending for GIF, JPEG, PNG and WebP", () => {
-    for (const type of ["image/gif", "image/jpeg", "image/png", "image/webp"]) {
-      expect(classifyComposerAttachmentFile({ name: "picture", type })).toBe("image");
-    }
   });
 
   it("preserves text paste when an application adds a synthetic generic file", () => {
@@ -342,31 +335,6 @@ describe("composer attachment files", () => {
 
     expect(isPreviewableComposerVideo(video, environmentId)).toBe(true);
     expect(isPreviewableComposerVideo(video, EnvironmentId.make("environment-2"))).toBe(false);
-  });
-
-  it("recognizes common video extensions when the browser omits the MIME type", () => {
-    const formats = [
-      ["clip.mp4", "video/mp4"],
-      ["clip.mov", "video/quicktime"],
-      ["clip.webm", "video/webm"],
-      ["clip.m4v", "video/mp4"],
-      ["clip.mkv", "video/x-matroska"],
-      ["clip.avi", "video/x-msvideo"],
-      ["clip.ogv", "video/ogg"],
-    ] as const;
-
-    for (const [name, expectedMimeType] of formats) {
-      expect(
-        isVideoAttachment({
-          type: "file",
-          id: name,
-          name,
-          mimeType: "application/octet-stream",
-          sizeBytes: 1,
-        }),
-      ).toBe(true);
-      expect(videoMimeType({ name, mimeType: "application/octet-stream" })).toBe(expectedMimeType);
-    }
   });
 
   it("counts draft images and their bytes the way the send check does", () => {

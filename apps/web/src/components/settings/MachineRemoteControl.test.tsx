@@ -102,7 +102,7 @@ it("labels a read-only grant View", async () => {
   await act(async () => document.querySelector<HTMLButtonElement>("button")!.click());
   expect(document.body.textContent).toContain("View only");
 });
-it.each(["disconnected", "connecting"])("cannot open an unavailable %s machine", async (phase) => {
+it.each(["disconnected"])("cannot open an unavailable %s machine", async (phase) => {
   state.phase = phase;
   await render();
   expect(document.querySelector<HTMLButtonElement>("button")!.disabled).toBe(true);

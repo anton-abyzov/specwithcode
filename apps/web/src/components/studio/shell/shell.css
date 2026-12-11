@@ -575,7 +575,7 @@ html.dark[data-theme-id=""] [data-app-sidebar] {
   inset-inline-start: 0;
   width: 2px;
   border-radius: 9999px;
-  background: var(--primary);
+  background: var(--gold);
 }
 [data-sws-picker] [data-slot="combobox-item"][data-selected][data-highlighted] {
   background: color-mix(in oklab, var(--primary) 16%, transparent);

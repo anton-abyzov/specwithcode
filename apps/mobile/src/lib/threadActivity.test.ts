@@ -1367,7 +1367,7 @@ describe("buildThreadFeed", () => {
     });
   });
 
-  it("uses canonical SpecWithCode orchestration summaries in compact work groups", () => {
+  it("uses canonical Persi orchestration summaries in compact work groups", () => {
     const rows = [
       projected(command("2026-06-20T00:00:01.000Z"), 0),
       ...[

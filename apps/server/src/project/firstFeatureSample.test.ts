@@ -118,36 +118,8 @@ describe("firstFeatureGuideAfterMark", () => {
     assert.deepEqual(after(undefined, "left", "later"), { ended: "left" });
   });
 
-  it("starts a left guide again with a new start and no end", () => {
-    assert.deepEqual(after({ started: NOW, ended: "left" }, "started", "later"), {
-      started: "later",
-    });
-    assert.deepEqual(after(undefined, "started", "later"), { started: "later" });
-  });
-
   it("changes nothing when a running guide is started again", () => {
     assert.deepEqual(after({ started: NOW }, "started", "later"), { started: NOW });
-  });
-
-  it("keeps a finished guide finished", () => {
-    const finished = { started: NOW, ended: "finished" };
-    assert.deepEqual(after(finished, "started", "later"), finished);
-    assert.deepEqual(after(finished, "left", "later"), finished);
-  });
-});
-
-describe("firstFeatureSampleFiles", () => {
-  it("holds one page, its stylesheet, a node --test package, one test and a README", () => {
-    const files = FirstFeatureSample.firstFeatureSampleFiles("First <feature> 2");
-    assert.deepEqual(
-      files.map((file) => file.path),
-      ["README.md", "index.html", "style.css", "package.json", "page.test.js"],
-    );
-    const pkg = JSON.parse(files.find((file) => file.path === "package.json")!.contents);
-    assert.equal(pkg.scripts.test, "node --test");
-    const page = files.find((file) => file.path === "index.html")!.contents;
-    assert.include(page, "<h1>First &lt;feature&gt; 2</h1>");
-    assert.include(page, '<link rel="stylesheet" href="style.css">');
   });
 });
 

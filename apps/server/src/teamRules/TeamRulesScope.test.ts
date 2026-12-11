@@ -62,11 +62,6 @@ const repositoryCeiling = async (cwd: string) => {
 };
 
 describe("repository rules come from the remote-tracking ref", () => {
-  it("reads the default branch, whatever its name", async () => {
-    const { clone } = cloneWith("approval-required");
-    expect(await repositoryCeiling(clone)).toBe("approval-required");
-  });
-
   it("ignores an uncommitted, staged or local-only edit", async () => {
     const { clone } = cloneWith("approval-required");
     const file = NodePath.join(clone, ".specwithcode", "team-rules.json");

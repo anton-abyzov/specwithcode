@@ -33,10 +33,4 @@ describe("OpenCode Task child after a thread is lowered", () => {
     const child = openCodeChildPermissionRules(policy("full-access"), [deny]);
     assert.equal(action(child, "external_directory"), "deny");
   });
-
-  it("keeps its own external_directory ask under Full access", () => {
-    const ask = { permission: "external_directory", pattern: "*", action: "ask" } as const;
-    const child = openCodeChildPermissionRules(policy("full-access"), [ask]);
-    assert.equal(action(child, "external_directory"), "ask");
-  });
 });

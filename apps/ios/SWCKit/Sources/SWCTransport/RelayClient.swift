@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Clerk session behind SpecWithCode Connect. The app target implements it
+/// The Clerk session behind Persi Connect. The app target implements it
 /// with the Clerk SDK; SWCKit only needs the session JWT.
 public protocol ConnectSessionTokenProvider: Sendable {
   /// A Clerk session JWT from the relay's JWT template, nil when signed out.
@@ -93,9 +93,12 @@ public struct ConnectDeviceRegistration: Sendable, Hashable, Codable {
   public var pushToken: String?
   /// The hardware model shown in "Your phones", e.g. "iPhone 16 Pro".
   public var model: String?
+  /// Shared by every install on this phone, so the desktop groups them (1790).
+  /// Omitted when nil; never used for push, removal or auth.
+  public var phoneIdentity: String?
   public var preferences: Preferences
 
-  public init(deviceId: String, label: String, iosMajorVersion: Int, appVersion: String?, bundleId: String?, apsEnvironment: String?, pushToken: String?, model: String? = nil, preferences: Preferences) {
+  public init(deviceId: String, label: String, iosMajorVersion: Int, appVersion: String?, bundleId: String?, apsEnvironment: String?, pushToken: String?, model: String? = nil, phoneIdentity: String? = nil, preferences: Preferences) {
     self.deviceId = deviceId
     self.label = label
     self.iosMajorVersion = iosMajorVersion
@@ -104,6 +107,7 @@ public struct ConnectDeviceRegistration: Sendable, Hashable, Codable {
     self.apsEnvironment = apsEnvironment
     self.pushToken = pushToken
     self.model = model
+    self.phoneIdentity = phoneIdentity
     self.preferences = preferences
   }
 }
@@ -238,7 +242,7 @@ extension ConnectError: LocalizedError {
   }
 }
 
-/// Talks to the SpecWithCode Connect relay: exchanges the Clerk session for
+/// Talks to the Persi Connect relay: exchanges the Clerk session for
 /// DPoP-bound relay tokens, lists linked machines and asks for one-time
 /// machine credentials. The relay never carries machine traffic.
 public actor RelayClient {
