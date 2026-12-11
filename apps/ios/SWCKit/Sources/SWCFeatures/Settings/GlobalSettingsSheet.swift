@@ -400,7 +400,7 @@ struct VoiceSettingsCard: View {
         .accessibilityIdentifier("settings.voice.spend")
       WeaveToggleRow(
         "Talk while locked",
-        subtitle: VoiceSettings.lockedSubtitle,
+        subtitle: "\(VoiceSettings.lockedSubtitle)\n\(VoiceSettings.watchKeepAliveLine)",
         symbol: "iphone",
         isOn: settings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(false)
       )
