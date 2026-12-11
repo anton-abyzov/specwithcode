@@ -488,6 +488,12 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   }),
   increment: Schema.optional(OrchestratorMcpLaunchIncrement),
   warning: Schema.optional(OrchestratorMcpLaunchWarning),
+  loadNote: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "Set when this machine was busy as the task started: why, and which other machines allow workers and are free. Start further independent work there with studio_thread_launch {machine}.",
+    }),
+  ),
   review: Schema.optional(
     OrchestratorMcpDelegateReview.annotate({
       description:

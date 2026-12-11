@@ -116,6 +116,9 @@ import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import {
   invalidateThisMachineLoadCache,
   readThisMachineRunLoadMarker,
+  busyMachineNote,
+  projectHolders,
+  projectMayMoveWork,
 } from "../../../fleet/thisMachineLoad.ts";
 import { routeReachPropose, routeTargets, routeToProject } from "./route.ts";
 import {
@@ -1207,6 +1210,28 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           yield* remoteWorkers.value.recordLaunch("local", loadObservedAt);
         }
         const effortValue = modelSelectionEffortValue(thread.modelSelection);
+        const placement = finalizePlacement({
+          placed,
+          landed,
+          attemptSkipped: skipped,
+          explicit,
+        });
+        // Work another machine sent here is that machine's to place, not this one's.
+        const busyNote: string | undefined =
+          work === undefined && projectMayMoveWork(targetProject)
+            ? yield* busyMachineNote(
+                yield* RemoteWorkers.RemoteWorkers,
+                projectHolders(targetProject?.workspaceSettings),
+                placement.skipped.map((entry) => entry.machine),
+              )
+            : undefined;
+        const notedPlacement: typeof placement =
+          busyNote === undefined
+            ? placement
+            : {
+                ...placement,
+                note: placement.note === undefined ? busyNote : `${placement.note} ${busyNote}`,
+              };
         return {
           threadId: thread.id,
           threadLink: formatStudioThreadLink(thread.id, thread.title || input.title),
@@ -1223,12 +1248,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           // Tells a coordinator on another machine that this one applied its grant's checks.
           delegationChecked: true,
           loadObservedAt,
-          placement: finalizePlacement({
-            placed,
-            landed,
-            attemptSkipped: skipped,
-            explicit,
-          }),
+          placement: notedPlacement,
         };
       }),
   ),

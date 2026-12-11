@@ -513,7 +513,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
           skipped: Schema.Array(Schema.Struct({ machine: Schema.String, reason: Schema.String })),
         }).annotate({
           description:
-            "Where the thread runs and why: the machine you named (explicit), the project's worker machine, this machine, or a machine chosen for the work's needs (note says why). skipped lists machines that could not take it and why; tell the user when it is not empty.",
+            "Where the thread runs and why: the machine you named (explicit), the project's worker machine, this machine, or a machine chosen for the work's needs (note says why). skipped lists machines that could not take it and why; tell the user when it is not empty. When it ran on this machine while this machine was busy, note says so and names the machines that allow workers and are free.",
         }),
       ),
     }),

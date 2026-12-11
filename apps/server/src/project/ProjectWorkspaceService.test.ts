@@ -761,6 +761,8 @@ it("tells a coordinator how to run workers on another machine and where this pro
   const hereFirst = listed([machine("local", "env-here"), machine("m3", "env-m3")]);
   assert.include(hereFirst, "This project's workers run on this machine, then M3:");
   assert.notInclude(hereFirst, "delegate_task runs here");
+  // A fleet coordinator is told what a busy note is for.
+  assert.include(hereFirst, "When a delegate_task result has loadNote");
   assert.include(listed([machine("m3", "env-m3")]), "This project's workers run on M3 only");
   assert.notInclude(listed([machine("local", "env-here")]), "This project's workers run on");
   const worker = Workspace.projectContextText({
