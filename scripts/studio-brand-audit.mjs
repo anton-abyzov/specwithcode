@@ -367,7 +367,8 @@ check("real first-party mark replaced", () => {
     "apps/desktop/resources/dmg/dmg-background-nightly.svg",
   ]) {
     const s = read(p);
-    for (const d of outlines) assert.ok(s.includes(d), `${p} does not carry the current Persi mark`);
+    for (const d of outlines)
+      assert.ok(s.includes(d), `${p} does not carry the current Persi mark`);
     assert.doesNotMatch(s, old, `${p} still carries the old mark`);
   }
   assert.doesNotMatch(read("assets/prod/logo-small.svg"), old);
