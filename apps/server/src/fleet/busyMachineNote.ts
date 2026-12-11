@@ -55,9 +55,12 @@ export const projectMayMoveWork = (
  * machine in `holders` (it has this project) is named, because a launch to a
  * named machine is refused there, never moved, when the project is missing.
  */
-export const busyMachineNote = Effect.fn("fleet.busyMachineNote")(function* (
+export const busyMachineNote: (
   holders: ReadonlySet<string>,
   /** Labels of machines this launch just tried and could not use. */
+  unusable?: ReadonlyArray<string>,
+) => Effect.Effect<string | undefined> = Effect.fn("fleet.busyMachineNote")(function* (
+  holders: ReadonlySet<string>,
   unusable: ReadonlyArray<string> = [],
 ) {
   const remote = yield* RemoteWorkers.RemoteWorkers;
