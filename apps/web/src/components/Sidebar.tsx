@@ -292,6 +292,8 @@ import { requestChatSettings } from "../studio/chatSettingsRequest";
 import { isScratchProject } from "@specweave-studio/client-runtime/state/projects";
 import {
   deriveProviderEntriesByEnvironment,
+  isProviderInstanceAmbiguous,
+  providerInstanceAccountLabel,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../providerInstances";
@@ -417,6 +419,21 @@ function WorkingDuration(props: { startedAt: string | null }) {
 
 function terminalProcessLabel(count: number): string {
   return `${count} terminal ${count === 1 ? "process" : "processes"} running`;
+}
+
+/**
+ * The row's provider icon hides from screen readers, so when it carries the
+ * account badge the row's own name says which harness and account it is (1798).
+ */
+function sidebarRowAccountLabel(
+  thread: SidebarThreadSummary,
+  providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>,
+): string | null {
+  const stack = resolveThreadProviderStack(thread);
+  const entry = providerEntryByInstanceId.get(stack[stack.length - 1]!) ?? null;
+  return entry !== null && shouldShowInstanceBadge(entry, providerEntryByInstanceId.values())
+    ? providerInstanceAccountLabel(entry)
+    : null;
 }
 
 function SidebarProviderStack(props: {
@@ -560,8 +577,9 @@ function SidebarThreadTooltip({
               iconClassName="size-3 shrink-0 grayscale opacity-60"
             />
             <div className="min-w-0 truncate text-foreground/75">
-              {showInstanceBadge && providerEntry
-                ? `${modelLabel} · ${providerEntry.displayName}`
+              {providerEntry &&
+              isProviderInstanceAmbiguous(providerEntry, providerEntryByInstanceId.values())
+                ? `${modelLabel} · ${providerInstanceAccountLabel(providerEntry)}`
                 : modelLabel}
             </div>
           </div>
@@ -1700,6 +1718,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
     statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
+    accountLabel: sidebarRowAccountLabel(thread, props.providerEntryByInstanceId),
   });
 
   const title =
@@ -2288,6 +2307,7 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
+    accountLabel: sidebarRowAccountLabel(thread, props.providerEntryByInstanceId),
   });
   const threadRef = useMemo(
     () => scopeThreadRef(thread.environmentId, thread.id),

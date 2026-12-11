@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
-import type { ProviderInstanceEntry } from "../../providerInstances";
+import { providerInstanceAccountLabel, type ProviderInstanceEntry } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -96,7 +96,7 @@ function StatusGlyph({ tone }: { tone: ProviderSubagentStatusTone }) {
 export function ProviderSubagentBar(props: {
   /** The provider running the subagent; a generic glyph while its catalog loads. */
   readonly provider: ProviderInstanceEntry | null;
-  /** Several accounts on this provider: badge the glyph, as the composer does. */
+  /** `shouldShowInstanceBadge`: a non-default account the logo alone cannot tell apart. */
   readonly showInstanceBadge: boolean;
   readonly modelLabel: string;
   /** Reasoning effort as the composer names it, when the subagent has one. */
@@ -112,8 +112,13 @@ export function ProviderSubagentBar(props: {
   const { status } = props;
   const tone = providerSubagentStatusTone(status);
   const live = tone === "live";
-  const modelDescription =
+  const modelName =
     props.effortLabel === null ? props.modelLabel : `${props.modelLabel}, ${props.effortLabel}`;
+  // The corner badge's initials alone say nothing; the tooltip names the harness and account (1798).
+  const modelDescription =
+    props.provider && props.showInstanceBadge
+      ? `${modelName} · ${providerInstanceAccountLabel(props.provider)}`
+      : modelName;
   // Announced once per transition; the ticking label below is not.
   const announcement = formatProviderSubagentStatus(
     status === null ? null : { ...status, startedAt: null },

@@ -40,7 +40,12 @@ import {
 } from "@specweave-studio/shared/model";
 import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { normalizeProviderAccentColor } from "../../providerInstances";
+import {
+  normalizeProviderAccentColor,
+  providerInstanceAccountLabel,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
@@ -533,6 +538,8 @@ interface ProviderInstanceCardProps {
   readonly instance: ProviderInstanceConfig;
   readonly driverOption: DriverOption | undefined;
   readonly liveProvider: ServerProvider | undefined;
+  /** Every provider instance on this machine, so the badge follows the composer's rule (1798). */
+  readonly instanceSiblings?: ReadonlyArray<ProviderInstanceEntry> | undefined;
   readonly mode: "list" | "editor";
   readonly selected?: boolean | undefined;
   readonly onSelect?: (() => void) | undefined;
@@ -604,6 +611,7 @@ const EMPTY_ACP_PROJECTS: NonNullable<ProviderInstanceCardProps["acpProjects"]> 
  */
 export function ProviderInstanceCard({
   instanceId,
+  instanceSiblings,
   instance,
   driverOption,
   liveProvider,
@@ -784,26 +792,44 @@ export function ProviderInstanceCard({
     updateEnvironment(providerEnvironmentWithoutNames(instance.environment, new Set([field.name])));
   };
 
+  const titleIconAgentId =
+    readConfigString(instance.config, "source") !== "local"
+      ? (readConfigString(instance.config, "agentId") ?? undefined)
+      : (localAcpAgentIdForCommand(
+          readConfigString(instance.config, "agentId"),
+          readConfigString(instance.config, "commandPath"),
+        ) ?? undefined);
+  // Same rule as the composer: never on the default instance, and only when the logo is ambiguous (1798).
+  const titleIconBadge = shouldShowInstanceBadge(
+    {
+      instanceId,
+      driverKind: driverKind ?? instance.driver,
+      accentColor,
+      acpRegistryAgentId: titleIconAgentId,
+    },
+    instanceSiblings ?? [],
+  );
+  const titleIconLabel = titleIconBadge
+    ? providerInstanceAccountLabel({
+        instanceId,
+        driverKind: driverKind ?? instance.driver,
+        displayName,
+      })
+    : null;
   const titleIconNode = (
     <ProviderInstanceIcon
       driverKind={driverKind ?? instance.driver}
       displayName={displayName}
       accentColor={accentColor}
-      acpRegistryAgentId={
-        readConfigString(instance.config, "source") !== "local"
-          ? (readConfigString(instance.config, "agentId") ?? undefined)
-          : (localAcpAgentIdForCommand(
-              readConfigString(instance.config, "agentId"),
-              readConfigString(instance.config, "commandPath"),
-            ) ?? undefined)
-      }
+      acpRegistryAgentId={titleIconAgentId}
       acpRegistryIconUrl={
         readConfigString(instance.config, "source") === "local"
           ? undefined
           : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
       }
       openModelPreset={openModelPresetOfEnvironment(instance.environment)?.id}
-      showBadge={Boolean(accentColor)}
+      showBadge={titleIconBadge}
+      {...(titleIconLabel ? { label: titleIconLabel } : {})}
       className="size-5"
       iconClassName="size-4 text-foreground/80"
       badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
@@ -1018,8 +1044,14 @@ export function ProviderInstanceCard({
             type="button"
             className="pointer-events-auto absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={onSelect}
-            aria-label={tx("Select {name}", { name: displayName })}
+            aria-label={
+              titleIconLabel
+                ? `${tx("Select {name}", { name: displayName })}, ${titleIconLabel}`
+                : tx("Select {name}", { name: displayName })
+            }
             aria-pressed={selected}
+            // The button covers the row, so it carries the badge's hover title (1798).
+            {...(titleIconLabel ? { title: titleIconLabel } : {})}
           />
           {titleIconNode}
           <span className="min-w-0 flex-1">

@@ -107,6 +107,46 @@ describe("resolveThreadProviderInstance", () => {
     });
   });
 
+  it("never badges the default instance, and names the account for a second one (1798)", () => {
+    const environmentId = EnvironmentId.make("environment-a");
+    const providers = makeConfig([
+      { instanceId: "claudeAgent", driver: "claudeAgent", displayName: "Claude" },
+      { instanceId: "claude_work", driver: "claudeAgent", displayName: "Claude Work" },
+    ]).providers;
+
+    expect(
+      resolveThreadProviderInstance(providers, makeThread(environmentId, "claudeAgent")),
+    ).toMatchObject({ showBadge: false, accountLabel: null });
+    expect(
+      resolveThreadProviderInstance(providers, makeThread(environmentId, "claude_work")),
+    ).toMatchObject({ showBadge: true, accountLabel: "Claude Code · account: Claude Work" });
+  });
+
+  it("does not badge two different ACP agents, which have their own icons (1798)", () => {
+    const environmentId = EnvironmentId.make("environment-a");
+    const providers = [
+      {
+        instanceId: "acpRegistry_github_copilot",
+        driver: "acpRegistry",
+        displayName: "GitHub Copilot",
+        iconUrl: "https://cdn.agentclientprotocol.com/registry/icons/github-copilot-cli.svg",
+      },
+      {
+        instanceId: "acpRegistry_gemini_cli",
+        driver: "acpRegistry",
+        displayName: "Gemini CLI",
+        iconUrl: "https://cdn.agentclientprotocol.com/registry/icons/gemini.svg",
+      },
+    ] as unknown as ServerConfig["providers"];
+
+    expect(
+      resolveThreadProviderInstance(
+        providers,
+        makeThread(environmentId, "acpRegistry_github_copilot"),
+      )?.showBadge,
+    ).toBe(false);
+  });
+
   it("hides the badge for a single instance with no accent color", () => {
     const environmentId = EnvironmentId.make("environment-a");
     const serverConfigs = new Map<EnvironmentId, ServerConfig>([

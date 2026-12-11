@@ -108,7 +108,12 @@ import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSectio
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { DRIVER_OPTIONS, getDriverOption } from "./providerDriverMeta";
 import { searchableSetting } from "./settingsSearch";
-import { acpAgentIdForInstanceConfig, groupBySharedKey } from "../../providerInstances";
+import {
+  acpAgentIdForInstanceConfig,
+  applyProviderInstanceSettings,
+  deriveProviderInstanceEntries,
+  groupBySharedKey,
+} from "../../providerInstances";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -544,6 +549,11 @@ export function EnvironmentProviderSettings({
   const serverProviders =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   useProviderRecheck(environmentId, serverProviders, canRefreshProviders);
+  // Settings-applied, so ACP siblings carry the agent id the card compares against.
+  const instanceSiblings = useMemo(
+    () => applyProviderInstanceSettings(deriveProviderInstanceEntries(serverProviders), settings),
+    [serverProviders, settings],
+  );
   // Only the person's own projects: an archived one takes no new work, and neither a check's
   // project nor the "No project" folder has sessions worth resuming.
   const scratchRoot = useServerConfigs().get(environmentId)?.scratchWorkspaceRoot ?? null;
@@ -1094,6 +1104,7 @@ export function EnvironmentProviderSettings({
         environmentId={environmentId}
         acpProjects={projects}
         instanceId={row.instanceId}
+        instanceSiblings={instanceSiblings}
         instance={row.instance}
         driverOption={driverOption}
         liveProvider={liveProvider}

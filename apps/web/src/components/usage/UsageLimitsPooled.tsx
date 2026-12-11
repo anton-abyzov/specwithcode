@@ -41,6 +41,7 @@ import {
 } from "./usageProviderFilter";
 import { providerGroupOf } from "./subscriptions/providerGroups";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { shouldShowInstanceBadge } from "../../providerInstances";
 import { getDriverOption } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
@@ -79,7 +80,20 @@ function AccountAvatar({
           account.displayName ?? getDriverOption(account.driver)?.label ?? String(account.driver)
         }
         accentColor={account.accentColor}
-        showBadge={Boolean(account.displayName)}
+        // The shared rule (1798). The account's name sits beside the mark, so only an
+        // accent badges it; the default instance and hub-redeemed accounts never do.
+        showBadge={
+          Boolean(account.displayName) &&
+          "instanceId" in account.redeem.input &&
+          shouldShowInstanceBadge(
+            {
+              instanceId: account.redeem.input.instanceId,
+              driverKind: account.driver,
+              accentColor: account.accentColor,
+            },
+            [],
+          )
+        }
         indicatorBackground="var(--popover)"
         className={cn("size-5", className)}
         iconClassName="size-4 text-foreground/80"

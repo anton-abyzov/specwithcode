@@ -152,7 +152,6 @@ describe("ProviderModelPicker", () => {
     expect(markup).toContain("Fallback model");
     expect(markup).not.toContain(">missing-model<");
   });
-
 });
 
 describe("ProviderModelPicker setup callbacks", () => {
@@ -234,5 +233,93 @@ describe("Weave picker button", () => {
     expect(contentState.props?.effort).toBe(effort);
     renderToStaticMarkup(picker({ effort, disabled: true }));
     expect(contentState.props?.effort).toBeUndefined();
+  });
+
+  it("badges only a non-default instance and names its harness and account (1798)", () => {
+    const claude = (instanceId: string, displayName: string, signedIn: boolean) =>
+      deriveProviderInstanceEntries([
+        {
+          instanceId: ProviderInstanceId.make(instanceId),
+          driver: ProviderDriverKind.make("claudeAgent"),
+          displayName,
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: signedIn ? "authenticated" : "unauthenticated" },
+          checkedAt: "2026-12-11T00:00:00.000Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+        } as ServerProvider,
+      ])[0]!;
+    const chip = (selected: string, workSignedIn: boolean) => {
+      const entries = [
+        claude("claudeAgent", "Claude", !workSignedIn),
+        claude("claude_work", "Claude Work", workSignedIn),
+      ];
+      return renderToStaticMarkup(
+        <ProviderModelPicker
+          activeInstanceId={ProviderInstanceId.make(selected)}
+          model="claude-fable-5-2"
+          lockedProvider={null}
+          instanceEntries={entries}
+          modelOptionsByInstance={
+            new Map(
+              entries.map((entry) => [
+                entry.instanceId,
+                [{ slug: "claude-fable-5-2", name: "Fable 5.2" }],
+              ]),
+            )
+          }
+          triggerParts={{ provider: "", model: "Fable 5.2" }}
+          onInstanceModelChange={() => {}}
+        />,
+      );
+    };
+    const fallback = chip("claudeAgent", false);
+    expect(fallback).not.toContain(">CL<");
+    expect(fallback).toContain('aria-label="Model: Fable 5.2. Change model"');
+    const work = chip("claude_work", true);
+    // The composer passes its provider part; the label already names the harness.
+    const withProvider = renderToStaticMarkup(
+      <ProviderModelPicker
+        activeInstanceId={ProviderInstanceId.make("claude_work")}
+        model="claude-fable-5-2"
+        lockedProvider={null}
+        instanceEntries={[
+          claude("claudeAgent", "Claude", false),
+          claude("claude_work", "Claude Work", true),
+        ]}
+        modelOptionsByInstance={new Map()}
+        triggerParts={{ provider: "Claude Code", model: "Fable 5.2" }}
+        onInstanceModelChange={() => {}}
+      />,
+    );
+    expect(withProvider).toContain(
+      'aria-label="Model: Fable 5.2, Claude Code · account: Claude Work. Change model"',
+    );
+    // A host's own accessible name gains the account too.
+    const hosted = renderToStaticMarkup(
+      <ProviderModelPicker
+        activeInstanceId={ProviderInstanceId.make("claude_work")}
+        model="claude-fable-5-2"
+        lockedProvider={null}
+        instanceEntries={[
+          claude("claudeAgent", "Claude", false),
+          claude("claude_work", "Claude Work", true),
+        ]}
+        modelOptionsByInstance={new Map()}
+        triggerAriaLabel="Coordinator model: Fable 5.2. Change model"
+        onInstanceModelChange={() => {}}
+      />,
+    );
+    expect(hosted).toContain(
+      'aria-label="Coordinator model: Fable 5.2, Claude Code · account: Claude Work. Change model"',
+    );
+    expect(work).toContain(">CW<");
+    expect(work).toContain(
+      'aria-label="Model: Fable 5.2, Claude Code · account: Claude Work. Change model"',
+    );
   });
 });
