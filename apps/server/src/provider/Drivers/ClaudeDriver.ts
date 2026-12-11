@@ -57,6 +57,7 @@ import {
 import { makeClaudeCliAuth, withClaudeSignInCapabilities } from "../ClaudeCliLogin.ts";
 import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import { claudeSubscriptionReadOf, makeSubscriptionMemory } from "../subscriptionIdentity.ts";
+import { readDeepSeekBalance } from "../deepSeekBalance.ts";
 import * as ModelManifest from "../ModelManifest.ts";
 import { resolveClaudeModelCatalog, scopeClaudeModelCatalog } from "../ClaudeModelCatalog.ts";
 import { createClaudeNativeCatalog } from "../ClaudeNativeModels.ts";
@@ -200,14 +201,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
       // An open-model preset instance (its marker row) lists the vendor's or
       // the local runtime's models and is billed to the person's key or machine.
       const openModelRoute = openModelRouteOf(environment);
-      const openModelDiscovery: {
+      type Discovery = {
         ids: ReadonlyArray<string> | undefined;
         keyOverride: OpenModelKeyOverride | undefined;
-      } = { ids: undefined, keyOverride: undefined };
+      };
       const userSettingsPath = path.join(configDir, "settings.json");
       const discoverOpenModels =
         openModelRoute === undefined || !enabled
-          ? Effect.void
+          ? Effect.succeed(undefined)
           : Effect.all([
               discoverOpenModelIds(openModelRoute),
               fileSystem.readFileString(userSettingsPath).pipe(
@@ -215,11 +216,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
                 Effect.map(readSettingsKeyOverride),
               ),
             ]).pipe(
-              Effect.map(([ids, name]) => {
-                openModelDiscovery.ids = ids;
-                openModelDiscovery.keyOverride =
-                  name === undefined ? undefined : { name, path: userSettingsPath };
-              }),
+              Effect.map(([ids, name]): Discovery => ({
+                ids,
+                keyOverride: name === undefined ? undefined : { name, path: userSettingsPath },
+              })),
             );
       // Known from the instance's own environment, not from a probe: the
       // usage-limit rule spends this key only where a person put one.
@@ -233,13 +233,16 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
           !environment.some((variable) => variable.name === "CLAUDE_CONFIG_DIR"),
         external: apiKeyBilling || openModelRoute !== undefined,
       };
-      const stampIdentity: typeof withIdentity = (snapshot) => {
+      const stampIdentity = (
+        snapshot: Parameters<typeof withIdentity>[0],
+        discovery?: Discovery,
+      ) => {
         const stamped = withClaudeSignInCapabilities(withIdentity(snapshot), signIn);
         return stampOpenModelSnapshot(
           apiKeyBilling ? { ...stamped, auth: { ...stamped.auth, apiKeyBilling: true } } : stamped,
           openModelRoute,
-          openModelDiscovery.ids,
-          openModelDiscovery.keyOverride,
+          discovery?.ids,
+          discovery?.keyOverride,
         );
       };
 
@@ -255,7 +258,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         },
         {
           scopedLimitNames,
-          onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+          onUsageLimits: (update) =>
+            openModelRoute?.preset.id === "deepseek"
+              ? Effect.void
+              : snapshot.applyUsageLimits(update),
           subscription: Effect.suspend(() => snapshot.getSnapshot).pipe(
             Effect.map(claudeSubscriptionReadOf),
           ),
@@ -349,8 +355,18 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
                 catalogState.current(),
               ),
             ),
-            Effect.tap(() => discoverOpenModels),
-            Effect.map(stampIdentity),
+            Effect.flatMap((snapshot) =>
+              Effect.gen(function* () {
+                const discovery = yield* discoverOpenModels;
+                const stamped = stampIdentity(snapshot, discovery);
+                if (!enabled || stamped.openModelPreset !== "deepseek") return stamped;
+                const usageLimits = yield* readDeepSeekBalance(
+                  processEnv,
+                  discovery?.keyOverride !== undefined,
+                );
+                return { ...stamped, usageLimits };
+              }),
+            ),
           ),
         ),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

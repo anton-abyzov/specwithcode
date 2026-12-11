@@ -26,6 +26,8 @@ import { learnedPreferenceBillingBlock, resolveLaneRouting } from "./modelLanes.
 import { tierFallbackOrder } from "./modelTiers.ts";
 import { isHeldSource, launchTrackLanes } from "./modelTracks.ts";
 import {
+  launchPickReportsNoUsage,
+  reportsNoUsage,
   type ProviderFallbackRule,
   resolveCoordinatorTurnSelection,
   resolveProviderFallback,
@@ -338,6 +340,57 @@ describe.each([
     );
   });
 });
+
+describe.each([
+  {
+    checkedAt: fresh,
+    windows: [],
+    deepSeekBalance: {
+      isAvailable: true,
+      balances: [{ currency: "USD", total: "2.5", granted: "2.5", toppedUp: "0" }],
+    },
+  },
+  {
+    checkedAt: fresh,
+    windows: [],
+    unavailable: {
+      reason: "probeFailed",
+      message: "DeepSeek balance could not be read.",
+    },
+  },
+] satisfies NonNullable<ServerProvider["usageLimits"]>[])(
+  "DeepSeek monetary read %#",
+  (usageLimits) => {
+    const route = { ...deepseek(), usageLimits };
+    it("keeps a named fallback eligible and an unnamed fallback held", () => {
+      expect(reportsNoUsage(route)).toBe(true);
+      expect(launchPickReportsNoUsage(route)).toBe(false);
+      const named = resolveWorkerLaunchSelection({
+        providers: [claude, route],
+        preferred: on(route),
+        coordinator: null,
+        rule: {
+          ...switchRule,
+          threadModelMode: "tracks",
+          modelLanes: { routine: [on(route)], complex: [opus] },
+        },
+        nowMs: now,
+      });
+      expect(named).toEqual({ selection: on(route), reason: "preferred" });
+      // A legacy fallback choice alone cannot authorize spending on a DeepSeek key.
+      expect(
+        resolveProviderFallback({
+          providers: [claude, route],
+          currentInstanceId: claude.instanceId,
+          currentModel: OPUS,
+          rule: { ...switchRule, providerLimitFallbackModelSelection: on(route) },
+          nowMs: now,
+        }),
+      ).toBeNull();
+      expect(lands(automaticPicks(route).anyReady, route)).toBe(false);
+    });
+  },
+);
 
 describe("the coordinator and worker defaults", () => {
   it("never fall to an open-model route by themselves", () => {
