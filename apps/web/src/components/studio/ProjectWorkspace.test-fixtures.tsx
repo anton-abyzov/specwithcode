@@ -577,6 +577,7 @@ vi.mock("../../studio/projectWorkspace", () => ({
     threadReports: () => ({ reports: true }),
     threadReportSave: {},
     threadIncrementProgress: () => null,
+    threadSkillUses: () => null,
     library: () => ({ library: true }),
     coordinatorMessages: () => null,
   },

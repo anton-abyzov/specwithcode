@@ -182,6 +182,12 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("lets only a device that may add providers list open models with a key", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverListOpenModels)).toBe(
+      AuthProvidersManageScope,
+    );
+  });
+
   it("separates ACP Registry discovery from provisioning", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.serverSearchAcpRegistry)).toBe(
       AuthOrchestrationReadScope,

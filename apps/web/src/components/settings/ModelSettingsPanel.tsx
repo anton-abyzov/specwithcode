@@ -1,7 +1,15 @@
-import { AuthSettingsWriteScope, type EnvironmentId } from "@specweave-studio/contracts";
+import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+} from "@specweave-studio/contracts";
+import { useState } from "react";
 
 import { useEnvironmentScope, useEnvironmentSessionState } from "../../state/session";
 import { resolveRemoteOperateAccess } from "./ProviderSettingsPanel.logic";
+import { useTx } from "../../i18n";
+import { Button } from "../ui/button";
+import { AddOpenModelDialog } from "./AddOpenModelDialog";
 import { AdversarialReviewSettings } from "./AdversarialReviewSettings";
 import { AdvisorSettings } from "./AdvisorSettings";
 import { DecisionModelSettings } from "./DecisionModelSettings";
@@ -34,6 +42,9 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
   const { environments } = useNamedEnvironments();
   const environmentLabel = settingsScopeEnvironmentLabel(environment, environments);
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const [addingOpenModel, setAddingOpenModel] = useState(false);
+  const tx = useTx();
   // A remote session without operate access reads these, as it does on Providers.
   const sessionState = useEnvironmentSessionState(environmentId);
   const operateDenied =
@@ -51,6 +62,13 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         title="Models"
         reach={{ kind: "machine", name: environmentLabel }}
         variant="plain"
+        headerAction={
+          canManageProviders ? (
+            <Button size="xs" variant="outline" onClick={() => setAddingOpenModel(true)}>
+              {tx("Add open model")}
+            </Button>
+          ) : null
+        }
       >
         <ModelProviderStrip environment={environment} />
         {/* Project settings > Models links here when the machines' global setups differ (1733). */}
@@ -66,6 +84,13 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         ) : null}
         <ModelTracksSettings />
       </SettingsSection>
+      {canManageProviders ? (
+        <AddOpenModelDialog
+          open={addingOpenModel}
+          onOpenChange={setAddingOpenModel}
+          environmentId={environmentId}
+        />
+      ) : null}
 
       <AdvisorSettings
         id={searchableSetting("advisor").id}

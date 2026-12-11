@@ -10,7 +10,6 @@ import {
   PERSONAL_ASSISTANT_LABEL,
 } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
-import { ConciergeBellIcon } from "lucide-react";
 
 import { openCommandPalette } from "../../../commandPaletteBus";
 import { usePrimarySettings } from "../../../hooks/useSettings";
@@ -21,6 +20,7 @@ import {
   USE_MY_PERCY_PHRASE,
 } from "../../../studio/personalAssistant";
 import { PERCY_SHARED_SETTING_ID } from "../../../studio/personalShare";
+import { PersiGlyph } from "../../PersiGlyph";
 import { Tip } from "./Tip";
 
 export function AssistantOfferRow(props: {
@@ -53,7 +53,7 @@ export function AssistantOfferRow(props: {
           data-assistant-offer="share"
           onClick={props.onOpen}
         >
-          <ConciergeBellIcon aria-hidden />
+          <PersiGlyph tone="mono" />
           <span className="sws-side-row-label">
             {tx(USE_MY_PERCY_PHRASE, { machine: offer.machine })}
           </span>
@@ -72,7 +72,7 @@ export function AssistantOfferRow(props: {
           openCommandPalette({ open: "new-assistant" });
         }}
       >
-        <ConciergeBellIcon aria-hidden />
+        <PersiGlyph tone="mono" />
         <span className="sws-side-row-label">{tx(PERSONAL_ASSISTANT_LABEL)}</span>
         <span className="sws-side-row-hint">{tx(offer.label)}</span>
       </button>

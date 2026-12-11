@@ -8,8 +8,8 @@ import {
   MIN_CANVAS_WIDTH,
 } from "./editorLayout";
 
-// The app sidebar takes 256 px of the window; the editor gets the rest.
-const SIDEBAR = 256;
+// The app sidebar takes 272 px of the window by default; the editor gets the rest.
+const SIDEBAR = 272;
 const slides = (window: number, chatOpen = true) =>
   editorLayout({ width: window - SIDEBAR, chatWidth: 400, chatOpen, slides: true });
 
@@ -19,6 +19,7 @@ describe("editorLayout", () => {
     expect(layout).toMatchObject({ chat: "column", rail: "full", side: "column" });
     expect(layout.chatWidth).toBeLessThan(400);
     expect(layout.canvasWidth).toBeGreaterThanOrEqual(COMFORTABLE_CANVAS_WIDTH);
+    expect((layout.canvasWidth - 96) / 1920).toBeGreaterThanOrEqual(0.25);
   });
 
   it.each([

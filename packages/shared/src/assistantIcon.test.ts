@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { distinctAssistantIconPlan, LEGACY_ASSISTANT_ICON } from "./assistantIcon.ts";
+import {
+  assistantMarkBody,
+  distinctAssistantIconPlan,
+  LEGACY_ASSISTANT_ICON,
+} from "./assistantIcon.ts";
 
 const bell = LEGACY_ASSISTANT_ICON;
 const holder = (id: string, environmentId: string, createdAt: string, icon: unknown = bell) => ({
@@ -54,5 +58,15 @@ describe("distinct icons for existing assistants", () => {
       icon: (plan.find((change) => change.id === assistant.id)?.icon ?? assistant.icon) as never,
     }));
     expect(distinctAssistantIconPlan(after)).toEqual([]);
+  });
+});
+
+describe("assistant icons drawn as the Persi mark", () => {
+  it("draws the sparkles gold and the bell lavender, and leaves other icons alone", () => {
+    expect(assistantMarkBody({ kind: "lucide", name: "sparkles", color: "amber" })).toBe("gold");
+    expect(assistantMarkBody(bell)).toBe("lavender");
+    expect(assistantMarkBody({ kind: "lucide", name: "compass", color: "teal" })).toBeNull();
+    expect(assistantMarkBody({ kind: "emoji", emoji: "✨" })).toBeNull();
+    expect(assistantMarkBody(null)).toBeNull();
   });
 });

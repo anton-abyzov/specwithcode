@@ -111,6 +111,7 @@ import {
   type GeminiApiModelCache,
 } from "../acp/GeminiApiModelCatalog.ts";
 import { GEMINI_UNLISTED_MODELS } from "../acp/GeminiMultimodalToolUse.ts";
+import { geminiCliSkillsForCwd } from "../acp/GeminiCliSkills.ts";
 
 const DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
@@ -1364,6 +1365,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           environment: processEnvironment,
           agentId: effectiveConfig.agentId,
         },
+        // Gemini CLI advertises no skills over ACP: its folders are scanned per thread folder.
+        ...geminiCliSkillsForCwd(readinessInput, snapshot, withRecordServices),
         orchestrationAdapter,
         textGeneration: makeUnsupportedTextGeneration(),
         acpSessionManagement: {

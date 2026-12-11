@@ -4,6 +4,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { PersiMark } from "../PersiMark";
 import { PersiWordmark } from "../PersiWordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -131,14 +132,22 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+export function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    // The wordmark, 16 px tall in the 28 px link, so the descender of the "p" is whole.
-    // On a backdrop "per" is white and the gold is the dark-ground gold in either theme.
-    <PersiWordmark
-      className={cn("h-4 w-auto shrink-0", onBackdrop ? "text-white" : "text-foreground")}
-      ground={onBackdrop ? "dark" : "theme"}
-    />
+    // persi.dev's header lockup: the mark, then the wordmark, both 16 px tall in the 28 px link
+    // so the descender of the "p" is whole. The mark is decorative; the wordmark names Persi.
+    // On a backdrop the mark and "per" are white (iris has no contrast on stage artwork) and
+    // the gold takes its dark-ground colour.
+    <span className="flex shrink-0 items-center gap-1.5" data-sidebar-brand-lockup="">
+      <PersiMark
+        className={cn("h-4 w-auto shrink-0", onBackdrop && "text-white")}
+        ground={onBackdrop ? "artwork" : "theme"}
+      />
+      <PersiWordmark
+        className={cn("h-4 w-auto shrink-0", onBackdrop ? "text-white" : "text-foreground")}
+        ground={onBackdrop ? "dark" : "theme"}
+      />
+    </span>
   );
 }
 

@@ -232,6 +232,11 @@ export const ServerProviderWorkspaceSnapshot = Schema.Struct({
    * missing from `skills` may still be installed. Absent when every folder read.
    */
   skillsIncomplete: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The agent skipped this folder's project skills because the folder is not
+   * trusted (Muse Code). `skillsIncomplete` is set too. Display only.
+   */
+  projectSkillsUntrusted: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerProviderWorkspaceSnapshot = typeof ServerProviderWorkspaceSnapshot.Type;
 
@@ -422,6 +427,8 @@ export const ServerProvider = Schema.Struct({
   skills: Schema.Array(ServerProviderSkill).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** As on a workspace snapshot: the machine-wide skill list missed folders it could not read. */
   skillsIncomplete: Schema.optionalKey(Schema.Boolean),
+  /** As on a workspace snapshot: the agent skipped project skills of an untrusted folder. */
+  projectSkillsUntrusted: Schema.optionalKey(Schema.Boolean),
   workspaceSnapshots: Schema.optionalKey(Schema.Array(ServerProviderWorkspaceSnapshot)),
   // Absent when the driver has no notion of subscription usage.
   usageLimits: Schema.optional(ServerProviderUsageLimits),

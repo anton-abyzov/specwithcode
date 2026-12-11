@@ -8,6 +8,7 @@ import {
   ThreadReviewMode,
 } from "./adversarialReview.ts";
 import { AdvisorTaskPurpose, ThreadAdvisorMode } from "./advisor.ts";
+import { SkillUseStamp } from "./skillUse.ts";
 export {
   ManualCodexCreditIntent,
   manualCreditBindingMatches,
@@ -1711,12 +1712,16 @@ const OrchestrationV2CommandExtraFields = {
   commandActions: Schema.optional(Schema.Array(OrchestrationV2CommandAction)),
   /** The user declined the command. Status stays `cancelled` for older clients. */
   declined: Schema.optional(Schema.Boolean),
+  /** The skill this command read, stamped at ingest (1781). */
+  skillUse: Schema.optional(SkillUseStamp),
 };
 
 const OrchestrationV2DynamicToolExtraFields = {
   bodyCut: Schema.optional(OrchestrationV2TurnItemBodyCut),
   /** Persi's ingestion kept only this many trailing characters of the output. */
   outputKeptTailChars: Schema.optional(NonNegativeInt),
+  /** The skill this tool used, stamped at ingest (1781). */
+  skillUse: Schema.optional(SkillUseStamp),
 };
 
 export const OrchestrationV2ProviderFailureClass = Schema.Literals([

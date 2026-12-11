@@ -23,6 +23,11 @@ import {
   ProjectCoordinatorMessagesInput,
   ProjectCoordinatorMessagesSnapshot,
 } from "./coordinatorMessage.ts";
+import {
+  ThreadSkillUsesError,
+  ThreadSkillUsesInput,
+  ThreadSkillUsesSnapshot,
+} from "./threadSkillUses.ts";
 import { Rpc } from "effect/rpc";
 import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
@@ -199,6 +204,7 @@ export const PROJECT_WORKSPACE_RPC_METHODS = {
   projectsThreadReportsRead: "projects.threadReportsRead",
   projectsThreadReportSave: "projects.threadReportSave",
   projectsThreadIncrementProgressRead: "projects.threadIncrementProgressRead",
+  projectsThreadSkillUsesRead: "projects.threadSkillUsesRead",
   projectsIncrementsList: "projects.incrementsList",
   projectsBoard: "projects.board",
   projectsBoardIncrement: "projects.boardIncrement",
@@ -444,6 +450,12 @@ export const projectPlanningRpcs = [
     payload: ThreadIncrementProgressInput,
     success: ThreadIncrementProgressSnapshot,
     error,
+  }),
+  // The skills a thread and its subagents and workers used (1781).
+  Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsThreadSkillUsesRead, {
+    payload: ThreadSkillUsesInput,
+    success: ThreadSkillUsesSnapshot,
+    error: Schema.Union([ThreadSkillUsesError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(PROJECT_WORKSPACE_RPC_METHODS.projectsIncrementsList, {
     payload: ProjectIncrementsListInput,

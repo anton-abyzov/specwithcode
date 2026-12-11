@@ -7,7 +7,7 @@ import type {
   ThreadId,
 } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
-import { RefreshCwIcon, SearchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
+import { GraduationCapIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FeatureSlot, lazyFeature } from "../LazyFeature";
@@ -38,6 +38,7 @@ import {
   composerSkillsListScope,
   composerSkillsRescanPlan,
   composerSkillsSourceLine,
+  composerSkillsUntrustedNote,
   composerSkillsVersionsNote,
   countSessionSkillsUsed,
   pageComposerSkillGroups,
@@ -124,7 +125,7 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
               />
             }
           >
-            <SparklesIcon aria-hidden="true" />
+            <GraduationCapIcon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipPopup side="top">{`${tx("Skills")}: ${count}`}</TooltipPopup>
         </Tooltip>
@@ -324,15 +325,21 @@ function ComposerSkillsPanel(
     (sum, group) => sum + group.items.filter((item) => !item.missing).length,
     0,
   );
+  const workspaceSnapshot = props.provider?.snapshot.workspaceSnapshots?.find(
+    (entry) => entry.cwd === props.cwd,
+  );
   const sourceLine = composerSkillsSourceLine({
     agent,
     machine: props.machineLabel.trim() || null,
     listScope: composerSkillsListScope({
       skills: props.skills,
-      workspaceDiscovery: props.provider?.snapshot.workspaceSnapshots?.find(
-        (entry) => entry.cwd === props.cwd,
-      )?.skillsDiscovery,
+      workspaceDiscovery: workspaceSnapshot?.skillsDiscovery,
     }),
+  });
+  const untrustedNote = composerSkillsUntrustedNote({
+    agent,
+    workspace: workspaceSnapshot,
+    provider: props.provider?.snapshot,
   });
 
   return (
@@ -352,6 +359,14 @@ function ComposerSkillsPanel(
             data-testid="composer-skills-source"
           >
             {sourceLine}
+          </div>
+        ) : null}
+        {untrustedNote ? (
+          <div
+            className="text-2xs text-warning-foreground text-pretty"
+            data-testid="composer-skills-untrusted"
+          >
+            {untrustedNote}
           </div>
         ) : null}
       </div>

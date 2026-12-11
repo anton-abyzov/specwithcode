@@ -321,6 +321,13 @@ export function createProjectWorkspaceAtoms<R, E>(
       staleTimeMs: 5_000,
       idleTtlMs: 60_000,
     }),
+    /** The skills each thread and its subagents and workers used (1781). */
+    threadSkillUses: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "project-workspace:thread-skill-uses",
+      tag: WS_METHODS.projectsThreadSkillUsesRead,
+      staleTimeMs: 5_000,
+      idleTtlMs: 60_000,
+    }),
     incrementsList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "project-workspace:increments-list",
       tag: WS_METHODS.projectsIncrementsList,

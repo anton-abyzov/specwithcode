@@ -46,7 +46,6 @@ import {
   ChevronRightIcon,
   LaptopIcon,
   LayoutGridIcon,
-  PaletteIcon,
   PlusIcon,
   SearchIcon,
   SquarePenIcon,
@@ -255,10 +254,6 @@ export default function StudioSidebar() {
   const actions = useThreadActions();
   const now = nowFromMinute(useNowMinute());
   const onOverview = useLocation({ select: (location) => location.pathname === "/" });
-  const onDesign = useLocation({
-    select: (location) =>
-      location.pathname === "/design" || location.pathname.startsWith("/design/"),
-  });
   const activeProjectKey = useParams({
     strict: false,
     select: (params) => (params as { projectKey?: string }).projectKey ?? null,
@@ -1056,15 +1051,6 @@ export default function StudioSidebar() {
                 ))}
               </ul>
             ) : null}
-            <Link
-              to="/design"
-              className="sws-side-row"
-              aria-current={onDesign ? "page" : undefined}
-              onClick={closeMobile}
-            >
-              <PaletteIcon aria-hidden />
-              <span className="sws-side-row-label">{tx("Design")}</span>
-            </Link>
           </div>
 
           <QuotaAlerts onOpen={closeMobile} projects={boostProjects} />
