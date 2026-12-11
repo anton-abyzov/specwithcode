@@ -612,12 +612,21 @@ export const linkProjectSkillsOnce = (
   Effect.gen(function* () {
     if (typeof projectRoot !== "string" || typeof worktree !== "string") return;
     if (worktree === projectRoot || runningFolders.has(worktree)) return;
-    const fingerprint = yield* Effect.promise(() =>
+    const skills = yield* Effect.promise(() =>
       projectSkillsFingerprint(projectRoot).catch(() => null),
     );
-    if (fingerprint !== null && handledFolders.get(worktree) === fingerprint) return;
     // No skill folder in the project: nothing to link, so no git process is started.
-    if (fingerprint !== null && !hasProjectSkillEntries(fingerprint)) return;
+    if (skills !== null && !hasProjectSkillEntries(skills)) return;
+    // A folder that is not there yet is not handled: it is tried again once it exists.
+    const folder = yield* Effect.promise(() => stat(worktree));
+    if (folder === null || !folder.isDirectory()) return;
+    // The folder's own identity is part of what was handled, so a thread folder
+    // removed and made again at the same path gets its links again.
+    const fingerprint =
+      skills === null
+        ? null
+        : `${skills}\nfolder:${folder.dev}:${folder.ino}:${folder.birthtimeMs}`;
+    if (fingerprint !== null && handledFolders.get(worktree) === fingerprint) return;
     const platform = yield* HostProcessPlatform;
     runningFolders.add(worktree);
     const pass = Promise.resolve()
