@@ -374,16 +374,37 @@ describe("ensureWorktreeProjectSkills", () => {
 describe("linkProjectSkillsOnce", () => {
   it.effect("never runs for the project folder or a missing path, and never fails", () =>
     Effect.gen(function* () {
+      const project = yield* Effect.promise(scratch);
+      yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "one"));
       const calls: string[] = [];
       const fake = (input: WorktreeProjectSkillsInput) => {
         calls.push(input.worktree);
         return Promise.reject(new Error("broken"));
       };
-      yield* linkProjectSkillsOnce("/project", "/thread", fake);
-      yield* linkProjectSkillsOnce("/project", "/project", fake);
+      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      yield* linkProjectSkillsOnce(project, project, fake);
       yield* linkProjectSkillsOnce(null, "/other", fake);
-      yield* linkProjectSkillsOnce("/project", undefined, fake);
+      yield* linkProjectSkillsOnce(project, undefined, fake);
       expect(calls).toEqual(["/thread"]);
+    }),
+  );
+
+  it.effect("starts nothing for a project with no skill folder entries", () =>
+    Effect.gen(function* () {
+      const bare = yield* Effect.promise(scratch);
+      const empty = yield* Effect.promise(scratch);
+      yield* Effect.promise(() =>
+        NodeFSP.mkdir(NodePath.join(empty, ".claude", "skills"), { recursive: true }),
+      );
+      const calls: string[] = [];
+      const fake = (input: WorktreeProjectSkillsInput) => {
+        calls.push(input.worktree);
+        return Promise.resolve();
+      };
+      yield* linkProjectSkillsOnce(bare, "/thread-bare", fake);
+      yield* linkProjectSkillsOnce(empty, "/thread-empty", fake);
+      yield* linkProjectSkillsOnce("/no/such/project", "/thread-missing", fake);
+      expect(calls).toEqual([]);
     }),
   );
 

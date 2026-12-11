@@ -506,6 +506,16 @@ export const projectSkillsFingerprint = async (projectRoot: string): Promise<str
   return parts.join("\n");
 };
 
+/** False when no skill root of the project has an entry, by its fingerprint. */
+const hasProjectSkillEntries = (fingerprint: string) =>
+  fingerprint
+    .split("\n")
+    .slice(0, PROJECT_SKILL_ROOTS.length)
+    .some((line) => {
+      const names = line.slice(line.indexOf(":") + 1);
+      return names !== "-" && names !== "";
+    });
+
 /** Thread folders handled by this server process, with the fingerprint they were handled at. */
 const handledFolders = new Map<string, string>();
 /** Thread folders with a pass still running, even one past its time limit. */
@@ -535,6 +545,8 @@ export const linkProjectSkillsOnce = (
       projectSkillsFingerprint(projectRoot).catch(() => null),
     );
     if (fingerprint !== null && handledFolders.get(worktree) === fingerprint) return;
+    // No skill folder in the project: nothing to link, so no git process is started.
+    if (fingerprint !== null && !hasProjectSkillEntries(fingerprint)) return;
     const platform = yield* HostProcessPlatform;
     runningFolders.add(worktree);
     const pass = Promise.resolve()
