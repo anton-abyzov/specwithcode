@@ -43,7 +43,9 @@ export const projectMayMoveWork = (
   project: Parameters<typeof projectKeepsConversationsNarrow>[0] &
     Parameters<typeof isPersonalAssistantProject>[0],
 ): boolean =>
-  project != null && !isPersonalAssistantProject(project) && !projectKeepsConversationsNarrow(project);
+  project != null &&
+  !isPersonalAssistantProject(project) &&
+  !projectKeepsConversationsNarrow(project);
 
 /**
  * Says that this machine is busy and names the free machines, for the result

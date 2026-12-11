@@ -1224,9 +1224,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ? yield* busyMachineNote(
                 projectHolders(targetProject?.workspaceSettings),
                 placement.skipped.map((entry) => entry.machine),
-              ).pipe(
-                Effect.catchCause(() => Effect.succeed(undefined)),
-              )
+              ).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
             : undefined;
         return {
           threadId: thread.id,
