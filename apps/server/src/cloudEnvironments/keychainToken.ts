@@ -2,6 +2,8 @@
 import * as NodeChildProcess from "node:child_process";
 import * as Effect from "effect/Effect";
 
+import { loginKeychainReachable } from "../auth/loginKeychain.ts";
+
 /**
  * The Hetzner token in the macOS login Keychain (1648). The owner asked for the
  * OS keychain; the server is a plain Node process, so it uses /usr/bin/security.
@@ -72,6 +74,17 @@ export const makeKeychainToken = (
       lookup: Effect.succeed({ type: "missing" }),
       set: () => Effect.succeed(false),
       clear: Effect.succeed(true),
+    };
+  }
+  // A redirected HOME (a scratch server) has no login Keychain: `security` would only raise a
+  // dialog. An item may still exist, so this reads as unknown and never as removed.
+  if (!loginKeychainReachable({ platform })) {
+    return {
+      available: false,
+      get: Effect.succeed(null),
+      lookup: Effect.succeed({ type: "unknown" }),
+      set: () => Effect.succeed(false),
+      clear: Effect.succeed(false),
     };
   }
   const quotedAccount = `"${account.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;

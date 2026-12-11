@@ -1,7 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 
 import { makeKeychainToken } from "./keychainToken.ts";
+
+// The CI host has no login Keychain folder; these tests are about what reaches `security -i`.
+vi.mock("../auth/loginKeychain.ts", () => ({ loginKeychainReachable: () => true }));
 
 describe("Hetzner token in the OS keychain (1648)", () => {
   it.effect("is unavailable off macOS, so the private secret store keeps the token", () =>
@@ -21,6 +25,7 @@ describe("Hetzner token in the OS keychain (1648)", () => {
   it.effect("never hands a token with spaces or quotes to `security -i`", () =>
     Effect.gen(function* () {
       const keychain = makeKeychainToken("/state", "darwin");
+      expect(keychain.available).toBe(true);
       expect(yield* keychain.set('abc" -w x; delete-keychain login')).toBe(false);
     }),
   );
