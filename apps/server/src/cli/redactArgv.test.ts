@@ -115,4 +115,52 @@ describe("redactArgv", () => {
     assert.notInclude(shown, token);
     assert.strictEqual(redactCommandText("pnpm --filter web test"), "pnpm --filter web test");
   });
+
+  it("hides a double-quoted value with escaped quotes inside it whole", () => {
+    const shown = redactCommandText(
+      String.raw`GITHUB_TOKEN="a \"secret\" b" gh --password "x \"y\" z" pr list`,
+    );
+    assert.strictEqual(shown, `GITHUB_TOKEN=${REDACTED} gh --password ${REDACTED} pr list`);
+    assert.notInclude(shown, "secret");
+    assert.deepStrictEqual(redactArgv(["bash", "-c", String.raw`API_KEY="p \"q\" r" pnpm test`]), [
+      "bash",
+      "-c",
+      `API_KEY=${REDACTED} pnpm test`,
+    ]);
+  });
+
+  it("hides the argument after a camelCase secret flag", () => {
+    assert.deepStrictEqual(
+      redactArgv([
+        "tool",
+        "--accessToken",
+        "a1",
+        "--dbPassword",
+        "p2",
+        "--apiKey",
+        "k3",
+        "--clientSecret",
+        "s4",
+        "--maxTokens",
+        "100",
+      ]),
+      [
+        "tool",
+        "--accessToken",
+        REDACTED,
+        "--dbPassword",
+        REDACTED,
+        "--apiKey",
+        REDACTED,
+        "--clientSecret",
+        REDACTED,
+        "--maxTokens",
+        "100",
+      ],
+    );
+    assert.strictEqual(
+      redactCommandText("deploy --accessToken a1 --region eu"),
+      `deploy --accessToken ${REDACTED} --region eu`,
+    );
+  });
 });

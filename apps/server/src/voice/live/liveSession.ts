@@ -492,10 +492,11 @@ export const runLiveSession = (session: LiveSession, deps: LiveSessionDeps) =>
         const endedBy = (yield* Ref.get(session.endedBy)) ?? "openai";
         const result = { spentUsd, endedBy };
         deps.onFinished(result);
-        // Detached and outside the session's scope: saving never holds the end.
+        // In the transcript service's scope, not the session's: saving never
+        // holds the end, and server shutdown stops a notice still waiting.
         const transcripts = deps.transcripts;
         if (transcripts !== undefined && session.transcript.turns() > 0) {
-          yield* Effect.forkDetach(transcripts.save(transcriptOf(endedBy, at)));
+          yield* transcripts.saveInBackground(transcriptOf(endedBy, at));
         }
         yield* Deferred.succeed(session.done, result);
         yield* Effect.logInfo("voice.live.ended", { endedBy, spentUsd });

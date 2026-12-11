@@ -8,7 +8,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Exit from "effect/Exit";
 import * as Logger from "effect/Logger";
+import * as Scope from "effect/Scope";
 
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "../../orchestration-v2/IdAllocator.ts";
@@ -97,6 +99,8 @@ const setup = (options: {
   readonly commitFails?: boolean;
   /** Files in memory, for tests that move the clock; a temp folder otherwise. */
   readonly memory?: boolean;
+  /** The service's own scope, as the server layer's; the test's otherwise. */
+  readonly scope?: Scope.Scope;
 }) =>
   Effect.gen(function* () {
     const stateDir = yield* Effect.acquireRelease(
@@ -146,7 +150,7 @@ const setup = (options: {
       timeZone: "UTC",
       machine: Effect.succeed("M5"),
       ...(options.memory === true ? { files: memoryFiles } : {}),
-    }).pipe(Effect.provide(services));
+    }).pipe(Effect.provide(services), Scope.provide(options.scope ?? (yield* Effect.scope)));
     const dir = NodePath.join(stateDir, TRANSCRIPT_DIR);
     return { transcripts, stateDir, dir, runs, commits, sent, reads, logs, services, memory };
   });
@@ -284,6 +288,33 @@ describe("VoiceTranscripts", () => {
     }),
   );
 
+  it.effect(
+    "saves in the background past its caller, and stops retrying when the server stops",
+    () =>
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const { transcripts, dir, commits, reads, memory } = yield* setup({
+          memory: true,
+          scope,
+          runs: [runOf("run-1", 1, "running")],
+        });
+        const saved = snapshot();
+        // A session's end calls it in one uninterruptible step, then its scope closes.
+        yield* transcripts.saveInBackground(saved).pipe(Effect.uninterruptible);
+        yield* tick(0);
+        expect([...memory.keys()]).toEqual([NodePath.join(dir, transcriptFileName(saved, "UTC"))]);
+        expect(reads.count).toBe(1);
+        yield* tick(NOTICE_RETRY_MS);
+        expect(reads.count).toBe(2);
+
+        // Server teardown closes the service's scope: the waiting retry ends.
+        yield* Scope.close(scope, Exit.void);
+        for (let step = 0; step < 4; step += 1) yield* tick(NOTICE_RETRY_MS);
+        expect(reads.count).toBe(2);
+        expect(commits).toEqual([]);
+      }),
+  );
+
   it.effect("succeeds and logs only a stage when the commit fails", () =>
     Effect.gen(function* () {
       const { transcripts, dir, logs, services } = yield* setup({ commitFails: true });
@@ -401,6 +432,7 @@ const bridgeWithTranscripts = (harness: Harness) => {
       Layer.succeed(VoiceTranscripts)({
         progress: (snapshot) => Effect.sync(() => void progress.push(snapshot)),
         save: (snapshot) => Effect.sync(() => void saves.push(snapshot)),
+        saveInBackground: (snapshot) => Effect.sync(() => void saves.push(snapshot)),
       }),
     ),
   );

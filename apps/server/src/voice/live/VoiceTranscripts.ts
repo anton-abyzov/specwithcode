@@ -83,6 +83,11 @@ export interface VoiceTranscriptsShape {
   readonly progress: (snapshot: LiveTranscriptSnapshot) => Effect.Effect<void>;
   /** The session ended: the file, then the notice. Never fails. */
   readonly save: (snapshot: LiveTranscriptSnapshot) => Effect.Effect<void>;
+  /**
+   * `save`, forked into this service's own scope: it outlives the session
+   * that ended, and the notice's retries stop when the server shuts down.
+   */
+  readonly saveInBackground: (snapshot: LiveTranscriptSnapshot) => Effect.Effect<void>;
 }
 
 export class VoiceTranscripts extends Context.Service<VoiceTranscripts, VoiceTranscriptsShape>()(
@@ -160,10 +165,14 @@ export const pruneTranscripts = (dir: string, now: number) =>
     const files = await Promise.all(
       names.map(async (name) => {
         const path = NodePath.join(dir, name);
-        const stat = await NodeFSP.stat(path);
-        return { path, modified: stat.mtimeMs };
+        // Removed since the folder was read (another save's prune): nothing to count.
+        const stat = await NodeFSP.stat(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        });
+        return stat === null ? null : { path, modified: stat.mtimeMs };
       }),
-    );
+    ).then((found) => found.filter((file) => file !== null));
     files.sort((a, b) => b.modified - a.modified);
     const removed = files.filter(
       (file, index) => index >= KEEP_FILES || now - file.modified > KEEP_DAYS * DAY_MS,
@@ -252,6 +261,9 @@ export const makeVoiceTranscripts = (options: {
               written || finished.has(key)
                 ? Effect.void
                 : Effect.logWarning("voice.transcript.failed", { stage: "progress" }),
+            ),
+            Effect.catchCause(() =>
+              Effect.logWarning("voice.transcript.failed", { stage: "progress" }),
             ),
           );
         });
@@ -370,7 +382,12 @@ export const makeVoiceTranscripts = (options: {
         Effect.catchCause(() => Effect.logWarning("voice.transcript.failed", { stage: "save" })),
       );
 
-    return VoiceTranscripts.of({ progress, save });
+    const saveInBackground: VoiceTranscriptsShape["saveInBackground"] = (snapshot) =>
+      // Interruptible even when the caller is not (a session's end is one
+      // uninterruptible step), so closing the scope stops a waiting retry.
+      Effect.forkIn(Effect.interruptible(save(snapshot)), scope).pipe(Effect.asVoid);
+
+    return VoiceTranscripts.of({ progress, save, saveInBackground });
   });
 
 /** The server's transcripts, under `<stateDir>/voice-transcripts/`. */
