@@ -24,6 +24,7 @@ import { allowedDevicesDe } from "./allowedDevices/de";
 import { featureLoadDe } from "./featureLoad/de";
 import { connectAdminFiltersDe } from "./connectAdminFilters/de";
 import { serverListDe } from "./serverList/de";
+import { storageReclaimDe } from "./storageReclaim/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
@@ -42,6 +43,7 @@ export const de: PhraseCatalog = {
   ...featureLoadDe,
   ...connectAdminFiltersDe,
   ...serverListDe,
+  ...storageReclaimDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,
@@ -454,8 +456,8 @@ export const de: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "Erstellt die Worktrees dieses Projekts vom neuesten passenden Branch auf origin statt vom lokalen Branch.",
   "Current version of the application.": "Aktuelle Version der Anwendung.",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "Ordner im Arbeitsordner löschen, in denen sich so viele Tage nichts geändert hat. Ordner, die ein Thread, Projekt, eine Agentensitzung, ein Terminal oder ein laufender Prozess nutzt, bleiben immer erhalten. Gelöschte Ordner werden nirgendwohin kopiert. Aus, bis du es einschaltest.",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "Ordner im Arbeitsordner löschen, in denen sich so viele Tage nichts geändert hat, standardmäßig 14. Ordner, die ein Thread, Projekt, eine Agentensitzung, ein Terminal oder ein laufender Prozess nutzt, bleiben immer erhalten. Ein Ordner mit Medien, großen Dateien oder ungesicherter Git-Arbeit wird nie automatisch gelöscht. Er erscheint unter „Speicherplatz freigeben“, und du entscheidest. Gelöschte Ordner werden nirgendwohin kopiert.",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "Inaktive rotierte Logdateien nach so vielen Tagen löschen. Aktuelle Logs bleiben erhalten.",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -5224,8 +5226,8 @@ export const de: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Diese Verbindung darf den Speicher dieses Rechners nicht ändern.",
   "Delete worktrees of resolved chats": "Worktrees erledigter Chats löschen",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "Entfernt den Worktree eines erledigten oder archivierten Chats nach 2 ruhigen Tagen, sobald darin alles committet und gepusht ist, einschließlich geprüfter von Git ignorierter Build-Ausgaben (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Wenn ein Projekt die automatische Worktree-Bereinigung aktiviert hat, entfernen behaltene fertige Worktrees nach 2 ruhigen Tagen dennoch ungenutzte von Git ignorierte node_modules (Abhängigkeiten beim erneuten Öffnen neu installieren). Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "Entfernt den Worktree eines erledigten oder archivierten Chats nach 2 ruhigen Tagen, sobald darin alles committet und gepusht ist. Ein Chat, der ohne Erledigung beendet wurde, verliert seinen Worktree nach 7 ruhigen Tagen, sobald seine Arbeit gepusht ist. Erzeugte Build-Ausgaben verhindern das Entfernen nie (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated und build-Ordner ohne Medien). Screenshots, Videos und Testergebnisse halten den Ordner weiterhin. Installierte Abhängigkeiten (node_modules) in Worktrees, die 3 Tage ungenutzt sind, werden entfernt, auch wenn der Chat noch offen ist. Installiere die Abhängigkeiten neu, wenn du ihn wieder öffnest. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
   "Its pull request merged.": "Sein Pull Request wurde gemergt.",
   "Its pull request closed and every commit is on the remote.":
     "Sein Pull Request wurde geschlossen und jeder Commit ist auf dem Remote.",

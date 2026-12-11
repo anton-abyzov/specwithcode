@@ -71,6 +71,11 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import { TeamRulesSummary } from "./teamRules.ts";
 import { StorageCleanupPlan, StorageCleanupRunResult } from "./storageCleanupPlan.ts";
+import {
+  StorageReclaim,
+  StorageReclaimRunInput,
+  StorageReclaimRunResult,
+} from "./storageReclaim.ts";
 import { NonNegativeInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   CodexAuthCallbackInput,
@@ -695,6 +700,8 @@ export const WS_METHODS = {
   serverCleanOldAppVersions: "server.cleanOldAppVersions",
   serverGetStorageCleanupPlan: "server.getStorageCleanupPlan",
   serverRunStorageCleanup: "server.runStorageCleanup",
+  serverGetStorageReclaim: "server.getStorageReclaim",
+  serverRunStorageReclaim: "server.runStorageReclaim",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -2196,6 +2203,20 @@ const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup
   error: EnvironmentAuthorizationError,
 });
 
+/** Settings > Machines > Storage's Reclaim view: held, safe and offered per category. Removes nothing. */
+const WsServerGetStorageReclaimRpc = Rpc.make(WS_METHODS.serverGetStorageReclaim, {
+  payload: Schema.Struct({}),
+  success: StorageReclaim,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Removes what the server itself calls safe in one category, or one offered scratch folder. */
+const WsServerRunStorageReclaimRpc = Rpc.make(WS_METHODS.serverRunStorageReclaim, {
+  payload: StorageReclaimRunInput,
+  success: StorageReclaimRunResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -2674,6 +2695,8 @@ export const WsAppVersionsRpcGroup = RpcGroup.make(WsServerCleanOldAppVersionsRp
 export const WsStorageCleanupRpcGroup = RpcGroup.make(
   WsServerGetStorageCleanupPlanRpc,
   WsServerRunStorageCleanupRpc,
+  WsServerGetStorageReclaimRpc,
+  WsServerRunStorageReclaimRpc,
 ).middleware(RpcScopeAuthorization);
 
 /** Messages between linked coordinators (1427); its own group for the same depth reason. */

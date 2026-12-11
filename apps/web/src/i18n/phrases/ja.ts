@@ -24,6 +24,7 @@ import { allowedDevicesJa } from "./allowedDevices/ja";
 import { featureLoadJa } from "./featureLoad/ja";
 import { connectAdminFiltersJa } from "./connectAdminFilters/ja";
 import { serverListJa } from "./serverList/ja";
+import { storageReclaimJa } from "./storageReclaim/ja";
 
 /** Japanese Settings titles and labels. "スレッド" for thread, as in the message catalog. */
 export const ja: PhraseCatalog = {
@@ -42,6 +43,7 @@ export const ja: PhraseCatalog = {
   ...featureLoadJa,
   ...connectAdminFiltersJa,
   ...serverListJa,
+  ...storageReclaimJa,
   ...handoffJa,
   ...iphoneJa,
   ...machineLabelsJa,
@@ -452,8 +454,8 @@ export const ja: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "このプロジェクトのワークツリーを、ローカルブランチではなく origin 上の一致する最新ブランチから作成します。",
   "Current version of the application.": "アプリケーションの現在のバージョンです。",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "作業用フォルダー内で、この日数のあいだ変更がないフォルダーを削除します。スレッド、プロジェクト、エージェントセッション、ターミナル、実行中のプロセスが使っているフォルダーは常に残ります。削除したフォルダーはどこにもコピーされません。オンにするまではオフです。",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "作業用フォルダー内で、この日数のあいだ変更がないフォルダーを削除します。既定は 14 日です。スレッド、プロジェクト、エージェントセッション、ターミナル、実行中のプロセスが使っているフォルダーは常に残ります。メディア、大きなファイル、保存されていない Git の作業を含むフォルダーは自動では削除しません。「空き容量を増やす」に表示されるので、あなたが判断します。削除したフォルダーはどこにもコピーされません。",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "非アクティブなローテーション済みログを、この日数が過ぎたら削除します。現在のログは残ります。",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -5190,8 +5192,8 @@ export const ja: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "この接続では、このマシンのストレージを変更できません。",
   "Delete worktrees of resolved chats": "解決済みチャットのワークツリーを削除",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "解決済みまたはアーカイブ済みのチャットのワークツリーを、検証済みの Git 無視ビルド出力（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）を含め、中身がすべてコミットされプッシュされていて 2 日間動きがなければ削除します。プロジェクトでワークツリーの自動整理が有効な場合、残された完了済みワークツリーでも 2 日間動きがなければ未使用の Git 無視 node_modules は整理されます（再開時は依存関係を再インストールしてください）。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "解決済みまたはアーカイブ済みのチャットのワークツリーは、中身がすべてコミットされプッシュされていて 2 日間動きがなければ削除します。解決されずに終わったチャットのワークツリーは、作業がプッシュされていて 7 日間動きがなければ削除します。生成されたビルド出力が削除を妨げることはありません（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo、DerivedData、.gradle、*.xcodeproj、Generated、メディアを含まない build フォルダー）。スクリーンショット、動画、テスト結果があるとフォルダーは残ります。3 日間使われていないワークツリーの依存関係のインストール（node_modules）は、チャットが開いたままでも削除します。再開したら依存関係を再インストールしてください。ブランチは残るので、再開したチャットはフォルダーを取り戻せます。",
   "Its pull request merged.": "プルリクエストがマージされました。",
   "Its pull request closed and every commit is on the remote.":
     "プルリクエストがクローズされ、すべてのコミットがリモートにあります。",

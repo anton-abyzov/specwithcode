@@ -24,6 +24,7 @@ import { allowedDevicesEs } from "./allowedDevices/es";
 import { featureLoadEs } from "./featureLoad/es";
 import { connectAdminFiltersEs } from "./connectAdminFilters/es";
 import { serverListEs } from "./serverList/es";
+import { storageReclaimEs } from "./storageReclaim/es";
 
 /** Spanish Settings titles and labels. "hilo" for thread, as in the message catalog. */
 export const es: PhraseCatalog = {
@@ -42,6 +43,7 @@ export const es: PhraseCatalog = {
   ...featureLoadEs,
   ...connectAdminFiltersEs,
   ...serverListEs,
+  ...storageReclaimEs,
   ...handoffEs,
   ...iphoneEs,
   ...machineLabelsEs,
@@ -452,8 +454,8 @@ export const es: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "Crea los worktrees de este proyecto desde la rama coincidente más reciente en origin en lugar de la rama local.",
   "Current version of the application.": "Versión actual de la aplicación.",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "Eliminar las carpetas de la carpeta temporal que no hayan cambiado en esta cantidad de días. Las carpetas que usa un hilo, proyecto, sesión de agente, terminal o proceso en ejecución se conservan siempre. Las carpetas eliminadas no se copian a ningún sitio. Desactivado hasta que lo actives.",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "Eliminar las carpetas de la carpeta temporal que no hayan cambiado en esta cantidad de días, 14 de forma predeterminada. Las carpetas que usa un hilo, proyecto, sesión de agente, terminal o proceso en ejecución se conservan siempre. Una carpeta con contenido multimedia, archivos grandes o trabajo de Git sin guardar nunca se elimina automáticamente. Aparece en «Liberar espacio» para que decidas tú. Las carpetas eliminadas no se copian a ningún sitio.",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "Eliminar los archivos de registro rotados inactivos tras esta cantidad de días. Los registros actuales se conservan.",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -5220,8 +5222,8 @@ export const es: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Esta conexión no puede cambiar el almacenamiento de esta máquina.",
   "Delete worktrees of resolved chats": "Eliminar worktrees de chats resueltos",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "Elimina el worktree de un chat resuelto o archivado tras 2 días sin actividad cuando todo lo que contiene tiene commit y está enviado, incluidas las salidas de compilación verificadas ignoradas por Git (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Cuando un proyecto tiene activada la limpieza automática de worktrees, los worktrees terminados que se conservan siguen limpiando node_modules inactivos ignorados por Git tras 2 días sin actividad (reinstala las dependencias si se reabre). La rama se conserva, así que un chat reabierto recupera su carpeta.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "Elimina el worktree de un chat resuelto o archivado tras 2 días sin actividad, cuando todo lo que contiene tiene commit y está enviado. Un chat que terminó sin resolverse pierde su worktree tras 7 días sin actividad, cuando su trabajo está enviado. Las salidas de compilación generadas nunca impiden eliminarlo (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated y carpetas build sin contenido multimedia). Las capturas de pantalla, los vídeos y los resultados de pruebas siguen conservando la carpeta. Las dependencias instaladas (node_modules) en worktrees inactivos durante 3 días se eliminan, aunque el chat siga abierto. Reinstala las dependencias si lo reabres. La rama se conserva, así que un chat reabierto recupera su carpeta.",
   "Its pull request merged.": "Su pull request se fusionó.",
   "Its pull request closed and every commit is on the remote.":
     "Su pull request se cerró y cada commit está en el remoto.",
