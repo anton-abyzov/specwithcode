@@ -99,8 +99,8 @@ function failureToast(title: string, error: unknown) {
 
 /**
  * The per-thread action menu (pin, settle, snooze, rename, copy, delete…) as
- * a self-contained hook, for surfaces other than the sidebar row — today the
- * chat header. Renders through the native context-menu bridge and dispatches
+ * a self-contained hook, for surfaces other than the sidebar row: a thread's
+ * heading (`openMenu`) and the rows of a thread list (`openMenuFor`). Renders through the native context-menu bridge and dispatches
  * through the same mutations the sidebar uses.
  *
  * Unlike the sidebar, settle and snooze here never navigate away: the caller
@@ -176,16 +176,21 @@ export function useThreadActionMenu(input: {
       failureToast(paneWords(personal)("Failed to copy thread ID"), error),
   });
 
-  const openMenu = useCallback(
-    (position: { x: number; y: number }, overflow: ReadonlyArray<ThreadMenuOverflowItem> = []) => {
-      if (threadRef === null) return;
+  const openFor = useCallback(
+    (
+      threadRef: ScopedThreadRef,
+      position: { x: number; y: number },
+      overflow: ReadonlyArray<ThreadMenuOverflowItem>,
+      // Null where the caller has no title editor (a list row): the menu then has no Rename.
+      startRename: (() => void) | null,
+    ): boolean => {
+      const api = readLocalApi();
+      if (!api) return false;
+      // Snapshot at open time — the menu is modal, so state read now is
+      // what the user is looking at.
+      const thread = readThreadShell(threadRef);
+      if (!thread) return false;
       void (async () => {
-        const api = readLocalApi();
-        if (!api) return;
-        // Snapshot at open time — the menu is modal, so state read now is
-        // what the user is looking at.
-        const thread = readThreadShell(threadRef);
-        if (!thread) return;
         const handoffSnapshot = readHandoffModeSnapshot(threadRef.environmentId);
         const now = new Date();
         const supports = {
@@ -226,7 +231,8 @@ export function useThreadActionMenu(input: {
           canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
           isRegeneratingTitle,
           titleLocked: isCoordinatorNamedThread(thread),
-          renameFromHeading: true,
+          renameFromHeading: startRename !== null,
+          renameUnavailable: startRename === null,
           isPersonal: personal,
           isRunning: !threadRuntimeCanArchive(thread.runtime),
           canOpenProjectWindow: canOpenProjectWindowFor(menuProjectKey),
@@ -366,7 +372,7 @@ export function useThreadActionMenu(input: {
             );
             return;
           case "rename":
-            onStartRename();
+            startRename?.();
             return;
           case "regenerate-title":
             if (isRegeneratingTitle || isCoordinatorNamedThread(thread)) return;
@@ -484,6 +490,7 @@ export function useThreadActionMenu(input: {
             return;
         }
       })();
+      return true;
     },
     [
       archiveThread,
@@ -498,7 +505,6 @@ export function useThreadActionMenu(input: {
       handleNewThread,
       logicalProjectKeyByPhysicalKey,
       markThreadUnread,
-      onStartRename,
       pinThread,
       projectCwd,
       projectGroupingSettings,
@@ -508,7 +514,6 @@ export function useThreadActionMenu(input: {
       settleThread,
       snoozeThread,
       startAdversarialReview,
-      threadRef,
       timestampFormat,
       unsettleThread,
       unsnoozeThread,
@@ -516,9 +521,26 @@ export function useThreadActionMenu(input: {
     ],
   );
 
+  const openMenu = useCallback(
+    (position: { x: number; y: number }, overflow: ReadonlyArray<ThreadMenuOverflowItem> = []) => {
+      if (threadRef !== null) openFor(threadRef, position, overflow, onStartRename);
+    },
+    [onStartRename, openFor, threadRef],
+  );
+
+  /**
+   * The same menu for any thread of a list, opened from its row. False when no menu
+   * opens (the thread is not in the live store), so the row keeps its default.
+   */
+  const openMenuFor = useCallback(
+    (target: ScopedThreadRef, position: { x: number; y: number }) =>
+      openFor(target, position, [], null),
+    [openFor],
+  );
+
   const closeMenu = useCallback(() => {
     void readLocalApi()?.contextMenu.close();
   }, []);
 
-  return { openMenu, closeMenu };
+  return { openMenu, openMenuFor, closeMenu };
 }

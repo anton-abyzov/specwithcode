@@ -65,7 +65,10 @@ import type {
   EnvironmentThreadShell,
 } from "@specweave-studio/client-runtime/state/shell";
 import { scopedThreadKey, scopeThreadRef } from "@specweave-studio/client-runtime/environment";
-import { squashAtomCommandFailure } from "@specweave-studio/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@specweave-studio/client-runtime/state/runtime";
 import {
   coordinatorSelectionProblem,
   resolveCoordinatorModelSelection,
@@ -91,6 +94,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { threadEnvironment, useReloadEnvironmentThread } from "../../state/threads";
+import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -283,6 +287,8 @@ function revealLatestCoordinatorMessage(): void {
     { duration: 1200, easing: "ease-out" },
   );
 }
+
+const noRowRename = () => {};
 
 function missingModelMessage(modelsLoading: boolean, personal = false): string {
   return modelsLoading
@@ -766,6 +772,12 @@ export function ProjectWorkspaceSurface({
     [savedModel, coordinatorThreadModel, project, hostSettings, hostProviders],
   );
   const actions = useThreadActions();
+  // One menu for every row of the Threads pane; a row has no title editor, so no Rename.
+  const { openMenuFor: openThreadRowMenu } = useThreadActionMenu({
+    threadRef: null,
+    projectCwd: project.workspaceRoot,
+    onStartRename: noRowRename,
+  });
   const providerEntries = useProviderEntries(project.environmentId);
   // The limit rule moved the coordinator off its saved model; it returns once that has room.
   const savedCoordinatorModel = liveSettings?.coordinatorModelSelection ?? null;
@@ -1464,6 +1476,14 @@ export function ProjectWorkspaceSurface({
       setError(e instanceof Error ? e.message : say("Thread status could not be changed."));
     }
     return result;
+  }
+  async function unpin(thread: EnvironmentThreadShell) {
+    const result = await actions.confirmAndUnpinThread(
+      scopeThreadRef(thread.environmentId, thread.id),
+    );
+    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    const e = squashAtomCommandFailure(result);
+    setError(e instanceof Error ? e.message : say("Thread could not be unpinned."));
   }
   // Resolving the open thread closes it and shows every thread; Reopen keeps it open.
   async function resolveOpenThread(thread: EnvironmentThreadShell) {
@@ -2621,6 +2641,10 @@ export function ProjectWorkspaceSurface({
                   onQueryChange={setFindQuery}
                   onOpen={openThread}
                   onToggleResolved={(thread) => void resolve(thread)}
+                  onThreadMenu={(thread, position) =>
+                    openThreadRowMenu(scopeThreadRef(thread.environmentId, thread.id), position)
+                  }
+                  onUnpin={(thread) => void unpin(thread)}
                   canChangeThread={(thread) =>
                     thread.environmentId === project.environmentId && canOperate && connected
                   }

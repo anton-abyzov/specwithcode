@@ -129,6 +129,16 @@ let shells = recovery
           shell("resolved", "Fix history pagination", { settledOverride: "settled" }),
           shell("archived", "Initial exploration", { archivedAt: "2026-10-08T00:00:00Z" }),
         ];
+// `?pinned`: one pinned thread on a host that pins, so a row's own menu and pin can unpin it.
+const pinnedFixture = new URLSearchParams(window.location.search).has("pinned");
+if (pinnedFixture)
+  shells = shells.map((s) => (s.id === "idle" ? { ...s, pinnedAt: "2026-10-08T00:00:00Z" } : s));
+function pinFixture(ref, pinnedAt) {
+  shells = shells.map((s) => (s.id === ref.threadId ? { ...s, pinnedAt } : s));
+  shellListeners.forEach((notify) => notify());
+  window.__projectCalls.push({ command: pinnedAt === null ? "unpin" : "pin", args: { ref } });
+  return { _tag: "Success", value: undefined };
+}
 const resolutionFixture = new URLSearchParams(window.location.search).has("resolution");
 if (resolutionFixture)
   shells = [
@@ -1017,6 +1027,8 @@ export const threadEnvironment = withFallback({
 export const useThreadActions = () => ({
   settleThread: (ref) => settleFixture(ref, "settled"),
   unsettleThread: (ref) => settleFixture(ref, "active"),
+  pinThread: (ref) => pinFixture(ref, "2026-10-09T00:00:00Z"),
+  confirmAndUnpinThread: (ref) => pinFixture(ref, null),
   unarchiveThread: (ref) => {
     const restored = historyShells.find((s) => s.id === ref.threadId);
     if (restored) {
@@ -1479,7 +1491,10 @@ export const environmentThreadDetails = fixtureAnything("environmentThreadDetail
 export const environmentThreadShells = fixtureAnything("environmentThreadShells");
 export const projectContentSearch = fixtureAnything("projectContentSearch");
 export const readProjects = fixtureAnything("readProjects");
-export const readThreadShell = fixtureAnything("readThreadShell");
+export const readThreadShell = pinnedFixture
+  ? (ref) =>
+      shells.find((s) => s.environmentId === ref.environmentId && s.id === ref.threadId) ?? null
+  : fixtureAnything("readThreadShell");
 export const useThreadShell = (ref) =>
   useThreadShells().find(
     (shell) => shell.environmentId === ref?.environmentId && shell.id === ref?.threadId,
@@ -1487,7 +1502,9 @@ export const useThreadShell = (ref) =>
 export const readEnvironmentSupportsAutoSettleOptOut = fixtureAnything(
   "readEnvironmentSupportsAutoSettleOptOut",
 );
-export const readEnvironmentSupportsPinning = fixtureAnything("readEnvironmentSupportsPinning");
+export const readEnvironmentSupportsPinning = pinnedFixture
+  ? () => true
+  : fixtureAnything("readEnvironmentSupportsPinning");
 export const readEnvironmentSupportsSettlement = fixtureAnything(
   "readEnvironmentSupportsSettlement",
 );
