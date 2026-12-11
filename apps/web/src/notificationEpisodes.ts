@@ -4,6 +4,7 @@ const memory = new Map<
   string,
   { active: boolean; id: string | null; revision: number; at: number }
 >();
+let lastRaw: string | null | undefined;
 
 /** A shared transition identity, never the shell revision itself. Serialized across clients. */
 export async function observeNotificationEpisode(
@@ -14,20 +15,24 @@ export async function observeNotificationEpisode(
 ): Promise<string | null> {
   const run = () => {
     try {
-      const entries: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "[]");
-      if (Array.isArray(entries))
-        for (const entry of entries) {
-          if (
-            Array.isArray(entry) &&
-            typeof entry[0] === "string" &&
-            entry[1] &&
-            typeof entry[1].active === "boolean" &&
-            (typeof entry[1].id === "string" || entry[1].id === null) &&
-            typeof entry[1].revision === "number" &&
-            typeof entry[1].at === "number"
-          )
-            memory.set(entry[0], entry[1]);
-        }
+      const raw = window.localStorage.getItem(KEY);
+      if (raw !== lastRaw) {
+        const entries: unknown = JSON.parse(raw ?? "[]");
+        if (Array.isArray(entries))
+          for (const entry of entries) {
+            if (
+              Array.isArray(entry) &&
+              typeof entry[0] === "string" &&
+              entry[1] &&
+              typeof entry[1].active === "boolean" &&
+              (typeof entry[1].id === "string" || entry[1].id === null) &&
+              typeof entry[1].revision === "number" &&
+              typeof entry[1].at === "number"
+            )
+              memory.set(entry[0], entry[1]);
+          }
+        lastRaw = raw;
+      }
     } catch {
       /* session-only when storage is unavailable */
     }
@@ -55,7 +60,9 @@ export async function observeNotificationEpisode(
     memory.clear();
     for (const [key, value] of entries) memory.set(key, value);
     try {
-      window.localStorage.setItem(KEY, JSON.stringify(entries));
+      const serialized = JSON.stringify(entries);
+      window.localStorage.setItem(KEY, serialized);
+      lastRaw = serialized;
     } catch {
       /* session only */
     }
@@ -68,4 +75,5 @@ export async function observeNotificationEpisode(
 
 export function __resetNotificationEpisodesForTests() {
   memory.clear();
+  lastRaw = undefined;
 }

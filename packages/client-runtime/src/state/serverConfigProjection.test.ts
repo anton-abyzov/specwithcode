@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import {
   applyServerConfigProjection,
   type ServerConfigProjection,
+  stripServerConfigForCache,
   withCopilotProviderIcons,
 } from "./serverConfigProjection.ts";
 
@@ -127,5 +128,40 @@ describe("storage status", () => {
       storageAfter([snapshot({ storage: low }), snapshot({ serverVersion: "1.0.40" })]),
     ).toBeUndefined();
     expect(storageAfter([snapshot({ storage: low }), snapshot({}, "env-other")])).toBeUndefined();
+  });
+});
+
+describe("stripServerConfigForCache", () => {
+  it("drops ephemeral themes, usage sources, and workspace snapshots while keeping provider skills", () => {
+    const base = {
+      providers: [
+        {
+          instanceId: "claude",
+          driver: "claudeAgent",
+          skills: [{ name: "machine-skill", path: "/skills/SKILL.md", enabled: true }],
+          slashCommands: [{ name: "compact" }],
+          workspaceSnapshots: [
+            {
+              cwd: "/repo-a",
+              checkedAt: "2026-12-11T00:00:00.000Z",
+              skills: [],
+              slashCommands: [],
+            },
+          ],
+        },
+        { instanceId: "codex", driver: "codex", skills: [], slashCommands: [] },
+      ],
+      environmentThemes: [{ id: "t1" }],
+      usageLimitSources: [{ id: "u1" }],
+    } as unknown as ServerConfig;
+
+    const stripped = stripServerConfigForCache(base);
+    expect(stripped.environmentThemes).toBeUndefined();
+    expect(stripped.usageLimitSources).toBeUndefined();
+    expect(stripped.providers[0]?.workspaceSnapshots).toBeUndefined();
+    expect(stripped.providers[0]?.skills).toEqual(base.providers[0]?.skills);
+    expect(stripped.providers[0]?.slashCommands).toEqual(base.providers[0]?.slashCommands);
+    expect(stripped.providers[1]).toBe(base.providers[1]);
+    expect(stripServerConfigForCache(stripped)).toBe(stripped);
   });
 });
