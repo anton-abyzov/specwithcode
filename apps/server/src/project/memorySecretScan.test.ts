@@ -133,6 +133,7 @@ describe("containsMemorySecret: provider token prefixes", () => {
     ["GitHub classic token", fakeToken("gh" + "p_", "a1B2", 9)],
     ["GitHub fine-grained token", fakeToken("github" + "_pat_", "a1B2", 8)],
     ["Slack bot token", fakeToken("xo" + "xb-", "12345-", 3)],
+    ["Slack refresh token", fakeToken("xo" + "xe-", "12345-", 3)],
     ["Google API key", fakeToken("AI" + "za", "Sy1B2c3D4e", 4)],
     ["AWS access key id", fakeToken("AK" + "IA", "ABCD2345", 2)],
     ["Google OAuth access token", fakeToken("ya" + "29.", "a1B2c3D4", 4)],

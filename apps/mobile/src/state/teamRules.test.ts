@@ -17,6 +17,7 @@ import {
   routineFailureText,
   routineRuntimeModeLock,
   sharedRuntimeModeLock,
+  teamRulesRows,
   teamRulesStateOf,
   threadCarriedCeiling,
   threadRuntimeModeLock,
@@ -154,6 +155,16 @@ describe("Team rules section", () => {
     expect(chromeOffNote([{ teamRules: active({ tools: { chrome: false } }) }])).toBe(
       "Agent use of Chrome is off. Set by Acme IT.",
     );
+  });
+
+  it("shows each tool the rules turn off, Slack included", () => {
+    expect(
+      teamRulesRows(active({ tools: { google: false, telegram: false, slack: false } })),
+    ).toEqual([
+      { title: "Google accounts", value: "Off" },
+      { title: "Telegram", value: "Off" },
+      { title: "Slack", value: "Off" },
+    ]);
   });
 });
 

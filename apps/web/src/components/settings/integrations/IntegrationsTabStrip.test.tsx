@@ -30,7 +30,7 @@ vi.mock("../SettingsScopeContext", () => ({
   }),
 }));
 
-import { IntegrationsMachineState } from "./IntegrationsTabStrip";
+import { IntegrationsMachineState, IntegrationsTabStrip } from "./IntegrationsTabStrip";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null;
@@ -164,4 +164,23 @@ describe("IntegrationsMachineState", () => {
       expect(shown.textContent).toBe("rows");
     },
   );
+});
+
+describe("IntegrationsTabStrip", () => {
+  it("offers Slack as the fifth tab, drawn with Slack's own mark", () => {
+    const shown = render(<IntegrationsTabStrip current="slack" />);
+    const tabs = [...shown.querySelectorAll('[role="tab"]')];
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Agent access",
+      "MCP servers",
+      "Devices",
+      "Preview and recording",
+      "Slack",
+    ]);
+    const slack = shown.querySelector("#integrations-tab-slack")!;
+    expect(slack.getAttribute("aria-selected")).toBe("true");
+    expect(slack.querySelector('svg[data-brand-logo="slack"]')!.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+  });
 });

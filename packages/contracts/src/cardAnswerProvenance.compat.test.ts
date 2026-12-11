@@ -17,7 +17,16 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import { AccessRequestAnswerInput } from "./accessRequest.ts";
-import { CardAnswerProvenance } from "./cardAnswerProvenance.ts";
+import {
+  CardAnswerProvenance,
+  GMAIL_SEND_DECLINE,
+  isGmailSendCard,
+  isPersonOnlyQuestionCard,
+  isPersonOnlyQuestionDecline,
+  isSlackSendCard,
+  personOnlyAnswersAccept,
+  SLACK_SEND_DECLINE,
+} from "./cardAnswerProvenance.ts";
 import { SecretRequestAnswerInput } from "./secretRequest.ts";
 import {
   OrchestrationV2Command,
@@ -453,4 +462,32 @@ describe("a client command", () => {
       ).toThrow();
     },
   );
+});
+
+describe("a Slack send card (1769 AC-05)", () => {
+  const slackCard = "slack-send:v1:thread-1:abc123";
+
+  it.each([slackCard, `update-reopen:${slackCard}`, `update-reopen:update-reopen:${slackCard}`])(
+    "is person-only as %s",
+    (requestId) => {
+      expect(isSlackSendCard(requestId)).toBe(true);
+      expect(isPersonOnlyQuestionCard(requestId)).toBe(true);
+      expect(isGmailSendCard(requestId)).toBe(false);
+    },
+  );
+
+  it("needs a person for Send, and lets anyone decline", () => {
+    expect(personOnlyAnswersAccept(slackCard, { send: "Send" })).toBe(true);
+    expect(personOnlyAnswersAccept(slackCard, { send: SLACK_SEND_DECLINE })).toBe(false);
+    expect(isPersonOnlyQuestionDecline(slackCard, SLACK_SEND_DECLINE)).toBe(true);
+    expect(isPersonOnlyQuestionDecline(slackCard, "Decline")).toBe(false);
+  });
+
+  it("keeps a Gmail send card's rule as it was", () => {
+    const gmailCard = "gmail-send:v2:thread-1:abc123";
+    expect(isSlackSendCard(gmailCard)).toBe(false);
+    expect(isPersonOnlyQuestionCard(gmailCard)).toBe(true);
+    expect(personOnlyAnswersAccept(gmailCard, { send: GMAIL_SEND_DECLINE })).toBe(false);
+    expect(personOnlyAnswersAccept(gmailCard, { send: "Send" })).toBe(true);
+  });
 });

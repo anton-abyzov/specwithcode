@@ -41,6 +41,7 @@ data class TeamRulesSummary(
         @Serializable(with = LenientBool::class) val computerUse: Boolean? = null,
         @Serializable(with = LenientBool::class) val google: Boolean? = null,
         @Serializable(with = LenientBool::class) val telegram: Boolean? = null,
+        @Serializable(with = LenientBool::class) val slack: Boolean? = null,
     )
 }
 

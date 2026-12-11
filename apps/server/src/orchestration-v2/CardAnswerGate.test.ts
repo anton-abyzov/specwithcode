@@ -20,6 +20,11 @@ import {
   QUESTION_ID as CLOUD_DELETE_QUESTION_ID,
 } from "../mcp/toolkits/chrome/cloudDeleteApproval.ts";
 import { isGmailSendRequestId, SKIP_LABEL } from "../mcp/toolkits/google/sendApproval.ts";
+import {
+  messageQuestionId as slackQuestionId,
+  SKIP_LABEL as SLACK_SKIP_LABEL,
+  sendRequestId as slackSendRequestId,
+} from "../mcp/toolkits/slack/sendApproval.ts";
 import { PROJECT_ACTION_REQUEST_PREFIX } from "../project/projectActionRequestId.ts";
 import {
   acceptRuleOf,
@@ -108,6 +113,11 @@ const question = cardOf("ask", "user_input");
 const projectAction = cardOf("project-action:archive:1", "user_input");
 const cloudDelete = cardOf("update-reopen:cloud-delete:v1:thread%3Aa:0123abcd:1", "user_input");
 const gmailSend = cardOf("update-reopen:update-reopen:gmail-send:v2:thread%3Aa:0123", "user_input");
+const slackSend = cardOf(
+  `update-reopen:${slackSendRequestId("thread:a", "a".repeat(64))}`,
+  "user_input",
+);
+const slackQuestion = slackQuestionId("a".repeat(64));
 
 const accepts = ["accept", "acceptForSession", "acceptAlways"] as const;
 const declines = ["decline", "cancel"] as const;
@@ -207,6 +217,43 @@ describe("CardAnswerGate", () => {
       }
     }
     assert.isFalse(cardAnswerAllowed(gmailSend, { decision: "accept" }, agent));
+  });
+
+  it("takes a Slack send only from the person, and its decline from anyone (1769)", () => {
+    assert.equal(acceptRuleOf(slackSend), "person");
+    assert.equal(
+      acceptRuleOf(cardOf(slackSendRequestId("t", "b".repeat(64)), "user_input")),
+      "person",
+    );
+    for (const answers of [
+      { [slackQuestion]: "Send" },
+      { [slackQuestion]: ["Send"] },
+      { [slackQuestion]: "send it, but say Friday" },
+    ]) {
+      assert.isTrue(cardAnswerAllowed(slackSend, { answers }, person));
+      // Full access (system), an agent, another machine and a missing provenance cannot.
+      for (const answeredBy of [system, fleetWindow, agent, undefined]) {
+        assert.isFalse(cardAnswerAllowed(slackSend, { answers }, answeredBy));
+        assert.isFalse(cardAnswerAllowed(slackSend, { decision: "cancel", answers }, answeredBy));
+      }
+    }
+    assert.isFalse(cardAnswerAllowed(slackSend, { decision: "accept" }, agent));
+    for (const answeredBy of everyone) {
+      assert.isTrue(
+        cardAnswerAllowed(
+          slackSend,
+          { answers: { [slackQuestion]: SLACK_SKIP_LABEL } },
+          answeredBy,
+        ),
+      );
+      assert.isTrue(
+        cardAnswerAllowed(
+          slackSend,
+          { answers: { [slackQuestion]: [SLACK_SKIP_LABEL] } },
+          answeredBy,
+        ),
+      );
+    }
   });
 
   it("lets only a person allow a cloud-delete click, and anyone refuse it (1679)", () => {

@@ -49,3 +49,11 @@ map its driver kind or registry id.
 The Android app draws the iPhone's marks (`apps/ios/.../ProviderMarks.xcassets`)
 as 96 px PNG copies in `apps/android/app/src/main/res/drawable-nodpi/provider_<brand>.png`,
 through `ProviderMark.kt`; see `apps/android/README.md` for adding a brand there.
+
+## Integration marks
+
+Integrations other than providers draw their own mark from `apps/web/src/components/Icons.tsx`.
+
+| Brand | Source                                                                                                                      |
+| ----- | --------------------------------------------------------------------------------------------------------------------------- |
+| Slack | Four-colour hash mark, #36C5F0 #2EB67D #ECB22E #E01E5A (Wikimedia Commons `Slack_icon_2019.svg`), checked December 11, 2026 |

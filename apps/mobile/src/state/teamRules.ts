@@ -164,6 +164,7 @@ export function teamRulesRows(summary: TeamRulesSummary): ReadonlyArray<TeamRule
     ...off("Agent use of this computer", teamRulesToolOff(state, "computerUse")),
     ...off("Google accounts", teamRulesToolOff(state, "google")),
     ...off("Telegram", teamRulesToolOff(state, "telegram")),
+    ...off("Slack", teamRulesToolOff(state, "slack")),
     ...(summary.connections === undefined
       ? []
       : [{ title: "Approved connections", value: listed(summary.connections) ?? "None" }]),

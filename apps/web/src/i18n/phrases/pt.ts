@@ -16,6 +16,7 @@ import { helperChatsPt } from "./helperChats/pt";
 import { skillInstallScopePt } from "./skillInstallScope/pt";
 import { accountConnectorsPt } from "./accountConnectors/pt";
 import { mcpSignInPt } from "./mcpSignIn/pt";
+import { slackPt } from "./slack/pt";
 import { deviceStepsPt } from "./deviceSteps/pt";
 import { previewUnreachablePt } from "./previewUnreachable/pt";
 import { guidedAddPt } from "./guidedAdd/pt";
@@ -36,6 +37,7 @@ export const pt: PhraseCatalog = {
   ...skillInstallScopePt,
   ...accountConnectorsPt,
   ...mcpSignInPt,
+  ...slackPt,
   ...deviceStepsPt,
   ...previewUnreachablePt,
   ...guidedAddPt,

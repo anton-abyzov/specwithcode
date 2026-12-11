@@ -19,6 +19,7 @@ import { MACHINE_TOOLS_RPC_METHODS } from "./machineTools.ts";
 import { CLOUD_ENVIRONMENT_RPC_METHODS } from "./cloudEnvironment.ts";
 import { PROJECT_CREDENTIALS_RPC_METHODS } from "./projectCredentials.ts";
 import { PROJECT_SYNC_RPC_METHODS } from "./projectSync.ts";
+import { SLACK_RPC_METHODS } from "./slack.ts";
 import { DOCUMENT_SESSION_RPC_METHODS } from "./documentSession.ts";
 import { VOICE_CONVERSE_RPC_METHODS, VOICE_RPC_SCOPES } from "./voiceMethods.ts";
 
@@ -348,6 +349,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.googleAccountRemove]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountSetLabel]: AuthSettingsWriteScope,
   [WS_METHODS.googleAccountDrivePicker]: AuthSettingsWriteScope,
+  // Slack (1769): every change to the sign-in or a project's access; status is a read.
+  [SLACK_RPC_METHODS.slackConfigureClient]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackStartSignIn]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackCompleteSignIn]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackSetProjectAccess]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackDisconnect]: AuthSettingsWriteScope,
+  [SLACK_RPC_METHODS.slackRemove]: AuthSettingsWriteScope,
   // "Use my Persi on this machine" (1448 D-12): the switch, what it shows and its undo.
   [WS_METHODS.personalLinkSetShared]: AuthSettingsWriteScope,
   [WS_METHODS.personalLinkShareStatus]: AuthSettingsWriteScope,

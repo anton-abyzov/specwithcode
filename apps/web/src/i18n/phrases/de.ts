@@ -16,6 +16,7 @@ import { helperChatsDe } from "./helperChats/de";
 import { skillInstallScopeDe } from "./skillInstallScope/de";
 import { accountConnectorsDe } from "./accountConnectors/de";
 import { mcpSignInDe } from "./mcpSignIn/de";
+import { slackDe } from "./slack/de";
 import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
@@ -36,6 +37,7 @@ export const de: PhraseCatalog = {
   ...skillInstallScopeDe,
   ...accountConnectorsDe,
   ...mcpSignInDe,
+  ...slackDe,
   ...deviceStepsDe,
   ...previewUnreachableDe,
   ...guidedAddDe,

@@ -73,6 +73,7 @@ data class TeamRulesInfo(
             add("Agent use of this computer", off(summary.tools?.computerUse))
             add("Google accounts", off(summary.tools?.google))
             add("Telegram", off(summary.tools?.telegram))
+            add("Slack", off(summary.tools?.slack))
             return rows
         }
     }

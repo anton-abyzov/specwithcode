@@ -754,6 +754,11 @@ it.effect.each([
     card: "a cloud-delete confirm card",
     requestId: "cloud-delete:v1:full-access-thread:0123abcd:1",
   },
+  { card: "a Slack send card", requestId: "slack-send:v1:full-access-thread:0123abcd" },
+  {
+    card: "a reopened Slack send card",
+    requestId: "update-reopen:slack-send:v1:full-access-thread:0123abcd",
+  },
 ])("an agent cannot answer $card", ({ requestId }) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

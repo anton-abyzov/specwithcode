@@ -1,10 +1,11 @@
 import { AuthSettingsWriteScope, type AuthEnvironmentScope } from "@specweave-studio/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { CircleDotIcon, LayoutGridIcon, MonitorIcon, SmartphoneIcon } from "lucide-react";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 
 import { useTx } from "../../../i18n";
 import { cn } from "../../../lib/utils";
+import { SlackIcon } from "../../Icons";
 import { hostDownNote, hostReachOr, machineReachWords } from "../../../lib/machineStatus";
 import { useEnvironmentScopeAccess } from "../../../state/session";
 import { useSettingsScope } from "../SettingsScopeContext";
@@ -15,11 +16,15 @@ import {
   type IntegrationsTabId,
 } from "./integrationsTabs";
 
-const TAB_ICONS: Readonly<Record<IntegrationsTabId, typeof MonitorIcon>> = {
+/** Lucide glyphs, and Slack's own mark for its tab. */
+const TAB_ICONS: Readonly<
+  Record<IntegrationsTabId, ComponentType<{ readonly className?: string; "aria-hidden"?: boolean }>>
+> = {
   access: MonitorIcon,
   mcp: LayoutGridIcon,
   devices: SmartphoneIcon,
   preview: CircleDotIcon,
+  slack: SlackIcon,
 };
 
 const tabElementId = (id: IntegrationsTabId) => `integrations-tab-${id}`;

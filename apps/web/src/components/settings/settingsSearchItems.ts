@@ -964,6 +964,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["agent opens browser device simulator pop into view hide"],
   },
   {
+    id: "slack",
+    title: "Slack",
+    to: "/settings/integrations",
+    searchTerms: [
+      "slack workspace channels threads messages search read send team chat oauth sign in client id app manifest",
+    ],
+  },
+  {
+    id: "slack-project-access",
+    title: "Slack project access",
+    to: "/settings/integrations",
+    // The project switches show only once a workspace is connected.
+    targetId: "slack",
+    searchTerms: ["slack projects agents search read send approval switches"],
+  },
+  {
     id: "automatic-pull",
     title: "Refresh upstreams at startup",
     to: "/settings/source-control",

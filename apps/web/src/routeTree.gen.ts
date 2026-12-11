@@ -59,6 +59,7 @@ import { Route as DesignDesignKeyRouteImport } from './routes/design.$designKey'
 import { Route as ArtifactAppInstallIdRouteImport } from './routes/artifact-app.$installId'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as SettingsIntegrationsIndexRouteImport } from './routes/settings.integrations.index'
+import { Route as SettingsIntegrationsSlackRouteImport } from './routes/settings.integrations.slack'
 import { Route as SettingsIntegrationsPreviewRouteImport } from './routes/settings.integrations.preview'
 import { Route as SettingsIntegrationsMcpRouteImport } from './routes/settings.integrations.mcp'
 import { Route as SettingsIntegrationsDevicesRouteImport } from './routes/settings.integrations.devices'
@@ -318,6 +319,12 @@ const SettingsIntegrationsIndexRoute =
     path: '/',
     getParentRoute: () => SettingsIntegrationsRoute,
   } as any)
+const SettingsIntegrationsSlackRoute =
+  SettingsIntegrationsSlackRouteImport.update({
+    id: '/slack',
+    path: '/slack',
+    getParentRoute: () => SettingsIntegrationsRoute,
+  } as any)
 const SettingsIntegrationsPreviewRoute =
   SettingsIntegrationsPreviewRouteImport.update({
     id: '/preview',
@@ -414,6 +421,7 @@ export interface FileRoutesByFullPath {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations/': typeof SettingsIntegrationsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -471,6 +479,7 @@ export interface FileRoutesByTo {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations': typeof SettingsIntegrationsIndexRoute
 }
 export interface FileRoutesById {
@@ -531,6 +540,7 @@ export interface FileRoutesById {
   '/settings/integrations/devices': typeof SettingsIntegrationsDevicesRoute
   '/settings/integrations/mcp': typeof SettingsIntegrationsMcpRoute
   '/settings/integrations/preview': typeof SettingsIntegrationsPreviewRoute
+  '/settings/integrations/slack': typeof SettingsIntegrationsSlackRoute
   '/settings/integrations/': typeof SettingsIntegrationsIndexRoute
 }
 export interface FileRouteTypes {
@@ -591,6 +601,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/slack'
     | '/settings/integrations/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -648,6 +659,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/slack'
     | '/settings/integrations'
   id:
     | '__root__'
@@ -707,6 +719,7 @@ export interface FileRouteTypes {
     | '/settings/integrations/devices'
     | '/settings/integrations/mcp'
     | '/settings/integrations/preview'
+    | '/settings/integrations/slack'
     | '/settings/integrations/'
   fileRoutesById: FileRoutesById
 }
@@ -1079,6 +1092,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsIntegrationsIndexRouteImport
       parentRoute: typeof SettingsIntegrationsRoute
     }
+    '/settings/integrations/slack': {
+      id: '/settings/integrations/slack'
+      path: '/slack'
+      fullPath: '/settings/integrations/slack'
+      preLoaderRoute: typeof SettingsIntegrationsSlackRouteImport
+      parentRoute: typeof SettingsIntegrationsRoute
+    }
     '/settings/integrations/preview': {
       id: '/settings/integrations/preview'
       path: '/preview'
@@ -1165,6 +1185,7 @@ interface SettingsIntegrationsRouteChildren {
   SettingsIntegrationsDevicesRoute: typeof SettingsIntegrationsDevicesRoute
   SettingsIntegrationsMcpRoute: typeof SettingsIntegrationsMcpRoute
   SettingsIntegrationsPreviewRoute: typeof SettingsIntegrationsPreviewRoute
+  SettingsIntegrationsSlackRoute: typeof SettingsIntegrationsSlackRoute
   SettingsIntegrationsIndexRoute: typeof SettingsIntegrationsIndexRoute
 }
 
@@ -1173,6 +1194,7 @@ const SettingsIntegrationsRouteChildren: SettingsIntegrationsRouteChildren = {
   SettingsIntegrationsDevicesRoute: SettingsIntegrationsDevicesRoute,
   SettingsIntegrationsMcpRoute: SettingsIntegrationsMcpRoute,
   SettingsIntegrationsPreviewRoute: SettingsIntegrationsPreviewRoute,
+  SettingsIntegrationsSlackRoute: SettingsIntegrationsSlackRoute,
   SettingsIntegrationsIndexRoute: SettingsIntegrationsIndexRoute,
 }
 

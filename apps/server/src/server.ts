@@ -2,6 +2,13 @@
 // the server's layer graph in, and further down the checker reports `ProjectService` as
 // unprovided at `runServer`, which it does not for the same graph in this order.
 import * as LooseFileGrantHttp from "./project/LooseFileGrantHttp.ts";
+// Slack (1769) for the same reason: imported further down, the checker reports
+// `ProjectActionRequests` and `ProjectService` as unprovided at `runServer`.
+import * as SlackAccountService from "./integrations/slack/SlackAccountService.ts";
+import * as SlackApi from "./integrations/slack/SlackApi.ts";
+import * as SlackOAuthRoute from "./integrations/slack/slackOAuthRoute.ts";
+import * as SlackSendApproval from "./integrations/slack/SlackSendApproval.ts";
+import * as SlackSendCards from "./mcp/toolkits/slack/sendApproval.ts";
 import * as CoordinatorMessageOutbox from "./project/CoordinatorMessageOutbox.ts";
 import * as CoordinatorMessageRpc from "./project/CoordinatorMessageRpc.ts";
 import * as AssistantReachRpc from "./project/AssistantReachRpc.ts";
@@ -1055,6 +1062,18 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(RuntimeLayer.layerEventSink),
   ),
+  // Slack (1769): search, read and approved sends in the person's own workspace, for the
+  // projects they turn it on for. Its RPC handlers are registered here, not in ws.ts.
+  // The frozen copies behind send cards go when their card closes or after two days.
+  Layer.merge(
+    SlackAccountService.layerRpcHandlers,
+    Layer.effectDiscard(SlackSendCards.startSendApprovalCleanup),
+  ).pipe(
+    Layer.provideMerge(SlackSendApproval.layer),
+    Layer.provideMerge(SlackAccountService.layer.pipe(Layer.provide(SlackApi.layer))),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(RuntimeLayer.layerEventSink),
+  ),
   // Subscribes to `account.rate-limits.updated` so usage bars track live
   // telemetry instead of waiting for the next status probe.
   ProviderUsageLimitsIngestion.layer,
@@ -1284,7 +1303,8 @@ const layerMakeRoutes = Layer.mergeAll(
     WindowVouchHttp.routeLayer,
     GitHubCredentialRoute.routeLayer,
     GoogleOAuthRoute.layer,
-    GoogleOAuthRoute.pickerLayer,
+    // Slack's sign-in callback beside Google's picker, as one entry (see the note below).
+    Layer.merge(GoogleOAuthRoute.pickerLayer, SlackOAuthRoute.layer),
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     // Two routes that answer only the desktop app, as one entry: this list is at the
