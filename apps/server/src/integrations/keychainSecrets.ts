@@ -113,6 +113,14 @@ export const makeKeychainStore = (input: {
     );
   };
 
+  const remove = (key: string) => {
+    const account = accountFor(key);
+    if (account === null) return Effect.succeed(true);
+    return runSecurity(["delete-generic-password", "-s", service, "-a", account]).pipe(
+      Effect.map(({ code }) => code === 0 || code === 44),
+    );
+  };
+
   return {
     available: true,
     get,
@@ -124,17 +132,14 @@ export const makeKeychainStore = (input: {
         ["-i"],
         `add-generic-password -U -s ${quote(service)} -a ${quote(account)} -w ${encoded}\n`,
       ).pipe(
-        Effect.andThen(get(key)),
-        Effect.map((stored) => stored === value),
+        Effect.flatMap(({ code }) => {
+          if (code !== 0) return Effect.succeed(false);
+          // `security -i` can exit 0 when the command it read failed, so only the readback counts.
+          return get(key).pipe(Effect.map((stored) => stored === value));
+        }),
       );
     },
-    remove: (key) => {
-      const account = accountFor(key);
-      if (account === null) return Effect.succeed(true);
-      return runSecurity(["delete-generic-password", "-s", service, "-a", account]).pipe(
-        Effect.map(({ code }) => code === 0 || code === 44),
-      );
-    },
+    remove,
   };
 };
 
@@ -143,10 +148,16 @@ export type KeychainSecretLocation = "keychain" | "file";
 
 /**
  * Wraps Keychain + fallback `ServerSecretStore` for one integration's secrets:
- * - Reads Keychain first; if found only in `ServerSecretStore` and Keychain is
- *   available, migrates into Keychain and removes the plaintext `.bin` file.
- * - Writes to Keychain when available (removing any legacy plaintext file),
- *   falling back to `ServerSecretStore` when Keychain is unavailable.
+ * - A copy in `ServerSecretStore` is read first. A Keychain write removes that
+ *   file, so a file that exists is either an older install's copy or a value
+ *   the Keychain refused, and in both cases it is the newest one. When the
+ *   Keychain is available the read moves it there and removes the file.
+ * - Writes to Keychain when available (removing any plaintext file), falling
+ *   back to `ServerSecretStore` when the Keychain is unavailable or refuses.
+ *   After a refused write the value is saved to the file first, and only then
+ *   is the Keychain's copy (older, or unverified) dropped when it can be.
+ *   When the file cannot be removed after a Keychain write, it is overwritten
+ *   with the new value, because the file is the copy that is read first.
  * - Removes from both Keychain and `ServerSecretStore`.
  */
 export const makeKeychainSecretStorage = (input: {
@@ -158,21 +169,22 @@ export const makeKeychainSecretStorage = (input: {
   const decoder = new TextDecoder();
   const read = (name: string) =>
     Effect.gen(function* () {
-      if (keychain.available) {
-        const fromKeychain = yield* keychain.get(name).pipe(Effect.orElseSucceed(() => null));
-        if (fromKeychain !== null) return Option.some(fromKeychain);
-      }
       const fromFile = yield* secrets.get(name).pipe(
         Effect.map(Option.map((bytes) => decoder.decode(bytes))),
         Effect.orElseSucceed(() => Option.none<string>()),
       );
-      if (Option.isSome(fromFile) && keychain.available) {
-        const migrated = yield* keychain
-          .set(name, fromFile.value)
-          .pipe(Effect.orElseSucceed(() => false));
-        if (migrated) yield* secrets.remove(name).pipe(Effect.ignore);
+      if (Option.isSome(fromFile)) {
+        if (keychain.available) {
+          const migrated = yield* keychain
+            .set(name, fromFile.value)
+            .pipe(Effect.orElseSucceed(() => false));
+          if (migrated) yield* secrets.remove(name).pipe(Effect.ignore);
+        }
+        return fromFile;
       }
-      return fromFile;
+      if (!keychain.available) return Option.none<string>();
+      const fromKeychain = yield* keychain.get(name).pipe(Effect.orElseSucceed(() => null));
+      return Option.fromNullishOr(fromKeychain);
     });
 
   const write = (name: string, value: string) =>
@@ -180,11 +192,19 @@ export const makeKeychainSecretStorage = (input: {
       if (keychain.available) {
         const stored = yield* keychain.set(name, value).pipe(Effect.orElseSucceed(() => false));
         if (stored) {
-          yield* secrets.remove(name).pipe(Effect.ignore);
-          return "keychain" as KeychainSecretLocation;
+          const fileGone = yield* secrets.remove(name).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          );
+          if (fileGone) return "keychain" as KeychainSecretLocation;
+          // The file is read first, so one that stays must not hold an older value.
+          yield* secrets.set(name, encoder.encode(value));
+          return "file" as KeychainSecretLocation;
         }
       }
       yield* secrets.set(name, encoder.encode(value));
+      // Only now that the value is saved: the Keychain may hold the one it replaces.
+      if (keychain.available) yield* keychain.remove(name).pipe(Effect.ignore);
       return "file" as KeychainSecretLocation;
     });
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A Slack or Google sign-in is no longer lost after the macOS Keychain refuses a write.** When the login Keychain was locked or denied access while a token changed, the new token went to the app's secret file but the old one stayed in the Keychain, and the next start read the old one. The app now reads the file copy first, moves it into the Keychain when it can, and drops a Keychain copy it could not verify.
+
 - **Slack: a channel read now says when Slack's plan hides older messages.** On a free Slack plan, Slack returns only about the last 90 days, so a channel with older messages could read as empty. `studio_slack_read_channel` now sets `historyLimited` and adds a notice, so an agent no longer reports such a channel as empty. The send check also confirms the channel was found in the workspace the card was made for before the approval is used up.
 
 - Settings shows each phone once when it has both Persi and Persi Dev, or an earlier install, and each app can still be removed on its own. The phone's row lists one line per app with its version, when it was last seen and its own **Remove**, and Settings > Machines counts the phone once ("Phone: 1 linked"). Phones group only once their apps update to send the phone hint; until then each install keeps its own row.
