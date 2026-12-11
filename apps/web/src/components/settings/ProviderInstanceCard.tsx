@@ -40,7 +40,7 @@ import {
 } from "@specweave-studio/shared/model";
 import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { normalizeProviderAccentColor } from "../../providerInstances";
+import { isDefaultProviderInstance, normalizeProviderAccentColor } from "../../providerInstances";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
@@ -803,7 +803,11 @@ export function ProviderInstanceCard({
           : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
       }
       openModelPreset={openModelPresetOfEnvironment(instance.environment)?.id}
-      showBadge={Boolean(accentColor)}
+      // Same rule as the composer: the default instance is what a bare logo means (1798).
+      showBadge={
+        Boolean(accentColor) &&
+        !isDefaultProviderInstance({ instanceId, driverKind: driverKind ?? instance.driver })
+      }
       className="size-5"
       iconClassName="size-4 text-foreground/80"
       badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"

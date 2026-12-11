@@ -6,6 +6,8 @@ import {
   providerInstanceInitials,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
+  isProviderInstanceAmbiguous,
+  providerInstanceAccountLabel,
 } from "./providerInstanceDisplay.ts";
 
 const codex = ProviderDriverKind.make("codex");
@@ -94,20 +96,29 @@ describe("normalizeProviderAccentColor", () => {
 
 describe("shouldShowInstanceBadge", () => {
   it("hides badges for distinct ACP agents sharing the registry driver", () => {
-    const mistral = { driverKind: acpRegistry, acpRegistryAgentId: "mistral-vibe" };
-    const devin = { driverKind: acpRegistry, acpRegistryAgentId: "devin" };
+    const mistral = {
+      instanceId: "vibe",
+      driverKind: acpRegistry,
+      acpRegistryAgentId: "mistral-vibe",
+    };
+    const devin = { instanceId: "devin", driverKind: acpRegistry, acpRegistryAgentId: "devin" };
     expect(shouldShowInstanceBadge(mistral, [mistral, devin])).toBe(false);
     expect(shouldShowInstanceBadge(devin, [mistral, devin])).toBe(false);
   });
 
   it("shows badges for multiple instances of the same ACP agent", () => {
-    const first = { driverKind: acpRegistry, acpRegistryAgentId: "mistral-vibe" };
-    const second = { ...first };
+    const first = {
+      instanceId: "vibe",
+      driverKind: acpRegistry,
+      acpRegistryAgentId: "mistral-vibe",
+    };
+    const second = { ...first, instanceId: "vibe_work" };
     expect(shouldShowInstanceBadge(first, [first, second])).toBe(true);
   });
 
-  it("keeps an explicit accent on a single ACP agent", () => {
+  it("keeps an explicit accent on a single non-default ACP agent", () => {
     const entry = {
+      instanceId: "vibe",
       driverKind: acpRegistry,
       acpRegistryAgentId: "mistral-vibe",
       accentColor: "#ff8800",
@@ -116,19 +127,63 @@ describe("shouldShowInstanceBadge", () => {
   });
 
   it("distinguishes registry instances whose agent identity is unavailable", () => {
-    const entry = { driverKind: acpRegistry };
-    expect(shouldShowInstanceBadge(entry, [entry, { ...entry }])).toBe(true);
+    const entry = { instanceId: "agent_one", driverKind: acpRegistry };
+    expect(shouldShowInstanceBadge(entry, [entry, { ...entry, instanceId: "agent_two" }])).toBe(
+      true,
+    );
   });
 
-  it("shows the badge when two entries share a driver, even without an accent", () => {
-    const first = { driverKind: codex, accentColor: undefined };
-    const second = { driverKind: codex, accentColor: undefined };
-    expect(shouldShowInstanceBadge(first, [first, second])).toBe(true);
+  it("badges the second instance of a driver, never the default one (1798)", () => {
+    const first = { instanceId: "codex", driverKind: codex, accentColor: undefined };
+    const second = { instanceId: "codex_personal", driverKind: codex, accentColor: undefined };
+    expect(shouldShowInstanceBadge(first, [first, second])).toBe(false);
+    expect(shouldShowInstanceBadge(second, [first, second])).toBe(true);
+  });
+
+  it("never badges the default Claude instance, which drew a confusing CL (1798)", () => {
+    const fallback = { instanceId: "claudeAgent", driverKind: claude, accentColor: "#d97757" };
+    const work = { instanceId: "claude_work", driverKind: claude };
+    expect(shouldShowInstanceBadge(fallback, [fallback, work])).toBe(false);
+    expect(shouldShowInstanceBadge(work, [fallback, work])).toBe(true);
   });
 
   it("hides the badge for a single instance of a driver with no accent", () => {
-    const entry = { driverKind: codex, accentColor: undefined };
-    const other = { driverKind: claude, accentColor: undefined };
+    const entry = { instanceId: "codex_personal", driverKind: codex, accentColor: undefined };
+    const other = { instanceId: "claudeAgent", driverKind: claude, accentColor: undefined };
     expect(shouldShowInstanceBadge(entry, [entry, other])).toBe(false);
+  });
+});
+
+describe("isProviderInstanceAmbiguous", () => {
+  it("still names the default instance in text when a second instance shares its driver", () => {
+    const first = { driverKind: codex };
+    expect(isProviderInstanceAmbiguous(first, [first, { driverKind: codex }])).toBe(true);
+    expect(isProviderInstanceAmbiguous(first, [first])).toBe(false);
+  });
+});
+
+describe("providerInstanceAccountLabel", () => {
+  it("names the harness and the account, and marks the default instance (1798)", () => {
+    expect(
+      providerInstanceAccountLabel({
+        instanceId: "claudeAgent",
+        driverKind: claude,
+        displayName: "Claude",
+      }),
+    ).toBe("Claude Code · account: Claude (default)");
+    expect(
+      providerInstanceAccountLabel({
+        instanceId: "claude_work",
+        driverKind: claude,
+        displayName: "Claude Work",
+      }),
+    ).toBe("Claude Code · account: Claude Work");
+    expect(
+      providerInstanceAccountLabel({
+        instanceId: "codex_personal",
+        driverKind: codex,
+        displayName: "Codex Personal",
+      }),
+    ).toBe("Codex · account: Codex Personal");
   });
 });

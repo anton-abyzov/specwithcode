@@ -292,6 +292,8 @@ import { requestChatSettings } from "../studio/chatSettingsRequest";
 import { isScratchProject } from "@specweave-studio/client-runtime/state/projects";
 import {
   deriveProviderEntriesByEnvironment,
+  isProviderInstanceAmbiguous,
+  providerInstanceAccountLabel,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../providerInstances";
@@ -560,8 +562,9 @@ function SidebarThreadTooltip({
               iconClassName="size-3 shrink-0 grayscale opacity-60"
             />
             <div className="min-w-0 truncate text-foreground/75">
-              {showInstanceBadge && providerEntry
-                ? `${modelLabel} · ${providerEntry.displayName}`
+              {providerEntry &&
+              isProviderInstanceAmbiguous(providerEntry, providerEntryByInstanceId.values())
+                ? `${modelLabel} · ${providerInstanceAccountLabel(providerEntry)}`
                 : modelLabel}
             </div>
           </div>

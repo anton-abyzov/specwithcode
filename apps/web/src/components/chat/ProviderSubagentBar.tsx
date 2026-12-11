@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
-import type { ProviderInstanceEntry } from "../../providerInstances";
+import { providerInstanceAccountLabel, type ProviderInstanceEntry } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -112,8 +112,13 @@ export function ProviderSubagentBar(props: {
   const { status } = props;
   const tone = providerSubagentStatusTone(status);
   const live = tone === "live";
-  const modelDescription =
+  const modelName =
     props.effortLabel === null ? props.modelLabel : `${props.modelLabel}, ${props.effortLabel}`;
+  // The corner badge's initials alone say nothing; the tooltip names the harness and account (1798).
+  const modelDescription =
+    props.provider && props.showInstanceBadge
+      ? `${modelName} · ${providerInstanceAccountLabel(props.provider)}`
+      : modelName;
   // Announced once per transition; the ticking label below is not.
   const announcement = formatProviderSubagentStatus(
     status === null ? null : { ...status, startedAt: null },

@@ -107,6 +107,21 @@ describe("resolveThreadProviderInstance", () => {
     });
   });
 
+  it("never badges the default instance, and names the account for a second one (1798)", () => {
+    const environmentId = EnvironmentId.make("environment-a");
+    const providers = makeConfig([
+      { instanceId: "claudeAgent", driver: "claudeAgent", displayName: "Claude" },
+      { instanceId: "claude_work", driver: "claudeAgent", displayName: "Claude Work" },
+    ]).providers;
+
+    expect(
+      resolveThreadProviderInstance(providers, makeThread(environmentId, "claudeAgent")),
+    ).toMatchObject({ showBadge: false, accountLabel: null });
+    expect(
+      resolveThreadProviderInstance(providers, makeThread(environmentId, "claude_work")),
+    ).toMatchObject({ showBadge: true, accountLabel: "Claude Code · account: Claude Work" });
+  });
+
   it("hides the badge for a single instance with no accent color", () => {
     const environmentId = EnvironmentId.make("environment-a");
     const serverConfigs = new Map<EnvironmentId, ServerConfig>([

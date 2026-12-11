@@ -22,7 +22,11 @@ import {
   getTriggerDisplayModelLabel,
   getTriggerDisplayModelName,
 } from "./providerIconUtils";
-import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+import {
+  providerInstanceAccountLabel,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { accountEmailLine, isAvailabilityBlocking } from "../../studio/modelAvailability";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import type { ModelPickerEffort } from "./ModelPickerEffortStrip";
@@ -348,11 +352,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     parts && triggerEntry
       ? chipAccountTag(props.instanceEntries, triggerEntry.instanceId as ProviderInstanceId)
       : null;
+  // The corner badge's initials alone say nothing; its host names the harness and account (1798).
+  const badgeAccountLabel =
+    triggerEntry && showInstanceBadge && !accountTag
+      ? providerInstanceAccountLabel(triggerEntry)
+      : null;
   const tooltipName = parts
     ? accountTag
       ? `${currentLabel} · ${accountTag}`
-      : currentLabel
-    : triggerName;
+      : badgeAccountLabel
+        ? `${currentLabel} · ${badgeAccountLabel}`
+        : currentLabel
+    : badgeAccountLabel
+      ? `${triggerName} · ${badgeAccountLabel}`
+      : triggerName;
   const triggerTooltipContent = shortcutLabel ? `${tooltipName} · ${shortcutLabel}` : tooltipName;
   // A chip follows its host's fit; on its own it measures the room its host gives it.
   const hostFit = use(ModelChipFitContext);
@@ -366,7 +379,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   // The name stays short (model, what is left, the window); the description has the rest.
   const chipAriaLabel =
     parts || stateCopy
-      ? `Model: ${currentLabel}${accountTag ? `, ${accountTag} account` : ""}${stateAria ?? ""}${selectedUsageLabel ? `, ${selectedUsageLabel}` : ""}. Change model`
+      ? `Model: ${currentLabel}${accountTag ? `, ${accountTag} account` : ""}${badgeAccountLabel ? `, ${badgeAccountLabel}` : ""}${stateAria ?? ""}${selectedUsageLabel ? `, ${selectedUsageLabel}` : ""}. Change model`
       : undefined;
   const hostAriaLabel =
     props.triggerAriaLabel && selectedUsageLabel

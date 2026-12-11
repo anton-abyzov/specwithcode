@@ -41,6 +41,7 @@ import {
 } from "./usageProviderFilter";
 import { providerGroupOf } from "./subscriptions/providerGroups";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { isDefaultProviderInstance } from "../../providerInstances";
 import { getDriverOption } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
@@ -79,7 +80,17 @@ function AccountAvatar({
           account.displayName ?? getDriverOption(account.driver)?.label ?? String(account.driver)
         }
         accentColor={account.accentColor}
-        showBadge={Boolean(account.displayName)}
+        // Same rule as the composer: the default instance is what a bare logo means (1798).
+        showBadge={
+          Boolean(account.displayName) &&
+          !(
+            "instanceId" in account.redeem.input &&
+            isDefaultProviderInstance({
+              instanceId: account.redeem.input.instanceId,
+              driverKind: account.driver,
+            })
+          )
+        }
         indicatorBackground="var(--popover)"
         className={cn("size-5", className)}
         iconClassName="size-4 text-foreground/80"

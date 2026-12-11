@@ -152,7 +152,6 @@ describe("ProviderModelPicker", () => {
     expect(markup).toContain("Fallback model");
     expect(markup).not.toContain(">missing-model<");
   });
-
 });
 
 describe("ProviderModelPicker setup callbacks", () => {
@@ -234,5 +233,57 @@ describe("Weave picker button", () => {
     expect(contentState.props?.effort).toBe(effort);
     renderToStaticMarkup(picker({ effort, disabled: true }));
     expect(contentState.props?.effort).toBeUndefined();
+  });
+
+  it("badges only a non-default instance and names its harness and account (1798)", () => {
+    const claude = (instanceId: string, displayName: string, signedIn: boolean) =>
+      deriveProviderInstanceEntries([
+        {
+          instanceId: ProviderInstanceId.make(instanceId),
+          driver: ProviderDriverKind.make("claudeAgent"),
+          displayName,
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: signedIn ? "authenticated" : "unauthenticated" },
+          checkedAt: "2026-12-11T00:00:00.000Z",
+          models: [],
+          slashCommands: [],
+          skills: [],
+        } as ServerProvider,
+      ])[0]!;
+    const chip = (selected: string, workSignedIn: boolean) => {
+      const entries = [
+        claude("claudeAgent", "Claude", !workSignedIn),
+        claude("claude_work", "Claude Work", workSignedIn),
+      ];
+      return renderToStaticMarkup(
+        <ProviderModelPicker
+          activeInstanceId={ProviderInstanceId.make(selected)}
+          model="claude-fable-5-2"
+          lockedProvider={null}
+          instanceEntries={entries}
+          modelOptionsByInstance={
+            new Map(
+              entries.map((entry) => [
+                entry.instanceId,
+                [{ slug: "claude-fable-5-2", name: "Fable 5.2" }],
+              ]),
+            )
+          }
+          triggerParts={{ provider: "", model: "Fable 5.2" }}
+          onInstanceModelChange={() => {}}
+        />,
+      );
+    };
+    const fallback = chip("claudeAgent", false);
+    expect(fallback).not.toContain(">CL<");
+    expect(fallback).toContain('aria-label="Model: Fable 5.2. Change model"');
+    const work = chip("claude_work", true);
+    expect(work).toContain(">CW<");
+    expect(work).toContain(
+      'aria-label="Model: Fable 5.2, Claude Code · account: Claude Work. Change model"',
+    );
   });
 });

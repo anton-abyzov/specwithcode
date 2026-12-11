@@ -72,13 +72,22 @@ export function normalizeProviderAccentColor(value: string | undefined): string 
   return /^#[0-9a-fA-F]{6}$/u.test(trimmed) ? trimmed : undefined;
 }
 
+/** True for the instance a driver gets by default (its id is the driver slug). */
+export function isDefaultProviderInstance(entry: {
+  readonly instanceId: string;
+  readonly driverKind: ProviderDriverKind;
+}): boolean {
+  return entry.instanceId === defaultInstanceIdForDriver(entry.driverKind);
+}
+
 /**
- * Whether an instance's icon carries the account badge: accent color set, or
- * several instances sharing a provider so the brand glyph alone is ambiguous.
- * ACP agents have distinct glyphs even though they share the registry driver.
- * Shared by the composer trigger, the picker rail, and sidebar/thread rows.
+ * Whether the brand glyph alone cannot tell this instance apart: it has an
+ * accent color, or several instances share its provider. ACP agents have
+ * distinct glyphs even though they share the registry driver. Text that names
+ * the account (hover cards, tooltips) follows this; the badge follows
+ * `shouldShowInstanceBadge`.
  */
-export function shouldShowInstanceBadge(
+export function isProviderInstanceAmbiguous(
   entry: {
     readonly driverKind: ProviderDriverKind;
     readonly accentColor?: string | undefined;
@@ -102,4 +111,54 @@ export function shouldShowInstanceBadge(
     if (++sharedProviderCount > 1) return true;
   }
   return false;
+}
+
+/**
+ * Whether an instance's icon carries the account badge. Only a non-default
+ * instance does, and only when the glyph alone is ambiguous: the default
+ * instance is what a bare logo already means, so initials such as "CL" on it
+ * read as a second provider (1798). Shared by every web surface and the
+ * iPhone thread list.
+ */
+export function shouldShowInstanceBadge(
+  entry: {
+    readonly instanceId: string;
+    readonly driverKind: ProviderDriverKind;
+    readonly accentColor?: string | undefined;
+    readonly acpRegistryAgentId?: string | undefined;
+  },
+  entries: Iterable<{
+    readonly driverKind: ProviderDriverKind;
+    readonly acpRegistryAgentId?: string | undefined;
+  }>,
+): boolean {
+  if (isDefaultProviderInstance(entry)) return false;
+  return isProviderInstanceAmbiguous(entry, entries);
+}
+
+/** The agent harness a driver runs, as people know it ("Claude Code", not "Claude"). */
+const PROVIDER_HARNESS_NAMES: Partial<Record<string, string>> = {
+  claudeAgent: "Claude Code",
+  acpRegistry: "ACP agent",
+};
+
+export function providerHarnessName(driverKind: ProviderDriverKind): string {
+  return (
+    PROVIDER_HARNESS_NAMES[driverKind] ??
+    PROVIDER_DISPLAY_NAMES[driverKind] ??
+    humanizeSlug(driverKind)
+  );
+}
+
+/**
+ * What the account badge means, for its host's tooltip and accessible name:
+ * "Claude Code · account: Claude Work", or "… (default)" for the default instance.
+ */
+export function providerInstanceAccountLabel(entry: {
+  readonly instanceId: string;
+  readonly driverKind: ProviderDriverKind;
+  readonly displayName: string;
+}): string {
+  const suffix = isDefaultProviderInstance(entry) ? " (default)" : "";
+  return `${providerHarnessName(entry.driverKind)} · account: ${entry.displayName}${suffix}`;
 }
