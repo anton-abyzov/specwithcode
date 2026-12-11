@@ -15,19 +15,13 @@ import SWCWatchCore
 @MainActor
 final class WatchLiveBridge {
   private let relay: WatchLiveRelay
-  private let lock: LockState
   private static let keepAlive = "watch-live"
-
-  /// iOS said the iPhone is locking: from then on it counts as locked,
-  /// before its protected data is actually gone.
-  private final class LockState { var going = false }
 
   init(model: AppModel) {
     let talk = VoiceTalk.shared
-    let lock = LockState()
-    self.lock = lock
     relay = WatchLiveRelay(routes: .init(
-      isLocked: { lock.going || talk.isLocked() },
+      // Locking counts as locked, before protected data is actually gone.
+      isLocked: { EngineHolds.shared.locking || talk.isLocked() },
       full: { model.aideEnabled ? talk.liveRoute(model) : nil },
       lockedEnabled: { talk.settings.worksWhenLocked },
       lockedReady: { await talk.lockedRouteWhenReady(model) },
@@ -58,21 +52,13 @@ final class WatchLiveBridge {
   /// past its background time.
   var keptAlive: Bool { PhoneAudioKeepAlive.shared.keepsAppRunning }
 
-  /// The iPhone is locking: the full session's logins become unreadable,
-  /// so its connections are let go now rather than kept up under the lock.
-  /// A running session moves to the voice-only login on its next exchange.
-  func protectedDataGoing() {
-    lock.going = true
-    EngineHolds.shared.release(Self.keepAlive)
-  }
-
-  func protectedDataBack() { lock.going = false }
-
   /// The engine stays up only while a session (or its start) uses the full
-  /// session's logins with the iPhone unlocked.
+  /// session's logins with the iPhone unlocked; `EngineHolds` lets it go
+  /// the moment the iPhone starts locking. A running session then moves to
+  /// the voice-only login on its next exchange.
   private func holdEngine() {
-    if relay.usesFullSession, !lock.going, !VoiceTalk.shared.isLocked() {
-      EngineHolds.shared.hold(Self.keepAlive)
+    if relay.usesFullSession {
+      EngineHolds.shared.holdUnlocked(Self.keepAlive, locked: VoiceTalk.shared.isLocked())
     } else {
       EngineHolds.shared.release(Self.keepAlive)
     }

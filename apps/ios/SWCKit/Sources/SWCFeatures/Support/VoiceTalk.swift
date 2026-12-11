@@ -183,10 +183,13 @@ public final class VoiceTalk {
         surface: surface, voice: settings.liveVoiceId
       )
       _ = try await turn.start(request)
-    } catch let reason as LiveUnavailable {
-      return reason
     } catch {
-      return .unreachable
+      // The live turn never ran: hand the audio session back (and to a
+      // Watch session's keep-alive, 1795 AC-04) before built-in voice runs.
+      #if os(iOS)
+      try? VoiceAudioPolicy.apply(.idle)
+      #endif
+      return error as? LiveUnavailable ?? .unreachable
     }
     liveTurn = turn
     setPhase(.listening)

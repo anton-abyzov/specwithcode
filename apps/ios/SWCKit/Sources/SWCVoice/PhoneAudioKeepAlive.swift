@@ -67,7 +67,9 @@ public final class PhoneAudioKeepAlive {
 
   public func release(_ reason: String) {
     guard reasons.remove(reason) != nil, reasons.isEmpty else { return }
-    audio.stop()
+    // Under a voice turn the silence is already paused and the audio
+    // session is the turn's: letting the session go would cut the turn off.
+    if !turnActive { audio.stop() }
     isRunning = false
     Self.log.info("keep-alive stopped: \(reason, privacy: .public) released")
   }
@@ -86,6 +88,23 @@ public final class PhoneAudioKeepAlive {
       Self.log.info("keep-alive paused for a voice turn")
     } else {
       start("after a voice turn")
+    }
+  }
+
+  /// A voice turn's audio use around `apply`, which sets the session: the
+  /// silence steps aside before a turn takes the session, comes back when
+  /// the turn hands it back, and comes back too when the turn could not
+  /// take it (`apply` threw), so a failed turn never leaves it paused.
+  public func turnUse(_ use: VoiceAudioUse, _ apply: () throws -> Void) rethrows {
+    guard use != .idle else {
+      defer { voiceTurn(false) }
+      return try apply()
+    }
+    let wasActive = turnActive
+    voiceTurn(true)
+    do { try apply() } catch {
+      if !wasActive { voiceTurn(false) }
+      throw error
     }
   }
 

@@ -97,4 +97,47 @@ import Testing
     keepAlive.voiceTurn(false)
     #expect(audio.starts == 1 && !keepAlive.keepsAppRunning, "Nothing restarts once the session ended")
   }
+
+  @Test func endingTheWatchSessionDuringAVoiceTurnLeavesTheTurnsAudioAlone() {
+    let audio = FakeKeepAliveAudio()
+    let keepAlive = PhoneAudioKeepAlive(audio: audio)
+    keepAlive.hold("watch-live")
+    keepAlive.voiceTurn(true)
+    keepAlive.release("watch-live")
+    #expect(audio.stops == 0, "Stopping would let the turn's audio session go")
+    #expect(!keepAlive.isRunning && !keepAlive.isHeld)
+    keepAlive.voiceTurn(false)
+    #expect(audio.starts == 1 && audio.stops == 0, "Nothing restarts after the turn")
+  }
+
+  struct Refused: Error {}
+
+  @Test func aTurnThatCouldNotTakeTheSessionGivesItBackToTheSilence() {
+    let audio = FakeKeepAliveAudio()
+    let keepAlive = PhoneAudioKeepAlive(audio: audio)
+    keepAlive.hold("watch-live")
+    #expect(throws: Refused.self) { try keepAlive.turnUse(.listening) { throw Refused() } }
+    #expect(!keepAlive.turnActive && keepAlive.isRunning, "Back to the silence")
+    #expect(audio.starts == 2)
+  }
+
+  @Test func aFailedIdleStillEndsTheTurn() {
+    let audio = FakeKeepAliveAudio()
+    let keepAlive = PhoneAudioKeepAlive(audio: audio)
+    keepAlive.hold("watch-live")
+    keepAlive.turnUse(.listening) {}
+    #expect(keepAlive.turnActive && !keepAlive.isRunning)
+    #expect(throws: Refused.self) { try keepAlive.turnUse(.idle) { throw Refused() } }
+    #expect(!keepAlive.turnActive && keepAlive.isRunning)
+  }
+
+  @Test func aFailedChangeInsideARunningTurnKeepsTheTurn() {
+    let audio = FakeKeepAliveAudio()
+    let keepAlive = PhoneAudioKeepAlive(audio: audio)
+    keepAlive.hold("watch-live")
+    keepAlive.turnUse(.listening) {}
+    #expect(throws: Refused.self) { try keepAlive.turnUse(.speaking) { throw Refused() } }
+    #expect(keepAlive.turnActive, "The turn that already had the session still has it")
+    #expect(!keepAlive.isRunning)
+  }
 }

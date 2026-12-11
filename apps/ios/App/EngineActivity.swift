@@ -34,6 +34,12 @@ final class EngineHolds {
   var setActive: ((Bool) -> Void)?
   private(set) var foreground = false
   private(set) var holds: Set<String> = []
+  /// Holds that need the full session's logins, which become unreadable
+  /// when the iPhone locks (the watch, Watch live).
+  private(set) var unlockedOnly: Set<String> = []
+  /// iOS said protected data is going away: the iPhone counts as locked
+  /// from here, before `isProtectedDataAvailable` turns false (1795 AC-04).
+  private(set) var locking = false
   /// What the engine was last told.
   private(set) var applied: Bool?
 
@@ -61,8 +67,28 @@ final class EngineHolds {
   }
 
   func release(_ reason: String) {
+    unlockedOnly.remove(reason)
     guard holds.remove(reason) != nil else { return }
     if !isActive, applied != false { tell(false) }
+  }
+
+  /// Takes a hold that needs the iPhone unlocked. Refused, and any earlier
+  /// one let go, while the iPhone is locked or locking: the engine must not
+  /// stay up as the full session's logins go away.
+  @discardableResult
+  func holdUnlocked(_ reason: String, locked: Bool) -> Bool {
+    guard !locking, !locked else { release(reason); return false }
+    unlockedOnly.insert(reason)
+    hold(reason)
+    return true
+  }
+
+  /// iOS's protected-data notices: going (`true`) lets every hold that
+  /// needs the iPhone unlocked go at once; back (`false`) allows them again.
+  func protectedData(going: Bool) {
+    locking = going
+    guard going else { return }
+    for reason in unlockedOnly { release(reason) }
   }
 
   private func tell(_ value: Bool) {

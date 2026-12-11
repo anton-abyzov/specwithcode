@@ -49,14 +49,14 @@ final class WatchLink: NSObject {
                                                    unlocked: { !VoiceTalk.shared.isLocked() })
     }
     self.live = WatchLiveBridge(model: model)
-    // Locking: the Watch session's engine hold goes before the full
-    // session's logins become unreadable (1795 AC-04).
+    // Locking: the watch's engine holds go before the full session's
+    // logins become unreadable, and are not taken again until unlocked (1795 AC-04).
     lockWatch = [
-      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { [weak self] _ in
-        MainActor.assumeIsolated { self?.live?.protectedDataGoing() }
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { EngineHolds.shared.protectedData(going: true) }
       },
-      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
-        MainActor.assumeIsolated { self?.live?.protectedDataBack() }
+      NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { EngineHolds.shared.protectedData(going: false) }
       },
     ]
     let talk = VoiceTalk.shared
@@ -123,9 +123,9 @@ final class WatchLink: NSObject {
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }
-      // Locked, the full session's logins are unreadable: its machines stay
-      // parked; locked requests open only the voice-only connection.
-      if !VoiceTalk.shared.isLocked() { EngineHolds.shared.hold("watch") }
+      // Locked or locking, the full session's logins are unreadable: its
+      // machines stay parked; locked requests open only the voice-only connection.
+      EngineHolds.shared.holdUnlocked("watch", locked: VoiceTalk.shared.isLocked())
     }
     windDown?.cancel()
     windDown = Task { [weak self] in
