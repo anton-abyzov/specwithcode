@@ -410,7 +410,7 @@ layer("threadSkillUses", (it) => {
       assert.strictEqual(cache.scans, 2);
       assert.deepStrictEqual(again, first);
 
-      // A running item does not count; once it completes, only its thread is read again.
+      // A running item does not count; once it completes, only that item is read.
       yield* addItem(worker, skillCall("sw-do"), {
         at: "2026-12-05T10:02:00Z",
         status: "running",
@@ -420,9 +420,48 @@ layer("threadSkillUses", (it) => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET status = 'completed', updated_at = '2026-12-05T10:03:00Z', payload_json = json_set(payload_json, '$.status', 'completed', '$.completedAt', '2026-12-05T10:03:00Z') WHERE thread_id = ${worker} AND status = 'running'`;
       const updated = threadOf((yield* readCached()).threads, parent);
-      assert.strictEqual(cache.scans, 3);
+      assert.deepStrictEqual([cache.scans, cache.deltaScans], [2, 1]);
       assert.deepStrictEqual(updated.skills.map((skill) => skill.key).toSorted(), [
         "notes-helper",
+        "sw-do",
+        "sw-review",
+      ]);
+
+      // Two items completing in the same instant as the newest one are both new.
+      yield* addItem(worker, skillCall("sw-do"), { at: "2026-12-05T10:03:00Z" });
+      yield* addItem(
+        worker,
+        { type: "command_execution", input: "ls", output: "a" },
+        {
+          at: "2026-12-05T10:03:00Z",
+        },
+      );
+      const sameInstant = threadOf((yield* readCached()).threads, parent);
+      assert.deepStrictEqual([cache.scans, cache.deltaScans], [2, 2]);
+      assert.strictEqual(sameInstant.skills.find((skill) => skill.key === "sw-do")?.count, 2);
+
+      // An older item rewritten is not an addition: the thread is scanned again.
+      yield* sql`UPDATE orchestration_v2_projection_turn_items SET updated_at = '2026-12-05T10:04:00Z', payload_json = json_set(payload_json, '$.input.skill', 'notes-writer', '$.output.commandName', 'notes-writer') WHERE thread_id = ${worker} AND payload_json LIKE '%notes-helper%'`;
+      const rewritten = threadOf((yield* readCached()).threads, parent);
+      assert.deepStrictEqual([cache.scans, cache.deltaScans], [3, 2]);
+      assert.deepStrictEqual(rewritten.skills.map((skill) => skill.key).toSorted(), [
+        "notes-writer",
+        "sw-do",
+        "sw-review",
+      ]);
+
+      // A removed item is not an addition either, even when a new one keeps the count.
+      yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE thread_id = ${worker} AND payload_json LIKE '%notes-writer%'`;
+      yield* addItem(
+        worker,
+        { type: "command_execution", input: "pwd", output: "/" },
+        {
+          at: "2026-12-05T10:05:00Z",
+        },
+      );
+      const removed = threadOf((yield* readCached()).threads, parent);
+      assert.deepStrictEqual([cache.scans, cache.deltaScans], [4, 2]);
+      assert.deepStrictEqual(removed.skills.map((skill) => skill.key).toSorted(), [
         "sw-do",
         "sw-review",
       ]);

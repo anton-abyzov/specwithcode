@@ -13,9 +13,11 @@
  *
  * The node:sqlite client runs a statement on the server's main thread, so the
  * payload scan is kept small: one thread per statement with a yield between,
- * and a per-database cache that rescans a thread only when its completed tool
- * items changed (count or newest `updated_at`, read without the payload). The
- * first read after a server start still scans every thread once.
+ * and a per-database cache keyed by each thread's completed tool items (count
+ * and newest `updated_at`, read without the payload). An unchanged thread
+ * reads no payload, a thread that only gained items reads just the new ones,
+ * and any other change scans that thread again. The first read after a server
+ * start still scans every thread once.
  *
  * @module project/threadSkillUses
  */
@@ -289,9 +291,16 @@ interface Candidate {
   readonly use: ItemSkillUse | undefined;
 }
 
-interface CachedThread {
-  /** Completed tool items: count and newest `updated_at`, read without the payload. */
-  readonly fingerprint: string;
+/** A thread's completed tool items, read without the payload. */
+interface Fingerprint {
+  readonly count: number;
+  /** Newest `updated_at`; empty when the thread has none. */
+  readonly latest: string;
+}
+
+interface CachedThread extends Fingerprint {
+  /** The items whose `updated_at` equals `latest`, so a later read can tell them from new ones. */
+  readonly latestIds: ReadonlySet<string>;
   readonly limit: number;
   /** Newest first, at most `limit`. */
   readonly candidates: ReadonlyArray<Candidate>;
@@ -301,14 +310,16 @@ interface CachedThread {
 export interface ThreadSkillUsesCache {
   readonly threads: Map<string, CachedThread>;
   readonly maxThreads: number;
-  /** How many thread payload scans ran; tests read it. */
+  /** How many whole-thread payload scans ran; tests read it. */
   scans: number;
+  /** How many reads scanned only the items added since the last read; tests read it. */
+  deltaScans: number;
 }
 
 export function makeThreadSkillUsesCache(
   maxThreads: number = THREAD_SKILL_USES_CACHE_THREADS,
 ): ThreadSkillUsesCache {
-  return { threads: new Map(), maxThreads: Math.max(1, maxThreads), scans: 0 };
+  return { threads: new Map(), maxThreads: Math.max(1, maxThreads), scans: 0, deltaScans: 0 };
 }
 
 const cacheByClient = new WeakMap<object, ThreadSkillUsesCache>();
@@ -338,35 +349,32 @@ function newestFirst(a: Candidate, b: Candidate): number {
 }
 
 /**
- * The newest `limit` items of one thread that may name a skill. The filter
- * reads the payload, so it runs for one thread per statement; the sort holds
- * only ids, and payloads are fetched afterwards in small batches.
+ * Whether an item's payload may name a skill. Reads the payload, so it only
+ * runs on rows the thread, type, status and time filters already narrowed.
  */
-const scanThread = (sql: SqlClient.SqlClient, threadId: string, limit: number) =>
+const MAY_NAME_SKILL = `(
+  item.payload_json LIKE '%"skillUse"%'
+  OR (
+    item.type = 'dynamic_tool'
+    AND (
+      item.payload_json LIKE '%"toolName":"Skill"%'
+      OR item.payload_json LIKE '%Using skill:%'
+      OR item.payload_json LIKE '%activate_skill__%'
+      OR item.payload_json LIKE '%read-skill-result%'
+      OR item.payload_json LIKE '%"skill":"%'
+    )
+  )
+  OR item.payload_json LIKE '%/SKILL.md%'
+)`;
+
+interface IdRow {
+  readonly turnItemId: string;
+  readonly updatedAt: string;
+}
+
+/** The skill use of each listed item, payloads fetched in small batches. */
+const readUses = (sql: SqlClient.SqlClient, ids: ReadonlyArray<IdRow>) =>
   Effect.gen(function* () {
-    const ids = yield* sql<{ readonly turnItemId: string; readonly updatedAt: string }>`
-      SELECT turn_item_id AS "turnItemId", updated_at AS "updatedAt"
-      FROM orchestration_v2_projection_turn_items item
-      WHERE item.thread_id = ${threadId}
-        AND item.type IN ('dynamic_tool', 'command_execution')
-        AND item.status = 'completed'
-        AND (
-          item.payload_json LIKE '%"skillUse"%'
-          OR (
-            item.type = 'dynamic_tool'
-            AND (
-              item.payload_json LIKE '%"toolName":"Skill"%'
-              OR item.payload_json LIKE '%Using skill:%'
-              OR item.payload_json LIKE '%activate_skill__%'
-              OR item.payload_json LIKE '%read-skill-result%'
-              OR item.payload_json LIKE '%"skill":"%'
-            )
-          )
-          OR item.payload_json LIKE '%/SKILL.md%'
-        )
-      ORDER BY item.updated_at DESC, item.turn_item_id DESC
-      LIMIT ${limit}
-    `;
     const uses = new Map<string, ItemSkillUse | undefined>();
     for (let from = 0; from < ids.length; from += PAYLOAD_BATCH) {
       if (from > 0) yield* Effect.yieldNow;
@@ -396,9 +404,93 @@ const scanThread = (sql: SqlClient.SqlClient, threadId: string, limit: number) =
     }));
   });
 
+/** The completed tool items of one thread whose `updated_at` is `at`, without the payload. */
+const idsAt = (sql: SqlClient.SqlClient, threadId: string, at: string) =>
+  sql<{ readonly turnItemId: string }>`
+    SELECT turn_item_id AS "turnItemId"
+    FROM orchestration_v2_projection_turn_items
+    WHERE thread_id = ${threadId}
+      AND type IN ('dynamic_tool', 'command_execution')
+      AND status = 'completed'
+      AND updated_at = ${at}
+  `.pipe(Effect.map((rows) => new Set(rows.map((row) => row.turnItemId))));
+
+/**
+ * The newest `limit` items of one thread that may name a skill. The filter
+ * reads the payload, so it runs for one thread per statement; the sort holds
+ * only ids, and payloads are fetched afterwards in small batches.
+ */
+const scanThread = (
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  fingerprint: Fingerprint,
+  limit: number,
+) =>
+  Effect.gen(function* () {
+    const ids = yield* sql<IdRow>`
+      SELECT turn_item_id AS "turnItemId", updated_at AS "updatedAt"
+      FROM orchestration_v2_projection_turn_items item
+      WHERE item.thread_id = ${threadId}
+        AND item.type IN ('dynamic_tool', 'command_execution')
+        AND item.status = 'completed'
+        AND ${sql.literal(MAY_NAME_SKILL)}
+      ORDER BY item.updated_at DESC, item.turn_item_id DESC
+      LIMIT ${limit}
+    `;
+    const candidates = yield* readUses(sql, ids);
+    const latestIds = yield* idsAt(sql, threadId, fingerprint.latest);
+    return { ...fingerprint, latestIds, limit, candidates } satisfies CachedThread;
+  });
+
+/**
+ * A thread that only gained completed items since `cached` was read: only the
+ * new items are filtered and parsed. Undefined when anything else changed (an
+ * item updated, removed or completed with an older time), so the caller scans
+ * the whole thread again.
+ */
+const scanAdded = (
+  sql: SqlClient.SqlClient,
+  threadId: string,
+  cached: CachedThread,
+  fingerprint: Fingerprint,
+) =>
+  Effect.gen(function* () {
+    if (cached.latest === "" || fingerprint.latest < cached.latest) return undefined;
+    // Rows from the cached newest time on; the payload filter runs on those only.
+    const rows = yield* sql<IdRow & { readonly candidate: number }>`
+      SELECT turn_item_id AS "turnItemId",
+        updated_at AS "updatedAt",
+        ${sql.literal(MAY_NAME_SKILL)} AS "candidate"
+      FROM orchestration_v2_projection_turn_items item
+      WHERE item.thread_id = ${threadId}
+        AND item.type IN ('dynamic_tool', 'command_execution')
+        AND item.status = 'completed'
+        AND item.updated_at >= ${cached.latest}
+    `;
+    const added = rows.filter((row) => !cached.latestIds.has(row.turnItemId));
+    // Every new row is one more item only when nothing older changed or left.
+    if (cached.count + added.length !== fingerprint.count) return undefined;
+    const found = yield* readUses(
+      sql,
+      added.filter((row) => Number(row.candidate) !== 0),
+    );
+    const byId = new Map(cached.candidates.map((candidate) => [candidate.turnItemId, candidate]));
+    for (const candidate of found) byId.set(candidate.turnItemId, candidate);
+    const latestIds = new Set(
+      rows.filter((row) => row.updatedAt === fingerprint.latest).map((row) => row.turnItemId),
+    );
+    return {
+      ...fingerprint,
+      latestIds,
+      limit: cached.limit,
+      candidates: [...byId.values()].toSorted(newestFirst).slice(0, cached.limit),
+    } satisfies CachedThread;
+  });
+
 /**
  * Each thread's candidate items, newest first, at most `limit` per thread.
- * A thread is rescanned only when its completed tool items changed.
+ * An unchanged thread reads no payload; a thread that only gained items
+ * reads the new ones; any other change scans the thread again.
  */
 const threadCandidates = (
   sql: SqlClient.SqlClient,
@@ -417,30 +509,39 @@ const threadCandidates = (
           AND type IN ('dynamic_tool', 'command_execution')
           AND status = 'completed'
         GROUP BY thread_id
-      `).map((row) => [row.threadId, `${row.count}|${row.latest}`] as const),
+      `).map(
+        (row) => [row.threadId, { count: Number(row.count), latest: row.latest ?? "" }] as const,
+      ),
     );
     const candidates = new Map<string, ReadonlyArray<Candidate>>();
     let scanned = 0;
     for (const threadId of threadIds) {
-      const fingerprint = fingerprints.get(threadId) ?? "0|";
+      const fingerprint = fingerprints.get(threadId) ?? { count: 0, latest: "" };
       const cached = cache.threads.get(threadId);
-      if (cached && cached.fingerprint === fingerprint && cached.limit === limit) {
-        remember(cache, threadId, cached);
-        candidates.set(threadId, cached.candidates);
+      const reusable = cached !== undefined && cached.limit === limit ? cached : undefined;
+      if (
+        reusable &&
+        reusable.count === fingerprint.count &&
+        reusable.latest === fingerprint.latest
+      ) {
+        remember(cache, threadId, reusable);
+        candidates.set(threadId, reusable.candidates);
         continue;
       }
-      if (fingerprint === "0|") {
-        remember(cache, threadId, { fingerprint, limit, candidates: [] });
+      if (fingerprint.count === 0) {
+        remember(cache, threadId, { ...fingerprint, latestIds: new Set(), limit, candidates: [] });
         candidates.set(threadId, []);
         continue;
       }
       // Let other work run between threads: each scan blocks the main thread.
       if (scanned > 0) yield* Effect.yieldNow;
       scanned += 1;
-      cache.scans += 1;
-      const found = yield* scanThread(sql, threadId, limit);
-      remember(cache, threadId, { fingerprint, limit, candidates: found });
-      candidates.set(threadId, found);
+      const delta = reusable ? yield* scanAdded(sql, threadId, reusable, fingerprint) : undefined;
+      if (delta) cache.deltaScans += 1;
+      else cache.scans += 1;
+      const entry = delta ?? (yield* scanThread(sql, threadId, fingerprint, limit));
+      remember(cache, threadId, entry);
+      candidates.set(threadId, entry.candidates);
     }
     return candidates;
   });
