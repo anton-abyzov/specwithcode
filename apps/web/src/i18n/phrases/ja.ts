@@ -22,6 +22,7 @@ import { previewUnreachableJa } from "./previewUnreachable/ja";
 import { guidedAddJa } from "./guidedAdd/ja";
 import { starNoticeJa } from "./starNotice/ja";
 import { allowedDevicesJa } from "./allowedDevices/ja";
+import { phoneInstallsJa } from "./phoneInstalls/ja";
 import { featureLoadJa } from "./featureLoad/ja";
 import { connectAdminFiltersJa } from "./connectAdminFilters/ja";
 import { serverListJa } from "./serverList/ja";
@@ -42,6 +43,7 @@ export const ja: PhraseCatalog = {
   ...guidedAddJa,
   ...starNoticeJa,
   ...allowedDevicesJa,
+  ...phoneInstallsJa,
   ...featureLoadJa,
   ...connectAdminFiltersJa,
   ...serverListJa,

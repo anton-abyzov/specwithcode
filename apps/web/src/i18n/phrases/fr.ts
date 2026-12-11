@@ -22,6 +22,7 @@ import { previewUnreachableFr } from "./previewUnreachable/fr";
 import { guidedAddFr } from "./guidedAdd/fr";
 import { starNoticeFr } from "./starNotice/fr";
 import { allowedDevicesFr } from "./allowedDevices/fr";
+import { phoneInstallsFr } from "./phoneInstalls/fr";
 import { featureLoadFr } from "./featureLoad/fr";
 import { connectAdminFiltersFr } from "./connectAdminFilters/fr";
 import { serverListFr } from "./serverList/fr";
@@ -42,6 +43,7 @@ export const fr: PhraseCatalog = {
   ...guidedAddFr,
   ...starNoticeFr,
   ...allowedDevicesFr,
+  ...phoneInstallsFr,
   ...featureLoadFr,
   ...connectAdminFiltersFr,
   ...serverListFr,

@@ -10,6 +10,8 @@ vi.mock("node:child_process", async (original) => ({
   ...(await original<typeof import("node:child_process")>()),
   spawn,
 }));
+// The CI host has no login Keychain folder; this test is about the `security` pipe.
+vi.mock("../auth/loginKeychain.ts", () => ({ loginKeychainReachable: () => true }));
 
 it.effect("survives a security process that exits before accepting input", () =>
   Effect.gen(function* () {

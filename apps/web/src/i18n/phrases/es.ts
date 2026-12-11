@@ -22,6 +22,7 @@ import { previewUnreachableEs } from "./previewUnreachable/es";
 import { guidedAddEs } from "./guidedAdd/es";
 import { starNoticeEs } from "./starNotice/es";
 import { allowedDevicesEs } from "./allowedDevices/es";
+import { phoneInstallsEs } from "./phoneInstalls/es";
 import { featureLoadEs } from "./featureLoad/es";
 import { connectAdminFiltersEs } from "./connectAdminFilters/es";
 import { serverListEs } from "./serverList/es";
@@ -42,6 +43,7 @@ export const es: PhraseCatalog = {
   ...guidedAddEs,
   ...starNoticeEs,
   ...allowedDevicesEs,
+  ...phoneInstallsEs,
   ...featureLoadEs,
   ...connectAdminFiltersEs,
   ...serverListEs,

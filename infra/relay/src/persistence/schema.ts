@@ -33,6 +33,10 @@ export const relayMobileDevices = sqliteTable(
     clerkSessionId: text("clerk_session_id"),
     model: text("model"),
     lastSeenAt: text("last_seen_at"),
+    // Per-account hash of the phone's own grouping hint. Display grouping
+    // only: never read by dropStaleRegistrations, the push-token claim, touch,
+    // PhoneRemovals.remove, tombstones or token exchange.
+    phoneIdentity: text("phone_identity"),
     preferencesJson: text("preferences_json", { mode: "json" })
       .notNull()
       .$type<RelayAgentAwarenessPreferences>(),

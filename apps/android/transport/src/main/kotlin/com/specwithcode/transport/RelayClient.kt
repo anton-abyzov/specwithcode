@@ -73,6 +73,11 @@ data class ConnectDeviceRegistration(
     val model: String? = null,
     /** The application id, which the relay sends to FCM as `restricted_package_name`. */
     val bundleId: String? = null,
+    /**
+     * Opaque per-phone hint (64 lowercase hex) shared by every install on this phone. The relay
+     * uses it to group rows in "Your phones" only. Left out of the body when null.
+     */
+    val phoneIdentity: String? = null,
 ) {
     @Serializable
     data class Preferences(
@@ -83,6 +88,17 @@ data class ConnectDeviceRegistration(
         val notifyOnCompletion: Boolean = true,
         val notifyOnFailure: Boolean = true,
     )
+}
+
+/**
+ * The registration's `phoneIdentity` from the phone's `Settings.Secure.ANDROID_ID`: SHA-256 hex of a
+ * fixed prefix and the id, so the raw id never leaves the phone. Null when the id is missing or blank.
+ * ANDROID_ID survives a reinstall of the same signed build, so a reinstall groups with its old row.
+ */
+fun phoneIdentityHint(androidId: String?): String? {
+    if (androidId.isNullOrBlank()) return null
+    return sha256("specwithcode-phone-android-v1\n$androidId".toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 }
 
 /** One phone on the account (`GET /v1/client/phones`). */

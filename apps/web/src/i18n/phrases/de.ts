@@ -22,6 +22,7 @@ import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
 import { starNoticeDe } from "./starNotice/de";
 import { allowedDevicesDe } from "./allowedDevices/de";
+import { phoneInstallsDe } from "./phoneInstalls/de";
 import { featureLoadDe } from "./featureLoad/de";
 import { connectAdminFiltersDe } from "./connectAdminFilters/de";
 import { serverListDe } from "./serverList/de";
@@ -42,6 +43,7 @@ export const de: PhraseCatalog = {
   ...guidedAddDe,
   ...starNoticeDe,
   ...allowedDevicesDe,
+  ...phoneInstallsDe,
   ...featureLoadDe,
   ...connectAdminFiltersDe,
   ...serverListDe,

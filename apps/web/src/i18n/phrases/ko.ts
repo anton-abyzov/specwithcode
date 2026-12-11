@@ -22,6 +22,7 @@ import { previewUnreachableKo } from "./previewUnreachable/ko";
 import { guidedAddKo } from "./guidedAdd/ko";
 import { starNoticeKo } from "./starNotice/ko";
 import { allowedDevicesKo } from "./allowedDevices/ko";
+import { phoneInstallsKo } from "./phoneInstalls/ko";
 import { featureLoadKo } from "./featureLoad/ko";
 import { connectAdminFiltersKo } from "./connectAdminFilters/ko";
 import { serverListKo } from "./serverList/ko";
@@ -42,6 +43,7 @@ export const ko: PhraseCatalog = {
   ...guidedAddKo,
   ...starNoticeKo,
   ...allowedDevicesKo,
+  ...phoneInstallsKo,
   ...featureLoadKo,
   ...connectAdminFiltersKo,
   ...serverListKo,
