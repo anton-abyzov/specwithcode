@@ -4,7 +4,10 @@
  * step to take next. Pure, so the page, the phone card and their tests agree.
  */
 
+import type { RelayPhoneRecord } from "@specweave-studio/contracts/relay";
+
 import { isLinkedToAnotherAccount } from "../../cloud/cloudLinkAccount";
+import { countPhones } from "./PhoneDevices.logic";
 
 /** This machine's link to Persi Connect. */
 export type MachineConnect =
@@ -334,11 +337,12 @@ export function withPhoneStepDismissed(
 export function machinePhones(input: {
   /** The signed-in account's relay id; null when this window is not signed in. */
   readonly accountId: string | null;
-  readonly phones: ReadonlyArray<unknown> | null;
+  readonly phones: ReadonlyArray<RelayPhoneRecord> | null;
   readonly pending: boolean;
 }): MachinePhones {
   if (input.accountId === null) return null;
-  if (input.phones !== null) return input.phones.length;
+  // Installs on one phone count once, so Persi and Persi Dev read "Phone: 1 linked".
+  if (input.phones !== null) return countPhones(input.phones);
   // A failed read leaves the count unknown, not zero.
   return input.pending ? "loading" : null;
 }

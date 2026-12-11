@@ -1,3 +1,4 @@
+import type { RelayPhoneRecord } from "@specweave-studio/contracts/relay";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -306,8 +307,45 @@ describe("machineFacts", () => {
 
 describe("machinePhones", () => {
   it("counts the account's phones once the list is read", () => {
-    expect(machinePhones({ accountId: "acct", phones: [{}, {}], pending: false })).toBe(2);
+    const record = (deviceId: string): RelayPhoneRecord => ({
+      deviceId,
+      label: "Phone",
+      platform: "ios",
+      model: "iPhone 16 Pro",
+      appVersion: "0.1.9",
+      lastSeenAt: "2026-12-11T10:00:00.000Z",
+      current: false,
+    });
+    expect(
+      machinePhones({ accountId: "acct", phones: [record("a"), record("b")], pending: false }),
+    ).toBe(2);
     expect(machinePhones({ accountId: "acct", phones: [], pending: true })).toBe(0);
+  });
+
+  it("counts two installs on one phone as one linked phone", () => {
+    const install = (deviceId: string, bundleId: string): RelayPhoneRecord => ({
+      deviceId,
+      label: "iPhone",
+      platform: "ios",
+      model: "iPhone Duo",
+      appVersion: "0.1.9",
+      bundleId,
+      lastSeenAt: "2026-12-11T10:00:00.000Z",
+      current: false,
+      phoneGroup: "0123456789abcdef",
+    });
+    const phones = machinePhones({
+      accountId: "acct",
+      phones: [
+        install("store", "com.specwithcode.ios"),
+        install("dev", "com.specwithcode.ios.dev"),
+      ],
+      pending: false,
+    });
+    expect(phones).toBe(1);
+    expect(
+      machineFacts({ connect: on, connectLocked: false, phones, otherMachines: 0 })[1],
+    ).toEqual(expect.objectContaining({ ok: true, text: "Phone: 1 linked" }));
   });
 
   it("is loading during the first read and unknown when that fails or nobody is signed in", () => {

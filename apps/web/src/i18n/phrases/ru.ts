@@ -21,6 +21,7 @@ import { previewUnreachableRu } from "./previewUnreachable/ru";
 import { guidedAddRu } from "./guidedAdd/ru";
 import { starNoticeRu } from "./starNotice/ru";
 import { allowedDevicesRu } from "./allowedDevices/ru";
+import { phoneInstallsRu } from "./phoneInstalls/ru";
 import { featureLoadRu } from "./featureLoad/ru";
 import { connectAdminFiltersRu } from "./connectAdminFilters/ru";
 import { serverListRu } from "./serverList/ru";
@@ -40,6 +41,7 @@ export const ru: PhraseCatalog = {
   ...guidedAddRu,
   ...starNoticeRu,
   ...allowedDevicesRu,
+  ...phoneInstallsRu,
   ...featureLoadRu,
   ...connectAdminFiltersRu,
   ...serverListRu,
