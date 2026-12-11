@@ -43,7 +43,7 @@ import {
   forgetProjectRepositories,
 } from "../../../project/ProjectRepositoryDiscovery.ts";
 import { ROUTE_NOT_ASKED_MESSAGE } from "../../../project/projectRouting.ts";
-import { repositoryNames } from "../../../project/assistantOwnership.ts";
+import { repositoryNames } from "../../../project/projectRouting.ts";
 import { SCRATCH_FOLDER } from "../../../project/scratchProject.ts";
 import { heldRepositories } from "../../../project/sharedRepositories.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -1363,6 +1363,8 @@ it.effect("names no hidden project and no Scratch, personal or automated reposit
       }
       const listed = JSON.stringify(yield* w.call("studio_route_targets", {}));
       expect(listed).not.toContain("Old tool");
+      expect(listed).not.toContain("No project");
+      expect(listed).not.toContain("Second assistant");
       for (const [, , name] of repositories) expect(listed).not.toContain(name);
       forgetProjectRepositories();
     }),

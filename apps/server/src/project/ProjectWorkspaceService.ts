@@ -116,7 +116,7 @@ import {
   ownerCandidate,
   ownerCheckNote,
   ownersNamedIn,
-} from "./assistantOwnership.ts";
+} from "./projectRouting.ts";
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,
@@ -645,7 +645,17 @@ const make = Effect.gen(function* () {
       );
       const held = peekHeld(rows);
       const candidates = rows.map((row) =>
-        ownerCandidate(row, held.get(row.projectId) ?? [], ownNames),
+        ownerCandidate(
+          {
+            projectId: row.projectId,
+            title: row.title,
+            workspaceRoot: row.workspaceRoot,
+            inactive:
+              row.workspaceSettings?.archived === true || row.workspaceSettings?.paused === true,
+          },
+          held.get(row.projectId) ?? [],
+          ownNames,
+        ),
       );
       return ownerCheckNote(ownersNamedIn(words, candidates));
     }).pipe(Effect.orElseSucceed(() => ""));
