@@ -996,7 +996,10 @@ export const projectWorkspace = withFallback({
   knowledgeSearch: "knowledgeSearch",
   knowledgeReindex,
 });
+// Settings reads each member's project file; in the fixture that read never settles.
+const projectFileStillLoading = Atom.make(AsyncResult.initial(true));
 export const projectEnvironment = withFallback({
+  readFile: () => projectFileStillLoading,
   update: "update",
   delete: "delete",
   folderCheck: "folderCheck",
@@ -1399,6 +1402,7 @@ export const environmentSession = {
 };
 export const primaryServerSettingsAtom = fixtureAtom("serverSettings", DEFAULT_SERVER_SETTINGS);
 export const readEnvironmentScope = () => true;
+export const useEnvironmentCardAnswerPresence = () => null;
 export const awaitEnvironmentScope = async () => true;
 export const readPreparedConnection = () => (recovery ? { httpBaseUrl: location.origin } : null);
 export const usePreparedConnection = () => Option.none();
@@ -1850,3 +1854,12 @@ export const updateOutdatedServer = fixtureAnything("updateOutdatedServer");
 
 /** state/threads: the page reloads a thread whose pending question has no card (1676). */
 export const useReloadEnvironmentThread = () => () => {};
+export const readEnvironments = fixtureAnything("readEnvironments");
+export const readEnvironmentSupportsServerBrowser = fixtureAnything(
+  "readEnvironmentSupportsServerBrowser",
+);
+export const useEnvironmentSupportsServerBrowser = fixtureAnything(
+  "useEnvironmentSupportsServerBrowser",
+);
+export const resolveAssetUrl = fixtureAnything("resolveAssetUrl");
+export const useEnvironmentSessionReadFailed = fixtureAnything("useEnvironmentSessionReadFailed");
