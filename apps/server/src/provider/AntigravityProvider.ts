@@ -22,6 +22,7 @@ import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
 import type { AcpSessionRuntimeStartResult } from "./acp/AcpSessionRuntime.ts";
 import { ANTIGRAVITY_CLI_SIGN_IN_MESSAGE } from "./AntigravityAuth.ts";
+import { isAntigravityDefaultIneligibleModel } from "./acp/AntigravityAcpSupport.ts";
 import type { AntigravityLauncher } from "./antigravityAuthSupport.ts";
 import {
   antigravityPlanLabel,
@@ -110,7 +111,7 @@ export function buildAntigravityModelsFromSession(
     (option) => option.id === "model" || option.category === "model",
   );
   const levelConfig = setup.configOptions?.find((option) => option.id === THOUGHT_LEVEL_OPTION_ID);
-  const currentValue =
+  const agentCurrent =
     config?.type === "select" ? config.currentValue : setup.models?.currentModelId;
   const entries =
     config?.type === "select"
@@ -121,6 +122,13 @@ export function buildAntigravityModelsFromSession(
             name: model.name,
           })) ?? [])
         : [];
+  // The default alias never lands on Claude or an orchestrator. The manifest
+  // default, when offered, takes the alias over later (applyManifestDefault).
+  const currentValue = isAntigravityDefaultIneligibleModel(agentCurrent)
+    ? entries.find(
+        (entry) => entry.value.trim() && !isAntigravityDefaultIneligibleModel(entry.value),
+      )?.value
+    : agentCurrent;
   const seen = new Set<string>();
   return entries.flatMap((entry): ServerProviderModel[] => {
     if (!entry.value.trim() || seen.has(entry.value)) return [];
@@ -179,6 +187,12 @@ interface AntigravityProviderState {
   readonly draft: ServerProviderDraft;
   readonly authRevision: number;
   readonly lastClearRevision: number;
+  /**
+   * The last session's model listing. A catalog read and a config update
+   * carry config options only; this keeps their per-model thinking levels.
+   * Cleared with the account.
+   */
+  readonly availableModels?: AvailableModels;
 }
 
 interface AntigravityProviderOptions {
@@ -385,9 +399,6 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     );
 
   let latestCatalogRead = 0;
-  // A catalog read and a config update carry config options only; the last
-  // session's model listing keeps their per-model thinking levels.
-  let latestAvailableModels: AvailableModels | undefined;
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntimeStartResult,
     cwd?: string,
@@ -402,8 +413,6 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     }>,
   ) {
     const before = yield* SubscriptionRef.get(metadata);
-    latestAvailableModels =
-      started.sessionSetupResult.models?.availableModels ?? latestAvailableModels;
     const catalogRead = readCatalog ? ++latestCatalogRead : undefined;
     const catalog = readCatalog ? yield* readCatalog : undefined;
     const planLabel = antigravityPlanLabel(started.sessionSetupResult._meta);
@@ -424,11 +433,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         (!planLabel || planLabel === draft.usageLimits?.planLabel)
           ? draft.usageLimits
           : undefined;
+      const availableModels =
+        started.sessionSetupResult.models?.availableModels ?? state.availableModels;
       const models = buildAntigravityModelsFromSession(
         catalog?.configOptions
           ? { configOptions: catalog.configOptions }
           : started.sessionSetupResult,
-        latestAvailableModels,
+        availableModels,
       );
       const read =
         catalog?.limits ??
@@ -457,6 +468,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       return {
         authRevision: state.authRevision + 1,
         lastClearRevision: state.lastClearRevision,
+        ...(availableModels ? { availableModels } : {}),
         draft: {
           ...draft,
           installed: true,
@@ -497,9 +509,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const onConfigOptionsUpdated = Effect.fn("AntigravityProvider.onConfigOptionsUpdated")(function* (
     configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
   ) {
-    const models = buildAntigravityModelsFromSession({ configOptions }, latestAvailableModels);
     yield* SubscriptionRef.update(metadata, (state) => {
       if (state.draft.auth.status !== "authenticated") return state;
+      const models = buildAntigravityModelsFromSession({ configOptions }, state.availableModels);
       return { ...state, draft: { ...state.draft, models } };
     });
   });

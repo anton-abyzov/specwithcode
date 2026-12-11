@@ -33,6 +33,7 @@ import {
   supportsAntigravityUsageCommand,
 } from "../antigravityUsageLimits.ts";
 import type { AcpError } from "@specweave-studio/effect-acp/errors";
+import { makeUnavailableUsageLimits } from "../providerUsageLimits.ts";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
@@ -49,6 +50,7 @@ import {
 } from "../AntigravityAuth.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import {
+  ANTIGRAVITY_PERSONAL_AUTH,
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
@@ -133,13 +135,6 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
       const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
       const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
       const settings = { ...config, enabled } satisfies AntigravitySettings;
-      const auth: AntigravityAuthConfig = {
-        authMethod: settings.authMethod,
-        apiKey: settings.apiKey,
-        gcpProject: settings.gcpProject,
-        gcpLocation: settings.gcpLocation,
-      };
-      const authConfigIssue = antigravityAuthConfigIssue(auth);
       const processEnvironment = mergeProviderInstanceEnvironment(environment);
       const platform = yield* HostProcessPlatform;
       const userHome = resolveAntigravityUserHome(platform, processEnvironment);
@@ -153,6 +148,19 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
       )
         ? "cli"
         : "bundle";
+      // The CLI signs in with the machine's Google account only. Settings left
+      // from a bundle setup (an API key, a GCP project) must never reach agy,
+      // where a key could bill per token.
+      const auth: AntigravityAuthConfig =
+        launcher === "cli"
+          ? ANTIGRAVITY_PERSONAL_AUTH
+          : {
+              authMethod: settings.authMethod,
+              apiKey: settings.apiKey,
+              gcpProject: settings.gcpProject,
+              gcpLocation: settings.gcpLocation,
+            };
+      const authConfigIssue = antigravityAuthConfigIssue(auth);
       // Session modes follow the program that actually started.
       let runtimeLauncher = launcher;
       // The CLI's quota command, set when a CLI session is prepared. Its
@@ -447,8 +455,13 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             }
             // The CLI reports quota through its own command, never a prompt.
             if (runtimeLauncher === "cli") {
-              limits = cliUsageCommand ? yield* readCliUsage(cliUsageCommand) : undefined;
-              if (!limits) quotaNote = "The Antigravity CLI did not report quota.";
+              limits =
+                (cliUsageCommand ? yield* readCliUsage(cliUsageCommand) : undefined) ??
+                makeUnavailableUsageLimits({
+                  checkedAt: DateTime.formatIso(yield* DateTime.now),
+                  reason: "probeFailed",
+                  message: "The Antigravity CLI did not report quota.",
+                });
               return undefined;
             }
             if (!supportsAntigravityUsageCommand(started.initializeResult, true)) {

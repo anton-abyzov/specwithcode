@@ -140,10 +140,20 @@ function antigravityModelOptions(
 }
 
 /**
+ * Claude models (a scarce shared quota) and the orchestrators are never the
+ * provider default, even when the agent has one selected.
+ */
+export function isAntigravityDefaultIneligibleModel(slug: string | undefined): boolean {
+  return slug !== undefined && /^(?:claude(?:-|$)|gemini-pro-orchestrator)/iu.test(slug);
+}
+
+/**
  * Resolves the model a turn should run on. A saved selection is reapplied
  * as-is. The provider default alias resolves to `defaultModel` when the
  * account offers it, so Studio can pick a newer model than the one Google marks
- * current. Otherwise the agent's current selection stands.
+ * current. Otherwise the agent's current selection stands, unless it is a
+ * Claude or orchestrator model: then the first offered model that is neither,
+ * or none.
  */
 function resolveAntigravityModel(input: {
   readonly configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
@@ -154,9 +164,13 @@ function resolveAntigravityModel(input: {
   const current = modelConfig?.type === "select" ? modelConfig.currentValue : undefined;
   if (input.model && input.model !== ANTIGRAVITY_DEFAULT_MODEL) return input.model;
   const options = antigravityModelOptions(input.configOptions);
-  return input.defaultModel && options.some((option) => option.value === input.defaultModel)
-    ? input.defaultModel
-    : current;
+  if (input.defaultModel && options.some((option) => option.value === input.defaultModel)) {
+    return input.defaultModel;
+  }
+  if (!isAntigravityDefaultIneligibleModel(current)) return current;
+  return options.find(
+    (option) => option.value.trim() && !isAntigravityDefaultIneligibleModel(option.value),
+  )?.value;
 }
 
 /** Never replace a saved selection with the default returned by a cold resume. */
@@ -183,6 +197,15 @@ export const applyAntigravityAcpModelSelection = Effect.fn("applyAntigravityAcpM
     // default when that differs from the agent's current model, and otherwise
     // leaves the agent's choice alone.
     const explicit = Boolean(input.model) && input.model !== ANTIGRAVITY_DEFAULT_MODEL;
+    if (resolved === undefined && !explicit && isAntigravityDefaultIneligibleModel(current)) {
+      return yield* Effect.fail(
+        input.mapError(
+          EffectAcpErrors.AcpRequestError.invalidParams(
+            "This Google account offers no Gemini model for the Antigravity default. Select a model.",
+          ),
+        ),
+      );
+    }
     if (resolved === undefined || (!explicit && resolved === current)) return current;
     const options = antigravityModelOptions(configOptions);
     if (!options.some((option) => option.value === resolved)) {

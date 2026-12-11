@@ -370,6 +370,35 @@ describe("Antigravity CLI model catalog", () => {
       expect(models.filter((model) => model.isLegacy).map((model) => model.slug)).toEqual([]);
     }
   });
+
+  it("never gives the provider default to Claude or an orchestrator without the manifest model", () => {
+    const withoutNeon = (current: string, keep: (slug: string) => boolean) => {
+      const setup = cliSessionSetup(current);
+      return buildAntigravityModelsFromSession({
+        ...setup,
+        configOptions: setup.configOptions.map((option) =>
+          option.id === "model" && option.type === "select"
+            ? { ...option, options: cliModelOptions.filter((entry) => keep(entry.value)) }
+            : option,
+        ),
+      });
+    };
+    const defaults = (models: ReadonlyArray<ServerProviderModel>) =>
+      models
+        .filter((model) => model.isDefault || model.aliases?.includes(ANTIGRAVITY_DEFAULT_MODEL))
+        .map((model) => model.slug);
+    for (const current of ["claude-opus-5-5", "gemini-pro-orchestrator-neon"]) {
+      expect(defaults(withoutNeon(current, (slug) => slug !== "gemini-4-neon"))).toEqual([
+        "gemini-4-carbon",
+      ]);
+      // Only Claude and orchestrators offered: no default alias at all.
+      expect(
+        defaults(withoutNeon(current, (slug) => /^(claude|gemini-pro-orchestrator)/u.test(slug))),
+      ).toEqual([]);
+    }
+    // A Gemini current model keeps the default.
+    expect(defaults(withoutNeon("gemini-4-hydrogen", () => true))).toEqual(["gemini-4-hydrogen"]);
+  });
 });
 
 it.layer(layerTest)("Antigravity provider snapshots", (it) => {
@@ -672,7 +701,47 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         yield* harness.provider.onConfigOptionsUpdated(cliConfigOptions("claude-opus-5-5"));
         const updated = (yield* harness.provider.snapshot.getSnapshot).models;
         expect(thinkingLevels(updated)).toEqual(expected);
-        expect(updated.find((model) => model.isDefault)?.slug).toBe("claude-opus-5-5");
+        // The agent moved to Claude; the provider default stays on Gemini (AC-05).
+        expect(updated.find((model) => model.isDefault)?.slug).toBe("gemini-4-neon");
+      }),
+    ),
+  );
+
+  it.effect("forgets the session's model listing with the account", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        yield* harness.initialize;
+        const noLevels = thinkingLevels(
+          buildAntigravityModelsFromSession({ configOptions: cliConfigOptions("gemini-4-neon") }),
+        );
+        const cliStarted = {
+          ...started,
+          sessionSetupResult: cliSessionSetup("gemini-4-neon"),
+        } satisfies AcpSessionRuntimeStartResult;
+        // A catalog read carries config options only.
+        const catalogOnly = {
+          ...started,
+          sessionSetupResult: {
+            sessionId: "catalog",
+            configOptions: cliConfigOptions("gemini-4-neon"),
+          },
+        } satisfies AcpSessionRuntimeStartResult;
+        const readOptions = Effect.succeed({ configOptions: cliConfigOptions("gemini-4-neon") });
+
+        yield* harness.provider.onSessionStarted(cliStarted, undefined, readOptions);
+        yield* harness.provider.forgetAccountUsage;
+        yield* harness.provider.onConfigOptionsUpdated(cliConfigOptions("gemini-4-carbon"));
+        expect(thinkingLevels((yield* harness.provider.snapshot.getSnapshot).models)).toEqual(
+          noLevels,
+        );
+
+        yield* harness.provider.onSessionStarted(cliStarted, undefined, readOptions);
+        yield* harness.provider.onSignedOut;
+        yield* harness.provider.onSessionStarted(catalogOnly, undefined, readOptions);
+        expect(thinkingLevels((yield* harness.provider.snapshot.getSnapshot).models)).toEqual(
+          noLevels,
+        );
       }),
     ),
   );

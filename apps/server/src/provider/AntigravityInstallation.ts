@@ -14,6 +14,7 @@ import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -145,6 +146,10 @@ export interface AntigravityInstallationOptions {
     executable: AntigravityBundleExecutable,
     expectedVersion: string,
   ) => Effect.Effect<void, AntigravityInstallationError, Scope.Scope>;
+  /** How long `agy --version` may run. Defaults to 5 seconds. */
+  readonly cliVersionTimeout?: Duration.Input;
+  /** How long a `agy --version` that ignores SIGTERM gets before SIGKILL. Defaults to 1 second. */
+  readonly cliVersionForceKillAfter?: Duration.Input;
 }
 
 const installationError = (operation: string, detail: string, cause?: unknown) =>
@@ -280,7 +285,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   });
 
   // `agy --version` starts a large binary, so probe each file once.
-  const cliVersionCache = new Map<string, { fingerprint: string; version: string | null }>();
+  const cliVersionCache = new Map<string, { fingerprint: string; version: string }>();
   const cliVersion = Effect.fn("AntigravityInstallation.cliVersion")(
     function* (executablePath: string) {
       const info = yield* fs.stat(executablePath);
@@ -293,7 +298,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
             shell: false,
             stdin: "ignore",
             // The timeout below waits for the kill; a child that ignores SIGTERM must not stall it.
-            forceKillAfter: "1 second",
+            forceKillAfter: options.cliVersionForceKillAfter ?? "1 second",
           }),
         );
         const [{ text: output }, , exitCode] = yield* Effect.all(
@@ -308,10 +313,12 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         return Number(exitCode) === 0 && firstLine ? firstLine : null;
       }).pipe(
         Effect.scoped,
-        Effect.timeout("5 seconds"),
+        Effect.timeout(options.cliVersionTimeout ?? "5 seconds"),
         Effect.orElseSucceed(() => null),
       );
-      cliVersionCache.set(executablePath, { fingerprint, version });
+      // A timeout or failure may be transient (cold start, Gatekeeper): probe again next time.
+      if (version !== null) cliVersionCache.set(executablePath, { fingerprint, version });
+      else cliVersionCache.delete(executablePath);
       return version;
     },
     Effect.orElseSucceed(() => null),

@@ -138,6 +138,8 @@ interface HarnessOptions {
   readonly fileSystem?: FileSystem.FileSystem;
   readonly validate?: AntigravityInstallation.AntigravityInstallationOptions["validate"];
   readonly useDefaultValidation?: boolean;
+  readonly cliVersionTimeout?: AntigravityInstallation.AntigravityInstallationOptions["cliVersionTimeout"];
+  readonly cliVersionForceKillAfter?: AntigravityInstallation.AntigravityInstallationOptions["cliVersionForceKillAfter"];
 }
 
 const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
@@ -180,6 +182,12 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
   const installation = yield* AntigravityInstallation.makeAntigravityInstallation({
     baseDir,
     releaseAsset: asset,
+    ...(options.cliVersionTimeout === undefined
+      ? {}
+      : { cliVersionTimeout: options.cliVersionTimeout }),
+    ...(options.cliVersionForceKillAfter === undefined
+      ? {}
+      : { cliVersionForceKillAfter: options.cliVersionForceKillAfter }),
     ...(options.useDefaultValidation
       ? {}
       : {
@@ -871,14 +879,19 @@ it.layer(NodeServices.layer)("Antigravity installation", (it) => {
           operation: "resolve",
         });
 
-        // A failing --version leaves the version unknown.
+        // A failing --version leaves the version unknown, and is probed again next time.
         const broken = path.join(baseDir, "broken", "antigravity");
+        const brokenProbes = path.join(baseDir, "broken-probes.log");
         yield* fs.makeDirectory(path.dirname(broken));
-        yield* fs.writeFileString(broken, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+        yield* fs.writeFileString(broken, `#!/bin/sh\necho probe >> '${brokenProbes}'\nexit 3\n`, {
+          mode: 0o755,
+        });
         expect(yield* installation.resolve(broken)).toMatchObject({
           launcher: "cli",
           version: null,
         });
+        expect(yield* installation.resolve(broken)).toMatchObject({ version: null });
+        expect((yield* fs.readFileString(brokenProbes)).trim().split("\n")).toHaveLength(2);
       }),
   );
 
@@ -1105,14 +1118,17 @@ it.live.skipIf(HostProcessPlatform.defaultValue() === "win32")(
         .makeTempDirectoryScoped({ prefix: "studio-agy-hang-test-" })
         .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
       const agy = path.join(baseDir, "agy");
-      // `read` would block on stdin; SIGTERM is ignored by the shell and its sleep.
-      yield* fs.writeFileString(agy, "#!/bin/sh\ntrap '' TERM\nread line\nsleep 60\n", {
+      // `read` would block on stdin; SIGTERM is ignored, and `exec` leaves no child behind.
+      yield* fs.writeFileString(agy, "#!/bin/sh\ntrap '' TERM\nread line\nexec sleep 60\n", {
         mode: 0o755,
       });
-      const { installation } = yield* makeHarness({ baseDir });
+      const { installation } = yield* makeHarness({
+        baseDir,
+        cliVersionTimeout: "200 millis",
+        cliVersionForceKillAfter: "100 millis",
+      });
       const started = yield* Clock.currentTimeMillis;
       expect(yield* installation.resolve(agy)).toMatchObject({ launcher: "cli", version: null });
-      expect((yield* Clock.currentTimeMillis) - started).toBeLessThan(15_000);
+      expect((yield* Clock.currentTimeMillis) - started).toBeLessThan(3_000);
     }).pipe(Effect.provide(NodeServices.layer)),
-  20_000,
 );

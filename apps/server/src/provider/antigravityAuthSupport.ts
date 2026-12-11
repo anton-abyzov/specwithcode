@@ -465,7 +465,10 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   // The CLI never opens a browser from ACP: it signs in from its own terminal.
   if (launcher === "bundle") yield* browserPreflight;
 
-  for (const directory of [geminiHome, dataDirectory, tempDirectory]) {
+  // `agy usage --log-file` writes under log/; create it rather than rely on agy to.
+  const directories = [geminiHome, dataDirectory, tempDirectory];
+  if (launcher === "cli") directories.push(path.join(dataDirectory, "log"));
+  for (const directory of directories) {
     yield* fs
       .makeDirectory(directory, { recursive: true, mode: 0o700 })
       .pipe(

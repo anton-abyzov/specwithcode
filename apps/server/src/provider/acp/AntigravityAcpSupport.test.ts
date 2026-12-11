@@ -118,6 +118,57 @@ describe("applyAntigravityAcpModelSelection", () => {
     }),
   );
 
+  it.effect("never resolves the alias to Claude or an orchestrator the agent has selected", () =>
+    Effect.gen(function* () {
+      const options = [
+        { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+        { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+        { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+      ];
+      for (const current of ["claude-opus-5-5", "gemini-pro-orchestrator-neon"]) {
+        for (const requested of [undefined, ANTIGRAVITY_DEFAULT_MODEL]) {
+          const { runtime, selections } = makeModelRuntime([
+            { ...modelConfig, currentValue: current, options },
+          ]);
+          const model = yield* applyAntigravityAcpModelSelection({
+            runtime,
+            model: requested,
+            defaultModel: "gemini-4-neon",
+            mapError: (cause) => cause,
+          });
+          expect(model).toBe("gemini-4-carbon");
+          expect(selections).toEqual(["gemini-4-carbon"]);
+        }
+      }
+
+      // Nothing else offered: the alias fails rather than run on Claude.
+      const { runtime, selections } = makeModelRuntime([
+        { ...modelConfig, currentValue: "claude-opus-5-5", options: options.slice(0, 2) },
+      ]);
+      const error = yield* applyAntigravityAcpModelSelection({
+        runtime,
+        model: ANTIGRAVITY_DEFAULT_MODEL,
+        defaultModel: "gemini-4-neon",
+        mapError: (cause) => cause,
+      }).pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "AcpRequestError", code: -32602 });
+      expect(selections).toEqual([]);
+
+      // An explicit Claude request still runs on Claude.
+      const { runtime: explicit, selections: explicitSelections } = makeModelRuntime([
+        { ...modelConfig, currentValue: "claude-opus-5-5", options },
+      ]);
+      expect(
+        yield* applyAntigravityAcpModelSelection({
+          runtime: explicit,
+          model: "claude-opus-5-5",
+          mapError: (cause) => cause,
+        }),
+      ).toBe("claude-opus-5-5");
+      expect(explicitSelections).toEqual(["claude-opus-5-5"]);
+    }),
+  );
+
   it.effect.each(["gemini-removed", "Gemini saved"])(
     "rejects unavailable or non-native model ID %s without selecting a fallback",
     (model) =>

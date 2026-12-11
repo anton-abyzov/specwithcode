@@ -274,6 +274,32 @@ describe("Antigravity usage", () => {
     }
   });
 
+  it("reports 100% used only when no quota remains", () => {
+    const usage = (fractions: ReadonlyArray<number>) =>
+      parseAntigravityUsageJson(
+        JSON.stringify({
+          command: {
+            data: {
+              groups: [
+                {
+                  name: "Gemini Models",
+                  models: ["gemini-4-neon"],
+                  buckets: fractions.map((fraction, index) => ({
+                    id: `b${index}`,
+                    name: `Bucket ${index}`,
+                    window: "weekly",
+                    remaining_fraction: fraction,
+                  })),
+                },
+              ],
+            },
+          },
+        }),
+        checkedAt,
+      ).windows.map((window) => window.usedPercent);
+    expect(usage([0.004, 0.0001, 0, 0.5, 0.996])).toEqual([99, 99, 100, 50, 0]);
+  });
+
   it("treats unreadable CLI output and invalid buckets as usage unknown", () => {
     for (const output of [
       "",

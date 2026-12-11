@@ -756,6 +756,10 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(usage.map((entry) => entry.args.slice(2))).toEqual([["usage", "--json"]]);
         expect(usage[0]?.args[0]).toBe("--log-file");
         expect(usage[0]?.args[1]).toMatch(/antigravity-cli[\\/]log[\\/]usage\.log$/);
+        // agy must not have to create the log folder itself.
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        expect(yield* fs.exists(path.dirname(usage[0]?.args[1] ?? ""))).toBe(true);
         expect(usage[0]?.extendEnv).toBe(false);
         expect(usage[0]?.credentialKeys).toEqual([]);
         // The read's timeout waits for the kill, so a child that ignores SIGTERM is killed hard.
@@ -775,10 +779,44 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           expect(snapshot.status).toBe("ready");
           expect(snapshot.auth.status).toBe("authenticated");
           expect(snapshot.usageLimits?.windows).toEqual([]);
-          expect(snapshot.usageLimits?.unavailable).toBeDefined();
+          // A read that failed is "check failed", never "not reported for this sign-in".
+          expect(snapshot.usageLimits?.unavailable?.reason).toBe("probeFailed");
           expect(
             (yield* h.readRequests).filter((request) => request.method === "session/prompt"),
           ).toEqual([]);
+        }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a CLI instance ignores API-key and Google Cloud settings left from a bundle setup",
+    () =>
+      Effect.gen(function* () {
+        for (const config of [
+          { authMethod: "gemini-api-key", apiKey: "lingering-api-key" },
+          { authMethod: "agent-platform", apiKey: "lingering-api-key" },
+          { authMethod: "oauth-business" },
+        ] as const) {
+          const h = yield* makeHarness({ enabled: true, cli: {}, config });
+          // No configuration issue: GCP fields are not required for the CLI.
+          expect((yield* h.instance.snapshot.refresh).message).toBe(
+            "The Antigravity CLI is installed. Its sign-in is checked when a session opens.",
+          );
+          yield* h.refresh();
+          const snapshot = yield* h.instance.snapshot.getSnapshot;
+          expect(snapshot.auth).toMatchObject({
+            status: "authenticated",
+            type: "oauth-personal",
+            label: "Google account (Antigravity CLI)",
+          });
+          expect(snapshot.usageLimits?.windows).toHaveLength(4);
+          const agy = h.launches.filter((entry) => entry.command.endsWith("agy"));
+          expect(agy.map((entry) => entry.args.includes("usage"))).toEqual([false, true]);
+          for (const launch of agy) {
+            expect(launch.credentialKeys).toEqual([]);
+            expect(launch.geminiApiKey).toBeUndefined();
+          }
+          yield* h.assertClosed;
         }
       }).pipe(Effect.scoped),
   );

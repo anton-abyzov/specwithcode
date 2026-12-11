@@ -182,7 +182,11 @@ export function parseAntigravityUsageJson(
         // its scope ("Claude and GPT models") would be matched against model
         // slugs, and a spent group must never mark the whole source limited.
         modelIds: members,
-        usedPercent: Math.round((1 - fraction) * 100),
+        // Any quota left keeps the window under 100%.
+        usedPercent:
+          fraction > 0 && (1 - fraction) * 100 > 99
+            ? Math.floor((1 - fraction) * 100)
+            : Math.round((1 - fraction) * 100),
         ...(reset ? { resetsAt: reset } : {}),
       });
     }
