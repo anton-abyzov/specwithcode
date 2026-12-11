@@ -393,7 +393,8 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
       const authFlow: AntigravityAuth = yield* makeAntigravityAuth({
         instanceId,
         makeRuntime: makeDisposableRuntime,
-        onAuthenticated: publishCatalog,
+        onAuthenticated: (started, runtime) =>
+          provider.forgetAccountUsage.pipe(Effect.andThen(publishCatalog(started, runtime))),
         onSignedOut: Effect.suspend(() => provider.onSignedOut),
         usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
         resetProfile: Clock.currentTimeMillis.pipe(

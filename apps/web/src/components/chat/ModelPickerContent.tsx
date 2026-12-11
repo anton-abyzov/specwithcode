@@ -1265,6 +1265,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     ) : null}
                     {usage && selectedEntry && !isSearching && alternativesFor === null ? (
                       <ModelPickerUsageBand
+                        // One instance's refresh state never shows on another's band.
+                        key={selectedEntry.instanceId}
                         entry={selectedEntry}
                         usage={usage}
                         onSwitchAccount={

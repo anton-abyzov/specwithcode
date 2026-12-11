@@ -281,7 +281,24 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
     ...(options.installProbe ? { installProbe: options.installProbe } : {}),
+    enrichSnapshot: ({ publishSnapshot }) =>
+      SubscriptionRef.changes(metadata).pipe(
+        Stream.runForEach((state) =>
+          options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
+        ),
+      ),
   });
+  // Session metadata owns the plan and quota: the managed health snapshot has
+  // no account identity, so its own usage merge could carry a previous
+  // sign-in's reading forward. Every published snapshot takes them from here.
+  const withSessionUsage = (provider: ServerProvider) =>
+    SubscriptionRef.get(metadata).pipe(
+      Effect.map((state): ServerProvider => {
+        const { usageLimits: _managed, ...rest } = provider;
+        const usageLimits = state.draft.usageLimits;
+        return usageLimits ? { ...rest, usageLimits } : rest;
+      }),
+    );
 
   let latestCatalogRead = 0;
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
@@ -452,6 +469,22 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     discoveredSkills.clear();
   });
 
+  /**
+   * A finished sign-in may be another Google account, even when the provider
+   * stayed signed in throughout ("Change account"). Drop the previous plan and
+   * quota and discard reads started before, so only the new account's read shows.
+   */
+  const forgetAccountUsage = Effect.fn("AntigravityProvider.forgetAccountUsage")(function* () {
+    yield* SubscriptionRef.update(metadata, (state) => {
+      const { usageLimits: _previous, ...draft } = state.draft;
+      return {
+        authRevision: state.authRevision + 1,
+        lastClearRevision: state.authRevision + 1,
+        draft,
+      } satisfies AntigravityProviderState;
+    });
+  });
+
   const snapshotForCwd = Effect.fn("AntigravityProvider.snapshotForCwd")(function* (
     cwd: string,
     skills?: ServerProvider["skills"],
@@ -486,12 +519,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     snapshot: {
       ...managed,
       getSnapshot,
-      // Session metadata owns these account readings. Publish each atomic draft
-      // directly so a managed health snapshot cannot restore a previous plan.
-      streamChanges: SubscriptionRef.changes(metadata).pipe(
-        Stream.mapEffect((state) => options.stampIdentity(state.draft)),
-      ),
+      refresh: managed.refresh.pipe(Effect.flatMap(withSessionUsage)),
+      // The managed stream ends with the provider's scope; only its usage is replaced.
+      get streamChanges() {
+        return managed.streamChanges.pipe(Stream.mapEffect(withSessionUsage));
+      },
     },
+    forgetAccountUsage: forgetAccountUsage(),
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,

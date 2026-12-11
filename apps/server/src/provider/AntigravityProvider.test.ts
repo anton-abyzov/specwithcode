@@ -409,6 +409,28 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       ),
   );
 
+  it.effect("never carries a previous sign-in's quota into a refresh or a new sign-in", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        yield* h.initialize;
+        const report =
+          "### Quota Limits\n- **Sample Group**\n  - **Weekly Limit Remaining:** 73% remaining";
+        yield* h.provider.onSessionStarted(started, undefined, Effect.succeed({ report }));
+        expect((yield* h.provider.snapshot.refresh).usageLimits?.windows).toHaveLength(1);
+        yield* h.provider.onSignedOut;
+        expect((yield* h.provider.snapshot.refresh).usageLimits).toBeUndefined();
+
+        yield* h.provider.onSessionStarted(started, undefined, Effect.succeed({ report }));
+        yield* h.provider.forgetAccountUsage;
+        yield* h.provider.onSessionStarted(started, undefined, Effect.succeed({ report: "" }));
+        const changed = yield* h.provider.snapshot.refresh;
+        expect(changed.usageLimits?.windows).toEqual([]);
+        expect(changed.usageLimits?.unavailable?.reason).toBe("probeFailed");
+      }),
+    ),
+  );
+
   it.effect("clears all account metadata on sign-out and authentication failure", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -947,7 +947,11 @@ export function ModelPickerUsageBand({
           </span>
         ) : null}
       </header>
-      {entry.snapshot.driver === "antigravity" && usage.connected && usage.refreshQuota ? (
+      {entry.snapshot.driver === "antigravity" &&
+      entry.snapshot.installed &&
+      entry.snapshot.auth.status === "authenticated" &&
+      usage.connected &&
+      usage.refreshQuota ? (
         <div className="mt-0.5 flex items-center gap-2">
           <button
             type="button"
