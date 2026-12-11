@@ -49,6 +49,8 @@ export const NON_AGENT_PROVIDER_SPAWNS: Readonly<Record<string, string>> = {
   "provider/acp/CopilotStartupModel.ts": "copilot --version and --help probes",
   "provider/copilotUsageLimits.ts": "gh auth token for the Copilot usage read",
   "provider/antigravityAuthSupport.ts": "Antigravity sign-in browser preflight helper",
+  "provider/AntigravityInstallation.ts": "agy --version check of the managed install",
+  "provider/Drivers/AntigravityDriver.ts": "agy usage read for quota, no model turn",
   "provider/providerMaintenance.ts": "Homebrew provider upgrades",
   "provider/providerMaintenanceRunner.ts": "provider install and update commands",
   "provider/providerSnapshot.ts": "spawnAndCollect runner shared by the probes above",
