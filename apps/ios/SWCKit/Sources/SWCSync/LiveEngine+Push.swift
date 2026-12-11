@@ -127,6 +127,7 @@ extension LiveEngine {
       apsEnvironment: token == nil ? nil : device.apsEnvironment,
       pushToken: token,
       model: device.model,
+      phoneIdentity: connect.phoneIdentity,
       preferences: .init(notificationsEnabled: token != nil)
     )
     // Claimed before the request, so a second call while it is in flight doesn't send it again.

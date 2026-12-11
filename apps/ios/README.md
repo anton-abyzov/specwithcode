@@ -169,6 +169,10 @@ What the owner sets up in Clerk and Apple (not in this repo):
 
 In a build signed with `Config/Connect.entitlements`, the app asks for notification permission after sign-in and registers its APNs token with the relay at `POST /v1/mobile/devices` (scope `mobile:registration`), with `apsEnvironment` `sandbox` in Debug and `production` in Release. Signing out removes the registration (`DELETE /v1/mobile/devices/:id`) first; deleting the account leaves that to the relay. The device id is a random UUID kept in `UserDefaults` (`SWCConnectDeviceId`).
 
+### Phone identity
+
+Each install keeps its own device id, so the store build and the dev build on one phone are two registrations. So that the desktop can show them as one phone, each install also sends `phoneIdentity` when it registers: a SHA-256 hash of a random seed kept in the Keychain (service `com.specwithcode.ios.phone`, account `phone-seed-v1`) in the App Group `group.com.specwithcode.ios`, readable after first unlock on this device only and never synced. The seed never leaves the phone, and the relay uses the hint only to group rows in Your phones, never for push, removal or sign-in. A dev build groups with the store build only when it is signed with `STUDIO_CODE_SIGN_ENTITLEMENTS=Config/Connect.entitlements` under the same team as the store build. A build without that entitlement (the default, the simulator, `Tools/device.sh` without the variable, or `Config/CarPlay.entitlements`) cannot read the App Group, sends no hint and shows as its own phone.
+
 ## Pair with a link or QR code (advanced)
 
 Direct pairing works without an account and without Connect. On the welcome screen it is "Pair with a link or QR code"; once you are signed in it is under Machines.

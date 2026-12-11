@@ -34,6 +34,11 @@ final class FakeAccount: ConnectAccount {
   }
 }
 
+struct FixedPhoneIdentity: PhoneIdentityStore {
+  let value: String?
+  func phoneIdentity() -> String? { value }
+}
+
 final class TestKeyStore: DpopKeyStore {
   let key = SoftwareDpopKey()
   func loadOrCreate() throws -> any DpopKey { key }
@@ -56,7 +61,7 @@ final class TestKeyStore: DpopKeyStore {
     let registry: MachineRegistry
   }
 
-  func harness(signedIn: Bool = true, directlyPaired: Bool = false, online: Bool = true, device: ConnectDevice? = nil, accountDeletion: (Int, String) = (200, #"{"deleted":true,"environmentCount":1}"#)) async throws -> Harness {
+  func harness(signedIn: Bool = true, directlyPaired: Bool = false, online: Bool = true, device: ConnectDevice? = nil, accountDeletion: (Int, String) = (200, #"{"deleted":true,"environmentCount":1}"#), phoneIdentity: String? = nil) async throws -> Harness {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("swcconnect-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let registry = MachineRegistry(fileURL: directory.appendingPathComponent("machines.json"))
@@ -102,6 +107,7 @@ final class TestKeyStore: DpopKeyStore {
       keys: TestKeyStore(),
       transport: relay,
       http: http,
+      phoneIdentityStore: FixedPhoneIdentity(value: phoneIdentity),
       defaults: defaults
     )
     let engine = LiveEngine(
@@ -269,5 +275,25 @@ final class TestKeyStore: DpopKeyStore {
     #expect(LiveEngine.registrationKey(userId: "u", pushToken: nil) != LiveEngine.registrationKey(userId: "u", pushToken: "none"))
     #expect(ConnectDevice.apsEnvironment("production") == "production")
     #expect(ConnectDevice.apsEnvironment("$(SWC_APS_ENVIRONMENT)") == nil)
+  }
+
+  /// The phone hint rides along at registration and never replaces the
+  /// install's own deviceId (1790).
+  @Test func theRegistrationCarriesThePhoneIdentityWhenThereIsOne() async throws {
+    let identity = String(repeating: "ab", count: 32)
+    let h = try await harness(phoneIdentity: identity)
+    #expect(await until { h.relay.requests(path: "/v1/mobile/devices").count == 1 })
+    let body = try #require(h.relay.requests(path: "/v1/mobile/devices").first?.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    #expect(body["phoneIdentity"] as? String == identity)
+    #expect(body["deviceId"] as? String == Self.deviceId)
+    #expect(h.engine.connect?.deviceId == Self.deviceId)
+  }
+
+  @Test func theRegistrationOmitsThePhoneIdentityWithoutOne() async throws {
+    let h = try await harness(phoneIdentity: nil)
+    #expect(await until { h.relay.requests(path: "/v1/mobile/devices").count == 1 })
+    let body = try #require(h.relay.requests(path: "/v1/mobile/devices").first?.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+    #expect(body.keys.contains("phoneIdentity") == false)
+    #expect(body["deviceId"] as? String == Self.deviceId)
   }
 }
