@@ -2,6 +2,8 @@
 import * as NodeChildProcess from "node:child_process";
 import * as Effect from "effect/Effect";
 
+import { loginKeychainReachable } from "../auth/loginKeychain.ts";
+
 /**
  * The Hetzner token in the macOS login Keychain (1648). The owner asked for the
  * OS keychain; the server is a plain Node process, so it uses /usr/bin/security.
@@ -65,7 +67,12 @@ export const makeKeychainToken = (
   service: string = HETZNER_SERVICE,
 ): KeychainToken => {
   // The account goes into a `security -i` line: a control character there keeps the file store.
-  if (platform !== "darwin" || /[\u0000-\u001f"\\]/.test(account)) {
+  // A redirected HOME (a scratch server) has no login Keychain: `security` would only raise a dialog.
+  if (
+    platform !== "darwin" ||
+    /[\u0000-\u001f"\\]/.test(account) ||
+    !loginKeychainReachable({ platform })
+  ) {
     return {
       available: false,
       get: Effect.succeed(null),
