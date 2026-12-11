@@ -491,6 +491,28 @@ export type ThreadPaneGroup = {
   readonly threads: readonly EnvironmentThreadShell[];
 };
 
+type AttentionRoot = ProjectAttention["roots"][number];
+const attentionRootIndexes = new WeakMap<ProjectAttention, Map<string, AttentionRoot>>();
+
+/** A thread's attention root, from an index built once per attention result. */
+function attentionRootOf(
+  attention: ProjectAttention | undefined,
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "id">,
+): AttentionRoot | undefined {
+  if (!attention) return undefined;
+  let index = attentionRootIndexes.get(attention);
+  if (!index) {
+    index = new Map();
+    // First wins, as `find` did.
+    for (const root of attention.roots) {
+      const key = `${root.thread.environmentId}:${root.thread.id}`;
+      if (!index.has(key)) index.set(key, root);
+    }
+    attentionRootIndexes.set(attention, index);
+  }
+  return index.get(`${thread.environmentId}:${thread.id}`);
+}
+
 /** Keep the lifecycle discoverable, including empty resolved history. */
 /**
  * How many direct children keep an idle thread at work, heartbeat included;
@@ -520,9 +542,7 @@ export function buildThreadPaneGroups(
 ): ThreadPaneGroup[] {
   const groupOf = (thread: EnvironmentThreadShell) => {
     const key = `${thread.environmentId}:${thread.id}`;
-    const root = attention?.roots.find(
-      (r) => r.thread.environmentId === thread.environmentId && r.thread.id === thread.id,
-    );
+    const root = attentionRootOf(attention, thread);
     if (root?.actions.length) return "Needs you";
     if (thread.settledOverride === "settled")
       return projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false);
@@ -709,9 +729,7 @@ export function threadAttentionWord(
   thread: EnvironmentThreadShell,
   attention?: ProjectAttention,
 ): string | null {
-  const root = attention?.roots.find(
-    (r) => r.thread.environmentId === thread.environmentId && r.thread.id === thread.id,
-  );
+  const root = attentionRootOf(attention, thread);
   if (root && !root.working && !root.actions.length && root.waits?.length)
     return root.waits.join(" · ");
   if (!root || root.actions.some((action) => action.threadId === thread.id)) return null;
@@ -783,9 +801,7 @@ export function threadDelegationRow(
   say: (text: string) => string = (text) => text,
 ): { readonly word: string; readonly tone: ThreadTone; readonly tip: string | null } | null {
   if (ownTone !== "idle" && ownTone !== "background" && ownTone !== "working") return null;
-  const root = attention?.roots.find(
-    (r) => r.thread.environmentId === thread.environmentId && r.thread.id === thread.id,
-  );
+  const root = attentionRootOf(attention, thread);
   if (root?.actions.length) return null;
   const words = threadDelegationWords(thread, state ?? NO_THREAD_DELEGATION);
   if (words === null || (words.kind === "unread" && ownTone !== "idle")) return null;

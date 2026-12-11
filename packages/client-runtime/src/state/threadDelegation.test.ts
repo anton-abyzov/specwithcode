@@ -161,6 +161,9 @@ describe("what a thread whose own run is over waits on", () => {
   it("does not flag a child that was cancelled: there is no result to read", () => {
     const cancelled = shell("cancelled", "parent", ran(100, 60, "cancelled"));
     expect(wordsOf(idleParent, [cancelled])).toBeNull();
+    // Stop on a running child ends its run interrupted, not cancelled.
+    const stopped = shell("stopped", "parent", ran(100, 60, "interrupted"));
+    expect(wordsOf(idleParent, [stopped])).toBeNull();
   });
 
   it("reads a child on an unreachable host as unknown, never at work, stalled or unread", () => {

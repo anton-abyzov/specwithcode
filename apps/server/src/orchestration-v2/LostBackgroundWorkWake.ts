@@ -476,6 +476,14 @@ export const make = Effect.gen(function* () {
     let parentWaitsNoMore: ThreadId | null = null;
     if (lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null) {
       const parent = yield* projections.getThreadRecords(lineage.parentThreadId, ["subagents"]);
+      // An archived, deleted or resolved parent takes no more reports.
+      if (
+        parent.thread.archivedAt !== null ||
+        parent.thread.deletedAt !== null ||
+        parent.thread.settledOverride === "settled" ||
+        (parent.thread.settledAt ?? null) !== null
+      )
+        return false;
       const taskRows = parent.subagents.filter(
         (task) => task.childThreadId === threadId && task.origin === "app_owned",
       );

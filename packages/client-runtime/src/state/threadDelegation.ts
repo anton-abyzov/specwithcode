@@ -71,8 +71,9 @@ const millis = (value: string | null | undefined) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
-// A cancelled run left no result to read.
-const RESULT_RUNS: ReadonlySet<string> = new Set(["completed", "failed", "interrupted"]);
+// A cancelled or stopped run left no result to read; one cut short with its
+// background work lost reads stalled instead.
+const RESULT_RUNS: ReadonlySet<string> = new Set(["completed", "failed"]);
 
 /**
  * The direct children of `parent` that are at work, stalled, or finished

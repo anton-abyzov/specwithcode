@@ -9845,7 +9845,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === queuedRun.userMessageId,
       );
-      if (queuedMessage?.delegatedCompletion !== undefined) {
+      // An update cancels only the queued delivery run below: the terminal-run
+      // listener returns its claimed tasks to pending and restart recovery
+      // offers them again, so the cohort stays open for children still working.
+      if (queuedMessage?.delegatedCompletion !== undefined && command.cause !== "service_update") {
         const now = yield* DateTime.now;
         yield* disposeDelegatedCompletionCohort({
           command,

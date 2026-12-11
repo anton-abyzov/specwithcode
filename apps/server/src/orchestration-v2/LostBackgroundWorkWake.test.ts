@@ -286,6 +286,8 @@ function world(
     readonly continueAfterRestart?: boolean;
     readonly workspace?: Record<string, unknown>;
     readonly sweeps?: number;
+    /** The parent thread's row, when it differs from the swept thread's. */
+    readonly parent?: Projection["thread"];
   } = {},
 ) {
   const dispatched: Array<Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>> = [];
@@ -313,9 +315,12 @@ function world(
   const layer = Layer.mergeAll(
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
       getRecoveryThreadIds: () => Effect.succeed([entry.thread.id]),
-      getThreadRecords: (_threadId, fields, filter) =>
+      getThreadRecords: (threadId, fields, filter) =>
         Effect.succeed({
-          thread: entry.thread,
+          thread:
+            options.parent !== undefined && threadId === options.parent.id
+              ? options.parent
+              : entry.thread,
           ...Object.fromEntries(
             fields.map((field) => {
               let value = entry[field as keyof Mutable] as ReadonlyArray<never>;
@@ -606,6 +611,26 @@ it.effect("leaves a delegated thread with no task, a cancelled task or a stopped
     ]) {
       const { dispatched, sweep } = world(
         projection({ thread: delegated(), runs: [settled()], ...extra }),
+      );
+      yield* sweep;
+      assert.strictEqual(dispatched.length, 0);
+    }
+  }),
+);
+
+it.effect("leaves a delegated thread whose parent is archived, deleted or resolved", () =>
+  Effect.gen(function* () {
+    // A completed first result alone would wake it and tell it to report.
+    const row = task({ status: "completed", result: "first result" });
+    for (const extra of [
+      { archivedAt: at(2) },
+      { deletedAt: at(2) },
+      { settledOverride: "settled" },
+      { settledAt: at(2) },
+    ]) {
+      const { dispatched, sweep } = world(
+        projection({ thread: delegated(), runs: [settled()], subagents: [row] }),
+        { parent: thread({ id: PARENT, ...extra }) },
       );
       yield* sweep;
       assert.strictEqual(dispatched.length, 0);
