@@ -427,7 +427,7 @@ describe("open-model preset launches", () => {
       const environment = buildOpenModelEnvironment({
         preset: each,
         key: "sk-test-preset-key",
-        model: "test-model",
+        models: ["test-model"],
       });
       const env = launch(environment);
       expect(env.ANTHROPIC_BASE_URL).toBe(each.baseUrl);
@@ -632,7 +632,7 @@ describe("local preset model slots at launch", () => {
   it("keeps a model the local instance's rows name", () => {
     if (!ollama) throw new Error("no ollama preset");
     const env = mergeNativeSubscriptionEnvironment(
-      buildOpenModelEnvironment({ preset: ollama, model: "llama4" }),
+      buildOpenModelEnvironment({ preset: ollama, models: ["llama4"] }),
       host,
       "claudeAgent",
       "linux",

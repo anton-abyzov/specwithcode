@@ -57,6 +57,7 @@ import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import { subscribeCodexAuthCallback } from "./provider/CodexAuthCallback.ts";
+import { listOpenModels } from "./provider/openModelCatalog.ts";
 import {
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
   AcpRegistryOperationError,
@@ -3621,6 +3622,12 @@ const layerWsRpc = (
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,
         PullRequestCheckFailureLogRpc.handler,
+      ),
+    ),
+    Layer.merge(
+      // The key stays in the payload only: no span attribute or log names it.
+      ServerWsRpcGroup.toLayerHandler(WS_METHODS.serverListOpenModels, (input) =>
+        Effect.promise(() => listOpenModels(input)),
       ),
     ),
     Layer.merge(

@@ -100,6 +100,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   quickSetup?: ProviderQuickSetup;
   /** Open the provider list even when every configured model is ready. */
   onManageProviders?: () => void;
+  /** Open the Add open model dialog; pass only when this device may manage providers. */
+  onAddOpenModel?: () => void;
   /** Open the settings where the models a limited thread continues on are set. */
   onEditFallbackOrder?: () => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
@@ -787,6 +789,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     else props.onOpenProviderSetup?.(activeInstanceId);
                   },
                 }
+              : {})}
+            {...(props.onAddOpenModel && !props.disabled
+              ? { onAddOpenModel: props.onAddOpenModel }
               : {})}
             {...(props.onEditFallbackOrder
               ? { onEditFallbackOrder: props.onEditFallbackOrder }
