@@ -306,7 +306,10 @@ export interface AttentionRoot {
   readonly coordinator: boolean;
   readonly freshness: AttentionFreshness;
   readonly actions: readonly ProjectAction[];
+  /** The root's own run is at work. */
   readonly working: boolean;
+  /** A subagent under the root is at work; the root itself may be idle. */
+  readonly descendantWorking: boolean;
   readonly waits?: readonly string[];
   /** The machine this item belongs to; see attentionOwnerMachine. */
   readonly ownerMachineId?: string;
@@ -392,7 +395,7 @@ export function aggregateProjectAttention(input: {
     | undefined;
   /**
    * The time to judge a descendant's heartbeat by: a subagent whose run went
-   * quiet (`threadRunHealth` says stalled) then does not keep its root working.
+   * quiet (`threadRunHealth` says stalled) then does not count as descendant work.
    * Without it every running descendant counts, as before.
    */
   readonly nowMs?: number | undefined;
@@ -409,6 +412,7 @@ export function aggregateProjectAttention(input: {
       freshness: AttentionFreshness;
       actions: ProjectAction[];
       working: boolean;
+      descendantWorking: boolean;
       waits: string[];
     }
   >();
@@ -423,6 +427,7 @@ export function aggregateProjectAttention(input: {
       freshness: member.freshness,
       actions: [],
       working: false,
+      descendantWorking: false,
       waits: [],
     });
   }
@@ -488,11 +493,15 @@ export function aggregateProjectAttention(input: {
         thread.lineage?.relationshipToParent !== "subagent" ||
         (subagentExecutionStatus({ thread }) === "running" &&
           (input.nowMs === undefined || threadRunHealth(thread, input.nowMs)?.state !== "stalled"));
-      root.working ||=
+      const live =
         root.thread.settledOverride !== "settled" &&
         observation.active &&
         thread.runtime?.status !== "waiting" &&
         executionActive;
+      // The root's own run and its descendants' are kept apart: a parent that
+      // only waits on children is not itself working.
+      if (keyOf(thread) === root.key) root.working ||= live;
+      else root.descendantWorking ||= live;
     } else if (actions.length) staleRoots.add(root.key);
   }
   for (const member of input.members) {

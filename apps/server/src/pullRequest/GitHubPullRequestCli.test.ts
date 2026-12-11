@@ -3487,6 +3487,15 @@ layer("GitHubPullRequestCli.layer", (it) => {
                             pageInfo: { hasNextPage: true, endCursor: "c1" },
                           },
                         },
+                        checkSuites: {
+                          nodes: [
+                            {
+                              status: "QUEUED",
+                              app: { slug: "github-actions" },
+                              workflowRun: { url: null, workflow: { name: "Checks" } },
+                            },
+                          ],
+                        },
                       },
                     },
                   ],
@@ -3519,6 +3528,10 @@ layer("GitHubPullRequestCli.layer", (it) => {
       expect(detail.checks).toHaveLength(2);
       expect(detail.checksState).toBe("failing");
       expect(detail.checksTruncated).toBe(false);
+      // The paged read replaces the checks but keeps the suites the provider turns into rows.
+      expect(detail.workflowSuites).toEqual([
+        { status: "QUEUED", workflowName: "Checks", url: null },
+      ]);
       // The whole rollup is walked from its start, so no check is counted twice or skipped.
       expect(varsAt(1)).toMatchObject({ number: 7, after: null });
       assert.strictEqual(mockedExecute.mock.calls.length, 2);

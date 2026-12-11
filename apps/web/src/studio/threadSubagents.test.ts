@@ -1,4 +1,7 @@
-import type { ProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  aggregateProjectAttention,
+  type ProjectAttention,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -333,8 +336,9 @@ describe("thread subagents", () => {
     } as const;
     const unreachable = new Set(["m3"]);
 
-    for (const [name, row] of Object.entries(rows)) {
-      it(`${name}: says ${row.labels.join(", ")} in the popover, the peek and the list`, () => {
+    it.each(Object.entries(rows))(
+      "%s: agrees in the popover, the peek and the list",
+      (name, row) => {
         const parent = shell(name, COORDINATOR);
         const children = row.children.map(([id]) =>
           shell(id, name, {
@@ -363,8 +367,8 @@ describe("thread subagents", () => {
         expect(groups.find((group) => group.threads.length > 0)?.group).toBe(
           count > 0 ? "Working" : "Idle",
         );
-      });
-    }
+      },
+    );
 
     it("counts a CMS parent the same before it is opened, while open and after switching away", () => {
       const native = { source: { creationSource: "provider" }, latestRun: null } as never;
@@ -681,53 +685,135 @@ describe("a listed thread whose own run is over", () => {
   });
 
   it("counts in the header only what the Working group lists", () => {
-    // Project attention keeps an idle root working for any running descendant, quiet or not.
+    // Project attention keeps an idle root in Working for any running descendant, quiet or not.
     const header = (
-      parent: EnvironmentThreadShell,
+      parents: EnvironmentThreadShell[],
       children: EnvironmentThreadShell[],
-      working = true,
+      unattended = false,
     ) => {
-      const shells = [shell(COORDINATOR, null), parent, ...children];
+      const shells = [shell(COORDINATOR, null), ...parents, ...children];
       const delegation = listedThreadDelegation({
-        threads: [parent],
+        threads: parents,
         shells,
         coordinatorIds: new Set<string>(),
         nowMs: NOW,
       });
-      const root = { thread: parent, coordinator: false, working, actions: [] };
+      const roots = parents.map((parent) => {
+        const own = parent.runtime?.status === "running";
+        return {
+          thread: parent,
+          coordinator: false,
+          working: own,
+          descendantWorking: !own,
+          actions: [],
+        };
+      });
       const attention = {
-        roots: [root],
-        working: working ? 1 : 0,
+        roots,
+        working: roots.filter((root) => root.working).length,
         count: 0,
         complete: true,
         staleCount: 0,
         label: "",
       } as unknown as ProjectAttention;
       return threadsSummary(
-        [parent],
+        parents,
         0,
         undefined,
         undefined,
         attention,
-        false,
+        unattended,
         undefined,
         delegation,
       );
     };
     const parent = shell("brand", COORDINATOR, ran(120, 90));
-    expect(header(parent, [shell("Data folder retention", "brand", live(45))])).toBe(
+    // A child whose heartbeat stopped keeps nothing working.
+    expect(header([parent], [shell("Data folder retention", "brand", live(45))])).toBe(
       "Nothing needs you.",
     );
+    // A parent held in Working only by its child waits on threads; it is not working.
     const c3 = shell("C3", "brand", ran(100, 95));
-    expect(header(parent, [c3, shell("review", "C3", live())])).toBe(
-      "Nothing needs you · 1 working.",
+    expect(header([parent], [c3, shell("review", "C3", live())])).toBe(
+      "Nothing needs you · 1 waiting on threads.",
+    );
+    // Its own run is active, so it is working, children or not.
+    const busy = shell("busy", COORDINATOR, live());
+    expect(header([busy], [shell("A", "busy", live())])).toBe("Nothing needs you · 1 working.");
+    expect(header([busy, parent], [c3, shell("review", "C3", live())])).toBe(
+      "Nothing needs you · 1 working · 1 waiting on threads.",
+    );
+    const other = shell("other", COORDINATOR, live());
+    expect(header([busy, other, parent], [c3, shell("review", "C3", live())], true)).toBe(
+      "Automated project. Nothing here alerts you. 2 working, 1 waiting on threads.",
     );
     // A settled thread is not listed in Working for its children, so it is not counted.
     const settled = shell("brand", COORDINATOR, {
       ...(ran(120, 90) as object),
       settledOverride: "settled",
     } as never);
-    expect(header(settled, [shell("A", "brand", live())], false)).toBe("Nothing needs you.");
+    expect(header([settled], [shell("A", "brand", live())])).toBe("Nothing needs you.");
+  });
+
+  it("adds working and waiting on threads up to the Working group, from the real aggregate", () => {
+    const busy = shell("busy", COORDINATOR, live());
+    const parent = shell("brand", COORDINATOR, ran(120, 90));
+    const quiet = shell("quiet", COORDINATOR, ran(120, 90));
+    const parents = [busy, parent, quiet];
+    const children = [
+      shell("A", "busy", live()),
+      shell("C3", "brand", ran(100, 95)),
+      shell("review", "C3", live()),
+      shell("Data folder retention", "quiet", live(45)),
+    ];
+    const shells = [shell(COORDINATOR, null), ...parents, ...children];
+    const attention = aggregateProjectAttention({
+      members: [
+        {
+          environmentId: "env",
+          projectId: "p1",
+          coordinatorThreadId: COORDINATOR,
+          freshness: "live",
+        },
+      ],
+      roots: parents,
+      threads: shells,
+    });
+    // The aggregate keeps a parent's own run apart from its descendants'.
+    expect(
+      attention.roots.map((root) => [root.thread.id, root.working, root.descendantWorking]),
+    ).toEqual([
+      ["busy", true, true],
+      ["brand", false, true],
+      ["quiet", false, true],
+    ]);
+    const delegation = listedThreadDelegation({
+      threads: parents,
+      shells,
+      coordinatorIds: new Set<string>(),
+      nowMs: NOW,
+    });
+    const working = buildThreadPaneGroups(
+      parents,
+      "activity",
+      "",
+      undefined,
+      undefined,
+      attention,
+      delegation,
+    ).find((group) => group.group === "Working")!.threads;
+    expect(working.map((thread) => thread.id).sort()).toEqual(["brand", "busy"]);
+    // Without the children read, every parent with a descendant at work stays in Working.
+    const unread = buildThreadPaneGroups(parents, "activity", "", undefined, undefined, attention);
+    expect(
+      unread
+        .find((group) => group.group === "Working")!
+        .threads.map((thread) => thread.id)
+        .sort(),
+    ).toEqual(["brand", "busy", "quiet"]);
+    expect(
+      threadsSummary(parents, 0, undefined, undefined, attention, false, undefined, delegation),
+    ).toBe("Nothing needs you · 1 working · 1 waiting on threads.");
   });
 
   it("names a child's result the thread has not read, and leaves it idle", () => {

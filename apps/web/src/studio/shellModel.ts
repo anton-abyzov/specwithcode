@@ -1,4 +1,7 @@
-import { threadDependencyWait } from "@specweave-studio/client-runtime/state/projectAttention";
+import {
+  SUBAGENT_QUESTION_WAIT,
+  threadDependencyWait,
+} from "@specweave-studio/client-runtime/state/projectAttention";
 import type { ProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
 /**
  * View logic for the three-pane shell: the projects and chats sidebar, the
@@ -513,12 +516,11 @@ function attentionRootOf(
   return index.get(`${thread.environmentId}:${thread.id}`);
 }
 
-/** Keep the lifecycle discoverable, including empty resolved history. */
 /**
  * How many direct children keep an idle thread at work, heartbeat included;
  * undefined when its own run is active or its children were not read.
- * `root.working` counts any running descendant, however quiet, so the list and
- * its header both go by this instead.
+ * `root.descendantWorking` counts any running descendant, however quiet, so the
+ * list and its header both go by this instead.
  */
 function delegatedChildWork(
   thread: EnvironmentThreadShell,
@@ -528,6 +530,7 @@ function delegatedChildWork(
   return delegation?.get(`${thread.environmentId}:${thread.id}`)?.working.length;
 }
 
+/** Keep the lifecycle discoverable, including empty resolved history. */
 export function buildThreadPaneGroups(
   threads: readonly EnvironmentThreadShell[],
   sortBy: ThreadSort,
@@ -551,7 +554,10 @@ export function buildThreadPaneGroups(
     if (root && (root.freshness === "offline" || root.freshness === "unauthorized"))
       return "Offline";
     const childWork = delegatedChildWork(thread, delegation);
-    if ((childWork === undefined ? root?.working : childWork > 0) || root?.waits?.length)
+    if (
+      (childWork === undefined ? root?.working || root?.descendantWorking : childWork > 0) ||
+      root?.waits?.length
+    )
       return "Working";
     const group = projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false);
     return group === "Idle" && (childWork ?? runningSubagents?.get(key) ?? 0) > 0
@@ -582,6 +588,63 @@ export function buildThreadPaneGroups(
   return groups;
 }
 
+/**
+ * Why a listed root sits in the Working group (buildThreadPaneGroups): its own
+ * run or background wait ("own"), only its children ("children"), or not at all.
+ * Its own wait counts before children at work; a wait on subagents does not.
+ */
+function workingShare(
+  root: ProjectAttention["roots"][number],
+  delegation: ReadonlyMap<string, ThreadDelegationState>,
+  unreachable: ReadonlySet<string> | undefined,
+  runningSubagents: ReadonlyMap<string, number> | undefined,
+): "own" | "children" | null {
+  const thread = root.thread;
+  if (
+    thread.settledOverride === "settled" ||
+    root.freshness === "offline" ||
+    root.freshness === "unauthorized"
+  )
+    return null;
+  const children = delegatedChildWork(thread, delegation);
+  if (children === undefined && root.working) return "own";
+  const ownWait = threadDependencyWait(thread);
+  if (ownWait !== null && ownWait !== SUBAGENT_QUESTION_WAIT && root.waits?.includes(ownWait))
+    return "own";
+  if (children !== undefined && children > 0) return "children";
+  if (ownWait !== null && root.waits?.includes(ownWait)) return "own";
+  if (children === undefined && root.descendantWorking) return "children";
+  if (root.waits?.length) return "children";
+  // Not held by attention: the thread's own group decides, as in the list.
+  return threadWorkingShare(thread, unreachable, runningSubagents, delegation);
+}
+
+/** workingShare for a thread the project's attention does not list. */
+function threadWorkingShare(
+  thread: EnvironmentThreadShell,
+  unreachable: ReadonlySet<string> | undefined,
+  runningSubagents: ReadonlyMap<string, number> | undefined,
+  delegation: ReadonlyMap<string, ThreadDelegationState> | undefined,
+): "own" | "children" | null {
+  if (thread.settledOverride === "settled") return null;
+  const offline = unreachable?.has(thread.environmentId) ?? false;
+  const group = projectThreadGroup(thread, offline);
+  const ownWait = threadDependencyWait(thread);
+  if (group === "Working" && ownWait !== null && ownWait !== SUBAGENT_QUESTION_WAIT) return "own";
+  const children = delegatedChildWork(thread, delegation);
+  if (!offline && children !== undefined && children > 0) return "children";
+  if (group === "Working") return "own";
+  // Idle means its own run is not active, so only its subagents keep it there.
+  const subagents = children ?? runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ?? 0;
+  return group === "Idle" && subagents > 0 ? "children" : null;
+}
+
+/** "2 working", "1 waiting on threads": what moves in the Working group. */
+const movingFigures = (working: number, waitingOnThreads: number): string[] => [
+  ...(working > 0 ? [`${working} working`] : []),
+  ...(waitingOnThreads > 0 ? [`${waitingOnThreads} waiting on threads`] : []),
+];
+
 export function waitingCount(
   threads: readonly EnvironmentThreadShell[],
   unreachable?: ReadonlySet<string>,
@@ -609,24 +672,26 @@ export function threadsSummary(
 ): string {
   // The coordinator is not a row, so counting it would say more than the list shows.
   const listedRoots = attention?.roots.filter((root) => !root.coordinator && !root.actions.length);
-  const rootWorks = (root: NonNullable<typeof listedRoots>[number]) => {
-    // The list's own gates come first (buildThreadPaneGroups): a settled or
-    // offline thread is never in Working for its children.
-    const gated =
-      !delegation ||
-      root.thread.settledOverride === "settled" ||
-      root.freshness === "offline" ||
-      root.freshness === "unauthorized";
-    const childWork = gated ? undefined : delegatedChildWork(root.thread, delegation);
-    return childWork === undefined ? root.working : childWork > 0;
-  };
-  const workingCount = delegation
-    ? (listedRoots?.filter(rootWorks).length ?? 0)
+  // A row counts as working for its own run or wait; one held in Working only by
+  // its children counts as waiting on threads. The two add up to the group.
+  const shares = delegation
+    ? listedRoots?.map((root) => workingShare(root, delegation, unreachable, runningSubagents))
+    : undefined;
+  const workingCount = shares
+    ? shares.filter((share) => share === "own").length
     : (attention?.working ?? 0);
-  if (unattended)
-    return `Automated project. Nothing here alerts you.${workingCount ? ` ${workingCount} working.` : ""}`;
-  const dependencyCount =
-    listedRoots?.filter((root) => !rootWorks(root) && root.waits?.length).length ?? 0;
+  // Without children read, a root held by a wait still counts as working, as before.
+  const dependencyCount = shares
+    ? 0
+    : (listedRoots?.filter((root) => !root.working && root.waits?.length).length ?? 0);
+  const waitingOnThreads = shares
+    ? shares.filter((share) => share === "children").length
+    : (listedRoots?.filter((root) => !root.working && !root.waits?.length && root.descendantWorking)
+        .length ?? 0);
+  if (unattended) {
+    const figures = movingFigures(workingCount + dependencyCount, waitingOnThreads);
+    return `Automated project. Nothing here alerts you.${figures.length ? ` ${figures.join(", ")}.` : ""}`;
+  }
   const coordinatorCount =
     attention?.roots.filter((root) => root.coordinator && root.actions.length > 0).length ?? 0;
   const countedScope =
@@ -643,17 +708,18 @@ export function threadsSummary(
   const elsewhere = attention?.elsewhere ?? 0;
   const elsewhereScope = elsewhere > 0 ? `, ${elsewhere} more alerting on another machine` : "";
   if (attention)
-    return `${attention.complete && attention.count === 0 ? "Nothing needs you" : attention.label}${countedScope}${shownScope}${elsewhereScope}${workingCount + dependencyCount > 0 ? ` · ${workingCount + dependencyCount} working` : ""}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
+    return `${attention.complete && attention.count === 0 ? "Nothing needs you" : attention.label}${countedScope}${shownScope}${elsewhereScope}${movingFigures(
+      workingCount + dependencyCount,
+      waitingOnThreads,
+    )
+      .map((figure) => ` · ${figure}`)
+      .join("")}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
   const waiting = waitingCount(threads, unreachable);
-  const working = threads.filter(
-    (thread) =>
-      projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false) === "Working" ||
-      (thread.settledOverride !== "settled" &&
-        !unreachable?.has(thread.environmentId) &&
-        (delegatedChildWork(thread, delegation) ??
-          runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ??
-          0) > 0),
-  ).length;
+  const listedShares = threads.map((thread) =>
+    threadWorkingShare(thread, unreachable, runningSubagents, delegation),
+  );
+  const working = listedShares.filter((share) => share === "own").length;
+  const waitingOnChildren = listedShares.filter((share) => share === "children").length;
   if (threads.length === 0)
     return remoteWorkers > 0
       ? `${remoteWorkers === 1 ? "One worker runs" : `${remoteWorkers} workers run`} on another machine.`
@@ -666,7 +732,7 @@ export function threadsSummary(
       : waiting === 1
         ? "1 thread needs you"
         : `${waiting} threads need you`,
-    working === 0 ? null : `${working} working`,
+    ...movingFigures(working, waitingOnChildren),
   ].filter((part): part is string => part !== null);
   return `${parts.join(" · ")}.`;
 }
