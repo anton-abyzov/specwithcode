@@ -105,6 +105,40 @@ describe("staged Codex installer", () => {
       await expect(stageProviderUpdate(f.input, version, f.run)).rejects.toThrow("latest stable");
     expect(f.calls).toHaveLength(0);
   });
+  it("prunes stale staged releases beyond 3 while keeping previous wrapper target and unrelated files", async () => {
+    const f = await fixture();
+    const oldest = path.join(f.input.releasesDirectory, "codex-0.160.0-aaa111");
+    const previousActive = path.join(f.input.releasesDirectory, "codex-0.161.0-bbb222");
+    const middle = path.join(f.input.releasesDirectory, "codex-0.162.0-ccc333");
+    const newest = path.join(f.input.releasesDirectory, "codex-0.163.0-ddd444");
+    const otherProvider = path.join(f.input.releasesDirectory, "claude-2.1.300-eee555");
+    const backupDir = path.join(f.input.releasesDirectory, "20261009-legacy-backup");
+    for (const dir of [oldest, previousActive, middle, newest, otherProvider, backupDir]) {
+      await fs.mkdir(dir);
+    }
+    const baseSeconds = 1_700_000_000;
+    await fs.utimes(oldest, baseSeconds, baseSeconds);
+    await fs.utimes(previousActive, baseSeconds + 10, baseSeconds + 10);
+    await fs.utimes(middle, baseSeconds + 20, baseSeconds + 20);
+    await fs.utimes(newest, baseSeconds + 30, baseSeconds + 30);
+
+    const prevWrapper = `#!/bin/sh\nset -eu\nexec ${f.input.nodePath} ${previousActive}/node_modules/@openai/codex/bin/codex.js "$@"\n`;
+    await fs.writeFile(f.input.wrapperPath, prevWrapper);
+
+    await stageProviderUpdate({ ...f.input, expectedWrapper: prevWrapper }, "0.164.0", f.run);
+
+    const remaining = (await fs.readdir(f.input.releasesDirectory)).sort();
+    // Keeps: new 0.164.0 stage, previousActive (referenced by expectedWrapper), newest (0.163.0),
+    // plus unrelated files/dirs (old.js, claude-*, legacy backup).
+    expect(remaining).toContain("codex-0.161.0-bbb222");
+    expect(remaining).toContain("codex-0.163.0-ddd444");
+    expect(remaining.some((name) => name.startsWith("codex-0.164.0-"))).toBe(true);
+    expect(remaining).not.toContain("codex-0.160.0-aaa111");
+    expect(remaining).not.toContain("codex-0.162.0-ccc333");
+    expect(remaining).toContain("claude-2.1.300-eee555");
+    expect(remaining).toContain("20261009-legacy-backup");
+    expect(remaining).toContain("old.js");
+  });
 });
 
 describe("staged Claude installer", () => {

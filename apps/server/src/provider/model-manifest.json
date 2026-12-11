@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11T06:00:00Z",
+  "updatedAt": "2026-12-11T22:00:00Z",
   "compatibility": [
     {
       "driver": "muse",
@@ -80,8 +80,8 @@
     {
       "driver": "antigravity",
       "studioCodeRange": ">=0.0.42",
-      "recommendedRange": "=1.1.1",
-      "ranges": [{ "range": "=1.1.1", "status": "supported" }]
+      "recommendedRange": ">=1.3.0",
+      "ranges": [{ "range": ">=1.1.1", "status": "supported" }]
     },
     {
       "driver": "pi",
@@ -95,6 +95,7 @@
   ],
   "currentModels": {
     "codex": [
+      "gpt-6.3-astra",
       "gpt-6.2-astra",
       "gpt-6.2-sol",
       "gpt-6-astra",

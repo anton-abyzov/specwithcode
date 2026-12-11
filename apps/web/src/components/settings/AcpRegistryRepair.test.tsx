@@ -121,6 +121,24 @@ describe("AcpRegistryRepair", () => {
       repairableAcpRegistryAgentId({ ...instance, config: { agentId: "third-party-copilot" } }),
     ).toBeNull();
     expect(
+      repairableAcpRegistryAgentId(
+        { ...instance, config: { agentId: "third-party-copilot" } },
+        { installed: false },
+      ),
+    ).toBeNull();
+    expect(
+      repairableAcpRegistryAgentId(
+        { ...instance, config: { agentId: "devin" } },
+        { installed: true, registryAvailableVersion: "3000.17.16" },
+      ),
+    ).toBe("devin");
+    expect(
+      repairableAcpRegistryAgentId(
+        { ...instance, config: { agentId: "devin" } },
+        { installed: true },
+      ),
+    ).toBe("devin");
+    expect(
       repairableAcpRegistryAgentId({ ...instance, driver: ProviderDriverKind.make("grok") }),
     ).toBeNull();
   });
