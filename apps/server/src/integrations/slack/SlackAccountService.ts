@@ -79,6 +79,7 @@ import {
   slackRedirectUrl,
   slackScopeList,
   type SlackStoredWorkspace,
+  slackWorkspaceUrl,
   withSlackProjectAccess,
 } from "./slackAccountLogic.ts";
 import { makeSlackKeychainStore, SlackKeychainStore } from "./slackTokenStore.ts";
@@ -113,7 +114,10 @@ export interface SlackChannelView {
 export interface SlackSearchResult {
   readonly workspace: string;
   readonly query: string;
-  /** Slack's count of all matches; at most `SLACK_SEARCH_MAX_RESULTS` are returned. */
+  /**
+   * How many matches were returned. Slack's own count also covers direct
+   * messages, which are left out, so it is never reported.
+   */
   readonly total: number;
   readonly matches: ReadonlyArray<SlackMessageView & { readonly channel: SlackChannelView }>;
 }
@@ -194,7 +198,9 @@ export class SlackAccountService extends Context.Service<
     ) => Effect.Effect<SlackReadResult, SlackError>;
     /**
      * Posts as the person. Only the send-approval layer calls this, with the
-     * frozen text of a card the person answered Send on.
+     * frozen text of a card the person answered Send on. `teamId` is the
+     * workspace the card was made for: the post fails, inside the token lock,
+     * unless the token in use belongs to it.
      */
     readonly postMessage: (
       projectId: ProjectId,
@@ -202,6 +208,7 @@ export class SlackAccountService extends Context.Service<
         readonly channel: string;
         readonly text: string;
         readonly threadTs?: string | undefined;
+        readonly teamId: string;
       },
     ) => Effect.Effect<SlackPosted, SlackError>;
   }
@@ -221,11 +228,17 @@ interface HeldToken {
   readonly accessToken: Redacted.Redacted<string>;
   readonly refreshToken: Redacted.Redacted<string> | null;
   readonly expiresAt: number | null;
+  /** False while a rotated token's record is not saved: it is not used until it is. */
+  readonly persisted: boolean;
 }
 
 const NOT_CONNECTED = `Slack is not connected on this machine. The user can connect a workspace under ${SLACK_SETTINGS_PATH}.`;
 const SIGN_IN_AGAIN = `Slack ended Persi's access. The user needs to sign in again under ${SLACK_SETTINGS_PATH}.`;
 const SIGN_IN_AGAIN_SHORT = "Slack ended Persi's access. Sign in again.";
+const WORKSPACE_CHANGED =
+  "The Slack workspace on this machine changed while this ran. Nothing more was sent to Slack.";
+const DIRECT_REFUSED =
+  "Persi does not read or post direct messages or group direct messages. Name a channel instead.";
 
 /** Wording for a Slack API failure an agent or the person reads. Never request contents. */
 function describeSlackApiError(error: SlackApi.SlackApiError): string {
@@ -303,6 +316,7 @@ const make = Effect.gen(function* () {
           refreshToken:
             savedToken.refreshToken === null ? null : Redacted.make(savedToken.refreshToken),
           expiresAt: savedToken.expiresAt,
+          persisted: true,
         }
       : null;
   if (savedToken !== null && initialToken === null) {
@@ -311,8 +325,16 @@ const make = Effect.gen(function* () {
 
   const stateRef = yield* Ref.make<SlackAccountState>(initialState);
   const tokenRef = yield* Ref.make<HeldToken | null>(initialToken);
+  // The read moves a file copy into the Keychain when it can; one still in the file stayed there.
+  const tokenInFile =
+    initialToken !== null &&
+    Option.isSome(
+      yield* secrets
+        .get(SLACK_TOKEN_SECRET)
+        .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>())),
+    );
   const storageRef = yield* Ref.make<SlackTokenStorage | null>(
-    initialToken === null ? null : keychain.available ? "keychain" : "file",
+    initialToken === null ? null : keychain.available && !tokenInFile ? "keychain" : "file",
   );
   const pendingRef = yield* Ref.make<PendingSignIn | null>(null);
   /** The sign-in being finished, shown as in progress until it is saved. */
@@ -371,7 +393,10 @@ const make = Effect.gen(function* () {
                 ? "signed-out"
                 : "connected",
       clientId: state.clientId,
-      workspace: shown === null ? null : { teamId: shown.teamId, name: shown.name, url: shown.url },
+      workspace:
+        shown === null
+          ? null
+          : { teamId: shown.teamId, name: shown.name, url: slackWorkspaceUrl(shown.url) },
       user: shown === null ? null : { id: shown.userId, name: shown.userName },
       grantedScopes: shown === null ? [] : [...shown.grantedScopes],
       missingScopes: shown === null ? [] : missingSlackScopes(shown.grantedScopes),
@@ -457,40 +482,42 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const startSignIn = Effect.gen(function* () {
-    yield* refuseByTeamRules;
-    const clientId = (yield* Ref.get(stateRef)).clientId;
-    if (clientId === null) {
-      return yield* fail(
-        `Paste your Slack app's Client ID under ${SLACK_SETTINGS_PATH} before signing in.`,
-      );
-    }
-    const startFailed = () => new SlackError({ detail: "Persi could not start sign-in." });
-    const random = yield* crypto.randomBytes(64).pipe(Effect.mapError(startFailed));
-    const codeVerifier = base64Url(random.slice(0, 32));
-    const state = base64Url(random.slice(32));
-    const challenge = yield* crypto
-      .digest("SHA-256", textEncoder.encode(codeVerifier))
-      .pipe(Effect.mapError(startFailed));
-    const authorizationUrl = buildSlackAuthorizationUrl({
-      authorizeUrl: api.endpoints.authorize,
-      clientId,
-      redirectUri,
-      state,
-      codeChallenge: base64Url(challenge),
-    });
-    const now = yield* Clock.currentTimeMillis;
-    yield* Ref.set(pendingRef, {
-      state,
-      codeVerifier,
-      redirectUri,
-      authorizationUrl,
-      clientId,
-      expiresAt: now + SLACK_SIGN_IN_TTL_MS,
-    });
-    yield* setLastError(null);
-    return yield* status;
-  });
+  const startSignIn = writes.withPermits(1)(
+    Effect.gen(function* () {
+      yield* refuseByTeamRules;
+      const clientId = (yield* Ref.get(stateRef)).clientId;
+      if (clientId === null) {
+        return yield* fail(
+          `Paste your Slack app's Client ID under ${SLACK_SETTINGS_PATH} before signing in.`,
+        );
+      }
+      const startFailed = () => new SlackError({ detail: "Persi could not start sign-in." });
+      const random = yield* crypto.randomBytes(64).pipe(Effect.mapError(startFailed));
+      const codeVerifier = base64Url(random.slice(0, 32));
+      const state = base64Url(random.slice(32));
+      const challenge = yield* crypto
+        .digest("SHA-256", textEncoder.encode(codeVerifier))
+        .pipe(Effect.mapError(startFailed));
+      const authorizationUrl = buildSlackAuthorizationUrl({
+        authorizeUrl: api.endpoints.authorize,
+        clientId,
+        redirectUri,
+        state,
+        codeChallenge: base64Url(challenge),
+      });
+      const now = yield* Clock.currentTimeMillis;
+      yield* Ref.set(pendingRef, {
+        state,
+        codeVerifier,
+        redirectUri,
+        authorizationUrl,
+        clientId,
+        expiresAt: now + SLACK_SIGN_IN_TTL_MS,
+      });
+      yield* setLastError(null);
+      return yield* status;
+    }),
+  );
 
   const completeSignIn = (input: { readonly callbackUrl: string }) =>
     writes.withPermits(1)(
@@ -554,7 +581,7 @@ const make = Effect.gen(function* () {
             tokens.teamName ??
             (sameWorkspace ? before.name : null) ??
             tokens.teamId,
-          url: identity?.url ?? (sameWorkspace ? before.url : null),
+          url: slackWorkspaceUrl(identity?.url ?? (sameWorkspace ? before.url : null)),
           userId: tokens.userId,
           userName: identity?.user ?? null,
           grantedScopes: slackScopeList(tokens.scope),
@@ -579,6 +606,7 @@ const make = Effect.gen(function* () {
           accessToken: tokens.accessToken,
           refreshToken: tokens.refreshToken,
           expiresAt: tokens.expiresInSeconds === null ? null : now + tokens.expiresInSeconds * 1000,
+          persisted: true,
         };
         // Under the token lock, so a refresh of the previous token cannot overwrite this one.
         yield* tokenLock.withPermits(1)(
@@ -643,33 +671,52 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const disconnect = writes.withPermits(1)(
+  /** The caller holds `writes`. */
+  const disconnectUnlocked = Effect.gen(function* () {
+    yield* revokeAndForget;
+    yield* Ref.set(pendingRef, null);
+    yield* setLastError(null);
+  });
+
+  const disconnect = writes.withPermits(1)(disconnectUnlocked.pipe(Effect.andThen(status)));
+
+  // One hold of `writes` from revoke to forgetting the state, so no sign-in lands in between.
+  const remove = writes.withPermits(1)(
     Effect.gen(function* () {
-      yield* revokeAndForget;
+      yield* disconnectUnlocked;
+      yield* stateLock.withPermits(1)(
+        Effect.gen(function* () {
+          yield* secrets.remove(SLACK_STATE_SECRET).pipe(Effect.ignore);
+          yield* Ref.set(stateRef, EMPTY_SLACK_ACCOUNT_STATE);
+        }),
+      );
       yield* Ref.set(pendingRef, null);
       yield* setLastError(null);
       return yield* status;
     }),
   );
 
-  const remove = Effect.gen(function* () {
-    yield* disconnect;
-    yield* writes.withPermits(1)(
-      Effect.gen(function* () {
-        yield* stateLock.withPermits(1)(
-          Effect.gen(function* () {
-            yield* secrets.remove(SLACK_STATE_SECRET).pipe(Effect.ignore);
-            yield* Ref.set(stateRef, EMPTY_SLACK_ACCOUNT_STATE);
-          }),
-        );
-        yield* Ref.set(pendingRef, null);
-        yield* setLastError(null);
-      }),
-    );
-    return yield* status;
-  });
-
   // --- Token use -------------------------------------------------------------
+
+  /**
+   * Saves a rotated token's record; the caller holds `tokenLock`. Until it is
+   * saved the token is not used: its single-use refresh token would be lost on
+   * a restart.
+   */
+  const ensurePersisted = (held: HeldToken) =>
+    Effect.gen(function* () {
+      if (held.persisted) return held.accessToken;
+      const location = yield* tokenStorage
+        .write(SLACK_TOKEN_SECRET, toTokenRecord(held))
+        .pipe(
+          Effect.mapError(
+            () => new SlackError({ detail: "Persi could not save the refreshed Slack sign-in." }),
+          ),
+        );
+      yield* Ref.set(tokenRef, { ...held, persisted: true });
+      yield* Ref.set(storageRef, location);
+      return held.accessToken;
+    });
 
   /** Rotates the token; the caller holds `tokenLock`. Saves the new refresh token before use. */
   const refreshHeld = (held: HeldToken) =>
@@ -704,42 +751,46 @@ const make = Effect.gen(function* () {
         // Refresh tokens are single use: the old one is spent once Slack answered.
         refreshToken: tokens.refreshToken ?? held.refreshToken,
         expiresAt: tokens.expiresInSeconds === null ? null : now + tokens.expiresInSeconds * 1000,
+        persisted: false,
       };
-      // Held in memory first so this run keeps working, then saved before the token is used.
+      // Held in memory first, as the old refresh token is spent; used only once saved.
       yield* Ref.set(tokenRef, next);
-      const location = yield* tokenStorage
-        .write(SLACK_TOKEN_SECRET, toTokenRecord(next))
-        .pipe(
-          Effect.mapError(
-            () => new SlackError({ detail: "Persi could not save the refreshed Slack sign-in." }),
-          ),
-        );
-      yield* Ref.set(storageRef, location);
-      return next.accessToken;
+      return yield* ensurePersisted(next);
     });
 
-  /** The access token, refreshed when it expires within a minute. */
-  const currentToken = tokenLock.withPermits(1)(
-    Effect.gen(function* () {
-      yield* refuseByTeamRules;
-      const held = yield* Ref.get(tokenRef);
-      const workspace = workspaceOf(yield* Ref.get(stateRef));
-      if (workspace?.needsSignIn === true) return yield* fail(SIGN_IN_AGAIN);
-      if (held === null || workspace?.teamId !== held.teamId) return yield* fail(NOT_CONNECTED);
-      const now = yield* Clock.currentTimeMillis;
-      if (held.expiresAt !== null && held.expiresAt - 60_000 <= now)
-        return yield* refreshHeld(held);
-      return held.accessToken;
-    }),
-  );
+  /**
+   * The access token for `expectedTeamId`, refreshed when it expires within a
+   * minute. Fails when the token held now belongs to another workspace.
+   */
+  const currentToken = (expectedTeamId: string) =>
+    tokenLock.withPermits(1)(
+      Effect.gen(function* () {
+        yield* refuseByTeamRules;
+        const held = yield* Ref.get(tokenRef);
+        const workspace = workspaceOf(yield* Ref.get(stateRef));
+        if (workspace?.needsSignIn === true) return yield* fail(SIGN_IN_AGAIN);
+        if (held === null || workspace?.teamId !== held.teamId) return yield* fail(NOT_CONNECTED);
+        if (held.teamId !== expectedTeamId) return yield* fail(WORKSPACE_CHANGED);
+        const now = yield* Clock.currentTimeMillis;
+        if (held.expiresAt !== null && held.expiresAt - 60_000 <= now)
+          return yield* refreshHeld(held);
+        return yield* ensurePersisted(held);
+      }),
+    );
 
-  /** A token Slack called expired is rotated once, unless another call rotated it already. */
-  const rotateAfterExpiry = (used: Redacted.Redacted<string>) =>
+  /**
+   * A token Slack called expired is rotated once, unless another call rotated
+   * it already. Never hands over another workspace's token.
+   */
+  const rotateAfterExpiry = (used: Redacted.Redacted<string>, expectedTeamId: string) =>
     tokenLock.withPermits(1)(
       Effect.gen(function* () {
         const held = yield* Ref.get(tokenRef);
         if (held === null) return yield* fail(SIGN_IN_AGAIN);
-        if (Redacted.value(held.accessToken) !== Redacted.value(used)) return held.accessToken;
+        if (held.teamId !== expectedTeamId) return yield* fail(WORKSPACE_CHANGED);
+        if (Redacted.value(held.accessToken) !== Redacted.value(used)) {
+          return yield* ensurePersisted(held);
+        }
         return yield* refreshHeld(held);
       }),
     );
@@ -753,19 +804,23 @@ const make = Effect.gen(function* () {
       return yield* fail(describeSlackApiError(error));
     });
 
-  /** Runs Slack calls with the token; maps Slack's failures to what an agent can act on. */
+  /**
+   * Runs Slack calls with the token of `expectedTeamId`, the workspace the
+   * caller checked access for; maps Slack's failures to what an agent can act on.
+   */
   const withToken = <A>(
+    expectedTeamId: string,
     run: (
       token: Redacted.Redacted<string>,
     ) => Effect.Effect<A, SlackApi.SlackApiError | SlackError>,
   ): Effect.Effect<A, SlackError> =>
     Effect.gen(function* () {
-      const token = yield* currentToken;
+      const token = yield* currentToken(expectedTeamId);
       return yield* run(token).pipe(
         Effect.catchTags({
           SlackApiError: (error) =>
             error.code === "token_expired"
-              ? rotateAfterExpiry(token).pipe(
+              ? rotateAfterExpiry(token, expectedTeamId).pipe(
                   Effect.flatMap((fresh) =>
                     run(fresh).pipe(Effect.catchTags({ SlackApiError: apiFailure(fresh) })),
                   ),
@@ -906,7 +961,7 @@ const make = Effect.gen(function* () {
           readonly nextCursor: string | null;
         } = yield* api.conversationsList({ token, cursor });
         for (const channel of listed.channels) {
-          if (channel.name !== null) {
+          if (channel.name !== null && !channel.isDirect) {
             channelsByName.set(channel.name.toLowerCase(), { id: channel.id, name: channel.name });
           }
         }
@@ -935,6 +990,8 @@ const make = Effect.gen(function* () {
           : ({ channel: found, parsed } as const);
       }
       const info = yield* api.conversationsInfo({ token, channel: parsed.id });
+      // A group direct message has a G id like an old private channel; the owner chose no DM access.
+      if (info.isDirect) return { error: DIRECT_REFUSED } as const;
       return { channel: { id: info.id, name: info.name }, parsed } as const;
     });
 
@@ -955,7 +1012,7 @@ const make = Effect.gen(function* () {
   const resolveChannel = (projectId: ProjectId, channel: string, service: SlackProjectService) =>
     Effect.gen(function* () {
       const workspace = yield* requireService(projectId, service);
-      const found = yield* withToken((token) =>
+      const found = yield* withToken(workspace.teamId, (token) =>
         resolved(token, channel, (resolvedChannel) => Effect.succeed(resolvedChannel)),
       );
       return { workspace: workspace.name, channel: found };
@@ -970,7 +1027,7 @@ const make = Effect.gen(function* () {
       const query = input.query.trim().slice(0, QUERY_MAX_CHARS);
       if (query === "") return yield* fail("Give words to search Slack for.");
       const count = clampSlackCount(input.count, 10, SLACK_SEARCH_MAX_RESULTS);
-      return yield* withToken((token) =>
+      return yield* withToken(workspace.teamId, (token) =>
         Effect.gen(function* () {
           const found = yield* api.searchMessages({ token, query, count });
           // `search:read` reaches direct messages too; the owner chose no DM access.
@@ -979,7 +1036,8 @@ const make = Effect.gen(function* () {
           return {
             workspace: workspace.name,
             query,
-            total: found.total,
+            // Slack's total counts direct messages on every page; report only what is returned.
+            total: matches.length,
             matches: matches.map((match) => ({
               ...shapeSlackMessage(match, known),
               channel: { id: match.channel.id, name: match.channel.name },
@@ -1014,7 +1072,7 @@ const make = Effect.gen(function* () {
         return yield* fail(BAD_TS);
       }
       const limit = clampSlackCount(input.limit, 50, SLACK_READ_MAX_MESSAGES);
-      return yield* withToken((token) =>
+      return yield* withToken(workspace.teamId, (token) =>
         resolved(token, input.channel, (channel) =>
           Effect.gen(function* () {
             const history = yield* api.conversationsHistory({
@@ -1045,7 +1103,7 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const workspace = yield* requireService(projectId, "read");
       if (input.threadTs !== undefined && !isSlackTs(input.threadTs)) return yield* fail(BAD_TS);
-      return yield* withToken((token) =>
+      return yield* withToken(workspace.teamId, (token) =>
         resolved(token, input.channel, (channel, parsed) =>
           Effect.gen(function* () {
             const threadTs =
@@ -1081,10 +1139,12 @@ const make = Effect.gen(function* () {
       readonly channel: string;
       readonly text: string;
       readonly threadTs?: string | undefined;
+      readonly teamId: string;
     },
   ) =>
     Effect.gen(function* () {
       const workspace = yield* requireService(projectId, "send");
+      if (workspace.teamId !== input.teamId) return yield* fail(WORKSPACE_CHANGED);
       if (input.text.trim() === "") return yield* fail("The message is empty.");
       if (input.text.length > SLACK_MESSAGE_MAX_CHARS) {
         return yield* fail(
@@ -1092,7 +1152,7 @@ const make = Effect.gen(function* () {
         );
       }
       if (input.threadTs !== undefined && !isSlackTs(input.threadTs)) return yield* fail(BAD_TS);
-      return yield* withToken((token) =>
+      return yield* withToken(input.teamId, (token) =>
         resolved(token, input.channel, (channel) =>
           Effect.gen(function* () {
             const posted = yield* api.chatPostMessage({
@@ -1137,6 +1197,25 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(SlackAccountService, make);
 
 /**
+ * Saves the Client ID. A new one ends the sign-in (a token belongs to the app
+ * that obtained it), so the frozen send copies made under it go too.
+ */
+export const configureClientForgettingCopies = (
+  service: SlackAccountService["Service"],
+  approvals: SlackSendApproval.SlackSendApproval["Service"],
+  input: SlackConfigureClientInput,
+) =>
+  Effect.gen(function* () {
+    const before = yield* service.status;
+    const next = yield* service.configureClient(input);
+    const teamId = before.workspace?.teamId ?? null;
+    if (before.clientId !== null && before.clientId !== input.clientId && teamId !== null) {
+      yield* approvals.purgeWorkspace(teamId);
+    }
+    return next;
+  });
+
+/**
  * The `slack.*` handlers, registered apart from the rest of the WebSocket API
  * (see `WsSlackRpcGroup`); the group's middleware authorizes every call.
  * Disconnect and Remove also drop the frozen send copies of the workspace that
@@ -1155,7 +1234,8 @@ export const layerRpcHandlers = WsSlackRpcGroup.middleware(RpcInstrumentation).t
       });
     return {
       [SLACK_RPC_METHODS.slackStatus]: () => service.status,
-      [SLACK_RPC_METHODS.slackConfigureClient]: (input) => service.configureClient(input),
+      [SLACK_RPC_METHODS.slackConfigureClient]: (input) =>
+        configureClientForgettingCopies(service, approvals, input),
       [SLACK_RPC_METHODS.slackStartSignIn]: () => service.startSignIn,
       [SLACK_RPC_METHODS.slackCompleteSignIn]: (input) => service.completeSignIn(input),
       [SLACK_RPC_METHODS.slackSetProjectAccess]: (input) => service.setProjectAccess(input),

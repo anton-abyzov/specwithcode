@@ -16,6 +16,7 @@ import {
   slackPersonalProjectAccess,
   slackRedirectUrl,
   slackScopeList,
+  slackWorkspaceUrl,
   withSlackProjectAccess,
 } from "./slackAccountLogic.ts";
 
@@ -191,4 +192,17 @@ it("reads saved state back and treats anything unreadable as nothing saved", () 
   assert.deepStrictEqual(readSlackAccountState(encodeSlackAccountState(state)), state);
   assert.deepStrictEqual(readSlackAccountState("{nope"), EMPTY_SLACK_ACCOUNT_STATE);
   assert.deepStrictEqual(readSlackAccountState(null), EMPTY_SLACK_ACCOUNT_STATE);
+});
+
+it("keeps a workspace address only when it is https", () => {
+  assert.strictEqual(slackWorkspaceUrl("https://acme.slack.com/"), "https://acme.slack.com/");
+  for (const unsafe of [
+    "javascript:alert(1)",
+    "http://acme.slack.com/",
+    "data:text/html,x",
+    "acme",
+  ]) {
+    assert.isNull(slackWorkspaceUrl(unsafe));
+  }
+  assert.isNull(slackWorkspaceUrl(null));
 });

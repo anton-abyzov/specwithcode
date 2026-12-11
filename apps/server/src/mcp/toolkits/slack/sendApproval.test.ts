@@ -205,7 +205,12 @@ const memorySecrets = () => {
  * A recorded card lands in the thread as pending; `answer` resolves it.
  */
 const fixture = () => {
-  const posted: Array<{ channel: string; text: string; threadTs?: string | undefined }> = [];
+  const posted: Array<{
+    channel: string;
+    text: string;
+    teamId: string;
+    threadTs?: string | undefined;
+  }> = [];
   const dispatched: Array<{ requestId: string; questions: ReadonlyArray<{ id: string }> }> = [];
   const runtimeRequests: Array<Request> = [];
   const turnItems: Array<{
@@ -214,6 +219,8 @@ const fixture = () => {
     questions: ReadonlyArray<{ id: string }>;
   }> = [];
   const workspace = { teamId: "T1", connected: true, channelId: "C1" };
+  /** Whether the thread has a live turn, and whether recording a card works. */
+  const turn = { live: true, dispatchFails: false };
   const secrets = memorySecrets();
   const deps = Layer.mergeAll(
     Layer.mock(Slack.SlackAccountService)({
@@ -251,22 +258,25 @@ const fixture = () => {
       getThreadRecords: () =>
         Effect.succeed({
           thread: caller,
-          runs: [
-            {
-              id: RunId.make("run:mcp-test"),
-              ordinal: 1,
-              status: "running",
-              rootNodeId: NodeId.make("node:root"),
-              providerInstanceId: ProviderInstanceId.make("codex"),
-              activeAttemptId: null,
-              createdAt: EPOCH,
-            },
-          ],
+          runs: turn.live
+            ? [
+                {
+                  id: RunId.make("run:mcp-test"),
+                  ordinal: 1,
+                  status: "running",
+                  rootNodeId: NodeId.make("node:root"),
+                  providerInstanceId: ProviderInstanceId.make("codex"),
+                  activeAttemptId: null,
+                  createdAt: EPOCH,
+                },
+              ]
+            : [],
           runtimeRequests: [...runtimeRequests],
           turnItems: [...turnItems],
         } as never),
       dispatch: (command) =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
+          if (turn.dispatchFails) return Effect.fail(new Error("dispatch failed") as never);
           const recorded = command as unknown as {
             requestId: string;
             questions: ReadonlyArray<{ id: string }>;
@@ -278,7 +288,7 @@ const fixture = () => {
             requestId: recorded.requestId,
             questions: recorded.questions,
           });
-          return { sequence: 1 } as never;
+          return Effect.succeed({ sequence: 1 } as never);
         }),
     }),
     Layer.succeed(Context.McpInvocationContext, scope),
@@ -298,6 +308,7 @@ const fixture = () => {
     runtimeRequests,
     turnItems,
     workspace,
+    turn,
     secrets,
     answer,
     layer: Access.HandlersLayer.layer(Handlers.layer).pipe(Layer.provideMerge(deps)),
@@ -347,7 +358,9 @@ it.effect("shows one card with the exact text and posts it once after the person
     f.answer(approvalRequestId, "Send");
     const sent = yield* call("studio_slack_send_message", { approvalRequestId });
     expect(sent).toMatchObject({ sent: true, ts: "1712345678.000200" });
-    expect(f.posted).toEqual([{ channel: "C1", text: "The film is ready for review." }]);
+    expect(f.posted).toEqual([
+      { channel: "C1", text: "The film is ready for review.", teamId: "T1" },
+    ]);
 
     const again = yield* call("studio_slack_send_message", { approvalRequestId });
     expect(again).toMatchObject({ code: "invalid_request" });
@@ -419,7 +432,9 @@ it.effect(
       expect(f.posted).toEqual([]);
       f.workspace.connected = true;
       yield* call("studio_slack_send_message", { approvalRequestId: card.approvalRequestId });
-      expect(f.posted).toEqual([{ channel: "C1", text: "Ready.", threadTs: "1712345678.000100" }]);
+      expect(f.posted).toEqual([
+        { channel: "C1", text: "Ready.", teamId: "T1", threadTs: "1712345678.000100" },
+      ]);
     }).pipe(Effect.provide(f.layer));
   },
 );
@@ -505,3 +520,42 @@ it.effect("drops the copy when its card closes without Send", () =>
     }),
   ),
 );
+
+const copiesIn = (f: ReturnType<typeof fixture>) =>
+  [...f.secrets.values.keys()].filter((name) => name.startsWith("slack-approval-v1-"));
+
+it.effect("leaves no copy behind when a proposal shows no new card", () => {
+  const f = fixture();
+  return Effect.gen(function* () {
+    const declined = yield* call("studio_slack_propose_send", { channel: "#launch", text: "No" });
+    f.answer(declined.approvalRequestId as string, "Don't send");
+    // Proposing the declined words again finds the closed card and shows none.
+    const again = yield* call("studio_slack_propose_send", { channel: "#launch", text: "No" });
+    expect(again).toMatchObject({ approvalRequestId: declined.approvalRequestId });
+    expect(f.dispatched).toHaveLength(1);
+    expect(copiesIn(f)).toEqual([]);
+
+    f.turn.live = false;
+    const noTurn = yield* call("studio_slack_propose_send", { channel: "#launch", text: "Late" });
+    expect(String(noTurn.message)).toMatch(/needs a live turn/u);
+    expect(copiesIn(f)).toEqual([]);
+
+    f.turn.live = true;
+    f.turn.dispatchFails = true;
+    const lost = yield* call("studio_slack_propose_send", { channel: "#launch", text: "Lost" });
+    expect(String(lost.message)).toMatch(/Could not show/u);
+    expect(copiesIn(f)).toEqual([]);
+  }).pipe(Effect.provide(f.layer));
+});
+
+it.effect("keeps the copy an answered Send still needs when the same words come again", () => {
+  const f = fixture();
+  return Effect.gen(function* () {
+    const card = yield* call("studio_slack_propose_send", { channel: "#launch", text: "Yes" });
+    f.answer(card.approvalRequestId as string, "Send");
+    const again = yield* call("studio_slack_propose_send", { channel: "#launch", text: "Yes" });
+    expect(again).toMatchObject({ status: "answered" });
+    yield* call("studio_slack_send_message", { approvalRequestId: card.approvalRequestId });
+    expect(f.posted.map((entry) => entry.text)).toEqual(["Yes"]);
+  }).pipe(Effect.provide(f.layer));
+});

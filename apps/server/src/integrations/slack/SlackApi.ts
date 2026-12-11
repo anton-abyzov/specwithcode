@@ -302,7 +302,9 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => new SlackApiError({ method })),
       );
       if (response.status === 429) {
-        const retry = Number(response.headers["retry-after"]);
+        // Slack sends whole seconds; an empty or odd header is no wait at all, not zero.
+        const header = response.headers["retry-after"]?.trim() ?? "";
+        const retry = /^\d+(?:\.\d+)?$/u.test(header) ? Number(header) : Number.NaN;
         return yield* new SlackApiError({
           method,
           status: 429,

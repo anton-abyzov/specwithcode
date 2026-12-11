@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { SlackError } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
@@ -240,3 +241,56 @@ it.effect("the real secret store lets only one of two concurrent sends post", ()
     ),
   ),
 );
+
+it.effect("discard removes the copy even when the index is missing or unreadable", () => {
+  const store = storage();
+  return Effect.gen(function* () {
+    const service = yield* Approval.SlackSendApproval;
+    const lost = yield* service.prepare("p", "thread-a", source);
+    store.values.delete("slack-approval-index-v1");
+    yield* service.discard(lost.snapshotId);
+    expect(store.values.has(`slack-approval-v1-${lost.snapshotId}`)).toBe(false);
+    const garbled = yield* service.prepare("p", "thread-a", { ...source, text: "Second." });
+    store.values.set("slack-approval-index-v1", new TextEncoder().encode("not json"));
+    yield* service.discard(garbled.snapshotId);
+    expect(store.values.has(`slack-approval-v1-${garbled.snapshotId}`)).toBe(false);
+  }).pipe(Effect.provide(store.layer));
+});
+
+it.effect("finds copies the index lost on disk, so a workspace purge drops them", () => {
+  const values = new Map<string, Uint8Array>();
+  const secretLayer = Layer.succeed(ServerSecretStore.ServerSecretStore, {
+    directory: "/synthetic/secrets",
+    get: (name: string) => Effect.sync(() => Option.fromNullishOr(values.get(name))),
+    set: (name: string, value: Uint8Array) => Effect.sync(() => void values.set(name, value)),
+    create: (name: string, value: Uint8Array) => Effect.sync(() => void values.set(name, value)),
+    remove: (name: string) => Effect.sync(() => void values.delete(name)),
+    getOrCreateRandom: () => Effect.die("unused"),
+  });
+  const files = Layer.succeed(
+    FileSystem.FileSystem,
+    FileSystem.makeNoop({
+      readDirectory: () =>
+        Effect.sync(() =>
+          [...values.keys()]
+            .filter((name) => name.startsWith("slack-approval-v1-"))
+            .map((name) => `${name}.bin`),
+        ),
+    }),
+  );
+  return Effect.gen(function* () {
+    const first = yield* Approval.SlackSendApproval.pipe(
+      Effect.provide(Approval.layer, { local: true }),
+    );
+    const gone = yield* first.prepare("p", "thread-a", source);
+    const kept = yield* first.prepare("p", "thread-a", { ...source, teamId: "T2" });
+    // A corrupt index: the copies are still on disk but no entry names them.
+    values.set("slack-approval-index-v1", new TextEncoder().encode("not json"));
+    const restarted = yield* Approval.SlackSendApproval.pipe(
+      Effect.provide(Approval.layer, { local: true }),
+    );
+    yield* restarted.purgeWorkspace("T1");
+    expect(values.has(`slack-approval-v1-${gone.snapshotId}`)).toBe(false);
+    expect(values.has(`slack-approval-v1-${kept.snapshotId}`)).toBe(true);
+  }).pipe(Effect.provide(Layer.merge(secretLayer, files)));
+});

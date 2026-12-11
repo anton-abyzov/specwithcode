@@ -17,6 +17,7 @@ import { SLACK_MESSAGE_MAX_CHARS, SlackError } from "@specweave-studio/contracts
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -65,6 +66,8 @@ const digest = (value: SlackSendSnapshot) =>
 const SNAPSHOT_ID = /^[a-f0-9]{64}$/u;
 const SNAPSHOT_INDEX_NAME = "slack-approval-index-v1";
 const snapshotName = (id: string) => `slack-approval-v1-${id}`;
+/** A copy's file in the secret store's folder. */
+const SNAPSHOT_FILE = /^slack-approval-v1-([a-f0-9]{64})\.bin$/u;
 /**
  * One marker per frozen copy. Keyed by the copy's digest, which includes its
  * expiry day, so the same words can be proposed again on a later day.
@@ -125,7 +128,10 @@ export class SlackSendApproval extends Context.Service<
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const maybeFs = yield* Effect.serviceOption(FileSystem.FileSystem);
   const indexLock = Semaphore.makeUnsafe(1);
+  /** Set once every copy found on disk is in the index; checked again after each restart. */
+  let reconciledDisk = false;
   const storeError = () =>
     fail("The stored copy of the Slack message could not be verified. Nothing was posted.");
   const readIndex = secrets.get(SNAPSHOT_INDEX_NAME).pipe(
@@ -148,10 +154,57 @@ const make = Effect.gen(function* () {
       Effect.as(true),
       Effect.catch(() => Effect.succeed(false)),
     );
+  /**
+   * Adds copies on disk that the index does not name (a lost or corrupt index,
+   * a crash between the two writes), so sweeps and purges still find them. As
+   * `GmailSendApproval.ts`; a copy that cannot be read is treated as expired.
+   */
+  const reconcileUnindexedUnlocked = (
+    entries: ReadonlyArray<SnapshotIndexEntry>,
+  ): Effect.Effect<ReadonlyArray<SnapshotIndexEntry>> =>
+    Effect.gen(function* () {
+      if (reconciledDisk || secrets.directory === undefined || Option.isNone(maybeFs)) {
+        return entries;
+      }
+      const directory = yield* maybeFs.value.readDirectory(secrets.directory).pipe(Effect.option);
+      if (Option.isNone(directory)) return entries;
+      const known = new Set(entries.map((entry) => entry.id));
+      const discovered: Array<SnapshotIndexEntry> = [];
+      let hadError = false;
+      for (const file of directory.value) {
+        const match = SNAPSHOT_FILE.exec(file);
+        if (match === null) continue;
+        const id = match[1]!;
+        if (known.has(id)) continue;
+        const stored = yield* secrets.get(snapshotName(id)).pipe(Effect.option);
+        if (Option.isNone(stored)) {
+          hadError = true;
+          continue;
+        }
+        if (Option.isNone(stored.value)) continue;
+        try {
+          const snapshot = decodeSnapshot(decoder.decode(stored.value.value));
+          discovered.push({ id, teamId: snapshot.teamId, expiresAt: snapshot.expiresAt });
+        } catch {
+          discovered.push({ id, teamId: "", expiresAt: 0 });
+        }
+      }
+      if (discovered.length === 0) {
+        if (!hadError) reconciledDisk = true;
+        return entries;
+      }
+      const merged = [...entries, ...discovered];
+      const wrote = yield* writeIndex(merged).pipe(
+        Effect.as(true),
+        Effect.catch(() => Effect.succeed(false)),
+      );
+      if (wrote && !hadError) reconciledDisk = true;
+      return merged;
+    });
   /** Removes the matching copies; an entry whose file could not be removed stays for a later sweep. */
   const removeWhereUnlocked = (matches: (entry: SnapshotIndexEntry) => boolean) =>
     Effect.gen(function* () {
-      const entries = yield* readIndex;
+      const entries = yield* reconcileUnindexedUnlocked(yield* readIndex);
       const removedIds = new Set<string>();
       for (const entry of entries.filter(matches)) {
         if (yield* tryRemoveSnapshot(entry.id)) removedIds.add(entry.id);
@@ -173,7 +226,11 @@ const make = Effect.gen(function* () {
     indexLock.withPermits(1)(
       Effect.gen(function* () {
         if (!SNAPSHOT_ID.test(snapshotId)) return;
-        yield* removeWhereUnlocked((entry) => entry.id === snapshotId);
+        // The file goes whatever the index says: a lost index must not keep the copy.
+        if (!(yield* tryRemoveSnapshot(snapshotId))) return;
+        const entries = yield* readIndex;
+        const next = entries.filter((entry) => entry.id !== snapshotId);
+        if (next.length !== entries.length) yield* writeIndex(next).pipe(Effect.ignore);
       }),
     );
   // Expired copies left by a stopped server go at start, without waiting for a proposal.

@@ -195,6 +195,23 @@ it.effect("maps a 429 to a rate limit with Slack's wait", () => {
   );
 });
 
+it.effect("an empty Retry-After is no wait at all, not zero seconds", () => {
+  const fake = fakeSlack(() => ({
+    status: 429,
+    headers: { "retry-after": "" },
+    body: { ok: false, error: "ratelimited" },
+  }));
+  return withApi(fake, (api) =>
+    Effect.gen(function* () {
+      const error = yield* api
+        .conversationsHistory({ token: Redacted.make(USER_TOKEN), channel: "C0123ABCD", limit: 10 })
+        .pipe(Effect.flip);
+      assert.strictEqual(error.code, "ratelimited");
+      assert.isUndefined(error.retryAfterSeconds);
+    }),
+  );
+});
+
 it.effect("drops anything but a short code from Slack's error", () => {
   const fake = fakeSlack(() => ({ body: { ok: false, error: `bad <script> ${USER_TOKEN}` } }));
   return withApi(fake, (api) =>

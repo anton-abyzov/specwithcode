@@ -130,6 +130,16 @@ export const slackScopeList = (scope: string | undefined | null): string[] =>
   [...new Set((scope ?? "").split(/[\s,]+/u).filter((entry) => entry !== ""))].sort();
 
 /** Scopes Persi asks for that the sign-in did not grant, in `SLACK_USER_SCOPES` order. */
+/** The workspace address when it is an https link, else null: the tab renders it as a link. */
+export function slackWorkspaceUrl(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  try {
+    return new URL(value).protocol === "https:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export const missingSlackScopes = (granted: ReadonlyArray<string>): string[] =>
   SLACK_USER_SCOPE_NAMES.filter((scope) => !granted.includes(scope));
 

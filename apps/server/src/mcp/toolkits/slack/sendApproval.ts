@@ -264,6 +264,7 @@ const restorationSnapshotForThread = (threadId: ThreadId) =>
 
 const MAX_RESTORATION_READ_ATTEMPTS = 3;
 
+/** Returns the thread's records and the copies it dropped (none when that was not safe to decide). */
 const discardClosedUnapprovedSnapshots = <
   R extends {
     readonly runtimeRequests: ReadonlyArray<RuntimeRequestSlice>;
@@ -279,12 +280,13 @@ const discardClosedUnapprovedSnapshots = <
   Effect.gen(function* () {
     // A service update can close and reopen a card while the projection is read;
     // re-read until the restoration store is the same before and after.
+    const discarded = new Set<string>();
     let before = yield* restorationSnapshotForThread(threadId);
     let records = yield* readRecords;
-    if (Option.isNone(before)) return records;
+    if (Option.isNone(before)) return { records, discarded };
     for (let attempt = 0; attempt < MAX_RESTORATION_READ_ATTEMPTS; attempt += 1) {
       const after = yield* restorationSnapshotForThread(threadId);
-      if (Option.isNone(after)) return records;
+      if (Option.isNone(after)) return { records, discarded };
       if (before.value.fingerprint === after.value.fingerprint) {
         for (const snapshotId of unapprovedSnapshotsOnClosedCards(
           records.runtimeRequests,
@@ -292,15 +294,16 @@ const discardClosedUnapprovedSnapshots = <
           after.value.preserved,
         )) {
           yield* approvals.discard(snapshotId).pipe(Effect.catchDefect(() => Effect.void));
+          discarded.add(snapshotId);
         }
-        return records;
+        return { records, discarded };
       }
       before = after;
       if (attempt + 1 < MAX_RESTORATION_READ_ATTEMPTS) {
         records = yield* readRecords;
       }
     }
-    return records;
+    return { records, discarded };
   });
 
 const EXPIRED_SWEEP_EVERY = Duration.hours(1);
@@ -458,7 +461,7 @@ export const proposeSend = Effect.fn("mcp.slack.proposeSend")(function* (
   return yield* withThreadSendApprovalLock(
     threadId,
     Effect.gen(function* () {
-      const records = yield* discardClosedUnapprovedSnapshots(
+      const { records, discarded } = yield* discardClosedUnapprovedSnapshots(
         approvals,
         threadId,
         readCallerRecords(threads, threadId),
@@ -473,6 +476,10 @@ export const proposeSend = Effect.fn("mcp.slack.proposeSend")(function* (
         })
         .pipe(Effect.mapError((error) => failure(error.detail)));
       const requestId = sendRequestId(threadId, prepared.snapshotId);
+      // Writing the copy comes first, as its id names the card; an exit that shows no card drops it.
+      const dropCopy = approvals
+        .discard(prepared.snapshotId)
+        .pipe(Effect.catchDefect(() => Effect.void));
       const where = {
         workspace: resolved.workspace,
         channel: resolved.channel,
@@ -487,6 +494,8 @@ export const proposeSend = Effect.fn("mcp.slack.proposeSend")(function* (
         family.find((request) => request.status === "resolved") ??
         family.at(-1);
       if (existing !== undefined) {
+        // A closed card nobody approved has no use for the copy just written again.
+        if (discarded.has(prepared.snapshotId)) yield* dropCopy;
         return {
           approvalRequestId: existing.id,
           status:
@@ -504,6 +513,7 @@ export const proposeSend = Effect.fn("mcp.slack.proposeSend")(function* (
         run.rootNodeId === null ||
         run.providerInstanceId !== thread.providerInstanceId
       ) {
+        yield* dropCopy;
         return yield* failure(
           "Showing the Slack send card needs a live turn of this thread. Give the message in your reply instead.",
         );
@@ -532,7 +542,11 @@ export const proposeSend = Effect.fn("mcp.slack.proposeSend")(function* (
             }),
           ],
         })
-        .pipe(Effect.mapError(() => failure("Could not show the Slack send card.")));
+        .pipe(
+          // No card names the copy; a card that was recorded after all finds it gone and posts nothing.
+          Effect.tapError(() => dropCopy),
+          Effect.mapError(() => failure("Could not show the Slack send card.")),
+        );
       return { approvalRequestId: requestId, status: "asked" as const, ...where };
     }),
   );
@@ -549,7 +563,7 @@ export const sendApproved = Effect.fn("mcp.slack.sendApproved")(function* (
   return yield* withThreadSendApprovalLock(
     thread.threadId,
     Effect.gen(function* () {
-      const records = yield* discardClosedUnapprovedSnapshots(
+      const { records } = yield* discardClosedUnapprovedSnapshots(
         approvals,
         thread.threadId,
         readCallerRecords(threads, thread.threadId),
@@ -610,6 +624,8 @@ export const sendApproved = Effect.fn("mcp.slack.sendApproved")(function* (
               .postMessage(projectId, {
                 channel: snapshot.channelId,
                 text: snapshot.text,
+                // The token used must still be the workspace the card was made for.
+                teamId: snapshot.teamId,
                 ...(snapshot.threadTs === null ? {} : { threadTs: snapshot.threadTs }),
               })
               .pipe(

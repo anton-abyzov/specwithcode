@@ -1,4 +1,4 @@
-import { ProjectId, SLACK_SEARCH_MAX_RESULTS } from "@specweave-studio/contracts";
+import { ProjectId, SLACK_SEARCH_MAX_RESULTS, SlackError } from "@specweave-studio/contracts";
 import {
   parseTeamRulesText,
   TEAM_RULES_NONE,
@@ -6,7 +6,9 @@ import {
 } from "@specweave-studio/shared/teamRules";
 import { assert, it } from "@effect/vitest";
 import * as Crypto from "effect/Crypto";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -19,6 +21,7 @@ import { TeamRules } from "../../teamRules/TeamRules.ts";
 import type { KeychainStoreShape } from "../keychainSecrets.ts";
 import * as SlackAccountService from "./SlackAccountService.ts";
 import * as SlackApi from "./SlackApi.ts";
+import type * as SlackSendApproval from "./SlackSendApproval.ts";
 import { slackEndpoints, type SlackRawMessage } from "./slackAccountLogic.ts";
 import { SlackKeychainStore } from "./slackTokenStore.ts";
 
@@ -57,6 +60,8 @@ const makeHarness = (
     readonly secrets?: Map<string, Uint8Array>;
     /** Null leaves the Keychain unavailable, so the token goes to the secret store. */
     readonly keychain?: Map<string, string> | null;
+    /** The Keychain is there but refuses every write. */
+    readonly keychainRefusesWrites?: boolean;
   } = {},
 ) => {
   const secrets = input.secrets ?? new Map<string, Uint8Array>();
@@ -77,6 +82,20 @@ const makeHarness = (
   let searchFailure: string | null = null;
   /** Tokens Slack calls expired. */
   const expired = new Set<string>();
+  /** Runs once, inside the first call Slack answers with token_expired. */
+  let whenExpired: Effect.Effect<unknown, SlackError> | null = null;
+  /** The secret store refuses to save the token record. */
+  let tokenWritesFail = false;
+  /** Holds `auth.revoke` until released; `revoking` resolves once it was called. */
+  let revokeGate: Effect.Effect<void> | null = null;
+  const expiredAnswer = (method: string, token: Redacted.Redacted<string>) => {
+    if (!expired.has(Redacted.value(token))) return null;
+    const hook = whenExpired;
+    whenExpired = null;
+    return (hook === null ? Effect.void : Effect.ignore(hook)).pipe(
+      Effect.andThen(Effect.fail(apiError(method, "token_expired"))),
+    );
+  };
 
   const tokenRecord = () => {
     const fromKeychain = keychainItems?.get("synthetic-base:slack-user-token") ?? null;
@@ -139,13 +158,15 @@ const makeHarness = (
           user: "anton",
         };
       }),
-    authRevoke: (token) => Effect.sync(() => void revoked.push(Redacted.value(token))),
+    authRevoke: (token) =>
+      Effect.suspend(() => revokeGate ?? Effect.void).pipe(
+        Effect.andThen(Effect.sync(() => void revoked.push(Redacted.value(token)))),
+      ),
     searchMessages: ({ token, count }) =>
       Effect.suspend(() => {
         use("search.messages", token);
-        if (expired.has(Redacted.value(token))) {
-          return Effect.fail(apiError("search.messages", "token_expired"));
-        }
+        const expiredNow = expiredAnswer("search.messages", token);
+        if (expiredNow !== null) return expiredNow;
         if (searchFailure !== null) {
           const code = searchFailure;
           searchFailure = null;
@@ -187,7 +208,10 @@ const makeHarness = (
     conversationsInfo: ({ token, channel }) =>
       Effect.sync(() => {
         use("conversations.info", token);
-        return { id: channel, name: "launch", isPrivate: false, isDirect: false };
+        // A group direct message has a G id, like an old private channel.
+        return channel.startsWith("G0000MPIM")
+          ? { id: channel, name: "mpdm-ann--anton-1", isPrivate: true, isDirect: true }
+          : { id: channel, name: "launch", isPrivate: false, isDirect: false };
       }),
     conversationsHistory: ({ token, limit }) =>
       Effect.sync(() => {
@@ -205,9 +229,15 @@ const makeHarness = (
         return { id: user, name: user === "U0001" ? "Anton" : "Ann" };
       }),
     chatPostMessage: ({ token, channel }) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         use("chat.postMessage", token);
-        return { channel, ts: "1712345690.000100" };
+        return (
+          expiredAnswer("chat.postMessage", token) ??
+          Effect.succeed({
+            channel,
+            ts: "1712345690.000100",
+          })
+        );
       }),
     chatGetPermalink: ({ token }) =>
       Effect.sync(() => {
@@ -223,7 +253,11 @@ const makeHarness = (
           available: true,
           get: (key) => Effect.sync(() => keychainItems.get(`synthetic-base:${key}`) ?? null),
           set: (key, value) =>
-            Effect.sync(() => (keychainItems.set(`synthetic-base:${key}`, value), true)),
+            Effect.sync(() =>
+              input.keychainRefusesWrites === true
+                ? false
+                : (keychainItems.set(`synthetic-base:${key}`, value), true),
+            ),
           remove: (key) => Effect.sync(() => keychainItems.delete(`synthetic-base:${key}`) || true),
         };
 
@@ -234,7 +268,12 @@ const makeHarness = (
         Layer.succeed(ServerSecretStore.ServerSecretStore)(
           ServerSecretStore.ServerSecretStore.of({
             get: (name) => Effect.succeed(Option.fromNullishOr(secrets.get(name))),
-            set: (name, value) => Effect.sync(() => void secrets.set(name, value)),
+            set: (name, value) =>
+              tokenWritesFail && name === SlackAccountService.SLACK_TOKEN_SECRET
+                ? Effect.fail(
+                    new ServerSecretStore.SecretStorePersistError({ resource: name, cause: "EIO" }),
+                  )
+                : Effect.sync(() => void secrets.set(name, value)),
             create: () => Effect.die("unused"),
             getOrCreateRandom: () => Effect.die("unused"),
             remove: (name) => Effect.sync(() => void secrets.delete(name)),
@@ -288,6 +327,15 @@ const makeHarness = (
     },
     setRules: (next: TeamRulesState) => {
       rules = next;
+    },
+    whenExpired: (hook: Effect.Effect<unknown, SlackError>) => {
+      whenExpired = hook;
+    },
+    failTokenWrites: (fails: boolean) => {
+      tokenWritesFail = fails;
+    },
+    holdRevoke: (gate: Effect.Effect<void> | null) => {
+      revokeGate = gate;
     },
   };
 };
@@ -571,7 +619,9 @@ it.effect("runs only in projects the person switched on, and other machines neve
         "not turned on for this project",
       );
       assert.include(
-        yield* detailOf(slack.postMessage(PERSONAL, { channel: "#launch", text: "hi" })),
+        yield* detailOf(
+          slack.postMessage(PERSONAL, { channel: "#launch", text: "hi", teamId: "T0001" }),
+        ),
         "Sending Slack messages is not turned on",
       );
       assert.strictEqual(
@@ -602,7 +652,8 @@ it.effect("searches and reads with names resolved, oldest first, within the caps
       yield* connect(slack);
       const found = yield* slack.search(PERSONAL, { query: "  launch  ", count: 500 });
       assert.strictEqual(found.query, "launch");
-      assert.strictEqual(found.total, 99);
+      // Slack's own count (99) includes direct messages, so only the returned matches count.
+      assert.strictEqual(found.total, SLACK_SEARCH_MAX_RESULTS);
       assert.lengthOf(found.matches, SLACK_SEARCH_MAX_RESULTS);
       // Direct messages are left out: Persi has no DM access.
       assert.isFalse(found.matches.some((match) => match.text === "a direct message"));
@@ -655,14 +706,26 @@ it.effect("posts only for a project with send, and only text within the limit", 
       yield* slack.setProjectAccess({ projectId: PERSONAL, services: ["read", "send"] });
       assert.include(
         yield* detailOf(
-          slack.postMessage(PERSONAL, { channel: "#launch", text: "x".repeat(4001) }),
+          slack.postMessage(PERSONAL, {
+            channel: "#launch",
+            text: "x".repeat(4001),
+            teamId: "T0001",
+          }),
         ),
         "at most 4000 characters",
       );
       const posted = yield* slack.postMessage(PERSONAL, {
         channel: "C0000LAUNCH",
         text: "Shipping today",
+        teamId: "T0001",
       });
+      // A card frozen for another workspace never posts with this one's token.
+      assert.include(
+        yield* detailOf(
+          slack.postMessage(PERSONAL, { channel: "C0000LAUNCH", text: "Hi", teamId: "T0002" }),
+        ),
+        "workspace on this machine changed",
+      );
       assert.strictEqual(posted.ts, "1712345690.000100");
       assert.isNotNull(posted.permalink);
       assert.lengthOf(
@@ -728,6 +791,177 @@ it.effect("signing in to another workspace starts again from personal projects",
       assert.deepStrictEqual(status.projects, [{ projectId: PERSONAL, services: ["read"] }]);
       // The first workspace's token is revoked when the new one replaces it.
       assert.deepStrictEqual(harness.revoked, ["xoxp-access-0001"]);
+    }),
+  );
+});
+
+it.effect("a retry after token_expired never uses another workspace's token", () => {
+  const harness = makeHarness();
+  harness.rotateTokens();
+  return withSlack(harness, (slack) =>
+    Effect.gen(function* () {
+      yield* connect(slack);
+      yield* slack.setProjectAccess({ projectId: CODE, services: ["read", "send"] });
+      // While the post is with Slack, the person signs in to another workspace.
+      const started = yield* slack.startSignIn;
+      harness.signInTo("T0002");
+      harness.whenExpired(slack.completeSignIn({ callbackUrl: callbackFor(issuedState(started)) }));
+      harness.expired.add("xoxp-access-0001");
+      const refused = yield* detailOf(
+        slack.postMessage(CODE, { channel: "C0000LAUNCH", text: "For Acme", teamId: "T0001" }),
+      );
+      assert.include(refused, "workspace on this machine changed");
+      assert.strictEqual((yield* slack.status).workspace?.teamId, "T0002");
+      assert.deepStrictEqual(
+        harness.calls
+          .filter((call) => call.method === "chat.postMessage")
+          .map((call) => call.token),
+        ["xoxp-access-0001"],
+      );
+    }),
+  );
+});
+
+it.effect("refuses direct and group-direct conversations for reads and posts", () => {
+  const harness = makeHarness();
+  return withSlack(harness, (slack) =>
+    Effect.gen(function* () {
+      yield* connect(slack);
+      yield* slack.setProjectAccess({ projectId: PERSONAL, services: ["read", "send"] });
+      const group = "G0000MPIM1";
+      for (const refused of [
+        slack.readChannel(PERSONAL, { channel: group }),
+        slack.readThread(PERSONAL, {
+          channel: `https://acme.slack.com/archives/${group}/p1712345678000100`,
+        }),
+        slack.resolveChannel(PERSONAL, group, "send"),
+        slack.postMessage(PERSONAL, { channel: group, text: "Hi", teamId: "T0001" }),
+      ]) {
+        assert.include(yield* detailOf(refused), "direct messages");
+      }
+      for (const method of ["conversations.history", "conversations.replies", "chat.postMessage"]) {
+        assert.lengthOf(
+          harness.calls.filter((call) => call.method === method),
+          0,
+        );
+      }
+    }),
+  );
+});
+
+it.effect("a rotated token whose save failed is not used until it is saved", () => {
+  const harness = makeHarness({ keychain: null });
+  harness.rotateTokens();
+  return withSlack(harness, (slack) =>
+    Effect.gen(function* () {
+      yield* connect(slack);
+      harness.failTokenWrites(true);
+      yield* TestClock.adjust("59 minutes");
+      assert.include(
+        yield* detailOf(slack.search(PERSONAL, { query: "launch" })),
+        "could not save",
+      );
+      // Still unsaved: the next call tries the save again and does not use the token.
+      assert.include(
+        yield* detailOf(slack.search(PERSONAL, { query: "launch" })),
+        "could not save",
+      );
+      assert.lengthOf(
+        harness.calls.filter((call) => call.method === "search.messages"),
+        0,
+      );
+      harness.failTokenWrites(false);
+      yield* slack.search(PERSONAL, { query: "launch" });
+      assert.deepStrictEqual(harness.refreshesWith, ["xoxe-refresh-1"]);
+      assert.include(harness.storedWhenFirstUsed.get("xoxp-access-0002") ?? "", "xoxe-refresh-2");
+    }),
+  );
+});
+
+it.effect("keeps only an https workspace address", () => {
+  const harness = makeHarness();
+  return withSlack(harness, (slack) =>
+    Effect.gen(function* () {
+      yield* connect(slack);
+      // A saved state from before the check holds a script address.
+      const raw = new TextDecoder().decode(
+        harness.secrets.get(SlackAccountService.SLACK_STATE_SECRET),
+      );
+      harness.secrets.set(
+        SlackAccountService.SLACK_STATE_SECRET,
+        new TextEncoder().encode(raw.replace("https://acme.slack.com/", "javascript:alert(1)")),
+      );
+    }),
+  ).pipe(
+    Effect.andThen(
+      withSlack(harness, (slack) =>
+        Effect.gen(function* () {
+          assert.deepStrictEqual((yield* slack.status).workspace?.url, null);
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect(
+  "reports the secret store when a Keychain is there but the token stayed in the file",
+  () => {
+    const secrets = new Map<string, Uint8Array>();
+    return withSlack(makeHarness({ secrets, keychain: null }), (slack) => connect(slack)).pipe(
+      Effect.andThen(
+        withSlack(makeHarness({ secrets, keychainRefusesWrites: true }), (slack) =>
+          Effect.gen(function* () {
+            assert.strictEqual((yield* slack.status).storage, "file");
+          }),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect("a sign-in cannot start while remove is still running", () => {
+  const harness = makeHarness();
+  return withSlack(harness, (slack) =>
+    Effect.gen(function* () {
+      yield* connect(slack);
+      const revoking = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      harness.holdRevoke(
+        Deferred.succeed(revoking, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      const removing = yield* Effect.forkChild(slack.remove);
+      yield* Deferred.await(revoking);
+      const starting = yield* Effect.forkChild(Effect.exit(slack.startSignIn));
+      for (let turn = 0; turn < 20; turn += 1) yield* Effect.yieldNow;
+      assert.notStrictEqual((yield* slack.status).connectionState, "signing-in");
+      harness.holdRevoke(null);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(removing);
+      // It ran after Remove forgot the Client ID, so it had nothing to sign in with.
+      assert.include(JSON.stringify(yield* Fiber.join(starting)), "Client ID");
+      assert.strictEqual((yield* slack.status).connectionState, "not-configured");
+    }),
+  );
+});
+
+it.effect("a new Client ID drops the send copies of the workspace it signed out", () => {
+  const harness = makeHarness();
+  const purged: string[] = [];
+  const approvals = {
+    purgeWorkspace: (teamId: string) => Effect.sync(() => void purged.push(teamId)),
+  } as unknown as SlackSendApproval.SlackSendApproval["Service"];
+  return withSlack(harness, (slack) =>
+    Effect.gen(function* () {
+      yield* connect(slack);
+      yield* SlackAccountService.configureClientForgettingCopies(slack, approvals, {
+        clientId: CLIENT_ID,
+      });
+      assert.deepStrictEqual(purged, []);
+      const next = yield* SlackAccountService.configureClientForgettingCopies(slack, approvals, {
+        clientId: "1111111111.2222222222",
+      });
+      assert.strictEqual(next.connectionState, "signed-out");
+      assert.deepStrictEqual(purged, ["T0001"]);
     }),
   );
 });
