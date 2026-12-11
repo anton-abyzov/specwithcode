@@ -101,7 +101,10 @@ const delegateLoadNote = Effect.gen(function* () {
   if (Option.isNone(projects)) return undefined;
   const project = Option.getOrUndefined(yield* projects.value.getById(projectId));
   if (!projectMayMoveWork(project)) return undefined;
-  return yield* busyMachineNote(projectHolders(project?.workspaceSettings));
+  return yield* busyMachineNote(
+    yield* RemoteWorkers.RemoteWorkers,
+    projectHolders(project?.workspaceSettings),
+  );
 }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
 
 /** ...and starts its subagents and threads only on the sign-ins that grant allows. */

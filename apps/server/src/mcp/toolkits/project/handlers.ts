@@ -1222,9 +1222,10 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const busyNote: string | undefined =
           work === undefined && projectMayMoveWork(targetProject)
             ? yield* busyMachineNote(
+                yield* RemoteWorkers.RemoteWorkers,
                 projectHolders(targetProject?.workspaceSettings),
                 placement.skipped.map((entry) => entry.machine),
-              ).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+              )
             : undefined;
         const notedPlacement: typeof placement =
           busyNote === undefined

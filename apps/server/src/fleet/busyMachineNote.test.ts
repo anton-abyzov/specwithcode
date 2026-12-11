@@ -57,10 +57,7 @@ const run = (options: {
   const holders = new Set<string>(
     options.peers.filter((peer) => peer.holdsProject !== false).map((peer) => env(peer.label)),
   );
-  return busyMachineNote(holders).pipe(
-    Effect.provideService(RemoteWorkers.RemoteWorkers, remote),
-    Effect.map((note) => ({ note, probes })),
-  );
+  return busyMachineNote(remote, holders).pipe(Effect.map((note) => ({ note, probes })));
 };
 
 describe("busyMachineNote", () => {
@@ -128,9 +125,7 @@ describe("busyMachineNote", () => {
         ),
         localMachineFacts: Effect.succeed({ load: load(["high CPU load (1.20/core)"]) }),
       };
-      const note = yield* busyMachineNote(new Set(["env-M4", "env-Mini"]), ["M4"]).pipe(
-        Effect.provideService(RemoteWorkers.RemoteWorkers, remote),
-      );
+      const note = yield* busyMachineNote(remote, new Set(["env-M4", "env-Mini"]), ["M4"]);
       expect(note).toContain("allowing workers from here: Mini.");
     }),
   );
