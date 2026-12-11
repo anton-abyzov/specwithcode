@@ -353,7 +353,7 @@ export const projectMayMoveWork = (
  * module stays a leaf, so the tools that use it gain no path into the fleet's
  * service graph.
  */
-export interface BusyNoteSource {
+export interface BusyNoteSource<E> {
   readonly localMachineFacts?:
     | Effect.Effect<{ readonly load?: OrchestratorMcpMachineLoad | undefined }>
     | undefined;
@@ -372,7 +372,7 @@ export interface BusyNoteSource {
         readonly environmentId: string;
       }>;
     },
-    unknown
+    E
   >;
 }
 
@@ -384,8 +384,8 @@ export interface BusyNoteSource {
  * machine in `holders` (it has this project) is named, because a launch to a
  * named machine is refused there, never moved, when the project is missing.
  */
-export const busyMachineNote = (
-  remote: BusyNoteSource,
+export const busyMachineNote = <E>(
+  remote: BusyNoteSource<E>,
   holders: ReadonlySet<string>,
   /** Labels of machines this launch just tried and could not use. */
   unusable: ReadonlyArray<string> = [],
