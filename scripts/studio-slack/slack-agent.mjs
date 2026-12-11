@@ -33,7 +33,10 @@ const say = (sessionId, text) =>
 
 const log = (entry) => {
   if (logFile)
-    NodeFS.appendFileSync(logFile, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+    NodeFS.appendFileSync(
+      logFile,
+      JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n",
+    );
 };
 
 function mcpEndpoint(mcpServers) {

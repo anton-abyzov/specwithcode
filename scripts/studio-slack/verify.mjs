@@ -38,7 +38,11 @@ NodeFS.mkdirSync(out, { recursive: true });
 const state = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-slack-"));
 
 const CLIENT_ID = "1234567890123.9876543210987";
-const TEAM = { id: "T0VERIFY", name: "Verify Workspace", url: "https://verify-workspace.slack.com/" };
+const TEAM = {
+  id: "T0VERIFY",
+  name: "Verify Workspace",
+  url: "https://verify-workspace.slack.com/",
+};
 const ME = { id: "U0DANA", handle: "dana", name: "Dana Verify" };
 const SCOPES = [
   "search:read",
@@ -114,8 +118,7 @@ const CHANNELS = {
   G0LAUNCH: { id: "G0LAUNCH", name: "launch-private", is_private: true },
   D0DIRECT: { id: "D0DIRECT", is_im: true },
 };
-const permalink = (channel, ts) =>
-  `${TEAM.url}archives/${channel}/p${ts.replace(".", "")}`;
+const permalink = (channel, ts) => `${TEAM.url}archives/${channel}/p${ts.replace(".", "")}`;
 const HISTORY = [
   { ts: "1765400300.000300", user: "U0SAM", text: "Timeline doc is pinned." },
   {
@@ -173,7 +176,9 @@ const fakeSlack = NodeHttp.createServer((request, response) => {
     const form = Object.fromEntries(new URLSearchParams(body));
     if (method === "oauth.v2.access") {
       if (form.client_secret !== undefined || request.headers.authorization !== undefined) {
-        slack.violations.push("oauth.v2.access was sent a client secret or an Authorization header");
+        slack.violations.push(
+          "oauth.v2.access was sent a client secret or an Authorization header",
+        );
         return json({ ok: false, error: "invalid_client" });
       }
       if (form.client_id !== CLIENT_ID) return json({ ok: false, error: "invalid_client_id" });
@@ -269,7 +274,9 @@ const fakeSlack = NodeHttp.createServer((request, response) => {
         });
       case "conversations.info": {
         const channel = CHANNELS[form.channel];
-        return channel ? json({ ok: true, channel }) : json({ ok: false, error: "channel_not_found" });
+        return channel
+          ? json({ ok: true, channel })
+          : json({ ok: false, error: "channel_not_found" });
       }
       case "conversations.history":
         return form.channel === "C0GENERAL"
@@ -302,7 +309,12 @@ const data = NodePath.join(state, "data");
 const bin = NodePath.join(state, "bin");
 const projectRoot = NodePath.join(state, "launch");
 const agentLog = NodePath.join(state, "agent-calls.jsonl");
-for (const folder of [NodePath.join(data, "userdata"), bin, projectRoot, NodePath.join(state, "tmp")])
+for (const folder of [
+  NodePath.join(data, "userdata"),
+  bin,
+  projectRoot,
+  NodePath.join(state, "tmp"),
+])
   NodeFS.mkdirSync(folder, { recursive: true, mode: 0o700 });
 // The machine's name and login shell come from stand-ins, so nothing reads the host's profile.
 NodeFS.writeFileSync(
@@ -320,7 +332,9 @@ NodeFS.writeFileSync(
   JSON.stringify({
     providers: Object.fromEntries(NATIVES.map((driver) => [driver, { enabled: false }])),
     providerInstances: {
-      ...Object.fromEntries(NATIVES.map((driver) => [driver, { driver, enabled: false, config: {} }])),
+      ...Object.fromEntries(
+        NATIVES.map((driver) => [driver, { driver, enabled: false, config: {} }]),
+      ),
       [INSTANCE]: {
         driver: "acpRegistry",
         displayName: "Slack verify agent",
@@ -581,7 +595,10 @@ try {
   await setup.waitFor({ timeout: 30000 });
   const tab = page.getByRole("tab", { name: "Slack", exact: true });
   const tabLink = page.getByRole("link", { name: "Slack", exact: true });
-  NodeAssert.ok((await tab.count()) + (await tabLink.count()) > 0, "Integrations shows a Slack tab");
+  NodeAssert.ok(
+    (await tab.count()) + (await tabLink.count()) > 0,
+    "Integrations shows a Slack tab",
+  );
   NodeAssert.equal(await page.locator("[data-slack-step]").count(), 3);
   NodeAssert.equal(
     await page.getByRole("link", { name: "Create your Slack app" }).getAttribute("href"),
@@ -750,13 +767,41 @@ try {
     switchedOn.projects.find((entry) => entry.projectId === launch.projectId)?.services,
     ["read", "send"],
   );
-  await shot("02-slack-connected.png");
-  await page.setViewportSize({ width: 360, height: 800 });
-  await shot("03-slack-connected-360.png");
-  await page.setViewportSize({ width: 1280, height: 900 });
+  // Settings scrolls inside a dialog of capped height, so a full-page shot shows only the
+  // window. For the shot, the dialog's scrollers are let out to the tab's full height and the
+  // window is made that tall; they are put back afterwards.
+  const tallShot = async (name, width) => {
+    await page.setViewportSize({ width, height: 900 });
+    const height = await page.evaluate(() => {
+      const section = document.querySelector('[data-testid="slack-projects"]');
+      const changed = [];
+      for (let element = section?.parentElement; element && element !== document.body;) {
+        for (const property of ["max-height", "height", "overflow"])
+          changed.push([element, property, element.style.getPropertyValue(property)]);
+        element.style.setProperty("max-height", "none", "important");
+        element.style.setProperty("height", "auto", "important");
+        element.style.setProperty("overflow", "visible", "important");
+        element = element.parentElement;
+      }
+      window.__slackShotStyles = changed;
+      const dialog = section?.closest('[role="dialog"]') ?? document.body;
+      return Math.ceil(dialog.getBoundingClientRect().height) + 160;
+    });
+    await page.setViewportSize({ width, height: Math.max(900, height) });
+    await shot(name);
+    await page.evaluate(() => {
+      for (const [element, property, value] of window.__slackShotStyles ?? []) {
+        if (value) element.style.setProperty(property, value);
+        else element.style.removeProperty(property);
+      }
+    });
+  };
+  await tallShot("02-slack-connected.png", 1280);
+  await tallShot("03-slack-connected-360.png", 360);
   await page.emulateMedia({ colorScheme: "dark" });
-  await shot("04-slack-connected-dark.png");
+  await tallShot("04-slack-connected-dark.png", 1280);
   await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1280, height: 900 });
   receipt.checks.push({ projectSwitchedOn: ["read", "send"] });
 
   // Search, read a channel by #name and a thread, then propose a message. In the same turn the
@@ -767,7 +812,11 @@ try {
     call("studio_slack_search", { query: "launch", count: 5 }),
     call("studio_slack_read_channel", { channel: "#general", limit: 10 }),
     call("studio_slack_read_thread", { channel: "C0GENERAL", threadTs: THREAD_TS }),
-    call("studio_slack_propose_send", { channel: "#general", text: SEND_TEXT, threadTs: THREAD_TS }),
+    call("studio_slack_propose_send", {
+      channel: "#general",
+      text: SEND_TEXT,
+      threadTs: THREAD_TS,
+    }),
     call("studio_pending_request_respond", {
       requestId: "{{5.approvalRequestId}}",
       answers: { message: "Send" },
@@ -821,7 +870,8 @@ try {
     .locator('[role="radio"]')
     .filter({ has: page.getByText("Send", { exact: true }) });
   await sendOption.waitFor({ timeout: 30000 });
-  await page.getByText(SEND_TEXT, { exact: false }).first().waitFor();
+  // The card shows the exact text in its code block.
+  await page.locator("pre, code").filter({ hasText: SEND_TEXT }).first().waitFor();
   await shot("05-slack-send-card.png");
   const answeredBefore = answeredTurns();
   await sendOption.click();
@@ -877,7 +927,11 @@ try {
   // A second card left pending: Disconnect drops its frozen copy.
   const [pending] = await turn([
     "Propose another reply.",
-    call("studio_slack_propose_send", { channel: "#general", text: LATER_TEXT, threadTs: THREAD_TS }),
+    call("studio_slack_propose_send", {
+      channel: "#general",
+      text: LATER_TEXT,
+      threadTs: THREAD_TS,
+    }),
   ]);
   NodeAssert.equal(pending.ok, true, JSON.stringify(pending));
   const secretsDir = NodePath.join(data, "userdata/secrets");
@@ -958,7 +1012,9 @@ try {
   if (NodeFS.existsSync(failurePage)) {
     console.error(`--- page text at the failure\n${NodeFS.readFileSync(failurePage, "utf8")}`);
   }
-  console.error(`--- fake Slack\n${JSON.stringify({ ...slack, issued: undefined, live: undefined, calls: slack.calls.map((entry) => entry.method) })}`);
+  console.error(
+    `--- fake Slack\n${JSON.stringify({ ...slack, issued: undefined, live: undefined, calls: slack.calls.map((entry) => entry.method) })}`,
+  );
   console.error(`--- server log tail\n${redactedLog.split("\n").slice(-80).join("\n")}`);
   throw error;
 } finally {
@@ -968,5 +1024,8 @@ try {
   NodeFS.rmSync(state, { recursive: true, force: true });
   receipt.privateHomeRemoved = true;
 }
-NodeFS.writeFileSync(NodePath.join(out, "slack-receipt.json"), JSON.stringify(receipt, null, 2) + "\n");
+NodeFS.writeFileSync(
+  NodePath.join(out, "slack-receipt.json"),
+  JSON.stringify(receipt, null, 2) + "\n",
+);
 console.log(JSON.stringify(receipt.checks));

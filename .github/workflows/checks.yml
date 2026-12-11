@@ -10,6 +10,7 @@ name: Checks
 #   - Native fingerprint diff: labels PRs that change the mobile native fingerprint (advisory).
 #   - Test growth: a job-summary note when a PR grows the test suite (advisory).
 #   - PR Gate (Google): the headless Google account check, for web, server and package changes.
+#   - PR Gate (Slack): the headless Slack check against a fake Slack, for the same kind of changes.
 #   - PR Gate (fleet) and PR Gate (mobile native): macOS-only suites for their own inputs.
 #   - PR Gate (Linux worker rollout): the rollout's Linux-only cases, with the fleet inputs.
 #   - PR Gate (release): release.sh --self-test, every release stage with stubbed commands, for
@@ -49,6 +50,7 @@ jobs:
       server_matrix: ${{ steps.paths.outputs.server_matrix }}
       first_run: ${{ steps.paths.outputs.first_run }}
       google: ${{ steps.paths.outputs.google }}
+      slack: ${{ steps.paths.outputs.slack }}
       fleet: ${{ steps.paths.outputs.fleet }}
       native: ${{ steps.paths.outputs.native }}
       release: ${{ steps.paths.outputs.release }}
@@ -78,14 +80,14 @@ jobs:
           full_server='[{"job":1,"run":"1,2"},{"job":2,"run":"3,4"},{"job":3,"run":"5,6"}]'
           single_server='[{"job":1,"run":"1,2,3,4,5,6"}]'
           if [ "$EVENT" = workflow_dispatch ]; then
-            for k in pr code web server first_run google fleet native release deps workflows; do out "$k" true; done
+            for k in pr code web server first_run google slack fleet native release deps workflows; do out "$k" true; done
             out web_changed_only false
             out web_matrix "$full_web"
             out server_matrix "$full_server"
             exit 0
           fi
           if [ "$EVENT" != pull_request ] || [ "$SKIP_PR" = true ]; then
-            for k in pr code web web_changed_only server first_run google fleet native release deps workflows; do out "$k" false; done
+            for k in pr code web web_changed_only server first_run google slack fleet native release deps workflows; do out "$k" false; done
             out web_matrix '[]'
             out server_matrix '[]'
             exit 0
@@ -129,6 +131,7 @@ jobs:
           fi
           out first_run "$(any "^(apps/web/src/components/onboarding/|apps/web/src/onboarding/|apps/web/src/components/computerUse/|apps/web/src/components/settings/BrowserExtension|apps/web/src/components/chat/Access(Recommendation|Glyph)\.tsx$|apps/web/src/components/ui/|apps/web/src/i18n/|apps/web/src/index\.css$|apps/web/src/styles/|apps/web/index\.html$|apps/web/vite\.config\.|apps/web/tests/first-run-walk/|apps/web/tests/access-recommendation/|scripts/studio-verify/first-run-walk\.mjs$)|$shared_re")"
           out google "$(any "^(scripts/studio-google/|apps/server/src/integrations/google/|apps/server/src/mcp/toolkits/google/|apps/server/src/google/|apps/server/src/auth/|apps/server/src/scheduledTasks/|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http/|apps/server/src/rpc/|apps/server/src/mcp/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/google/|apps/web/src/components/studio/AssistantServices\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
+          out slack "$(any "^(scripts/studio-slack/|scripts/studio-chaos/lib/|apps/server/src/integrations/|apps/server/src/mcp/|apps/server/src/personalData/|apps/server/src/auth/|apps/server/src/orchestration-v2/CardAnswer|apps/server/src/ws/|apps/server/src/ws\.ts$|apps/server/src/server\.ts$|apps/server/src/http/|apps/server/src/rpc/|apps/server/src/bin\.ts$|apps/server/src/serverSettings\.ts$|apps/web/src/components/settings/|apps/web/src/components/chat/ComposerPendingUserInputPanel\.tsx$|apps/web/src/routes/settings|packages/contracts/|packages/shared/|packages/client-runtime/|package\.json$|pnpm-lock\.yaml$|$wf$)")"
           out fleet "$(any "^(scripts/studio-fleet/|apps/server/src/persistence/Migrations/|apps/server/src/project/|apps/server/src/serviceUpdate/|packages/contracts/src/settings\.ts$|apps/server/src/serverSettings\.ts$|packages/shared/src/serverSettings\.ts$|$wf$)")"
           out native "$(any "^(patches/|pnpm-workspace\.yaml$|pnpm-lock\.yaml$|apps/mobile/scripts/|$wf$)")"
           out deps "$(any '^pnpm-lock\.yaml$')"
@@ -415,7 +418,7 @@ jobs:
   # can never pass silently. Server artifacts prove all 6 shards ran when server tests were selected.
   verdict:
     name: PR Gate
-    needs: [changes, attribution, gate, server, web, typecheck, security, google, release, fleet, fleet-linux, native]
+    needs: [changes, attribution, gate, server, web, typecheck, security, google, slack, release, fleet, fleet-linux, native]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -437,6 +440,7 @@ jobs:
             typecheck: out.code === 'true',
             security: out.pr === 'true',
             google: out.google === 'true',
+            slack: out.slack === 'true',
             release: out.release === 'true',
             fleet: out.fleet === 'true',
             'fleet-linux': out.fleet === 'true',
@@ -907,6 +911,69 @@ jobs:
         with:
           name: pr-gate-google
           path: ${{ runner.temp }}/google-verify
+          if-no-files-found: ignore
+          retention-days: 14
+
+  slack:
+    name: PR Gate (Slack)
+    needs: changes
+    if: needs.changes.outputs.slack == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        env:
+          npm_config_global_pnpmfile: ${{ github.workspace }}/scripts/studio-toolchain/bootstrap-pnpmfile.cjs
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version: 22.20.0
+          cache: true
+          run-install: true
+
+      - name: Build the web app
+        working-directory: apps/web
+        run: node ../../node_modules/vite-plus/bin/vp build
+
+      - name: Build the server
+        run: node apps/server/scripts/cli.ts build
+
+      - name: Cache Playwright Chromium headless shell
+        id: pw_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ hashFiles('apps/server/package.json') }}
+
+      - name: Install Playwright Chromium headless shell
+        env:
+          PW_CACHE_HIT: ${{ steps.pw_cache.outputs.cache-hit }}
+        run: |
+          if [ "$PW_CACHE_HIT" = true ]; then
+            sudo node apps/server/node_modules/playwright-core/cli.js install-deps chromium
+          else
+            node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+          fi
+
+      - name: Run the Slack check
+        env:
+          PWDEBUG: "0"
+          PLAYWRIGHT_HTML_OPEN: never
+        run: node scripts/studio-slack/verify.mjs "$RUNNER_TEMP/slack-verify"
+
+      - name: Upload the check's screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-gate-slack
+          path: ${{ runner.temp }}/slack-verify
           if-no-files-found: ignore
           retention-days: 14
 
