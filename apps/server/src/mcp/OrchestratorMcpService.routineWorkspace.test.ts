@@ -198,4 +198,120 @@ describe("routines scheduled over MCP", () => {
     );
     expect(saved[1]?.workspaceStrategy).toEqual({ type: "root" });
   });
+
+  it("refuses updating or unbinding a user routine whose project default exceeds the caller", async () => {
+    const narrowClient: McpInvocationContext.McpInvocationScope = {
+      ...local,
+      client: { ...local.client!, access: "auto-accept-edits" },
+    };
+    const settings: ServerSettingsValue = {
+      ...withProjectMode(null),
+      projectSettingsOverrides: { [projectId]: { defaultRuntimeMode: "full-access" } },
+    };
+    const makeHarness = (threadId: string | null) => {
+      const saved: Array<ScheduledTaskUpsertInput> = [];
+      const existing = {
+        id: ScheduledTaskId.make("task-user"),
+        projectId,
+        prompt: "Check",
+        schedule,
+        threadId,
+        workspaceStrategy: { type: "root" as const },
+        runtimeMode: "auto-accept-edits" as const,
+        interactionMode: "default" as const,
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        nextRunAt: null,
+        lastRunStatus: "never",
+      };
+      const layer = OrchestratorMcpService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              listProjectThreads: () => Effect.succeed([]),
+              getThreadShell: () =>
+                Effect.succeed(
+                  threadId === null
+                    ? null
+                    : ({
+                        id: threadId,
+                        projectId,
+                        runtimeMode: "auto-accept-edits",
+                        interactionMode: "default",
+                        deletedAt: null,
+                      } as never),
+                ),
+            } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: (id) =>
+                Effect.succeed(id === projectId ? Option.some(project) : Option.none()),
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed(settings),
+            }),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+              list: () => Effect.succeed({ tasks: [existing] } as never),
+              upsert: (input) =>
+                Effect.sync(() => {
+                  saved.push(input);
+                  return { task: { ...existing, ...input } } as never;
+                }),
+            } satisfies Partial<ScheduledTaskService.ScheduledTaskService["Service"]>),
+            Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+              list: () => Effect.succeed([]),
+            } satisfies Partial<ProviderAdapterRegistry.ProviderAdapterRegistryV2["Service"]>),
+            NodeCrypto.layer,
+          ),
+        ),
+      );
+      const runExit = <A, E>(
+        use: (
+          service: OrchestratorMcpService.OrchestratorMcpService["Service"],
+        ) => Effect.Effect<A, E>,
+      ) =>
+        OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.flatMap(use),
+          Effect.exit,
+          Effect.provide(layer),
+          Effect.provideService(
+            WorkGrants.WorkGrants,
+            WorkGrants.WorkGrants.defaultValue() as WorkGrants.WorkGrantsShape,
+          ),
+          Effect.provideService(
+            RemoteWorkers.RemoteWorkers,
+            RemoteWorkers.RemoteWorkers.defaultValue() as RemoteWorkers.RemoteWorkersShape,
+          ),
+          Effect.runPromise,
+        );
+      return { runExit, saved };
+    };
+
+    const unbound = makeHarness(null);
+    const unboundExit = await unbound.runExit((service) =>
+      service.updateScheduledTask(narrowClient, {
+        scheduledTaskId: ScheduledTaskId.make("task-user"),
+        prompt: "Updated",
+      }),
+    );
+    expect(unboundExit._tag).toBe("Failure");
+    expect(String(unboundExit)).toContain(
+      "Child runtime mode full-access is broader than parent mode auto-accept-edits.",
+    );
+    expect(unbound.saved).toHaveLength(0);
+
+    const bound = makeHarness("thread-bound");
+    const unbindExit = await bound.runExit((service) =>
+      service.updateScheduledTask(narrowClient, {
+        scheduledTaskId: ScheduledTaskId.make("task-user"),
+        bindToCurrentThread: false,
+      }),
+    );
+    expect(unbindExit._tag).toBe("Failure");
+    expect(String(unbindExit)).toContain(
+      "Child runtime mode full-access is broader than parent mode auto-accept-edits.",
+    );
+    expect(bound.saved).toHaveLength(0);
+  });
 });

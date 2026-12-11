@@ -6,6 +6,13 @@
 
 import * as Schema from "effect/Schema";
 
+export {
+  isBlockedPreviewAddress,
+  isBlockedPreviewHost,
+  isBlockedPreviewUrl,
+  PREVIEW_BLOCKED_DESTINATION_MESSAGE,
+} from "./previewDestination.ts";
+
 const TAB_ID_PREFIX = "tab_";
 let nextPreviewTabSequence = 0;
 

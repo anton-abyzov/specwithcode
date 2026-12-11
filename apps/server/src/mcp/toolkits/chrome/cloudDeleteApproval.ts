@@ -22,8 +22,10 @@ import type { McpInvocationScope } from "../../McpInvocationContext.ts";
  * The confirm card for a click that deletes or shuts down a cloud project,
  * account, billing account, organization, domain or OAuth app (1679). On
  * December 6, 2026 an agent shut down the owner's Google Cloud project as
- * "cleanup". `chrome_click` holds such a click; it runs only after a person
- * answered Allow on this card, in the same thread. A question card like the
+ * "cleanup". `chrome_click` holds such a click, and `chrome_press`,
+ * `chrome_type` and `chrome_evaluate` the same control pressed by key or by a
+ * script; it runs only after a person answered Allow on this card, in the
+ * same thread. One Allow covers the host and kind of resource for every tool. A question card like the
  * Gmail reply card (`google/sendApproval.ts`): every client shows it, and
  * `isPersonOnlyQuestionCard` keeps agents, Full access and Stop from answering it.
  */
@@ -95,11 +97,35 @@ export function cloudDeleteApproval(input: {
   return { state: "none", next: new Set(cards.map((card) => baseRequestId(card.id))).size + 1 };
 }
 
+/** How each held action reads to the person and to the agent. */
+const wording = (held: HeldCloudClick) =>
+  held.via === "key"
+    ? {
+        attempt: "This key press",
+        about: "press a key that activates this",
+        notDone: "did not press the key",
+        repeat: "press the same key again",
+      }
+    : held.via === "script"
+      ? {
+          attempt: "A script's click",
+          about: "run a script that clicks this",
+          notDone: "stopped that click; the rest of the script ran",
+          repeat: "run the same script again (all of it runs again)",
+        }
+      : {
+          attempt: "This click",
+          about: "click this",
+          notDone: "did not click",
+          repeat: "repeat the same click",
+        };
+
 export function cloudDeleteQuestions(
   held: HeldCloudClick,
   machine: string | undefined,
 ): ReadonlyArray<OrchestrationV2UserInputQuestion> {
   const where = machine === undefined ? "your Chrome" : `Chrome on ${machine}`;
+  const words = wording(held);
   const fence = "`".repeat(
     Math.max(3, ...[...held.label.matchAll(/`+/gu)].map((m) => m[0].length + 1)),
   );
@@ -107,7 +133,7 @@ export function cloudDeleteQuestions(
     {
       id: QUESTION_ID,
       header: `${held.action} on ${held.provider}?`.slice(0, 120),
-      question: `The agent is about to click this in ${where}, on ${held.host}:\n\n${fence}text\n${held.label}\n${fence}\n\nIt reads as "${held.action}". The provider may mail you a deletion warning, and some deletions cannot be undone.`,
+      question: `The agent is about to ${words.about} in ${where}, on ${held.host}:\n\n${fence}text\n${held.label}\n${fence}\n\nIt reads as "${held.action}". The provider may mail you a deletion warning, and some deletions cannot be undone.`,
       options: [
         {
           label: ALLOW_LABEL,
@@ -126,17 +152,21 @@ export function cloudDeleteQuestions(
 const refusal = (reason: string) =>
   new BrowserExtensionToolError({ code: "needs_approval", reason });
 
-export const PENDING_MESSAGE = (held: HeldCloudClick) =>
-  `This click reads as "${held.action}" on ${held.host}, so the app did not click. The user was asked on a card in this thread and only they can answer it. End your turn now; their answer arrives as a message. If they allow it, repeat the same click within 10 minutes.`;
+export const PENDING_MESSAGE = (held: HeldCloudClick) => {
+  const words = wording(held);
+  return `${words.attempt} reads as "${held.action}" on ${held.host}, so the app ${words.notDone}. The user was asked on a card in this thread and only they can answer it. End your turn now; their answer arrives as a message. If they allow it, ${words.repeat} within 10 minutes.`;
+};
 
 export const DECLINED_MESSAGE = (held: HeldCloudClick) =>
-  `The user did not allow "${held.action}" on ${held.host}, so the app did not click. Do not try another route (script, keyboard, computer use, CLI or API). Leave it as it is and tell the user why you wanted it.`;
+  `The user did not allow "${held.action}" on ${held.host}, so the app ${wording(held).notDone}. Do not try another route (script, keyboard, computer use, CLI or API). Leave it as it is and tell the user why you wanted it.`;
 
-const NO_TURN_MESSAGE = (held: HeldCloudClick) =>
-  `This click reads as "${held.action}" on ${held.host}, so the app did not click. Asking the user needs a live turn of this thread; ask them in your reply instead, and never do it another way.`;
+const NO_TURN_MESSAGE = (held: HeldCloudClick) => {
+  const words = wording(held);
+  return `${words.attempt} reads as "${held.action}" on ${held.host}, so the app ${words.notDone}. Asking the user needs a live turn of this thread; ask them in your reply instead, and never do it another way.`;
+};
 
 /**
- * What to do with a click the guard held: `approved` when a person allowed
+ * What to do with an action the guard held: `approved` when a person allowed
  * this action in this thread in the last 10 minutes, else the refusal the
  * agent gets, after showing the card when none is waiting or freshly refused.
  */

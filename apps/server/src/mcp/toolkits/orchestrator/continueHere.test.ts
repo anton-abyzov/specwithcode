@@ -216,7 +216,9 @@ it.effect("continues one handoff-ready thread here in a single call", () => {
     const result = yield* call("studio_thread_continue_here", { sourceThreadId: "t-new" });
     expect(continued).toEqual([{ sourceEnvironmentId: M4, sourceThreadId: "t-new" }]);
     // The service holds an agent to more than the user: shown online, the source asked.
-    expect(asked).toEqual([{ byAgent: true }]);
+    expect(asked).toEqual([
+      { byAgent: true, callerLimits: { runtimeMode: "auto", interactionMode: "default" } },
+    ]);
     expect(result).toEqual({
       source: { environmentId: M4, label: "M4" },
       sourceThreadId: "t-new",

@@ -16,7 +16,7 @@ import { FLEET_CONFIG_FILE } from "../studioFleet.ts";
  * them out. A folder covers everything inside it; a file covers that exact file.
  *
  * Covered: Claude Code's own file tools (deny rules), ACP client file requests,
- * the `preview_upload` MCP tool and local-image inlining in `html_preview` /
+ * the `preview_upload` and `chrome_upload` MCP tools and local-image inlining in `html_preview` /
  * `html_render`. Not covered: shell commands (Claude's Bash rules only catch a
  * command that spells a path out; Claude's sandbox, when the user enables it,
  * is what stops the rest), Codex turns, and work delegated to other providers

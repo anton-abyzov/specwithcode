@@ -86,6 +86,7 @@ import { HandoffPeerError, HandoffPeers, layer as HandoffPeersLayer } from "./ha
 import { NO_FOLDER_HERE, shouldResume } from "./handoffPreflight.ts";
 import { outgoingReviewLock } from "./handoffReviewLock.ts";
 import * as Resume from "./handoffResume.ts";
+import { exceededDispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
 import { HandoffReceiver, type HandoffRefusal, type ReceiverCaller } from "./HandoffReceiver.ts";
 import { readSourceSet, SET_COPY_ON_HANDOFF, shipSetTo } from "./HandoffSetMoves.ts";
 import {
@@ -1072,10 +1073,36 @@ export const make = Effect.gen(function* () {
           notice: "Already continued here.",
         } satisfies HandOffResult;
       }
+      const detail = (document.incomingDetails ?? {})[
+        incomingKey(input.sourceEnvironmentId, input.sourceThreadId)
+      ];
+      const callerLimits = options?.callerLimits;
+      if (callerLimits !== undefined) {
+        if (detail === undefined) {
+          return yield* failed(
+            "invalid",
+            "This machine is missing the checkpoint's permission details; ask the user to continue it in the app.",
+          );
+        }
+        if (
+          exceededDispatchModeLimit(callerLimits, {
+            runtimeMode: detail.runtimeMode,
+            interactionMode: detail.interactionMode,
+          }) !== undefined
+        ) {
+          return yield* failed(
+            "invalid",
+            `Thread ${input.sourceThreadId} runs at ${detail.runtimeMode}/${detail.interactionMode}, which exceeds this caller's ${callerLimits.runtimeMode}/${callerLimits.interactionMode} limits.`,
+          );
+        }
+      }
       // Asked by hand, the machine that runs the thread hands it over: this
       // machine takes nothing on a stale lease or an unanswered probe.
       if (reason === "continue-here" && input.sourceEnvironmentId !== self) {
-        return yield* transfers.pull(input, replica.sourceLabel);
+        const pulled = transfers.pull(input, replica.sourceLabel);
+        return yield* callerLimits !== undefined && receiver.withPullLimits !== undefined
+          ? receiver.withPullLimits(input, callerLimits, pulled)
+          : pulled;
       }
       const now = yield* Clock.currentTimeMillis;
       if (!isLeaseStale(replica.lease, now)) {
@@ -1100,9 +1127,6 @@ export const make = Effect.gen(function* () {
           )} seconds, once it has checked whether ${replica.sourceLabel} still runs this thread.`,
         );
       }
-      const detail = (document.incomingDetails ?? {})[
-        incomingKey(input.sourceEnvironmentId, input.sourceThreadId)
-      ];
       const mismatch = versionFailure({
         peerLabel: replica.sourceLabel,
         peerProtocolVersion: detail?.sourceProtocolVersion,
@@ -1143,8 +1167,12 @@ export const make = Effect.gen(function* () {
       if (out !== null) return yield* failed("unreachable", out);
       const response = yield* receiver
         .takeover(
-          // Continuing here runs on this machine's own sign-ins: no access ceiling applies.
-          { sourceEnvironmentId: input.sourceEnvironmentId, grant: null, runtimeCeiling: null },
+          // Continuing here runs on this machine's own sign-ins; an agent call still caps at its own mode.
+          {
+            sourceEnvironmentId: input.sourceEnvironmentId,
+            grant: null,
+            runtimeCeiling: callerLimits?.runtimeMode ?? null,
+          },
           {
             sourceEnvironmentId: input.sourceEnvironmentId,
             sourceThreadId: input.sourceThreadId,

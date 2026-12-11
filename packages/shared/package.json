@@ -849,6 +849,10 @@
     "./meaningfulSearch": {
       "types": "./src/meaningfulSearch.ts",
       "import": "./src/meaningfulSearch.ts"
+    },
+    "./previewEgressProxy": {
+      "types": "./src/previewEgressProxy.ts",
+      "import": "./src/previewEgressProxy.ts"
     }
   },
   "scripts": {

@@ -23,6 +23,8 @@ import * as Stream from "effect/Stream";
 import type { BrowserContext, Page } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
+import { PREVIEW_BLOCKED_DESTINATION_MESSAGE as PREVIEW_BLOCKED_MESSAGE } from "@specweave-studio/shared/preview";
+
 import * as ServerConfig from "../config.ts";
 import { resolveAgentPath } from "../provider/AgentProtectedPaths.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -315,6 +317,40 @@ it.live("readiness none responds immediately but takeover input waits for naviga
       yield* Fiber.join(takeover);
       yield* Fiber.join(typing);
       expect(events).toEqual(["navigation committed", "human typed"]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("open and navigate refuse a link-local or metadata address before loading it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      const page = contexts[0]!.page;
+      const refused = { _tag: "PreviewAutomationExecutionError", reason: PREVIEW_BLOCKED_MESSAGE };
+      for (const url of ["http://169.254.169.254/latest/", "http://0xa9fea9fe/"]) {
+        const navigated = yield* broker
+          .invoke<void>({ scope, tabId, operation: "navigate", input: { url } })
+          .pipe(Effect.flip);
+        expect(navigated).toMatchObject(refused);
+      }
+      const opened = yield* broker
+        .invoke<void>({
+          scope,
+          operation: "open",
+          input: { url: "http://[fd00:ec2::254]/", reuseExistingTab: false, show: false },
+        })
+        .pipe(Effect.flip);
+      expect(opened).toMatchObject(refused);
+      expect(page.goto).not.toHaveBeenCalled();
+      expect(contexts).toHaveLength(1);
+      // Local dev servers stay reachable.
+      yield* broker.invoke({
+        scope,
+        tabId,
+        operation: "navigate",
+        input: { url: "http://192.168.1.20:5173/" },
+      });
+      expect(page.goto).toHaveBeenCalledWith("http://192.168.1.20:5173/", expect.anything());
     }),
   ).pipe(Effect.provide(layer)),
 );

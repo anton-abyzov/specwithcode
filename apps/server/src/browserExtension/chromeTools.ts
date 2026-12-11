@@ -11,7 +11,10 @@ import * as NodePath from "node:path";
 
 import {
   classifyDestructiveCloudClick,
+  cloudConsoleOf,
+  type HeldCloudClick,
   heldCloudClickMessage,
+  withoutHeldMark,
 } from "@specweave-studio/shared/destructiveCloudAction";
 
 import {
@@ -22,19 +25,31 @@ import {
   unavailableTab,
 } from "./relayHub.ts";
 import {
+  armCloudGuard,
+  guardedDomClick,
+  heldByCloudGuard,
+  inMainGuardWorld,
+  parseApprovedCloudActions,
+} from "./cloudDeleteGuard.ts";
+import {
   appendChunkScript,
   clearUploadScript,
+  describeFocusedScript,
   describeTargetScript,
   type ElementTarget,
   domClickScript,
   findFileInputScript,
+  type KeyDefinition,
+  keyActivates,
   keyDefinition,
+  keySubmits,
   locateScript,
   PAGE_IDENTITY_SCRIPT,
   READY_STATE_SCRIPT,
   setFilesScript,
   snapshotScript,
 } from "./pageScripts.ts";
+import type { UploadPathCheck } from "./uploadPaths.ts";
 
 const LOAD_TIMEOUT_MS = 15_000;
 const SETTLE_MS = 300;
@@ -103,18 +118,61 @@ export function checkUrl(url: string): string {
   return parsed.href;
 }
 
-/** Checks every path before the page gets anything. */
-async function uploadFiles(paths: ReadonlyArray<string>) {
-  let total = 0;
-  const files = [];
-  for (const path of paths) {
+const ENTER = keyDefinition("Enter")!;
+
+/** Fails with the hold for the first described control that needs the person's approval. */
+function refuseHeld(
+  url: string,
+  items: ReadonlyArray<unknown>,
+  approvedCloudAction: string | undefined,
+  via: NonNullable<HeldCloudClick["via"]>,
+) {
+  const approved = new Set(parseApprovedCloudActions(approvedCloudAction));
+  for (const item of items) {
+    if (typeof item !== "object" || item === null) continue;
+    const { label, context } = item as { label?: unknown; context?: unknown };
+    if (typeof label !== "string") continue;
+    const held = classifyDestructiveCloudClick({
+      url,
+      label,
+      context: typeof context === "string" ? context : "",
+    });
+    if (held === null || approved.has(held.key)) continue;
+    throw new BrowserRelayError(
+      "needs_approval",
+      heldCloudClickMessage({ ...held, label, ...(via === "click" ? {} : { via }) }),
+    );
+  }
+}
+
+/**
+ * Checks every path before the page gets anything. Only absolute paths are
+ * taken, so nothing depends on the server's own folder. The app's credential
+ * stores are refused, and what is read later is the link-resolved path that
+ * was checked, never the spelling given.
+ */
+async function uploadFiles(paths: ReadonlyArray<string>, check: UploadPathCheck | undefined) {
+  for (const path of paths)
     if (!NodePath.isAbsolute(path))
       throw new BrowserRelayError("invalid_request", `Not an absolute path: ${path}`);
-    const info = await NodeFSP.stat(path).catch(() => null);
-    if (!info?.isFile()) throw new BrowserRelayError("invalid_request", `Not a file: ${path}`);
+  if (check === undefined)
+    throw new BrowserRelayError("invalid_request", "chrome_upload is not set up on this machine.");
+  const checked = await check(paths).catch(() => ({
+    refusal: "The upload paths could not be checked, so nothing was uploaded.",
+  }));
+  if ("refusal" in checked) throw new BrowserRelayError("invalid_request", checked.refusal);
+  let total = 0;
+  const files = [];
+  for (const [index, path] of paths.entries()) {
+    const real = checked.paths[index];
+    const info = real === undefined ? null : await NodeFSP.lstat(real).catch(() => null);
+    if (real === undefined || !info?.isFile())
+      throw new BrowserRelayError("invalid_request", `Not a file: ${path}`);
     total += info.size;
     files.push({
-      path,
+      path: real,
+      dev: info.dev,
+      ino: info.ino,
       size: info.size,
       name: NodePath.basename(path),
       type: UPLOAD_TYPES[NodePath.extname(path).toLowerCase()] ?? "application/octet-stream",
@@ -169,9 +227,11 @@ export class ChromeTools {
       const details = response.exceptionDetails;
       throw new BrowserRelayError(
         "page_error",
-        (details.exception?.description ?? details.text ?? "The page threw an error.").slice(
-          0,
-          500,
+        withoutHeldMark(
+          (details.exception?.description ?? details.text ?? "The page threw an error.").slice(
+            0,
+            500,
+          ),
         ),
       );
     }
@@ -199,6 +259,15 @@ export class ChromeTools {
     threadId: string,
     tabId: number | undefined,
   ): Promise<number> {
+    return (await this.useTabAt(profile, threadId, tabId)).tabId;
+  }
+
+  /** {@link useTab}, with the address Chrome reports for the tab ("" when it gives none). */
+  private async useTabAt(
+    profile: RelayProfile,
+    threadId: string,
+    tabId: number | undefined,
+  ): Promise<{ readonly tabId: number; readonly url: string }> {
     const target = tabId ?? profile.lastTabByThread.get(threadId);
     if (target === undefined)
       throw new BrowserRelayError(
@@ -234,7 +303,7 @@ export class ChromeTools {
     await this.attach(profile, target);
     profile.agentTabs.add(target);
     profile.lastTabByThread.set(threadId, target);
-    return target;
+    return { tabId: target, url: found?.url || found?.pendingUrl || "" };
   }
 
   private begin(profileName: string | undefined, threadId: string, tool: string, url?: string) {
@@ -430,7 +499,7 @@ export class ChromeTools {
     if (!found?.found)
       throw new BrowserRelayError(
         found?.error ? "invalid_request" : "element_not_found",
-        found?.error ??
+        (found?.error === undefined ? undefined : withoutHeldMark(found.error)) ??
           `No element ${target.ref ? `with ref ${target.ref}` : `matches ${target.selector}`}. Take a new chrome_snapshot; refs change when the page changes.`,
       );
     return found as { x: number; y: number; width: number; height: number };
@@ -443,34 +512,77 @@ export class ChromeTools {
    * with the Chrome, so a lent Chrome is held too. A page that cannot be read
    * is not held: the guard is a net under the rule agents are given, not the rule.
    */
+  /**
+   * Runs a guard inspection script in the main frame's isolated guard world
+   * when available so page-world prototype overrides cannot hide a target,
+   * falling back to the page's world only when isolated worlds are unavailable.
+   */
+  private async inspectInGuardWorld<T>(
+    profile: RelayProfile,
+    tabId: number,
+    expression: string,
+  ): Promise<T | null> {
+    const isolated = await inMainGuardWorld<T>(
+      (method, params) => this.cdp(profile, tabId, method, params),
+      expression,
+    );
+    if (isolated.available) return isolated.value;
+    return this.evaluate<T>(profile, tabId, expression).catch(() => null);
+  }
+
   private async holdCloudDelete(
     profile: RelayProfile,
     tabId: number,
+    url: string,
     target: ElementTarget,
     approvedCloudAction: string | undefined,
   ) {
-    const described = await this.evaluate<{
-      label?: unknown;
-      context?: unknown;
-      url?: unknown;
-    } | null>(profile, tabId, describeTargetScript(target)).catch(() => null);
+    const expression = describeTargetScript(target);
+    const described =
+      url === "" || cloudConsoleOf(url) !== null
+        ? await this.inspectInGuardWorld<{
+            label?: unknown;
+            context?: unknown;
+            url?: unknown;
+          } | null>(profile, tabId, expression)
+        : await this.evaluate<{
+            label?: unknown;
+            context?: unknown;
+            url?: unknown;
+          } | null>(profile, tabId, expression).catch(() => null);
+    if (described === null || typeof described !== "object" || typeof described.url !== "string")
+      return;
+    refuseHeld(described.url, [described], approvedCloudAction, "click");
+  }
+
+  /**
+   * The same hold for a key that presses the focused control (Enter, Space),
+   * and for Enter in a field, the form's default button or enclosing dialog
+   * action it submits. Only a guarded console page, or one whose address
+   * Chrome did not give, pays for the look at the page; every other key passes
+   * untouched.
+   */
+  private async holdKeyPress(
+    profile: RelayProfile,
+    tabId: number,
+    url: string,
+    key: KeyDefinition,
+    approvedCloudAction: string | undefined,
+  ) {
+    if (!keyActivates(key) || (url !== "" && cloudConsoleOf(url) === null)) return;
+    const described = await this.inspectInGuardWorld<{ url?: unknown; items?: unknown } | null>(
+      profile,
+      tabId,
+      describeFocusedScript(keySubmits(key)),
+    );
     if (
       described === null ||
       typeof described !== "object" ||
-      typeof described.label !== "string" ||
-      typeof described.url !== "string"
+      typeof described.url !== "string" ||
+      !Array.isArray(described.items)
     )
       return;
-    const held = classifyDestructiveCloudClick({
-      url: described.url,
-      label: described.label,
-      context: typeof described.context === "string" ? described.context : "",
-    });
-    if (held === null || held.key === approvedCloudAction) return;
-    throw new BrowserRelayError(
-      "needs_approval",
-      heldCloudClickMessage({ ...held, label: described.label }),
-    );
+    refuseHeld(described.url, described.items, approvedCloudAction, "key");
   }
 
   async click(
@@ -479,9 +591,9 @@ export class ChromeTools {
     options: { readonly approvedCloudAction?: string | undefined } = {},
   ) {
     const profile = this.begin(input.profile, threadId, "chrome_click");
-    const tabId = await this.useTab(profile, threadId, input.tabId);
+    const { tabId, url } = await this.useTabAt(profile, threadId, input.tabId);
     const box = await this.locate(profile, tabId, input);
-    await this.holdCloudDelete(profile, tabId, input, options.approvedCloudAction);
+    await this.holdCloudDelete(profile, tabId, url, input, options.approvedCloudAction);
     if (box.width > 0 && box.height > 0) {
       const at = { x: box.x, y: box.y };
       await this.cdp(profile, tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
@@ -497,7 +609,18 @@ export class ChromeTools {
         clickCount: 1,
         ...at,
       });
-    } else await this.evaluate(profile, tabId, domClickScript(input));
+    } else {
+      // A console page with the script guard refuses a scripted click: click
+      // from the guard's own world, which lets this one through after the hold above.
+      const clicked =
+        url === "" || cloudConsoleOf(url) !== null
+          ? await guardedDomClick(
+              (method, params) => this.cdp(profile, tabId, method, params),
+              input,
+            )
+          : null;
+      if (clicked === null) await this.evaluate(profile, tabId, domClickScript(input));
+    }
     await this.waitForLoad(profile, tabId);
     return this.page(profile, tabId);
   }
@@ -511,13 +634,24 @@ export class ChromeTools {
       tabId?: number | undefined;
       profile?: string | undefined;
     },
+    options: { readonly approvedCloudAction?: string | undefined } = {},
   ) {
     const profile = this.begin(input.profile, threadId, "chrome_type");
-    const tabId = await this.useTab(profile, threadId, input.tabId);
+    const { tabId, url } = await this.useTabAt(profile, threadId, input.tabId);
     await this.locate(profile, tabId, input, { focus: true, clear: input.clear !== false });
+    // Held before any text goes in, so the approved retry types it once.
+    if (input.submit === true)
+      await this.holdKeyPress(profile, tabId, url, ENTER, options.approvedCloudAction);
     await this.cdp(profile, tabId, "Input.insertText", { text: input.text });
     if (input.submit === true) {
+      const command = (method: string, params?: object) => this.cdp(profile, tabId, method, params);
+      const guarded =
+        url === "" || cloudConsoleOf(url) !== null
+          ? await armCloudGuard(command, options.approvedCloudAction)
+          : [];
       await this.pressKey(profile, tabId, "Enter");
+      const held = await heldByCloudGuard(command, guarded, options.approvedCloudAction);
+      if (held !== null) throw new BrowserRelayError("needs_approval", heldCloudClickMessage(held));
       await this.waitForLoad(profile, tabId);
     }
     return this.page(profile, tabId);
@@ -543,10 +677,21 @@ export class ChromeTools {
   async press(
     threadId: string,
     input: { key: string; tabId?: number | undefined; profile?: string | undefined },
+    options: { readonly approvedCloudAction?: string | undefined } = {},
   ) {
     const profile = this.begin(input.profile, threadId, "chrome_press");
-    const tabId = await this.useTab(profile, threadId, input.tabId);
+    const { tabId, url } = await this.useTabAt(profile, threadId, input.tabId);
+    const key = keyDefinition(input.key);
+    if (key !== null)
+      await this.holdKeyPress(profile, tabId, url, key, options.approvedCloudAction);
+    const command = (method: string, params?: object) => this.cdp(profile, tabId, method, params);
+    const guarded =
+      url === "" || cloudConsoleOf(url) !== null
+        ? await armCloudGuard(command, options.approvedCloudAction)
+        : [];
     await this.pressKey(profile, tabId, input.key);
+    const held = await heldByCloudGuard(command, guarded, options.approvedCloudAction);
+    if (held !== null) throw new BrowserRelayError("needs_approval", heldCloudClickMessage(held));
     await sleep(SETTLE_MS);
     return this.page(profile, tabId);
   }
@@ -561,7 +706,7 @@ export class ChromeTools {
   ) {
     const profile = this.begin(input.profile, threadId, "chrome_upload");
     const tabId = await this.useTab(profile, threadId, input.tabId);
-    const files = await uploadFiles(input.paths);
+    const files = await uploadFiles(input.paths, this.hub.uploadPathCheck);
     const refused = (found: { missing?: boolean; error?: string | null } | undefined) =>
       found?.missing
         ? new BrowserRelayError(
@@ -583,8 +728,24 @@ export class ChromeTools {
     let set: { missing?: boolean; error?: string; given?: number } | undefined;
     try {
       for (const [index, file] of files.entries()) {
-        const handle = await NodeFSP.open(file.path, "r");
+        // The checked path has no link left in it: a link put there since is
+        // not followed, and O_NONBLOCK avoids hanging if a FIFO replaced it.
+        const handle = await NodeFSP.open(
+          file.path,
+          NodeFSP.constants.O_RDONLY |
+            (NodeFSP.constants.O_NOFOLLOW ?? 0) |
+            (NodeFSP.constants.O_NONBLOCK ?? 0),
+        ).catch(() => {
+          throw new BrowserRelayError("invalid_request", `${file.name} could not be read.`);
+        });
         try {
+          // And it is still the regular file that was checked.
+          const opened = await handle.stat();
+          if (!opened.isFile() || opened.dev !== file.dev || opened.ino !== file.ino)
+            throw new BrowserRelayError(
+              "invalid_request",
+              `${file.name} changed while it was being uploaded. Try again once it is complete.`,
+            );
           // Never send more than the size that passed the checks: a file that
           // grows or shrinks while it is read is refused before it is attached.
           const buffer = Buffer.alloc(UPLOAD_CHUNK_BYTES);
@@ -709,13 +870,36 @@ export class ChromeTools {
     };
   }
 
+  /**
+   * On a guarded console page the script runs under the guard in
+   * `cloudDeleteGuard.ts`: a click it makes on a control that deletes or shuts
+   * down a guarded resource is stopped, and the call fails with the same hold
+   * as a click, even when the script itself failed. The rest of the script
+   * has run by then; an approved retry runs all of it again.
+   */
   async evaluateExpression(
     threadId: string,
     input: { expression: string; tabId?: number | undefined; profile?: string | undefined },
+    options: { readonly approvedCloudAction?: string | undefined } = {},
   ) {
     const profile = this.begin(input.profile, threadId, "chrome_evaluate");
-    const tabId = await this.useTab(profile, threadId, input.tabId);
-    const value = await this.evaluate<unknown>(profile, tabId, input.expression);
+    const { tabId, url } = await this.useTabAt(profile, threadId, input.tabId);
+    const approved = options.approvedCloudAction;
+    const command = (method: string, params?: object) => this.cdp(profile, tabId, method, params);
+    const guarded =
+      url === "" || cloudConsoleOf(url) !== null ? await armCloudGuard(command, approved) : [];
+    let value: unknown;
+    let failure: unknown;
+    let failed = false;
+    try {
+      value = await this.evaluate<unknown>(profile, tabId, input.expression);
+    } catch (error) {
+      failed = true;
+      failure = error;
+    }
+    const held = await heldByCloudGuard(command, guarded, approved);
+    if (held !== null) throw new BrowserRelayError("needs_approval", heldCloudClickMessage(held));
+    if (failed) throw failure;
     return { profile: profile.label, tabId, value: value ?? null };
   }
 

@@ -158,8 +158,9 @@ export const continueHere = (input: OrchestratorMcpThreadContinueHereInput) =>
           sourceThreadId: replica.sourceThreadId,
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         },
-        // The service also needs this machine shown online and the source asked.
-        { byAgent: true },
+        // The service also needs this machine shown online, the source asked,
+        // and the checkpoint within this caller's permission modes.
+        { byAgent: true, callerLimits: context.limits },
       )
       .pipe(Effect.mapError(handoffFailure));
     return {
