@@ -465,7 +465,7 @@ const receipt = {
   headless: true,
   realBuiltServer: true,
   fakeSlack: true,
-  providerTurns: 0,
+  modelTurns: 0,
   checks: [],
   screenshots: [],
 };

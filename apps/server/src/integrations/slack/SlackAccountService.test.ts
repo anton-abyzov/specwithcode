@@ -500,8 +500,9 @@ it.effect("a token Slack calls expired is rotated once and the call retried", ()
   );
 });
 
-for (const code of ["invalid_auth", "token_revoked", "account_inactive"]) {
-  it.effect(`asks to sign in again after ${code}, keeping project access`, () => {
+it.effect.each(["invalid_auth", "token_revoked", "account_inactive"])(
+  "asks to sign in again after %s, keeping project access",
+  (code) => {
     const harness = makeHarness();
     return withSlack(harness, (slack) =>
       Effect.gen(function* () {
@@ -526,8 +527,8 @@ for (const code of ["invalid_auth", "token_revoked", "account_inactive"]) {
         assert.deepStrictEqual(restored.projects, before.projects);
       }),
     );
-  });
-}
+  },
+);
 
 it.effect("an expired token without a working refresh asks to sign in again", () =>
   Effect.gen(function* () {
