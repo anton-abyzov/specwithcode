@@ -77,7 +77,7 @@ vi.mock("../ui/button", () => ({
   ),
 }));
 
-import { setLocalePreference } from "../../i18n";
+import { getLocalePreference, setLocalePreference } from "../../i18n";
 import { providerUsageReading } from "@specweave-studio/shared/providerUsageReading";
 import { ModelTracksSettings } from "./ModelTracksSettings";
 import { ProviderUsageLine } from "./ProviderUsageLine";
@@ -233,8 +233,10 @@ describe("ModelTracksSettings Review card", () => {
 });
 
 describe("ModelTracksSettings Sources chip", () => {
+  const localeBefore = getLocalePreference();
   afterEach(() => {
     vi.useRealTimers();
+    setLocalePreference(localeBefore);
   });
 
   it("says a spent Copilot still runs its included models, with the date of a far reset", () => {
@@ -324,11 +326,14 @@ function cardText(source: ServerProvider): string {
       <ProviderUsageLine
         reading={providerUsageReading(source, Date.now())}
         name={source.displayName ?? source.instanceId}
+        nowMs={Date.now()}
       />,
     );
   });
   const words = card!.root.find((node) => node.props["data-usage-kind"] !== undefined);
   const out = textOf(words);
-  card!.unmount();
+  act(() => {
+    card!.unmount();
+  });
   return out;
 }

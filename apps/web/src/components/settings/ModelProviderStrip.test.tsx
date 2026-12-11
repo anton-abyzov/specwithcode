@@ -268,7 +268,13 @@ describe("ModelProviderStrip", () => {
     const { renderer: root } = render(m5);
     // The hint keeps the card's own words beside the reason, and the reason is read out.
     expect(hints(usage(root, "cursor"))).toEqual(["Could not read usageCursor answered 502"]);
-    expect(spoken(usage(root, "cursor"))).toEqual(["Cursor answered 502"]);
+    expect(spoken(usage(root, "cursor"))).toEqual([", Cursor answered 502"]);
+    // A line with a reason opens it from the keyboard; one without stays out of the tab order.
+    const focusable = (id: string) =>
+      usage(root, id).findAll((node) => node.type === "span" && node.props.tabIndex === 0);
+    expect(focusable("cursor")).toHaveLength(1);
+    expect(focusable("cursor")[0]!.props.className).toContain("focus-visible:ring-2");
+    expect(focusable("claudeAgent")).toHaveLength(0);
     expect(hints(usage(root, "codex"))[0]).toContain(
       "Usage limits are not available for this sign-in.",
     );
@@ -292,13 +298,26 @@ describe("ModelProviderStrip", () => {
     const word = (id: string) =>
       card(root, id).find((node) => typeof node.props["data-sign-in"] === "string");
     expect(textOf(word("acpRegistry_pi"))).toBe("Ready");
-    expect(spoken(card(root, "acpRegistry_pi"))).toContain("Pi does not report its sign-in");
+    expect(spoken(card(root, "acpRegistry_pi"))).toContain(", Pi does not report its sign-in");
     expect(textOf(word("acpRegistry_github_copilot"))).toBe("Signed in");
     // A ready agent still gets its usage line.
     expect(shownText(usage(root, "acpRegistry_pi"))).toBe("Not reported by Pi");
   });
 
-  it("shows usage for a card that needs sign-in or is not ready yet", () => {
+  it("opens only a web page from a card, never another scheme", () => {
+    const { renderer: root } = render([
+      provider("codex", "codex", "Codex", {
+        checkedAt,
+        windows: [],
+        externalUsage: { label: "ChatGPT usage", url: "javascript:alert(1)" },
+        unavailable: { reason: "unsupported" },
+      }),
+    ]);
+    expect(shownText(usage(root, "codex"))).toBe("Not reported by Codex · with this sign-in");
+    expect(usage(root, "codex").findAllByType("a")).toHaveLength(0);
+  });
+
+  it("shows no usage line under Sign in needed, and usage for a card not ready yet", () => {
     const { renderer: root } = render([
       provider("claudeAgent", "claudeAgent", "Claude", undefined, {
         auth: { status: "unauthenticated" },
@@ -309,6 +328,11 @@ describe("ModelProviderStrip", () => {
       }),
     ]);
     expect(textOf(card(root, "claudeAgent"))).toContain("Sign in needed");
+    // Never "Not reported by Claude" under "Sign in needed": the card has no usage line.
+    expect(
+      card(root, "claudeAgent").findAll((node) => node.props["data-usage-kind"] !== undefined),
+    ).toHaveLength(0);
+    expect(textOf(card(root, "claudeAgent"))).not.toContain("Not reported");
     expect(shownText(usage(root, "muse"))).toBe("No usage reading yet");
     expect(textOf(card(root, "muse"))).toContain("Sign-in not checked yet");
   });
@@ -336,5 +360,15 @@ describe("ModelProviderStrip", () => {
       );
     });
     expect(state.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("never asks a signed-out or failing on-demand reader", () => {
+    const empty = (id: string, over: Partial<ServerProvider>) =>
+      provider(id, "antigravity", id, { checkedAt, windows: [] }, over);
+    render([
+      empty("antigravity_out", { auth: { status: "unauthenticated" } }),
+      empty("antigravity_error", { status: "error", auth: { status: "unknown" } }),
+    ]);
+    expect(state.refresh).not.toHaveBeenCalled();
   });
 });

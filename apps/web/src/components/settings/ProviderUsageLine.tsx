@@ -1,6 +1,6 @@
 import type { ProviderUsageReading } from "@specweave-studio/shared/providerUsageReading";
 import { ArrowUpRightIcon } from "lucide-react";
-import type { MouseEvent, ReactElement } from "react";
+import { cloneElement, type MouseEvent, type ReactElement } from "react";
 
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -27,19 +27,28 @@ function openOutside(event: MouseEvent<HTMLAnchorElement>, url: string) {
 
 /**
  * The full words of a truncated card line, on hover. A `detail` (why a card
- * says what it says) shows under them and is also read out after the line,
- * since the hover trigger is not focusable.
+ * says what it says) shows under them, opens from the keyboard too (the
+ * trigger then takes focus), and is read out after the line.
  */
 export function CardHint(props: {
   readonly label: string;
   readonly detail?: string | null | undefined;
-  readonly children: ReactElement;
+  readonly children: ReactElement<{ className?: string; tabIndex?: number }>;
 }) {
   const { label, detail } = props;
+  const trigger = detail
+    ? cloneElement(props.children, {
+        tabIndex: 0,
+        className: cn(
+          props.children.props.className,
+          "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        ),
+      })
+    : props.children;
   return (
     <>
       <Tooltip>
-        <TooltipTrigger render={props.children} />
+        <TooltipTrigger render={trigger} />
         <TooltipPopup side="top">
           {detail ? (
             <>
@@ -51,7 +60,7 @@ export function CardHint(props: {
           )}
         </TooltipPopup>
       </Tooltip>
-      {detail ? <span className="sr-only">{detail}</span> : null}
+      {detail ? <span className="sr-only">{`, ${detail}`}</span> : null}
     </>
   );
 }
@@ -96,11 +105,13 @@ export function ProviderUsageLine(props: {
   readonly reading: ProviderUsageReading;
   /** The card's display name, for "Not reported by <name>". */
   readonly name: string;
+  /** The page's minute tick, so a reset's day is worded against it. */
+  readonly nowMs: number;
 }) {
   const tx = useTx();
-  const { reading, name } = props;
+  const { reading, name, nowMs } = props;
   const resets = (at: number | null) =>
-    at === null ? [] : [tx("resets {time}", { time: clock(at) })];
+    at === null ? [] : [tx("resets {time}", { time: clock(at, nowMs) })];
   let parts: string[];
   let title: string | null = null;
   let link: { readonly url: string; readonly label: string } | null = null;

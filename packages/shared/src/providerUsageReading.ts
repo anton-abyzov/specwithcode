@@ -9,8 +9,10 @@
  *    probe keeps the last good bars, and an agent that cannot prove sign-in
  *    still published a real read.
  * 2. A native denial (`usageDeniesTurn`: a spend control, a reached rate
- *    limit, ordinary usage refused) is `spent` whatever the percents say, as
- *    `canTakeTurn` refuses the turn.
+ *    limit, ordinary usage refused) on an installed, enabled, ready provider
+ *    is `spent` whatever the percents say, as `canTakeTurn` refuses the turn;
+ *    its reset is the spent windows' or else `nativeDenialResetsAt`. A denial
+ *    whose reset has passed with nothing newer read is a stale `not-read`.
  * 3. A DeepSeek balance gives `balance`.
  * 4. An `unavailable` marker: `unsupported` is `not-reported` (`per-token`
  *    for a per-token sign-in, else `sign-in-type`); anything else is
@@ -18,8 +20,8 @@
  * 5. A per-token sign-in with nothing read is `not-reported` / `per-token`.
  * 6. Windows that all reset or match nothing are a stale read: `not-read`
  *    with the read's time. An on-demand reader (Antigravity) with no windows,
- *    or a provider not ready yet, is `not-read` with no time: a read can
- *    still arrive.
+ *    a provider not ready yet or one signed out, is `not-read` with no time:
+ *    a read can still arrive.
  * 7. Anything else installed and ready will never report: `not-reported` /
  *    `no-reader` (ACP agents, Muse with no allowance, Copilot unlimited).
  *
@@ -194,22 +196,50 @@ function tightestScopedGroup(
     if (group) group.push(window);
     else groups.set(scope, [window]);
   }
-  let best: { scope: string; windows: Window[]; used: number } | null = null;
+  let best: { scope: string; windows: Window[]; used: number; resetsAt: number } | null = null;
   for (const [scope, group] of groups) {
     const used = Math.max(...group.map((window) => window.usedPercent));
-    const better =
-      best === null ||
-      (used < 100 && best.used >= 100) ||
-      (used < 100 === best.used < 100 && used > best.used);
-    if (better) best = { scope, windows: group, used };
+    const room = used < 100;
+    // A group's reset: when its last spent window resets (spent), or when its
+    // binding window resets (room); unknown sorts as never.
+    const resetsAt =
+      (room ? resetMs(tightest(group)!) : spentResetAt(group)) ?? Number.POSITIVE_INFINITY;
+    let better: boolean;
+    if (best === null) better = true;
+    else if (room !== best.used < 100) better = room;
+    else if (used !== best.used) better = used > best.used;
+    // Ties: with room the group that resets last binds, as `tightest` does;
+    // all spent, the one that resets first is when the source runs again.
+    else if (resetsAt !== best.resetsAt)
+      better = room ? resetsAt > best.resetsAt : resetsAt < best.resetsAt;
+    else better = scope < best.scope;
+    if (better) best = { scope, windows: group, used, resetsAt };
   }
   return best;
 }
 
+/** Copilot's own window ids (copilotUsageLimits): no other driver publishes them. */
+const COPILOT_WINDOW_IDS: ReadonlySet<string> = new Set(["premium_interactions", "chat"]);
+
+/**
+ * Whether the snapshot is GitHub Copilot's, read from what its usage reader
+ * writes before the icon: a local wrapper command or an older server carries
+ * no icon, yet its read still says `copilot:` or names Copilot's windows.
+ */
+function isCopilotSnapshot(provider: ServerProvider): boolean {
+  const limits = provider.usageLimits;
+  if (limits?.subscriptionKey?.startsWith("copilot:")) return true;
+  if (
+    provider.driver === "acpRegistry" &&
+    (limits?.windows ?? []).some((window) => COPILOT_WINDOW_IDS.has(window.id))
+  )
+    return true;
+  return isGitHubCopilotIcon(null, provider.iconUrl);
+}
+
 /** Copilot with its premium requests spent still runs included models (copilotUsageLimits). */
 const stillRunsIncluded = (provider: ServerProvider) =>
-  provider.usageLimits?.ordinaryUsageAllowed === true &&
-  isGitHubCopilotIcon(null, provider.iconUrl);
+  provider.usageLimits?.ordinaryUsageAllowed === true && isCopilotSnapshot(provider);
 
 function windowsReading(
   provider: ServerProvider,
@@ -224,7 +254,9 @@ function windowsReading(
   let chosen: ReadonlyArray<Window> = applying;
   let scope: string | null = null;
   if (applying.length === 0) {
-    if (model) return null;
+    // A provider with any account-wide window, live or reset, is read from
+    // those alone: reset ones are a stale read, never a model group's room.
+    if (model || all.some((window) => windowAppliesToModel(window, null))) return null;
     const group = tightestScopedGroup(all, nowMs);
     if (group === null) return null;
     chosen = group.windows;
@@ -255,6 +287,38 @@ function windowsReading(
   };
 }
 
+const msOf = (iso: string | undefined): number | null => {
+  const at = iso === undefined ? Number.NaN : Date.parse(iso);
+  return Number.isFinite(at) ? at : null;
+};
+
+/** The time of the last read, for a stale `not-read`. */
+const readAtOf = (limits: ServerProvider["usageLimits"]): number | null =>
+  limits === undefined ? null : msOf(limits.nativeAllowanceObservedAt ?? limits.checkedAt);
+
+/**
+ * A native denial (`usageDeniesTurn`) as the card reads it: `none` when the
+ * provider is off, not installed or not ready (its own state is what stands
+ * in the way), `stale` when the reset it named has passed, or every spent
+ * window it rested on has reset with nothing newer read, else `live`.
+ */
+function denialOf(
+  provider: ServerProvider,
+  nowMs: number,
+  model: string | null | undefined,
+): "none" | "live" | "stale" {
+  if (!provider.installed || !provider.enabled || provider.status !== "ready") return "none";
+  if (!usageDeniesTurn(provider, model)) return "none";
+  const limits = provider.usageLimits;
+  // A spend control is an account setting with no reset: it holds until read again.
+  if (limits?.spendControlReached === true) return "live";
+  const deniedUntil = msOf(limits?.nativeDenialResetsAt);
+  if (deniedUntil !== null) return deniedUntil > nowMs ? "live" : "stale";
+  const spent = (limits?.windows ?? []).filter((window) => window.usedPercent >= 100);
+  if (spent.length > 0 && !spent.some((window) => isLiveWindow(window, nowMs))) return "stale";
+  return "live";
+}
+
 function linkFor(provider: ServerProvider, perToken: boolean): ProviderUsageReadingLink | null {
   const external = provider.usageLimits?.externalUsage;
   if (external) return { url: external.url, label: external.label };
@@ -281,19 +345,25 @@ export function providerUsageReading(
 ): ProviderUsageReading {
   const fromWindows = windowsReading(provider, nowMs, model);
   if (fromWindows?.kind === "spent" && fromWindows.scope === null) return fromWindows;
+  const limits = provider.usageLimits;
   // A native denial outranks percents under 100 and a spent model group, as
-  // canTakeTurn does: the whole source is refused.
-  if (usageDeniesTurn(provider, model)) {
+  // canTakeTurn does: the whole source is refused. Only on a provider that
+  // could otherwise run, and only while the denial is current.
+  const denial = denialOf(provider, nowMs, model);
+  if (denial === "live") {
+    const deniedUntil = msOf(limits?.nativeDenialResetsAt);
     return {
       kind: "spent",
-      resetsAt: usageResetAt(provider, 100, nowMs, model),
+      resetsAt:
+        usageResetAt(provider, 100, nowMs, model) ??
+        (deniedUntil !== null && deniedUntil > nowMs ? deniedUntil : null),
       stillRuns: false,
       unit: null,
       scope: null,
     };
   }
   if (fromWindows !== null) return fromWindows;
-  const limits = provider.usageLimits;
+  if (denial === "stale") return { kind: "not-read", readAt: readAtOf(limits) };
   const perToken = billsPerToken(provider, model);
   if (limits?.deepSeekBalance) {
     return {
@@ -317,11 +387,14 @@ export function providerUsageReading(
   }
   if (perToken)
     return { kind: "not-reported", why: "per-token", link: linkFor(provider, true), message: null };
-  if (limits !== undefined && limits.windows.length > 0) {
-    const readAt = Date.parse(limits.nativeAllowanceObservedAt ?? limits.checkedAt);
-    return { kind: "not-read", readAt: Number.isFinite(readAt) ? readAt : null };
-  }
-  if (readsUsageOnDemand(provider) || !provider.installed || provider.status !== "ready")
+  if (limits !== undefined && limits.windows.length > 0)
+    return { kind: "not-read", readAt: readAtOf(limits) };
+  if (
+    readsUsageOnDemand(provider) ||
+    !provider.installed ||
+    provider.status !== "ready" ||
+    provider.auth.status === "unauthenticated"
+  )
     return { kind: "not-read", readAt: null };
   return { kind: "not-reported", why: "no-reader", link: linkFor(provider, false), message: null };
 }

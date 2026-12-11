@@ -115,7 +115,7 @@ describe("sources", () => {
     expect(sourceStatus(spentCopilot, now, "gpt-6.1-sol").stillRuns).toBe(true);
   });
 
-  const antigravityGroups = (geminiUsed: number) =>
+  const antigravityGroups = (geminiUsed: number, claudeUsed = 40) =>
     provider("antigravity", "antigravity", ["gemini-3-pro", "claude-opus-5-5"], null, {
       usageLimits: {
         checkedAt: fresh,
@@ -133,7 +133,7 @@ describe("sources", () => {
             id: "claude",
             kind: "weekly",
             label: "Claude",
-            usedPercent: 40,
+            usedPercent: claudeUsed,
             resetsAt: reset,
             modelScope: "Claude",
             modelIds: ["claude-opus-5-5"],
@@ -171,6 +171,7 @@ describe("sources", () => {
       deniedCodex,
       antigravityGroups(100),
       antigravityGroups(30),
+      antigravityGroups(100, 100),
     ]) {
       const status = sourceStatus(source, now);
       const reading = providerUsageReading(source, now);
@@ -185,6 +186,49 @@ describe("sources", () => {
       until: null,
       stillRuns: false,
     });
+  });
+
+  it("limits a source whose model groups are all spent, as its card says", () => {
+    const allSpent = antigravityGroups(100, 100);
+    expect(providerUsageReading(allSpent, now)).toMatchObject({ kind: "spent", scope: "Claude" });
+    expect(sourceStatus(allSpent, now)).toEqual({
+      state: "limited",
+      until: Date.parse(reset),
+      stillRuns: false,
+    });
+  });
+
+  it("keeps a provider that is not ready not-ready, whatever denial it last carried", () => {
+    for (const over of [{ status: "error" as const }, { enabled: false }]) {
+      const broken = { ...deniedCodex, ...over };
+      expect(sourceStatus(broken, now)).toEqual({
+        state: "not-ready",
+        until: null,
+        stillRuns: false,
+      });
+    }
+  });
+
+  it("reads a denial past its reset as not-ready, as before, never limited", () => {
+    const pastReset = "2026-11-14T17:00:00.000Z";
+    const stale = provider("claude", "claudeAgent", ["claude-opus-5-5"], null, {
+      usageLimits: {
+        checkedAt: fresh,
+        ordinaryUsageAllowed: false,
+        nativeDenialResetsAt: pastReset,
+        windows: [
+          {
+            id: "five_hour",
+            kind: "session",
+            label: "Session",
+            usedPercent: 100,
+            resetsAt: pastReset,
+          },
+        ],
+      },
+    });
+    expect(providerUsageReading(stale, now).kind).toBe("not-read");
+    expect(sourceStatus(stale, now)).toEqual({ state: "not-ready", until: null, stillRuns: false });
   });
 
   it("does not stop a whole source for one spent model group, and its card shows the room left", () => {

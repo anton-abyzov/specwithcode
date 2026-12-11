@@ -208,21 +208,60 @@ describe("providerUsageReading", () => {
     });
   });
 
-  it("scoped spent: when every group is used up, the tightest gives its reset", () => {
-    const antigravity = provider("antigravity", "antigravity", {
-      checkedAt,
-      windows: [
-        { ...antigravityWindows[0]!, usedPercent: 100 },
-        { ...antigravityWindows[1]!, usedPercent: 100 },
-        antigravityWindows[2]!,
-      ],
-    });
-    expect(providerUsageReading(antigravity, now)).toEqual({
+  it("scoped spent: when every group is used up, the one that resets first gives its reset", () => {
+    const windows = [
+      { ...antigravityWindows[0]!, usedPercent: 100 },
+      { ...antigravityWindows[1]!, usedPercent: 100 },
+      antigravityWindows[2]!,
+    ];
+    const expected = {
       kind: "spent",
-      resetsAt: Date.parse(weeklyReset),
+      resetsAt: Date.parse(sessionReset),
       stillRuns: false,
       unit: null,
-      scope: "Gemini Pro",
+      scope: "Claude",
+    };
+    // The order the windows arrive in never changes the answer.
+    for (const ordered of [windows, [...windows].reverse()]) {
+      const antigravity = provider("antigravity", "antigravity", { checkedAt, windows: ordered });
+      expect(providerUsageReading(antigravity, now)).toEqual(expected);
+    }
+  });
+
+  it("scoped room ties: the group that resets last binds, whatever the order", () => {
+    const windows = [
+      { ...antigravityWindows[0]!, usedPercent: 64 },
+      antigravityWindows[1]!,
+      antigravityWindows[2]!,
+    ];
+    for (const ordered of [windows, [...windows].reverse()]) {
+      const antigravity = provider("antigravity", "antigravity", { checkedAt, windows: ordered });
+      expect(providerUsageReading(antigravity, now)).toMatchObject({
+        kind: "room",
+        scope: "Gemini Pro",
+        resetsAt: Date.parse(weeklyReset),
+      });
+    }
+  });
+
+  it("expired account-wide windows never fall back to a live model group", () => {
+    const stale = provider("claudeAgent", "claudeAgent", {
+      checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent: 40,
+          resetsAt: checkedAt,
+        },
+        { id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 100, resetsAt: checkedAt },
+        { ...claude.usageLimits!.windows[2]!, usedPercent: 20 },
+      ],
+    });
+    expect(providerUsageReading(stale, now)).toEqual({
+      kind: "not-read",
+      readAt: Date.parse(checkedAt),
     });
   });
 
@@ -248,6 +287,84 @@ describe("providerUsageReading", () => {
         scope: null,
       });
     }
+  });
+
+  it("spent: a live denial with no spent window takes its reset from nativeDenialResetsAt", () => {
+    const denied = provider("claudeAgent", "claudeAgent", {
+      checkedAt,
+      ordinaryUsageAllowed: false,
+      nativeDenialResetsAt: sessionReset,
+      windows: [
+        {
+          id: "seven_day",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 40,
+          resetsAt: weeklyReset,
+        },
+      ],
+    });
+    expect(providerUsageReading(denied, now)).toMatchObject({
+      kind: "spent",
+      resetsAt: Date.parse(sessionReset),
+      scope: null,
+    });
+  });
+
+  it("a denial past its reset with nothing newer read is a stale read", () => {
+    const past = provider("claudeAgent", "claudeAgent", {
+      checkedAt,
+      ordinaryUsageAllowed: false,
+      nativeDenialResetsAt: checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session",
+          label: "Session",
+          usedPercent: 100,
+          resetsAt: checkedAt,
+        },
+      ],
+    });
+    expect(providerUsageReading(past, now)).toEqual({
+      kind: "not-read",
+      readAt: Date.parse(checkedAt),
+    });
+    // With no reset of its own, a denial resting on spent windows that all reset is stale too.
+    const { nativeDenialResetsAt: _, ...noReset } = past.usageLimits!;
+    const windowsOnly = provider("claudeAgent", "claudeAgent", noReset);
+    expect(providerUsageReading(windowsOnly, now).kind).toBe("not-read");
+  });
+
+  it("a denial on a provider that is off or not ready is not a spent limit", () => {
+    const limits: ServerProviderUsageLimits = {
+      checkedAt,
+      spendControlReached: true,
+      windows: [
+        { id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 40, resetsAt: weeklyReset },
+      ],
+    };
+    for (const over of [{ status: "error" as const }, { enabled: false }]) {
+      expect(providerUsageReading(provider("codex", "codex", limits, over), now).kind).toBe("room");
+    }
+  });
+
+  it("stillRuns: a Copilot snapshot with no icon is known by its read", () => {
+    const { iconUrl: _, ...iconless } = copilot;
+    const keyed = {
+      ...iconless,
+      usageLimits: { ...copilot.usageLimits!, subscriptionKey: `copilot:sha256:${"a".repeat(64)}` },
+    };
+    expect(providerUsageReading(keyed, now)).toMatchObject({ kind: "spent", stillRuns: true });
+    // An older server: no key, but the premium requests window is Copilot's own.
+    expect(providerUsageReading(iconless, now)).toMatchObject({ kind: "spent", stillRuns: true });
+  });
+
+  it("not-read: a ready provider that is signed out is never 'not reported'", () => {
+    const signedOut = provider("claudeAgent", "claudeAgent", undefined, {
+      auth: { status: "unauthenticated" },
+    });
+    expect(providerUsageReading(signedOut, now)).toEqual({ kind: "not-read", readAt: null });
   });
 
   it("spent: only Copilot still runs included models, not Codex with ordinary usage allowed", () => {

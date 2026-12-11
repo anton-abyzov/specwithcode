@@ -40,7 +40,6 @@ import {
   isPerTokenProvider,
   isUnknownBillingAgent,
   providerUsedPercent,
-  usageResetAt,
   type UsageUnknownReason,
   usageUnknownReason,
 } from "./providerFallback.ts";
@@ -63,8 +62,10 @@ export interface SourceStatus {
  * Whether `provider` can run `model` now, and what stands in the way when it
  * cannot. A spent limit and its reset come from the shared usage reading, so
  * this chip and the provider card never disagree. Only an account-wide or
- * model-matched spend counts: a spent model group (one Antigravity quota)
- * does not stop the whole source.
+ * model-matched spend, or every model group spent, counts: one spent model
+ * group (one Antigravity quota) does not stop the whole source. A native
+ * denial reads as spent only on a ready provider; any other provider that
+ * cannot take a turn is `not-ready`, so its own error shows.
  */
 export function sourceStatus(
   provider: ServerProvider,
@@ -75,14 +76,9 @@ export function sourceStatus(
   if (provider.auth.status === "unauthenticated")
     return { state: "sign-in", until: null, stillRuns: false };
   const reading = providerUsageReading(provider, nowMs, model);
-  if (reading.kind === "spent" && reading.scope === null)
+  if (reading.kind === "spent")
     return { state: "limited", until: reading.resetsAt, stillRuns: reading.stillRuns };
-  if (!canTakeTurn(provider, model)) {
-    const until = usageResetAt(provider, 100, nowMs, model);
-    return until === null
-      ? { state: "not-ready", until: null, stillRuns: false }
-      : { state: "limited", until, stillRuns: false };
-  }
+  if (!canTakeTurn(provider, model)) return { state: "not-ready", until: null, stillRuns: false };
   return { state: "ready", until: null, stillRuns: false };
 }
 

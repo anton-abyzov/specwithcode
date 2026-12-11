@@ -55,17 +55,25 @@ export function ModelProviderStrip(props: { readonly environment: EnvironmentPre
   });
   // Antigravity reads usage only when asked: ask once per provider per mount,
   // keyed so a re-render or a read that comes back empty never repeats it.
-  const asked = useRef(new Set<string>());
+  const asked = useRef<Set<string> | null>(null);
   const environmentId = environment.environmentId;
+  // Only a ready, signed-in reader can answer; a signed-out or failing one is asked by its own fix.
   const toAsk = shown
-    .filter((entry) => entry.reading.kind === "not-read" && readsUsageOnDemand(entry.provider))
+    .filter(
+      (entry) =>
+        entry.reading.kind === "not-read" &&
+        entry.signIn !== "sign-in" &&
+        entry.provider.status === "ready" &&
+        readsUsageOnDemand(entry.provider),
+    )
     .map((entry) => entry.provider.instanceId);
   const toAskKey = toAsk.join("\n");
   useEffect(() => {
     for (const instanceId of toAskKey === "" ? [] : toAskKey.split("\n")) {
       const key = `${environmentId}:${instanceId}`;
-      if (asked.current.has(key)) continue;
-      asked.current.add(key);
+      const seen = (asked.current ??= new Set<string>());
+      if (seen.has(key)) continue;
+      seen.add(key);
       void refreshProviders({
         environmentId,
         input: { instanceId: ProviderInstanceId.make(instanceId), fresh: true },
@@ -116,9 +124,12 @@ export function ModelProviderStrip(props: { readonly environment: EnvironmentPre
                   </span>
                 </CardHint>
               </span>
-              <span className="ps-6.5">
-                <ProviderUsageLine reading={reading} name={nameOf(provider)} />
-              </span>
+              {/* "Sign in needed" says it all: a signed-out account has no usage to word. */}
+              {signIn === "sign-in" ? null : (
+                <span className="ps-6.5">
+                  <ProviderUsageLine reading={reading} name={nameOf(provider)} nowMs={nowMs} />
+                </span>
+              )}
             </li>
           ))}
         </ul>

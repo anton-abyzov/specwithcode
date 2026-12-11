@@ -164,7 +164,7 @@ interface StatusChip {
   readonly note?: string | undefined;
 }
 
-function statusChip(status: SourceStatus, tx: Tx): StatusChip {
+function statusChip(status: SourceStatus, tx: Tx, nowMs: number): StatusChip {
   switch (status.state) {
     case "ready":
       return { label: tx("Ready"), variant: "success" };
@@ -173,7 +173,7 @@ function statusChip(status: SourceStatus, tx: Tx): StatusChip {
         label:
           status.until === null
             ? tx("Limit reached")
-            : `${tx("Limit until")} ${clock(status.until)}`,
+            : `${tx("Limit until")} ${clock(status.until, nowMs)}`,
         variant: "warning",
         note: status.stillRuns ? tx("included models still run") : undefined,
       };
@@ -489,6 +489,7 @@ function TrackRouteChain(props: {
   readonly note: string | null;
   /** The page changes several machines that differ: nothing moves. */
   readonly locked?: boolean;
+  readonly nowMs: number;
 }) {
   const tx = useTx();
   const { row } = props;
@@ -505,7 +506,7 @@ function TrackRouteChain(props: {
   const chip = (source: TrackSource): StatusChip =>
     source.used && source.usage !== null && source.status.state === "ready"
       ? { label: tx("Usage unknown"), variant: "outline" }
-      : statusChip(source.status, tx);
+      : statusChip(source.status, tx, props.nowMs);
   const [first, ...rest] = row.sources;
   const firstChip = chip(first!);
   const hold = holdNote(first!, props.track, tx);
@@ -797,6 +798,7 @@ function TrackCard(props: {
                 sourceName={props.sourceName}
                 note={expanded === key(row) ? chainNote : null}
                 locked={props.mixed}
+                nowMs={props.nowMs}
                 onReorder={(from, to) => {
                   const arranged = [...row.sources];
                   const [moved] = arranged.splice(from, 1);
@@ -1032,6 +1034,7 @@ function SourcesCard(props: {
   readonly saved: boolean;
   readonly sourceName: (provider: ServerProvider) => string;
   readonly onSave: (order: ReadonlyArray<ProviderInstanceId>) => void;
+  readonly nowMs: number;
 }) {
   const tx = useTx();
   const [refusal, setRefusal] = useState<SourceMoveRefusal | null>(null);
@@ -1070,7 +1073,7 @@ function SourcesCard(props: {
         onMove={move}
       >
         {rows.map((row, index) => {
-          const chip = statusChip(row.status, tx);
+          const chip = statusChip(row.status, tx, props.nowMs);
           const name = props.sourceName(row.provider);
           return (
             <SortableOrderRow
@@ -1323,6 +1326,7 @@ export function ModelTracksSettings(
           saved={sourceOrder.length > 0}
           sourceName={sourceName}
           onSave={(order) => updateSettings({ defaultModelProviders: [...order] })}
+          nowMs={nowMs}
         />
       )}
     </div>
