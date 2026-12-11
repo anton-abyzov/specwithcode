@@ -11,7 +11,7 @@ import type { ServerProviderUsageWindow } from "@specweave-studio/contracts";
 
 type Window = Pick<
   ServerProviderUsageWindow,
-  "id" | "label" | "usedPercent" | "resetsAt" | "modelScope"
+  "id" | "label" | "usedPercent" | "resetsAt" | "modelScope" | "modelIds"
 >;
 
 const SCOPED_ID = /^seven_day_(?!overage_included$)/;
@@ -39,6 +39,9 @@ export function windowModelScope(window: Window): string | null {
  */
 export function windowAppliesToModel(window: Window, model: string | null | undefined): boolean {
   const scope = windowModelScope(window);
+  if (window.modelIds !== undefined) {
+    return !!model && window.modelIds.some((id) => normalize(id) === normalize(model));
+  }
   if (scope === null) return true;
   if (!model) return false;
   const family = normalize(scope);

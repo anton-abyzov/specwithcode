@@ -29,6 +29,8 @@ export const ServerProviderUsageWindow = Schema.Struct({
    * the account-wide windows. Absent for windows that cap every model.
    */
   modelScope: Schema.optional(TrimmedNonEmptyString),
+  /** Models explicitly listed in this quota group by the provider. */
+  modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   /**
    * What was used of the window's allowance, its size and their unit, when the
    * provider reports amounts (Copilot's 615 of 1,500 premium requests). The

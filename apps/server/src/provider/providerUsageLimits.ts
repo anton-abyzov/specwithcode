@@ -343,6 +343,9 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
     a.resetsAt === b.resetsAt &&
     a.windowDurationMins === b.windowDurationMins &&
     a.modelScope === b.modelScope &&
+    a.modelIds?.length === b.modelIds?.length &&
+    (a.modelIds === b.modelIds ||
+      a.modelIds?.every((id, index) => id === b.modelIds?.[index]) === true) &&
     a.used === b.used &&
     a.limit === b.limit &&
     a.unit === b.unit
