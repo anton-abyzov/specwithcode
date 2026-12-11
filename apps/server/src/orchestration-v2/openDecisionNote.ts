@@ -47,6 +47,12 @@ export function sentFromPersonsPhone(messageId: string): boolean {
  */
 const COMMAND_LINE = /^\s*[/$]/u;
 
+/** The fixed start and end of the open-decision note, so it can be taken off again. */
+const NOTE_HEAD =
+  "[Persi: this thread still shows the user a decision your earlier report asked for: ";
+const NOTE_TAIL =
+  ' End your reply with a **Blockers:** paragraph that restates whatever is still unanswered, or "**Blockers:** none" once the user\'s answer settles all of it.]';
+
 /**
  * The provider text with one leading note about the decision the thread
  * still shows the person, so a turn that does not answer it does not drop
@@ -142,6 +148,20 @@ export function withOpenDecisionNote(input: {
     settled.length === 0
       ? ""
       : ` Persi shows the user nothing open in ${settled.map((label) => JSON.stringify(label)).join(", ")} now: no open card, no Blockers and no running turn. A question you passed on from ${settled.length === 1 ? "that topic" : "those topics"} is settled: do not ask it again.`;
-  const note = `[Persi: this thread still shows the user a decision your earlier report asked for: ${JSON.stringify(input.openDecision)}. It stays open until a report of yours says otherwise.${settledNote} ${sender} End your reply with a **Blockers:** paragraph that restates whatever is still unanswered, or "**Blockers:** none" once the user's answer settles all of it.]`;
+  const note = `${NOTE_HEAD}${JSON.stringify(input.openDecision)}. It stays open until a report of yours says otherwise.${settledNote} ${sender}${NOTE_TAIL}`;
   return input.text.length === 0 ? note : `${note}\n\n${input.text}`;
+}
+
+/**
+ * The text without the open-decision note withOpenDecisionNote put in front
+ * of it: the words the message itself carries. The decision and the settled
+ * labels are JSON strings, so neither can hold the tail unescaped, and the
+ * first tail after the head always ends the note.
+ */
+export function stripOpenDecisionNote(text: string): string {
+  if (!text.startsWith(NOTE_HEAD)) return text;
+  const tail = text.indexOf(NOTE_TAIL, NOTE_HEAD.length);
+  if (tail === -1) return text;
+  const rest = text.slice(tail + NOTE_TAIL.length);
+  return rest.startsWith("\n\n") ? rest.slice(2) : rest;
 }

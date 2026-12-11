@@ -111,6 +111,7 @@ export function replaceComposerContextReferences(
 
 const CONTEXT_ENVELOPE_TAG = "studio_context";
 const CONTEXT_ENTRY_TAG = "context";
+const ENVELOPE_OPEN = `\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n`;
 
 function kindDisplayName(kind: ComposerContextKind): string {
   const spaced = kind.replace(/-/g, " ");
@@ -294,7 +295,18 @@ export function projectComposerContextForProvider(input: {
     entries.push(entry);
   }
   if (entries.length === 0) return body;
-  return `${body}\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;
+  return `${body}${ENVELOPE_OPEN}${entries.join("\n")}\n</${CONTEXT_ENVELOPE_TAG}>`;
+}
+
+/**
+ * Provider text without the trailing envelope projectComposerContextForProvider
+ * adds: the message body with its in-place markers. Payloads escape the tag, so
+ * the last opening tag is the envelope's own.
+ */
+export function withoutComposerContextEnvelope(text: string): string {
+  if (!text.trimEnd().endsWith(`</${CONTEXT_ENVELOPE_TAG}>`)) return text;
+  const start = text.lastIndexOf(ENVELOPE_OPEN);
+  return start === -1 ? text : text.slice(0, start);
 }
 
 /** Preserve context bindings when uploads become thread-owned attachments. */

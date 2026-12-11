@@ -81,6 +81,23 @@ describe("projectNamedIn", () => {
     const gone = project("g", "EasyChamp", "/q/gone", "2026-01-01T00:00:00Z");
     expect(projectNamedIn("Audit EasyChamp", easychamp, [...all, gone])).toBe(true);
   });
+
+  it("never counts a product name the owner check finds as naming the project (1687)", () => {
+    // The owner check (assistantOwnership.ts) points these at the umbrella; the
+    // card guard must still ask, so a hint never sends work straight through.
+    const umbrella = project("u", "specweave", "/p/specweave-umb");
+    const assistant = project("a", "Persi", "/p/aide");
+    const both = [umbrella, assistant];
+    const m1 =
+      "My computer is still super slow. Go ahead and investigate why it is. Maybe I just need to install the latest version. Was there a fix in it, like on M5 for the SpecWeaveCode, which is Persi?";
+    const m2 =
+      "...We must have a default policy in SpecWeaveCode. You could find this project, actually, and make sure to merge it. ... just complete the job.";
+    expect(projectNamedIn(m1, umbrella, both)).toBe(false);
+    expect(projectNamedIn(m2, umbrella, both)).toBe(false);
+    expect(
+      projectNamedIn("route a feature request to the SpecWithCode project", umbrella, both),
+    ).toBe(false);
+  });
 });
 
 describe("straightThroughRefusal", () => {

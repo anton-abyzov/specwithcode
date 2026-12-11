@@ -1,0 +1,357 @@
+/**
+ * Which of the user's projects a message typed to the personal assistant
+ * names, so the assistant settles the owner before it does any work (1771).
+ *
+ * The server matches the typed words against each other project's title,
+ * folder name and the repositories its folder holds, and puts a short note in
+ * front of the message. The note is a hint for the model: it never skips the
+ * route confirm card (routeGuards.ts decides that from the user's words).
+ * Goal, instructions, memory, thread titles and increments are never names.
+ *
+ * Pure: no Effect and no I/O. Held repositories come from the cached peek,
+ * never from Git on the turn path.
+ *
+ * @module assistantOwnership
+ */
+import { withoutComposerContextEnvelope } from "@specweave-studio/shared/composerContextReferences";
+
+import {
+  sentFromPersonsPhone,
+  stripOpenDecisionNote,
+} from "../orchestration-v2/openDecisionNote.ts";
+import type { ProviderAdapterV2TurnMessage } from "../orchestration-v2/ProviderAdapter.ts";
+import { comparable } from "./projectRouting.ts";
+import { fenceLine } from "./promptFence.ts";
+import { safeTitle, type HeldRepository } from "./sharedRepositories.ts";
+
+export type OwnerSource = "title" | "folder" | "repository";
+
+export interface OwnerName {
+  /** The name as the project shows it, for the note. */
+  readonly name: string;
+  readonly source: OwnerSource;
+}
+
+export interface OwnerCandidate {
+  readonly projectId: string;
+  readonly title: string;
+  readonly names: ReadonlyArray<OwnerName>;
+}
+
+export interface OwnerMatch {
+  readonly projectId: string;
+  readonly title: string;
+  /** The user's words that matched, in comparable form. */
+  readonly said: string;
+  readonly name: string;
+  readonly source: OwnerSource;
+  readonly kind: "exact" | "compound";
+}
+
+export interface OwnerCheck {
+  readonly owners: ReadonlyArray<OwnerMatch>;
+  readonly ambiguous: ReadonlyArray<{
+    readonly said: string;
+    readonly titles: ReadonlyArray<string>;
+  }>;
+}
+
+/** The same floor as the 1687 route guard: shorter names are ordinary words. */
+const NAME_MIN_CHARS = 4;
+/** A name run together with more letters ("SpecWeaveCode") counts only from this length. */
+const COMPOUND_MIN_CHARS = 8;
+const COMPOUND_MIN_EXTRA = 3;
+const MAX_OWNERS = 3;
+const MAX_AMBIGUOUS = 2;
+const MAX_REPOSITORY_NAMES = 12;
+const MAX_NOTE_NAME = 60;
+
+/** Repository names so common that a message using them says nothing about a project. */
+const GENERIC_REPOSITORY_NAMES: ReadonlySet<string> = new Set([
+  "app",
+  "apps",
+  "web",
+  "api",
+  "docs",
+  "site",
+  "website",
+  "server",
+  "client",
+  "backend",
+  "frontend",
+  "mobile",
+  "infra",
+  "core",
+  "shared",
+  "common",
+  "utils",
+  "tools",
+  "scripts",
+  "config",
+  "data",
+  "test",
+  "tests",
+  "main",
+  "master",
+  "platform",
+  "status",
+  "notes",
+  "assets",
+  "home",
+]);
+
+/** Word endings that make a name an ordinary word ("footballing"), not a longer name. */
+const INFLECTIONS: ReadonlySet<string> = new Set([
+  "ing",
+  "ings",
+  "ers",
+  "ered",
+  "ering",
+  "ation",
+  "ations",
+  "ment",
+  "ments",
+  "ness",
+  "less",
+  "able",
+]);
+
+const RANK = { title: 3, folder: 3, repository: 2 } as const;
+const COMPOUND_RANK = 1;
+
+const COMMAND_LINE = /^\s*[/$]/u;
+
+/** The last segment of a path or `owner/name` origin, either slash. */
+function lastSegment(path: string): string {
+  const parts = path.split(/[\\/]/u).filter((part) => part !== "");
+  return parts.at(-1) ?? "";
+}
+
+const normalized = (name: string) => comparable(name).trim();
+
+/** The names other code may match a project by, from its title, folder and held repositories. */
+export function ownerCandidate(
+  project: {
+    readonly projectId: string;
+    readonly title: string;
+    readonly workspaceRoot: string | null;
+  },
+  held: ReadonlyArray<HeldRepository>,
+  ownNames: ReadonlyArray<string>,
+): OwnerCandidate {
+  const own = new Set(ownNames.map(normalized).filter((name) => name !== ""));
+  const seen = new Set<string>();
+  const names: Array<OwnerName> = [];
+  const add = (name: string, source: OwnerSource) => {
+    const n = normalized(name);
+    const compact = n.replaceAll(" ", "");
+    if (compact.length < NAME_MIN_CHARS) return;
+    if (source === "repository" && GENERIC_REPOSITORY_NAMES.has(compact)) return;
+    if (own.has(n) || seen.has(n)) return;
+    seen.add(n);
+    names.push({ name, source });
+  };
+  add(project.title, "title");
+  if (project.workspaceRoot !== null) add(lastSegment(project.workspaceRoot), "folder");
+  for (const repository of held) {
+    if (repository.relativePath !== ".") add(lastSegment(repository.relativePath), "repository");
+    if (repository.origin !== null) add(lastSegment(repository.origin), "repository");
+  }
+  return { projectId: project.projectId, title: project.title, names };
+}
+
+/** The repository names a project's folder holds, for display: deduped, at most 12. */
+export function repositoryNames(held: ReadonlyArray<HeldRepository>): ReadonlyArray<string> {
+  const seen = new Set<string>();
+  const names: Array<string> = [];
+  const add = (name: string) => {
+    const key = name.toLowerCase();
+    if (name === "" || seen.has(key) || names.length >= MAX_REPOSITORY_NAMES) return;
+    seen.add(key);
+    names.push(name);
+  };
+  for (const repository of held) {
+    if (repository.relativePath !== ".") add(lastSegment(repository.relativePath));
+    if (repository.origin !== null) add(lastSegment(repository.origin));
+  }
+  return names;
+}
+
+interface Hit {
+  readonly candidate: number;
+  readonly match: OwnerMatch;
+  readonly rank: number;
+  readonly position: number;
+}
+
+function hitsOf(
+  tokens: ReadonlyArray<string>,
+  padded: string,
+  candidates: ReadonlyArray<OwnerCandidate>,
+) {
+  const hits: Array<Hit> = [];
+  candidates.forEach((candidate, index) => {
+    for (const { name, source } of candidate.names) {
+      const n = normalized(name);
+      const compact = n.replaceAll(" ", "");
+      const hit = (said: string, kind: OwnerMatch["kind"], rank: number, position: number) =>
+        hits.push({
+          candidate: index,
+          match: {
+            projectId: candidate.projectId,
+            title: candidate.title,
+            said,
+            name,
+            source,
+            kind,
+          },
+          rank,
+          position,
+        });
+      let exact = false;
+      for (let width = 1; width <= 3; width++) {
+        for (let start = 0; start + width <= tokens.length; start++) {
+          const words = tokens.slice(start, start + width);
+          if (words.join("") !== compact) continue;
+          hit(words.join(" "), "exact", RANK[source], start);
+          exact = true;
+        }
+      }
+      const nameWidth = n.split(" ").length;
+      if (nameWidth > 3 && padded.includes(` ${n} `)) {
+        for (let start = 0; start + nameWidth <= tokens.length; start++) {
+          if (tokens.slice(start, start + nameWidth).join(" ") !== n) continue;
+          hit(n, "exact", RANK[source], start);
+          exact = true;
+        }
+      }
+      if (exact || compact.length < COMPOUND_MIN_CHARS) continue;
+      tokens.forEach((token, position) => {
+        if (
+          token.startsWith(compact) &&
+          token.length - compact.length >= COMPOUND_MIN_EXTRA &&
+          !INFLECTIONS.has(token.slice(compact.length))
+        )
+          hit(token, "compound", COMPOUND_RANK, position);
+      });
+    }
+  });
+  return hits;
+}
+
+const better = (a: Hit, b: Hit) =>
+  a.rank > b.rank || (a.rank === b.rank && a.position < b.position);
+
+/**
+ * The projects a message names. A word one project claims makes it an owner;
+ * a word two projects claim at the same rank is ambiguous, unless all but one
+ * of them are owners through other words. A project's title or folder beats
+ * another project's repository for the same word.
+ */
+export function ownersNamedIn(text: string, candidates: ReadonlyArray<OwnerCandidate>): OwnerCheck {
+  const padded = comparable(text);
+  const tokens = padded
+    .trim()
+    .split(" ")
+    .filter((token) => token !== "");
+  if (tokens.length === 0) return { owners: [], ambiguous: [] };
+  const hits = hitsOf(tokens, padded, candidates);
+  // Per said, only the hits at its highest rank stay.
+  const topRank = new Map<string, number>();
+  for (const hit of hits)
+    topRank.set(hit.match.said, Math.max(topRank.get(hit.match.said) ?? 0, hit.rank));
+  const surviving = hits.filter((hit) => hit.rank === topRank.get(hit.match.said));
+  const claims = new Map<string, Set<number>>();
+  for (const hit of surviving) {
+    const set = claims.get(hit.match.said) ?? new Set<number>();
+    set.add(hit.candidate);
+    claims.set(hit.match.said, set);
+  }
+  // Each owner keeps its best hit among the words only it claims.
+  const owned = new Map<number, Hit>();
+  for (const hit of surviving) {
+    if (claims.get(hit.match.said)!.size !== 1) continue;
+    const kept = owned.get(hit.candidate);
+    if (kept === undefined || better(hit, kept)) owned.set(hit.candidate, hit);
+  }
+  const owners = [...owned.values()]
+    .sort((a, b) => a.position - b.position || a.candidate - b.candidate)
+    .slice(0, MAX_OWNERS)
+    .map((hit) => hit.match);
+  const firstPosition = new Map<string, number>();
+  for (const hit of surviving)
+    firstPosition.set(
+      hit.match.said,
+      Math.min(firstPosition.get(hit.match.said) ?? hit.position, hit.position),
+    );
+  const ambiguous = [...claims.entries()]
+    .map(([said, projects]) => ({
+      said,
+      left: [...projects].filter((candidate) => !owned.has(candidate)).sort((a, b) => a - b),
+    }))
+    .filter((entry) => claims.get(entry.said)!.size >= 2 && entry.left.length >= 2)
+    .sort((a, b) => firstPosition.get(a.said)! - firstPosition.get(b.said)!)
+    .slice(0, MAX_AMBIGUOUS)
+    .map((entry) => ({
+      said: entry.said,
+      titles: entry.left.map((index) => candidates[index]!.title),
+    }));
+  return { owners, ambiguous };
+}
+
+const shown = (value: string) => fenceLine(safeTitle(value), MAX_NOTE_NAME);
+
+const SOURCE_WORDS: Record<OwnerSource, string> = {
+  title: "title",
+  folder: "folder name",
+  repository: "repository",
+};
+
+function matchLine(match: OwnerMatch): string {
+  const project = `project "${shown(match.title)}"`;
+  if (match.kind === "compound")
+    return `"${match.said}" looks like "${shown(match.name)}", the ${SOURCE_WORDS[match.source]} of ${project}.`;
+  if (match.source === "repository")
+    return `"${match.said}" is the repository "${shown(match.name)}" in the folder of ${project}.`;
+  return `"${match.said}" is the ${SOURCE_WORDS[match.source]} of ${project}.`;
+}
+
+const NOTE_HEAD = "[Persi owner check, from project names, not the user's words:";
+const NOTE_TAIL =
+  "If the message asks for work on what a project named here holds (to investigate, fix, change, ship, merge, stop or steer it), that project owns it: call studio_route_targets, then studio_project_route, once per owning project. If studio_route_targets lists an owner as unavailable, say in one line which project owns the work and why, and start none of it here; when its folder is outside your approved folders, also offer studio_route_reach_propose once and end your turn. Never do a project's work in one of your topics or with a worker here, and never tell a topic to do it.]";
+
+/** The one-line note put in front of the user's message, or "" when the message names no project. */
+export function ownerCheckNote(check: OwnerCheck): string {
+  if (check.owners.length === 0 && check.ambiguous.length === 0) return "";
+  const lines = [
+    ...check.owners.map(matchLine),
+    ...check.ambiguous.map(
+      (entry) =>
+        `"${entry.said}" fits more than one project: ${entry.titles.map((title) => `"${shown(title)}"`).join(", ")}. If the message asks for their work and its words do not settle which, ask the user once with ask_user, most likely first.`,
+    ),
+  ];
+  return [NOTE_HEAD, ...lines, NOTE_TAIL].join(" ");
+}
+
+/**
+ * The words the person typed in this message, or null when the message is
+ * not theirs to check: an agent's or a schedule's message, a card answer the
+ * server wrote, or a command line. The open-decision note and the composer's
+ * context envelope are taken off first, so only the typed words are matched.
+ */
+export function ownerCheckWords(
+  message: Pick<
+    ProviderAdapterV2TurnMessage,
+    "messageId" | "text" | "createdBy" | "creationSource" | "senderThreadId" | "scheduledTaskId"
+  >,
+): string | null {
+  if (message.createdBy !== "user") return null;
+  if (message.senderThreadId !== undefined || message.scheduledTaskId !== undefined) return null;
+  const typed =
+    message.creationSource === "web" ||
+    message.creationSource === "mobile" ||
+    sentFromPersonsPhone(message.messageId);
+  if (!typed) return null;
+  const words = withoutComposerContextEnvelope(stripOpenDecisionNote(message.text));
+  return COMMAND_LINE.test(words) ? null : words;
+}

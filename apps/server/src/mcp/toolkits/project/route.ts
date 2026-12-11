@@ -32,6 +32,12 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import { conversationIsNarrow } from "../../../project/assistantNarrowMode.ts";
+import { repositoryNames } from "../../../project/assistantOwnership.ts";
+import {
+  peekProjectRepositories,
+  warmProjectRepositories,
+} from "../../../project/ProjectRepositoryDiscovery.ts";
+import { heldRepositories } from "../../../project/sharedRepositories.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
   personTyped,
@@ -165,6 +171,22 @@ const evaluate = (
     return { project, refusal, grantedBy } satisfies Evaluated;
   });
 
+type WarmEntry = Parameters<typeof warmProjectRepositories>[0][number];
+
+/**
+ * The repository names a project's folder holds, from what was already read:
+ * listing targets never runs Git (1771). A project never read, or read too long
+ * ago, is queued to be read in the background, so a later call sees it.
+ */
+const repositoriesOf = (project: Project, unread: Array<WarmEntry>): ReadonlyArray<string> => {
+  if (project.workspaceRoot === null) return [];
+  const saved = project.workspaceSettings?.environment.repositories ?? [];
+  const known = peekProjectRepositories(project.id, project.workspaceRoot, saved);
+  if (known === undefined || known.stale)
+    unread.push({ projectId: project.id, workspaceRoot: project.workspaceRoot, saved });
+  return repositoryNames(heldRepositories(known?.value ?? null));
+};
+
 /** The user message the caller's live turn answers, when the user wrote it. */
 const turnMessageId = (threads: Caller["threads"], threadId: ThreadId, activeRunId: RunId | null) =>
   Effect.gen(function* () {
@@ -214,6 +236,13 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
     ),
     (project) => evaluate(assistant, folders, project, allReach),
   );
+  const unread: Array<WarmEntry> = [];
+  const repositories = new Map(
+    rows
+      .filter((row) => row.refusal !== "assistant_off")
+      .map(({ project }) => [project.id, repositoriesOf(project, unread)] as const),
+  );
+  if (unread.length > 0) warmProjectRepositories(unread);
   const targets = yield* Effect.forEach(
     rows.filter((row) => row.refusal === null),
     ({ project, grantedBy }) =>
@@ -248,6 +277,7 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
           grantedBy: grantedBy ?? REACH_GRANT_LABEL,
           goal:
             goal.length > GOAL_PREVIEW_CHARS ? `${goal.slice(0, GOAL_PREVIEW_CHARS - 1)}…` : goal,
+          repositories: repositories.get(project.id) ?? [],
           coordinatorLink:
             coordinator === undefined
               ? null
@@ -266,6 +296,7 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
       .map(({ project, refusal }) => ({
         projectId: project.id,
         title: project.title,
+        repositories: repositories.get(project.id) ?? [],
         reason: routeRefusalMessage(refusal!, {
           assistant: assistant.title,
           target: project.title,
@@ -548,9 +579,10 @@ export const routeToProject = Effect.fn("mcp.route.toProject")(function* (input:
 
 /**
  * Offers the all-projects reach (1687 AC-07): shows the person the one
- * confirmation card, in this conversation, that can turn it on. Called when a
- * route was refused for a folder outside the approved ones. The card is the
- * person's alone; a declined card is not raised here again.
+ * confirmation card, in this conversation, that can turn it on. Called when the
+ * project that owns a request is outside the approved folders, whether listed
+ * unavailable or refused on a route (1771). The card is the person's alone; a
+ * declined card is not raised here again.
  */
 export const routeReachPropose = Effect.fn("mcp.route.reachPropose")(function* (input: {
   readonly reason: string;
@@ -566,7 +598,7 @@ export const routeReachPropose = Effect.fn("mcp.route.reachPropose")(function* (
   if (settings?.reachCardAnswered === true)
     return yield* failure(
       "invalid_request",
-      `The user already answered the all-projects card. Only they can raise it again, under ${assistant.title}'s settings > Environment. Do not ask again; work within the approved folders.`,
+      `The user already answered the all-projects card; do not ask again. Tell the user in one line which project owns the request and that they can approve its folder, or turn on the reach, under ${assistant.title}'s settings > Environment. Do not start its work here or in a topic.`,
     );
   const requests = yield* ProjectActionRequests.ProjectActionRequests;
   const { requestId } = yield* requests

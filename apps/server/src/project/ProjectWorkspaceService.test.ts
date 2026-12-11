@@ -689,7 +689,9 @@ it("keeps the worker and personal coordinator roles within their budgets", () =>
   // memory, topics and services lines (November 3, 2026).
   // Plus the clock and question-only delivery lines (November 13, 2026).
   // Plus when a route goes straight through and when the user confirms on a card (1687).
-  assert.isAtMost(role("c", "personal").length, 8_650);
+  // Plus owner-first routing and the reach card for an outside owner (increment 1771,
+  // 9,541 measured December 11, 2026).
+  assert.isAtMost(role("c", "personal").length, 9_550);
 });
 it("tells a coordinator how to run workers on another machine and where this project's go", () => {
   const settings = {
@@ -798,6 +800,19 @@ it("makes the personal assistant route owned work and every other coordinator ac
   assert.include(assistant, "send it only after the user says yes");
   assert.notInclude(assistant, "When a request is about a product");
   assert.include(assistant, "Never add approved folders");
+  // Owners are settled before the follow-up rule and the topics (1771).
+  assert.include(assistant, "settle owners first");
+  assert.isBelow(
+    assistant.indexOf("settle owners first"),
+    assistant.indexOf("Before starting work"),
+  );
+  assert.isBelow(
+    assistant.indexOf("settle owners first"),
+    assistant.indexOf("A topic holds the user's own matters"),
+  );
+  assert.include(assistant, "studio_route_reach_propose");
+  assert.include(assistant, "never investigates, fixes or changes a project's product");
+  assert.notInclude(assistant, "Post into a project only when");
   // Repeating work becomes a routine that runs when asked and only prepares.
   assert.include(assistant, "{type:'manual'} and a brief");
   assert.include(assistant, "Turn on a cadence (monthly, daily) only when the user asks");
@@ -814,6 +829,7 @@ it("makes the personal assistant route owned work and every other coordinator ac
   assert.include(coordinator, "Never restart or revive a cancelled or stopped thread");
   assert.notInclude(coordinator, "studio_route_targets");
   assert.notInclude(coordinator, "ownThread true");
+  assert.notInclude(coordinator, "settle owners first");
   // Workers get neither.
   const worker = Workspace.projectContextText({
     projectId: "p",
@@ -823,6 +839,7 @@ it("makes the personal assistant route owned work and every other coordinator ac
     index: "",
   });
   assert.notInclude(worker, "studio_project_route");
+  assert.notInclude(worker, "settle owners first");
 });
 
 it("tells every agent its machine and to name the machine in each step the user takes", () => {

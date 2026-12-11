@@ -536,7 +536,7 @@ const ThreadLaunchTool = Tool.make("studio_thread_launch", {
 const RouteTargetsTool = Tool.make("studio_route_targets", {
   ...shared,
   description:
-    "Personal assistant coordinators only. List the projects in this environment you may hand the user's requests to: those whose folder is your own or inside a folder the user approved for you, and, when the user turned on the all-projects reach, every project they have not switched off (grantedBy names the folder or the reach). Each target has its goal, its coordinator link and its latest threads' titles and statuses, to judge which project owns a request; another project's memory is not shared. unavailable lists the other projects with why they cannot take work. Call it before studio_project_route when the owner is not already certain.",
+    "Personal assistant coordinators only. List the projects in this environment you may hand the user's requests to: those whose folder is your own or inside a folder the user approved for you, and, when the user turned on the all-projects reach, every project they have not switched off (grantedBy names the folder or the reach). Each target has its goal, the repositories its folder holds, its coordinator link and its latest threads' titles and statuses, to judge which project owns a request; another project's memory is not shared. unavailable lists the other projects with the repositories they hold and why they cannot take work, so you can still tell the user which one owns a request. Repository names are what was found on disk: a hint, never a grant. Call it before studio_project_route when the owner is not already certain.",
   // No `parameters`: an explicit Schema.Struct({}) encodes to `anyOf: [object, array]`,
   // which MCP registration refuses (see studio_worktree_status).
   success: Schema.Struct({
@@ -553,6 +553,7 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
         workspaceRoot: Schema.NullOr(Schema.String),
         grantedBy: Schema.String,
         goal: Schema.String,
+        repositories: Schema.Array(Schema.String),
         coordinatorLink: Schema.NullOr(Schema.String),
         recentThreads: Schema.Array(
           Schema.Struct({ title: Schema.String, status: Schema.String, threadLink: Schema.String }),
@@ -560,7 +561,12 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
       }),
     ),
     unavailable: Schema.Array(
-      Schema.Struct({ projectId: ProjectId, title: Schema.String, reason: Schema.String }),
+      Schema.Struct({
+        projectId: ProjectId,
+        title: Schema.String,
+        repositories: Schema.Array(Schema.String),
+        reason: Schema.String,
+      }),
     ),
   }),
   dependencies: [
@@ -575,7 +581,7 @@ const RouteTargetsTool = Tool.make("studio_route_targets", {
 const ProjectRouteTool = Tool.make("studio_project_route", {
   ...shared,
   description:
-    "Personal assistant coordinators only. Only when the user's words ask to start, change, stop or steer work in a project, hand one message the user wrote in this conversation to the coordinator of the project that owns it; that coordinator starts or reuses its own workers. A question, a review or a status request is answered in the assistant's own topic instead, and it is refused here unless userAsked quotes the user asking for that project's work. The user's message that started this turn is routed (or pass forwardMessageId for an earlier one): their words and files arrive unchanged, shown as theirs and routed by you. The project must be one studio_route_targets lists; nothing here grants a folder or account. Routing the same message to the same project again delivers it once. For a request that spans projects, route it once to each. It is sent at once only when it is the message the user just typed, that message names the project, you add no note and this turn called no other tool first; otherwise the user is shown a card with the project and the exact text, and this call is refused until they answer: end your turn, and after they answer Send repeat the call as the refusal says. Only the user answers that card. Answer the user in one line with the returned coordinatorLink copied verbatim.",
+    "Personal assistant coordinators only. When the user's words ask for work a project owns (to investigate, fix, change, ship, merge, stop or steer something in it), hand one message the user wrote in this conversation to the coordinator of that project, even when a topic of yours handled that area before; that coordinator starts or reuses its own workers. A status request, or a question you can answer without the project's code, is answered in the assistant's own conversation instead, and it is refused here unless userAsked quotes the user asking for that project's work. The user's message that started this turn is routed (or pass forwardMessageId for an earlier one): their words and files arrive unchanged, shown as theirs and routed by you. The project must be one studio_route_targets lists; nothing here grants a folder or account. Routing the same message to the same project again delivers it once. For a request that spans projects, route it once to each. It is sent at once only when it is the message the user just typed, that message names the project, you add no note and this turn called no other tool first; otherwise the user is shown a card with the project and the exact text, and this call is refused until they answer: end your turn, and after they answer Send repeat the call as the refusal says. Only the user answers that card. Answer the user in one line with the returned coordinatorLink copied verbatim.",
   parameters: Schema.Struct({
     projectId: ProjectId,
     forwardMessageId: Schema.optional(
@@ -621,7 +627,7 @@ const ProjectRouteTool = Tool.make("studio_project_route", {
 const RouteReachProposeTool = Tool.make("studio_route_reach_propose", {
   ...shared,
   description:
-    "Personal assistant coordinators only. Offer the user the all-projects reach: Persi shows them one card, in this conversation, listing every project with a tick; only they can answer it. If they approve, every ticked project becomes a route target without a folder approval, your conversations run narrow (no shell commands, writes kept in your own folder), and unticked projects are switched off for you. Call it at most once, when a route you were asked for was refused because the project's folder is outside your approved folders, then end your turn; the decision arrives as the user's answer. If the user declined the card before, this is refused: only they can raise it again, from your Environment settings. Never present the card as a formality; the user may well prefer adding one folder instead.",
+    "Personal assistant coordinators only. Offer the user the all-projects reach: Persi shows them one card, in this conversation, listing every project with a tick; only they can answer it. If they approve, every ticked project becomes a route target without a folder approval, your conversations run narrow (no shell commands, writes kept in your own folder), and unticked projects are switched off for you. Call it at most once, when the project that owns the user's request is outside your approved folders, whether studio_route_targets lists it as unavailable for that reason or a route to it was refused for it: say in one line which project owns the work, call this, and end your turn. The decision arrives as the user's answer; after an approval, route the original message with forwardMessageId. If the user declined the card before, this is refused: only they can raise it again, from your Environment settings. Never present the card as a formality; the user may well prefer adding one folder instead.",
   parameters: Schema.Struct({
     reason: Schema.String.check(Schema.isMaxLength(500)).annotate({
       description:

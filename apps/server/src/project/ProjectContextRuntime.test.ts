@@ -175,6 +175,62 @@ it.effect(
     }),
 );
 
+it.effect(
+  "puts the owner-check note after the context and before the message the person typed (1771)",
+  () =>
+    Effect.gen(function* () {
+      const asked: Array<{ projectId: string; threadId: string; words: string }> = [];
+      const received: ProviderAdapterV2TurnInput[] = [];
+      let delta = "<delta>";
+      const start = (input: ProviderAdapterV2TurnInput) =>
+        Effect.sync(() => {
+          received.push(input);
+        });
+      const native = {
+        driver: ProviderDriverKind.make("claude"),
+        startTurn: start,
+        compactThread: start,
+      } as unknown as ProviderAdapterV2SessionRuntime;
+      const runtime = withProjectContext(native, {
+        prepare: () => Effect.sync(() => ({ text: delta, accepted: Effect.void })),
+        restore: () => Effect.succeed(""),
+        ownerNote: (input) =>
+          Effect.sync(() => {
+            asked.push(input);
+            return "NOTE";
+          }),
+      });
+      const typed = "Fix the SpecWeaveCode slowness.";
+      yield* runtime.startTurn(turn(typed));
+      delta = "";
+      yield* runtime.startTurn(turn(typed));
+      assert.deepEqual(
+        received.map((input) => input.message.text),
+        [
+          `<delta>\n\nNOTE\n\nCurrent user message:\n${typed}`,
+          `NOTE\n\nCurrent user message:\n${typed}`,
+        ],
+      );
+      assert.deepEqual(asked[0], { projectId: "project", threadId: "thread", words: typed });
+      // A command, a compaction and an agent's message are never checked.
+      delta = "<delta>";
+      received.length = 0;
+      asked.length = 0;
+      yield* runtime.startTurn(turn("/goal x"));
+      yield* runtime.compactThread!(turn(typed));
+      const relayed = turn(typed);
+      yield* runtime.startTurn({
+        ...relayed,
+        message: { ...relayed.message, senderThreadId: ThreadId.make("other") },
+      });
+      assert.equal(asked.length, 0);
+      assert.deepEqual(
+        received.map((input) => input.message.text),
+        ["/goal x", typed, `<delta>\n\nCurrent user message:\n${typed}`],
+      );
+    }),
+);
+
 it.effect("keeps mixed-provider native identity independent from model settings", () =>
   Effect.gen(function* () {
     const identities: unknown[] = [];

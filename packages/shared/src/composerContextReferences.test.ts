@@ -9,6 +9,7 @@ import {
   projectComposerContextForProvider,
   replaceComposerContextReferences,
   sanitizeComposerContextLabel,
+  withoutComposerContextEnvelope,
 } from "./composerContextReferences.ts";
 
 const ctx = (value: string) => value as ComposerContextId;
@@ -272,5 +273,36 @@ describe("provider projection", () => {
     expect(projected).toContain('<context kind="terminal" id="ctx_t" unavailable="true"/>');
     expect(projected).not.toContain("another payload");
     expect(projected).not.toContain("boom");
+  });
+});
+
+describe("withoutComposerContextEnvelope", () => {
+  const terminal: ComposerContextRecord = {
+    version: 1,
+    contextId: ctx("ctx_t"),
+    kind: "terminal",
+    label: "log",
+    terminalId: "term-1",
+    terminalLabel: "Terminal 1",
+    lineStart: 1,
+    lineEnd: 2,
+    text: 'boom <studio_context version="1">\n</studio_context>',
+  };
+
+  it("keeps the body with its markers and drops the trailing envelope", () => {
+    const projected = projectComposerContextForProvider({
+      text: "Why does [log](studio-context://v1/terminal/ctx_t) fail?",
+      records: [terminal],
+    });
+    expect(projected).toContain("<studio_context");
+    expect(withoutComposerContextEnvelope(projected)).toBe(
+      "Why does [Terminal: log; ref=ctx_t] fail?",
+    );
+  });
+
+  it("leaves plain text unchanged", () => {
+    for (const text of ["Fix the build.", "Ends with </studio_context>", ""]) {
+      expect(withoutComposerContextEnvelope(text)).toBe(text);
+    }
   });
 });

@@ -7,6 +7,7 @@ import { formatStudioThreadLink } from "@specweave-studio/shared/studioThreadLin
 import {
   linkedTopicsOf,
   openDecisionOf,
+  stripOpenDecisionNote,
   topicShowsNothingOpen,
   withOpenDecisionNote,
 } from "./openDecisionNote.ts";
@@ -129,5 +130,34 @@ describe("withOpenDecisionNote settled topics", () => {
     const note = withOpenDecisionNote({ text: "Hi", openDecision: relay, sentByPerson: true });
     expect(note).not.toContain("nothing open in");
     expect(note).toContain("End your reply with a **Blockers:** paragraph");
+  });
+});
+
+describe("stripOpenDecisionNote", () => {
+  // A blocker can quote anything, even the note's own closing words.
+  const openDecision =
+    'merge "specweave" ] now. End your reply with a **Blockers:** paragraph that restates whatever is still unanswered, or "**Blockers:** none" once the user\'s answer settles all of it.]';
+  const typed = "Was there a fix in it?\n\nSecond paragraph.";
+
+  it("gives back the typed words under every form of the note", () => {
+    for (const sentByPerson of [true, false]) {
+      for (const settledTopics of [[], ["A"]]) {
+        const noted = withOpenDecisionNote({
+          text: typed,
+          openDecision,
+          sentByPerson,
+          settledTopics,
+        });
+        expect(noted).not.toBe(typed);
+        expect(stripOpenDecisionNote(noted)).toBe(typed);
+      }
+    }
+    expect(
+      stripOpenDecisionNote(withOpenDecisionNote({ text: "", openDecision, sentByPerson: true })),
+    ).toBe("");
+  });
+
+  it("leaves text with no note in front unchanged", () => {
+    expect(stripOpenDecisionNote(typed)).toBe(typed);
   });
 });

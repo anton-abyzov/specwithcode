@@ -54,6 +54,16 @@ export class ProjectContextDelivery extends Context.Service<
     readonly restore: (
       identity: ProjectContextIdentity,
     ) => Effect.Effect<string, ProjectWorkspaceError>;
+    /**
+     * The personal assistant coordinator's owner-check note for the words the
+     * person typed (1771), "" elsewhere. Outside the receipt: it is computed
+     * again for each message, so no section revision changes.
+     */
+    readonly ownerNote?: (input: {
+      readonly projectId: ProjectId;
+      readonly threadId: ThreadId;
+      readonly words: string;
+    }) => Effect.Effect<string>;
   }
 >()("specweave-studio/project/ProjectContextDelivery") {}
 
@@ -189,6 +199,8 @@ const make = Effect.gen(function* () {
     );
   return ProjectContextDelivery.of({
     prepare,
+    ownerNote: ({ projectId, threadId, words }) =>
+      workspace.assistantOwnerNote(projectId, threadId, words),
     // Hook delivery is deliberately not an acceptance receipt. A crash/compaction race may
     // restore context once more on the next real prompt, but never replays user work.
     restore: ({ projectId, threadId, ...identity }) =>
