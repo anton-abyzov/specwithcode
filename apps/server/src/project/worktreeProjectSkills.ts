@@ -599,7 +599,7 @@ export const resetWorktreeProjectSkillsMemo = () => {
 
 /**
  * Runs `ensureWorktreeProjectSkills` for a thread folder at most a few seconds
- * and never fails: the launch or turn goes on either way. A folder is passed
+ * and never fails: the turn goes on either way. A folder is passed
  * over while the project's skill roots stay as they were at its last finished
  * pass; a pass that failed or ran out of time is tried again on the next turn.
  */

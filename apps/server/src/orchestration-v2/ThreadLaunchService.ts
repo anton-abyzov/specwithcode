@@ -84,7 +84,6 @@ import type * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "./ProviderFailure.ts";
 import { randomUuidV4 } from "./RandomUuid.ts";
 import { seedLaunchBinding } from "../project/launchIncrement.ts";
-import { linkProjectSkillsOnce } from "../project/worktreeProjectSkills.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 export type ThreadLaunchWorkspaceStrategy =
@@ -814,7 +813,6 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
       }
       workspaceRecorded = true;
-      yield* linkProjectSkillsOnce(project.workspaceRoot, worktreePath);
       if (input.increment !== undefined) {
         const increment = input.increment;
         yield* Effect.promise(() =>
