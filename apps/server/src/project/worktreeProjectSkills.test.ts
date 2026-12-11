@@ -5,10 +5,12 @@ import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { git } from "./incrementCopies.testkit.ts";
 import {
   ensureWorktreeProjectSkills,
+  linkProjectSkillsBeforeSession,
   linkProjectSkillsOnce,
   resetWorktreeProjectSkillsMemo,
   SKILL_LINK_IGNORE_TAG,
@@ -467,17 +469,18 @@ describe("linkProjectSkillsOnce", () => {
   it.effect("never runs for the project folder or a missing path, and never fails", () =>
     Effect.gen(function* () {
       const project = yield* Effect.promise(scratch);
+      const thread = yield* Effect.promise(scratch);
       yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "one"));
       const calls: string[] = [];
       const fake = (input: WorktreeProjectSkillsInput) => {
         calls.push(input.worktree);
         return Promise.reject(new Error("broken"));
       };
-      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      yield* linkProjectSkillsOnce(project, thread, fake);
       yield* linkProjectSkillsOnce(project, project, fake);
       yield* linkProjectSkillsOnce(null, "/other", fake);
       yield* linkProjectSkillsOnce(project, undefined, fake);
-      expect(calls).toEqual(["/thread"]);
+      expect(calls).toEqual([thread]);
     }),
   );
 
@@ -503,6 +506,7 @@ describe("linkProjectSkillsOnce", () => {
   it.effect("tries a failed pass again and runs again once the project's skills change", () =>
     Effect.gen(function* () {
       const project = yield* Effect.promise(scratch);
+      const thread = yield* Effect.promise(scratch);
       yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "one"));
       const calls: string[] = [];
       let fail = true;
@@ -510,14 +514,14 @@ describe("linkProjectSkillsOnce", () => {
         calls.push(input.worktree);
         return fail ? Promise.reject(new Error("broken")) : Promise.resolve();
       };
-      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      yield* linkProjectSkillsOnce(project, thread, fake);
       fail = false;
-      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      yield* linkProjectSkillsOnce(project, thread, fake);
       // Finished, and nothing changed since.
-      yield* linkProjectSkillsOnce(project, "/thread", fake);
-      expect(calls).toEqual(["/thread", "/thread"]);
+      yield* linkProjectSkillsOnce(project, thread, fake);
+      expect(calls).toEqual([thread, thread]);
       yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "two"));
-      yield* linkProjectSkillsOnce(project, "/thread", fake);
+      yield* linkProjectSkillsOnce(project, thread, fake);
       expect(calls).toHaveLength(3);
     }),
   );
@@ -544,6 +548,61 @@ describe("linkProjectSkillsOnce", () => {
       // A finished pass is remembered.
       yield* linkProjectSkillsOnce(project, worktree, pass);
       expect(linked).toHaveLength(2);
+    }),
+  );
+  it.effect(
+    "does not count a missing thread folder as handled, and runs again for a remade one",
+    () =>
+      Effect.gen(function* () {
+        const project = yield* Effect.promise(scratch);
+        yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "one"));
+        const parent = yield* Effect.promise(scratch);
+        const thread = NodePath.join(parent, "thread");
+        const calls: string[] = [];
+        const fake = (input: WorktreeProjectSkillsInput) => {
+          calls.push(input.worktree);
+          return Promise.resolve();
+        };
+        // Not there yet: nothing runs and nothing is remembered.
+        yield* linkProjectSkillsOnce(project, thread, fake);
+        expect(calls).toEqual([]);
+        yield* Effect.promise(() => NodeFSP.mkdir(thread));
+        yield* linkProjectSkillsOnce(project, thread, fake);
+        yield* linkProjectSkillsOnce(project, thread, fake);
+        expect(calls).toEqual([thread]);
+        // Removed and made again at the same path: a new folder, so it runs again.
+        yield* Effect.promise(() => NodeFSP.rm(thread, { recursive: true }));
+        yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(parent, "spacer")));
+        yield* Effect.promise(() => NodeFSP.mkdir(thread));
+        yield* linkProjectSkillsOnce(project, thread, fake);
+        expect(calls).toEqual([thread, thread]);
+      }),
+  );
+});
+
+describe("linkProjectSkillsBeforeSession", () => {
+  it.effect("reads the project only for a turn with a folder, and never fails", () =>
+    Effect.gen(function* () {
+      const read: string[] = [];
+      const none = (id: string) => {
+        read.push(id);
+        return Effect.succeed(Option.none<{ readonly workspaceRoot: string | null }>());
+      };
+      const broken = (id: string) => {
+        read.push(id);
+        return Effect.fail({ _tag: "StoreDown" } as const);
+      };
+      const folderless = (id: string) => {
+        read.push(id);
+        return Effect.succeed(Option.some({ workspaceRoot: null }));
+      };
+      yield* linkProjectSkillsBeforeSession(none, "a", undefined);
+      yield* linkProjectSkillsBeforeSession(none, "b", "");
+      expect(read).toEqual([]);
+      yield* linkProjectSkillsBeforeSession(none, "c", "/thread");
+      yield* linkProjectSkillsBeforeSession(broken, "d", "/thread");
+      yield* linkProjectSkillsBeforeSession(folderless, "e", "/thread");
+      expect(read).toEqual(["c", "d", "e"]);
     }),
   );
 });

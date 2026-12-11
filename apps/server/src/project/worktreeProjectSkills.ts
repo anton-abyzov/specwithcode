@@ -29,6 +29,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { nodePath as NodePath } from "../nodePath.ts";
 import { worktreeSetManifestPath } from "../worktreeSet.ts";
@@ -611,12 +612,21 @@ export const linkProjectSkillsOnce = (
   Effect.gen(function* () {
     if (typeof projectRoot !== "string" || typeof worktree !== "string") return;
     if (worktree === projectRoot || runningFolders.has(worktree)) return;
-    const fingerprint = yield* Effect.promise(() =>
+    const skills = yield* Effect.promise(() =>
       projectSkillsFingerprint(projectRoot).catch(() => null),
     );
-    if (fingerprint !== null && handledFolders.get(worktree) === fingerprint) return;
     // No skill folder in the project: nothing to link, so no git process is started.
-    if (fingerprint !== null && !hasProjectSkillEntries(fingerprint)) return;
+    if (skills !== null && !hasProjectSkillEntries(skills)) return;
+    // A folder that is not there yet is not handled: it is tried again once it exists.
+    const folder = yield* Effect.promise(() => stat(worktree));
+    if (folder === null || !folder.isDirectory()) return;
+    // The folder's own identity is part of what was handled, so a thread folder
+    // removed and made again at the same path gets its links again.
+    const fingerprint =
+      skills === null
+        ? null
+        : `${skills}\nfolder:${folder.dev}:${folder.ino}:${folder.birthtimeMs}`;
+    if (fingerprint !== null && handledFolders.get(worktree) === fingerprint) return;
     const platform = yield* HostProcessPlatform;
     runningFolders.add(worktree);
     const pass = Promise.resolve()
@@ -630,3 +640,23 @@ export const linkProjectSkillsOnce = (
     );
     if (finished && fingerprint !== null) handledFolders.set(worktree, fingerprint);
   });
+
+/**
+ * `linkProjectSkillsOnce` for a turn that is about to open its provider
+ * session, with the project read by id. A project that cannot be read is
+ * passed over: the turn goes on.
+ */
+export const linkProjectSkillsBeforeSession = <Id, E, R>(
+  readProject: (
+    id: Id,
+  ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string | null }>, E, R>,
+  projectId: Id,
+  cwd: string | null | undefined,
+) =>
+  typeof cwd !== "string" || cwd === ""
+    ? Effect.void
+    : readProject(projectId).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+        Effect.flatMap((project) => linkProjectSkillsOnce(project?.workspaceRoot, cwd)),
+      );
