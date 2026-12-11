@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
+import { windowAppliesToModel } from "@specweave-studio/shared/usageWindows";
 import {
   antigravityPlanLabel,
   attachAntigravityModelSlugs,
   parseAntigravityQuota,
+  parseAntigravityUsageJson,
   supportsAntigravityUsageCommand,
 } from "./antigravityUsageLimits.ts";
 
@@ -136,5 +138,167 @@ describe("Antigravity usage", () => {
       "Example Model B",
     ]);
     expect(attachAntigravityModelSlugs(limits, [])).toBe(limits);
+  });
+
+  // The groups and buckets of a real `agy usage --json` answer (December 11, 2026).
+  const cliUsage = {
+    conversation_id: "",
+    status: "SUCCESS",
+    num_turns: 0,
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            description:
+              "Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon)",
+            buckets: [
+              {
+                id: "gemini-weekly",
+                name: "Weekly Limit Remaining",
+                window: "weekly",
+                remaining_fraction: 0.8726955056190491,
+                reset_time: "2026-12-17T16:30:34Z",
+              },
+              {
+                id: "gemini-5h",
+                name: "Five Hour Limit Remaining",
+                window: "5h",
+                remaining_fraction: 0.922714114189148,
+                reset_time: "2026-12-11T19:21:50Z",
+              },
+            ],
+          },
+          {
+            name: "Claude and GPT models",
+            description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+            buckets: [
+              {
+                id: "3p-weekly",
+                name: "Weekly Limit Remaining",
+                window: "weekly",
+                remaining_fraction: 1,
+              },
+              {
+                id: "3p-5h",
+                name: "Five Hour Limit Remaining",
+                window: "5h",
+                remaining_fraction: 1,
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const cliModels = [
+    { slug: "gemini-4-neon", name: "Gemini 4 Neon", aliases: ["antigravity-default"] },
+    { slug: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+    { slug: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)" },
+    { slug: "claude-opus-5-5", name: "Claude Opus 5.5" },
+    { slug: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+  ];
+
+  it("reads the CLI's JSON groups into windows bound to each group's models", () => {
+    const limits = parseAntigravityUsageJson(JSON.stringify(cliUsage), checkedAt);
+    expect(limits.unavailable).toBeUndefined();
+    expect(limits.windows).toHaveLength(4);
+    expect(limits.windows).toEqual(
+      expect.arrayContaining([
+        {
+          id: "Gemini%20Models/gemini-weekly",
+          kind: "weekly",
+          windowDurationMins: 10_080,
+          modelScope: "Gemini Models",
+          label: "Gemini Models: Weekly",
+          modelIds: [
+            "Gemini 4 Neon",
+            "Gemini 4 Carbon",
+            "Gemini 4 Hydrogen",
+            "Orchestrator (Neon)",
+            "Orchestrator (Carbon)",
+            "Orchestrator (Argon)",
+          ],
+          usedPercent: 13,
+          resetsAt: "2026-12-17T16:30:34.000Z",
+        },
+        expect.objectContaining({
+          id: "Gemini%20Models/gemini-5h",
+          kind: "session",
+          windowDurationMins: 300,
+          label: "Gemini Models: Five Hour",
+          usedPercent: 8,
+          resetsAt: "2026-12-11T19:21:50.000Z",
+        }),
+        {
+          id: "Claude%20and%20GPT%20models/3p-5h",
+          kind: "session",
+          windowDurationMins: 300,
+          modelScope: "Claude and GPT models",
+          label: "Claude and GPT models: Five Hour",
+          modelIds: ["Claude Opus 5.5", "Claude Sonnet 5.5"],
+          usedPercent: 0,
+        },
+      ]),
+    );
+    const mapped = attachAntigravityModelSlugs(limits, cliModels);
+    const claude = mapped.windows.find((window) => window.id.endsWith("/3p-5h"))!;
+    const gemini = mapped.windows.find((window) => window.id.endsWith("/gemini-5h"))!;
+    for (const slug of ["claude-opus-5-5", "claude-sonnet-5-5"]) {
+      expect(windowAppliesToModel(claude, slug)).toBe(true);
+      expect(windowAppliesToModel(gemini, slug)).toBe(false);
+    }
+    for (const slug of ["gemini-4-neon", "antigravity-default", "gemini-pro-orchestrator"]) {
+      expect(windowAppliesToModel(gemini, slug)).toBe(true);
+      expect(windowAppliesToModel(claude, slug)).toBe(false);
+    }
+    // With no model named, neither group caps the source.
+    expect(windowAppliesToModel(claude, undefined)).toBe(false);
+  });
+
+  it("binds a CLI group that lists no members to no model", () => {
+    const [group] = cliUsage.command.data.groups.slice(1);
+    const limits = parseAntigravityUsageJson(
+      JSON.stringify({
+        command: { data: { groups: [{ ...group, description: "Shared limits." }] } },
+      }),
+      checkedAt,
+    );
+    expect(limits.windows).toHaveLength(2);
+    for (const window of limits.windows) {
+      expect(window.modelIds).toEqual([]);
+      for (const slug of ["claude-opus-5-5", "gemini-4-neon", undefined]) {
+        expect(windowAppliesToModel(window, slug)).toBe(false);
+      }
+    }
+  });
+
+  it("treats unreadable CLI output and invalid buckets as usage unknown", () => {
+    for (const output of [
+      "",
+      "not json",
+      JSON.stringify({ status: "ERROR" }),
+      JSON.stringify({
+        command: {
+          data: {
+            groups: [
+              {
+                name: "Gemini Models",
+                buckets: [
+                  { name: "Weekly", window: "weekly", remaining_fraction: 1.5 },
+                  { name: "Five Hour", window: "5h", remaining_fraction: "0.5" },
+                  { window: "weekly", remaining_fraction: Number.NaN },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    ]) {
+      const limits = parseAntigravityUsageJson(output, checkedAt);
+      expect(limits.windows).toEqual([]);
+      expect(limits.unavailable?.reason).toBe("probeFailed");
+    }
   });
 });

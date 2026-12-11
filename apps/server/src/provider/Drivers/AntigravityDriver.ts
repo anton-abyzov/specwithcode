@@ -23,10 +23,13 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import type { AvailableCommand, SessionConfigOption } from "@specweave-studio/effect-acp/compat";
+import type { ServerProviderUsageLimits } from "@specweave-studio/contracts";
 import {
   ANTIGRAVITY_USAGE_MIN_VERSION,
+  parseAntigravityUsageJson,
   supportsAntigravityUsageCommand,
 } from "../antigravityUsageLimits.ts";
 import type { AcpError } from "@specweave-studio/effect-acp/errors";
@@ -60,7 +63,11 @@ import {
   makeAntigravityAcpRuntime,
   type AntigravityAcpRuntimeInput,
 } from "../acp/AntigravityAcpSupport.ts";
-import type { AcpSessionRuntime, AcpSessionRuntimeStartResult } from "../acp/AcpSessionRuntime.ts";
+import type {
+  AcpSessionRuntime,
+  AcpSessionRuntimeStartResult,
+  AcpSpawnInput,
+} from "../acp/AcpSessionRuntime.ts";
 import type { ServerProviderDraft } from "../providerSnapshot.ts";
 import {
   removeAntigravityRuntimeTempDirs,
@@ -147,6 +154,9 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         : "bundle";
       // Session modes follow the program that actually started.
       let runtimeLauncher = launcher;
+      // The CLI's quota command, set when a CLI session is prepared. Its
+      // content depends only on this instance, so the latest one serves all.
+      let cliUsageCommand: Omit<AcpSpawnInput, "cwd"> | undefined;
       const directories = yield* resolveAntigravityInstanceDirectories(
         serverConfig.stateDir,
         instanceId,
@@ -272,6 +282,20 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
                 ),
               ),
         );
+        if (executable.launcher === "cli") {
+          // `agy usage` takes no --gemini-dir: quota belongs to the machine's
+          // sign-in, which the CLI reaches through HOME as a session does.
+          // The profile's own temp folder outlives this runtime's, and the
+          // command reads no workspace.
+          const { cwd: _cwd, ...usage } = buildAntigravityAcpSpawnInput({
+            installation: executable,
+            profile,
+            cwd: profile.geminiHome,
+            baseEnv: processEnvironment,
+            auth,
+          });
+          cliUsageCommand = { ...usage, args: ["usage", "--json"] };
+        }
         const runtime = yield* makeAntigravityAcpRuntime({
           ...input,
           authMethod: auth.authMethod,
@@ -349,6 +373,33 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         };
       });
 
+      // Reads quota without a model turn. Any failure is "usage unknown".
+      const readCliUsage = (command: Omit<AcpSpawnInput, "cwd">) =>
+        Effect.gen(function* () {
+          const child = yield* spawner.spawn(
+            ChildProcess.make(command.command, command.args, {
+              ...(command.env ? { env: command.env } : {}),
+              extendEnv: command.extendEnv ?? true,
+              shell: false,
+            }),
+          );
+          const [output, , exitCode] = yield* Effect.all(
+            [
+              child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+              child.stderr.pipe(Stream.runDrain),
+              child.exitCode,
+            ],
+            { concurrency: "unbounded" },
+          );
+          if (Number(exitCode) !== 0 || output.length > 1_048_576) return undefined;
+          return parseAntigravityUsageJson(output, DateTime.formatIso(yield* DateTime.now));
+        }).pipe(
+          Effect.scoped,
+          Effect.timeoutOption("10 seconds"),
+          Effect.map(Option.getOrUndefined),
+          Effect.orElseSucceed(() => undefined),
+        );
+
       const publishCatalog = (
         started: AcpSessionRuntimeStartResult,
         runtime: Pick<AcpSessionRuntime["Service"], "getEvents" | "drainEvents" | "prompt">,
@@ -373,10 +424,17 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             return Effect.void;
           }).pipe(Effect.forkScoped);
           let quotaNote: string | undefined;
+          let limits: ServerProviderUsageLimits | undefined;
           const readQuota = Effect.gen(function* () {
             yield* runtime.drainEvents;
             if (!antigravityAuthUsesBrowser(auth.authMethod)) {
               quotaNote = "Google reports quota only for a Google account sign-in, not an API key.";
+              return undefined;
+            }
+            // The CLI reports quota through its own command, never a prompt.
+            if (runtimeLauncher === "cli") {
+              limits = cliUsageCommand ? yield* readCliUsage(cliUsageCommand) : undefined;
+              if (!limits) quotaNote = "The Antigravity CLI did not report quota.";
               return undefined;
             }
             if (!supportsAntigravityUsageCommand(started.initializeResult, true)) {
@@ -403,6 +461,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             readQuota.pipe(
               Effect.map((report) => ({
                 ...(report !== undefined ? { report } : {}),
+                ...(limits ? { limits } : {}),
                 ...(quotaNote ? { quotaNote } : {}),
                 ...(commands ? { commands } : {}),
                 ...(configOptions ? { configOptions } : {}),

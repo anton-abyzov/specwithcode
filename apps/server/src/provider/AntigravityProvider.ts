@@ -7,6 +7,7 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
+  type ServerProviderUsageLimits,
 } from "@specweave-studio/contracts";
 import { createModelCapabilities } from "@specweave-studio/shared/model";
 import * as DateTime from "effect/DateTime";
@@ -378,6 +379,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     cwd?: string,
     readCatalog?: Effect.Effect<{
       readonly report?: string;
+      /** Limits the Antigravity CLI's `agy usage --json` already parsed. */
+      readonly limits?: ServerProviderUsageLimits;
       /** Why no `/usage` report was read, for the unavailable message. */
       readonly quotaNote?: string;
       readonly commands?: ReadonlyArray<EffectAcpSchema.AvailableCommand>;
@@ -413,10 +416,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           : started.sessionSetupResult,
         latestAvailableModels,
       );
-      const observed =
-        catalog?.report === undefined
+      const read =
+        catalog?.limits ??
+        (catalog?.report === undefined
           ? undefined
-          : attachAntigravityModelSlugs(parseAntigravityQuota(catalog.report, updatedAt), models);
+          : parseAntigravityQuota(catalog.report, updatedAt));
+      const observed = read ? attachAntigravityModelSlugs(read, models) : undefined;
       // A failed or skipped read cannot renew the observation time of a prior balance.
       // A session that read nothing (an ordinary turn, or the first after a
       // restart) says nothing about quota: it is unread, not unsupported, so

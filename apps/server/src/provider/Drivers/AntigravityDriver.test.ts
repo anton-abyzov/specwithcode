@@ -55,6 +55,59 @@ const blockedCredentialKeys = new Set([
   "GOOGLE_GENAI_USE_VERTEXAI",
 ]);
 
+// The shape of a real `agy usage --json` answer, with the mock agent's models.
+const cliUsageJson = JSON.stringify({
+  conversation_id: "",
+  status: "SUCCESS",
+  num_turns: 0,
+  command: {
+    name: "usage",
+    data: {
+      groups: [
+        {
+          name: "Gemini Models",
+          description: "Models within this group: Gemini Test Low, Gemini Test High",
+          buckets: [
+            {
+              id: "gemini-weekly",
+              name: "Weekly Limit Remaining",
+              window: "weekly",
+              remaining_fraction: 0.8726955056190491,
+              reset_time: "2031-03-07T10:45:00Z",
+            },
+            {
+              id: "gemini-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remaining_fraction: 0.922714114189148,
+              reset_time: "2031-03-03T02:15:00Z",
+            },
+          ],
+        },
+        {
+          name: "Claude and GPT models",
+          description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+          buckets: [
+            {
+              id: "3p-weekly",
+              name: "Weekly Limit Remaining",
+              window: "weekly",
+              remaining_fraction: 1,
+            },
+            {
+              id: "3p-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remaining_fraction: 0,
+              reset_time: "2031-03-03T01:30:00Z",
+            },
+          ],
+        },
+      ],
+    },
+  },
+});
+
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
@@ -65,7 +118,11 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readonly enabled?: boolean;
     readonly usageFixture?: boolean;
     /** Run the Antigravity CLI launcher, named `agy`, instead of the bundle. */
-    readonly cli?: { readonly signedOut?: boolean };
+    readonly cli?: {
+      readonly signedOut?: boolean;
+      /** What `agy usage --json` prints and its exit code. */
+      readonly usage?: { readonly output: string; readonly exitCode?: number };
+    };
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -128,14 +185,18 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   // "Authentication required" until something authenticates.
   const makeCliExecutable = Effect.fn("AntigravityDriverTest.makeCliExecutable")(function* (
     signedOutCli: boolean,
+    usage: { readonly output: string; readonly exitCode?: number },
   ) {
     const directory = path.join(root, "cli");
     const executablePath = path.join(directory, "agy");
+    const usagePath = path.join(directory, "usage.json");
     yield* fs.makeDirectory(directory, { recursive: true });
+    yield* fs.writeFileString(usagePath, usage.output);
     yield* fs.writeFileString(
       executablePath,
       [
         "#!/bin/sh",
+        `if [ "$1" = usage ]; then cat ${shellQuote(usagePath)}; exit ${usage.exitCode ?? 0}; fi`,
         ...(signedOutCli ? ["export STUDIO_ACP_REQUIRE_AUTH=1"] : []),
         `exec ${shellQuote(nodePath)} ${shellQuote(mockAgentPath)} "$@"`,
         "",
@@ -150,7 +211,12 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       managedVersionDirectory: null,
     } satisfies AntigravityInstallation.AntigravityCliExecutable;
   });
-  const cli = options.cli ? yield* makeCliExecutable(options.cli.signedOut === true) : undefined;
+  const cli = options.cli
+    ? yield* makeCliExecutable(
+        options.cli.signedOut === true,
+        options.cli.usage ?? { output: cliUsageJson },
+      )
+    : undefined;
   const controls: {
     selected: AntigravityInstallation.AntigravityExecutable;
     failResolution: boolean;
@@ -649,6 +715,63 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(launch?.args).toEqual(["acp", "--gemini-dir", h.profileDirectory]);
         expect(launch?.harnessPath).toBeUndefined();
         yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a CLI refresh reads quota from `agy usage --json` without a prompt",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ enabled: true, cli: {} });
+        yield* h.refresh();
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.usageLimits?.unavailable).toBeUndefined();
+        const windows = snapshot.usageLimits?.windows ?? [];
+        expect(windows).toHaveLength(4);
+        // Each group binds only to its own members; the Gemini names gain the
+        // session's slugs.
+        expect(windows.find((window) => window.id === "Gemini%20Models/gemini-5h")).toMatchObject({
+          kind: "session",
+          usedPercent: 8,
+          resetsAt: "2031-03-03T02:15:00.000Z",
+          modelIds: expect.arrayContaining([
+            "Gemini Test Low",
+            "gemini-test-low",
+            "gemini-test-high",
+          ]),
+        });
+        expect(
+          windows.find((window) => window.id === "Claude%20and%20GPT%20models/3p-5h"),
+        ).toMatchObject({
+          usedPercent: 100,
+          modelIds: ["Claude Opus 5.5", "Claude Sonnet 5.5"],
+        });
+        const requests = (yield* h.readRequests).map((request) => request.method);
+        expect(requests).not.toContain("session/prompt");
+        const usage = h.launches.filter((entry) => entry.args[0] === "usage");
+        expect(usage.map((entry) => entry.args)).toEqual([["usage", "--json"]]);
+        expect(usage[0]?.extendEnv).toBe(false);
+        expect(usage[0]?.credentialKeys).toEqual([]);
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a failed or unreadable CLI usage read leaves quota unknown and the provider ready",
+    () =>
+      Effect.gen(function* () {
+        for (const usage of [{ output: cliUsageJson, exitCode: 1 }, { output: "not json" }]) {
+          const h = yield* makeHarness({ enabled: true, cli: { usage } });
+          yield* h.refresh();
+          const snapshot = yield* h.instance.snapshot.getSnapshot;
+          expect(snapshot.status).toBe("ready");
+          expect(snapshot.auth.status).toBe("authenticated");
+          expect(snapshot.usageLimits?.windows).toEqual([]);
+          expect(snapshot.usageLimits?.unavailable).toBeDefined();
+          expect(
+            (yield* h.readRequests).filter((request) => request.method === "session/prompt"),
+          ).toEqual([]);
+        }
       }).pipe(Effect.scoped),
   );
 
