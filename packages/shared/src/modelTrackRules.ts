@@ -44,6 +44,7 @@ import {
   type UsageUnknownReason,
   usageUnknownReason,
 } from "./providerFallback.ts";
+import { providerUsageReading } from "./providerUsageReading.ts";
 
 export type SourceState = "ready" | "limited" | "sign-in" | "not-installed" | "not-ready";
 
@@ -51,24 +52,38 @@ export interface SourceStatus {
   readonly state: SourceState;
   /** When a limited source has room again, when the provider says. */
   readonly until: number | null;
+  /**
+   * A spent source that still runs its included models (Copilot's premium
+   * requests used up). It stays limited: premium models are refused there.
+   */
+  readonly stillRuns: boolean;
 }
 
-/** Whether `provider` can run `model` now, and what stands in the way when it cannot. */
+/**
+ * Whether `provider` can run `model` now, and what stands in the way when it
+ * cannot. A spent limit and its reset come from the shared usage reading, so
+ * this chip and the provider card never disagree. Only an account-wide or
+ * model-matched spend counts: a spent model group (one Antigravity quota)
+ * does not stop the whole source.
+ */
 export function sourceStatus(
   provider: ServerProvider,
   nowMs: number,
   model?: string | undefined,
 ): SourceStatus {
-  if (!provider.installed) return { state: "not-installed", until: null };
-  if (provider.auth.status === "unauthenticated") return { state: "sign-in", until: null };
-  const used = providerUsedPercent(provider, nowMs, model);
-  if (used !== null && used >= 100)
-    return { state: "limited", until: usageResetAt(provider, 100, nowMs, model) };
+  if (!provider.installed) return { state: "not-installed", until: null, stillRuns: false };
+  if (provider.auth.status === "unauthenticated")
+    return { state: "sign-in", until: null, stillRuns: false };
+  const reading = providerUsageReading(provider, nowMs, model);
+  if (reading.kind === "spent" && reading.scope === null)
+    return { state: "limited", until: reading.resetsAt, stillRuns: reading.stillRuns };
   if (!canTakeTurn(provider, model)) {
     const until = usageResetAt(provider, 100, nowMs, model);
-    return until === null ? { state: "not-ready", until: null } : { state: "limited", until };
+    return until === null
+      ? { state: "not-ready", until: null, stillRuns: false }
+      : { state: "limited", until, stillRuns: false };
   }
-  return { state: "ready", until: null };
+  return { state: "ready", until: null, stillRuns: false };
 }
 
 /** Why a source is never picked on its own, or null when it may be. */

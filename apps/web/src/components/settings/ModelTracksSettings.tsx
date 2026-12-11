@@ -157,10 +157,14 @@ const SOURCE_REFUSALS: Record<SourceMoveRefusal, string> = {
   "into-held": "Sources picked automatically stay above the ones that are not.",
 };
 
-function statusChip(
-  status: SourceStatus,
-  tx: Tx,
-): { readonly label: string; readonly variant: "success" | "warning" | "outline" } {
+/** A chip, and for a spent source that still runs its included models, the note that says so. */
+interface StatusChip {
+  readonly label: string;
+  readonly variant: "success" | "warning" | "outline";
+  readonly note?: string | undefined;
+}
+
+function statusChip(status: SourceStatus, tx: Tx): StatusChip {
   switch (status.state) {
     case "ready":
       return { label: tx("Ready"), variant: "success" };
@@ -171,6 +175,7 @@ function statusChip(
             ? tx("Limit reached")
             : `${tx("Limit until")} ${clock(status.until)}`,
         variant: "warning",
+        note: status.stillRuns ? tx("included models still run") : undefined,
       };
     case "sign-in":
       return { label: tx("Sign in"), variant: "warning" };
@@ -179,6 +184,20 @@ function statusChip(
     case "not-ready":
       return { label: tx("Not ready"), variant: "outline" };
   }
+}
+
+/** The chip's words with its note, for labels and tooltips. */
+const chipText = (chip: StatusChip) => (chip.note ? `${chip.label}, ${chip.note}` : chip.label);
+
+/** The chip, its note on hover and read out after the label. */
+function StatusBadge(props: { readonly chip: StatusChip }) {
+  const { chip } = props;
+  return (
+    <Badge variant={chip.variant} size="sm" title={chip.note}>
+      {chip.label}
+      {chip.note ? <span className="sr-only">{`, ${chip.note}`}</span> : null}
+    </Badge>
+  );
 }
 
 /** What the top entry of each track is for; the entries under it are its fallbacks. */
@@ -483,15 +502,15 @@ function TrackRouteChain(props: {
       </p>
     );
   }
-  const chip = (source: TrackSource) =>
+  const chip = (source: TrackSource): StatusChip =>
     source.used && source.usage !== null && source.status.state === "ready"
-      ? { label: tx("Usage unknown"), variant: "outline" as const }
+      ? { label: tx("Usage unknown"), variant: "outline" }
       : statusChip(source.status, tx);
   const [first, ...rest] = row.sources;
   const firstChip = chip(first!);
   const hold = holdNote(first!, props.track, tx);
   const chainLabel = row.sources
-    .map((source) => `${props.sourceName(source.provider)} ${chip(source).label}`)
+    .map((source) => `${props.sourceName(source.provider)} ${chipText(chip(source))}`)
     .join(` ${tx("then")} `);
   return (
     <div className="mt-0.5 min-w-0">
@@ -501,9 +520,7 @@ function TrackRouteChain(props: {
       >
         <SourceIcon provider={first!.provider} name={props.sourceName(first!.provider)} />
         <span className="truncate text-foreground">{props.sourceName(first!.provider)}</span>
-        <Badge variant={firstChip.variant} size="sm">
-          {firstChip.label}
-        </Badge>
+        <StatusBadge chip={firstChip} />
         {hold !== null ? (
           <Badge variant="warning" size="sm">
             {hold}
@@ -535,7 +552,7 @@ function TrackRouteChain(props: {
                       )}
                     />
                   </TooltipTrigger>
-                  <TooltipPopup side="top">{`${name}: ${chip(source).label}`}</TooltipPopup>
+                  <TooltipPopup side="top">{`${name}: ${chipText(chip(source))}`}</TooltipPopup>
                 </Tooltip>
               );
             })}
@@ -582,9 +599,7 @@ function TrackRouteChain(props: {
                   <span className="min-w-0 flex-1 truncate text-xs text-foreground">
                     {props.sourceName(source.provider)}
                   </span>
-                  <Badge variant={status.variant} size="sm">
-                    {status.label}
-                  </Badge>
+                  <StatusBadge chip={status} />
                   {sourceHold !== null ? (
                     <Badge variant="warning" size="sm">
                       {sourceHold}
@@ -1067,9 +1082,11 @@ function SourcesCard(props: {
               <SourceIcon provider={row.provider} name={name} />
               <div className="min-w-0 flex-1">
                 <span className="truncate text-sm font-medium">{name}</span>
-                <p className="text-xs text-muted-foreground">{sourceKind(row, tx)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {chip.note ? `${sourceKind(row, tx)} · ${chip.note}` : sourceKind(row, tx)}
+                </p>
               </div>
-              <Badge variant={chip.variant} size="sm">
+              <Badge variant={chip.variant} size="sm" title={chip.note}>
                 {chip.label}
               </Badge>
             </SortableOrderRow>

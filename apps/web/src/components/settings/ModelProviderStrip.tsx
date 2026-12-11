@@ -1,4 +1,7 @@
+import { ProviderInstanceId } from "@specweave-studio/contracts";
+import { readsUsageOnDemand } from "@specweave-studio/shared/providerUsageReading";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -7,9 +10,11 @@ import {
   deriveProviderInstanceEntries,
 } from "../../providerInstances";
 import type { EnvironmentPresentation } from "../../state/environments";
-import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { overviewProviders, type OverviewProvider } from "./modelOverview.logic";
+import { CardHint, ProviderUsageLine } from "./ProviderUsageLine";
 import { useRelativeTimeTick } from "./settingsLayout";
 import { useScopedSettings } from "./useScopedSettings";
 
@@ -18,40 +23,15 @@ const SIGN_IN_WORDS: Record<OverviewProvider["signIn"], string> = {
   "sign-in": "Sign in needed",
   "not-installed": "Not installed",
   off: "Off",
+  ready: "Ready",
   unknown: "Sign-in not checked yet",
 };
 
-function UsageBar({ percent }: { readonly percent: number | null }) {
-  const tx = useTx();
-  if (percent === null) {
-    return (
-      <span className="w-28 text-end text-xs text-muted-foreground">{tx("Usage unknown")}</span>
-    );
-  }
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-  return (
-    <span
-      className="flex w-28 shrink-0 items-center gap-2"
-      aria-label={tx("{percent}% used", { percent: clamped })}
-    >
-      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-        <span
-          className={cn(
-            "block h-full rounded-full",
-            clamped >= 90 ? "bg-destructive" : clamped >= 75 ? "bg-warning" : "bg-success",
-          )}
-          style={{ width: `${clamped}%` }}
-        />
-      </span>
-      <span className="w-9 text-end text-xs tabular-nums text-muted-foreground">{clamped}%</span>
-    </span>
-  );
-}
-
 /**
  * The top of Models > Tracks (1709): each provider on this machine with its
- * sign-in and how much of its limit is used, so the order below is set with
- * the room each source has in view. Providers that are off fold into one
+ * sign-in and its usage reading (1804: room, a spent limit, a balance or why
+ * none is reported), so the order below is set with the room each source has
+ * in view. On-demand readers with nothing read yet are asked once per mount. Providers that are off fold into one
  * line; Providers is where any of them is set up.
  */
 export function ModelProviderStrip(props: { readonly environment: EnvironmentPresentation }) {
@@ -70,39 +50,75 @@ export function ModelProviderStrip(props: { readonly environment: EnvironmentPre
   const all = overviewProviders(providers, nowMs);
   const shown = all.filter((entry) => entry.signIn !== "off" && entry.signIn !== "not-installed");
   const hidden = all.length - shown.length;
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  // Antigravity reads usage only when asked: ask once per provider per mount,
+  // keyed so a re-render or a read that comes back empty never repeats it.
+  const asked = useRef(new Set<string>());
+  const environmentId = environment.environmentId;
+  const toAsk = shown
+    .filter((entry) => entry.reading.kind === "not-read" && readsUsageOnDemand(entry.provider))
+    .map((entry) => entry.provider.instanceId);
+  const toAskKey = toAsk.join("\n");
+  useEffect(() => {
+    for (const instanceId of toAskKey === "" ? [] : toAskKey.split("\n")) {
+      const key = `${environmentId}:${instanceId}`;
+      if (asked.current.has(key)) continue;
+      asked.current.add(key);
+      void refreshProviders({
+        environmentId,
+        input: { instanceId: ProviderInstanceId.make(instanceId), fresh: true },
+      });
+    }
+  }, [environmentId, toAskKey, refreshProviders]);
   return (
     <div id="model-providers-strip" className="flex flex-col gap-2">
       {shown.length > 0 ? (
         <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {shown.map(({ provider, signIn, usedPercent }) => (
+          {shown.map(({ provider, signIn, reading }) => (
             <li
               key={provider.instanceId}
               data-overview-provider={provider.instanceId}
-              className="flex items-center gap-2.5 rounded-lg border border-border/70 bg-card px-3 py-2"
+              className="flex flex-col gap-1 rounded-lg border border-border/70 bg-card px-3 py-2"
             >
-              <ProviderInstanceIcon
-                driverKind={provider.driver}
-                displayName={nameOf(provider)}
-                acpRegistryIconUrl={
-                  provider.driver === "acpRegistry" ? provider.iconUrl : undefined
-                }
-                openModelPreset={provider.openModelPreset}
-                className="size-4 shrink-0"
-                iconClassName="size-3.5"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{nameOf(provider)}</span>
-                <span
-                  className={cn(
-                    "block truncate text-xs",
-                    // Only a sign-in the person can fix stands out.
-                    signIn === "sign-in" ? "text-warning-foreground" : "text-muted-foreground",
-                  )}
+              <span className="flex min-w-0 items-center gap-2.5">
+                <ProviderInstanceIcon
+                  driverKind={provider.driver}
+                  displayName={nameOf(provider)}
+                  acpRegistryIconUrl={
+                    provider.driver === "acpRegistry" ? provider.iconUrl : undefined
+                  }
+                  openModelPreset={provider.openModelPreset}
+                  className="size-4 shrink-0"
+                  iconClassName="size-3.5"
+                />
+                <CardHint label={nameOf(provider)}>
+                  <span className="min-w-0 flex-1 truncate text-sm">{nameOf(provider)}</span>
+                </CardHint>
+                <CardHint
+                  label={tx(SIGN_IN_WORDS[signIn])}
+                  detail={
+                    signIn === "ready"
+                      ? tx("{name} does not report its sign-in", { name: nameOf(provider) })
+                      : null
+                  }
                 >
-                  {tx(SIGN_IN_WORDS[signIn])}
-                </span>
+                  <span
+                    className={cn(
+                      "max-w-[55%] shrink-0 truncate text-xs",
+                      // Only a sign-in the person can fix stands out.
+                      signIn === "sign-in" ? "text-warning-foreground" : "text-muted-foreground",
+                    )}
+                    data-sign-in={signIn}
+                  >
+                    {tx(SIGN_IN_WORDS[signIn])}
+                  </span>
+                </CardHint>
               </span>
-              {signIn === "signed-in" ? <UsageBar percent={usedPercent} /> : null}
+              <span className="ps-6.5">
+                <ProviderUsageLine reading={reading} name={nameOf(provider)} />
+              </span>
             </li>
           ))}
         </ul>
