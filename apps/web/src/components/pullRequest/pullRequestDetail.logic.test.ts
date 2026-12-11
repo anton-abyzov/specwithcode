@@ -1488,6 +1488,8 @@ describe("the compact row's single action slot", () => {
   it("reads the checks as one word, failing outranking running", () => {
     expect(classifyPullRequestChecks([])).toBe("none");
     expect(classifyPullRequestChecks([check("success"), check("skipped")])).toBe("passing");
+    expect(classifyPullRequestChecks([check("skipped"), check("skipped")])).toBe("none");
+    expect(classifyPullRequestChecks([check("neutral"), check("skipped")])).toBe("none");
     expect(classifyPullRequestChecks([check("success"), check("pending")])).toBe("pending");
     expect(classifyPullRequestChecks([check("pending"), check("cancelled")])).toBe("failing");
   });
