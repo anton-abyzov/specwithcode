@@ -21,6 +21,7 @@ final class WatchLink: NSObject {
   private var engine: (any AppEngine)?
   private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
   private var windDown: Task<Void, Never>?
+  private var lockWatch: (any NSObjectProtocol)?
   /// How long the engine stays up for the watch after its last command
   /// while the app is in the background.
   private static let backgroundWindow: Duration = .seconds(25)
@@ -48,6 +49,9 @@ final class WatchLink: NSObject {
                                                    unlocked: { !VoiceTalk.shared.isLocked() })
     }
     self.live = WatchLiveBridge(model: model)
+    lockWatch = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.live?.protectedDataGoing() }
+    }
     let talk = VoiceTalk.shared
     let locked = LockedWatchPersi(
       isLocked: { talk.isLocked() },
@@ -103,7 +107,12 @@ final class WatchLink: NSObject {
       // iOS takes the time back when it ends: a live session says so to the
       // watch, which can start again; the time is never extended (1702 T-08).
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "watch") { [weak self] in
-        MainActor.assumeIsolated { self?.live?.suspend(); self?.endBackgroundWindow() }
+        MainActor.assumeIsolated {
+          // A Watch live session keeps the app running with its own audio
+          // (1795 AC-04): only the background task ends then.
+          if self?.live?.keptAlive != true { self?.live?.suspend() }
+          self?.endBackgroundWindow()
+        }
       }
       // No background time granted: leave the engine as the scene left it.
       guard backgroundTask != .invalid else { return }

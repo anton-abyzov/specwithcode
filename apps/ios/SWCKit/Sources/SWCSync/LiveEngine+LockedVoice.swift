@@ -61,8 +61,7 @@ extension LiveEngine {
     } else {
       // Connect only: the direct routes hold the full session's token.
       let voiceRecord = MachineRecord(environmentId: environmentId, label: record.label, routes: [], connectRoute: route)
-      let authorizer = VoiceConnectAuthorizer(store: connect.voiceStore, keys: connect.relay.keys)
-      connection = MachineConnection(record: voiceRecord, credentials: InMemoryCredentialStore(), http: http, connector: connector, configuration: options.connection, authorizer: authorizer)
+      connection = MachineConnection(record: voiceRecord, credentials: InMemoryCredentialStore(), http: http, connector: connector, configuration: options.connection, authorizer: connect.lockedVoiceAuthorizer)
       voiceConnections[environmentId] = connection
     }
     return LockedVoiceRpc(connection: connection, wait: options.socketWait)

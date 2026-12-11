@@ -117,6 +117,11 @@ public final class ConnectRuntime {
   let voiceStore: any VoiceCredentialStore
   let voice: VoiceCredentialProvider
 
+  /// The voice-only login's authorizer. It signs with the full session's
+  /// device key, so a machine sees one device and keeps the same live
+  /// session when a Watch session moves to the voice-only login (1795 D-02).
+  var lockedVoiceAuthorizer: VoiceConnectAuthorizer { VoiceConnectAuthorizer(store: voiceStore, keys: relay.keys) }
+
   static let deviceIdKey = "SWCConnectDeviceId"
   static let removedKey = "SWCConnectPhoneRemoved"
   static let signedInKey = "SWCConnectWasSignedIn"

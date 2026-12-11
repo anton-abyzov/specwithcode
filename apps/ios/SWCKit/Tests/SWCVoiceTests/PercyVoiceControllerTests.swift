@@ -178,6 +178,21 @@ import SWCWatchCore
     #expect(listening.options.contains(.allowBluetoothHFP))
     #expect(listening.options.contains(.duckOthers))
   }
+
+  /// 1795 AC-04: the session that keeps the iPhone running for a Watch.
+  @Test func relayingAWatchSessionMixesWithOtherAudioAndNeverRecords() {
+    let relaying = VoiceAudioPolicy.relaying
+    #expect(relaying.category == "playback", "Playback only: no microphone")
+    #expect(relaying.mode == "default")
+    #expect(relaying.options == [.mixWithOthers], "Never ducks or pauses other audio")
+    #expect(relaying.active)
+  }
+
+  @Test func idleWhileRelayingKeepsTheRelaySessionInsteadOfLettingGo() {
+    #expect(VoiceAudioPolicy.setup(for: .idle, relaying: true) == VoiceAudioPolicy.relaying)
+    #expect(VoiceAudioPolicy.setup(for: .idle, relaying: false) == .inactive)
+    #expect(VoiceAudioPolicy.setup(for: .listening, relaying: true) == VoiceAudioPolicy.setup(for: .listening), "A turn on this iPhone still gets its microphone")
+  }
 }
 
 @Suite struct PhoneVoiceNoteTests {

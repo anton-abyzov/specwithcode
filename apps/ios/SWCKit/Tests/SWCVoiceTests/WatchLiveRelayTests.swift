@@ -25,12 +25,15 @@ import SWCWire
     return LiveSessionInfo(sessionId: "live-\(login)", secondsLeft: 1200)
   }
   func send(_ message: LiveUplink) { sent.append(message) }
-  func cancel() {}
+  /// Dropped without a close, as the move to the voice-only login does.
+  var cancels = 0
+  func cancel() { cancels += 1 }
 }
 
 /// Watch Live with the iPhone locked or unlocked (1702 AC-07): the voice-only
-/// login only when the owner turned Talk while locked on, never the full
-/// session while locked, and never an unlocked session carried into the lock.
+/// login only when the owner turned Talk while locked on, and never the full
+/// session while locked. An unlocked session that locks moves to the
+/// voice-only login with the same turn on the same Mac (1795 D-02).
 @MainActor @Suite struct WatchLiveRelayTests {
   final class World {
     var locked = false
@@ -51,11 +54,15 @@ import SWCWire
     var holdPick = false
     var pickWaiting: CheckedContinuation<Void, Never>?
     var pickTakes: Duration?
+    /// The Mac each route reaches.
+    var fullMachine: String? = "mac-1"
+    var lockedMachine: String? = "mac-1"
+    var activity: [Bool] = []
     let full = FakeVoiceRpc()
     let voice = FakeVoiceRpc()
   }
 
-  func make(startLimit: Duration = .seconds(13), silenceLimit: Duration = .seconds(8)) -> (WatchLiveRelay, World) {
+  func make(startLimit: Duration = .seconds(13), silenceLimit: Duration = .seconds(8), handoverLimit: Duration = .seconds(10)) -> (WatchLiveRelay, World) {
     let world = World()
     let relay = WatchLiveRelay(
       routes: .init(
@@ -72,11 +79,13 @@ import SWCWire
           world.pickCalls += 1
           if let takes = world.pickTakes { try? await Task.sleep(for: takes) }
           if world.holdPick { await withCheckedContinuation { world.pickWaiting = $0 } }
-        }
+        },
+        machine: { $0 ? world.lockedMachine : world.fullMachine }
       ),
       selectedVoice: { world.voiceId },
       startLimit: startLimit,
       silenceLimit: silenceLimit,
+      handoverLimit: handoverLimit,
       makeChannel: { rpc in
         let channel = FakeLiveChannel(login: rpc === world.voice ? "voice" : "full")
         channel.openError = world.openError
@@ -85,6 +94,7 @@ import SWCWire
         return channel
       }
     )
+    relay.onActivity = { world.activity.append($0) }
     return (relay, world)
   }
 
@@ -170,16 +180,17 @@ import SWCWire
     }
   }
 
-  @Test func anUnlockedSessionEndsWhenTheIPhoneLocksAndAFreshOneIsLimited() async {
+  @Test func anUnlockedSessionEndsAtTheLockWhenTalkWhileLockedIsOff() async {
     let (relay, world) = make()
     let first = UUID()
     _ = await relay.handle(.start(first, locale: "en_US"))
+    world.enabled = false
     world.locked = true
-    #expect(failed(await relay.handle(.exchange(first, [.interrupt]))) == .needsUnlock)
+    #expect(failed(await relay.handle(.exchange(first, [.interrupt]))) == .lockedDisabled, "The Watch names the switch")
     #expect(world.opened[0].sent == [.close], "Nothing more goes over the full session once locked")
+    #expect(world.opened.count == 1, "Nothing moves to the voice login")
     #expect(world.released.isEmpty, "The full session is not the voice login")
-    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-voice")
-    #expect(world.opened.map(\.login) == ["full", "voice"])
+    #expect(relay.lastEnded?.cause == .phoneLocked)
   }
 
   @Test func aLockedSessionEndedByTheMachineReleasesWithItsReason() async {
@@ -358,8 +369,9 @@ import SWCWire
 
     id = UUID()
     _ = await relay.handle(.start(id, locale: "en_US"))
+    world.enabled = false
     world.locked = true
-    #expect(failed(await relay.handle(.exchange(id, []))) == .needsUnlock)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .lockedDisabled)
     #expect(relay.lastEnded?.cause == .phoneLocked)
   }
 
@@ -576,5 +588,223 @@ import SWCWire
     #expect(failed(await start.value) == .unreachable)
     #expect(world.opened.isEmpty)
     #expect(!relay.isActive)
+  }
+
+  // 1795 AC-04: a session carried through the lock on the voice-only login,
+  // and the iPhone kept running from a start's reservation to any end.
+
+  func until(_ condition: () -> Bool) async {
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
+  }
+
+  func frame(_ seq: Int) -> LiveUplink { .audio(seq: seq, pcm: Data([UInt8(seq % 256)])) }
+
+  /// Starts unlocked, locks and sends one exchange; returns the session's id.
+  func lockMidSession(_ relay: WatchLiveRelay, _ world: World) async -> UUID {
+    let id = UUID()
+    #expect(started(await relay.handle(.start(id, locale: "en_US"))) == "live-full")
+    world.locked = true
+    if case .messages = await relay.handle(.exchange(id, [frame(0)])) {} else { Issue.record("the lock answered at once") }
+    return id
+  }
+
+  @Test func anUnlockedSessionCarriesIntoTheLockOverTheVoiceLoginWithTheSameTurn() async {
+    let (relay, world) = make()
+    let id = await lockMidSession(relay, world)
+    await until { world.opened.count == 2 && world.opened[1].request != nil }
+    #expect(world.opened.map(\.login) == ["full", "voice"])
+    #expect(world.opened[1].request?.turnId == id.uuidString, "The same turn, so the Mac keeps the session")
+    #expect(world.opened[1].request == world.opened[0].request)
+    #expect(!world.opened[0].sent.contains(.close), "The full session's stream is dropped, never closed")
+    #expect(world.opened[0].cancels == 1)
+    _ = await relay.handle(.exchange(id, [frame(1)]))
+    #expect(world.opened[1].sent == [frame(0), frame(1)], "The held frame, then the next, over the voice login")
+    #expect(world.released.isEmpty, "Running on the voice login")
+    #expect(relay.isActive && !relay.usesFullSession)
+    _ = await relay.handle(.end(id))
+    #expect(world.opened[1].sent.last == .close)
+    #expect(world.released == [nil], "The voice connection is let go once")
+  }
+
+  @Test func aLockedSessionThatUnlocksStaysOnTheVoiceLogin() async {
+    let (relay, world) = make()
+    let id = await lockMidSession(relay, world)
+    await until { world.opened.count == 2 && world.opened[1].request != nil }
+    world.locked = false
+    _ = await relay.handle(.exchange(id, [frame(1)]))
+    #expect(world.opened.count == 2 && world.opened[1].sent.last == frame(1))
+  }
+
+  @Test func aSessionWhoseVoiceLoginReachesAnotherMacEndsAtTheLock() async {
+    let (relay, world) = make()
+    world.lockedMachine = "mac-2"
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.locked = true
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable)
+    #expect(world.opened.count == 1, "No second session on another Mac")
+    #expect(world.opened[0].sent == [.close], "The first Mac's session is closed, not left in its grace")
+    #expect(world.released.isEmpty)
+  }
+
+  @Test func aHandoverTheMacRefusesEndsWithItsReasonAndReleasesTheLoginOnce() async {
+    for problem in [LiveUnavailable.lockedOff, .needsUnlock] {
+      let (relay, world) = make()
+      let id = UUID()
+      _ = await relay.handle(.start(id, locale: "en_US"))
+      world.openError = problem
+      world.locked = true
+      _ = await relay.handle(.exchange(id, []))
+      await until { !relay.isActive }
+      #expect(!relay.isActive)
+      #expect(failed(await relay.handle(.exchange(id, []))) == problem, "\(problem) is said")
+      #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable, "Said once")
+      #expect(world.released == [problem], "\(problem): the voice login is let go once, with its reason")
+      #expect(relay.lastEnded?.cause == .phoneLocked)
+    }
+  }
+
+  @Test func aHandoverWithNoVoiceLoginEndsAsNeedsUnlock() async {
+    let (relay, world) = make()
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.hasLogin = false
+    world.locked = true
+    _ = await relay.handle(.exchange(id, []))
+    await until { !relay.isActive }
+    #expect(failed(await relay.handle(.exchange(id, []))) == .needsUnlock)
+    #expect(world.opened.count == 1)
+    #expect(world.released == [.needsUnlock])
+  }
+
+  @Test func audioDuringTheHandoverIsHeldAndSentOnceTheVoiceLoginOpens() async {
+    let (relay, world) = make()
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    var held: CheckedContinuation<Void, Never>?
+    world.whileOpening = { await withCheckedContinuation { held = $0 } }
+    world.locked = true
+    // 60 frames and an interrupt while the voice login is opening.
+    _ = await relay.handle(.exchange(id, (0..<20).map(frame)))
+    _ = await relay.handle(.exchange(id, (20..<40).map(frame) + [.interrupt]))
+    _ = await relay.handle(.exchange(id, (40..<60).map(frame)))
+    await until { held != nil }
+    #expect(world.opened[1].sent.isEmpty, "Nothing goes up before the voice login opens")
+    held?.resume()
+    await until { !world.opened[1].sent.isEmpty }
+    let sent = world.opened[1].sent
+    #expect(sent.filter { $0 != .interrupt } == (10..<60).map(frame), "The newest 50 frames")
+    #expect(sent.contains(.interrupt), "Every control message")
+    #expect(world.opened[0].sent.isEmpty, "None of it over the full session")
+  }
+
+  @Test func theWatchEndingDuringTheHandoverOpensNothingAndReleasesOnce() async {
+    let (relay, world) = make()
+    world.holdReady = true
+    let id = await lockMidSession(relay, world)
+    await until { world.waiting != nil }
+    _ = await relay.handle(.end(id))
+    loaded(world)
+    await until { !world.released.isEmpty }
+    try? await Task.sleep(for: .milliseconds(20))
+    #expect(world.opened.count == 1, "The voice login opened nothing")
+    #expect(world.released == [nil])
+    #expect(!relay.isActive)
+  }
+
+  @Test func iOSSuspendingDuringTheHandoverSaysPaused() async {
+    let (relay, world) = make()
+    world.holdReady = true
+    let id = await lockMidSession(relay, world)
+    await until { world.waiting != nil }
+    relay.suspend()
+    loaded(world)
+    await until { !world.released.isEmpty }
+    #expect(failed(await relay.handle(.exchange(id, []))) == .phoneSuspended)
+    #expect(world.opened.count == 1)
+    #expect(world.released.count == 1)
+  }
+
+  @Test func aHandoverTheMacNeverAnswersEndsAndReleasesAfterTheOpenExits() async {
+    let (relay, world) = make(handoverLimit: .milliseconds(80))
+    let id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    var held: CheckedContinuation<Void, Never>?
+    world.whileOpening = { await withCheckedContinuation { held = $0 } }
+    world.locked = true
+    _ = await relay.handle(.exchange(id, []))
+    await until { !relay.isActive }
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable)
+    #expect(world.released.isEmpty, "The voice login's open is still in flight")
+    held?.resume()
+    await until { !world.released.isEmpty }
+    #expect(world.released == [.unreachable])
+    #expect(world.opened[1].sent.isEmpty, "A late open is dropped, not closed over the released connection")
+  }
+
+  @Test func theRelayReportsActivityFromTheStartReservationUntilEveryKindOfEnd() async {
+    // The Watch's End.
+    var (relay, world) = make()
+    var id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    #expect(world.activity == [true])
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    #expect(world.activity == [true], "A refused second start changes nothing")
+    _ = await relay.handle(.end(id))
+    #expect(world.activity == [true, false])
+
+    // A refused start.
+    (relay, world) = make()
+    world.hasPersi = false
+    _ = await relay.handle(.start(UUID(), locale: "en_US"))
+    #expect(world.activity == [true, false])
+
+    // iOS suspending.
+    (relay, world) = make()
+    _ = await relay.handle(.start(UUID(), locale: "en_US"))
+    relay.suspend()
+    #expect(world.activity == [true, false])
+
+    // The Watch going silent.
+    (relay, world) = make(silenceLimit: .milliseconds(40))
+    _ = await relay.handle(.start(UUID(), locale: "en_US"))
+    await until { !relay.isActive }
+    #expect(world.activity == [true, false])
+
+    // The Mac ending it.
+    (relay, world) = make()
+    id = UUID()
+    _ = await relay.handle(.start(id, locale: "en_US"))
+    world.opened[0].onMessage?(.ended(reason: "sessionLimit"))
+    _ = await relay.handle(.exchange(id, []))
+    #expect(world.activity == [true, false])
+
+    // A refused move to the voice login.
+    (relay, world) = make()
+    world.hasLogin = false
+    _ = await lockMidSession(relay, world)
+    await until { !relay.isActive }
+    #expect(world.activity == [true, false])
+
+    // Carried through the lock: still one running session.
+    (relay, world) = make()
+    id = await lockMidSession(relay, world)
+    await until { world.opened.count == 2 && world.opened[1].request != nil }
+    #expect(world.activity == [true])
+    relay.end()
+    #expect(world.activity == [true, false])
+  }
+
+  @Test func aLockedColdWakeStartIsActiveWhileItWaitsForTheRoute() async {
+    let (relay, world) = make()
+    let id = UUID()
+    let start = await coldStart(relay, world, id)
+    #expect(world.activity == [true], "Kept running while the route loads")
+    loaded(world)
+    #expect(started(await start.value) == "live-voice")
+    #expect(world.activity == [true])
+    _ = await relay.handle(.end(id))
+    #expect(world.activity == [true, false])
   }
 }

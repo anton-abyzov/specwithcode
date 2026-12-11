@@ -260,6 +260,12 @@ public final class VoiceTalk {
     return aide.ref.environmentId
   }
 
+  /// The machine the full (`locked: false`) or voice-only (`locked: true`)
+  /// route reaches now, for moving a Watch session at the lock (1795 D-02).
+  public static func voiceMachine(_ model: AppModel, locked: Bool) -> String? {
+    voiceEnvironment(model, locked: locked)
+  }
+
   /// Asks Persi's online machines at once which have GPT-Live ready, and talks
   /// to the first of them, Persi's own first. Callers at the same time share
   /// one ask; `ifOlderThan` reuses a recent answer. Takes at most 3 seconds:

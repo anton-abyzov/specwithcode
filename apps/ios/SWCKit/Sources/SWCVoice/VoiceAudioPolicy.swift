@@ -20,7 +20,7 @@ public enum VoiceAudioUse: String, Hashable, Sendable, CaseIterable {
 /// microphone and echo cancellation stays on while it plays.
 public struct VoiceAudioSetup: Hashable, Sendable {
   public enum Option: String, Hashable, Sendable, CaseIterable {
-    case allowBluetoothHFP, allowBluetoothA2DP, defaultToSpeaker, duckOthers
+    case allowBluetoothHFP, allowBluetoothA2DP, defaultToSpeaker, duckOthers, mixWithOthers
   }
 
   public var category: String
@@ -33,6 +33,18 @@ public struct VoiceAudioSetup: Hashable, Sendable {
 }
 
 public enum VoiceAudioPolicy {
+  /// The iPhone relaying an Apple Watch live session (1795 AC-04): playback
+  /// only and mixed with other audio, so it never records, never shows the
+  /// microphone and never pauses the owner's music. It keeps the app
+  /// running while locked; the audio itself is the Watch's, on the Watch.
+  public static let relaying = VoiceAudioSetup(category: "playback", mode: "default", options: [.mixWithOthers], active: true)
+
+  /// While a Watch session is relayed, a voice turn on this iPhone that
+  /// ends hands the session back to the relay instead of letting it go.
+  public static func setup(for use: VoiceAudioUse, relaying: Bool) -> VoiceAudioSetup {
+    use == .idle && relaying ? Self.relaying : setup(for: use)
+  }
+
   public static func setup(for use: VoiceAudioUse) -> VoiceAudioSetup {
     switch use {
     case .idle:
@@ -54,11 +66,17 @@ public enum VoiceAudioPolicy {
 import AVFoundation
 
 extension VoiceAudioPolicy {
-  /// Applies the setup to the shared session. Deactivating hands audio back
-  /// to whatever the voice turn interrupted.
+  /// Applies the use's setup to the shared session. Deactivating hands audio
+  /// back to whatever the voice turn interrupted; while a Watch session is
+  /// relayed (`relaying`, read from `PhoneAudioKeepAlive` when not given),
+  /// idle goes back to the relay's session instead.
   @MainActor
-  public static func apply(_ use: VoiceAudioUse, session: AVAudioSession = .sharedInstance()) throws {
-    let setup = setup(for: use)
+  public static func apply(_ use: VoiceAudioUse, relaying: Bool? = nil, session: AVAudioSession = .sharedInstance()) throws {
+    try apply(setup(for: use, relaying: relaying ?? PhoneAudioKeepAlive.shared.isHeld), session: session)
+  }
+
+  @MainActor
+  public static func apply(_ setup: VoiceAudioSetup, session: AVAudioSession = .sharedInstance()) throws {
     guard setup.active else {
       try session.setActive(false, options: .notifyOthersOnDeactivation)
       return
@@ -70,10 +88,19 @@ extension VoiceAudioPolicy {
       case .allowBluetoothA2DP: options.insert(.allowBluetoothA2DP)
       case .defaultToSpeaker: options.insert(.defaultToSpeaker)
       case .duckOthers: options.insert(.duckOthers)
+      case .mixWithOthers: options.insert(.mixWithOthers)
       }
     }
-    try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+    try session.setCategory(category(setup.category), mode: mode(setup.mode), options: options)
     try session.setActive(true)
+  }
+
+  static func category(_ name: String) -> AVAudioSession.Category {
+    name == "playback" ? .playback : .playAndRecord
+  }
+
+  static func mode(_ name: String) -> AVAudioSession.Mode {
+    name == "default" ? .default : .voiceChat
   }
 }
 #endif
