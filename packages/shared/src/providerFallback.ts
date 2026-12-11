@@ -407,7 +407,9 @@ function fitsContext(fit: ContextFitRequirement | undefined, selection: ModelSel
 export function reportsNoUsage(provider: ServerProvider): boolean {
   const limits = provider.usageLimits;
   return (
-    limits === undefined || (limits.unavailable?.unmetered === true && limits.windows.length === 0)
+    limits === undefined ||
+    (limits.windows.length === 0 &&
+      (provider.openModelPreset === "deepseek" || limits.unavailable?.unmetered === true))
   );
 }
 
@@ -415,7 +417,7 @@ export function reportsNoUsage(provider: ServerProvider): boolean {
 export function launchPickReportsNoUsage(provider: ServerProvider): boolean {
   return (
     reportsNoUsage(provider) &&
-    (provider.usageLimits !== undefined ||
+    ((provider.usageLimits !== undefined && provider.openModelPreset !== "deepseek") ||
       provider.driver === "muse" ||
       isGitHubCopilotIcon(null, provider.iconUrl))
   );
