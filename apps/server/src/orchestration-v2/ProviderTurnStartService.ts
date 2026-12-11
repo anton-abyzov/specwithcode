@@ -22,6 +22,7 @@ import { makeEnvironmentSkipNotice } from "../project/ProjectEnvironmentNotice.t
 import * as ServerConfig from "../config.ts";
 import { makeRepositorySyncRuntime } from "../project/ProjectRepositorySync.ts";
 import { makeEnvironmentRuntime } from "../project/ProjectEnvironmentRuntime.ts";
+import { linkProjectSkillsBeforeSession } from "../project/worktreeProjectSkills.ts";
 import * as ProjectContextDelivery from "../project/ProjectContextDelivery.ts";
 import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
 import { withProjectContext } from "../project/ProjectContextRuntime.ts";
@@ -804,6 +805,8 @@ export const layer: Layer.Layer<
             )
           : Effect.void,
       );
+      // Before the session opens: a provider reads its skills when it starts.
+      yield* linkProjectSkillsBeforeSession(projects.getById, projection.thread.projectId, turnCwd);
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );

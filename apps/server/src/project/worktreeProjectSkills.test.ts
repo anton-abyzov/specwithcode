@@ -5,10 +5,12 @@ import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { git } from "./incrementCopies.testkit.ts";
 import {
   ensureWorktreeProjectSkills,
+  linkProjectSkillsBeforeSession,
   linkProjectSkillsOnce,
   resetWorktreeProjectSkillsMemo,
   SKILL_LINK_IGNORE_TAG,
@@ -544,6 +546,33 @@ describe("linkProjectSkillsOnce", () => {
       // A finished pass is remembered.
       yield* linkProjectSkillsOnce(project, worktree, pass);
       expect(linked).toHaveLength(2);
+    }),
+  );
+});
+
+describe("linkProjectSkillsBeforeSession", () => {
+  it.effect("reads the project only for a turn with a folder, and never fails", () =>
+    Effect.gen(function* () {
+      const read: string[] = [];
+      const none = (id: string) => {
+        read.push(id);
+        return Effect.succeed(Option.none<{ readonly workspaceRoot: string | null }>());
+      };
+      const broken = (id: string) => {
+        read.push(id);
+        return Effect.fail(new Error("store is down"));
+      };
+      const folderless = (id: string) => {
+        read.push(id);
+        return Effect.succeed(Option.some({ workspaceRoot: null }));
+      };
+      yield* linkProjectSkillsBeforeSession(none, "a", undefined);
+      yield* linkProjectSkillsBeforeSession(none, "b", "");
+      expect(read).toEqual([]);
+      yield* linkProjectSkillsBeforeSession(none, "c", "/thread");
+      yield* linkProjectSkillsBeforeSession(broken, "d", "/thread");
+      yield* linkProjectSkillsBeforeSession(folderless, "e", "/thread");
+      expect(read).toEqual(["c", "d", "e"]);
     }),
   );
 });

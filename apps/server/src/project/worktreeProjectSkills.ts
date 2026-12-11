@@ -29,6 +29,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { nodePath as NodePath } from "../nodePath.ts";
 import { worktreeSetManifestPath } from "../worktreeSet.ts";
@@ -630,3 +631,23 @@ export const linkProjectSkillsOnce = (
     );
     if (finished && fingerprint !== null) handledFolders.set(worktree, fingerprint);
   });
+
+/**
+ * `linkProjectSkillsOnce` for a turn that is about to open its provider
+ * session, with the project read by id. A project that cannot be read is
+ * passed over: the turn goes on.
+ */
+export const linkProjectSkillsBeforeSession = <Id, E, R>(
+  readProject: (
+    id: Id,
+  ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string | null }>, E, R>,
+  projectId: Id,
+  cwd: string | null | undefined,
+) =>
+  typeof cwd !== "string" || cwd === ""
+    ? Effect.void
+    : readProject(projectId).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+        Effect.flatMap((project) => linkProjectSkillsOnce(project?.workspaceRoot, cwd)),
+      );
