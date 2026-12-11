@@ -136,7 +136,7 @@ function installLinkScript(top = false, nativePopup: unknown = null) {
     location: window.location,
     document: {
       querySelector: (selector: string) =>
-        selector === "dialog:modal,:popover-open" ? nativePopup : null,
+        selector === "dialog:modal,:popover-open:not([popover=manual])" ? nativePopup : null,
     },
     setTimeout: (fn: () => void) => timers.push(fn),
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
