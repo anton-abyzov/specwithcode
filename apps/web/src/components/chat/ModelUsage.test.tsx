@@ -120,6 +120,26 @@ describe("meterParts", () => {
 });
 
 describe("ModelPickerUsageBand", () => {
+  it("displays an Antigravity tier and fresh model buckets without inventing an account limit", () => {
+    const scoped = {
+      ...entry,
+      snapshot: {
+        ...entry.snapshot,
+        driver: "antigravity",
+        usageLimits: { checkedAt: iso(now), planLabel: "Example plan", windows: [windows[1]!] },
+      },
+    } as ProviderInstanceEntry;
+    const html = renderToStaticMarkup(
+      <ModelPickerUsageBand
+        entry={scoped}
+        usage={usageIn({ kind: "unknown", reason: "noWindows" }, "No account-wide reading")}
+      />,
+    );
+    expect(html).toContain("Example plan");
+    expect(html).toContain(">36% left<");
+    expect(html).not.toContain("No account-wide reading");
+  });
+
   it("names each window with the shared window name, never Session", () => {
     const markup = renderToStaticMarkup(
       <ModelPickerUsageBand

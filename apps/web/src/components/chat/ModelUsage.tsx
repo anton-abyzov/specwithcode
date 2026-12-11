@@ -33,6 +33,7 @@ import {
   type SeenAccount,
 } from "../../studio/accountSwitches";
 import {
+  USAGE_FRESH_MS,
   accountEmailLine,
   accountLimitPhrase,
   availabilityText,
@@ -852,7 +853,21 @@ export function ModelPickerUsageBand({
   // The same read time the state is judged on.
   const ago = readAgo(limits?.nativeAllowanceObservedAt ?? limits?.checkedAt, usage.nowMs);
   const sentence = usage.text(entry.instanceId, state);
-  const trusted = state.kind !== "stale" && state.kind !== "unknown";
+  const scopedOnly =
+    state.kind === "unknown" &&
+    state.reason === "noWindows" &&
+    all.length > 0 &&
+    all.every((window) => windowModelScope(window) !== null);
+  const age = usage.nowMs - Date.parse(limits?.checkedAt ?? "");
+  const trusted = scopedOnly
+    ? age >= -60_000 && age <= USAGE_FRESH_MS
+    : state.kind !== "stale" && state.kind !== "unknown";
+  const tier =
+    entry.snapshot.driver === "antigravity" &&
+    state.kind !== "switching" &&
+    state.kind !== "offline"
+      ? limits?.planLabel
+      : undefined;
   const isAccountWide = (window: ServerProviderUsageWindow) => windowModelScope(window) === null;
   const accountWide = windows.filter(isAccountWide);
   const scoped = windows.filter((window) => !isAccountWide(window));
@@ -877,6 +892,7 @@ export function ModelPickerUsageBand({
           </span>
         ) : null}
       </header>
+      {tier ? <p className="mt-0.5 text-muted-foreground">{tier}</p> : null}
       {accountLine ? (
         <p
           className="mt-0.5 break-words text-muted-foreground select-text"
@@ -937,7 +953,7 @@ export function ModelPickerUsageBand({
               ))}
             </ul>
           ) : null}
-          {isAvailabilityBlocking(state) || !trusted ? (
+          {isAvailabilityBlocking(state) || (!trusted && !scopedOnly) ? (
             <p className={cn("mt-1.5", TONE_TEXT[sentence.tone])} role="note">
               {sentence.long}
             </p>
