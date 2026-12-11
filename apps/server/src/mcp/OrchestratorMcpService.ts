@@ -13,6 +13,9 @@ import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.
 import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
+import { REVIEW_SKILL_LOAD_LINE, reviewSkillHintWith } from "./reviewSkillHint.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as NodeOS from "node:os";
 import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
@@ -953,14 +956,16 @@ function taskPrompt(
   input: OrchestratorMcpDelegateTaskInput,
   increment: LaunchIncrementOutcome = {},
   reviewBrief: string | null = null,
+  /** Where the worker finds sw-review, or null for none (reviewSkillHint.ts). */
+  skillLine: string | null = REVIEW_SKILL_LOAD_LINE,
 ): string {
   const task = withIncrementBrief(input.task, increment);
   // `role` is deprecated: it adds no persona, only a pointer to the skill that
   // holds the procedure, and only where such a skill exists. A review task
   // also says who reviews whose work (review/reviewDelegation.ts).
   const body = reviewBrief === null ? task : `${reviewBrief}\n\n${task}`;
-  return input.role === "review" || reviewBrief !== null
-    ? `Load the sw-review skill first, when it is installed.\n\n${body}`
+  return (input.role === "review" || reviewBrief !== null) && skillLine !== null
+    ? `${skillLine}\n\n${body}`
     : body;
 }
 
@@ -1427,6 +1432,8 @@ const make = Effect.gen(function* () {
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
+  // Read only to find where a review worker can load sw-review (reviewSkillHint.ts).
+  const reviewSkillFs = yield* Effect.serviceOption(FileSystem.FileSystem);
   // One lock per thread, dropped when no call holds or waits on it.
   const makeThreadLock = () => {
     const locks = new Map<ThreadId, { readonly lock: Semaphore.Semaphore; users: number }>();
@@ -4110,6 +4117,14 @@ const make = Effect.gen(function* () {
                     ? undefined
                     : reviewDeltaLines(reviewRounds, reviewRounds.tier),
               }),
+          // The worker runs in the parent's checkout (reviewRoot).
+          reviewTask
+            ? yield* reviewSkillHintWith(reviewSkillFs, {
+                workerCwd: reviewRoot,
+                projectRoot: project.workspaceRoot,
+                home: NodeOS.homedir(),
+              })
+            : undefined,
         );
         // Rounds start automatically; only an already-reviewed commit and the
         // loop ceiling stop one, never by asking a person (reviewRounds.ts).

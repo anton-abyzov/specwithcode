@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   rename: vi.fn(async () => ({ _tag: "Success" })),
 }));
 vi.mock("../../chat/ThreadArtifacts", () => ({ ThreadArtifactsMenu: () => null }));
+vi.mock("../../chat/SkillsUsedMenu", () => ({ SkillsUsedMenu: () => null }));
 vi.mock("../../../env", () => ({
   get isElectron() {
     return state.isElectron;
@@ -106,7 +107,6 @@ afterEach(() => {
 });
 
 describe("an open thread's header", () => {
-
   it("renames on a double-click of the title", async () => {
     await render();
     await act(async () =>

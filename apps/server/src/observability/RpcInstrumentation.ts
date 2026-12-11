@@ -220,6 +220,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsKnowledgeReindex]: "projects",
   [WS_METHODS.projectsThreadReportsRead]: "projects",
   [WS_METHODS.projectsThreadIncrementProgressRead]: "projects",
+  [WS_METHODS.projectsThreadSkillUsesRead]: "projects",
   [WS_METHODS.projectsIncrementsList]: "projects",
   [WS_METHODS.projectsBoard]: "projects",
   [WS_METHODS.projectsBoardIncrement]: "projects",

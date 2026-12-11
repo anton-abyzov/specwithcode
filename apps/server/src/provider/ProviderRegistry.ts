@@ -239,6 +239,7 @@ export function upsertProviderWorkspaceSnapshot(
     ...(scopedSnapshot.slashCommandsPending ? { slashCommandsPending: true } : {}),
     skills: scopedSnapshot.skills,
     ...(scopedSnapshot.skillsIncomplete ? { skillsIncomplete: true } : {}),
+    ...(scopedSnapshot.projectSkillsUntrusted ? { projectSkillsUntrusted: true } : {}),
   } satisfies NonNullable<ServerProvider["workspaceSnapshots"]>[number];
   return {
     ...provider,

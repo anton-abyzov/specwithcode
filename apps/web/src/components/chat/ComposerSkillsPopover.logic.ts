@@ -5,6 +5,7 @@ import type {
   ProjectSkillsSnapshot,
   ServerProviderSkill,
 } from "@specweave-studio/contracts";
+import { sameSkill, skillNameKey } from "@specweave-studio/shared/skillUse";
 import { claudeSkillInvocation } from "@specweave-studio/shared/toolActivity";
 
 import type { TimelineEntry } from "../../session-logic";
@@ -184,12 +185,30 @@ export interface ComposerSkillGroup {
   readonly total?: number;
 }
 
-function rowMatches(row: ProjectSkillRow, name: string): boolean {
-  return (
-    row.name === name ||
-    (row.aliases?.includes(name) ?? false) ||
-    row.providers.some((presence) => presence.name === name)
-  );
+/**
+ * Plugin namespaces the listed names carry, such as `sw` in `sw:do`. Only these
+ * prefixes stay part of a name; a folder prefix such as `specweave-umb:` is not
+ * among them, so `specweave-umb:sw-review` names the listed `sw-review`.
+ */
+export function composerSkillNamespaces(names: Iterable<string>): ReadonlySet<string> {
+  const namespaces = new Set<string>();
+  for (const name of names) {
+    const colon = name.indexOf(":");
+    if (colon > 0) namespaces.add(name.slice(0, colon).trim().toLowerCase());
+  }
+  return namespaces;
+}
+
+function rowNames(row: ProjectSkillRow): ReadonlyArray<string> {
+  return [
+    row.name,
+    ...(row.aliases ?? []),
+    ...row.providers.flatMap((presence) => (presence.name ? [presence.name] : [])),
+  ];
+}
+
+function rowMatches(row: ProjectSkillRow, name: string, namespaces: ReadonlySet<string>): boolean {
+  return rowNames(row).some((candidate) => sameSkill(candidate, name, namespaces));
 }
 
 /** Read the exact copy the agent lists. A merged lock is only a verified fallback. */
@@ -212,7 +231,8 @@ export function composerSkillVersion(
   instanceId: string | null,
   skill: Pick<ServerProviderSkill, "name" | "path">,
 ): ComposerSkillVersion {
-  const rows = snapshot.rows.filter((row) => rowMatches(row, skill.name));
+  const namespaces = composerSkillNamespaces([skill.name, ...snapshot.rows.flatMap(rowNames)]);
+  const rows = snapshot.rows.filter((row) => rowMatches(row, skill.name, namespaces));
   const presenceOf = (row: ProjectSkillRow): ProjectSkillPresence | undefined =>
     row.providers.find(
       (presence) => presence.instanceId === instanceId && presence.path === skill.path,
@@ -386,7 +406,18 @@ export function buildComposerSkillGroups(input: {
   readonly query?: string;
 }): ReadonlyArray<ComposerSkillGroup> {
   const query = normalizeSearchText(input.query ?? "").trim();
-  const usedBy = new Map(input.uses.map((use) => [use.name, use.via] as const));
+  // Uses join the list by skillNameKey, so `specweave-umb:sw-review` marks `sw-review`.
+  // The same source as countSessionSkillsUsed, so the count matches the group.
+  const namespaces = composerSkillNamespaces(input.skills.map((skill) => skill.name));
+  const keyOf = (name: string) => skillNameKey(name, namespaces);
+  const usedBy = new Map<string, SessionSkillUse["via"]>();
+  const usedOrder = new Map<string, number>();
+  input.uses.forEach((use, index) => {
+    const key = keyOf(use.name);
+    // A tool call shows the agent loaded it, so it wins over a `$name` token.
+    if (usedBy.get(key) !== "tool") usedBy.set(key, use.via);
+    if (!usedOrder.has(key)) usedOrder.set(key, index);
+  });
   const pending = input.snapshotPending !== false;
   const located = (
     skill: ServerProviderSkill,
@@ -532,14 +563,20 @@ export function buildComposerSkillGroups(input: {
         where.location.kind === "matched" ||
         where.location.kind === "several",
       ...(settingsName && settingsName !== skill.name ? { settingsName } : {}),
-      used: usedBy.get(skill.name) ?? null,
+      used: usedBy.get(keyOf(skill.name)) ?? null,
       missing: false,
     };
   };
   const items = input.skills.map(toItem);
-  const listed = new Set(items.map((item) => item.name));
+  const listed = new Set(items.map((item) => keyOf(item.name)));
+  const missingKeys = new Set<string>();
   const missing: ComposerSkillItem[] = input.uses
-    .filter((use) => use.via === "tool" && !listed.has(use.name))
+    .filter((use) => {
+      const key = keyOf(use.name);
+      if (use.via !== "tool" || listed.has(key) || missingKeys.has(key)) return false;
+      missingKeys.add(key);
+      return true;
+    })
     .map((use) => ({
       name: use.name,
       displayName: use.name,
@@ -556,7 +593,6 @@ export function buildComposerSkillGroups(input: {
       missing: true,
     }));
 
-  const usedOrder = new Map(input.uses.map((use, index) => [use.name, index] as const));
   const byGroup = new Map<ComposerSkillGroupId, ComposerSkillItem[]>();
   for (const item of [...items, ...missing]) {
     if (!matchesQuery(item, query)) continue;
@@ -570,7 +606,9 @@ export function buildComposerSkillGroups(input: {
     if (!list || list.length === 0) return [];
     const sorted =
       id === "used"
-        ? list.toSorted((a, b) => (usedOrder.get(a.name) ?? 0) - (usedOrder.get(b.name) ?? 0))
+        ? list.toSorted(
+            (a, b) => (usedOrder.get(keyOf(a.name)) ?? 0) - (usedOrder.get(keyOf(b.name)) ?? 0),
+          )
         : list.toSorted(
             (a, b) =>
               Number(b.enabled) - Number(a.enabled) || a.displayName.localeCompare(b.displayName),
@@ -627,6 +665,25 @@ export function composerSkillsSourceLine(input: {
   if (input.listScope === "machine")
     return `${input.agent}'s own list for ${input.machine ?? "this machine"}, not checked for this folder. Files, versions and locks come from the app's scan of its skill folders.`;
   return `${input.agent}'s own list for this folder.`;
+}
+
+/**
+ * A note when the agent skipped this folder's project skills because the
+ * folder is not trusted (Muse), so a project skill missing from the list may
+ * still be installed. The folder's own snapshot wins over the provider's.
+ */
+export function composerSkillsUntrustedNote(input: {
+  readonly agent: string;
+  readonly workspace: { readonly projectSkillsUntrusted?: boolean | undefined } | undefined;
+  readonly provider: { readonly projectSkillsUntrusted?: boolean | undefined } | undefined;
+}): string | null {
+  const untrusted =
+    input.workspace !== undefined
+      ? input.workspace.projectSkillsUntrusted === true
+      : input.provider?.projectSkillsUntrusted === true;
+  return untrusted
+    ? `${input.agent} skipped this folder's project skills because the folder is not trusted.`
+    : null;
 }
 
 /** `machine` when the agent's list is one per machine, not one per folder. */
@@ -688,9 +745,14 @@ export function countSessionSkillsUsed(
   skills: ReadonlyArray<Pick<ServerProviderSkill, "name">>,
   uses: ReadonlyArray<SessionSkillUse>,
 ): number {
-  const listed = new Set(skills.map((skill) => skill.name));
+  const namespaces = composerSkillNamespaces(skills.map((skill) => skill.name));
+  const keyOf = (name: string) => skillNameKey(name, namespaces);
+  const listed = new Set(skills.map((skill) => keyOf(skill.name)));
   return new Set(
-    uses.filter((use) => use.via === "tool" || listed.has(use.name)).map((use) => use.name),
+    uses
+      .map((use) => ({ via: use.via, key: keyOf(use.name) }))
+      .filter((use) => use.via === "tool" || listed.has(use.key))
+      .map((use) => use.key),
   ).size;
 }
 
