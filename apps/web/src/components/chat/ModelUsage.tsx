@@ -96,6 +96,7 @@ export interface ModelPickerUsage extends ModelPickerUsageConfig {
   warningReason(instanceId: ProviderInstanceId, model: string): string | null;
   /** The same account's reading on another machine or hub, when the instance borrows one. */
   sharedLimits?(instanceId: ProviderInstanceId): ServerProviderUsageLimits | null;
+  refreshQuota?(instanceId: ProviderInstanceId): Promise<boolean>;
   formatAt(ms: number): string;
 }
 
@@ -186,6 +187,26 @@ export function useModelPickerUsage(
     },
     [byId, formatAt, machineLabel, nowMs],
   );
+  const refreshProvider = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const environmentId = config?.environmentId as EnvironmentId | undefined;
+  const refreshQuota = useCallback(
+    async (instanceId: ProviderInstanceId) => {
+      if (
+        !environmentId ||
+        !connected ||
+        !readEnvironmentScope(environmentId, AuthOrchestrationReadScope)
+      )
+        return false;
+      const result = await refreshProvider({
+        environmentId,
+        input: { instanceId, refreshModels: true },
+      });
+      return result._tag === "Success";
+    },
+    [environmentId, connected, refreshProvider],
+  );
   const warningReason = useCallback(
     (instanceId: ProviderInstanceId, model: string) => {
       const state = availability(instanceId, model);
@@ -200,9 +221,18 @@ export function useModelPickerUsage(
   return useMemo(
     () =>
       config
-        ? { ...config, nowMs, availability, text, warningReason, formatAt, sharedLimits }
+        ? {
+            ...config,
+            nowMs,
+            availability,
+            text,
+            warningReason,
+            formatAt,
+            sharedLimits,
+            refreshQuota,
+          }
         : undefined,
-    [availability, warningReason, config, formatAt, nowMs, sharedLimits, text],
+    [availability, warningReason, config, formatAt, nowMs, sharedLimits, text, refreshQuota],
   );
 }
 
@@ -832,6 +862,7 @@ export function ModelPickerUsageBand({
   readonly onSwitchAccount?: (() => void) | undefined;
 }) {
   const tx = useTx();
+  const [refreshState, setRefreshState] = useState<"idle" | "loading" | "failed">("idle");
   const state = usage.availability(entry.instanceId, null);
   // A reading borrowed from another machine draws its bars, as the ring does.
   const readOn = "readOn" in state ? state.readOn : undefined;
@@ -895,6 +926,29 @@ export function ModelPickerUsageBand({
           </span>
         ) : null}
       </header>
+      {entry.snapshot.driver === "antigravity" && usage.connected && usage.refreshQuota ? (
+        <div className="mt-0.5 flex items-center gap-2">
+          <button
+            type="button"
+            className="text-foreground underline underline-offset-2"
+            disabled={refreshState === "loading"}
+            onClick={async () => {
+              setRefreshState("loading");
+              try {
+                const refreshed = await usage.refreshQuota?.(entry.instanceId);
+                setRefreshState(refreshed ? "idle" : "failed");
+              } catch {
+                setRefreshState("failed");
+              }
+            }}
+          >
+            {tx(refreshState === "loading" ? "Refreshing quota…" : "Refresh quota")}
+          </button>
+          {refreshState === "failed" ? (
+            <span role="status">{tx("Quota refresh failed.")}</span>
+          ) : null}
+        </div>
+      ) : null}
       {tier ? <p className="mt-0.5 text-muted-foreground">{tier}</p> : null}
       {accountLine ? (
         <p
