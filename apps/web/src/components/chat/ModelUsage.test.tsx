@@ -1,4 +1,5 @@
 import {
+  ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
@@ -125,10 +126,10 @@ describe("ModelPickerUsageBand", () => {
       ...entry,
       snapshot: {
         ...entry.snapshot,
-        driver: "antigravity",
+        driver: ProviderDriverKind.make("antigravity"),
         usageLimits: { checkedAt: iso(now), planLabel: "Example plan", windows: [windows[1]!] },
       },
-    } as ProviderInstanceEntry;
+    } satisfies ProviderInstanceEntry;
     const html = renderToStaticMarkup(
       <ModelPickerUsageBand
         entry={scoped}
