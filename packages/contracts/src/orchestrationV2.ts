@@ -2520,6 +2520,12 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   reportedBlocker: Schema.optional(Schema.NullOr(Schema.String)),
   /** Explicit dependency named by the latest report; never user attention. */
   reportedWait: Schema.optional(Schema.NullOr(Schema.String)),
+  /**
+   * Labels of the background work the latest run was left waiting on when a
+   * restart or update ended it, while no later run has started. The thread is
+   * stalled until something runs it again. Omitted by servers that predate it.
+   */
+  lostBackgroundWork: Schema.optional(Schema.Array(Schema.String)),
   /** Latest parent receipt for a provider-native child, even when parent detail is closed. */
   nativeSubagentStatus: Schema.optional(Schema.NullOr(OrchestrationV2Subagent.fields.status)),
   nativeSubagentCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),

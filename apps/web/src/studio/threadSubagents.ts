@@ -13,12 +13,16 @@ import {
   threadAwaitingPerson,
   type SubagentExecutionStatus,
 } from "@specweave-studio/client-runtime/state/models";
+import {
+  threadDelegationState,
+  type ThreadDelegationState,
+} from "@specweave-studio/client-runtime/state/thread-delegation";
 import type {
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
-import { isOrchestrationV2WorkActive } from "@specweave-studio/contracts";
+import { isOrchestrationV2WorkActive, type ThreadId } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { isOrchestratorThreadId } from "./projectCoordinatorThreads";
@@ -334,11 +338,68 @@ export function listedRunningSubagents(input: {
   return counts;
 }
 
-/** "Working · 2 subagents": the parent's status word with its working subagents. */
+/** Each listed thread's direct children at a given time, by `environmentId:threadId`. */
+export type ListedDelegation = (nowMs: number) => ReadonlyMap<string, ThreadDelegationState>;
+
+/**
+ * What each listed thread's direct children are doing: at work, stalled or
+ * finished unread (see threadDelegationState). It reads shells only, so a
+ * parent's state does not change with which thread is open.
+ */
+export function listedThreadDelegation(input: {
+  readonly threads: readonly EnvironmentThreadShell[];
+  readonly shells: readonly EnvironmentThreadShell[];
+  readonly coordinatorIds: ReadonlySet<string>;
+  readonly unreachable?: ReadonlySet<string> | undefined;
+  readonly nowMs: number;
+}): Map<string, ThreadDelegationState> {
+  const states = new Map<string, ThreadDelegationState>();
+  for (const parent of input.threads) {
+    const { children } = lineageIndex(input.shells, parent.environmentId, input.coordinatorIds);
+    states.set(
+      `${parent.environmentId}:${parent.id}`,
+      threadDelegationState({
+        parent,
+        childrenOf: (id) => children.get(id) ?? [],
+        unreachable: input.unreachable,
+        nowMs: input.nowMs,
+      }),
+    );
+  }
+  return states;
+}
+
+/**
+ * The children an idle thread waits on, as subagent rows for the open thread's
+ * background-work strip, which opens each one. Children the provider already
+ * lists are left out. They are not the provider's work: Stop does not end them.
+ */
+export function waitedOnBackgroundTasks(
+  state: ThreadDelegationState | undefined,
+  pending: readonly OrchestrationV2PendingBackgroundTask[],
+): OrchestrationV2PendingBackgroundTask[] {
+  const listed = new Set(
+    pending.map((task) => (task.kind === "subagent" ? task.childThreadId : undefined)),
+  );
+  return (state?.working ?? [])
+    .filter((child) => !listed.has(child.threadId as ThreadId))
+    .map((child) => ({
+      taskId: `waiting-on:${child.threadId}`,
+      kind: "subagent",
+      description: child.title,
+      childThreadId: child.threadId as ThreadId,
+    }));
+}
+
+/**
+ * "Working · 2 subagents": the parent's status word with its working subagents.
+ * Only a thread that says "Working" itself gets a count; an idle parent says
+ * what it waits on instead (threadDelegationWords), never "Working".
+ */
 export function withRunningSubagents(word: string | null, running: number): string | null {
-  if (running <= 0) return word;
+  if (running <= 0 || word === null) return word;
   const count = `${running} ${running === 1 ? "subagent" : "subagents"}`;
-  return `${word ?? "Working"} · ${count}`;
+  return `${word} · ${count}`;
 }
 
 export function firstLine(text: string | null | undefined): string | null {

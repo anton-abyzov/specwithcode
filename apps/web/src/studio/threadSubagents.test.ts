@@ -1,13 +1,21 @@
+import type { ProjectAttention } from "@specweave-studio/client-runtime/state/projectAttention";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { describe, expect, it } from "vite-plus/test";
 
 import { logicalProjectThreads } from "./projectDomain";
-import { buildThreadPaneGroups } from "./shellModel";
+import {
+  buildThreadPaneGroups,
+  threadRowLead,
+  threadsSummary,
+  threadStatusWord,
+  threadTone,
+} from "./shellModel";
 import {
   isNestedSubagentThread,
   groupSubagentPopupEntries,
   type SubagentEntry,
   listedRunningSubagents,
+  listedThreadDelegation,
   runningSubagentCount,
   workingSubagentEntryCount,
   subagentEntryLabel,
@@ -15,6 +23,7 @@ import {
   subagentStatusTone,
   threadSubagentEntries,
   threadWorkflowEntries,
+  waitedOnBackgroundTasks,
   withRunningSubagents,
 } from "./threadSubagents";
 
@@ -182,7 +191,9 @@ describe("thread subagents", () => {
 
   it("rolls working subagents into the parent's status", () => {
     expect(runningSubagentCount(all, worker)).toBe(1);
-    expect(withRunningSubagents(null, 2)).toBe("Working · 2 subagents");
+    expect(withRunningSubagents("Working", 2)).toBe("Working · 2 subagents");
+    // A thread that does not say "Working" itself never borrows it from its subagents.
+    expect(withRunningSubagents(null, 2)).toBeNull();
     expect(withRunningSubagents("Blocked", 1)).toBe("Blocked · 1 subagent");
     expect(withRunningSubagents("Blocked", 0)).toBe("Blocked");
   });
@@ -296,33 +307,28 @@ describe("thread subagents", () => {
           ["seo-gsc", "failed"],
         ],
         labels: ["Done", "Failed", "Failed", "Failed"],
-        word: null,
       },
-      cms: { children: [["cms-audit", "completed"]], labels: ["Done"], word: null },
-      console: { children: [["light-theme", "completed"]], labels: ["Done"], word: null },
+      cms: { children: [["cms-audit", "completed"]], labels: ["Done"] },
+      console: { children: [["light-theme", "completed"]], labels: ["Done"] },
       club: {
         children: [
           ["pr-491", "completed"],
           ["pr-492", "completed"],
         ],
         labels: ["Done", "Done"],
-        word: null,
       },
       premierliga: {
         children: [["winter-audit", "interrupted"]],
         labels: ["Interrupted, rerun pending"],
-        word: null,
       },
-      stopped: { children: [["stopped-child", "cancelled"]], labels: ["Stopped"], word: null },
+      stopped: { children: [["stopped-child", "cancelled"]], labels: ["Stopped"] },
       remote: {
         children: [["remote-child", "running"]],
         labels: ["Unknown (machine unreachable)"],
-        word: null,
       },
       live: {
         children: [["delegated", "running"]],
         labels: ["Working"],
-        word: "Working · 1 subagent",
       },
     } as const;
     const unreachable = new Set(["m3"]);
@@ -346,7 +352,8 @@ describe("thread subagents", () => {
         // The list row and its group count from the same verdict as the popover.
         const count = runningSubagentCount(shells, parent, undefined, projected, unreachable);
         expect(count).toBe(workingSubagentEntryCount(entries));
-        expect(withRunningSubagents(null, count)).toBe(row.word);
+        // An idle parent never reads "Working"; what it waits on is threadDelegationWords'.
+        expect(withRunningSubagents(null, count)).toBeNull();
         const groups = buildThreadPaneGroups(
           [parent],
           "activity",
@@ -582,4 +589,154 @@ it("does not import inherited workflow records into this thread's popup", () => 
     pendingBackgroundTasks: [],
   });
   expect(entries.map((e) => e.title)).toEqual(["own"]);
+});
+
+describe("a listed thread whose own run is over", () => {
+  const NOW = Date.parse("2026-12-10T17:00:00.000Z");
+  const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+  const ran = (started: number, ended: number) =>
+    ({
+      updatedAt: ago(ended),
+      latestRun: {
+        runId: `run-${started}`,
+        status: "completed",
+        requestedAt: ago(started),
+        startedAt: ago(started),
+        completedAt: ago(ended),
+        assistantMessageId: null,
+      },
+    }) as never;
+  // Nothing in flight, so ten quiet minutes make the run stalled.
+  const live = (quiet = 1) =>
+    ({
+      runtime: { status: "running", activeRunId: "live" },
+      activeRunActivityAt: ago(quiet),
+      updatedAt: ago(quiet),
+      activeWork: null,
+    }) as never;
+  /** The row as the Threads pane builds it: group, word, tone and hover. */
+  const row = (parent: EnvironmentThreadShell, children: EnvironmentThreadShell[]) => {
+    const shells = [shell(COORDINATOR, null), parent, ...children];
+    const list = { threads: [parent], shells, coordinatorIds: new Set<string>() };
+    const delegation = listedThreadDelegation({ ...list, nowMs: NOW });
+    const running = listedRunningSubagents({ ...list, selected: null, selectedEntries: [] });
+    const groups = buildThreadPaneGroups(
+      [parent],
+      "activity",
+      "",
+      running,
+      undefined,
+      undefined,
+      delegation,
+    );
+    const group = groups.find((entry) => entry.threads.length > 0)!.group;
+    const lead = threadRowLead(parent, threadTone(parent), group, delegation);
+    const own = withRunningSubagents(
+      threadStatusWord(parent),
+      running.get(`env:${parent.id}`) ?? 0,
+    );
+    return { group, word: lead.word ?? own, tone: lead.tone, tip: lead.tip };
+  };
+
+  it("waits on the child whose review two levels down is at work, in Working but not working", () => {
+    const parent = shell("brand", COORDINATOR, ran(120, 90));
+    const c3 = shell("C3", "brand", ran(100, 95));
+    const review = shell("review", "C3", live());
+    expect(row(parent, [shell("C1", "brand", ran(100, 95)), c3, review])).toEqual({
+      group: "Working",
+      word: "Waiting on 1 thread",
+      tone: "background",
+      tip: "Waiting on: C3",
+    });
+  });
+
+  it("keeps Working · 1 subagent while the thread's own run is active", () => {
+    const parent = shell("brand", COORDINATOR, live());
+    expect(row(parent, [shell("A", "brand", live())])).toMatchObject({
+      group: "Working",
+      word: "Working · 1 subagent",
+      tone: "working",
+    });
+  });
+
+  it("reads a child whose heartbeat stopped as stalled, in the thread's own group", () => {
+    const parent = shell("brand", COORDINATOR, ran(120, 90));
+    expect(row(parent, [shell("Data folder retention", "brand", live(45))])).toEqual({
+      group: "Idle",
+      word: "Stalled: Data folder retention",
+      tone: "failed",
+      tip: "Stalled: Data folder retention",
+    });
+  });
+
+  it("lists the children waited on in the open thread's strip once, beside the provider's own", () => {
+    const working = [
+      { threadId: "C3", title: "C3" },
+      { threadId: "review", title: "Review" },
+    ];
+    const pending = [{ taskId: "t1", kind: "subagent", childThreadId: "review" }] as never;
+    expect(waitedOnBackgroundTasks({ working, stalled: [], unread: [] }, pending)).toEqual([
+      { taskId: "waiting-on:C3", kind: "subagent", description: "C3", childThreadId: "C3" },
+    ]);
+  });
+
+  it("counts in the header only what the Working group lists", () => {
+    // Project attention keeps an idle root working for any running descendant, quiet or not.
+    const header = (
+      parent: EnvironmentThreadShell,
+      children: EnvironmentThreadShell[],
+      working = true,
+    ) => {
+      const shells = [shell(COORDINATOR, null), parent, ...children];
+      const delegation = listedThreadDelegation({
+        threads: [parent],
+        shells,
+        coordinatorIds: new Set<string>(),
+        nowMs: NOW,
+      });
+      const root = { thread: parent, coordinator: false, working, actions: [] };
+      const attention = {
+        roots: [root],
+        working: working ? 1 : 0,
+        count: 0,
+        complete: true,
+        staleCount: 0,
+        label: "",
+      } as unknown as ProjectAttention;
+      return threadsSummary(
+        [parent],
+        0,
+        undefined,
+        undefined,
+        attention,
+        false,
+        undefined,
+        delegation,
+      );
+    };
+    const parent = shell("brand", COORDINATOR, ran(120, 90));
+    expect(header(parent, [shell("Data folder retention", "brand", live(45))])).toBe(
+      "Nothing needs you.",
+    );
+    const c3 = shell("C3", "brand", ran(100, 95));
+    expect(header(parent, [c3, shell("review", "C3", live())])).toBe(
+      "Nothing needs you · 1 working.",
+    );
+    // A settled thread is not listed in Working for its children, so it is not counted.
+    const settled = shell("brand", COORDINATOR, {
+      ...(ran(120, 90) as object),
+      settledOverride: "settled",
+    } as never);
+    expect(header(settled, [shell("A", "brand", live())], false)).toBe("Nothing needs you.");
+  });
+
+  it("names a child's result the thread has not read, and leaves it idle", () => {
+    const parent = shell("brand", COORDINATOR, ran(120, 90));
+    expect(row(parent, [shell("Wordmark", "brand", ran(100, 60))])).toEqual({
+      group: "Idle",
+      word: "Result not read: Wordmark",
+      tone: "idle",
+      tip: "Results not read: Wordmark",
+    });
+  });
 });

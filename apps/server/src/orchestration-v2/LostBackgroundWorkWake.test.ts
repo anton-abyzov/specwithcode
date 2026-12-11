@@ -286,6 +286,8 @@ function world(
     readonly continueAfterRestart?: boolean;
     readonly workspace?: Record<string, unknown>;
     readonly sweeps?: number;
+    /** The parent thread's row, when it differs from the swept thread's. */
+    readonly parent?: Projection["thread"];
   } = {},
 ) {
   const dispatched: Array<Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>> = [];
@@ -313,9 +315,12 @@ function world(
   const layer = Layer.mergeAll(
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
       getRecoveryThreadIds: () => Effect.succeed([entry.thread.id]),
-      getThreadRecords: (_threadId, fields, filter) =>
+      getThreadRecords: (threadId, fields, filter) =>
         Effect.succeed({
-          thread: entry.thread,
+          thread:
+            options.parent !== undefined && threadId === options.parent.id
+              ? options.parent
+              : entry.thread,
           ...Object.fromEntries(
             fields.map((field) => {
               let value = entry[field as keyof Mutable] as ReadonlyArray<never>;
@@ -544,38 +549,64 @@ const delegated = () =>
   });
 const task = (extra: Record<string, unknown> = {}) => ({
   childThreadId: THREAD,
+  origin: "app_owned",
   result: null,
   status: "running",
   runId: RunId.make("parent_run"),
   ...extra,
 });
-
-it.effect("wakes a delegated thread whose task its parent still waits on", () => {
-  const { dispatched, sweep } = world(
-    projection({ thread: delegated(), runs: [settled()], subagents: [task()] }),
-  );
-  return Effect.gen(function* () {
-    yield* sweep;
-    assert.strictEqual(dispatched.length, 1);
-  });
+const parentStop = (cause: string) => ({
+  id: TurnItemId.make(`stop_parent_${cause}`),
+  type: "run_interrupt_request",
+  runId: RunId.make("parent_run"),
+  cause,
+  message: "Stopped",
 });
 
-it.effect("leaves a delegated thread whose task is over or whose parent was stopped", () =>
+it.effect("wakes a delegated thread whose parent still takes its next result", () =>
+  Effect.gen(function* () {
+    // A failed first result is replaced by the next one, so no note is added.
+    for (const row of [task(), task({ status: "failed", result: "first try failed" })]) {
+      const { dispatched, sweep } = world(
+        projection({ thread: delegated(), runs: [settled()], subagents: [row] }),
+      );
+      yield* sweep;
+      assert.strictEqual(dispatched.length, 1);
+      assert.notInclude(dispatched[0]!.text, "studio_thread_send");
+    }
+  }),
+);
+
+it.effect("wakes a delegated thread whose task already reported, and tells it to report", () =>
+  Effect.gen(function* () {
+    for (const extra of [
+      { subagents: [task({ status: "completed", result: "first result" })] },
+      // An update's own stop of the parent run is no person's stop.
+      {
+        subagents: [task({ status: "completed", result: "first result" })],
+        turnItems: [parentStop("service_update")],
+      },
+    ]) {
+      const { dispatched, sweep } = world(
+        projection({ thread: delegated(), runs: [settled()], ...extra }),
+      );
+      yield* sweep;
+      assert.strictEqual(dispatched.length, 1);
+      assert.include(dispatched[0]!.text, `studio_thread_send`);
+      assert.include(dispatched[0]!.text, `(${PARENT})`);
+    }
+  }),
+);
+
+it.effect("leaves a delegated thread with no task, a cancelled task or a stopped parent", () =>
   Effect.gen(function* () {
     for (const extra of [
       { subagents: [] },
-      { subagents: [task({ status: "completed", result: "done" })] },
+      { subagents: [task({ status: "cancelled" })] },
+      { subagents: [task()], turnItems: [parentStop("user")] },
       {
-        subagents: [task()],
-        turnItems: [
-          {
-            id: TurnItemId.make("stop_parent"),
-            type: "run_interrupt_request",
-            runId: RunId.make("parent_run"),
-            cause: "user",
-            message: "Stopped",
-          },
-        ],
+        subagents: [task({ status: "completed", result: "done" })],
+        turnItems: [parentStop("user")],
       },
     ]) {
       const { dispatched, sweep } = world(
@@ -584,6 +615,61 @@ it.effect("leaves a delegated thread whose task is over or whose parent was stop
       yield* sweep;
       assert.strictEqual(dispatched.length, 0);
     }
+  }),
+);
+
+it.effect("leaves a delegated thread whose parent is archived, deleted or resolved", () =>
+  Effect.gen(function* () {
+    // A completed first result alone would wake it and tell it to report.
+    const row = task({ status: "completed", result: "first result" });
+    for (const extra of [
+      { archivedAt: at(2) },
+      { deletedAt: at(2) },
+      { settledOverride: "settled" },
+      { settledAt: at(2) },
+    ]) {
+      const { dispatched, sweep } = world(
+        projection({ thread: delegated(), runs: [settled()], subagents: [row] }),
+        { parent: thread({ id: PARENT, ...extra }) },
+      );
+      yield* sweep;
+      assert.strictEqual(dispatched.length, 0);
+    }
+  }),
+);
+
+it.effect("leaves a delegated thread whose parent dropped the task's wakes", () =>
+  Effect.gen(function* () {
+    // An agent's interrupt of the parent's wake run disposes the cohort on the
+    // spawning run with no stop on it; recovery then delivers no later result.
+    const disposed = { state: "disposed", observedByRunId: null };
+    for (const row of [
+      task({ status: "failed", result: "first try failed", completionDelivery: disposed }),
+      task({ status: "completed", result: "done", completionDelivery: disposed }),
+      task({ completionDelivery: disposed }),
+    ]) {
+      const { dispatched, sweep } = world(
+        projection({ thread: delegated(), runs: [settled()], subagents: [row] }),
+      );
+      yield* sweep;
+      assert.strictEqual(dispatched.length, 0);
+    }
+  }),
+);
+
+it.effect("wakes a delegated thread whose task recovery itself cancelled", () =>
+  Effect.gen(function* () {
+    // Recovery cancelled the waiting run it could not checkpoint, and the row
+    // took that status: no one cancelled the task.
+    const { dispatched, sweep } = world(
+      projection({
+        thread: delegated(),
+        runs: [settled({ status: "cancelled" })],
+        subagents: [task({ status: "cancelled", result: "partial" })],
+      }),
+    );
+    yield* sweep;
+    assert.strictEqual(dispatched.length, 1);
   }),
 );
 

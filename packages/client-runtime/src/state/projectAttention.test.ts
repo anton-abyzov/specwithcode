@@ -322,6 +322,20 @@ describe("project conversation aggregation", () => {
     });
     expect(result).toMatchObject({ count: 0, working: 5, complete: true });
   });
+  it("does not keep a root working for a descendant whose heartbeat stopped", () => {
+    const root = thread("d");
+    const quiet = child("d1", "d", {
+      ...active,
+      activeRunActivityAt: "2026-10-23T00:00:00Z",
+      activeWork: null,
+    });
+    const working = (nowMs?: number) =>
+      aggregateProjectAttention({ members: [member], roots: [root], threads: [root, quiet], nowMs })
+        .roots[0]?.working;
+    expect(working()).toBe(true);
+    expect(working(Date.parse("2026-10-23T00:05:00Z"))).toBe(true);
+    expect(working(Date.parse("2026-10-23T00:30:00Z"))).toBe(false);
+  });
   it("includes coordinator, folds siblings once and retains exact targets", () => {
     const roots = [thread("coordinator", { hasPendingUserInput: true }), thread("worker")];
     const threads = [
