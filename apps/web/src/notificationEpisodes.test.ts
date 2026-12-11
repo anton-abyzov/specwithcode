@@ -63,3 +63,11 @@ it("does not replay initial activity and starts a new episode only after resolut
     first,
   );
 });
+it("skips JSON.parse when localStorage is unchanged across episode checks", async () => {
+  await observeNotificationEpisode("scope-a", true, "2026-12-11T10:00:00Z", true);
+  const parseSpy = vi.spyOn(JSON, "parse");
+  await observeNotificationEpisode("scope-a", true, "2026-12-11T10:00:00Z", true);
+  await observeNotificationEpisode("scope-a", true, "2026-12-11T10:01:00Z", false);
+  expect(parseSpy).not.toHaveBeenCalled();
+  parseSpy.mockRestore();
+});

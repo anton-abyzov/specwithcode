@@ -224,23 +224,69 @@ function dropProviderWorkspaceSnapshot(provider: ServerProvider, cwd: string): S
     : provider;
 }
 
+type WorkspaceSnapshotEntry = NonNullable<ServerProvider["workspaceSnapshots"]>[number];
+
+function normalizeWorkflowForComparison(
+  workflow: WorkspaceSnapshotEntry["skills"][number]["workflow"],
+) {
+  if (workflow === undefined) return undefined;
+  return {
+    ...workflow,
+    checkedAt: "",
+    configured: { ...workflow.configured, observedAt: null },
+    discovered: { ...workflow.discovered, observedAt: null },
+    registered: { ...workflow.registered, observedAt: null },
+    checked: { ...workflow.checked, observedAt: null },
+    checks: workflow.checks.map((check) => ({ ...check, observedAt: null })),
+  };
+}
+
+function normalizeWorkspaceSnapshotForComparison(snapshot: WorkspaceSnapshotEntry) {
+  return {
+    cwd: snapshot.cwd,
+    slashCommands: snapshot.slashCommands,
+    slashCommandsPending: snapshot.slashCommandsPending === true,
+    skillsIncomplete: snapshot.skillsIncomplete === true,
+    projectSkillsUntrusted: snapshot.projectSkillsUntrusted === true,
+    skillsDiscovery: snapshot.skillsDiscovery,
+    skills: snapshot.skills.map((skill) =>
+      skill.workflow === undefined
+        ? skill
+        : { ...skill, workflow: normalizeWorkflowForComparison(skill.workflow) },
+    ),
+  };
+}
+
+function sameWorkspaceSnapshotContent(
+  previous: WorkspaceSnapshotEntry,
+  next: WorkspaceSnapshotEntry,
+): boolean {
+  return Equal.equals(
+    normalizeWorkspaceSnapshotForComparison(previous),
+    normalizeWorkspaceSnapshotForComparison(next),
+  );
+}
+
 export function upsertProviderWorkspaceSnapshot(
   provider: ServerProvider,
   cwd: string,
   scopedSnapshot: ProviderWorkspaceSnapshot,
 ): ServerProvider {
+  const existing = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
   const workspaceSnapshot = {
     cwd,
     checkedAt: scopedSnapshot.checkedAt,
     slashCommands: scopedSnapshot.slashCommandsPending
-      ? (provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd)?.slashCommands ??
-        scopedSnapshot.slashCommands)
+      ? (existing?.slashCommands ?? scopedSnapshot.slashCommands)
       : scopedSnapshot.slashCommands,
     ...(scopedSnapshot.slashCommandsPending ? { slashCommandsPending: true } : {}),
     skills: scopedSnapshot.skills,
     ...(scopedSnapshot.skillsIncomplete ? { skillsIncomplete: true } : {}),
     ...(scopedSnapshot.projectSkillsUntrusted ? { projectSkillsUntrusted: true } : {}),
-  } satisfies NonNullable<ServerProvider["workspaceSnapshots"]>[number];
+  } satisfies WorkspaceSnapshotEntry;
+  if (existing && sameWorkspaceSnapshotContent(existing, workspaceSnapshot)) {
+    return provider;
+  }
   return {
     ...provider,
     workspaceSnapshots: [
@@ -1205,26 +1251,32 @@ export const layer = Layer.effect(
         if ((yield* instanceRegistry.getInstance(input.instanceId)) !== instance)
           return yield* Ref.get(providersRef);
         const result = yield* updateProviders((current) =>
-          current.map((candidate) =>
-            candidate.instanceId === input.instanceId &&
-            Equal.equals(candidate.skills, provider.skills)
-              ? {
-                  ...candidate,
-                  workspaceSnapshots: [
-                    ...(candidate.workspaceSnapshots ?? []).filter(
-                      (entry) => entry.cwd !== input.cwd,
-                    ),
-                    {
-                      cwd: input.cwd,
-                      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-                      skills,
-                      slashCommands: candidate.slashCommands,
-                      skillsDiscovery: "machine" as const,
-                    },
-                  ].slice(-MAX_WORKSPACE_SNAPSHOTS_PER_PROVIDER),
-                }
-              : candidate,
-          ),
+          current.map((candidate) => {
+            if (
+              candidate.instanceId !== input.instanceId ||
+              !Equal.equals(candidate.skills, provider.skills)
+            ) {
+              return candidate;
+            }
+            const existing = candidate.workspaceSnapshots?.find((entry) => entry.cwd === input.cwd);
+            const nextEntry: WorkspaceSnapshotEntry = {
+              cwd: input.cwd,
+              checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+              skills,
+              slashCommands: candidate.slashCommands,
+              skillsDiscovery: "machine" as const,
+            };
+            if (existing && sameWorkspaceSnapshotContent(existing, nextEntry)) {
+              return candidate;
+            }
+            return {
+              ...candidate,
+              workspaceSnapshots: [
+                ...(candidate.workspaceSnapshots ?? []).filter((entry) => entry.cwd !== input.cwd),
+                nextEntry,
+              ].slice(-MAX_WORKSPACE_SNAPSHOTS_PER_PROVIDER),
+            };
+          }),
         );
         yield* Ref.update(workspaceScannedAtRef, (current) => new Map(current).set(scanKey, now));
         return result;

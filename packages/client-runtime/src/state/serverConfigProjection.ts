@@ -3,7 +3,11 @@ import {
   type ServerConfig,
   type ServerConfigStreamEvent,
 } from "@specweave-studio/contracts";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 
 export interface ServerConfigProjection {
   readonly config: ServerConfig;
@@ -23,6 +27,26 @@ export function withoutEnvironmentThemes(config: ServerConfig): ServerConfig {
   }
   const { environmentThemes: _themes, usageLimitSources: _sources, ...rest } = config;
   return rest;
+}
+
+/**
+ * Strips live-only fields before persisting a server config to the local cache.
+ * Workspace snapshots are refreshed on demand per cwd and dominate cached size
+ * on busy hosts while `provider.skills` and `provider.slashCommands` stay intact.
+ */
+export function stripServerConfigForCache(config: ServerConfig): ServerConfig {
+  const base = withoutEnvironmentThemes(config);
+  if (!base.providers?.some((provider) => provider.workspaceSnapshots !== undefined)) {
+    return base;
+  }
+  return {
+    ...base,
+    providers: base.providers.map((provider) => {
+      if (provider.workspaceSnapshots === undefined) return provider;
+      const { workspaceSnapshots: _workspaceSnapshots, ...rest } = provider;
+      return rest;
+    }),
+  };
 }
 
 /**
@@ -162,3 +186,42 @@ function applyServerConfigEvent(
       }));
   }
 }
+
+const SERVER_CONFIG_CHANGES_BUFFER_CAPACITY = 2;
+
+export interface BoundedServerConfigChannel {
+  readonly publish: (projection: ServerConfigProjection) => Effect.Effect<void>;
+  readonly changes: Stream.Stream<ServerConfigProjection>;
+}
+
+/** Bounded sliding channel for server config projections (avoids SubscriptionRef's unbounded PubSub). */
+export const makeBoundedServerConfigChannel = (
+  initial: Option.Option<ServerConfigProjection>,
+  capacity = SERVER_CONFIG_CHANGES_BUFFER_CAPACITY,
+) =>
+  Effect.gen(function* () {
+    const latest = yield* Ref.make({ revision: 0, value: initial });
+    const updates = yield* PubSub.sliding<readonly [number, ServerConfigProjection]>(capacity);
+    const publish = (projection: ServerConfigProjection) =>
+      Ref.modify(latest, (current) => [
+        current.revision + 1,
+        { revision: current.revision + 1, value: Option.some(projection) },
+      ]).pipe(
+        Effect.flatMap((revision) => PubSub.publish(updates, [revision, projection] as const)),
+        Effect.asVoid,
+      );
+    const changes: Stream.Stream<ServerConfigProjection> = Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(updates);
+        const snapshot = yield* Ref.get(latest);
+        const live = Stream.fromSubscription(subscription).pipe(
+          Stream.filter(([revision]) => revision > snapshot.revision),
+          Stream.map(([, projection]) => projection),
+        );
+        return Option.isSome(snapshot.value)
+          ? Stream.concat(Stream.succeed(snapshot.value.value), live)
+          : live;
+      }),
+    );
+    return { publish, changes } satisfies BoundedServerConfigChannel;
+  });

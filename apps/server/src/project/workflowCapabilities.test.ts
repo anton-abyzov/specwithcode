@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import {
+  annotateWorkflowSkills,
   checkWorkflow,
   codexToolInventory,
   workflowExecutionPathOf,
@@ -159,4 +160,40 @@ it.effect("opaque native skills remain runnable with unknown dependencies", () =
       assert.strictEqual(result.declaration.state, "undeclared");
     }
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "annotateWorkflowSkills omits undeclared workflows and keeps declared or invalid ones",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const plain = path.join(dir, "plain.md");
+      const declared = path.join(dir, "declared.md");
+      const invalid = path.join(dir, "invalid.md");
+      yield* fs.writeFileString(plain, "---\nname: plain\n---\n");
+      yield* fs.writeFileString(
+        declared,
+        "---\nmetadata:\n  specwithcode:\n    requires:\n      binaries: [definitely-missing-bin]\n---\n",
+      );
+      yield* fs.writeFileString(invalid, "---\nmetadata: [specwithcode\n---\n");
+
+      const annotated = yield* annotateWorkflowSkills({
+        scope: { ...scope, workspaceRoot: dir },
+        executionPath: dir,
+        skills: [
+          { name: "plain", path: plain, enabled: true },
+          { name: "native", path: "acp://skill/native", enabled: true },
+          { name: "declared", path: declared, enabled: true },
+          { name: "invalid", path: invalid, enabled: true },
+        ],
+      });
+      assert.strictEqual(annotated[0]?.workflow, undefined);
+      assert.strictEqual(annotated[1]?.workflow, undefined);
+      assert.strictEqual(annotated[2]?.workflow?.status, "blocked");
+      assert.strictEqual(annotated[2]?.workflow?.declaration.state, "declared");
+      assert.strictEqual(annotated[3]?.workflow?.status, "blocked");
+      assert.strictEqual(annotated[3]?.workflow?.declaration.state, "invalid");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

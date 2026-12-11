@@ -34,6 +34,7 @@ import type { RpcSession } from "../rpc/session.ts";
 import {
   applyServerWelcomeEvent,
   makeEnvironmentServerWelcomeState,
+  boundedServerConfigChanges,
   makeEnvironmentServerConfigState,
   isLegacyUpdateHandoffLoss,
   matchesServerUpdateReadyEvent,
@@ -908,5 +909,115 @@ describe("server state projection", () => {
 
       expect(yield* Queue.poll(savedConfigs)).toEqual(Option.none());
     }),
+  );
+
+  it.effect(
+    "strips workspaceSnapshots on cache load and save while bounding stalled change streams",
+    () =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
+        const client = {
+          [WS_METHODS.subscribeServerConfig]: () => Stream.fromQueue(events),
+        } as unknown as WsRpcProtocolClient;
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target: TARGET,
+          state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
+          session: yield* SubscriptionRef.make(Option.some(session(client))),
+          prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+        const providerWithWs = (checkedAt: string) =>
+          ({
+            ...CONFIG.providers[0],
+            instanceId: "claude",
+            driver: "claudeAgent",
+            checkedAt,
+            skills: [{ name: "s", path: "/s/SKILL.md", enabled: true }],
+            slashCommands: [],
+            workspaceSnapshots: [{ cwd: "/repo", checkedAt, skills: [], slashCommands: [] }],
+          }) as unknown as ServerConfig["providers"][number];
+        const cachedWithWs: ServerConfig = {
+          ...CONFIG,
+          providers: [providerWithWs("2026-12-11T00:00:00.000Z")],
+        };
+        const savedConfigs = yield* Queue.unbounded<ServerConfig>();
+        const cache = Persistence.EnvironmentCacheStore.of({
+          loadShell: () => Effect.succeedNone,
+          saveShell: () => Effect.void,
+          loadThread: () => Effect.succeedNone,
+          saveThread: () => Effect.void,
+          removeThread: () => Effect.void,
+          loadServerConfig: () => Effect.succeedSome(cachedWithWs),
+          saveServerConfig: (_environmentId, config) => Queue.offer(savedConfigs, config),
+          loadVcsRefs: () => Effect.succeedNone,
+          saveVcsRefs: () => Effect.void,
+          removeVcsRefs: () => Effect.void,
+          clearVcsRefs: () => Effect.void,
+          clear: () => Effect.void,
+        });
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const state = yield* makeEnvironmentServerConfigState({}).pipe(
+              Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+              Effect.provideService(Persistence.EnvironmentCacheStore, cache),
+            );
+            expect(
+              Option.getOrThrow(yield* SubscriptionRef.get(state)).config.providers[0]
+                ?.workspaceSnapshots,
+            ).toBeUndefined();
+
+            const firstSeen = yield* Deferred.make<void>();
+            const release = yield* Deferred.make<void>();
+            const seen: string[] = [];
+            const consumer = yield* boundedServerConfigChanges(state).pipe(
+              Stream.runForEach((projection) =>
+                Effect.gen(function* () {
+                  seen.push(projection.config.providers[0]?.checkedAt ?? "");
+                  if (seen.length === 1) {
+                    yield* Deferred.succeed(firstSeen, undefined);
+                    yield* Deferred.await(release);
+                  }
+                }),
+              ),
+              Effect.forkChild,
+            );
+            yield* Deferred.await(firstSeen);
+
+            for (let i = 1; i <= 12; i++) {
+              yield* Queue.offer(events, {
+                version: 1,
+                type: "providerStatuses",
+                payload: {
+                  providers: [
+                    providerWithWs(`2026-12-11T00:${String(i).padStart(2, "0")}:00.000Z`),
+                  ],
+                },
+              });
+            }
+            yield* SubscriptionRef.changes(state).pipe(
+              Stream.filter(
+                (v) =>
+                  Option.isSome(v) &&
+                  v.value.config.providers[0]?.checkedAt === "2026-12-11T00:12:00.000Z",
+              ),
+              Stream.runHead,
+            );
+            yield* Deferred.succeed(release, undefined);
+            yield* Effect.yieldNow;
+            yield* Effect.yieldNow;
+            yield* Fiber.interrupt(consumer);
+
+            expect(seen.at(-1)).toBe("2026-12-11T00:12:00.000Z");
+            expect(seen.length).toBeLessThanOrEqual(4);
+          }),
+        );
+
+        const persisted = yield* Queue.take(savedConfigs);
+        expect(persisted.providers[0]?.workspaceSnapshots).toBeUndefined();
+        expect(persisted.providers[0]?.skills).toHaveLength(1);
+      }),
   );
 });

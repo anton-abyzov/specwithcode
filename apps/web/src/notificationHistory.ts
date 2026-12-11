@@ -2,16 +2,25 @@ const KEY = "specwithcode.notifications.events.v1";
 const TTL = 7 * 24 * 60 * 60 * 1_000;
 const LIMIT = 2_000;
 const memory = new Map<string, number>();
+let lastRaw: string | null | undefined;
 
 function read(now: number): Map<string, number> {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "[]");
-    if (Array.isArray(parsed)) {
-      for (const entry of parsed) {
-        if (Array.isArray(entry) && typeof entry[0] === "string" && typeof entry[1] === "number") {
-          memory.set(entry[0], entry[1]);
+    const raw = window.localStorage.getItem(KEY);
+    if (raw !== lastRaw) {
+      const parsed: unknown = JSON.parse(raw ?? "[]");
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (
+            Array.isArray(entry) &&
+            typeof entry[0] === "string" &&
+            typeof entry[1] === "number"
+          ) {
+            memory.set(entry[0], entry[1]);
+          }
         }
       }
+      lastRaw = raw;
     }
   } catch {
     /* Storage can be unavailable. The current window still deduplicates. */
@@ -39,7 +48,9 @@ export async function deliverNotificationOnce(
       memory.clear();
       for (const [id, at] of entries) memory.set(id, at);
       try {
-        window.localStorage.setItem(KEY, JSON.stringify(entries));
+        const serialized = JSON.stringify(entries);
+        window.localStorage.setItem(KEY, serialized);
+        lastRaw = serialized;
       } catch {
         /* session only */
       }
@@ -56,4 +67,5 @@ export async function deliverNotificationOnce(
 
 export function __resetNotificationHistoryForTests() {
   memory.clear();
+  lastRaw = undefined;
 }
