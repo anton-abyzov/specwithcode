@@ -67,18 +67,24 @@ export const makeKeychainToken = (
   service: string = HETZNER_SERVICE,
 ): KeychainToken => {
   // The account goes into a `security -i` line: a control character there keeps the file store.
-  // A redirected HOME (a scratch server) has no login Keychain: `security` would only raise a dialog.
-  if (
-    platform !== "darwin" ||
-    /[\u0000-\u001f"\\]/.test(account) ||
-    !loginKeychainReachable({ platform })
-  ) {
+  if (platform !== "darwin" || /[\u0000-\u001f"\\]/.test(account)) {
     return {
       available: false,
       get: Effect.succeed(null),
       lookup: Effect.succeed({ type: "missing" }),
       set: () => Effect.succeed(false),
       clear: Effect.succeed(true),
+    };
+  }
+  // A redirected HOME (a scratch server) has no login Keychain: `security` would only raise a
+  // dialog. An item may still exist, so this reads as unknown and never as removed.
+  if (!loginKeychainReachable({ platform })) {
+    return {
+      available: false,
+      get: Effect.succeed(null),
+      lookup: Effect.succeed({ type: "unknown" }),
+      set: () => Effect.succeed(false),
+      clear: Effect.succeed(false),
     };
   }
   const quotedAccount = `"${account.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;

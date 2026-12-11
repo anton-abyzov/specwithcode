@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off - a synchronous folder check at store construction.
+// @effect-diagnostics nodeBuiltinImport:off -- a synchronous folder check at store construction.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -23,10 +23,10 @@ export const loginKeychainReachable = (
   } = {},
 ): boolean => {
   if ((input.platform ?? process.platform) !== "darwin") return false;
-  const home = input.home ?? NodeOS.homedir();
-  if (home === "") return false;
   const exists = input.exists ?? NodeFS.existsSync;
   try {
+    const home = input.home ?? NodeOS.homedir();
+    if (home === "") return false;
     return exists(NodePath.join(home, "Library", "Keychains"));
   } catch {
     return false;
