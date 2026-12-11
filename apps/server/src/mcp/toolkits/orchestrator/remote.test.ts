@@ -501,6 +501,11 @@ it.effect("delegate_task says when this machine is busy and which machine is fre
     expect(String(started.loadNote)).toContain(
       "Free now, with this project and allowing workers from here: M1.",
     );
+    // A personal assistant's work stays on its machine: it is told nothing.
+    const personal = setup({ busyHere: true, personal: true });
+    const kept = yield* personal.call("delegate_task", { task: "x" });
+    expect(kept).toMatchObject({ taskId: "node-1" });
+    expect(kept.loadNote).toBeUndefined();
   });
 });
 

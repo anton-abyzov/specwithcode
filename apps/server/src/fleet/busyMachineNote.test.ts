@@ -102,6 +102,39 @@ describe("busyMachineNote", () => {
     }),
   );
 
+  it.effect("leaves out a machine the launch just tried and could not use", () =>
+    Effect.gen(function* () {
+      const remote: RemoteWorkers.RemoteWorkersShape = {
+        ...RemoteWorkers.RemoteWorkers.defaultValue(),
+        enabled: true,
+        listMachines: () =>
+          Effect.succeed({
+            local: { id: "local", label: "M5", environmentId: EnvironmentId.make("env-local") },
+            machines: ["M4", "Mini"].map((label) => ({
+              id: label,
+              label,
+              environmentId: EnvironmentId.make(`env-${label}`),
+              status: "ready" as const,
+              access: "full-access" as const,
+              grantExpiresAt: null,
+            })),
+            projectWorkerMachine: null,
+          }),
+        cachedMachineFacts: Effect.succeed(
+          new Map([
+            ["env-M4", { load: load([]) }],
+            ["env-Mini", { load: load([]) }],
+          ]),
+        ),
+        localMachineFacts: Effect.succeed({ load: load(["high CPU load (1.20/core)"]) }),
+      };
+      const note = yield* busyMachineNote(new Set(["env-M4", "env-Mini"]), ["M4"]).pipe(
+        Effect.provideService(RemoteWorkers.RemoteWorkers, remote),
+      );
+      expect(note).toContain("allowing workers from here: Mini.");
+    }),
+  );
+
   it.effect("points to studio_machine_list when no free machine is known", () =>
     Effect.gen(function* () {
       const result = yield* run({

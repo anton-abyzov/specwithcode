@@ -3,6 +3,7 @@ import { continueHere, listHandoffReady } from "./continueHere.ts";
 import { migrateThreads } from "./migrate.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 import { requestAccess } from "./requestAccess.ts";
+import { isSpecweaveNeeded } from "./requestSpecweaveSetup.ts";
 import { waitThreads } from "./threadsWait.ts";
 import * as Effect from "effect/Effect";
 import { OrchestratorMcpFailure, type ProjectId, ThreadId } from "@specweave-studio/contracts";
@@ -26,7 +27,11 @@ import {
   withoutMachine,
 } from "./remote.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
-import { busyMachineNote, projectHolders } from "../../../fleet/busyMachineNote.ts";
+import {
+  busyMachineNote,
+  projectHolders,
+  projectMayMoveWork,
+} from "../../../fleet/busyMachineNote.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { accountInGrant } from "../../../fleet/workGrantPolicy.ts";
 import { thisMachineHardware } from "../../../fleet/thisMachineHardware.ts";
@@ -95,6 +100,7 @@ const delegateLoadNote = Effect.gen(function* () {
   const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
   if (Option.isNone(projects)) return undefined;
   const project = Option.getOrUndefined(yield* projects.value.getById(projectId));
+  if (!projectMayMoveWork(project)) return undefined;
   return yield* busyMachineNote(projectHolders(project?.workspaceSettings));
 }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
 
@@ -189,7 +195,8 @@ const handlers = {
         yield* routingOptions,
       );
       // The child always runs here: say when here is busy and where is free.
-      const loadNote = yield* delegateLoadNote;
+      // A refused start (SpecWeave setup needed) started nothing to place.
+      const loadNote = isSpecweaveNeeded(result) ? undefined : yield* delegateLoadNote;
       return loadNote === undefined ? result : { ...result, loadNote };
     }),
   ),

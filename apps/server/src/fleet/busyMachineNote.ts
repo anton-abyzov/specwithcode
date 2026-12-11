@@ -1,5 +1,8 @@
 import type { ProjectWorkspaceSettings } from "@specweave-studio/contracts";
+import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import * as Effect from "effect/Effect";
+
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 
 import * as RemoteWorkers from "./RemoteWorkers.ts";
 
@@ -32,6 +35,17 @@ export const projectHolders = (
   new Set((settings?.logicalProject?.members ?? []).map((member) => member.environmentId));
 
 /**
+ * Whether a project's threads may be told to start work on another machine:
+ * not a personal assistant's project, whose work stays on its machine, and not
+ * one that keeps its conversations narrow, whose workers start no threads.
+ */
+export const projectMayMoveWork = (
+  project: Parameters<typeof projectKeepsConversationsNarrow>[0] &
+    Parameters<typeof isPersonalAssistantProject>[0],
+): boolean =>
+  project != null && !isPersonalAssistantProject(project) && !projectKeepsConversationsNarrow(project);
+
+/**
  * Says that this machine is busy and names the free machines, for the result
  * of a launch that ran here. Reads this machine's own load sample and only
  * what earlier probes left in memory: it never asks another machine, so it
@@ -41,6 +55,8 @@ export const projectHolders = (
  */
 export const busyMachineNote = Effect.fn("fleet.busyMachineNote")(function* (
   holders: ReadonlySet<string>,
+  /** Labels of machines this launch just tried and could not use. */
+  unusable: ReadonlyArray<string> = [],
 ) {
   const remote = yield* RemoteWorkers.RemoteWorkers;
   if (remote.localMachineFacts === undefined) return undefined;
@@ -59,6 +75,7 @@ export const busyMachineNote = Effect.fn("fleet.busyMachineNote")(function* (
       (machine) =>
         ALLOWS_WORKERS.has(machine.status) &&
         holders.has(machine.environmentId) &&
+        !unusable.includes(machine.label) &&
         cached.get(machine.environmentId)?.load?.busy === false,
     )
     .map((machine) => machine.label);
