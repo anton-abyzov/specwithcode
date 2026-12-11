@@ -107,15 +107,19 @@ export function ProviderUsageLine(props: {
   readonly name: string;
   /** The page's minute tick, so a reset's day is worded against it. */
   readonly nowMs: number;
+  /**
+   * Billed per token, a fact about the provider: marked in every reading kind,
+   * since such a source is never picked by itself. A balance always is.
+   */
+  readonly perToken: boolean;
 }) {
   const tx = useTx();
   const { reading, name, nowMs } = props;
+  const perToken = props.perToken || reading.kind === "balance";
   const resets = (at: number | null) =>
     at === null ? [] : [tx("resets {time}", { time: clock(at, nowMs) })];
   let parts: string[];
   let title: string | null = null;
-  // Billed per request: marked on the card, since such a source is never picked by itself.
-  let perToken = false;
   let link: { readonly url: string; readonly label: string } | null = null;
   switch (reading.kind) {
     case "room": {
@@ -141,21 +145,20 @@ export function ProviderUsageLine(props: {
         amounts === "" ? tx("Balance not reported") : tx("Balance {amounts}", { amounts }),
         ...(reading.available ? [] : [tx("too low to run")]),
       ];
-      perToken = true;
       break;
     }
     case "not-reported":
-      perToken = reading.why === "per-token";
-      parts = perToken
-        ? [tx("no plan limit to show")]
-        : [
-            tx("Not reported by {name}", { name }),
-            ...(reading.why === "sign-in-type" ? [tx("with this sign-in")] : []),
-          ];
+      parts =
+        reading.why === "per-token"
+          ? [tx("no plan limit to show")]
+          : [
+              tx("Not reported by {name}", { name }),
+              ...(reading.why === "sign-in-type" ? [tx("with this sign-in")] : []),
+            ];
       title =
         reading.message ??
         (reading.why === "no-reader"
-          ? tx("{name} gives no way to read its plan usage", { name })
+          ? tx("{name} reports no plan usage to Persi", { name })
           : null);
       link = reading.link !== null && safeUrl(reading.link.url) ? reading.link : null;
       break;
@@ -170,15 +173,19 @@ export function ProviderUsageLine(props: {
   const text = parts.join(" · ");
   const stopped = reading.kind === "spent" || (reading.kind === "balance" && !reading.available);
   return (
-    <span className="flex min-w-0 items-start gap-2" data-usage-kind={reading.kind}>
+    // Wraps, so a narrow card fits the mark beside a bar or a link.
+    <span
+      className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1"
+      data-usage-kind={reading.kind}
+    >
       {reading.kind === "room" ? <UsageBar usedPercent={reading.usedPercent} /> : null}
       {perToken ? (
         <CardHint
           label={tx("Per token")}
-          detail={tx("Each request is billed. Persi never picks this source by itself.")}
+          detail={tx("Billed per use. Persi never picks this source by itself.")}
         >
           <span
-            className="shrink-0 rounded border border-warning/50 px-1 text-[11px] leading-4 text-warning-foreground"
+            className="shrink-0 whitespace-nowrap border border-warning/50 px-1 text-[11px] leading-4 text-warning-foreground"
             data-per-token
           >
             {tx("Per token")}

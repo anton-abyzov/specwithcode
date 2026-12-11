@@ -19,7 +19,7 @@ export const modelUsageCardsPt: PhraseCatalog = {
   "{name} does not report its sign-in": "{name} não informa o login",
   "Per token": "Por token",
   "no plan limit to show": "sem limite de plano para mostrar",
-  "{name} gives no way to read its plan usage": "{name} não oferece forma de ler o uso do plano",
-  "Each request is billed. Persi never picks this source by itself.":
-    "Cada solicitação é cobrada. O Persi nunca escolhe esta fonte por conta própria.",
+  "{name} reports no plan usage to Persi": "{name} não informa ao Persi o uso do plano",
+  "Billed per use. Persi never picks this source by itself.":
+    "Cobrado por uso. O Persi nunca escolhe esta fonte por conta própria.",
 };

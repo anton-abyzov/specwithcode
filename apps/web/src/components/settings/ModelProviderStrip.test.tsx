@@ -288,6 +288,77 @@ describe("ModelProviderStrip", () => {
     expect(state.openExternal).toHaveBeenCalledWith("https://chatgpt.com/codex/settings/usage");
   });
 
+  it("marks a per-token provider in every reading kind, never a subscription", () => {
+    const apiKey = { auth: { status: "authenticated" as const, type: "apiKey" } };
+    const window = (usedPercent: number) => ({
+      checkedAt,
+      windows: [
+        {
+          id: "five_hour",
+          kind: "session" as const,
+          label: "Session",
+          usedPercent,
+          resetsAt: sessionReset,
+        },
+      ],
+    });
+    const { renderer: root } = render([
+      ...m5,
+      provider(
+        "claudeAgent_deepseek_failed",
+        "claudeAgent",
+        "DeepSeek 2",
+        { checkedAt, windows: [], unavailable: { reason: "probeFailed", message: "HTTP 503" } },
+        { openModelPreset: "deepseek", ...apiKey },
+      ),
+      provider("claudeAgent_key_room", "claudeAgent", "Claude key", window(30), apiKey),
+      provider("claudeAgent_key_spent", "claudeAgent", "Claude key 2", window(100), apiKey),
+    ]);
+    const marked = (id: string) =>
+      usage(root, id).findAll((node) => node.props["data-per-token"] === true).length;
+    expect(usage(root, "claudeAgent_deepseek_failed").props["data-usage-kind"]).toBe(
+      "check-failed",
+    );
+    expect(usage(root, "claudeAgent_key_room").props["data-usage-kind"]).toBe("room");
+    expect(usage(root, "claudeAgent_key_spent").props["data-usage-kind"]).toBe("spent");
+    for (const id of [
+      "claudeAgent_deepseek_failed",
+      "claudeAgent_key_room",
+      "claudeAgent_key_spent",
+      "claudeAgent_deepseek",
+      "acpRegistry_gemini",
+    ])
+      expect(marked(id), id).toBe(1);
+    expect(shownText(usage(root, "claudeAgent_deepseek_failed"))).toBe(
+      "Per tokenCould not read usage",
+    );
+    expect(shownText(usage(root, "claudeAgent_key_spent"))).toBe(
+      `Per tokenUsed up · resets T${Date.parse(sessionReset)}`,
+    );
+    for (const id of ["claudeAgent", "acpRegistry_github_copilot", "codex", "muse", "cursor"])
+      expect(marked(id), id).toBe(0);
+    // The mark says why on hover, from the keyboard too, and is read out.
+    const room = usage(root, "claudeAgent_key_room");
+    expect(hints(room)).toContain(
+      "Per tokenBilled per use. Persi never picks this source by itself.",
+    );
+    expect(spoken(room)).toEqual([", Billed per use. Persi never picks this source by itself."]);
+    expect(room.find((node) => node.props["data-per-token"] === true).props.tabIndex).toBe(0);
+  });
+
+  it("says why a no-reader card has no usage, and a server message wins", () => {
+    const { renderer: root } = render(m5);
+    expect(hints(usage(root, "muse"))).toEqual([
+      "Not reported by Muse CodeMuse Code reports no plan usage to Persi",
+    ]);
+    expect(spoken(usage(root, "muse"))).toEqual([", Muse Code reports no plan usage to Persi"]);
+    // A reason from the server replaces the generic hint.
+    expect(hints(usage(root, "codex"))).toEqual([
+      "Not reported by Codex · with this sign-inUsage limits are not available for this sign-in.",
+    ]);
+    expect(textOf(usage(root, "codex"))).not.toContain("reports no plan usage");
+  });
+
   it("says Ready for an agent that cannot prove sign-in, Signed in once its account read", () => {
     const pi = provider("acpRegistry_pi", "acpRegistry", "Pi", undefined, {
       auth: { status: "unknown" },

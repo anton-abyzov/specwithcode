@@ -6,6 +6,7 @@ import {
 } from "@specweave-studio/shared/modelTrackRules";
 import { providerUsedPercent } from "@specweave-studio/shared/providerFallback";
 import {
+  providerBillsPerToken,
   providerUsageReading,
   type ProviderUsageReading,
 } from "@specweave-studio/shared/providerUsageReading";
@@ -33,6 +34,8 @@ export interface OverviewProvider {
   readonly signIn: "signed-in" | "sign-in" | "not-installed" | "off" | "ready" | "unknown";
   /** The account-wide reading the card words, the same one Tracks reads. */
   readonly reading: ProviderUsageReading;
+  /** Billed per token (a balance always is): marked on the card in every reading kind. */
+  readonly perToken: boolean;
 }
 
 export const OVERVIEW_TRACKS: readonly ModelTrack[] = ["daily", "complex", "review"];
@@ -79,6 +82,7 @@ export function overviewProviders(
                 ? "signed-in"
                 : "ready"
               : "unknown";
-    return { provider, signIn, reading };
+    const perToken = reading.kind === "balance" || providerBillsPerToken(provider);
+    return { provider, signIn, reading, perToken };
   });
 }

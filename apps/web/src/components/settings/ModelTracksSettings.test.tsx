@@ -78,7 +78,10 @@ vi.mock("../ui/button", () => ({
 }));
 
 import { getLocalePreference, setLocalePreference } from "../../i18n";
-import { providerUsageReading } from "@specweave-studio/shared/providerUsageReading";
+import {
+  providerBillsPerToken,
+  providerUsageReading,
+} from "@specweave-studio/shared/providerUsageReading";
 import { ModelTracksSettings } from "./ModelTracksSettings";
 import { ProviderUsageLine } from "./ProviderUsageLine";
 
@@ -327,6 +330,7 @@ function cardText(source: ServerProvider): string {
         reading={providerUsageReading(source, Date.now())}
         name={source.displayName ?? source.instanceId}
         nowMs={Date.now()}
+        perToken={providerBillsPerToken(source)}
       />,
     );
   });

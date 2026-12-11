@@ -19,7 +19,7 @@ export const modelUsageCardsZh: PhraseCatalog = {
   "{name} does not report its sign-in": "{name} 不提供登录状态",
   "Per token": "按 token 计费",
   "no plan limit to show": "没有可显示的套餐限额",
-  "{name} gives no way to read its plan usage": "{name} 不提供读取套餐用量的方式",
-  "Each request is billed. Persi never picks this source by itself.":
-    "每次请求都会计费。Persi 不会自行选择此来源。",
+  "{name} reports no plan usage to Persi": "{name} 不向 Persi 报告套餐用量",
+  "Billed per use. Persi never picks this source by itself.":
+    "按用量计费。Persi 不会自行选择此来源。",
 };

@@ -19,7 +19,8 @@ export const modelUsageCardsFr: PhraseCatalog = {
   "{name} does not report its sign-in": "{name} ne communique pas sa connexion",
   "Per token": "Au token",
   "no plan limit to show": "aucune limite de forfait à afficher",
-  "{name} gives no way to read its plan usage": "{name} ne permet pas de lire l'usage du forfait",
-  "Each request is billed. Persi never picks this source by itself.":
-    "Chaque requête est facturée. Persi ne choisit jamais cette source de lui-même.",
+  "{name} reports no plan usage to Persi":
+    "{name} ne transmet pas l’utilisation du forfait à Persi",
+  "Billed per use. Persi never picks this source by itself.":
+    "Facturé à l’usage. Persi ne choisit jamais cette source de lui-même.",
 };

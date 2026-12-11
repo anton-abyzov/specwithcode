@@ -19,7 +19,7 @@ export const modelUsageCardsRu: PhraseCatalog = {
   "{name} does not report its sign-in": "{name} не сообщает о входе",
   "Per token": "За токены",
   "no plan limit to show": "лимита плана нет",
-  "{name} gives no way to read its plan usage": "{name} не даёт способа узнать использование плана",
-  "Each request is billed. Persi never picks this source by itself.":
-    "Каждый запрос оплачивается. Persi никогда не выбирает этот источник сам.",
+  "{name} reports no plan usage to Persi": "{name} не сообщает Persi об использовании плана",
+  "Billed per use. Persi never picks this source by itself.":
+    "Оплата за использование. Persi никогда не выбирает этот источник сам.",
 };
