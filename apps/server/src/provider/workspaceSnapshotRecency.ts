@@ -50,15 +50,26 @@ export function workspaceSnapshotScanKey(instanceId: ProviderInstanceId, cwd: st
   return `${instanceId}\0${cwd}`;
 }
 
+export function recordWorkspaceScanTime(
+  current: ReadonlyMap<string, number>,
+  scanKey: string,
+  scannedAtMs: number,
+): Map<string, number> {
+  const previous = current.get(scanKey);
+  const next = new Map(current);
+  next.set(scanKey, previous === undefined ? scannedAtMs : Math.max(previous, scannedAtMs));
+  return next;
+}
+
 function workspaceSnapshotRecencyMs(
   instanceId: ProviderInstanceId,
   snapshot: WorkspaceSnapshotEntry,
   scannedAt?: ReadonlyMap<string, number>,
 ): number {
   const recorded = scannedAt?.get(workspaceSnapshotScanKey(instanceId, snapshot.cwd));
-  if (recorded !== undefined) return recorded;
   const parsed = Date.parse(snapshot.checkedAt);
-  return Number.isFinite(parsed) ? parsed : 0;
+  const checkedAtMs = Number.isFinite(parsed) ? parsed : 0;
+  return recorded !== undefined ? Math.max(recorded, checkedAtMs) : checkedAtMs;
 }
 
 export function trimWorkspaceSnapshots(

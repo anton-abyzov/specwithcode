@@ -76,6 +76,7 @@ import {
 } from "./providerMaintenance.ts";
 import type { ProviderSnapshotSource } from "./builtInProviderCatalog.ts";
 import {
+  recordWorkspaceScanTime,
   sameWorkspaceSnapshotContent,
   selectRecentWorkspaceSnapshots,
   trimWorkspaceSnapshots,
@@ -1228,7 +1229,11 @@ export const layer = Layer.effect(
         );
         if ((yield* instanceRegistry.getInstance(input.instanceId)) !== instance)
           return yield* Ref.get(providersRef);
-        const scanTimes = new Map(yield* Ref.get(workspaceScannedAtRef)).set(scanKey, now);
+        const scanTimes = recordWorkspaceScanTime(
+          yield* Ref.get(workspaceScannedAtRef),
+          scanKey,
+          now,
+        );
         const result = yield* updateProviders((current) =>
           current.map((candidate) => {
             if (
@@ -1263,7 +1268,9 @@ export const layer = Layer.effect(
             };
           }),
         );
-        yield* Ref.update(workspaceScannedAtRef, (current) => new Map(current).set(scanKey, now));
+        yield* Ref.update(workspaceScannedAtRef, (current) =>
+          recordWorkspaceScanTime(current, scanKey, now),
+        );
         return result;
       }
       const claimed = yield* Ref.modify(workspaceRefreshesRef, (refreshes) => {
@@ -1312,7 +1319,7 @@ export const layer = Layer.effect(
                   // scan. A session event or another scan that landed first is newer.
                   return Ref.get(workspaceScannedAtRef).pipe(
                     Effect.flatMap((existingScans) => {
-                      const scanTimes = new Map(existingScans).set(scanKey, now);
+                      const scanTimes = recordWorkspaceScanTime(existingScans, scanKey, now);
                       return updateProviders((currentProviders) =>
                         currentProviders.map((candidate) =>
                           candidate.instanceId === input.instanceId &&
@@ -1329,7 +1336,7 @@ export const layer = Layer.effect(
                     }),
                     Effect.tap(() =>
                       Ref.update(workspaceScannedAtRef, (scans) =>
-                        new Map(scans).set(scanKey, now),
+                        recordWorkspaceScanTime(scans, scanKey, now),
                       ),
                     ),
                   );

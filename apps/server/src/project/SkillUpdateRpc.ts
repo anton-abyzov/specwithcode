@@ -64,7 +64,6 @@ export interface SkillManagementDeps {
 const fromReadError = (error: ProjectSkillsReadError) =>
   new ProjectSkillsActionError({ projectId: error.projectId, reason: error.reason });
 
-/** Whether an anonymous read may ask this address: GitHub's API and raw-file hosts, over https. */
 /** Select up to `MAX_RESCANNED_FOLDERS` per instance, preferring last-scan recency when available. */
 export function selectOpenFoldersForRescan(
   registry: Pick<
@@ -93,6 +92,7 @@ export function selectOpenFoldersForRescan(
   );
 }
 
+/** Whether an anonymous read may ask this address: GitHub's API and raw-file hosts, over https. */
 export function isGitHubReadUrl(url: string): boolean {
   try {
     const parsed = new URL(url);

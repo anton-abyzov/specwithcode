@@ -3813,7 +3813,6 @@ it.effect(
         slashCommands: [{ name: "compact" }],
         skills: [{ name: "plain", path: plainPath, enabled: true }],
       };
-      const tickRef = yield* Ref.make(0);
       const instance: ProviderInstance = {
         instanceId: provider.instanceId,
         driverKind: provider.driver,
@@ -3839,10 +3838,10 @@ it.effect(
         },
         snapshotForCwd: () =>
           Effect.gen(function* () {
-            const tick = yield* Ref.updateAndGet(tickRef, (n) => n + 1);
+            const checkedAt = DateTime.formatIso(yield* DateTime.now);
             return {
               ...provider,
-              checkedAt: `2026-12-11T00:00:${String(tick).padStart(2, "0")}.000Z`,
+              checkedAt,
             };
           }),
         orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
@@ -4005,6 +4004,11 @@ it.effect("evicts machine-scoped workspace snapshots by last scan time across no
       const cwd1 = path.join(root, "cwd-01");
       const cwd16 = path.join(root, "cwd-16");
 
+      const cwd0CheckedAtBefore = (yield* registry.getProviders)[0]?.workspaceSnapshots?.find(
+        (entry) => entry.cwd === cwd0,
+      )?.checkedAt;
+      assert.ok(cwd0CheckedAtBefore);
+
       yield* TestClock.adjust("61 seconds");
       yield* registry.refreshWorkspaceSnapshot({ instanceId: provider.instanceId, cwd: cwd0 });
       yield* TestClock.adjust("1 second");
@@ -4012,10 +4016,8 @@ it.effect("evicts machine-scoped workspace snapshots by last scan time across no
 
       const snapshots = (yield* registry.getProviders)[0]?.workspaceSnapshots ?? [];
       assert.strictEqual(snapshots.length, 16);
-      assert.strictEqual(
-        snapshots.some((entry) => entry.cwd === cwd0),
-        true,
-      );
+      const cwd0After = snapshots.find((entry) => entry.cwd === cwd0);
+      assert.strictEqual(cwd0After?.checkedAt, cwd0CheckedAtBefore);
       assert.strictEqual(
         snapshots.some((entry) => entry.cwd === cwd1),
         false,
