@@ -20,6 +20,8 @@ const run = (options: {
     readonly label: string;
     readonly status: Status;
     readonly load?: OrchestratorMcpMachineLoad;
+    /** False: the machine has no copy of the project. */
+    readonly holdsProject?: boolean;
   }>;
 }) => {
   let probes = 0;
@@ -52,7 +54,10 @@ const run = (options: {
     ),
     localMachineFacts: Effect.succeed(options.local === undefined ? {} : { load: options.local }),
   };
-  return busyMachineNote(undefined).pipe(
+  const holders = new Set<string>(
+    options.peers.filter((peer) => peer.holdsProject !== false).map((peer) => env(peer.label)),
+  );
+  return busyMachineNote(holders).pipe(
     Effect.provideService(RemoteWorkers.RemoteWorkers, remote),
     Effect.map((note) => ({ note, probes })),
   );
@@ -67,7 +72,7 @@ describe("busyMachineNote", () => {
     }),
   );
 
-  it.effect("names only machines that allow workers and have a free load reading", () =>
+  it.effect("names only machines that allow workers, hold the project and read free", () =>
     Effect.gen(function* () {
       const result = yield* run({
         local: load(["high CPU load (1.20/core)"]),
@@ -78,6 +83,7 @@ describe("busyMachineNote", () => {
           { label: "M3", status: "ready" },
           { label: "Win", status: "unreachable", load: load([]) },
           { label: "New", status: "needs_grant", load: load([]) },
+          { label: "Bare", status: "ready", load: load([]), holdsProject: false },
         ],
       });
       expect(result.note).toBe(
@@ -88,7 +94,7 @@ describe("busyMachineNote", () => {
         }),
       );
       expect(result.note).toContain("M5 is busy (high CPU load (1.20/core)).");
-      expect(result.note).toContain("Free now and allowing workers from here: M4, Mini.");
+      expect(result.note).toContain("Free now, with this project and allowing workers from here: M4, Mini.");
       // A launch never waits on another machine for this note.
       expect(result.probes).toBe(0);
     }),

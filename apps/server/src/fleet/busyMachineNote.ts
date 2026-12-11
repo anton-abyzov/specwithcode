@@ -1,4 +1,4 @@
-import type { ProjectId } from "@specweave-studio/contracts";
+import type { ProjectWorkspaceSettings } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
 import * as RemoteWorkers from "./RemoteWorkers.ts";
@@ -20,25 +20,33 @@ export const formatBusyMachineNote = (input: BusyMachineNoteInput): string => {
   const free = input.free.slice(0, MAX_NAMED);
   const where =
     free.length > 0
-      ? `Free now and allowing workers from here: ${free.join(", ")}.`
-      : "studio_machine_list shows which machines allow workers and are free.";
+      ? `Free now, with this project and allowing workers from here: ${free.join(", ")}.`
+      : "studio_machine_list shows which machines allow workers, have this project and are free.";
   return `${input.label} is busy (${input.busyReasons.join(", ")}). ${where} Start further work that needs only what is pushed on a free machine with studio_thread_launch {machine}; work that needs this checkout's unpushed or uncommitted changes stays here.`;
 };
+
+/** The machines that hold a copy of this project, or none known. */
+export const projectHolders = (
+  settings: Pick<ProjectWorkspaceSettings, "logicalProject"> | null | undefined,
+): ReadonlySet<string> =>
+  new Set((settings?.logicalProject?.members ?? []).map((member) => member.environmentId));
 
 /**
  * Says that this machine is busy and names the free machines, for the result
  * of a launch that ran here. Reads this machine's own load sample and only
  * what earlier probes left in memory: it never asks another machine, so it
- * costs a launch nothing. Absent while this machine is not busy.
+ * costs a launch nothing. Absent while this machine is not busy. Only a
+ * machine in `holders` (it has this project) is named, because a launch to a
+ * named machine is refused there, never moved, when the project is missing.
  */
 export const busyMachineNote = Effect.fn("fleet.busyMachineNote")(function* (
-  projectId: ProjectId | undefined,
+  holders: ReadonlySet<string>,
 ) {
   const remote = yield* RemoteWorkers.RemoteWorkers;
   if (remote.localMachineFacts === undefined) return undefined;
   const load = (yield* remote.localMachineFacts).load;
   if (load?.busy !== true || load.busyReasons.length === 0) return undefined;
-  const listed = yield* remote.listMachines({ projectId, probe: false }).pipe(Effect.option);
+  const listed = yield* remote.listMachines({ projectId: undefined, probe: false }).pipe(Effect.option);
   if (listed._tag === "None") return undefined;
   const cached =
     remote.cachedMachineFacts === undefined
@@ -48,6 +56,7 @@ export const busyMachineNote = Effect.fn("fleet.busyMachineNote")(function* (
     .filter(
       (machine) =>
         ALLOWS_WORKERS.has(machine.status) &&
+        holders.has(machine.environmentId) &&
         cached.get(machine.environmentId)?.load?.busy === false,
     )
     .map((machine) => machine.label);

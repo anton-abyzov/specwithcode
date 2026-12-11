@@ -434,7 +434,8 @@ describe("studio_thread_launch load-based skipping (Skip and say why)", () => {
         });
         expect(env.remoteLaunches).toHaveLength(0);
         expect(env.localLaunches).toHaveLength(1);
-        // It stays here, and the result says here is busy and which machine is free.
+        // It stays here and says here is busy. M1 is free but is not known to hold
+        // this project, so it is not named.
         expect(result.placement).toEqual({
           machine: "this machine",
           reason: "this_machine",
@@ -442,7 +443,7 @@ describe("studio_thread_launch load-based skipping (Skip and say why)", () => {
           note: formatBusyMachineNote({
             label: "Local",
             busyReasons: ["low memory (1.4 GB free)"],
-            free: ["M1"],
+            free: [],
           }),
         });
       }),

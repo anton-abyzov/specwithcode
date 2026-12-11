@@ -113,7 +113,7 @@ import {
   placementSkippable,
 } from "./remoteLaunch.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
-import { busyMachineNote } from "../../../fleet/busyMachineNote.ts";
+import { busyMachineNote, projectHolders } from "../../../fleet/busyMachineNote.ts";
 import {
   invalidateThisMachineLoadCache,
   readThisMachineRunLoadMarker,
@@ -1217,7 +1217,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         // Work another machine sent here is that machine's to place, not this one's.
         const busyNote =
           work === undefined
-            ? yield* busyMachineNote(thread.projectId).pipe(
+            ? yield* busyMachineNote(projectHolders(targetProject?.workspaceSettings)).pipe(
                 Effect.catchCause(() => Effect.succeed(undefined)),
               )
             : undefined;

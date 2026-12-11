@@ -26,7 +26,7 @@ import {
   withoutMachine,
 } from "./remote.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
-import { busyMachineNote } from "../../../fleet/busyMachineNote.ts";
+import { busyMachineNote, projectHolders } from "../../../fleet/busyMachineNote.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { accountInGrant } from "../../../fleet/workGrantPolicy.ts";
 import { thisMachineHardware } from "../../../fleet/thisMachineHardware.ts";
@@ -83,6 +83,19 @@ const guardThread = (threadId: string, access: "read" | "write" | "send" = "read
     // A message runs the thread on its own sign-in.
     if (access === "send") yield* assertThreadSignInInGrant(work, shell);
   });
+
+/**
+ * The busy note for a delegated child, which always runs here. Work another
+ * machine sent here is that machine's to place, so it gets none.
+ */
+const delegateLoadNote = Effect.gen(function* () {
+  const caller = yield* loadCaller();
+  const projectId = caller.caller?.projectId;
+  if (projectId === undefined || (yield* workGrantOf(caller)) !== undefined) return undefined;
+  const projects = yield* ProjectService.ProjectService;
+  const project = Option.getOrUndefined(yield* projects.getById(projectId));
+  return yield* busyMachineNote(projectHolders(project?.workspaceSettings));
+}).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
 
 /** ...and starts its subagents and threads only on the sign-ins that grant allows. */
 const guardTargets = (
@@ -175,9 +188,7 @@ const handlers = {
         yield* routingOptions,
       );
       // The child always runs here: say when here is busy and where is free.
-      const loadNote = yield* busyMachineNote(undefined).pipe(
-        Effect.catchCause(() => Effect.succeed(undefined)),
-      );
+      const loadNote = yield* delegateLoadNote;
       return loadNote === undefined ? result : { ...result, loadNote };
     }),
   ),
