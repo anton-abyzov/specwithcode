@@ -357,6 +357,21 @@ export function AssistantServices({
       <ul>
         <GoogleRows environmentId={environmentId} projectId={projectId} disabled={disabled} />
       </ul>
+      <h3>Slack</h3>
+      <ul>
+        {/* Signed in once per machine; which projects may search, read or send is set there. */}
+        <li className="assistant-service" data-service="slack">
+          <div>
+            <strong>Slack</strong>
+            <small className="project-muted">
+              Search and read your channels; send only after you approve
+            </small>
+          </div>
+          <Link to="/settings/integrations/slack" className="underline underline-offset-2">
+            Open Slack settings
+          </Link>
+        </li>
+      </ul>
       <h3>Connect with a token</h3>
       <ul>
         {SERVICE_PRESETS.map((preset) => (

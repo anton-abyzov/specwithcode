@@ -16,6 +16,7 @@ import { helperChatsRu } from "./helperChats/ru";
 import { skillInstallScopeRu } from "./skillInstallScope/ru";
 import { accountConnectorsRu } from "./accountConnectors/ru";
 import { mcpSignInRu } from "./mcpSignIn/ru";
+import { slackRu } from "./slack/ru";
 import { deviceStepsRu } from "./deviceSteps/ru";
 import { previewUnreachableRu } from "./previewUnreachable/ru";
 import { guidedAddRu } from "./guidedAdd/ru";
@@ -35,6 +36,7 @@ export const ru: PhraseCatalog = {
   ...skillInstallScopeRu,
   ...accountConnectorsRu,
   ...mcpSignInRu,
+  ...slackRu,
   ...deviceStepsRu,
   ...previewUnreachableRu,
   ...guidedAddRu,

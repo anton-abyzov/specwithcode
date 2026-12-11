@@ -112,6 +112,11 @@ describe("team rules view", () => {
     expect(teamRulesReachLock(summary, "webhooks")).toBeNull();
     expect(teamRulesToolLock(summary, "computerUse")?.setBy).toBe("Set by Acme");
     expect(teamRulesToolLock(summary, "telegram")).toBeNull();
+    expect(teamRulesToolLock(summary, "slack")).toBeNull();
+    expect(
+      teamRulesToolLock({ status: "active", owner: "Acme", tools: { slack: false } }, "slack")
+        ?.message,
+    ).toContain("Acme");
   });
 
   it("refuses what is new during a hold, because the file could be hiding a false", () => {
@@ -143,7 +148,7 @@ describe("team rules view", () => {
       status: "active",
       owner: "Acme",
       reach: { phones: false, connect: true, machines: "same-rules", webhooks: false },
-      tools: { chrome: false, computerUse: true, google: false, telegram: false },
+      tools: { chrome: false, computerUse: true, google: false, telegram: false, slack: false },
     }).map((row) => row.title);
     expect(titles).toEqual([
       "Phones",
@@ -152,6 +157,7 @@ describe("team rules view", () => {
       "Chrome",
       "Google account",
       "Telegram",
+      "Slack",
     ]);
     expect(teamRulesRows({ status: "active", reach: { machines: "any" } })).toEqual([]);
   });

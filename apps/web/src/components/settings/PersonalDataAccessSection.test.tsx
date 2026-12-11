@@ -80,9 +80,10 @@ describe("personal data access", () => {
     expect(html).toContain("Gmail for work from Dana&#x27;s MacBook");
     expect(html).toContain("Calendar for work from Dana&#x27;s MacBook");
     expect(html).toContain("Drive for work from Build box");
+    expect(html).toContain("Slack for work from Build box");
     expect(html).not.toContain("for work from m1");
-    // Three sources for each of the two machines that are not the owner's.
-    expect(html.match(/role="switch"/g)).toHaveLength(6);
+    // Four sources (Gmail, Calendar, Drive, Slack) for each of the two machines that are not the owner's.
+    expect(html.match(/role="switch"/g)).toHaveLength(8);
     expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
   });
 
@@ -102,8 +103,7 @@ describe("personal data access", () => {
 
   it("locks every control for a connection that cannot change settings", () => {
     const html = render(status, { canWrite: false });
-    expect(html.match(/role="switch"/g)).toHaveLength(6);
-    expect(html.match(/data-disabled/g)?.length).toBeGreaterThanOrEqual(6);
+    expect(html.match(/role="switch"/g)).toHaveLength(8);
+    expect(html.match(/data-disabled/g)?.length).toBeGreaterThanOrEqual(8);
   });
-
 });

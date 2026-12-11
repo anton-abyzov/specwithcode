@@ -11,7 +11,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { Route as IntegrationsIndexRoute } from "../../../routes/settings.integrations.index";
 import { retainSettingsScope, validateSettingsRouteSearch } from "../settingsScopeNavigation";
-import { INTEGRATIONS_TABS, integrationsTabForAnchor } from "./integrationsTabs";
+import {
+  INTEGRATIONS_MACHINE_TAB_PATHS,
+  INTEGRATIONS_TABS,
+  integrationsTabForAnchor,
+  integrationsTabPath,
+} from "./integrationsTabs";
 
 const SETTINGS_DIR = NodePath.resolve(
   NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
@@ -71,6 +76,13 @@ describe("Integrations tabs", () => {
     expect(integrationsTabForAnchor("#browser-default-zoom")).toBe("preview");
     expect(integrationsTabForAnchor("")).toBe("access");
     expect(integrationsTabForAnchor("#no-such-row")).toBe("access");
+  });
+
+  it("opens the Slack tab for its search rows", () => {
+    expect(integrationsTabForAnchor("#slack")).toBe("slack");
+    expect(integrationsTabForAnchor("#slack-project-access")).toBe("slack");
+    expect(integrationsTabPath("slack")).toBe("/settings/integrations/slack");
+    expect(INTEGRATIONS_MACHINE_TAB_PATHS).toContain("/settings/integrations/slack");
   });
 
   it("redirects an old row link to its tab and keeps the machine and the row", async () => {

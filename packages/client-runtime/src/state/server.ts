@@ -50,6 +50,7 @@ import type { RpcSession } from "../rpc/session.ts";
 import { createModsEnvironmentAtoms } from "./mods.ts";
 import { createOpenModelEnvironmentAtoms } from "./openModels.ts";
 import { createStorageCleanupCommands } from "./storageCleanup.ts";
+import { createSlackEnvironmentAtoms } from "./slack.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import {
   applyServerConfigProjection,
@@ -1220,6 +1221,7 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     ...createModsEnvironmentAtoms(runtime),
     ...createOpenModelEnvironmentAtoms(runtime),
+    ...createSlackEnvironmentAtoms(runtime),
     /** The Telegram channel on this host; the bot token never comes back. */
     telegramChannelStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:telegram-channel:status",
