@@ -54,7 +54,7 @@ import { ProviderInstanceIcon, providerTextColorClassName } from "./ProviderInst
 import { cn } from "~/lib/utils";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { Button, InlineButton } from "../ui/button";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiGlyph } from "../PersiGlyph";
 
 const LIFECYCLE_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "run_interrupt_request",
@@ -216,7 +216,7 @@ export function V2LifecycleRow(props: {
     return (
       <WorkLogRow
         data-v2-item-type={item.type}
-        icon={<StudioWordmark className="size-4 text-icon-muted" aria-hidden />}
+        icon={<PersiGlyph tone="mono" className="size-4 text-icon-muted" />}
         label={
           <>
             {renderRich(tx("Created thread{value}"), {

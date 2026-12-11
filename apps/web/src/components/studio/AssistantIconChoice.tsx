@@ -2,6 +2,7 @@ import type { ProjectIconColor, ProjectIconOverride } from "@specweave-studio/co
 import {
   assistantIconChoices,
   assistantIconGlyph,
+  assistantMarkBody,
   type AssistantIcon,
 } from "@specweave-studio/shared/assistantIcon";
 import { projectIconNameForDisplay } from "@specweave-studio/shared/projectIconLegacy";
@@ -10,6 +11,7 @@ import { Suspense } from "react";
 
 import { cn } from "~/lib/utils";
 import { useTx } from "../../i18n";
+import { PersiGlyph } from "../PersiGlyph";
 import { PROJECT_ICON_COLORS, projectIconColorClassName } from "../../projectIconColors";
 
 export type AssistantLucideIcon = Extract<ProjectIconOverride, { kind: "lucide" }>;
@@ -37,6 +39,14 @@ export function AssistantIconGlyph(props: {
   readonly icon: AssistantLucideIcon;
   readonly className?: string;
 }) {
+  const markBody = assistantMarkBody(props.icon);
+  if (markBody) {
+    return (
+      <span aria-hidden="true" className={cn("inline-flex size-4 shrink-0", props.className)}>
+        <PersiGlyph tone={markBody} className="size-full" />
+      </span>
+    );
+  }
   const colorClassName = projectIconColorClassName(props.icon.color);
   return (
     <span

@@ -7,7 +7,7 @@ import type {
   ThreadId,
 } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
-import { RefreshCwIcon, SearchIcon, SparklesIcon, TriangleAlertIcon } from "lucide-react";
+import { GraduationCapIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FeatureSlot, lazyFeature } from "../LazyFeature";
@@ -124,7 +124,7 @@ export const ComposerSkillsPopover = memo(function ComposerSkillsPopover(
               />
             }
           >
-            <SparklesIcon aria-hidden="true" />
+            <GraduationCapIcon aria-hidden="true" />
           </TooltipTrigger>
           <TooltipPopup side="top">{`${tx("Skills")}: ${count}`}</TooltipPopup>
         </Tooltip>

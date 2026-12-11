@@ -14,6 +14,7 @@ import {
   FileSpreadsheetIcon,
   FileTextIcon,
   GlobeIcon,
+  GraduationCapIcon,
   ImageIcon,
   InfoIcon,
   LightbulbIcon,
@@ -22,7 +23,6 @@ import {
   MessageSquareWarningIcon,
   OctagonAlertIcon,
   PresentationIcon,
-  SparklesIcon,
   TableIcon,
   TriangleAlertIcon,
   WorkflowIcon,
@@ -400,7 +400,7 @@ function CodexArtifactTemplateCard(props: {
         <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground shadow-xs">
           <Icon aria-hidden className="size-5" />
           <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground shadow-xs">
-            <SparklesIcon aria-hidden className="size-2.5" />
+            <GraduationCapIcon aria-hidden className="size-2.5" />
           </span>
         </span>
         <span className="min-w-0">

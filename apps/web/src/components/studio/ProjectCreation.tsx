@@ -3,7 +3,8 @@ import {
   DEFAULT_PERSONAL_ASSISTANT_NAME,
   PERSONAL_ASSISTANT_LABEL,
 } from "@specweave-studio/contracts";
-import { CheckIcon, ConciergeBellIcon, FolderGit2Icon, ListChecksIcon } from "lucide-react";
+import { CheckIcon, FolderGit2Icon, ListChecksIcon } from "lucide-react";
+import { PersiGlyph } from "../PersiGlyph";
 import { AssistantIconGlyph, type AssistantLucideIcon } from "./AssistantIconChoice";
 import { useId, type ReactNode } from "react";
 import type { CommandPaletteView } from "../CommandPalette.logic";
@@ -215,7 +216,7 @@ export function ProjectCreationPreview({
           icon ? (
             <AssistantIconGlyph icon={icon} />
           ) : (
-            <ConciergeBellIcon className="size-4 shrink-0" />
+            <PersiGlyph tone="gold" className="size-4 shrink-0" />
           )
         ) : (
           <FolderGit2Icon className="size-4 shrink-0" />
