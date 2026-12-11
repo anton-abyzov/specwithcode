@@ -43,7 +43,7 @@ const save = async (what: string) => {
   return fails ? en["wizard.access.saveFailed"] : null;
 };
 
-const STORE_URL = "https://chromewebstore.google.com/detail/specwithcode-browser/fixture";
+const STORE_URL = "https://chromewebstore.google.com/detail/persi-browser/fixture";
 const work = { id: "p1", label: "Work", extensionVersion: "1.4.0", fromStore: true };
 const CHROME: Record<string, ChromeRowInput> = (() => {
   const base: ChromeRowInput = {
