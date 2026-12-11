@@ -627,10 +627,11 @@ describe("a held queue alone", () => {
 
 describe("a row's own menu and pin", () => {
   const row = (id: string) => container.querySelector<HTMLElement>(`[data-thread-id="${id}"]`)!;
-  const rightClick = (target: Element) => {
+  const rightClick = (target: Element, button = 2) => {
     const event = new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
+      button,
       clientX: 40,
       clientY: 60,
     });
@@ -688,9 +689,13 @@ describe("a row's own menu and pin", () => {
     render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
     const open = row("a").querySelector(".sws-thread-open")!;
     press(open, { key: "ContextMenu" });
-    const echo = rightClick(open);
+    // The key's own event carries no mouse button.
+    const echo = rightClick(open, 0);
     expect(onThreadMenu).toHaveBeenCalledTimes(1);
     expect(echo.defaultPrevented).toBe(true);
+    // A right-click straight after is the person's, and opens.
+    rightClick(open);
+    expect(onThreadMenu).toHaveBeenCalledTimes(2);
   });
 
   it("ignores a held key and other modifiers", () => {

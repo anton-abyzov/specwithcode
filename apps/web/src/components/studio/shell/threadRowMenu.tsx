@@ -22,7 +22,8 @@ export function threadRowMenuHandlers(open: OpenRowMenu | undefined) {
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
       if (!inRow(event)) return;
       // The key that just opened the menu may send its own event too: one menu, not two.
-      if (event.timeStamp - openedByKeyAt < KEY_ECHO_MS) {
+      // A real right-click (button 2) always opens.
+      if (event.button !== 2 && event.timeStamp - openedByKeyAt < KEY_ECHO_MS) {
         event.preventDefault();
         return;
       }
