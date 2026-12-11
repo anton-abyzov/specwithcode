@@ -24,10 +24,9 @@ import {
   providersForModel,
   trackAlternate,
   trackStartEffort,
-  withRunnableTrackUltracode,
+  withRunnableTrackOptions,
   withTrackEffort,
 } from "./modelTracks.ts";
-import { fitCodexSpeed } from "./codexSpeed.ts";
 import { type ModelFamily, modelFamily } from "./fallbackOptions.ts";
 import { isOpenModelRoute } from "./openModelPresets.ts";
 import { describeModel, isSameModel, sameModelOn } from "./modelIdentity.ts";
@@ -205,27 +204,13 @@ export function reviewerOrderGroups(input: {
         input.providers,
       );
       if (listed.has(fallbackSelectionKey(alternate))) continue;
-      if (claim(alternate)) alternates.push(runnableReviewer(alternate, input.providers));
+      if (claim(alternate)) alternates.push(withRunnableTrackOptions(alternate, input.providers));
     }
     // The row's Ultracode and speed go only where the model that runs offers them (1807).
     // Alternates are taken from the saved entry, so another account keeps a speed it lists.
-    groups.push({ primary: runnableReviewer(entry, input.providers), alternates });
+    groups.push({ primary: withRunnableTrackOptions(entry, input.providers), alternates });
   }
   return groups;
-}
-
-/**
- * A reviewer entry as it launches: Ultracode and Codex speed stay only where
- * the model and account that run offer them, as a moved Daily or Complex
- * launch fits them (`resolveLaneRouting`). A Review row refitted to a newer
- * release or another account never carries an option that model lacks, which
- * a launch would otherwise refuse.
- */
-function runnableReviewer(
-  selection: ModelSelection,
-  providers: ReadonlyArray<ServerProvider>,
-): ModelSelection {
-  return withRunnableTrackUltracode(fitCodexSpeed(selection, providers), providers);
 }
 
 /** The reviewer order flattened: each group's primary, then its alternates. */
