@@ -274,6 +274,7 @@ func settle(_ condition: @MainActor () -> Bool) async {
     #expect(status?.gptLiveReady == true && status?.lockedPhoneReady == true)
     rpc.answer = { _, _ in throw ServerError(kind: .other(tag: "RpcMethodNotFound"), message: "No such method.") }
     #expect(await RpcVoiceStatusSource(rpc: rpc).voiceStatus() == .unavailable, "A machine without the call says no")
+    #expect(await RpcVoiceStatusSource(rpc: rpc).voiceAnswer() == .failed, "A failed call is not the machine's answer")
     rpc.answer = { _, _ in throw TransportError.closed }
     #expect(await RpcVoiceStatusSource(rpc: rpc).voiceStatus() == nil, "An unreachable machine says nothing")
   }
@@ -288,6 +289,20 @@ func settle(_ condition: @MainActor () -> Bool) async {
     await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc))
     #expect(settings.worksWhenLocked)
     #expect(settings.lockedPhoneReady)
+  }
+
+  /// 1795 AC-02: a machine that refuses `voice.status` (an older app, a
+  /// refused login) never turns Talk while locked off.
+  @Test func aRefusedStatusCallKeepsTalkWhileLocked() async {
+    let settings = VoiceSettings(defaults: UserDefaults(suiteName: "voice-refused-\(UUID().uuidString)")!)
+    let rpc = FakeVoiceRpc()
+    rpc.answer = { _, _ in try .from(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true)) }
+    await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc))
+    settings.worksWhenLocked = true
+    rpc.answer = { _, _ in throw ServerError(kind: .other(tag: "RpcMethodNotFound"), message: "No such method.") }
+    await settings.refresh(from: RpcVoiceStatusSource(rpc: rpc))
+    #expect(settings.worksWhenLocked)
+    #expect(settings.status == .unavailable)
   }
 
   @Test func theSwitchTurnedOffMidCallEndsTheTurnAsLockedOff() async throws {

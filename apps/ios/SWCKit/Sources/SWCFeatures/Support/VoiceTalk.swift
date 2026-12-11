@@ -309,8 +309,10 @@ public final class VoiceTalk {
     return true
   }
 
-  /// Persi's machine on the live engine.
-  static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
+  /// The voice machine's calls on the live engine: the picked one (1719),
+  /// else Persi's own. Voice status is read here, never from Persi's own
+  /// machine alone (1795 AC-02).
+  public static func machineRoute(_ model: AppModel) -> (any VoiceRpc)? {
     guard let engine = model.engine as? LiveEngine, let environmentId = voiceEnvironment(model) else { return nil }
     return engine.voiceRpc(environmentId)
   }

@@ -37,8 +37,10 @@ final class WatchLink: NSObject {
       // The voice list comes over the full session, so never while locked:
       // the watch keeps the last list and the chosen voice (1702 T-08).
       guard !VoiceTalk.shared.isLocked() else { return }
-      guard let model, let seat = model.aide, let engine = model.engine as? LiveEngine else { return }
-      await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: engine.voiceRpc(seat.ref.environmentId)))
+      // The voice machine (1719), as the settings card reads it: Persi's own
+      // may run an older app that answers no or fails (1795 AC-02).
+      guard let model, let rpc = VoiceTalk.machineRoute(model) else { return }
+      await VoiceSettings.shared.refresh(from: RpcVoiceStatusSource(rpc: rpc))
     }
     bridge.synthesizeReply = { [weak model] environment, words in
       guard let engine = model?.engine as? LiveEngine, !VoiceTalk.shared.isLocked() else { return nil }
