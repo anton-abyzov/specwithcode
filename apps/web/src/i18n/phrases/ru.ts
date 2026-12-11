@@ -24,6 +24,7 @@ import { allowedDevicesRu } from "./allowedDevices/ru";
 import { featureLoadRu } from "./featureLoad/ru";
 import { connectAdminFiltersRu } from "./connectAdminFilters/ru";
 import { serverListRu } from "./serverList/ru";
+import { storageReclaimRu } from "./storageReclaim/ru";
 
 /** Russian Settings titles and labels. "тред" for thread, as in the message catalog. */
 export const ru: PhraseCatalog = {
@@ -42,6 +43,7 @@ export const ru: PhraseCatalog = {
   ...featureLoadRu,
   ...connectAdminFiltersRu,
   ...serverListRu,
+  ...storageReclaimRu,
   ...handoffRu,
   ...iphoneRu,
   ...machineLabelsRu,
@@ -451,8 +453,8 @@ export const ru: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "Создаёт worktree этого проекта от последней подходящей ветки в origin, а не от локальной ветки.",
   "Current version of the application.": "Текущая версия приложения.",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "Удалять папки в черновой папке, в которых ничего не менялось столько дней. Папки, которые использует тред, проект, сессия агента, терминал или запущенный процесс, всегда сохраняются. Удалённые папки никуда не копируются. Выключено, пока вы не включите.",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "Удалять папки в черновой папке, в которых ничего не менялось столько дней, по умолчанию 14. Папки, которые использует тред, проект, сессия агента, терминал или запущенный процесс, всегда сохраняются. Папка с медиафайлами, большими файлами или несохранённой работой в Git никогда не удаляется автоматически. Она появляется в «Освободить место», и решаете вы. Удалённые папки никуда не копируются.",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "Удалять неактивные ротированные логи через столько дней. Текущие логи сохраняются.",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -5195,8 +5197,8 @@ export const ru: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Это подключение не может менять хранилище этой машины.",
   "Delete worktrees of resolved chats": "Удалять worktree решённых чатов",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "Удаляет worktree решённого или архивного чата после 2 дней без активности, когда всё в нём закоммичено и отправлено, включая проверенные игнорируемые Git артефакты сборки (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Если в проекте включена автоматическая очистка worktree, в сохранённых завершённых worktree неактивные игнорируемые Git каталоги node_modules всё равно очищаются после 2 дней без активности (при повторном открытии переустановите зависимости). Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "Удаляет worktree решённого или архивного чата после 2 дней без активности, когда всё в нём закоммичено и отправлено. Чат, завершённый без решения, теряет worktree после 7 дней без активности, когда его работа отправлена. Сгенерированные артефакты сборки никогда не мешают удалению (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated и папки build без медиафайлов). Скриншоты, видео и результаты тестов по-прежнему сохраняют папку. Установленные зависимости (node_modules) в worktree, неактивных 3 дня, удаляются, даже если чат ещё открыт. При повторном открытии переустановите зависимости. Ветка остаётся, поэтому открытый заново чат получает папку обратно.",
   "Its pull request merged.": "Его пул-реквест смержен.",
   "Its pull request closed and every commit is on the remote.":
     "Его пул-реквест закрыт, и все коммиты есть на удалённом репозитории.",

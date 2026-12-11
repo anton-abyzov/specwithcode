@@ -130,6 +130,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cleanOldAppVersions: Schema.optionalKey(Schema.Boolean),
   /** Server answers `server.getStorageCleanupPlan` and `server.runStorageCleanup`. */
   storageCleanupPlan: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `server.getStorageReclaim` and `server.runStorageReclaim` (Settings > Storage > Reclaim). */
+  storageReclaim: Schema.optionalKey(Schema.Boolean),
   /** Server answers `cloudEnvironments.*` (Settings > Machines > Cloud environments). */
   cloudEnvironments: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),

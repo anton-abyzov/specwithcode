@@ -885,7 +885,7 @@ describe("the worktree sweep", () => {
     );
 
     sweepTest(
-      "prunes gitignored node_modules inside kept finished worktrees after two quiet days while keeping the worktree and other files",
+      "prunes gitignored node_modules inside kept worktrees after three idle days, open idle chats included, while keeping the worktree and other files",
       () =>
         Effect.gen(function* () {
           const f = yield* sweepFixture;
@@ -920,7 +920,7 @@ describe("the worktree sweep", () => {
               yield* f.fs.writeFileString(f.path.join(folder, "notes.txt"), "untracked\n");
             });
 
-          // Kept resolved chat quiet >= 48h (unpushed commit + .env + untracked): dependencies prune.
+          // Kept resolved chat quiet >= 72h (unpushed commit + .env + untracked): dependencies prune.
           const oldKept = yield* f.addWorktree("dep-prune-old");
           yield* f.commit(oldKept, "local.txt");
           yield* seedDeps(oldKept);
@@ -929,10 +929,10 @@ describe("the worktree sweep", () => {
             folder: oldKept,
             branch: "dep-prune-old",
             state: "settled",
-            shell: { latestRunCompletedAt: at(-49 * HOUR_MS) },
+            shell: { latestRunCompletedAt: at(-73 * HOUR_MS) },
           });
 
-          // Kept archived chat quiet < 48h: dependencies stay.
+          // Kept archived chat quiet < 72h: dependencies stay.
           const recentKept = yield* f.addWorktree("dep-prune-recent");
           yield* f.commit(recentKept, "local.txt");
           yield* seedDeps(recentKept);
@@ -941,10 +941,10 @@ describe("the worktree sweep", () => {
             folder: recentKept,
             branch: "dep-prune-recent",
             state: "archived",
-            shell: { latestRunCompletedAt: at(-47 * HOUR_MS) },
+            shell: { latestRunCompletedAt: at(-71 * HOUR_MS) },
           });
 
-          // Open chat quiet >= 48h: dependencies stay.
+          // Open chat idle >= 72h: dependencies prune, the worktree stays.
           const openChat = yield* f.addWorktree("dep-prune-open");
           yield* f.commit(openChat, "local.txt");
           yield* seedDeps(openChat);
@@ -953,8 +953,50 @@ describe("the worktree sweep", () => {
             folder: openChat,
             branch: "dep-prune-open",
             state: "open",
-            shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
+            shell: { latestRunCompletedAt: at(-73 * HOUR_MS) },
           });
+
+          // An idle chat's provider session stays "ready" between turns: at rest.
+          yield* f.sql`INSERT INTO orchestration_v2_projection_provider_sessions VALUES (${JSON.stringify(
+            { cwd: openChat },
+          )}, 'ready', 'dep-prune-open')`;
+
+          // Open chat quiet >= 72h with a run in progress: dependencies stay.
+          const busyChat = yield* f.addWorktree("dep-prune-busy");
+          yield* f.commit(busyChat, "local.txt");
+          yield* seedDeps(busyChat);
+          yield* f.addChat({
+            id: "dep-prune-busy",
+            folder: busyChat,
+            branch: "dep-prune-busy",
+            state: "open",
+            run: "running",
+            shell: { latestRunCompletedAt: at(-73 * HOUR_MS) },
+          });
+          yield* f.sql`INSERT INTO orchestration_v2_projection_provider_sessions VALUES (${JSON.stringify(
+            { cwd: busyChat },
+          )}, 'running', 'dep-prune-busy')`;
+
+          // Open idle chat quiet >= 72h with a terminal in its folder: dependencies stay.
+          const terminalChat = yield* f.addWorktree("dep-prune-terminal");
+          yield* f.commit(terminalChat, "local.txt");
+          yield* seedDeps(terminalChat);
+          yield* f.addChat({
+            id: "dep-prune-terminal",
+            folder: terminalChat,
+            branch: "dep-prune-terminal",
+            state: "open",
+            shell: { latestRunCompletedAt: at(-73 * HOUR_MS) },
+          });
+          f.hooks.terminals = [
+            {
+              threadId: "someone",
+              terminalId: "term-1",
+              cwd: terminalChat,
+              worktreePath: null,
+              status: "running",
+            } as unknown as TerminalSummary,
+          ];
 
           // Project with cleanup off: dependencies stay.
           const offProject = yield* f.addWorktree("dep-prune-off");
@@ -969,31 +1011,51 @@ describe("the worktree sweep", () => {
             shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
           });
 
-          // Plan mode is strictly read-only.
-          yield* f.sweep("plan");
+          // Plan mode is strictly read-only; it says what apply would prune.
+          const planned = yield* f.sweep("plan");
           expect(yield* f.fs.exists(f.path.join(oldKept, "node_modules"))).toBe(true);
+          expect(f.itemOf(planned.items, oldKept)?.dependencyBytes).toBeGreaterThan(0);
+          expect(f.itemOf(planned.items, openChat)?.dependencyBytes).toBeGreaterThan(0);
+          for (const none of [recentKept, busyChat, terminalChat, offProject])
+            expect(f.itemOf(planned.items, none)?.dependencyBytes).toBeUndefined();
 
           const applied = yield* f.sweep("apply");
-          expect(f.reasons(applied.items, [oldKept, recentKept, openChat, offProject])).toEqual([
+          expect(
+            f.reasons(applied.items, [
+              oldKept,
+              recentKept,
+              openChat,
+              busyChat,
+              terminalChat,
+              offProject,
+            ]),
+          ).toEqual([
             "keep:changes",
-            "keep:recent",
             "keep:changes",
+            "keep:changes",
+            // Its running session works in it.
+            "keep:in-use",
+            "keep:in-use",
             "keep:no-rule",
           ]);
           expect(f.removed).toEqual([]);
-          // Only oldKept's node_modules were pruned (on hosts that can verify open files);
-          // its worktree, .env, and untracked files stay.
-          expect(yield* f.fs.exists(oldKept)).toBe(true);
-          expect(yield* f.fs.exists(f.path.join(oldKept, "node_modules"))).toBe(
-            HostProcessPlatform.defaultValue() === "win32",
-          );
-          expect(yield* f.fs.exists(f.path.join(oldKept, "packages", "app", "node_modules"))).toBe(
-            HostProcessPlatform.defaultValue() === "win32",
-          );
-          expect(yield* f.fs.readFileString(f.path.join(oldKept, ".env"))).toBe("SECRET=keep\n");
-          expect(yield* f.fs.readFileString(f.path.join(oldKept, "notes.txt"))).toBe("untracked\n");
+          // Only oldKept's and openChat's node_modules were pruned (on hosts that
+          // can verify open files); their worktrees, .env, and untracked files stay.
+          for (const pruned of [oldKept, openChat]) {
+            expect(yield* f.fs.exists(pruned)).toBe(true);
+            expect(yield* f.fs.exists(f.path.join(pruned, "node_modules"))).toBe(
+              HostProcessPlatform.defaultValue() === "win32",
+            );
+            expect(yield* f.fs.exists(f.path.join(pruned, "packages", "app", "node_modules"))).toBe(
+              HostProcessPlatform.defaultValue() === "win32",
+            );
+            expect(yield* f.fs.readFileString(f.path.join(pruned, ".env"))).toBe("SECRET=keep\n");
+            expect(yield* f.fs.readFileString(f.path.join(pruned, "notes.txt"))).toBe(
+              "untracked\n",
+            );
+          }
           // All others kept their node_modules untouched.
-          for (const untouched of [recentKept, openChat, offProject]) {
+          for (const untouched of [recentKept, busyChat, terminalChat, offProject]) {
             expect(yield* f.fs.exists(f.path.join(untouched, "node_modules"))).toBe(true);
             expect(
               yield* f.fs.exists(f.path.join(untouched, "packages", "app", "node_modules")),

@@ -6,10 +6,18 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ServerSettings, StorageHomeUsage } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as EffectVitest from "@effect/vitest";
 import { afterEach, describe, expect } from "vite-plus/test";
 
+import * as ServerConfig from "../config.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { HOME_USAGE_STATE_FILE, makeHomeUsageGuard } from "./guard.ts";
+
+const guardLayer = GitVcsDriver.layer.pipe(
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "studio-guard-test-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const temps: Array<string> = [];
 afterEach(() => {
@@ -75,7 +83,7 @@ describe("home usage guard", () => {
         yield* Effect.gen(function* () {
           const guard = yield* build(folder, published, new Set(["chat-thread"]));
           yield* guard.run(settings(1e-5), later);
-        }).pipe(Effect.provide(NodeServices.layer));
+        }).pipe(Effect.provide(guardLayer));
         expect(published).toHaveLength(1);
         const usage = published[0]!;
         expect(usage.path).toBe(folder.home);
@@ -115,7 +123,7 @@ describe("home usage guard", () => {
           yield* restarted.restore;
           expect(published).toHaveLength(3);
           expect(published[2]!.warnAboveBytes).toBe(1e9);
-        }).pipe(Effect.provide(NodeServices.layer));
+        }).pipe(Effect.provide(guardLayer));
         // Retention off: nothing was removed.
         expect(NodeFS.readdirSync(folder.scratch)).toHaveLength(3);
       }),

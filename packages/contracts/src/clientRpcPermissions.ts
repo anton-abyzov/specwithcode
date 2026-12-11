@@ -114,6 +114,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // The cleanup list names folders and chats; running it removes folders, like the settings that switch it on.
   [WS_METHODS.serverGetStorageCleanupPlan]: AuthSettingsWriteScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
+  // Reclaim names the same folders and runs the same removals.
+  [WS_METHODS.serverGetStorageReclaim]: AuthSettingsWriteScope,
+  [WS_METHODS.serverRunStorageReclaim]: AuthSettingsWriteScope,
   // Reading a folder's repositories and a copy's notes before linking.
   [WS_METHODS.projectsFingerprint]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoardMove]: AuthFilesystemWriteScope,

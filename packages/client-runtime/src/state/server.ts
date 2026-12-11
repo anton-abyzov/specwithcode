@@ -1484,6 +1484,17 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    getStorageReclaim: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-storage-reclaim",
+      tag: WS_METHODS.serverGetStorageReclaim,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    runStorageReclaim: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:run-storage-reclaim",
+      tag: WS_METHODS.serverRunStorageReclaim,
+      // Serial, not shared: two runs name different categories or offered folders.
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     retryResourceTelemetry: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:retry-resource-telemetry",
       tag: WS_METHODS.serverRetryResourceTelemetry,

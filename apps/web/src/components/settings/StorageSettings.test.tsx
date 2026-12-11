@@ -282,13 +282,13 @@ it("shows the app folder breakdown and saves the warning size and scratch retent
   act(() => warning.props.onChange({ target: { value: "off" } }));
   expect(state.update).toHaveBeenCalledWith({ storageCleanup: { homeSizeWarningGb: null } });
   const scratch = renderer.root.findByProps({ "aria-label": "Delete old scratch folders" });
-  // Off by default; turning it on starts at 14 days.
-  expect(scratch.findByType("input").props.checked).toBe(false);
+  // On by default at 14 days; turning it off saves null.
+  expect(scratch.findByType("input").props.checked).toBe(true);
   const scratchSwitch = renderer.root
     .findAllByProps({ "aria-label": "Delete old scratch folders" })
     .find((node) => typeof node.props.onCheckedChange === "function")!;
-  act(() => scratchSwitch.props.onCheckedChange(true));
-  expect(state.update).toHaveBeenCalledWith({ storageCleanup: { scratchAfterDays: 14 } });
+  act(() => scratchSwitch.props.onCheckedChange(false));
+  expect(state.update).toHaveBeenCalledWith({ storageCleanup: { scratchAfterDays: null } });
 });
 
 const oneMachine = () => {

@@ -104,6 +104,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "storage-reclaim",
+    title: "Reclaim space",
+    to: "/settings/storage",
+    scope: "environment-defaults",
+    searchTerms: [
+      "disk storage free space reclaim app folder warning size large finished worktrees dependency installs node_modules database copies backups before updates scratch folders remove",
+    ],
+  },
+  {
     id: "storage-cleanup-plan",
     title: "What cleanup would remove",
     to: "/settings/storage",

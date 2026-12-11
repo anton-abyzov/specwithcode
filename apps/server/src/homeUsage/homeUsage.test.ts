@@ -205,6 +205,16 @@ describe("scratch retention", () => {
           return input.owned?.has(path) ?? false;
         }),
       remove: (path) => Effect.sync(() => void removed.push(path)),
+      // Every folder passes the content checks (scratchOffers.test.ts covers them).
+      inspect: (path) =>
+        Effect.succeed({
+          reasons: [],
+          detail: "",
+          newestMs:
+            (input.fresh ?? input.children).find(
+              (entry) => NodePath.posix.join(SCRATCH, entry.name) === path,
+            )?.newestMs ?? null,
+        }),
     }).pipe(Effect.map((result) => ({ result, removed, ownerChecks })));
   };
 
