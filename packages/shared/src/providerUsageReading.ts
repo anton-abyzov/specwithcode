@@ -133,6 +133,14 @@ function billsPerToken(provider: ServerProvider, model: string | null | undefine
   return isPerTokenProvider(provider) || paidModel;
 }
 
+/**
+ * Whether `provider` bills per token, account-wide: the same rule the reading
+ * uses, so a card marks it whatever its usage says (room, spent, a failed read).
+ */
+export function providerBillsPerToken(provider: ServerProvider): boolean {
+  return billsPerToken(provider, undefined);
+}
+
 /** Amounts only when all three are sound, as the Usage page shows them. */
 function amountsOf(window: Window): ProviderUsageAmounts | null {
   const { used, limit } = window;

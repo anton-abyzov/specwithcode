@@ -17,4 +17,10 @@ export const modelUsageCardsKo: PhraseCatalog = {
   "Could not read usage": "사용량을 읽지 못함",
   "No usage reading yet": "아직 사용량 정보 없음",
   "{name} does not report its sign-in": "{name}에서 로그인 상태를 제공하지 않음",
+  "Per token": "토큰당 과금",
+  "no plan limit to show": "표시할 요금제 한도 없음",
+  "{name} reports no plan usage to Persi":
+    "{name}은(는) 요금제 사용량을 Persi에 알려 주지 않습니다",
+  "Billed per use. Persi never picks this source by itself.":
+    "사용한 만큼 요금이 청구됩니다. Persi는 이 소스를 스스로 선택하지 않습니다.",
 };

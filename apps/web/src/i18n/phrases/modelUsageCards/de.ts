@@ -17,4 +17,9 @@ export const modelUsageCardsDe: PhraseCatalog = {
   "Could not read usage": "Nutzung nicht lesbar",
   "No usage reading yet": "Noch keine Nutzungsdaten",
   "{name} does not report its sign-in": "{name} meldet seine Anmeldung nicht",
+  "Per token": "Pro Token",
+  "no plan limit to show": "kein Planlimit vorhanden",
+  "{name} reports no plan usage to Persi": "{name} meldet Persi keine Plannutzung",
+  "Billed per use. Persi never picks this source by itself.":
+    "Abrechnung pro Nutzung. Persi wählt diese Quelle nie von selbst.",
 };
