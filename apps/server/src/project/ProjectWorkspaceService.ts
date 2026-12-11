@@ -104,7 +104,6 @@ import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 import { managedProjectWorkspace, runtimeRootOf } from "./ProjectRuntimeRoot.ts";
-import { isAutomatedProject } from "@specweave-studio/shared/projectOrigin";
 import { peekProjectRepositories, warmProjectRepositories } from "./ProjectRepositoryDiscovery.ts";
 import {
   heldRepositories,
@@ -112,7 +111,12 @@ import {
   sharedRepositoryContext,
   type HeldRepository,
 } from "./sharedRepositories.ts";
-import { ownerCandidate, ownerCheckNote, ownersNamedIn } from "./assistantOwnership.ts";
+import {
+  keptFromOtherProjects,
+  ownerCandidate,
+  ownerCheckNote,
+  ownersNamedIn,
+} from "./assistantOwnership.ts";
 
 export function mergeSharedRepositoryUrls(
   localRepositories: ReadonlyArray<ProjectRepository>,
@@ -230,12 +234,13 @@ export class ProjectWorkspaceService extends Context.Service<
     /**
      * The personal assistant coordinator's owner-check note for the words the
      * person typed: which of their other projects those words name (1771).
+     * `words` is read only for that coordinator; null means no typed words.
      * "" for any other thread, when nothing matches, or when it cannot be told.
      */
     readonly assistantOwnerNote: (
       projectId: ProjectId,
       threadId: ThreadId,
-      words: string,
+      words: Effect.Effect<string | null>,
     ) => Effect.Effect<string>;
   }
 >()("specweave-studio/project/ProjectWorkspaceService") {}
@@ -349,7 +354,8 @@ export function projectContextText(input: {
           : []),
         "Acknowledge a delegated request in one line naming where it went, with each worker's threadLink from the tool result copied verbatim. Never show internal IDs such as taskId or run IDs.",
         "The user cannot start a thread in this project; when they ask for one, start it in that same turn with their title and words, and answer with its link.",
-        "'User follow-up from selected worker <threadId>, message <messageId>' is the user's reply in that worker. Read it and forward with studio_thread_send {threadId, forwardMessageId}, without retyping. Keep it with that worker unless clearly misdirected; for a new worker, launch then forward. Same-worker forwarding gets no commentary or confirmation; otherwise give one line linking its destination.",
+        // The personal assistant routes a reply asking for a project's work (1771).
+        `'User follow-up from selected worker <threadId>, message <messageId>' is the user's reply in that worker. Read it and forward with studio_thread_send {threadId, forwardMessageId}, without retyping. Keep it with that worker unless clearly misdirected${settings.kind === "personal" ? " or it asks for work a project owns, which you route as below" : ""}; for a new worker, launch then forward. Same-worker forwarding gets no commentary or confirmation; otherwise give one line linking its destination.`,
         "The user reads a worker's result in its thread, so do not relay, summarize or repeat it here. Use it only to coordinate next work, memory or delivery. Have the existing independent verifier record the worker's current scope with studio_thread_record_delivery; for a worker asked only a question, record it yourself as no_code. Include this in verification the work already needs and keep parent obligations separate. If all tasks are done and the assignment includes closing the increment, delegate only its remaining close checks. Respect repository rules and existing evidence. A task limited to implementation, tests or a report does not authorize closure. If the user must act, link the worker and say in one line what is needed and on which machine, quoting errors exactly, and otherwise end the turn without a reply.",
         ...(settings.kind === "personal"
           ? [
@@ -359,7 +365,7 @@ export function projectContextText(input: {
               "Before saying a service is out of reach, check studio_google_status and studio_project_connections_list. If it is not connected, point to Services in this assistant's settings; only the user connects a service or supplies a token. Health and bank data have no direct connection: offer to read an export from a folder they approve.",
               ...(settings.narrowConversations === true
                 ? [
-                    "Narrow conversations are on: this conversation has no shell and writes only inside its own folder, and your workers have no Gmail, Calendar, Drive or connection tools. Read mail, calendar and Drive yourself with the studio_google tools, and send file, shell and repository work to a worker here or route it to its project.",
+                    "Narrow conversations are on: this conversation has no shell and writes only inside its own folder, and your workers have no Gmail, Calendar, Drive or connection tools. Read mail, calendar and Drive yourself with the studio_google tools; send file and shell work for the user's own matters to a worker here, and route a project's repository work to that project.",
                   ]
                 : []),
               "Route when the user's words ask for work a project owns: to investigate, fix, change, ship, merge, stop or steer something in it. Call studio_route_targets, pick the owner from the user's words, your memory and each target's title, folder, repositories, goal and recent threads, and call studio_project_route {projectId, userAsked} in that same turn, with userAsked copying the user's words that ask for it. Do not research or plan first; that project's coordinator briefs its workers. When one target is clearly the owner, route without asking. It goes at once only for the message the user just typed when it names the project, with no note and no other tool call first; otherwise the user confirms on a card: end your turn, then repeat the call as the refusal says.",
@@ -384,6 +390,12 @@ export function projectContextText(input: {
       ].join("\n")
     : [
         "This is shared project context. Preserve active worker ownership.",
+        // A topic of the personal assistant leaves a project's work to that project (1771).
+        ...(settings.kind === "personal"
+          ? [
+              "You work on the user's own matters: when a message asks you to investigate, fix, change, merge or release what one of the user's projects holds, do none of it and say in one line that the assistant should route it to that project.",
+            ]
+          : []),
         ...(machine === undefined ? [] : [workerMachineLine(machine)]),
         "Your final message is your report: the user reads it in this thread, and the coordinator only uses it to coordinate. Give each path in full, including its worktree or scratch folder.",
         input.core === true
@@ -558,9 +570,7 @@ const make = Effect.gen(function* () {
         (row) =>
           row.projectId !== projectId &&
           row.deletedAt === null &&
-          (row.workspaceRoot === null || !isScratchRoot(row.workspaceRoot)) &&
-          row.workspaceSettings?.kind !== "personal" &&
-          !isAutomatedProject(row),
+          !keptFromOtherProjects(row, isScratchRoot),
       );
     });
   /**
@@ -616,13 +626,19 @@ const make = Effect.gen(function* () {
    * projects the assistant may reach the person's typed words name. Archived and
    * paused projects stay in, so the assistant can say why they cannot take work.
    */
-  const assistantOwnerNote = (projectId: ProjectId, threadId: ThreadId, words: string) =>
+  const assistantOwnerNote = (
+    projectId: ProjectId,
+    threadId: ThreadId,
+    typed: Effect.Effect<string | null>,
+  ) =>
     Effect.gen(function* () {
       const found = yield* projects.get(projectId);
       if (Option.isNone(found)) return "";
       const project = found.value;
       const settings = project.workspaceSettings;
       if (settings?.kind !== "personal" || settings.coordinatorThreadId !== threadId) return "";
+      const words = yield* typed;
+      if (words === null) return "";
       const ownNames = [project.title, settings.iconSeedTitle ?? ""];
       const rows = (yield* otherProjectRows(projectId)).filter((row) =>
         projectAssistantAccess(row.workspaceSettings),

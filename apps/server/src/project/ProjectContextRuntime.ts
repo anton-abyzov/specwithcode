@@ -6,7 +6,6 @@ import {
   type ProviderAdapterV2TurnInput,
 } from "../orchestration-v2/ProviderAdapter.ts";
 import type { ProjectContextDelivery } from "./ProjectContextDelivery.ts";
-import { ownerCheckWords } from "./assistantOwnership.ts";
 
 /**
  * Drivers that confirm each delivered prompt, so the next turn sends only
@@ -48,16 +47,23 @@ export function withProjectContext(
             ...identity,
             inlineKnowledge: RECEIPT_DRIVERS.has(session.driver) && !nativeCommand,
           });
-      // The personal assistant's owner check (1771), on the words a person typed
-      // only. Outside the receipt, so a same-run retry computes it again.
-      const words = nativeOnly || nativeCommand ? null : ownerCheckWords(input.message);
+      // The personal assistant's owner check (1771), on the stored words a person
+      // typed, never this composed text. Outside the receipt, so a same-run retry
+      // computes it again.
       const note =
-        words === null || delivery.ownerNote === undefined
+        nativeOnly || nativeCommand || delivery.ownerNote === undefined
           ? ""
-          : yield* delivery.ownerNote({ projectId, threadId: input.threadId, words }).pipe(
-              // A hint never stops a turn.
-              Effect.catchCause(() => Effect.succeed("")),
-            );
+          : yield* delivery
+              .ownerNote({
+                projectId,
+                threadId: input.threadId,
+                runId: input.runId,
+                messageId: input.message.messageId,
+              })
+              .pipe(
+                // A hint never stops a turn.
+                Effect.catchCause(() => Effect.succeed("")),
+              );
       const lead = [prepared?.text ?? "", note].filter((part) => part !== "").join("\n\n");
       const contextInput: ProviderAdapterV2TurnInput = {
         ...input,

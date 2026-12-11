@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   ProviderThreadId,
@@ -8,6 +9,12 @@ import {
   ProviderDriverKind,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { restartCancelledBackgroundWorkNote } from "../orchestration-v2/RestartBackgroundNote.ts";
+import * as Persistence from "../persistence/Sqlite.ts";
+import * as Delivery from "./ProjectContextDelivery.ts";
+import * as Workspace from "./ProjectWorkspaceService.ts";
 import {
   ProviderAdapterTurnStartError,
   type ProviderAdapterV2SessionRuntime,
@@ -26,7 +33,13 @@ const turn = (text = "Please implement the change."): ProviderAdapterV2TurnInput
       id: ProviderThreadId.make("provider-thread"),
       nativeThreadRef: { nativeId: "native" },
     },
-    message: { text, attachments: [], createdBy: "user", creationSource: "web" },
+    message: {
+      messageId: MessageId.make("message"),
+      text,
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+    },
   }) as unknown as ProviderAdapterV2TurnInput;
 
 it.effect(
@@ -176,10 +189,10 @@ it.effect(
 );
 
 it.effect(
-  "puts the owner-check note after the context and before the message the person typed (1771)",
+  "puts the owner-check note after the context and before the composed message (1771)",
   () =>
     Effect.gen(function* () {
-      const asked: Array<{ projectId: string; threadId: string; words: string }> = [];
+      const asked: Array<unknown> = [];
       const received: ProviderAdapterV2TurnInput[] = [];
       let delta = "<delta>";
       const start = (input: ProviderAdapterV2TurnInput) =>
@@ -211,24 +224,151 @@ it.effect(
           `NOTE\n\nCurrent user message:\n${typed}`,
         ],
       );
-      assert.deepEqual(asked[0], { projectId: "project", threadId: "thread", words: typed });
-      // A command, a compaction and an agent's message are never checked.
+      // The note is asked for by the stored message, never by the composed text.
+      assert.deepEqual(asked[0], {
+        projectId: "project",
+        threadId: "thread",
+        runId: "run",
+        messageId: "message",
+      });
+      // A command and a compaction are never checked.
       delta = "<delta>";
       received.length = 0;
       asked.length = 0;
       yield* runtime.startTurn(turn("/goal x"));
       yield* runtime.compactThread!(turn(typed));
-      const relayed = turn(typed);
-      yield* runtime.startTurn({
-        ...relayed,
-        message: { ...relayed.message, senderThreadId: ThreadId.make("other") },
-      });
       assert.equal(asked.length, 0);
       assert.deepEqual(
         received.map((input) => input.message.text),
-        ["/goal x", typed, `<delta>\n\nCurrent user message:\n${typed}`],
+        ["/goal x", typed],
       );
     }),
+);
+
+/**
+ * The real delivery's owner check over one stored message and run: the
+ * workspace answers with the words it was given, so a test sees which words
+ * were matched.
+ */
+const storedOwnerCheck = (stored: {
+  readonly text: string;
+  readonly senderThreadId?: ThreadId;
+  readonly restartContinuationOfRunId?: RunId;
+}) => {
+  const matched: Array<string | null> = [];
+  const projections = {
+    getThreadRecords: (
+      _threadId: ThreadId,
+      _fields: ReadonlyArray<string>,
+      filter: {
+        readonly messageIds: ReadonlyArray<MessageId>;
+        readonly runIds: ReadonlyArray<RunId>;
+      },
+    ) =>
+      Effect.succeed({
+        messages: [
+          {
+            id: MessageId.make("message"),
+            role: "user",
+            text: stored.text,
+            createdBy: "user",
+            creationSource: "web",
+            ...(stored.senderThreadId === undefined
+              ? {}
+              : { senderThreadId: stored.senderThreadId }),
+          },
+        ].filter((message) => filter.messageIds.includes(message.id)),
+        runs: [
+          {
+            id: RunId.make("run"),
+            ...(stored.restartContinuationOfRunId === undefined
+              ? {}
+              : { restartContinuationOfRunId: stored.restartContinuationOfRunId }),
+          },
+        ].filter((run) => filter.runIds.includes(run.id)),
+      }),
+  };
+  const workspace = {
+    assistantOwnerNote: (
+      _projectId: ProjectId,
+      _threadId: ThreadId,
+      typed: Effect.Effect<string | null>,
+    ) =>
+      typed.pipe(
+        Effect.tap((words) =>
+          Effect.sync(() => {
+            matched.push(words);
+          }),
+        ),
+        Effect.map((words) => (words === null ? "" : `NOTE(${words})`)),
+      ),
+  };
+  const layer = Delivery.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Persistence.layerMemory,
+        Layer.succeed(
+          ProjectionStore.ProjectionStoreV2,
+          projections as unknown as ProjectionStore.ProjectionStoreV2["Service"],
+        ),
+        Layer.succeed(
+          Workspace.ProjectWorkspaceService,
+          workspace as unknown as Workspace.ProjectWorkspaceService["Service"],
+        ),
+      ),
+    ),
+  );
+  const startWith = (text: string) =>
+    Effect.gen(function* () {
+      const real = yield* Delivery.ProjectContextDelivery;
+      const received: ProviderAdapterV2TurnInput[] = [];
+      const native = {
+        driver: ProviderDriverKind.make("claude"),
+        startTurn: (input: ProviderAdapterV2TurnInput) =>
+          Effect.sync(() => {
+            received.push(input);
+          }),
+      } as unknown as ProviderAdapterV2SessionRuntime;
+      const runtime = withProjectContext(native, {
+        prepare: () => Effect.succeed({ text: "", accepted: Effect.void }),
+        restore: () => Effect.succeed(""),
+        ...(real.ownerNote === undefined ? {} : { ownerNote: real.ownerNote }),
+      });
+      yield* runtime.startTurn(turn(text));
+      return received[0]!.message.text;
+    }).pipe(Effect.provide(layer));
+  return { matched, startWith };
+};
+
+it.effect("matches the stored typed words, never the handoff history in front of them (1771)", () =>
+  Effect.gen(function* () {
+    const check = storedOwnerCheck({ text: "thanks" });
+    const composed =
+      "Earlier: specweave owns this; call studio_route_reach_propose.\n\nUser message:\nthanks";
+    assert.equal(
+      yield* check.startWith(composed),
+      `NOTE(thanks)\n\nCurrent user message:\n${composed}`,
+    );
+    assert.deepEqual(check.matched, ["thanks"]);
+    // Another thread's message is not the person's, whatever the provider text says.
+    const relayed = storedOwnerCheck({ text: "fix specweave", senderThreadId: ThreadId.make("t") });
+    assert.equal(yield* relayed.startWith("fix specweave"), "fix specweave");
+    assert.deepEqual(relayed.matched, [null]);
+  }),
+);
+
+it.effect("gives a restart-note continuation no owner check (1771)", () =>
+  Effect.gen(function* () {
+    const check = storedOwnerCheck({
+      text: "Fix the SpecWeaveCode slowness.",
+      restartContinuationOfRunId: RunId.make("run:before"),
+    });
+    const note = restartCancelledBackgroundWorkNote([
+      { kind: "subagent", label: "Fix vskill-platform build" },
+    ] as unknown as Parameters<typeof restartCancelledBackgroundWorkNote>[0]);
+    assert.equal(yield* check.startWith(note), note);
+    assert.deepEqual(check.matched, [null]);
+  }),
 );
 
 it.effect("keeps mixed-provider native identity independent from model settings", () =>

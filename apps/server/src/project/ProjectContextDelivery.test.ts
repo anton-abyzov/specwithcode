@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Persistence from "../persistence/Sqlite.ts";
 import * as Workspace from "./ProjectWorkspaceService.ts";
@@ -18,7 +19,8 @@ import { applyProjectContextLineDiff } from "./ProjectContextLineDiff.ts";
 
 const storage = ProjectStore.layer.pipe(Layer.provideMerge(Persistence.layerMemory));
 const workspace = Workspace.layer.pipe(Layer.provideMerge(storage));
-const layer = Delivery.layer.pipe(Layer.provideMerge(workspace));
+const projections = ProjectionStore.layer.pipe(Layer.provideMerge(workspace));
+const layer = Delivery.layer.pipe(Layer.provideMerge(projections));
 const identity = (id: string, runId = "run-1"): Delivery.ProjectContextIdentity => ({
   projectId: ProjectId.make(id),
   threadId: ThreadId.make(`thread-${id}`),
@@ -528,6 +530,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
           Layer.mergeAll(
             Layer.succeed(SqlClient.SqlClient, instrumentedSql),
             Layer.succeed(Workspace.ProjectWorkspaceService, instrumentedWorkspace),
+            ProjectionStore.layerMemory,
           ),
         ),
       );
@@ -578,6 +581,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
             Layer.mergeAll(
               Layer.succeed(SqlClient.SqlClient, baseSql),
               Layer.succeed(Workspace.ProjectWorkspaceService, racingWorkspace),
+              ProjectionStore.layerMemory,
             ),
           ),
         );

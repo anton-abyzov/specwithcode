@@ -14,15 +14,17 @@
  * @module assistantOwnership
  */
 import { withoutComposerContextEnvelope } from "@specweave-studio/shared/composerContextReferences";
-
 import {
-  sentFromPersonsPhone,
-  stripOpenDecisionNote,
-} from "../orchestration-v2/openDecisionNote.ts";
+  isAutomatedProject,
+  type ProjectOriginInput,
+} from "@specweave-studio/shared/projectOrigin";
+
+import { sentFromPersonsPhone } from "../orchestration-v2/openDecisionNote.ts";
 import type { ProviderAdapterV2TurnMessage } from "../orchestration-v2/ProviderAdapter.ts";
 import { comparable } from "./projectRouting.ts";
 import { fenceLine } from "./promptFence.ts";
 import { safeTitle, type HeldRepository } from "./sharedRepositories.ts";
+import { workerFollowUpText } from "./workerFollowUp.ts";
 
 export type OwnerSource = "title" | "folder" | "repository";
 
@@ -65,6 +67,8 @@ const MAX_OWNERS = 3;
 const MAX_AMBIGUOUS = 2;
 const MAX_REPOSITORY_NAMES = 12;
 const MAX_NOTE_NAME = 60;
+/** Only the start of a long message is matched: a pasted log names no owner. */
+const MAX_MATCHED_CHARS = 8_000;
 
 /** Repository names so common that a message using them says nothing about a project. */
 const GENERIC_REPOSITORY_NAMES: ReadonlySet<string> = new Set([
@@ -129,6 +133,22 @@ function lastSegment(path: string): string {
 
 const normalized = (name: string) => comparable(name).trim();
 
+/**
+ * A project whose name and repositories other projects' agents never see (1721,
+ * 1771): a chat's Scratch folder, a personal assistant or an automated check.
+ * Shared by the owner check, the shared-repository paragraph and studio_route_targets.
+ */
+export function keptFromOtherProjects(
+  project: ProjectOriginInput,
+  isScratchRoot: (workspaceRoot: string) => boolean,
+): boolean {
+  return (
+    (project.workspaceRoot !== null && isScratchRoot(project.workspaceRoot)) ||
+    project.workspaceSettings?.kind === "personal" ||
+    isAutomatedProject(project)
+  );
+}
+
 /** The names other code may match a project by, from its title, folder and held repositories. */
 export function ownerCandidate(
   project: {
@@ -184,11 +204,45 @@ interface Hit {
   readonly position: number;
 }
 
-function hitsOf(
-  tokens: ReadonlyArray<string>,
-  padded: string,
-  candidates: ReadonlyArray<OwnerCandidate>,
-) {
+/** The typed words, read once: each word's first position, and the long words longest first. */
+interface Words {
+  readonly padded: string;
+  readonly first: ReadonlyMap<string, number>;
+  readonly long: ReadonlyArray<readonly [string, number]>;
+}
+
+function wordsOf(text: string): Words {
+  // A name deep in a pasted log is not the person asking; cut at a word, so no
+  // longer word is cut into a name.
+  const cut = text.length <= MAX_MATCHED_CHARS ? text : text.slice(0, MAX_MATCHED_CHARS);
+  const whole =
+    cut.length < text.length && /[\p{L}\p{N}]/u.test(text[cut.length]!)
+      ? cut.replace(/[\p{L}\p{N}]+$/u, "")
+      : cut;
+  const padded = comparable(whole);
+  const first = new Map<string, number>();
+  padded
+    .trim()
+    .split(" ")
+    .forEach((token, position) => {
+      if (token !== "" && !first.has(token)) first.set(token, position);
+    });
+  const long = [...first.entries()]
+    .filter(([token]) => token.length >= COMPOUND_MIN_CHARS + COMPOUND_MIN_EXTRA)
+    .sort((a, b) => b[0].length - a[0].length);
+  return { padded, first, long };
+}
+
+/** The position of the word starting at `index` in the padded text. */
+const positionAt = (padded: string, index: number) =>
+  padded.slice(0, index + 1).split(" ").length - 2;
+
+/**
+ * A name matches exactly when one typed word is the name run together, or when
+ * the name's own words, as the name splits them, appear as whole words. Typed
+ * words are never joined on their own: "any model" is not "anymodel".
+ */
+function hitsOf(words: Words, candidates: ReadonlyArray<OwnerCandidate>) {
   const hits: Array<Hit> = [];
   candidates.forEach((candidate, index) => {
     for (const { name, source } of candidate.names) {
@@ -209,31 +263,24 @@ function hitsOf(
           position,
         });
       let exact = false;
-      for (let width = 1; width <= 3; width++) {
-        for (let start = 0; start + width <= tokens.length; start++) {
-          const words = tokens.slice(start, start + width);
-          if (words.join("") !== compact) continue;
-          hit(words.join(" "), "exact", RANK[source], start);
-          exact = true;
-        }
+      const single = words.first.get(compact);
+      if (single !== undefined) {
+        hit(compact, "exact", RANK[source], single);
+        exact = true;
       }
-      const nameWidth = n.split(" ").length;
-      if (nameWidth > 3 && padded.includes(` ${n} `)) {
-        for (let start = 0; start + nameWidth <= tokens.length; start++) {
-          if (tokens.slice(start, start + nameWidth).join(" ") !== n) continue;
-          hit(n, "exact", RANK[source], start);
+      if (n.includes(" ")) {
+        const at = words.padded.indexOf(` ${n} `);
+        if (at !== -1) {
+          hit(n, "exact", RANK[source], positionAt(words.padded, at));
           exact = true;
         }
       }
       if (exact || compact.length < COMPOUND_MIN_CHARS) continue;
-      tokens.forEach((token, position) => {
-        if (
-          token.startsWith(compact) &&
-          token.length - compact.length >= COMPOUND_MIN_EXTRA &&
-          !INFLECTIONS.has(token.slice(compact.length))
-        )
+      for (const [token, position] of words.long) {
+        if (token.length - compact.length < COMPOUND_MIN_EXTRA) break;
+        if (token.startsWith(compact) && !INFLECTIONS.has(token.slice(compact.length)))
           hit(token, "compound", COMPOUND_RANK, position);
-      });
+      }
     }
   });
   return hits;
@@ -249,13 +296,9 @@ const better = (a: Hit, b: Hit) =>
  * another project's repository for the same word.
  */
 export function ownersNamedIn(text: string, candidates: ReadonlyArray<OwnerCandidate>): OwnerCheck {
-  const padded = comparable(text);
-  const tokens = padded
-    .trim()
-    .split(" ")
-    .filter((token) => token !== "");
-  if (tokens.length === 0) return { owners: [], ambiguous: [] };
-  const hits = hitsOf(tokens, padded, candidates);
+  const words = wordsOf(text);
+  if (words.first.size === 0) return { owners: [], ambiguous: [] };
+  const hits = hitsOf(words, candidates);
   // Per said, only the hits at its highest rank stay.
   const topRank = new Map<string, number>();
   for (const hit of hits)
@@ -299,7 +342,8 @@ export function ownersNamedIn(text: string, candidates: ReadonlyArray<OwnerCandi
   return { owners, ambiguous };
 }
 
-const shown = (value: string) => fenceLine(safeTitle(value), MAX_NOTE_NAME);
+/** One quoted line that cannot close the bracketed note early. */
+const shown = (value: string) => fenceLine(safeTitle(value), MAX_NOTE_NAME).replace(/[[\]]/gu, " ");
 
 const SOURCE_WORDS: Record<OwnerSource, string> = {
   title: "title",
@@ -334,10 +378,11 @@ export function ownerCheckNote(check: OwnerCheck): string {
 }
 
 /**
- * The words the person typed in this message, or null when the message is
- * not theirs to check: an agent's or a schedule's message, a card answer the
- * server wrote, or a command line. The open-decision note and the composer's
- * context envelope are taken off first, so only the typed words are matched.
+ * The words the person typed in this stored message, or null when the message
+ * is not theirs to check: an agent's or a schedule's message, a card answer the
+ * server wrote, or a command line. Called on the message as stored, never on
+ * the provider text, which carries notes, handoff history and child results in
+ * front of it. A composer context envelope, if one is there, is taken off.
  */
 export function ownerCheckWords(
   message: Pick<
@@ -346,12 +391,20 @@ export function ownerCheckWords(
   >,
 ): string | null {
   if (message.createdBy !== "user") return null;
-  if (message.senderThreadId !== undefined || message.scheduledTaskId !== undefined) return null;
+  if (message.scheduledTaskId !== undefined) return null;
+  // A reply the person typed in one of the assistant's topics arrives wrapped,
+  // with that topic as sender; any other relayed message is not theirs.
+  const followUp = workerFollowUpText({
+    id: message.messageId,
+    text: message.text,
+    senderThreadId: message.senderThreadId,
+  });
+  if (message.senderThreadId !== undefined && followUp === null) return null;
   const typed =
     message.creationSource === "web" ||
     message.creationSource === "mobile" ||
     sentFromPersonsPhone(message.messageId);
   if (!typed) return null;
-  const words = withoutComposerContextEnvelope(stripOpenDecisionNote(message.text));
+  const words = withoutComposerContextEnvelope(followUp ?? message.text);
   return COMMAND_LINE.test(words) ? null : words;
 }

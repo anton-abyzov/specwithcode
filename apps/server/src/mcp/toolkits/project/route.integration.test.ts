@@ -43,6 +43,9 @@ import {
   forgetProjectRepositories,
 } from "../../../project/ProjectRepositoryDiscovery.ts";
 import { ROUTE_NOT_ASKED_MESSAGE } from "../../../project/projectRouting.ts";
+import { repositoryNames } from "../../../project/assistantOwnership.ts";
+import { SCRATCH_FOLDER } from "../../../project/scratchProject.ts";
+import { heldRepositories } from "../../../project/sharedRepositories.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as Workspace from "../../../project/ProjectWorkspaceService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
@@ -1273,6 +1276,14 @@ it.effect("lists the repositories each project holds, from what was already read
         specweave: w.projects.get("specweave")!.workspaceRoot!,
         outside: w.projects.get("outside")!.workspaceRoot!,
       };
+      // Temporary folders read as automated checks; these are the person's own.
+      for (const id of Object.keys(folders)) {
+        const project = w.projects.get(id)!;
+        w.projects.set(id, {
+          ...project,
+          workspaceSettings: { ...project.workspaceSettings!, origin: "user" },
+        });
+      }
       initOrigin(folders.specweave, "https://example.com/example/specwithcode.git");
       initOrigin(folders.outside, "https://example.com/example/hackathon-site.git");
       type Row = { title: string; repositories: ReadonlyArray<string> };
@@ -1296,6 +1307,63 @@ it.effect("lists the repositories each project holds, from what was already read
       expect(warm.specweave).toContain("specwithcode");
       // An unavailable project still shows what it holds, so the assistant can name the owner.
       expect(warm.hackathon).toContain("hackathon-site");
+      forgetProjectRepositories();
+    }),
+  );
+});
+
+it.effect("names no hidden project and no Scratch, personal or automated repository (1771)", () => {
+  const w = world();
+  return run(
+    w,
+    Effect.gen(function* () {
+      yield* w.seed;
+      const { baseDir } = yield* ServerConfig.ServerConfig;
+      const folder = (...parts: string[]) => {
+        const path = NodePath.join(...parts);
+        NodeFS.mkdirSync(path, { recursive: true });
+        return path;
+      };
+      const outside = w.projects.get("outside")!;
+      const add = (id: string, title: string, workspaceRoot: string, settings: object) =>
+        w.projects.set(id, {
+          ...outside,
+          id: ProjectId.make(id),
+          title,
+          workspaceRoot,
+          workspaceSettings: { ...outside.workspaceSettings!, ...settings },
+        });
+      // Archived and switched off for the assistant: never named, whatever refuses it.
+      // Temporary folders read as automated checks, so each is marked the person's own.
+      const old = w.projects.get("old")!;
+      w.projects.set("old", {
+        ...old,
+        workspaceSettings: { ...old.workspaceSettings!, assistantAccess: false, origin: "user" },
+      });
+      add("scratch", "No project", folder(baseDir, SCRATCH_FOLDER), { origin: "user" });
+      add("other-aide", "Second assistant", folder(w.umb, "other-aide"), {
+        kind: "personal",
+        origin: "user",
+      });
+      add("check", "Nightly check", folder(w.umb, "check"), { origin: "automated" });
+      const repositories = [
+        ["old", old.workspaceRoot!, "acme-billing"],
+        ["scratch", folder(baseDir, SCRATCH_FOLDER, "2026-12-10-my-draft"), "my-draft"],
+        ["other-aide", w.projects.get("other-aide")!.workspaceRoot!, "second-diary"],
+        ["check", w.projects.get("check")!.workspaceRoot!, "nightly-probe"],
+      ] as const;
+      for (const [projectId, path, name] of repositories) {
+        initOrigin(path, `https://example.com/example/${name}.git`);
+        const workspaceRoot = w.projects.get(projectId)!.workspaceRoot!;
+        const read = yield* Effect.promise(() =>
+          discoverProjectRepositories({ projectId, workspaceRoot }),
+        );
+        // Each folder really holds the repository the list must not show.
+        expect(repositoryNames(heldRepositories(read))).toContain(name);
+      }
+      const listed = JSON.stringify(yield* w.call("studio_route_targets", {}));
+      expect(listed).not.toContain("Old tool");
+      for (const [, , name] of repositories) expect(listed).not.toContain(name);
       forgetProjectRepositories();
     }),
   );

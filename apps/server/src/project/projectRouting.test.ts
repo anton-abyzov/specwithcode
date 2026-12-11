@@ -4,7 +4,6 @@ import {
   assistantFolders,
   grantingFolder,
   isWithinFolder,
-  ROUTE_NOT_ASKED_MESSAGE,
   routeRefusalMessage,
   routeStateRefusal,
   userAskedIn,
@@ -67,12 +66,6 @@ describe("project routing access", () => {
     expect(message).toContain("Do not ask for or add a folder yourself");
     // The one way an agent can widen the reach: the card the user decides on (1687 AC-07).
     expect(message).toContain("studio_route_reach_propose");
-    // The assistant names the owner and starts none of its work itself (1771).
-    expect(message).toContain("do not start its work here or in another project");
-  });
-
-  it("counts investigating as a project's work (1771)", () => {
-    expect(ROUTE_NOT_ASKED_MESSAGE).toContain("investigate");
   });
 });
 

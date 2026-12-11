@@ -11,6 +11,7 @@ import {
   type Project,
   type ProjectId,
   type ProjectWorkspaceError,
+  projectAssistantAccess,
   type RunId,
   type ThreadId,
 } from "@specweave-studio/contracts";
@@ -32,11 +33,12 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import { conversationIsNarrow } from "../../../project/assistantNarrowMode.ts";
-import { repositoryNames } from "../../../project/assistantOwnership.ts";
+import { keptFromOtherProjects, repositoryNames } from "../../../project/assistantOwnership.ts";
 import {
   peekProjectRepositories,
   warmProjectRepositories,
 } from "../../../project/ProjectRepositoryDiscovery.ts";
+import { storedScratchRootMatcher } from "../../../project/scratchProject.ts";
 import { heldRepositories } from "../../../project/sharedRepositories.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import {
@@ -236,10 +238,21 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
     ),
     (project) => evaluate(assistant, folders, project, allReach),
   );
+  // A project switched off for the assistant is not named to it at all,
+  // whatever else refuses it; a chat's Scratch folder, a personal assistant and
+  // an automated check show no repositories, as in the owner check (1771).
+  const namedToAssistant = (project: Project) => projectAssistantAccess(project.workspaceSettings);
+  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+  const isScratchRoot = Option.isSome(config)
+    ? storedScratchRootMatcher(config.value.baseDir)
+    : () => false;
   const unread: Array<WarmEntry> = [];
   const repositories = new Map(
     rows
-      .filter((row) => row.refusal !== "assistant_off")
+      .filter(
+        ({ project }) =>
+          namedToAssistant(project) && !keptFromOtherProjects(project, isScratchRoot),
+      )
       .map(({ project }) => [project.id, repositoriesOf(project, unread)] as const),
   );
   if (unread.length > 0) warmProjectRepositories(unread);
@@ -290,9 +303,8 @@ export const routeTargets = Effect.fn("mcp.route.targets")(function* () {
     assistant: assistant.title,
     turnMessageId: turnMessage ?? null,
     targets,
-    // A project switched off for the assistant is not named to it at all.
     unavailable: rows
-      .filter((row) => row.refusal !== null && row.refusal !== "assistant_off")
+      .filter((row) => row.refusal !== null && namedToAssistant(row.project))
       .map(({ project, refusal }) => ({
         projectId: project.id,
         title: project.title,

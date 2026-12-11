@@ -155,13 +155,28 @@ it.effect(
         yield* read();
         const service = yield* Workspace.ProjectWorkspaceService;
         const words = "route a feature request to the SpecWithCode project";
+        let reads = 0;
+        const typed = Effect.sync(() => {
+          reads += 1;
+          return words;
+        });
         const note = (projectId: string, threadId: string) =>
-          service.assistantOwnerNote(ProjectId.make(projectId), ThreadId.make(threadId), words);
+          service.assistantOwnerNote(ProjectId.make(projectId), ThreadId.make(threadId), typed);
         const coordinator = yield* note("assistant", "assistant-coordinator");
         assert.include(coordinator, 'project "specweave"');
         assert.include(coordinator, "studio_route_reach_propose");
         assert.equal(yield* note("assistant", "assistant-worker"), "");
         assert.equal(yield* note("umbrella", "umbrella-coordinator"), "");
+        // The stored message is read only for the assistant's coordinator.
+        assert.equal(reads, 1);
+        assert.equal(
+          yield* service.assistantOwnerNote(
+            ProjectId.make("assistant"),
+            ThreadId.make("assistant-coordinator"),
+            Effect.succeed(null),
+          ),
+          "",
+        );
         // A project switched off for the assistant is never named.
         yield* settle("umbrella", { assistantAccess: false });
         assert.equal(yield* note("assistant", "assistant-coordinator"), "");

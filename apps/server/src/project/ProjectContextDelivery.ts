@@ -1,7 +1,13 @@
 import { parseJson, stringifyJson } from "../json.ts";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
-import { ProjectWorkspaceError, type ProjectId, type ThreadId } from "@specweave-studio/contracts";
+import {
+  ProjectWorkspaceError,
+  type MessageId,
+  type ProjectId,
+  type RunId,
+  type ThreadId,
+} from "@specweave-studio/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,7 +18,9 @@ import {
   projectContextDelta,
   type ProjectContextSnapshot,
 } from "./ProjectContextSnapshot.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Workspace from "./ProjectWorkspaceService.ts";
+import { ownerCheckWords } from "./assistantOwnership.ts";
 import * as ProjectKnowledge from "./knowledge/ProjectKnowledge.ts";
 import { isKnowledgeDocumentSection } from "./knowledge/knowledgeSections.ts";
 
@@ -56,13 +64,15 @@ export class ProjectContextDelivery extends Context.Service<
     ) => Effect.Effect<string, ProjectWorkspaceError>;
     /**
      * The personal assistant coordinator's owner-check note for the words the
-     * person typed (1771), "" elsewhere. Outside the receipt: it is computed
-     * again for each message, so no section revision changes.
+     * person typed in the run's message, read as stored (1771); "" elsewhere.
+     * Outside the receipt: it is computed again for each message, so no
+     * section revision changes.
      */
     readonly ownerNote?: (input: {
       readonly projectId: ProjectId;
       readonly threadId: ThreadId;
-      readonly words: string;
+      readonly runId: RunId;
+      readonly messageId: MessageId;
     }) => Effect.Effect<string>;
   }
 >()("specweave-studio/project/ProjectContextDelivery") {}
@@ -98,6 +108,28 @@ function receiptOf(snapshot: ProjectContextSnapshot): ProjectContextSnapshot {
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const workspace = yield* Workspace.ProjectWorkspaceService;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  /**
+   * The words the person typed in the message the run answers, from the stored
+   * message: the provider text can carry handoff history, child results and
+   * notes in front of it. A restart continuation repeats no typed words.
+   */
+  const typedWords = (threadId: ThreadId, runId: RunId, messageId: MessageId) =>
+    projections
+      .getThreadRecords(threadId, ["messages", "runs"], {
+        messageIds: [messageId],
+        runIds: [runId],
+      })
+      .pipe(
+        Effect.map(({ messages, runs }) => {
+          const run = runs.find((candidate) => candidate.id === runId);
+          if (run === undefined || run.restartContinuationOfRunId !== undefined) return null;
+          const stored = messages.find((candidate) => candidate.id === messageId);
+          if (stored === undefined || stored.role !== "user") return null;
+          return ownerCheckWords({ ...stored, messageId: stored.id });
+        }),
+        Effect.orElseSucceed(() => null),
+      );
   const knowledge = yield* Effect.serviceOption(ProjectKnowledge.ProjectKnowledge);
   /** Index work happens here, before the transaction; the snapshot only reads the result. */
   const knowledgeReady = (projectId: ProjectId) =>
@@ -199,8 +231,8 @@ const make = Effect.gen(function* () {
     );
   return ProjectContextDelivery.of({
     prepare,
-    ownerNote: ({ projectId, threadId, words }) =>
-      workspace.assistantOwnerNote(projectId, threadId, words),
+    ownerNote: ({ projectId, threadId, runId, messageId }) =>
+      workspace.assistantOwnerNote(projectId, threadId, typedWords(threadId, runId, messageId)),
     // Hook delivery is deliberately not an acceptance receipt. A crash/compaction race may
     // restore context once more on the next real prompt, but never replays user work.
     restore: ({ projectId, threadId, ...identity }) =>
