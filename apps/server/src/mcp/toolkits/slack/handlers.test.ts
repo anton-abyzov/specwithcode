@@ -67,7 +67,7 @@ const fixture = (services: ReadonlyArray<"read" | "send"> = ["read", "send"]) =>
       resolveChannel: (projectId, channel) =>
         Effect.sync(() => {
           calls.push({ operation: "resolveChannel", projectId, input: channel });
-          return { workspace: "Acme", channel: { id: "C1", name: "launch" } };
+          return { workspace: "Acme", teamId: "T1", channel: { id: "C1", name: "launch" } };
         }),
       postMessage: record("postMessage"),
       // No workspace: a proposal stops after resolving the channel, before any card.

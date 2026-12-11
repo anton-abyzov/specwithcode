@@ -829,14 +829,15 @@ it.effect("refuses direct and group-direct conversations for reads and posts", (
       yield* connect(slack);
       yield* slack.setProjectAccess({ projectId: PERSONAL, services: ["read", "send"] });
       const group = "G0000MPIM1";
-      for (const refused of [
+      const attempts: ReadonlyArray<Effect.Effect<object, { readonly detail: string }>> = [
         slack.readChannel(PERSONAL, { channel: group }),
         slack.readThread(PERSONAL, {
           channel: `https://acme.slack.com/archives/${group}/p1712345678000100`,
         }),
         slack.resolveChannel(PERSONAL, group, "send"),
         slack.postMessage(PERSONAL, { channel: group, text: "Hi", teamId: "T0001" }),
-      ]) {
+      ];
+      for (const refused of attempts) {
         assert.include(yield* detailOf(refused), "direct messages");
       }
       for (const method of ["conversations.history", "conversations.replies", "chat.postMessage"]) {

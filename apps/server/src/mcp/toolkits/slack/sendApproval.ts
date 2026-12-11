@@ -458,6 +458,12 @@ export const proposeSend = Effect.fn("mcp.slack.proposeSend")(function* (
   if (teamId === null) {
     return yield* failure("Slack is not connected on this machine. Nothing was proposed.");
   }
+  // The copy is bound to the workspace the channel was found in, not one signed in since.
+  if (teamId !== resolved.teamId) {
+    return yield* failure(
+      "The Slack workspace on this machine changed while this ran. Nothing was proposed.",
+    );
+  }
   return yield* withThreadSendApprovalLock(
     threadId,
     Effect.gen(function* () {

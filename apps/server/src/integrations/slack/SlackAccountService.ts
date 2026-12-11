@@ -170,13 +170,20 @@ export class SlackAccountService extends Context.Service<
       projectId: ProjectId,
       allowedSources?: ReadonlyArray<PersonalDataSource> | undefined,
     ) => Effect.Effect<SlackProjectStatus>;
-    /** Resolves `#name`, an id or a link to a channel the project may use for `service`. */
+    /**
+     * Resolves `#name`, an id or a link to a channel the project may use for
+     * `service`, in the workspace `teamId` names.
+     */
     readonly resolveChannel: (
       projectId: ProjectId,
       channel: string,
       service: SlackProjectService,
     ) => Effect.Effect<
-      { readonly workspace: string; readonly channel: SlackChannelView },
+      {
+        readonly workspace: string;
+        readonly teamId: string;
+        readonly channel: SlackChannelView;
+      },
       SlackError
     >;
     readonly search: (
@@ -1015,7 +1022,7 @@ const make = Effect.gen(function* () {
       const found = yield* withToken(workspace.teamId, (token) =>
         resolved(token, channel, (resolvedChannel) => Effect.succeed(resolvedChannel)),
       );
-      return { workspace: workspace.name, channel: found };
+      return { workspace: workspace.name, teamId: workspace.teamId, channel: found };
     });
 
   const search = (

@@ -218,7 +218,13 @@ const fixture = () => {
     requestId: string;
     questions: ReadonlyArray<{ id: string }>;
   }> = [];
-  const workspace = { teamId: "T1", connected: true, channelId: "C1" };
+  /** `switchAfterResolve`: the workspace another sign-in puts in place once a channel is found. */
+  const workspace: {
+    teamId: string;
+    connected: boolean;
+    channelId: string;
+    switchAfterResolve?: string;
+  } = { teamId: "T1", connected: true, channelId: "C1" };
   /** Whether the thread has a live turn, and whether recording a card works. */
   const turn = { live: true, dispatchFails: false };
   const secrets = memorySecrets();
@@ -233,12 +239,19 @@ const fixture = () => {
       ),
       resolveChannel: (_projectId, channel) =>
         workspace.connected
-          ? Effect.succeed({
-              workspace: "Acme",
-              channel: {
-                id: channel.startsWith("#") ? workspace.channelId : channel,
-                name: "launch",
-              },
+          ? Effect.sync(() => {
+              const found = {
+                workspace: "Acme",
+                teamId: workspace.teamId,
+                channel: {
+                  id: channel.startsWith("#") ? workspace.channelId : channel,
+                  name: "launch",
+                },
+              };
+              if (workspace.switchAfterResolve !== undefined) {
+                workspace.teamId = workspace.switchAfterResolve;
+              }
+              return found;
             })
           : Effect.fail(new SlackError({ detail: "Slack ended Persi's access. Sign in again." })),
       postMessage: (_projectId, input) =>
@@ -365,6 +378,20 @@ it.effect("shows one card with the exact text and posts it once after the person
     const again = yield* call("studio_slack_send_message", { approvalRequestId });
     expect(again).toMatchObject({ code: "invalid_request" });
     expect(f.posted).toHaveLength(1);
+  }).pipe(Effect.provide(f.layer));
+});
+
+it.effect("shows no card when the workspace changed after the channel was found", () => {
+  const f = fixture();
+  f.workspace.switchAfterResolve = "T2";
+  return Effect.gen(function* () {
+    const proposed = yield* call("studio_slack_propose_send", {
+      channel: "#launch",
+      text: "Ready.",
+    });
+    expect(proposed).toMatchObject({ code: "invalid_request" });
+    expect(String(proposed.message)).toMatch(/workspace on this machine changed/u);
+    expect(f.dispatched).toEqual([]);
   }).pipe(Effect.provide(f.layer));
 });
 
