@@ -16,6 +16,7 @@ import {
   learnedPreferenceBillingBlock,
   preferenceMatch,
   resolveLaneRouting,
+  unlistedModelReason,
   withLearnedPreference,
 } from "./modelLanes.ts";
 import { classifyTask } from "./taskRouting.ts";
@@ -702,5 +703,41 @@ describe("spending quota about to reset unused", () => {
       ],
     });
     expect(decision?.selection).toEqual(sol);
+  });
+});
+
+describe("unlistedModelReason", () => {
+  it("reports a CLI update gap instead of account entitlements when the CLI is behind latest", () => {
+    expect(
+      unlistedModelReason({
+        version: "0.172.0",
+        versionAdvisory: {
+          status: "behind_latest",
+          currentVersion: "0.172.0",
+          latestVersion: "0.177.1",
+          updateCommand: "npm install -g @openai/codex@latest",
+          canUpdate: true,
+          canInstallVersion: true,
+          checkedAt: "2026-12-11T20:00:00.000Z",
+          message: null,
+        },
+      }),
+    ).toBe("not listed by installed CLI v0.172.0 (update to v0.177.1)");
+
+    expect(
+      unlistedModelReason({
+        version: "0.177.1",
+        versionAdvisory: {
+          status: "current",
+          currentVersion: "0.177.1",
+          latestVersion: "0.177.1",
+          updateCommand: null,
+          canUpdate: false,
+          canInstallVersion: false,
+          checkedAt: "2026-12-11T20:00:00.000Z",
+          message: null,
+        },
+      }),
+    ).toBe("not offered by this account");
   });
 });

@@ -4005,6 +4005,61 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
+  it.effect(
+    "recycles an idle Codex app-server process when its binary changes on disk",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "codex-binary-replace-" });
+        const wrapperPath = path.join(tempDir, "codex");
+        yield* fs.writeFileString(
+          wrapperPath,
+          '#!/bin/sh\nexec /releases/codex-0.172.0/bin/codex.js "$@"\n',
+        );
+        const transcript = makeCodexReplayTranscript({
+          scenario: "binary-updated",
+          entries: codexReplayPreamble({
+            nativeThreadId: "native-binary-updated-thread",
+            nativeTurnId: "native-binary-updated-turn",
+            prompt: "Say hi.",
+          }).slice(0, 5),
+        });
+        const harness = yield* makeCodexReplayHarness(
+          transcript,
+          undefined,
+          undefined,
+          undefined,
+          {
+            resolveRuntime: Effect.succeed({
+              config: {
+                ...DEFAULT_CODEX_SETTINGS,
+                binaryPath: wrapperPath,
+              },
+              environment: {},
+              revision: "binary-v1",
+              accessExpiresAt: null,
+            }),
+          },
+        );
+        assert.isDefined(harness.runtime.replaceWhenIdle);
+        assert.isNull(yield* harness.runtime.replaceWhenIdle!);
+
+        const nextWrapper = path.join(tempDir, ".codex-next");
+        yield* fs.writeFileString(
+          nextWrapper,
+          '#!/bin/sh\nexec /releases/codex-0.177.1/bin/codex.js "$@"\n',
+        );
+        yield* fs.rename(nextWrapper, wrapperPath);
+
+        assert.strictEqual(
+          yield* harness.runtime.replaceWhenIdle!,
+          CodexAdapterV2.CODEX_BINARY_UPDATED_REASON,
+        );
+      })).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
+  );
+
   it("recognizes the API's expired, revoked and reused sign-in errors only", () => {
     for (const message of [
       "unexpected status 401 Unauthorized: Provided authentication token is expired. Please try signing in again., auth error code: token_expired",

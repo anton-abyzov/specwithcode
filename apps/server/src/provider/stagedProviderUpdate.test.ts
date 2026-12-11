@@ -68,7 +68,7 @@ describe("staged Codex installer", () => {
     expect(f.calls[0]).toContain("--registry=https://registry.npmjs.org");
     expect(f.calls[0]).not.toContain("-g");
   });
-  it("preserves the wrapper when install fails", async () => {
+  it("preserves the wrapper and cleans up the failed stage directory when install fails", async () => {
     const f = await fixture();
     await expect(
       stageProviderUpdate(f.input, "0.164.0", async () => {
@@ -76,6 +76,7 @@ describe("staged Codex installer", () => {
       }),
     ).rejects.toThrow("npm failed");
     expect(await fs.readFile(f.input.wrapperPath, "utf8")).toBe("original-wrapper");
+    expect(await fs.readdir(f.input.releasesDirectory)).toEqual(["old.js"]);
   });
   it("refuses a mismatched executable version", async () => {
     const f = await fixture();

@@ -8,6 +8,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import {
   describeProviderUpdateResult,
+  liveProviderUpdateRowResult,
   providerUpdateCommandInput,
   providerUpdateSkipReason,
   runProviderUpdateBatch,
@@ -168,5 +169,40 @@ describe("providerUpdateCommandInput", () => {
       instanceId: "codex-work",
     });
     expect("force" in providerUpdateCommandInput(target, { force: false })).toBe(false);
+  });
+});
+
+describe("liveProviderUpdateRowResult", () => {
+  it("hydrates running and failed server updateState with installer output", () => {
+    const running = {
+      ...provider,
+      updateState: {
+        status: "running" as const,
+        startedAt: "2026-12-11T15:10:00.000Z",
+        finishedAt: null,
+        message: null,
+        output: null,
+      },
+    };
+    expect(liveProviderUpdateRowResult(running)).toEqual({
+      text: "Updating…",
+      tone: "progress",
+    });
+
+    const failed = {
+      ...provider,
+      updateState: {
+        status: "failed" as const,
+        startedAt: "2026-12-11T15:10:00.000Z",
+        finishedAt: "2026-12-11T15:10:04.000Z",
+        message: "Update command exited with code 1: permission denied",
+        output: "npm error EACCES: permission denied",
+      },
+    };
+    expect(liveProviderUpdateRowResult(failed)).toEqual({
+      text: "Update command exited with code 1: permission denied",
+      tone: "error",
+      output: "npm error EACCES: permission denied",
+    });
   });
 });

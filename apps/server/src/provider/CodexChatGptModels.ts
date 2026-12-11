@@ -1,4 +1,5 @@
 import type { ServerProviderModel } from "@specweave-studio/contracts";
+import { compareSemverVersions } from "@specweave-studio/shared/semver";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -14,9 +15,15 @@ const Catalog = Schema.Struct({
       slug: Schema.NonEmptyString,
       display_name: Schema.NonEmptyString,
       visibility: Schema.String,
+      minimal_client_version: Schema.optional(Schema.NullOr(Schema.String)),
     }),
   ),
 });
+
+function normalizeVersion(value: string | null | undefined): string | null {
+  const trimmed = value?.replace(/^v/i, "").trim();
+  return trimmed && /^\d+\.\d+\.\d+/.test(trimmed) ? trimmed : null;
+}
 
 /** `gpt-6.1-sol` is version [6, 1] of line "sol"; undefined for a slug off that pattern. */
 function codexLine(
@@ -66,17 +73,32 @@ function borrowedCapabilities(
 export const chatGptModels = Effect.fn("chatGptModels")(function* (
   accessToken: string,
   nativeModels: ReadonlyArray<ServerProviderModel>,
+  clientVersion?: string | null,
 ) {
   const http = yield* HttpClient.HttpClient;
-  const response = yield* http.execute(
-    HttpClientRequest.get("https://api.openai.com/v1/models").pipe(
-      HttpClientRequest.bearerToken(accessToken),
-    ),
+  const normalizedClientVersion = normalizeVersion(clientVersion);
+  const baseRequest = HttpClientRequest.get("https://api.openai.com/v1/models").pipe(
+    HttpClientRequest.bearerToken(accessToken),
   );
+  const request = normalizedClientVersion
+    ? HttpClientRequest.setUrlParam(baseRequest, "client_version", normalizedClientVersion)
+    : baseRequest;
+  const response = yield* http.execute(request);
   if (response.status !== 200) return yield* new ChatGptCatalogError({ status: response.status });
   const catalog = yield* response.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Catalog)));
   return catalog.models
-    .filter((model) => model.visibility === "list")
+    .filter((model) => {
+      if (model.visibility !== "list") return false;
+      const minVersion = normalizeVersion(model.minimal_client_version);
+      if (
+        normalizedClientVersion &&
+        minVersion &&
+        compareSemverVersions(normalizedClientVersion, minVersion) < 0
+      ) {
+        return false;
+      }
+      return true;
+    })
     .map(
       (model) =>
         ({
