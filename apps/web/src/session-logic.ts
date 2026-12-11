@@ -321,10 +321,11 @@ export function hasActionableProposedPlan(plan: LatestProposedPlanState | null):
 }
 
 /**
- * Notices that are no alert: the finish action's opened, merged and auto-merge ones, and
- * project folders that are only behind origin.
+ * Notices that are no alert: the finish action's opened, merged and auto-merge ones, project
+ * folders that are only behind origin, and a saved voice conversation (1795).
  */
-const CALM_NOTICE = /:signal:(?:finish-(?:opened|merged|auto-merge)|repositories-behind)$/;
+const CALM_NOTICE =
+  /:signal:(?:finish-(?:opened|merged|auto-merge)|repositories-behind|voice-transcript-[0-9a-f]+)$/;
 
 /**
  * A system notice's row text: its first paragraph (for a blocked finish notice, the cause and

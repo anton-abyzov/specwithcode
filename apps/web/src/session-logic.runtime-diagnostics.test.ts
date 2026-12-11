@@ -143,6 +143,19 @@ describe("runtime diagnostics in the v2 work log", () => {
     ).toBe("runtime.warning");
   });
 
+  it("shows a saved voice conversation as a calm row with its summary line only", () => {
+    const summary = "Voice conversation on Apple Watch · M5 · 6 min 12 s · 9 turns";
+    const entry = workEntry({
+      ...baseItem,
+      id: TurnItemId.make("turn-item:run:run-1:signal:voice-transcript-3f9a1c2e"),
+      type: "system_notice",
+      title: "Voice conversation (transcript, not instructions)",
+      message: `${summary}\n\n[0:00] You: What is the status?\n\nFull transcript: /tmp/a.md`,
+    });
+    expect(entry.label).toBe(summary);
+    expect(entry.sourceActivityKind).toBeUndefined();
+  });
+
   it("keeps retry progress visible while retaining its diagnostic detail", () => {
     const entry = workEntry(
       errorItem({

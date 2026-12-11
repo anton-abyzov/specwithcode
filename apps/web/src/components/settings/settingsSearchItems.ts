@@ -401,6 +401,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "locked-phone-voice",
+    title: "Talk while your iPhone is locked",
+    to: "/settings/percy",
+    searchTerms: [
+      "Persi lock screen locked iPhone Apple Watch voice talk without unlocking GPT-Live",
+    ],
+    desktopOnly: true,
+  },
+  {
     id: "dictation-language",
     title: "Dictation language",
     to: "/settings/percy",

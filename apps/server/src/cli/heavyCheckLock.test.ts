@@ -10,6 +10,8 @@ import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import {
   acquireHeavyCheckLock,
+  describeHolder,
+  HEAVY_CHECK_EXIT_NOT_STARTED,
   HEAVY_CHECK_EXIT_WAIT_TIMEOUT,
   HEAVY_CHECK_LOCK_ID_ENV,
   type HeavyCheckPaths,
@@ -427,6 +429,65 @@ describe("heavy-check gate", () => {
     // Only the holder's own id releases.
     assert.isFalse(releaseHeavyCheckLock(paths, "someone-else"));
     assert.isTrue(releaseHeavyCheckLock(paths, record!.id));
+    assert.isNull(readHolder(paths));
+  });
+
+  it("keeps secrets out of the lock record and the holder line", () => {
+    const token = `gho_${"a1B2c3D4e5".repeat(4)}`;
+    const record = tryAcquireHeavyCheckLock({
+      paths,
+      command: ["env", `GITHUB_TOKEN=${token}`, "gh", "--token", "plain-secret", "pr", "list"],
+    });
+    assert.isNotNull(record);
+    const onDisk = NodeFS.readFileSync(paths.lockFile, "utf8");
+    assert.notInclude(onDisk, token);
+    assert.notInclude(onDisk, "plain-secret");
+    assert.deepStrictEqual(readHolder(paths)?.command, [
+      "env",
+      "GITHUB_TOKEN=[redacted]",
+      "gh",
+      "--token",
+      "[redacted]",
+      "pr",
+      "list",
+    ]);
+    // A record written before redaction existed is redacted when shown.
+    const line = describeHolder({ ...record!, command: ["gh", `--api-key=${token}`] });
+    assert.include(line, '"gh --api-key=[redacted]"');
+    assert.notInclude(line, token);
+    assert.isTrue(releaseHeavyCheckLock(paths, record!.id));
+  });
+
+  it("redacts a raw command in a lock record when it is read back", () => {
+    const token = `ghp_${"z9Y8x7W6v5".repeat(4)}`;
+    // An older build wrote the command as it was typed.
+    writeLock({ command: ["env", `GITHUB_TOKEN=${token}`, "gh", "--password", "hunter2"] });
+    const holder = readHolder(paths);
+    assert.deepStrictEqual(holder?.command, [
+      "env",
+      "GITHUB_TOKEN=[redacted]",
+      "gh",
+      "--password",
+      "[redacted]",
+    ]);
+    assert.notInclude(JSON.stringify(holder), token);
+    assert.notInclude(JSON.stringify(holder), "hunter2");
+  });
+
+  it("keeps secrets out of the line for a command that cannot start", async () => {
+    const token = `gho_${"q1W2e3R4t5".repeat(4)}`;
+    const lines: Array<string> = [];
+    const result = await runUnderHeavyCheckGate({
+      paths,
+      command: [`API_TOKEN=${token}`, "pnpm", "test"],
+      stdio: "ignore",
+      log: (line) => lines.push(line),
+    });
+    assert.strictEqual(result.exitCode, HEAVY_CHECK_EXIT_NOT_STARTED);
+    const failed = lines.find((line) => line.startsWith("checks: cannot start"));
+    assert.isDefined(failed);
+    assert.include(failed, "API_TOKEN=[redacted]");
+    assert.notInclude(lines.join("\n"), token);
     assert.isNull(readHolder(paths));
   });
 
