@@ -102,6 +102,18 @@ describe("AgentActivity widget layout", () => {
     );
   });
 
+  it("shows the two-tone Persi mark on the banner and the tinted template elsewhere", () => {
+    const layout = AgentActivity({ ...props, activities: [makeRow({})] }, environment as never);
+    const banner = JSON.stringify(layout.banner);
+    expect(banner).toContain('"assetName":"PersiMark"');
+    expect(banner).not.toContain('"assetName":"StudioMark"');
+    for (const slot of [layout.bannerSmall, layout.compactLeading, layout.minimal]) {
+      const json = JSON.stringify(slot);
+      expect(json).toContain('"assetName":"StudioMark"');
+      expect(json).not.toContain('"assetName":"PersiMark"');
+    }
+  });
+
   it("deep links the banner to the first row when nothing needs attention", () => {
     const layout = AgentActivity({ ...props, activities: [makeRow({})] }, environment as never);
     expect(JSON.stringify(layout.banner)).toContain(

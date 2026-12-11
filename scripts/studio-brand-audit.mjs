@@ -563,17 +563,19 @@ const DERIVED_UPSTREAM_ARTWORK = new Map([
   [
     "apps/mobile/assets/android-splash-icon-nightly.png",
     {
-      blob: "5aeba9b5ef8d88eedb0d996cd49c6475fdaf9d79",
-      depicts: "the prompt-and-lines brand mark over that night sky and the two clouds",
-      differs: "Studio's mark composed over a render of the three nightly layers",
+      blob: "7cf60549170354609be8f722dcd316027fad1824",
+      depicts: "the Persi E-rise emblem with its gold planet over that night sky and the two clouds",
+      differs:
+        "Persi's foreground composed over android-icon-background-nightly.png by scripts/brand/persi-channel-icons.py",
     },
   ],
   [
     "apps/mobile/assets/android-splash-icon-dev.png",
     {
-      blob: "9d62f26dd37fe646a638545b05fe9799eedd7d44",
-      depicts: "the prompt-and-lines brand mark over the blueprint paper",
-      differs: "Studio's mark composed over a render of the development background layer",
+      blob: "23da7ced6d88bf4941b9732e17150df41fd7f2f2",
+      depicts: "the Persi E-rise emblem with its gold planet over the blueprint paper",
+      differs:
+        "Persi's foreground composed over android-icon-background-dev.png by scripts/brand/persi-channel-icons.py",
     },
   ],
 ]);
