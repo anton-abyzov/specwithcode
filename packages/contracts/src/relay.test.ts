@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 
-import { RelayApi, RelayDeviceRegistrationRequest } from "./relay.ts";
+import {
+  RelayApi,
+  RelayDeviceRegistrationRequest,
+  RelayListPhonesResponse,
+  RelayPhoneRecord,
+} from "./relay.ts";
 
 const decodeDevice = Schema.decodeUnknownExit(RelayDeviceRegistrationRequest);
 const device = {
@@ -45,6 +50,53 @@ describe("mobile device platforms", () => {
         pushToStartToken: "apple-token",
       })._tag,
     ).toBe("Failure");
+  });
+});
+
+describe("phone grouping", () => {
+  const ios = { ...device, platform: "ios", iosMajorVersion: 18 };
+  const phoneIdentity = "a".repeat(64);
+
+  it("decodes a registration with and without phoneIdentity", () => {
+    const withHint = decodeDevice({ ...ios, phoneIdentity });
+    expect(withHint._tag).toBe("Success");
+    if (withHint._tag === "Success") expect(withHint.value.phoneIdentity).toBe(phoneIdentity);
+    const withoutHint = decodeDevice(ios);
+    expect(withoutHint._tag).toBe("Success");
+    if (withoutHint._tag === "Success") expect(withoutHint.value.phoneIdentity).toBeUndefined();
+  });
+
+  const decodePhone = Schema.decodeUnknownExit(RelayPhoneRecord);
+  const phone = {
+    deviceId: "device",
+    label: "Phone",
+    platform: "ios",
+    model: "iPhone 16 Pro",
+    appVersion: "1.0.0",
+    lastSeenAt: "2026-12-11T00:00:00.000Z",
+    current: false,
+  };
+
+  it.each([
+    ["absent", {}, undefined],
+    ["null", { phoneGroup: null }, null],
+    ["a string", { phoneGroup: "0123456789abcdef" }, "0123456789abcdef"],
+  ])("decodes a phone record with phoneGroup %s", (_name, extra, expected) => {
+    const result = decodePhone({ ...phone, ...extra });
+    expect(result._tag).toBe("Success");
+    if (result._tag === "Success") expect(result.value.phoneGroup).toBe(expected);
+  });
+
+  it("lets an older window read a newer relay's phone list", () => {
+    // A window from before 1790 knows no phoneGroup; a future relay may add more fields.
+    const { phoneGroup: _phoneGroup, ...olderFields } = RelayPhoneRecord.fields;
+    const decodeOlder = Schema.decodeUnknownExit(
+      Schema.Struct({ phones: Schema.Array(Schema.Struct(olderFields)) }),
+    );
+    const answer = { phones: [{ ...phone, phoneGroup: "0123456789abcdef", futureField: 1 }] };
+    expect(decodeOlder(answer)._tag).toBe("Success");
+    const decodeCurrent = Schema.decodeUnknownExit(RelayListPhonesResponse);
+    expect(decodeCurrent(answer)._tag).toBe("Success");
   });
 });
 
