@@ -120,10 +120,16 @@ export function StudioWordmark(props: {
 `;
 }
 
-/** White silhouette for the iOS widget's template image; the widget tints it. */
+/**
+ * White silhouette for the iOS widget's template image; the widget tints it.
+ * 96x64 (3:2), the frame AgentActivity.tsx draws it in, so the mark is not stretched.
+ */
 function widgetSvg(dark, d) {
-  const box = squareBox(dark);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="${box.x} ${box.y} ${box.side} ${box.side}"><title>Persi</title>${d
+  const height = Math.max(dark.height, dark.width / 1.5);
+  const width = height * 1.5;
+  const x = round(dark.x + dark.width / 2 - width / 2);
+  const y = round(dark.y + dark.height / 2 - height / 2);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="${x} ${y} ${round(width)} ${round(height)}"><title>Persi</title>${d
     .map((p) => `<path fill="#FFFFFF" fill-rule="evenodd" d="${p}"/>`)
     .join("")}</svg>\n`;
 }
