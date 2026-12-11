@@ -1,9 +1,10 @@
 /**
- * Keeps the shared model setup (1711) the same on every paired machine, over
- * the route and tokens the machine nicknames use: Connect, else the tailnet,
- * with each peer's management token, which must hold settings write there.
- * Each machine writes only its own settings: it publishes its own edits into
- * its shared copy, and merges what a peer sent (`@specweave-studio/shared/sharedModelSetup`).
+ * Keeps the shared model setup (1711, 1808) the same across all or a selected
+ * subset of paired machines, over the route and tokens the machine nicknames
+ * use: Connect, else the tailnet, with each peer's management token, which
+ * must hold settings write there. Each machine writes only its own settings:
+ * it publishes its own edits into its shared copy, and merges what a peer sent
+ * (`@specweave-studio/shared/sharedModelSetup`).
  *
  * @module SharedModelSetupSync
  */
@@ -14,6 +15,7 @@ import {
 } from "@specweave-studio/contracts";
 import {
   exchangeOf,
+  isTargetMember,
   mergeSharedModelSetup,
   publishLocalEdits,
   sameSetupValues,
@@ -101,11 +103,14 @@ export const settingsStore = (
     const now = dateAt(yield* Clock.currentTimeMillis);
     const current = yield* settings.getSettings;
     const next = publishLocalEdits(current, self, now);
-    if (next === null) return current.sharedModelSetup;
-    return (yield* settings.updateSettings({ sharedModelSetup: next })).sharedModelSetup;
+    const setup =
+      next === null
+        ? current.sharedModelSetup
+        : (yield* settings.updateSettings({ sharedModelSetup: next })).sharedModelSetup;
+    return exchangeOf(setup, self.environmentId);
   });
   return {
-    outgoing: lock.withPermits(1)(publish).pipe(Effect.map(exchangeOf), Effect.orDie),
+    outgoing: lock.withPermits(1)(publish).pipe(Effect.orDie),
     merge: (incoming) =>
       lock
         .withPermits(1)(
@@ -153,10 +158,37 @@ export async function exchangeSharedModelSetup(
 }
 
 /**
- * One round with every peer that has a management token. Fans out concurrently
- * so an offline peer never delays delivery to online peers, then runs one
- * follow-up pass to any peer whose reply lagged behind a newer edit merged
- * from another peer during the same round. Returns the peers reached.
+ * Shapes the HTTP response back to a peer: if sharing is off or the caller is
+ * explicitly excluded under `merged.target`, send `enabled: false` and empty
+ * `sections` with `target` so updated peers disable cleanly and older builds
+ * treat the reply as a safe no-op.
+ */
+function responseForCaller(
+  merged: SharedModelSetupExchangeType,
+  incoming: SharedModelSetupExchangeType,
+): SharedModelSetupExchangeType {
+  const callerExcluded =
+    merged.target !== undefined &&
+    (!merged.enabled ||
+      (incoming.fromEnvironmentId !== undefined &&
+        !isTargetMember(merged.target, incoming.fromEnvironmentId)));
+  if (!callerExcluded) return merged;
+  return {
+    enabled: false,
+    ...(merged.target === undefined ? {} : { target: merged.target }),
+    ...(merged.fromEnvironmentId === undefined
+      ? {}
+      : { fromEnvironmentId: merged.fromEnvironmentId }),
+    sections: {},
+  };
+}
+
+/**
+ * One round with every member peer that has a management token. Fans out
+ * concurrently so an offline peer never delays delivery to online peers, skips
+ * peers outside a `selected` target (preventing accidental adoption by older
+ * builds), and runs one follow-up pass to any member peer whose reply lagged
+ * behind a newer edit or expanded target learned during the same round.
  */
 export const syncSharedModelSetup = (input: {
   readonly fetcher: FleetLink | FleetFetch;
@@ -170,8 +202,12 @@ export const syncSharedModelSetup = (input: {
     const local = yield* input.store.outgoing;
     // Nothing to share yet: a peer turned on later sends its copy here instead.
     if (!local.enabled || input.peers.length === 0) return [];
+    const initialPeers = input.peers.filter((peer) =>
+      isTargetMember(local.target, peer.environmentId),
+    );
+    if (initialPeers.length === 0) return [];
     const results = yield* Effect.forEach(
-      input.peers,
+      initialPeers,
       (peer) =>
         Effect.gen(function* () {
           const reply = yield* Effect.promise(() => exchangeSharedModelSetup(link, peer, local));
@@ -182,24 +218,37 @@ export const syncSharedModelSetup = (input: {
       { concurrency: PEER_CONCURRENCY },
     );
     const contacted = results.filter((entry) => entry !== null);
-    if (contacted.length > 1) {
+    const reachedIds = new Set(contacted.map(({ peer }) => peer.id));
+    if (contacted.length > 0) {
       const merged = yield* input.store.outgoing;
-      if (!sameSetupValues(local, merged)) {
-        const lagging = contacted.filter(({ reply }) => !sameSetupValues(reply, merged));
-        yield* Effect.forEach(
-          lagging,
-          ({ peer }) =>
+      if (merged.enabled && !sameSetupValues(local, merged)) {
+        const contactedByEnv = new Map(
+          contacted.map((entry) => [entry.peer.environmentId, entry] as const),
+        );
+        const followUpPeers = input.peers.filter((peer) => {
+          if (!isTargetMember(merged.target, peer.environmentId)) return false;
+          const prior = contactedByEnv.get(peer.environmentId);
+          return prior === undefined || !sameSetupValues(prior.reply, merged);
+        });
+        const extra = yield* Effect.forEach(
+          followUpPeers,
+          (peer) =>
             Effect.gen(function* () {
               const reply = yield* Effect.promise(() =>
                 exchangeSharedModelSetup(link, peer, merged),
               );
-              if (reply !== null) yield* input.store.merge(reply);
+              if (reply === null) return null;
+              yield* input.store.merge(reply);
+              return peer.id;
             }),
-          { concurrency: PEER_CONCURRENCY, discard: true },
+          { concurrency: PEER_CONCURRENCY },
         );
+        for (const id of extra) {
+          if (id !== null) reachedIds.add(id);
+        }
       }
     }
-    return contacted.map(({ peer }) => peer.id);
+    return [...reachedIds];
   });
 
 const refusal = (status: number, error: string) =>
@@ -230,7 +279,7 @@ export const routeLayer = HttpRouter.add(
     );
     if (merged._tag === "Failure") return refusal(500, "internal_error");
     return HttpServerResponse.jsonUnsafe(
-      { setup: merged.value },
+      { setup: responseForCaller(merged.value, incoming.value) },
       { headers: { "cache-control": "no-store" } },
     );
   }),
