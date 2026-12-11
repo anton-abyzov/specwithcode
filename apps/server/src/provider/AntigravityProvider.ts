@@ -26,6 +26,7 @@ import type { AntigravityLauncher } from "./antigravityAuthSupport.ts";
 import {
   antigravityPlanLabel,
   attachAntigravityModelSlugs,
+  bindAntigravityDefaultAlias,
   parseAntigravityQuota,
 } from "./antigravityUsageLimits.ts";
 import { makeUnavailableUsageLimits } from "./providerUsageLimits.ts";
@@ -268,8 +269,23 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   // rewrite the workspace entry with native commands and must keep these, or
   // the registry drops the suggestions and never re-reads the workspace.
   const discoveredSkills = new Map<string, ServerProvider["skills"]>();
+  // The manifest may move the default alias off the session's current model
+  // while stamping, so windows bind the alias only once the final models are known.
+  const withDefaultAliasWindows = (provider: ServerProvider): ServerProvider =>
+    provider.usageLimits
+      ? {
+          ...provider,
+          usageLimits: bindAntigravityDefaultAlias(
+            provider.usageLimits,
+            provider.models,
+            ANTIGRAVITY_DEFAULT_MODEL,
+          ),
+        }
+      : provider;
+  const stamp = (draft: ServerProviderDraft) =>
+    options.stampIdentity(draft).pipe(Effect.map(withDefaultAliasWindows));
   const getSnapshot = SubscriptionRef.get(metadata).pipe(
-    Effect.flatMap((state) => options.stampIdentity(state.draft)),
+    Effect.flatMap((state) => stamp(state.draft)),
   );
 
   const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {
@@ -334,7 +350,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         },
       } satisfies AntigravityProviderState;
     });
-    return yield* options.stampIdentity(next.draft);
+    return yield* stamp(next.draft);
   });
 
   const maintenanceCapabilities =
@@ -353,9 +369,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     ...(options.installProbe ? { installProbe: options.installProbe } : {}),
     enrichSnapshot: ({ publishSnapshot }) =>
       SubscriptionRef.changes(metadata).pipe(
-        Stream.runForEach((state) =>
-          options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
-        ),
+        Stream.runForEach((state) => stamp(state.draft).pipe(Effect.flatMap(publishSnapshot))),
       ),
   });
   // Session metadata owns the plan and quota: the managed health snapshot has
@@ -366,7 +380,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       Effect.map((state): ServerProvider => {
         const { usageLimits: _managed, ...rest } = provider;
         const usageLimits = state.draft.usageLimits;
-        return usageLimits ? { ...rest, usageLimits } : rest;
+        return usageLimits ? withDefaultAliasWindows({ ...rest, usageLimits }) : rest;
       }),
     );
 

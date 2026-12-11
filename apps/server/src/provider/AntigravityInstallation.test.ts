@@ -8,6 +8,7 @@ import {
 } from "@specweave-studio/shared/hostProcess";
 import * as Crypto from "effect/Crypto";
 import * as Deferred from "effect/Deferred";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Exit from "effect/Exit";
@@ -881,6 +882,38 @@ it.layer(NodeServices.layer)("Antigravity installation", (it) => {
       }),
   );
 
+  // The Windows lookup runs on a POSIX host here so the stub can be a shell script.
+  it.effect.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "finds agy.exe on PATH for a bare agy path on Windows",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs
+          .makeTempDirectoryScoped({ prefix: "studio-agy-win-test-" })
+          .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
+        const binDirectory = path.join(baseDir, "bin");
+        const agy = path.join(binDirectory, "agy.exe");
+        yield* fs.makeDirectory(binDirectory);
+        yield* fs.writeFileString(agy, "#!/bin/sh\necho 1.5.29\n", { mode: 0o755 });
+        const { installation } = yield* makeHarness({ baseDir, platform: "win32" });
+
+        expect(yield* installation.resolve("agy", { PATH: `C:\\missing;${binDirectory}` })).toEqual(
+          {
+            launcher: "cli",
+            executablePath: agy,
+            source: "override",
+            version: "1.5.29",
+            managedVersionDirectory: null,
+          },
+        );
+        // A name with an extension is looked up as written.
+        expect(
+          yield* installation.resolve("agy.cmd", { PATH: binDirectory }).pipe(Effect.flip),
+        ).toMatchObject({ operation: "resolve" });
+      }),
+  );
+
   it.effect("keeps leased releases available while new sessions resolve the new release", () =>
     Effect.gen(function* () {
       const { installation, fs, stagingReleased } = yield* makeHarness({ previous: true });
@@ -1060,3 +1093,26 @@ it.layer(NodeServices.layer)("Antigravity installation", (it) => {
     expect(resolveAntigravityReleaseAsset("freebsd", "x64")).toBeNull();
   });
 });
+
+// Real time: the timeout and the forced kill must fire on the wall clock.
+it.live.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+  "gives up on an agy --version that ignores SIGTERM",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs
+        .makeTempDirectoryScoped({ prefix: "studio-agy-hang-test-" })
+        .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
+      const agy = path.join(baseDir, "agy");
+      // `read` would block on stdin; SIGTERM is ignored by the shell and its sleep.
+      yield* fs.writeFileString(agy, "#!/bin/sh\ntrap '' TERM\nread line\nsleep 60\n", {
+        mode: 0o755,
+      });
+      const { installation } = yield* makeHarness({ baseDir });
+      const started = yield* Clock.currentTimeMillis;
+      expect(yield* installation.resolve(agy)).toMatchObject({ launcher: "cli", version: null });
+      expect((yield* Clock.currentTimeMillis) - started).toBeLessThan(15_000);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  20_000,
+);

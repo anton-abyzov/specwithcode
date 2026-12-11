@@ -27,6 +27,7 @@ import {
   buildAntigravityModelsFromSession,
   makeAntigravityProvider,
 } from "./AntigravityProvider.ts";
+import { parseAntigravityUsageJson } from "./antigravityUsageLimits.ts";
 
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
 const instanceId = ProviderInstanceId.make("antigravity-test");
@@ -119,7 +120,12 @@ const layerTest = Layer.merge(
 type ProbeError = EffectAcpErrors.AcpError | ProviderSetupError;
 
 const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
-  options: { readonly enabled?: boolean; readonly safe?: boolean } = {},
+  options: {
+    readonly enabled?: boolean;
+    readonly safe?: boolean;
+    /** Apply the bundled model manifest while stamping, as the driver does. */
+    readonly manifest?: boolean;
+  } = {},
 ) {
   const initialProbe = yield* Deferred.make<EffectAcpSchema.InitializeResponse, ProbeError>();
   const probeCalls = yield* Ref.make(0);
@@ -131,7 +137,14 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
   const provider = yield* makeAntigravityProvider(
     decodeSettings({ enabled: options.enabled ?? true, customModels: ["do-not-seed-me"] }),
     {
-      stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
+      stampIdentity: (snapshot) =>
+        Effect.succeed({
+          ...(options.manifest
+            ? applyModelManifest(snapshot, BUNDLED_MODEL_MANIFEST, driver)
+            : snapshot),
+          instanceId,
+          driver,
+        }),
       probe: Ref.update(probeCalls, (count) => count + 1).pipe(
         Effect.andThen(Ref.get(probe)),
         Effect.flatten,
@@ -662,6 +675,61 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         expect(updated.find((model) => model.isDefault)?.slug).toBe("claude-opus-5-5");
       }),
     ),
+  );
+
+  it.effect(
+    "binds the provider default to the manifest model's windows, not a spent Claude group",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeHarness({ manifest: true });
+          yield* harness.initialize;
+          const group = (name: string, members: string, remaining: number) => ({
+            name,
+            description: `Models within this group: ${members}`,
+            buckets: [
+              {
+                id: `${name}-weekly`,
+                name: "Weekly",
+                window: "weekly",
+                remaining_fraction: remaining,
+              },
+              { id: `${name}-5h`, name: "Five Hour", window: "5h", remaining_fraction: remaining },
+            ],
+          });
+          const limits = parseAntigravityUsageJson(
+            JSON.stringify({
+              command: {
+                data: {
+                  groups: [
+                    group("Gemini", "Gemini 4 Neon, Gemini 4 Carbon", 0.9),
+                    group("Claude", "Claude Opus 5.5, Claude Sonnet 5.5", 0),
+                  ],
+                },
+              },
+            }),
+            "2026-12-11T12:00:00.000Z",
+          );
+          yield* harness.provider.onSessionStarted(
+            { ...started, sessionSetupResult: cliSessionSetup("claude-opus-5-5") },
+            undefined,
+            Effect.succeed({ configOptions: cliConfigOptions("claude-opus-5-5"), limits }),
+          );
+          const snapshot = yield* harness.provider.snapshot.getSnapshot;
+          expect(snapshot.models.find((model) => model.isDefault)?.slug).toBe("gemini-4-neon");
+          const windows = snapshot.usageLimits?.windows ?? [];
+          const claude = windows.filter((window) => window.modelIds?.includes("claude-opus-5-5"));
+          const gemini = windows.filter((window) => window.modelIds?.includes("gemini-4-neon"));
+          expect(claude).toHaveLength(2);
+          expect(gemini).toHaveLength(2);
+          for (const window of claude) {
+            expect(window.modelIds).not.toContain(ANTIGRAVITY_DEFAULT_MODEL);
+          }
+          for (const window of gemini) {
+            expect(window.modelIds).toContain(ANTIGRAVITY_DEFAULT_MODEL);
+          }
+        }),
+      ),
   );
 
   it.effect("replaces one account's catalog instead of combining accounts", () =>

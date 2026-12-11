@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
+import { ANTIGRAVITY_DATA_FOLDERS } from "../provider/antigravityAuthSupport.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "./WorkspaceFileSystem.ts";
@@ -1546,11 +1547,19 @@ describe("makeSensitivePathGuard", () => {
     expect(guard.isDenied(`${providers}/antigravity/k1/antigravity-acp/brain/s1/plan.md`)).toBe(
       false,
     );
+    for (const folder of Object.values(ANTIGRAVITY_DATA_FOLDERS)) {
+      expect(guard.isDenied(`${providers}/antigravity/k1/${folder}/brain/s1/plan.md`)).toBe(false);
+      expect(guard.isDenied(`${providers}/antigravity/k1/${folder}/conversations/s1.db`)).toBe(
+        true,
+      );
+    }
     expect(guard.isDenied(`${providers}/codex/i1/shadow/sessions/2026/r.jsonl`)).toBe(false);
     for (const target of [
       `${providers}/antigravity/k1/antigravity-acp/brain`,
       `${providers}/antigravity/k1/oauth_creds.json`,
       `${providers}/antigravity/k1/antigravity-acp/conversations/s1.db`,
+      `${providers}/antigravity/k1/antigravity-cli/brain`,
+      `${providers}/antigravity/k1/antigravity-cli/conversations/s1.db`,
       `${providers}/antigravity/k1/brain/s1/plan.md`,
       `${providers}/codex/i1/shadow/auth.json`,
       `${providers}/codex/i1/shadow/config.toml`,
@@ -1562,6 +1571,9 @@ describe("makeSensitivePathGuard", () => {
     }
     expect(
       guard.isDenied(`${providers}/antigravity/k1/antigravity-acp/brain/s1/plan.md`, "write"),
+    ).toBe(true);
+    expect(
+      guard.isDenied(`${providers}/antigravity/k1/antigravity-cli/brain/s1/plan.md`, "write"),
     ).toBe(true);
   });
 

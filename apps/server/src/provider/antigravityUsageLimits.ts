@@ -76,6 +76,36 @@ export function attachAntigravityModelSlugs(
   return changed ? { ...limits, windows } : limits;
 }
 
+/**
+ * Binds `alias` (the provider default) to the windows of the model that
+ * carries it after the manifest has picked the default. The session marks
+ * whatever model it is on as the default, and `attachAntigravityModelSlugs`
+ * runs before the manifest moves the alias, so without this a Claude session
+ * would leave the Gemini default limited by the Claude group's quota.
+ */
+export function bindAntigravityDefaultAlias(
+  limits: ServerProviderUsageLimits,
+  models: ReadonlyArray<{
+    readonly slug: string;
+    readonly aliases?: ReadonlyArray<string> | undefined;
+  }>,
+  alias: string,
+): ServerProviderUsageLimits {
+  const target = models.find((model) => model.aliases?.includes(alias))?.slug;
+  let changed = false;
+  const windows = limits.windows.map((window) => {
+    if (!window.modelIds?.length) return window;
+    const others = window.modelIds.filter((id) => id !== alias);
+    const ids = target !== undefined && others.includes(target) ? [...others, alias] : others;
+    if (ids.length === window.modelIds.length && ids.every((id) => window.modelIds!.includes(id))) {
+      return window;
+    }
+    changed = true;
+    return { ...window, modelIds: ids };
+  });
+  return changed ? { ...limits, windows } : limits;
+}
+
 export function antigravityPlanLabel(meta: unknown): string | undefined {
   if (!Predicate.isObject(meta) || !Predicate.isObject(meta.antigravity)) return;
   const tier = meta.antigravity.tier;

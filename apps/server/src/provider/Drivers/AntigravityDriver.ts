@@ -37,6 +37,7 @@ import type { AcpError } from "@specweave-studio/effect-acp/errors";
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { collectUint8StreamText } from "../../stream/collectUint8StreamText.ts";
 import {
   isAntigravityTextGenerationAvailable,
   makeAntigravityTextGeneration,
@@ -381,17 +382,20 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
               ...(command.env ? { env: command.env } : {}),
               extendEnv: command.extendEnv ?? true,
               shell: false,
+              stdin: "ignore",
+              // The timeout below waits for the kill; a child that ignores SIGTERM must not stall it.
+              forceKillAfter: "1 second",
             }),
           );
-          const [output, , exitCode] = yield* Effect.all(
+          const [{ text: output, truncated }, , exitCode] = yield* Effect.all(
             [
-              child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+              collectUint8StreamText({ stream: child.stdout, maxBytes: 1_048_576 }),
               child.stderr.pipe(Stream.runDrain),
               child.exitCode,
             ],
             { concurrency: "unbounded" },
           );
-          if (Number(exitCode) !== 0 || output.length > 1_048_576) return undefined;
+          if (Number(exitCode) !== 0 || truncated) return undefined;
           return parseAntigravityUsageJson(output, DateTime.formatIso(yield* DateTime.now));
         }).pipe(
           Effect.scoped,

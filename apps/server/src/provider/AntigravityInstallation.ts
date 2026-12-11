@@ -33,6 +33,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
 import * as ServerConfig from "../config.ts";
+import { collectUint8StreamText } from "../stream/collectUint8StreamText.ts";
 import { openZipArchive } from "../zipArchive.ts";
 import { makeAntigravityAcpRuntime } from "./acp/AntigravityAcpSupport.ts";
 import {
@@ -288,11 +289,16 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       if (cached?.fingerprint === fingerprint) return cached.version;
       const version = yield* Effect.gen(function* () {
         const child = yield* spawner.spawn(
-          ChildProcess.make(executablePath, ["--version"], { shell: false }),
+          ChildProcess.make(executablePath, ["--version"], {
+            shell: false,
+            stdin: "ignore",
+            // The timeout below waits for the kill; a child that ignores SIGTERM must not stall it.
+            forceKillAfter: "1 second",
+          }),
         );
-        const [output, , exitCode] = yield* Effect.all(
+        const [{ text: output }, , exitCode] = yield* Effect.all(
           [
-            child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+            collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
             child.stderr.pipe(Stream.runDrain),
             child.exitCode,
           ],
@@ -374,7 +380,12 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         const candidates =
           path.isAbsolute(override) || override.includes("/") || override.includes("\\")
             ? [path.resolve(override)]
-            : pathCandidates(override, processEnvironment);
+            : pathCandidates(override, processEnvironment).flatMap((candidate) =>
+                // Windows installs `agy.exe`; a bare `agy` override must find it on PATH.
+                platform === "win32" && !path.extname(override)
+                  ? [candidate, `${candidate}.exe`]
+                  : [candidate],
+              );
         for (const candidate of candidates) {
           const selected = yield* fromExternal(candidate, "override");
           if (selected) return selected;

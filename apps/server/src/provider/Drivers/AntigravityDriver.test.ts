@@ -229,6 +229,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     args: ReadonlyArray<string>;
     cwd: string | undefined;
     extendEnv: boolean | undefined;
+    stdin: unknown;
+    forceKillAfter: unknown;
     profileDirectory: string | undefined;
     harnessPath: string | undefined;
     forceFileStorage: string | undefined;
@@ -280,6 +282,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
         args: command.args,
         cwd: command.options.cwd,
         extendEnv: command.options.extendEnv,
+        stdin: command.options.stdin,
+        forceKillAfter: command.options.forceKillAfter,
         profileDirectory: environment.GEMINI_HOME,
         harnessPath: environment.ANTIGRAVITY_HARNESS_PATH,
         forceFileStorage: environment.AGY_ACP_FORCE_FILE_STORAGE,
@@ -752,6 +756,8 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(usage.map((entry) => entry.args)).toEqual([["usage", "--json"]]);
         expect(usage[0]?.extendEnv).toBe(false);
         expect(usage[0]?.credentialKeys).toEqual([]);
+        // The read's timeout waits for the kill, so a child that ignores SIGTERM is killed hard.
+        expect(usage[0]).toMatchObject({ stdin: "ignore", forceKillAfter: "1 second" });
         yield* h.assertClosed;
       }).pipe(Effect.scoped),
   );
