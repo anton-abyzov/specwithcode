@@ -175,7 +175,7 @@ const handlers = {
         yield* routingOptions,
       );
       // The child always runs here: say when here is busy and where is free.
-      const loadNote = yield* busyMachineNote(scope.caller?.projectId).pipe(
+      const loadNote = yield* busyMachineNote(undefined).pipe(
         Effect.catchCause(() => Effect.succeed(undefined)),
       );
       return loadNote === undefined ? result : { ...result, loadNote };
