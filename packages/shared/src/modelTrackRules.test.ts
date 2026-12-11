@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { effectiveFallbackOrder } from "./modelTiers.ts";
 import { usageResetAt } from "./providerFallback.ts";
 import { defaultTrackSelections } from "./modelTracks.ts";
+import { providerUsageReading } from "./providerUsageReading.ts";
 import {
   addTrackEntry,
   moveTrackEntry,
@@ -92,7 +93,153 @@ describe("sources", () => {
     expect(rows.find((row) => row.provider.instanceId === "codex")?.status).toEqual({
       state: "limited",
       until: Date.parse(reset),
+      stillRuns: false,
     });
+  });
+
+  it("keeps a spent source that still runs its included models limited, with its reset", () => {
+    const spentCopilot = provider("copilot", "acpRegistry", ["gpt-6.1-sol"], 100, {
+      ...copilotIcon,
+      usageLimits: {
+        checkedAt: fresh,
+        ordinaryUsageAllowed: true,
+        windows: [
+          { id: "premium", kind: "monthly", label: "Premium", usedPercent: 100, resetsAt: reset },
+        ],
+      },
+    });
+    expect(sourceStatus(spentCopilot, now)).toEqual({
+      state: "limited",
+      until: Date.parse(reset),
+      stillRuns: true,
+    });
+    expect(sourceStatus(spentCopilot, now, "gpt-6.1-sol").stillRuns).toBe(true);
+  });
+
+  const antigravityGroups = (geminiUsed: number, claudeUsed = 40) =>
+    provider("antigravity", "antigravity", ["gemini-3-pro", "claude-opus-5-5"], null, {
+      usageLimits: {
+        checkedAt: fresh,
+        windows: [
+          {
+            id: "gemini",
+            kind: "session",
+            label: "Gemini",
+            usedPercent: geminiUsed,
+            resetsAt: reset,
+            modelScope: "Gemini",
+            modelIds: ["gemini-3-pro"],
+          },
+          {
+            id: "claude",
+            kind: "weekly",
+            label: "Claude",
+            usedPercent: claudeUsed,
+            resetsAt: reset,
+            modelScope: "Claude",
+            modelIds: ["claude-opus-5-5"],
+          },
+        ],
+      },
+    });
+  const spentCopilot = provider("copilot", "acpRegistry", ["gpt-6.1-sol"], null, {
+    ...copilotIcon,
+    usageLimits: {
+      checkedAt: fresh,
+      ordinaryUsageAllowed: true,
+      windows: [
+        { id: "premium", kind: "monthly", label: "Premium", usedPercent: 100, resetsAt: reset },
+      ],
+    },
+  });
+  const deniedCodex = provider("codex", "codex", ["gpt-6.1-sol"], null, {
+    usageLimits: {
+      checkedAt: fresh,
+      spendControlReached: true,
+      windows: [
+        { id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 40, resetsAt: reset },
+      ],
+    },
+  });
+
+  it("takes the limit and reset from the same reading the provider card words", () => {
+    for (const source of [
+      codex,
+      claude,
+      muse,
+      copilot,
+      spentCopilot,
+      deniedCodex,
+      antigravityGroups(100),
+      antigravityGroups(30),
+      antigravityGroups(100, 100),
+    ]) {
+      const status = sourceStatus(source, now);
+      const reading = providerUsageReading(source, now);
+      expect(status.state === "limited", source.instanceId).toBe(reading.kind === "spent");
+      if (reading.kind === "spent") {
+        expect(status.until).toBe(reading.resetsAt);
+        expect(status.stillRuns).toBe(reading.stillRuns);
+      }
+    }
+    expect(sourceStatus(deniedCodex, now)).toEqual({
+      state: "limited",
+      until: null,
+      stillRuns: false,
+    });
+  });
+
+  it("limits a source whose model groups are all spent, as its card says", () => {
+    const allSpent = antigravityGroups(100, 100);
+    expect(providerUsageReading(allSpent, now)).toMatchObject({ kind: "spent", scope: "Claude" });
+    expect(sourceStatus(allSpent, now)).toEqual({
+      state: "limited",
+      until: Date.parse(reset),
+      stillRuns: false,
+    });
+  });
+
+  it("keeps a provider that is not ready not-ready, whatever denial it last carried", () => {
+    for (const over of [{ status: "error" as const }, { enabled: false }]) {
+      const broken = { ...deniedCodex, ...over };
+      expect(sourceStatus(broken, now)).toEqual({
+        state: "not-ready",
+        until: null,
+        stillRuns: false,
+      });
+    }
+  });
+
+  it("reads a denial past its reset as not-ready, as before, never limited", () => {
+    const pastReset = "2026-11-14T17:00:00.000Z";
+    const stale = provider("claude", "claudeAgent", ["claude-opus-5-5"], null, {
+      usageLimits: {
+        checkedAt: fresh,
+        ordinaryUsageAllowed: false,
+        nativeDenialResetsAt: pastReset,
+        windows: [
+          {
+            id: "five_hour",
+            kind: "session",
+            label: "Session",
+            usedPercent: 100,
+            resetsAt: pastReset,
+          },
+        ],
+      },
+    });
+    expect(providerUsageReading(stale, now).kind).toBe("not-read");
+    expect(sourceStatus(stale, now)).toEqual({ state: "not-ready", until: null, stillRuns: false });
+  });
+
+  it("does not stop a whole source for one spent model group, and its card shows the room left", () => {
+    const groups = antigravityGroups(100);
+    expect(providerUsageReading(groups, now)).toMatchObject({
+      kind: "room",
+      leftPercent: 60,
+      scope: "Claude",
+    });
+    expect(sourceStatus(groups, now).state).toBe("ready");
   });
 
   it("keeps a saved order ahead of the default and a per-token source last", () => {

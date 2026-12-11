@@ -5,6 +5,10 @@ import {
   type SourceState,
 } from "@specweave-studio/shared/modelTrackRules";
 import { providerUsedPercent } from "@specweave-studio/shared/providerFallback";
+import {
+  providerUsageReading,
+  type ProviderUsageReading,
+} from "@specweave-studio/shared/providerUsageReading";
 
 /**
  * What the Models overview shows (1709): each track's models in order with
@@ -22,8 +26,13 @@ export interface OverviewTrackRow {
 
 export interface OverviewProvider {
   readonly provider: ServerProvider;
-  readonly signIn: "signed-in" | "sign-in" | "not-installed" | "off" | "unknown";
-  readonly usedPercent: number | null;
+  /**
+   * "ready" is an installed, ready agent that cannot prove its sign-in (ACP
+   * agents signed in outside the app); "unknown" is one not ready yet.
+   */
+  readonly signIn: "signed-in" | "sign-in" | "not-installed" | "off" | "ready" | "unknown";
+  /** The account-wide reading the card words, the same one Tracks reads. */
+  readonly reading: ProviderUsageReading;
 }
 
 export const OVERVIEW_TRACKS: readonly ModelTrack[] = ["daily", "complex", "review"];
@@ -54,6 +63,9 @@ export function overviewProviders(
 ): OverviewProvider[] {
   return providers.map((provider) => {
     const state = sourceStatus(provider, nowMs).state;
+    const reading = providerUsageReading(provider, nowMs);
+    // A usage read with windows means the account answered: it is signed in.
+    const accountRead = reading.kind === "room" || reading.kind === "spent";
     const signIn: OverviewProvider["signIn"] = !provider.enabled
       ? "off"
       : state === "not-installed"
@@ -62,7 +74,11 @@ export function overviewProviders(
           ? "sign-in"
           : provider.auth.status === "authenticated"
             ? "signed-in"
-            : "unknown";
-    return { provider, signIn, usedPercent: providerUsedPercent(provider, nowMs) };
+            : provider.installed && provider.status === "ready"
+              ? accountRead
+                ? "signed-in"
+                : "ready"
+              : "unknown";
+    return { provider, signIn, reading };
   });
 }

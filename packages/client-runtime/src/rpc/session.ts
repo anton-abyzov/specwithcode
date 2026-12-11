@@ -49,6 +49,8 @@ import {
 } from "../connection/thisMachine.ts";
 
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
+/** Cap buffered config events per session so a stalled subscriber cannot retain tens of megabytes; gaps replay cleanly. */
+const SERVER_CONFIG_UPDATE_BUFFER_CAPACITY = 4;
 
 export interface RpcSession {
   readonly client: WsRpcProtocolClient;
@@ -385,7 +387,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const serverConfigExit = yield* Deferred.make<void, ServerConfigSubscriptionError>();
     const configSubscriptionClosed = yield* Deferred.make<never, ConnectionAttemptError>();
     const serverConfigState = yield* Ref.make(Option.none<ServerConfigReplayState>());
-    const serverConfigUpdates = yield* PubSub.sliding<BufferedServerConfigEvent>(64);
+    const serverConfigUpdates = yield* PubSub.sliding<BufferedServerConfigEvent>(
+      SERVER_CONFIG_UPDATE_BUFFER_CAPACITY,
+    );
     const configSubscriptionEndedError = new ConnectionTransientErrorClass({
       reason: "remote-unavailable",
       detail: `${connection.label} config subscription ended.`,

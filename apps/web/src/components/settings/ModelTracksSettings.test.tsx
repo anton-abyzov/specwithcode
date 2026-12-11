@@ -58,8 +58,18 @@ vi.mock("./settingsLayout", () => ({
 }));
 vi.mock("../chat/ProviderModelPicker", () => ({ ProviderModelPicker: () => null }));
 vi.mock("../ui/switch", () => ({ Switch: () => null }));
+// The trigger's own element, without the popup machinery (no window here).
+vi.mock("../ui/tooltip", () => ({
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TooltipTrigger: ({ render }: { render: ReactNode }) => <>{render}</>,
+  TooltipPopup: () => null,
+}));
 vi.mock("../ui/badge", () => ({
-  Badge: ({ children }: { children?: ReactNode }) => <span data-badge>{children}</span>,
+  Badge: ({ children, title }: { children?: ReactNode; title?: string }) => (
+    <span data-badge title={title}>
+      {children}
+    </span>
+  ),
 }));
 vi.mock("../ui/button", () => ({
   Button: ({ children, ...props }: { children?: ReactNode; "aria-label"?: string }) => (
@@ -67,7 +77,10 @@ vi.mock("../ui/button", () => ({
   ),
 }));
 
+import { getLocalePreference, setLocalePreference } from "../../i18n";
+import { providerUsageReading } from "@specweave-studio/shared/providerUsageReading";
 import { ModelTracksSettings } from "./ModelTracksSettings";
+import { ProviderUsageLine } from "./ProviderUsageLine";
 
 const now = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -218,3 +231,109 @@ describe("ModelTracksSettings Review card", () => {
     expect(textOf(stale)).toContain("A review tries a ready model below first.");
   });
 });
+
+describe("ModelTracksSettings Sources chip", () => {
+  const localeBefore = getLocalePreference();
+  afterEach(() => {
+    vi.useRealTimers();
+    setLocalePreference(localeBefore);
+  });
+
+  it("says a spent Copilot still runs its included models, with the date of a far reset", () => {
+    setLocalePreference("en");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 11, 13, 0));
+    const copilot = {
+      ...provider("copilot", "acpRegistry", "GitHub Copilot", ["gpt-6.1-sol"], null),
+      iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/github-copilot-cli.svg",
+      usageLimits: {
+        checkedAt: new Date(2026, 11, 11, 12, 55).toISOString(),
+        ordinaryUsageAllowed: true,
+        windows: [
+          {
+            id: "premium_interactions",
+            kind: "monthly" as const,
+            label: "Premium requests",
+            usedPercent: 100,
+            resetsAt: new Date(2026, 11, 31, 19, 0).toISOString(),
+          },
+        ],
+      },
+    } as ServerProvider;
+    state.providers = [claude, muse, codex, copilot];
+    state.settings = {
+      ...state.settings,
+      modelLanes: { ...state.settings.modelLanes, routine: [sel("copilot", "gpt-6.1-sol")] },
+    } as typeof DEFAULT_SERVER_SETTINGS;
+    act(() => {
+      // All three tracks, so the Sources order shows.
+      renderer = create(<ModelTracksSettings />);
+    });
+    const badges = renderer!.root.findAll(
+      (node) =>
+        node.props["data-badge"] !== undefined &&
+        textOf(node).startsWith("Limit until Thu, Dec 31, 7:00 PM"),
+    );
+    // The Sources row and the Daily row that starts on Copilot.
+    expect(badges).toHaveLength(2);
+    for (const badge of badges) expect(badge.props.title).toBe("included models still run");
+    // The track row reads the note after the label; the Sources row shows it under the name.
+    expect(badges.map(textOf)).toContain(
+      "Limit until Thu, Dec 31, 7:00 PM, included models still run",
+    );
+    expect(text()).toContain("· included models still run");
+    // The provider card renders the same reading: spent, same reset, same note.
+    expect(cardText(copilot)).toBe(
+      "Used up · resets Thu, Dec 31, 7:00 PM · included models still run",
+    );
+  });
+
+  it("agrees with the card on a native denial whose windows are under 100%", () => {
+    setLocalePreference("en");
+    const denied = {
+      ...provider("codex", "codex", "Codex", ["gpt-6.1-sol"], { readAt: now }),
+      usageLimits: {
+        checkedAt: iso(now),
+        spendControlReached: true,
+        windows: [
+          {
+            id: "seven_day",
+            kind: "weekly" as const,
+            label: "Weekly",
+            usedPercent: 40,
+            resetsAt: iso(now + 86_400_000),
+          },
+        ],
+      },
+    } as ServerProvider;
+    state.providers = [claude, muse, denied];
+    act(() => {
+      renderer = create(<ModelTracksSettings />);
+    });
+    const chips = renderer!.root.findAll(
+      (node) => node.props["data-badge"] !== undefined && textOf(node) === "Limit reached",
+    );
+    expect(chips.length).toBeGreaterThan(0);
+    expect(cardText(denied)).toBe("Used up");
+  });
+});
+
+/** The provider card's usage line for `provider`, from the shared reading. */
+function cardText(source: ServerProvider): string {
+  let card: ReactTestRenderer | undefined;
+  act(() => {
+    card = create(
+      <ProviderUsageLine
+        reading={providerUsageReading(source, Date.now())}
+        name={source.displayName ?? source.instanceId}
+        nowMs={Date.now()}
+      />,
+    );
+  });
+  const words = card!.root.find((node) => node.props["data-usage-kind"] !== undefined);
+  const out = textOf(words);
+  act(() => {
+    card!.unmount();
+  });
+  return out;
+}

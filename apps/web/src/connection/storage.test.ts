@@ -3,12 +3,14 @@ import {
   PrimaryConnectionTarget,
 } from "@specweave-studio/client-runtime/connection";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadDetailSnapshot,
+  type ServerConfig,
 } from "@specweave-studio/contracts";
 import { ConnectionCatalogDocument, Persistence } from "@specweave-studio/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
@@ -499,6 +501,38 @@ describe("ConnectionStorage environment cache optimizations", () => {
   const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
   const envId = EnvironmentId.make("env-cache-opt");
 
+  function makeServerConfig(seq: number): ServerConfig {
+    return {
+      environment: {
+        environmentId: envId,
+        label: `Host ${seq}`,
+        platform: { os: "darwin", arch: "arm64" },
+        serverVersion: "1.1.79",
+        capabilities: { repositoryIdentity: false },
+      },
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["browser-session-cookie", "bearer-access-token"],
+        sessionCookieName: "studio_session",
+      },
+      cwd: `/repo-${seq}`,
+      keybindingsConfigPath: "/tmp/keybindings.json",
+      keybindings: [],
+      issues: [],
+      providers: [],
+      availableEditors: [],
+      observability: {
+        logsDirectoryPath: "/tmp/logs",
+        localTracingEnabled: false,
+        otlpTracesEnabled: false,
+        otlpMetricsEnabled: false,
+        otlpLogsEnabled: false,
+      },
+      settings: DEFAULT_SERVER_SETTINGS,
+    };
+  }
+
   function makeShellSnapshot(sequence: number): OrchestrationV2ShellSnapshot {
     return {
       schemaVersion: 1,
@@ -792,16 +826,21 @@ describe("ConnectionStorage environment cache optimizations", () => {
         expect(shell.operation).toBe("save-shell");
         const thread = yield* Effect.flip(cache.saveThread(envId, makeThreadSnapshot("t1")));
         expect(thread.operation).toBe("save-thread");
+        const config = yield* Effect.flip(cache.saveServerConfig(envId, makeServerConfig(1)));
+        expect(config.operation).toBe("save-server-config");
         expect(putCounts.get("shell") ?? 0).toBe(0);
         expect(putCounts.get("thread") ?? 0).toBe(0);
+        expect(putCounts.get("server-config") ?? 0).toBe(0);
         expect(stringify).not.toHaveBeenCalled();
 
         stringify.mockRestore();
         memory.usedJSHeapSize = 1_000;
         yield* cache.saveShell(envId, makeShellSnapshot(1));
         yield* cache.saveThread(envId, makeThreadSnapshot("t1"));
+        yield* cache.saveServerConfig(envId, makeServerConfig(1));
         expect(putCounts.get("shell")).toBe(1);
         expect(putCounts.get("thread")).toBe(1);
+        expect(putCounts.get("server-config")).toBe(1);
       }).pipe(Effect.provide(ConnectionStorage.layer));
     }),
   );

@@ -36,3 +36,20 @@ it("refusals and exceptions can retry", async () => {
   for (let i = 0; i < 4; i++) await deliverNotificationOnce("event", deliver);
   expect(deliver).toHaveBeenCalledTimes(3);
 });
+it("skips JSON.parse when localStorage is unchanged between checks and re-parses when another tab updates it", async () => {
+  const deliver = vi.fn().mockResolvedValue(true);
+  await deliverNotificationOnce("a:t:r1", deliver);
+  const parseSpy = vi.spyOn(JSON, "parse");
+  await deliverNotificationOnce("a:t:r1", deliver);
+  await deliverNotificationOnce("a:t:r2", deliver);
+  expect(parseSpy).not.toHaveBeenCalled();
+
+  window.localStorage.setItem(
+    "specwithcode.notifications.events.v1",
+    JSON.stringify([["other-tab:event", Date.now()]]),
+  );
+  await deliverNotificationOnce("other-tab:event", deliver);
+  expect(parseSpy).toHaveBeenCalledTimes(1);
+  expect(deliver).toHaveBeenCalledTimes(2);
+  parseSpy.mockRestore();
+});

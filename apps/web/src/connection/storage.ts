@@ -1157,7 +1157,9 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
       });
       // A save that would run with the heap near its limit fails instead, so the
       // caller keeps the snapshot as unsaved and tries again at its next window.
-      const refuseUnderHeapPressure = (operation: "save-shell" | "save-thread") =>
+      const refuseUnderHeapPressure = (
+        operation: "save-shell" | "save-thread" | "save-server-config",
+      ) =>
         Effect.suspend(() =>
           isHeapUnderPressure(readHeap())
             ? Effect.fail(
@@ -1228,6 +1230,7 @@ export function layerWithOptions(options?: { readonly maxCachedThreads?: number 
           ),
         saveServerConfig: (environmentId, config) =>
           Effect.gen(function* () {
+            yield* refuseUnderHeapPressure("save-server-config");
             const encoded = yield* encodeStoredServerConfig({
               schemaVersion: 1,
               environmentId,
