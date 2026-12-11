@@ -394,13 +394,15 @@ const BLOCKER_LABELS =
   /^(blockers?|blocked(?: on| by)?|decision needed|needs? from you|question for you)$/i;
 /**
  * Words that say when, or for whom, nothing blocks the work: `none for now`,
- * `none for you right now`, `nothing on my side yet`. They qualify the verdict
- * without naming a blocker. A scope is not in the list: `none for the fix` and
- * `none for #913` often go on to ask for something else, as do `none except
- * the token` and `nothing until you approve`, so those stay open.
+ * `none for you right now`, `nothing yet`. They qualify the verdict without
+ * naming a blocker. Neither a scope nor the writer is in the list: `none for
+ * the fix`, `none for #913` and `none on my side` often go on to ask the
+ * reader for something else, so those stay open.
  */
-const NO_BLOCKER_QUALIFIER =
-  "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|here|left|remain(?:ing)?|found|known|to report|on my (?:side|end)|from my (?:side|end)|from me|that I know of|this (?:turn|round|pass)|for you(?: to decide)?|that needs? (?:you|a decision|your (?:decision|input|attention)))";
+const NO_BLOCKER_WHEN =
+  "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|for you(?: to decide)?|that needs? (?:you|a decision|your (?:decision|input|attention)))";
+/** What `none` and `no blockers` may also carry: `none left`, `no blockers found`. */
+const NO_BLOCKER_COUNT = "(?:here|left|remain(?:ing)?|found|known|to report|that I know of)";
 /**
  * An opening clause that says nothing blocks the work. The verdict comes from
  * the opening clause alone: `none. I also fixed X` and `none for now. You will
@@ -408,15 +410,18 @@ const NO_BLOCKER_QUALIFIER =
  * long the notes run, and `No access to staging` is one.
  */
 const NO_BLOCKER = new RegExp(
-  `^(?:no|n\\/?a|-+|—|not blocked|unblocked|(?:none|nothing|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?|nothing (?:blocking|blocks)(?: (?:it|this|the work))?)(?: ${NO_BLOCKER_QUALIFIER}){0,2})$`,
+  `^(?:no|n/?a|-+|—|(?:none|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?)(?: (?:${NO_BLOCKER_WHEN}|${NO_BLOCKER_COUNT})){0,2}|(?:nothing|not blocked|unblocked|nothing (?:blocking|blocks)(?: (?:it|this|the work))?)(?: ${NO_BLOCKER_WHEN}){0,2})$`,
   "i",
 );
 /**
  * What follows the opening clause when it takes the verdict back: `none right
- * now, but I need your call on AC-03` names a blocker after all.
+ * now, but I need your call on AC-03` and `none (except the token)` name a
+ * blocker after all. A bracketed qualifier may come first: `none (for now), but`.
  */
 const NO_BLOCKER_TAKEN_BACK =
-  /^[\s.;:,!?\u2014\u2013-]*(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from)\b/i;
+  /^(?:\s*\([^)]*\))?[\s.;:,!?()—–-]*(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from|yet|save for|barring|only)\b/i;
+/** A list item's marker. */
+const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/gm;
 /** Where a blocker part's opening clause ends. */
 const CLAUSE_END = /[.;:,!?()\u2014\u2013]|\s-\s/;
 /** Long enough to read in a tooltip and a row, short enough to never be a wall. */
@@ -457,22 +462,15 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
     if (part !== null) value = part.join(" ");
   }
   if (value === null) return null;
-  // Emphasis marks go, but never inside a link's destination: a thread ID
-  // in `studio://thread/...` may carry `_`, and losing it breaks the link (1772).
-  const plain = value
-    .split(/(\]\([^)\s]*\))/)
-    .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/[*_`]/g, "")))
-    .join("")
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const opening = openingClause(plain);
-  if (
-    plain.length === 0 ||
-    (NO_BLOCKER.test(opening) &&
-      !NO_BLOCKER_TAKEN_BACK.test(plain.slice(plain.indexOf(opening) + opening.length)))
-  )
-    return { kind: "none" };
+  const plain = plainBlockerText(value);
+  // A list says nothing blocks only when every item does: `none for now` in
+  // the first item does not answer for a request in the second.
+  const items =
+    field !== undefined && typeof field.value !== "string"
+      ? field.value
+      : value.split(LIST_MARKER).slice(1);
+  const parts = items.length > 1 ? items.map(plainBlockerText) : [plain];
+  if (parts.every(saysNoBlocker)) return { kind: "none" };
   return {
     kind: "open",
     text:
@@ -489,6 +487,26 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
 export function reportBlocker(text: string): string | null {
   const verdict = reportBlockerVerdict(text);
   return verdict?.kind === "open" ? verdict.text : null;
+}
+
+/** A blocker part as plain text on one line: no emphasis marks, no list markers. */
+function plainBlockerText(value: string): string {
+  // Emphasis marks go, but never inside a link's destination: a thread ID
+  // in `studio://thread/...` may carry `_`, and losing it breaks the link (1772).
+  return value
+    .split(/(\]\([^)\s]*\))/)
+    .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/[*_`]/g, "")))
+    .join("")
+    .replace(LIST_MARKER, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Whether a blocker part, as plain text, says nothing blocks the work. */
+function saysNoBlocker(plain: string): boolean {
+  if (plain.length === 0) return true;
+  const opening = openingClause(plain);
+  return NO_BLOCKER.test(opening) && !NO_BLOCKER_TAKEN_BACK.test(plain.slice(opening.length));
 }
 
 /** The words before a blocker part's first clause break; a lone dash stays itself. */

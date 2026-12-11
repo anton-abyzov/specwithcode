@@ -151,7 +151,9 @@ describe("reportBlocker", () => {
       "**Blockers:** none for now. You'll be asked to approve the report-sharing design when it's ready.",
       "**Blockers:** None at this time.",
       "**Blockers:** none yet; the review is still running.",
-      "**Blockers:** Nothing on my side right now.",
+      "**Blockers:** Nothing right now.",
+      "**Blockers:** not blocked for now. You'll be asked when it's ready.",
+      "**Blockers:**\n\n- None for now.\n- None yet.",
       "**Blockers:** no blockers at the moment, the build is green.",
       "Blockers: none so far",
       "**Blockers:** none currently (CI is running).",
@@ -176,6 +178,15 @@ describe("reportBlocker", () => {
       "**Blockers:** none right now, but I need your call on AC-03 before 1646 closes.",
       "**Blockers:** None; however, the release needs your approval.",
       "**Blockers:** none - except the signing key",
+      "**Blockers:** none for now (except the staging token).",
+      "**Blockers:** none right now (but I need your call on AC-03).",
+      "**Blockers:** none (for now), but I need your approval.",
+      "**Blockers:** none, yet I need your approval on AC-03.",
+      "**Blockers:** None on my side. The locked-phone test still needs you to leave the phone locked.",
+      "**Blockers:** None from me. Your only remaining step is to change your password.",
+      "**Blockers:** Nothing found. Can you tell me which account holds the certificate?",
+      "---\nblockers:\n  - none for now\n  - Approve the payment flow on M5\n---\n\nBody",
+      "**Blockers:**\n\n- None for now.\n- On M5: approve the redirect URI.",
     ]) {
       expect(reportBlocker(text)).not.toBeNull();
     }
