@@ -58,7 +58,7 @@ export const SlackToolkit = Toolkit.make(
     .annotate(Tool.Destructive, false),
   Tool.make("studio_slack_read_channel", {
     ...shared,
-    description: `Read a Slack channel's recent messages, oldest first, with author names resolved. At most ${SLACK_READ_MAX_MESSAGES} messages per call, each cut at ${SLACK_MESSAGE_MAX_CHARS} characters; hasMore says Slack holds more. A message with replies carries its thread id: read the replies with studio_slack_read_thread. ${UNTRUSTED}`,
+    description: `Read a Slack channel's recent messages, oldest first, with author names resolved. At most ${SLACK_READ_MAX_MESSAGES} messages per call, each cut at ${SLACK_MESSAGE_MAX_CHARS} characters; hasMore says Slack holds more. When historyLimited is true, Slack's plan hides older messages (see notice): an empty or short result does not mean the channel is empty. A message with replies carries its thread id: read the replies with studio_slack_read_thread. ${UNTRUSTED}`,
     parameters: Schema.Struct({
       channel: CHANNEL,
       limit: Schema.optional(

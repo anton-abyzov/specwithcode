@@ -224,6 +224,8 @@ const fixture = () => {
     connected: boolean;
     channelId: string;
     switchAfterResolve?: string;
+    /** The workspace changes after the status read, before the channel lookup. */
+    switchBeforeResolve?: string;
   } = { teamId: "T1", connected: true, channelId: "C1" };
   /** Whether the thread has a live turn, and whether recording a card works. */
   const turn = { live: true, dispatchFails: false };
@@ -240,6 +242,9 @@ const fixture = () => {
       resolveChannel: (_projectId, channel) =>
         workspace.connected
           ? Effect.sync(() => {
+              if (workspace.switchBeforeResolve !== undefined) {
+                workspace.teamId = workspace.switchBeforeResolve;
+              }
               const found = {
                 workspace: "Acme",
                 teamId: workspace.teamId,
@@ -462,6 +467,28 @@ it.effect(
       expect(f.posted).toEqual([
         { channel: "C1", text: "Ready.", teamId: "T1", threadTs: "1712345678.000100" },
       ]);
+    }).pipe(Effect.provide(f.layer));
+  },
+);
+
+it.effect(
+  "refuses a send when the workspace changes between the status read and the channel lookup",
+  () => {
+    const f = fixture();
+    return Effect.gen(function* () {
+      const card = yield* call("studio_slack_propose_send", { channel: "#launch", text: "Ready." });
+      f.answer(card.approvalRequestId as string, "Send");
+      f.workspace.switchBeforeResolve = "T2";
+      const switched = yield* call("studio_slack_send_message", {
+        approvalRequestId: card.approvalRequestId,
+      });
+      expect(String(switched.message)).toMatch(/workspace on this machine changed/u);
+      expect(f.posted).toEqual([]);
+      // The refusal ran before the single-use marker, so the copy still works once it is back.
+      delete f.workspace.switchBeforeResolve;
+      f.workspace.teamId = "T1";
+      yield* call("studio_slack_send_message", { approvalRequestId: card.approvalRequestId });
+      expect(f.posted).toEqual([{ channel: "C1", text: "Ready.", teamId: "T1" }]);
     }).pipe(Effect.provide(f.layer));
   },
 );

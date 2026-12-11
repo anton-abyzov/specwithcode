@@ -131,7 +131,18 @@ export interface SlackReadResult {
   readonly messages: ReadonlyArray<SlackMessageView>;
   /** Slack holds more messages than were returned. */
   readonly hasMore: boolean;
+  /**
+   * Slack left out older messages because of the workspace's plan. An empty or
+   * short channel read then says nothing about what the channel holds.
+   */
+  readonly historyLimited: boolean;
+  /** Says so in words when `historyLimited` is set; null otherwise. */
+  readonly notice: string | null;
 }
+
+/** What an agent is told when Slack's plan hides part of a channel's history. */
+export const SLACK_HISTORY_LIMITED_NOTICE =
+  "Slack is hiding older messages in this channel because of the workspace's plan (the free plan shows about the last 90 days). Older messages may exist in Slack that Persi cannot read or search, so do not say the channel is empty or that nothing older was said.";
 
 export interface SlackPosted {
   readonly workspace: string;
@@ -1097,6 +1108,8 @@ const make = Effect.gen(function* () {
               threadTs: null,
               messages,
               hasMore: history.hasMore || history.messages.length > limit,
+              historyLimited: history.historyLimited,
+              notice: history.historyLimited ? SLACK_HISTORY_LIMITED_NOTICE : null,
             } satisfies SlackReadResult;
           }),
         ),
@@ -1134,6 +1147,8 @@ const make = Effect.gen(function* () {
               threadTs,
               messages: yield* shaped(token, kept),
               hasMore: replies.hasMore || replies.messages.length > kept.length,
+              historyLimited: false,
+              notice: null,
             } satisfies SlackReadResult;
           }),
         ),

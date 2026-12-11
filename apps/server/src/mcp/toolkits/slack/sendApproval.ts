@@ -618,6 +618,13 @@ export const sendApproved = Effect.fn("mcp.slack.sendApproved")(function* (
                 });
               }
               const resolved = yield* service.resolveChannel(projectId, snapshot.channelId, "send");
+              // The workspace can change between the status read and this lookup.
+              if (resolved.teamId !== snapshot.teamId) {
+                return yield* new SlackError({
+                  detail:
+                    "The Slack workspace on this machine changed since the card was shown, or it is not connected. Nothing was posted.",
+                });
+              }
               if (resolved.channel.id !== snapshot.channelId) {
                 return yield* new SlackError({
                   detail:
