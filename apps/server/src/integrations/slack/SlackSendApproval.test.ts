@@ -47,7 +47,7 @@ describe("slackSendTextProblem", () => {
     ["empty text", "  \n "],
     ["text over 4,000 characters", "x".repeat(4_001)],
     ["a carriage return", "one\rtwo"],
-    ["a zero-width space", "pay\u200bme"],
+    ["a direction isolate", "abc\u2066def"],
     ["a direction override", "abc\u202edef"],
     ["a control character", "bell\u0007"],
   ])("refuses %s", (_name, text) => {
@@ -56,6 +56,9 @@ describe("slackSendTextProblem", () => {
 
   it("takes plain text with line breaks, tabs and 4,000 characters", () => {
     expect(Approval.slackSendTextProblem("Line one\n\tLine two")).toBeNull();
+    // Joiners and direction marks belong to emoji and scripts.
+    expect(Approval.slackSendTextProblem("Done \u{1f937}\u200d\u2642\ufe0f")).toBeNull();
+    expect(Approval.slackSendTextProblem("\u05e9\u05dc\u05d5\u05dd\u200f ok")).toBeNull();
     expect(Approval.slackSendTextProblem("x".repeat(4_000))).toBeNull();
   });
 });

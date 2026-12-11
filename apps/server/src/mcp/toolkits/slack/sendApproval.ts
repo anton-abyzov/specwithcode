@@ -419,13 +419,13 @@ const readCallerRecords = (
     })
     .pipe(Effect.mapError(() => failure("The calling thread could not be read.")));
 
-/** The connected workspace's id, which a frozen copy is bound to. */
+/**
+ * The signed-in workspace's id, which a frozen copy is bound to. Whether its
+ * token still works is `resolveChannel`'s to prove, not the status's state:
+ * a sign-in started in Settings shows "signing-in" over a working token.
+ */
 const connectedTeamId = (service: Slack.SlackAccountService["Service"]) =>
-  service.status.pipe(
-    Effect.map((status) =>
-      status.connectionState === "connected" ? (status.workspace?.teamId ?? null) : null,
-    ),
-  );
+  service.status.pipe(Effect.map((status) => status.workspace?.teamId ?? null));
 
 /** Freezes the message and shows the card in the calling thread. */
 export const proposeSend = Effect.fn("mcp.slack.proposeSend")(function* (

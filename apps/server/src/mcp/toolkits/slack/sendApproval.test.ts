@@ -441,7 +441,7 @@ it.effect("refuses an approved copy after it expired", () => {
 it.effect("refuses empty or hidden-character text before any card", () => {
   const f = fixture();
   return Effect.gen(function* () {
-    for (const text of ["   ", `pay${String.fromCharCode(0x200b)}me`]) {
+    for (const text of ["   ", `pay${String.fromCharCode(0x202e)}me`, "one\r\ntwo"]) {
       const refused = yield* call("studio_slack_propose_send", { channel: "#launch", text });
       expect(refused).toMatchObject({ code: "invalid_request" });
     }

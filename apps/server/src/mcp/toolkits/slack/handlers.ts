@@ -23,7 +23,8 @@ import { SlackToolkit } from "./tools.ts";
  * The calling thread's project. Slack is never an ambient permission: an
  * outside MCP client, or a thread of a project the person did not switch on,
  * gets nothing. Work another machine started here also needs the owner to
- * have allowed that machine Slack, and never sends.
+ * have allowed that machine Slack, and never sends: only this machine and
+ * the owner's own machines write as the owner (`PERSONAL_DATA_WRITE_TOOLS`).
  */
 const callerContext = Effect.fn("mcp.slack.callerContext")(function* (tool: string) {
   const refused = teamRulesToolRefusal(yield* currentTeamRules, "slack");
@@ -77,16 +78,7 @@ const approve = <A, E, R>(
   ) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
-    const { projectId, work } = yield* callerContext(tool);
-    // Unlike Gmail, Slack never posts for work another machine started, the owner's own
-    // included: `SlackAccountService.projectAccess` gives such work `read` at most.
-    if (work !== undefined) {
-      return yield* new OrchestratorMcpFailure({
-        code: "capability_denied",
-        message:
-          "Slack messages are proposed and sent only by work started on this machine. Other machines may at most read Slack here.",
-      });
-    }
+    const projectId = yield* callerProject(tool);
     const service = yield* Slack.SlackAccountService;
     const approvals = yield* SlackSendApproval.SlackSendApproval;
     return yield* run(service, approvals, projectId);

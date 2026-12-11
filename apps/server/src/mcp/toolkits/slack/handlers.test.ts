@@ -70,6 +70,8 @@ const fixture = (services: ReadonlyArray<"read" | "send"> = ["read", "send"]) =>
           return { workspace: "Acme", channel: { id: "C1", name: "launch" } };
         }),
       postMessage: record("postMessage"),
+      // No workspace: a proposal stops after resolving the channel, before any card.
+      status: Effect.succeed({ workspace: null } as never),
     }),
     Layer.mock(SlackSendApproval.SlackSendApproval)({}),
     Layer.mock(Threads.ThreadManagementService)({ getThreadShell: () => Effect.succeed(caller) }),
@@ -257,19 +259,16 @@ it.effect("lets an allowed machine read Slack and never send", () =>
   }),
 );
 
-it.effect("never sends for the owner's own other machine either", () =>
+it.effect("lets the owner's own machine read and propose as the owner", () =>
   Effect.gen(function* () {
     const f = fixture();
     const other = startedByAnotherMachine("own", []);
     yield* Effect.gen(function* () {
       yield* handle("studio_slack_search", { query: "launch" });
-      const refused = yield* handle("studio_slack_propose_send", {
-        channel: "#launch",
-        text: "Hi",
-      });
-      expect(refused).toMatchObject({ code: "capability_denied" });
-      expect(String(refused.message)).toContain("only by work started on this machine");
-      expect(f.calls.map((call) => call.operation)).toEqual(["search"]);
+      // It gets as far as resolving the channel, as on this machine.
+      yield* handle("studio_slack_propose_send", { channel: "#launch", text: "Hi" });
+      expect(f.calls.map((call) => call.operation)).toEqual(["search", "resolveChannel"]);
+      expect(other.asked).toEqual([]);
     }).pipe(Effect.provide(Layer.merge(other.layer, f.layer)));
   }),
 );

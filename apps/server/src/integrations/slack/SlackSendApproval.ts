@@ -72,12 +72,13 @@ const snapshotName = (id: string) => `slack-approval-v1-${id}`;
 const attemptName = (snapshotId: string) => `slack-attempt-v1-${snapshotId}`;
 
 /**
- * Characters a reviewer cannot see on the card: controls other than line
- * breaks and tabs, carriage returns, zero-width and direction-changing marks.
+ * Characters that hide or reorder what the card shows: controls other than
+ * line breaks and tabs, and the direction overrides and isolates (as Gmail's
+ * check). Joiners and direction marks stay: emoji and scripts need them.
  */
 const HIDDEN_CHARACTERS =
   // eslint-disable-next-line no-control-regex -- the guard exists to reject invisible control characters.
-  /[\x00-\x08\x0b-\x1f\x7f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/u;
+  /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u;
 
 /** Why `text` cannot be sent as a plain-text Slack message, or null when it can. */
 export function slackSendTextProblem(text: string): string | null {
@@ -85,8 +86,11 @@ export function slackSendTextProblem(text: string): string | null {
   if (text.length > SLACK_MESSAGE_MAX_CHARS) {
     return `A Slack message here is at most ${SLACK_MESSAGE_MAX_CHARS} characters.`;
   }
+  if (text.includes("\r")) {
+    return "Send plain text without carriage returns; use plain line breaks.";
+  }
   if (HIDDEN_CHARACTERS.test(text)) {
-    return "Send plain text only: the message holds control, zero-width or direction-changing characters the person could not see on the card.";
+    return "Send plain text only: the message holds control or direction-override characters that would hide or reorder what the card shows.";
   }
   return null;
 }
