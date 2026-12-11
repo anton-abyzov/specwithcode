@@ -201,7 +201,11 @@ function BarChart(props: PlotProps): ReactNode {
   return (
     <ul className="office-bars" ref={list} aria-label={props.summary}>
       {points.map((point, index) => (
-        <li key={keys[index]} data-motion-key={keys[index]} style={delayStyle(index, points.length)}>
+        <li
+          key={keys[index]}
+          data-motion-key={keys[index]}
+          style={delayStyle(index, points.length)}
+        >
           <span className="office-bars-label" title={point.label}>
             {point.label}
           </span>
@@ -249,6 +253,8 @@ function ColumnChart(props: PlotProps): ReactNode {
         tabIndex={0}
         data-active={mark.index !== null}
         onKeyDown={mark.onKeyDown}
+        // A marked point lets go on Escape before the viewer closes.
+        data-viewer-escape={mark.index !== null ? "own" : undefined}
         onBlur={() => mark.set(null)}
         onPointerLeave={() => mark.set(null)}
       >
@@ -346,6 +352,8 @@ function LineChart(props: PlotProps): ReactNode {
         tabIndex={0}
         data-active={mark.index !== null}
         onKeyDown={mark.onKeyDown}
+        // A marked point lets go on Escape before the viewer closes.
+        data-viewer-escape={mark.index !== null ? "own" : undefined}
         onBlur={() => mark.set(null)}
         onPointerLeave={() => mark.set(null)}
       >
@@ -454,6 +462,8 @@ function DonutChart(props: PlotProps): ReactNode {
         tabIndex={0}
         data-active={mark.index !== null}
         onKeyDown={mark.onKeyDown}
+        // A marked point lets go on Escape before the viewer closes.
+        data-viewer-escape={mark.index !== null ? "own" : undefined}
         onBlur={() => mark.set(null)}
       >
         <defs>

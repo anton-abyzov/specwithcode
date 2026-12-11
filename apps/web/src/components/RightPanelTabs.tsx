@@ -80,6 +80,7 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanelShell";
 import { FaviconImage } from "./preview/PreviewFaviconIcon";
+import { reportedFrameEscape, shellFrameEscape } from "./frameEscape";
 import { previewBridge } from "./preview/previewBridge";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { PinnedPageTabIcon } from "./chat/PinnedPageTab";
@@ -308,9 +309,6 @@ function fileReaderKeepsEscape(event: Event, reader: Element): boolean {
     (target) => target instanceof Element && elementKeepsEscape(target, reader),
   );
 }
-
-/** What a page that carries the app's bootstrap posts for an Escape nothing in it took. */
-const FRAME_ESCAPE_METHOD = "ui/notifications/report-escape";
 
 function DisabledReasonTooltip(props: { reason: string; trigger: ReactElement }) {
   return (
@@ -937,17 +935,23 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   // app's bootstrap posts an Escape it left alone, as in the viewer overlay.
   const closeOnFrameEscape = useEffectEvent((event: MessageEvent) => {
     if (!escapeCloses || activeFile === null) return;
-    const frame = document.activeElement;
-    if (!(frame instanceof HTMLIFrameElement) || event.source !== frame.contentWindow) return;
-    if (!contentRef.current?.contains(frame)) return;
-    const data = event.data as { jsonrpc?: unknown; method?: unknown } | null;
-    if (data?.jsonrpc !== "2.0" || data.method !== FRAME_ESCAPE_METHOD) return;
+    if (reportedFrameEscape(event, contentRef.current) === null) return;
+    closeSurface(activeFile);
+  });
+  // A PDF reports nothing; the desktop window sends the Escape pressed in it.
+  const closeOnShellEscape = useEffectEvent(() => {
+    if (!escapeCloses || activeFile === null) return;
+    if (shellFrameEscape(contentRef.current) === null) return;
     closeSurface(activeFile);
   });
   useEffect(() => {
     if (!readerHandlesEscape) return;
     window.addEventListener("message", closeOnFrameEscape);
-    return () => window.removeEventListener("message", closeOnFrameEscape);
+    const stopShellEscape = window.desktopBridge?.onFrameEscape?.(closeOnShellEscape);
+    return () => {
+      window.removeEventListener("message", closeOnFrameEscape);
+      stopShellEscape?.();
+    };
   }, [readerHandlesEscape]);
 
   const updateTabScrollState = useCallback(() => {
