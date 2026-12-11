@@ -8,7 +8,7 @@ const monogramSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme
 const WIDE_GLYPH =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\uFF00-\uFFE6]/u;
 // The widest capitals: a pair of them overruns the tile in a wide interface font.
-const WIDE_LETTER = /[MWmw\u0428\u0429\u0416\u042E\u0424\u041C]/u;
+const WIDE_LETTER = /[MWmw\u0428\u0429\u0416\u042E\u0424\u041C]/iu;
 const TILE_SHADE = "linear-gradient(135deg, rgb(255 255 255 / 0.14), rgb(0 0 0 / 0.24))";
 
 function monogramMetrics(text: string) {

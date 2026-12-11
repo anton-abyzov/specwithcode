@@ -96,7 +96,10 @@ export function AssistantIconChoice(props: {
       <div role="radiogroup" aria-label={tx("Icon")} className="flex flex-wrap gap-1">
         {choices.map((choice) => {
           const owner = usedBy(choice);
-          const name = tx(assistantMarkBody(asOverride(choice)) ? "Persi" : label(choice.name));
+          const body = assistantMarkBody(asOverride(choice));
+          const name = body
+            ? `${tx("Persi")} (${tx(body === "gold" ? "Amber" : "Violet")})`
+            : tx(label(choice.name));
           return (
             <button
               key={choice.name}
