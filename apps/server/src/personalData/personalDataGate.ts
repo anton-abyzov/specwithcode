@@ -1,11 +1,12 @@
 /**
- * The check Google tools make before reading the owner's mail, calendar or
- * files for work another machine started here.
+ * The check Google and Slack tools make before reading the owner's mail,
+ * calendar, files or Slack for work another machine started here.
  *
  * @module personalDataGate
  */
 import {
   OrchestratorMcpFailure,
+  PERSONAL_DATA_SOURCE_SETTINGS,
   type PersonalDataSource,
   personalDataRefusalMessage,
 } from "@specweave-studio/contracts";
@@ -19,15 +20,23 @@ export function personalDataSourceOfTool(tool: string): PersonalDataSource | und
   if (tool.startsWith("studio_google_gmail_")) return "gmail";
   if (tool.startsWith("studio_google_calendar_")) return "calendar";
   if (tool.startsWith("studio_google_drive_")) return "drive";
+  // Like `studio_google_status`, Slack's status reads no messages: it reports the
+  // missing machine grant itself (`SlackAccountService.projectAccess`).
+  if (tool.startsWith("studio_slack_") && tool !== "studio_slack_status") return "slack";
   return undefined;
 }
 
-/** Gmail tools that create drafts or send mail; restricted to this machine and own machines. */
-export const GMAIL_WRITE_TOOLS: ReadonlySet<string> = new Set([
+/**
+ * Tools that write as the owner (Gmail drafts and sends, Slack messages);
+ * restricted to this machine and own machines.
+ */
+export const PERSONAL_DATA_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "studio_google_gmail_create_draft",
   "studio_google_gmail_compose",
   "studio_google_gmail_propose_send",
   "studio_google_gmail_send_draft",
+  "studio_slack_propose_send",
+  "studio_slack_send_message",
 ]);
 
 /**
@@ -58,7 +67,7 @@ export const allowedPersonalDataSources = Effect.fn("personalData.allowedSources
 /**
  * Passes for the owner's own threads (no work grant) and the owner's own
  * machines; otherwise the calling machine must hold the source (read-only;
- * Gmail draft and send tools are never granted to non-own machines). A refusal
+ * draft and send tools are never granted to non-own machines). A refusal
  * is left as a request in the owner's Settings.
  */
 export const requirePersonalData = Effect.fn("personalData.require")(function* (
@@ -75,11 +84,10 @@ export const requirePersonalData = Effect.fn("personalData.require")(function* (
     tool,
   };
   if (actsAsOwner(work.grant)) return yield* access.noteUse(machine);
-  if (GMAIL_WRITE_TOOLS.has(tool)) {
+  if (PERSONAL_DATA_WRITE_TOOLS.has(tool)) {
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
-      message:
-        "Gmail drafts and approved sends are only allowed on this machine or your own machines. Other machines can only be granted read-only access under Settings > Persi > Google account > Other machines.",
+      message: `Drafts, approved sends and messages written as the owner are only allowed on this machine or the owner's own machines. Other machines can only be granted read-only access, under ${PERSONAL_DATA_SOURCE_SETTINGS[source]}.`,
     });
   }
   if (yield* access.check(machine)) return;

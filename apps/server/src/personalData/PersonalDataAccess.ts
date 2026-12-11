@@ -1,6 +1,6 @@
 /**
  * PersonalDataAccess - which other machines' work may read the owner's mail,
- * calendar and files on this machine.
+ * calendar, files and Slack on this machine.
  *
  * A machine link, a work grant and a project's own Google switch never imply
  * this: the owner allows one machine one source in Settings. A refused read is
@@ -49,9 +49,49 @@ const AccessFile = Schema.fromJsonString(
   }),
 );
 type AccessFile = typeof AccessFile.Type;
-const decodeFile = Schema.decodeUnknownOption(AccessFile);
 const encodeFile = Schema.encodeSync(AccessFile);
 const EMPTY: AccessFile = { version: 1, grants: {}, requests: {}, log: [] };
+
+/**
+ * The file as a newer server may have written it: sources and log lines this
+ * server does not know are read as strings and unknown values, then dropped
+ * one by one, so a newer source never resets every grant here.
+ */
+const LenientAccessFile = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.Literal(1),
+    grants: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+    requests: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+    log: Schema.Array(Schema.Unknown),
+  }),
+);
+const decodeLenientFile = Schema.decodeUnknownOption(LenientAccessFile);
+const isKnownSource = Schema.is(PersonalDataSource);
+const decodeLogEntry = Schema.decodeUnknownOption(PersonalDataLogEntry);
+
+const knownSources = (map: Readonly<Record<string, ReadonlyArray<string>>>) => {
+  const kept: Record<string, ReadonlyArray<PersonalDataSource>> = {};
+  for (const [environmentId, sources] of Object.entries(map)) {
+    const known = sources.filter(isKnownSource);
+    if (known.length > 0) kept[environmentId] = known;
+  }
+  return kept;
+};
+
+/** The saved file, keeping what this server understands; nothing readable is the empty file. */
+function decodePersonalDataAccessFile(contents: string): AccessFile {
+  const loaded = decodeLenientFile(contents);
+  if (loaded._tag === "None") return EMPTY;
+  return {
+    version: 1,
+    grants: knownSources(loaded.value.grants),
+    requests: knownSources(loaded.value.requests),
+    log: loaded.value.log.flatMap((entry) => {
+      const decoded = decodeLogEntry(entry);
+      return decoded._tag === "Some" ? [decoded.value] : [];
+    }),
+  };
+}
 
 export interface PersonalDataMachine {
   readonly environmentId: EnvironmentId;
@@ -128,10 +168,9 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcessPlatform;
   const filePath = path.join(config.stateDir, PERSONAL_DATA_ACCESS_FILE);
 
-  const loaded = decodeFile(
+  let state: AccessFile = decodePersonalDataAccessFile(
     yield* fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => "")),
   );
-  let state: AccessFile = loaded._tag === "Some" ? loaded.value : EMPTY;
   const lock = yield* Semaphore.make(1);
 
   const save = (next: AccessFile) =>

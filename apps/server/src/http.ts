@@ -5,6 +5,7 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
   LOOSE_FILE_GRANT_PATH,
+  SLACK_OAUTH_CALLBACK_PATH,
 } from "@specweave-studio/contracts";
 import { isDevProxiedPath } from "@specweave-studio/shared/devProxy";
 import { decodeOtlpTraceRecords } from "@specweave-studio/shared/observability";
@@ -510,7 +511,7 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
   ),
 );
 
-// The Google sign-in callback carries a one-time authorization code in its query,
+// The Google and Slack sign-in callbacks carry a one-time authorization code in their query,
 // and the socket upgrade a connection ticket.
 // Signed URLs (webhooks, assets, attachment uploads) carry bearer tokens in
 // the path itself, where query redaction cannot reach them.
@@ -530,6 +531,7 @@ const isUntracedRequest = routeMatcher([
   OTLP_TRACES_PROXY_PATH,
   GOOGLE_CALLBACK_PATH,
   GOOGLE_DRIVE_PICKER_PATH,
+  SLACK_OAUTH_CALLBACK_PATH,
   "/ws",
   ...SIGNED_URL_ROUTES,
 ]);
