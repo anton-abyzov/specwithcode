@@ -94,7 +94,9 @@ describe("busyMachineNote", () => {
         }),
       );
       expect(result.note).toContain("M5 is busy (high CPU load (1.20/core)).");
-      expect(result.note).toContain("Free now, with this project and allowing workers from here: M4, Mini.");
+      expect(result.note).toContain(
+        "Free now, with this project and allowing workers from here: M4, Mini.",
+      );
       // A launch never waits on another machine for this note.
       expect(result.probes).toBe(0);
     }),

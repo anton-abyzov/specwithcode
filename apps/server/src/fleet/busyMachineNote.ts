@@ -46,7 +46,9 @@ export const busyMachineNote = Effect.fn("fleet.busyMachineNote")(function* (
   if (remote.localMachineFacts === undefined) return undefined;
   const load = (yield* remote.localMachineFacts).load;
   if (load?.busy !== true || load.busyReasons.length === 0) return undefined;
-  const listed = yield* remote.listMachines({ projectId: undefined, probe: false }).pipe(Effect.option);
+  const listed = yield* remote
+    .listMachines({ projectId: undefined, probe: false })
+    .pipe(Effect.option);
   if (listed._tag === "None") return undefined;
   const cached =
     remote.cachedMachineFacts === undefined

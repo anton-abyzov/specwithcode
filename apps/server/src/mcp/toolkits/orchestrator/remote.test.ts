@@ -152,7 +152,12 @@ const setup = (
             Effect.succeed({
               local: { id: "local", label: "M5", environmentId: EnvironmentId.make("env-here") },
               machines: [
-                { ...M1, status: "ready" as const, access: "full-access" as const, grantExpiresAt: null },
+                {
+                  ...M1,
+                  status: "ready" as const,
+                  access: "full-access" as const,
+                  grantExpiresAt: null,
+                },
               ],
               projectWorkerMachine: null,
             }),
@@ -493,7 +498,9 @@ it.effect("delegate_task says when this machine is busy and which machine is fre
     const started = yield* busy.call("delegate_task", { task: "x" });
     expect(started).toMatchObject({ taskId: "node-1" });
     expect(String(started.loadNote)).toContain("M5 is busy (high CPU load (1.20/core)).");
-    expect(String(started.loadNote)).toContain("Free now, with this project and allowing workers from here: M1.");
+    expect(String(started.loadNote)).toContain(
+      "Free now, with this project and allowing workers from here: M1.",
+    );
   });
 });
 
