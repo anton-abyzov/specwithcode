@@ -139,6 +139,7 @@ export function shouldShowInstanceBadge(
 /** The agent harness a driver runs, as people know it ("Claude Code", not "Claude"). */
 const PROVIDER_HARNESS_NAMES: Partial<Record<string, string>> = {
   claudeAgent: "Claude Code",
+  cursor: "Grok Build",
   acpRegistry: "ACP agent",
 };
 
@@ -160,5 +161,9 @@ export function providerInstanceAccountLabel(entry: {
   readonly displayName: string;
 }): string {
   const suffix = isDefaultProviderInstance(entry) ? " (default)" : "";
-  return `${providerHarnessName(entry.driverKind)} · account: ${entry.displayName}${suffix}`;
+  // A name that already says "account" ("Grok Build (Cursor account)") is not labelled twice.
+  const account = /\baccount\b/iu.test(entry.displayName)
+    ? entry.displayName
+    : `account: ${entry.displayName}`;
+  return `${providerHarnessName(entry.driverKind)} · ${account}${suffix}`;
 }

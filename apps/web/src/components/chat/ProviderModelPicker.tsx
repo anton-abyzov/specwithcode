@@ -357,12 +357,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     triggerEntry && showInstanceBadge && !accountTag
       ? providerInstanceAccountLabel(triggerEntry)
       : null;
+  // The label already names the harness, so the chip's provider part is left out.
+  const labelWithAccount =
+    parts && badgeAccountLabel ? `${parts.model} · ${badgeAccountLabel}` : currentLabel;
   const tooltipName = parts
     ? accountTag
       ? `${currentLabel} · ${accountTag}`
-      : badgeAccountLabel
-        ? `${currentLabel} · ${badgeAccountLabel}`
-        : currentLabel
+      : labelWithAccount
     : badgeAccountLabel
       ? `${triggerName} · ${badgeAccountLabel}`
       : triggerName;
@@ -379,11 +380,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   // The name stays short (model, what is left, the window); the description has the rest.
   const chipAriaLabel =
     parts || stateCopy
-      ? `Model: ${currentLabel}${accountTag ? `, ${accountTag} account` : ""}${badgeAccountLabel ? `, ${badgeAccountLabel}` : ""}${stateAria ?? ""}${selectedUsageLabel ? `, ${selectedUsageLabel}` : ""}. Change model`
+      ? `Model: ${badgeAccountLabel ? `${parts ? parts.model : currentLabel}, ${badgeAccountLabel}` : currentLabel}${accountTag ? `, ${accountTag} account` : ""}${stateAria ?? ""}${selectedUsageLabel ? `, ${selectedUsageLabel}` : ""}. Change model`
       : undefined;
+  // A host's own name gains the usage and, when the badge shows, the harness and account.
+  const hostExtras = [selectedUsageLabel, badgeAccountLabel].filter(Boolean).join(", ");
   const hostAriaLabel =
-    props.triggerAriaLabel && selectedUsageLabel
-      ? props.triggerAriaLabel.replace(/\.? Change model$/, `, ${selectedUsageLabel}. Change model`)
+    props.triggerAriaLabel && hostExtras
+      ? /\.? Change model$/.test(props.triggerAriaLabel)
+        ? props.triggerAriaLabel.replace(/\.? Change model$/, `, ${hostExtras}. Change model`)
+        : `${props.triggerAriaLabel}, ${hostExtras}`
       : props.triggerAriaLabel;
 
   // The chip's tooltip and the usage ring's both say whose account it is.
@@ -394,7 +399,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   ) : null;
   const tooltip = state ? (
     <ModelStateTip
-      current={currentLabel}
+      current={labelWithAccount}
       currentNote={selectedUsageText ? ` · ${selectedUsageText}` : null}
       account={accountLine}
       state={state}
@@ -426,7 +431,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     hostAriaLabel ??
     chipAriaLabel ??
     allModelNames ??
-    (selectedUsageLabel ? `${triggerName}, ${selectedUsageLabel}` : undefined);
+    (selectedUsageLabel || badgeAccountLabel
+      ? [triggerName, badgeAccountLabel, selectedUsageLabel].filter(Boolean).join(", ")
+      : undefined);
   const chipWidthClass = cn(
     props.compact
       ? "max-w-42 shrink-0"

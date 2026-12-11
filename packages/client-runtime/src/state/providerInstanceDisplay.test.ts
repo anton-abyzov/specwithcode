@@ -186,4 +186,21 @@ describe("providerInstanceAccountLabel", () => {
       }),
     ).toBe("Codex · account: Codex Personal");
   });
+
+  it("names Grok Build and ACP agents without saying account twice", () => {
+    expect(
+      providerInstanceAccountLabel({
+        instanceId: "cursor",
+        driverKind: ProviderDriverKind.make("cursor"),
+        displayName: "Grok Build (Cursor account)",
+      }),
+    ).toBe("Grok Build · Grok Build (Cursor account) (default)");
+    expect(
+      providerInstanceAccountLabel({
+        instanceId: "copilot_work",
+        driverKind: acpRegistry,
+        displayName: "Copilot Work",
+      }),
+    ).toBe("ACP agent · account: Copilot Work");
+  });
 });

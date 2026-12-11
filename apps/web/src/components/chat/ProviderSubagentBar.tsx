@@ -96,7 +96,7 @@ function StatusGlyph({ tone }: { tone: ProviderSubagentStatusTone }) {
 export function ProviderSubagentBar(props: {
   /** The provider running the subagent; a generic glyph while its catalog loads. */
   readonly provider: ProviderInstanceEntry | null;
-  /** Several accounts on this provider: badge the glyph, as the composer does. */
+  /** `shouldShowInstanceBadge`: a non-default account the logo alone cannot tell apart. */
   readonly showInstanceBadge: boolean;
   readonly modelLabel: string;
   /** Reasoning effort as the composer names it, when the subagent has one. */

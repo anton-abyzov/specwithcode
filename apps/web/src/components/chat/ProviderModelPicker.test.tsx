@@ -281,6 +281,42 @@ describe("Weave picker button", () => {
     expect(fallback).not.toContain(">CL<");
     expect(fallback).toContain('aria-label="Model: Fable 5.2. Change model"');
     const work = chip("claude_work", true);
+    // The composer passes its provider part; the label already names the harness.
+    const withProvider = renderToStaticMarkup(
+      <ProviderModelPicker
+        activeInstanceId={ProviderInstanceId.make("claude_work")}
+        model="claude-fable-5-2"
+        lockedProvider={null}
+        instanceEntries={[
+          claude("claudeAgent", "Claude", false),
+          claude("claude_work", "Claude Work", true),
+        ]}
+        modelOptionsByInstance={new Map()}
+        triggerParts={{ provider: "Claude Code", model: "Fable 5.2" }}
+        onInstanceModelChange={() => {}}
+      />,
+    );
+    expect(withProvider).toContain(
+      'aria-label="Model: Fable 5.2, Claude Code · account: Claude Work. Change model"',
+    );
+    // A host's own accessible name gains the account too.
+    const hosted = renderToStaticMarkup(
+      <ProviderModelPicker
+        activeInstanceId={ProviderInstanceId.make("claude_work")}
+        model="claude-fable-5-2"
+        lockedProvider={null}
+        instanceEntries={[
+          claude("claudeAgent", "Claude", false),
+          claude("claude_work", "Claude Work", true),
+        ]}
+        modelOptionsByInstance={new Map()}
+        triggerAriaLabel="Coordinator model: Fable 5.2. Change model"
+        onInstanceModelChange={() => {}}
+      />,
+    );
+    expect(hosted).toContain(
+      'aria-label="Coordinator model: Fable 5.2, Claude Code · account: Claude Work. Change model"',
+    );
     expect(work).toContain(">CW<");
     expect(work).toContain(
       'aria-label="Model: Fable 5.2, Claude Code · account: Claude Work. Change model"',

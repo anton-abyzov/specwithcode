@@ -33,15 +33,22 @@ export function resolveThreadProviderInstance(
   const instanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
   const snapshot = providers.find((provider) => provider.instanceId === instanceId);
   if (!snapshot) return null;
+  // ACP agents share one driver; their registry icon tells them apart.
+  const agentKey = (provider: ThreadListProvider) =>
+    provider.driver === "acpRegistry" ? (provider.iconUrl ?? provider.instanceId) : undefined;
   const entry = {
     instanceId: snapshot.instanceId,
     driverKind: snapshot.driver,
+    acpRegistryAgentId: agentKey(snapshot),
     displayName: resolveProviderInstanceDisplayName(snapshot),
     accentColor: normalizeProviderAccentColor(snapshot.accentColor),
   };
   const showBadge = shouldShowInstanceBadge(
     entry,
-    providers.map((provider) => ({ driverKind: provider.driver })),
+    providers.map((provider) => ({
+      driverKind: provider.driver,
+      acpRegistryAgentId: agentKey(provider),
+    })),
   );
   return {
     driverKind: entry.driverKind,

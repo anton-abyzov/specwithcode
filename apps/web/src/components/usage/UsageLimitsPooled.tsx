@@ -83,13 +83,11 @@ function AccountAvatar({
         // Same rule as the composer: the default instance is what a bare logo means (1798).
         showBadge={
           Boolean(account.displayName) &&
-          !(
-            "instanceId" in account.redeem.input &&
-            isDefaultProviderInstance({
-              instanceId: account.redeem.input.instanceId,
-              driverKind: account.driver,
-            })
-          )
+          "instanceId" in account.redeem.input &&
+          !isDefaultProviderInstance({
+            instanceId: account.redeem.input.instanceId,
+            driverKind: account.driver,
+          })
         }
         indicatorBackground="var(--popover)"
         className={cn("size-5", className)}

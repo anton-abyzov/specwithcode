@@ -421,6 +421,21 @@ function terminalProcessLabel(count: number): string {
   return `${count} terminal ${count === 1 ? "process" : "processes"} running`;
 }
 
+/**
+ * The row's provider icon hides from screen readers, so when it carries the
+ * account badge the row's own name says which harness and account it is (1798).
+ */
+function sidebarRowAccountLabel(
+  thread: SidebarThreadSummary,
+  providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>,
+): string | null {
+  const stack = resolveThreadProviderStack(thread);
+  const entry = providerEntryByInstanceId.get(stack[stack.length - 1]!) ?? null;
+  return entry !== null && shouldShowInstanceBadge(entry, providerEntryByInstanceId.values())
+    ? providerInstanceAccountLabel(entry)
+    : null;
+}
+
 function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>;
@@ -1703,6 +1718,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
     statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
+    accountLabel: sidebarRowAccountLabel(thread, props.providerEntryByInstanceId),
   });
 
   const title =
@@ -2291,6 +2307,7 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
+    accountLabel: sidebarRowAccountLabel(thread, props.providerEntryByInstanceId),
   });
   const threadRef = useMemo(
     () => scopeThreadRef(thread.environmentId, thread.id),

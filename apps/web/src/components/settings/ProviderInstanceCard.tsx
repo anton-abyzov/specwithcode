@@ -40,7 +40,11 @@ import {
 } from "@specweave-studio/shared/model";
 import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { isDefaultProviderInstance, normalizeProviderAccentColor } from "../../providerInstances";
+import {
+  normalizeProviderAccentColor,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
@@ -533,6 +537,8 @@ interface ProviderInstanceCardProps {
   readonly instance: ProviderInstanceConfig;
   readonly driverOption: DriverOption | undefined;
   readonly liveProvider: ServerProvider | undefined;
+  /** Every provider instance on this machine, so the badge follows the composer's rule (1798). */
+  readonly instanceSiblings?: ReadonlyArray<ProviderInstanceEntry> | undefined;
   readonly mode: "list" | "editor";
   readonly selected?: boolean | undefined;
   readonly onSelect?: (() => void) | undefined;
@@ -604,6 +610,7 @@ const EMPTY_ACP_PROJECTS: NonNullable<ProviderInstanceCardProps["acpProjects"]> 
  */
 export function ProviderInstanceCard({
   instanceId,
+  instanceSiblings,
   instance,
   driverOption,
   liveProvider,
@@ -784,30 +791,36 @@ export function ProviderInstanceCard({
     updateEnvironment(providerEnvironmentWithoutNames(instance.environment, new Set([field.name])));
   };
 
+  const titleIconAgentId =
+    readConfigString(instance.config, "source") !== "local"
+      ? (readConfigString(instance.config, "agentId") ?? undefined)
+      : (localAcpAgentIdForCommand(
+          readConfigString(instance.config, "agentId"),
+          readConfigString(instance.config, "commandPath"),
+        ) ?? undefined);
+  // Same rule as the composer: never on the default instance, and only when the logo is ambiguous (1798).
+  const titleIconBadge = shouldShowInstanceBadge(
+    {
+      instanceId,
+      driverKind: driverKind ?? instance.driver,
+      accentColor,
+      acpRegistryAgentId: titleIconAgentId,
+    },
+    instanceSiblings ?? [],
+  );
   const titleIconNode = (
     <ProviderInstanceIcon
       driverKind={driverKind ?? instance.driver}
       displayName={displayName}
       accentColor={accentColor}
-      acpRegistryAgentId={
-        readConfigString(instance.config, "source") !== "local"
-          ? (readConfigString(instance.config, "agentId") ?? undefined)
-          : (localAcpAgentIdForCommand(
-              readConfigString(instance.config, "agentId"),
-              readConfigString(instance.config, "commandPath"),
-            ) ?? undefined)
-      }
+      acpRegistryAgentId={titleIconAgentId}
       acpRegistryIconUrl={
         readConfigString(instance.config, "source") === "local"
           ? undefined
           : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
       }
       openModelPreset={openModelPresetOfEnvironment(instance.environment)?.id}
-      // Same rule as the composer: the default instance is what a bare logo means (1798).
-      showBadge={
-        Boolean(accentColor) &&
-        !isDefaultProviderInstance({ instanceId, driverKind: driverKind ?? instance.driver })
-      }
+      showBadge={titleIconBadge}
       className="size-5"
       iconClassName="size-4 text-foreground/80"
       badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
