@@ -11,7 +11,9 @@ const words = (name: string) => withoutParenthetical(name).split(/\s+/u).filter(
 const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Which product an instance is: two Copilot accounts share one, Claude and Codex do not. */
-function brandOf(entry: LabelEntry): string {
+export function providerBrand(
+  entry: Pick<LabelEntry, "instanceId" | "driverKind" | "displayName" | "acpRegistryAgentId">,
+): string {
   if (entry.driverKind !== "acpRegistry") return entry.driverKind;
   return entry.acpRegistryAgentId ?? words(entry.displayName)[0]?.toLowerCase() ?? entry.instanceId;
 }
@@ -29,7 +31,7 @@ export function providerShortLabels(
 ): ReadonlyMap<ProviderInstanceId, string> {
   const byBrand = new Map<string, LabelEntry[]>();
   for (const entry of entries) {
-    const brand = brandOf(entry);
+    const brand = providerBrand(entry);
     byBrand.set(brand, [...(byBrand.get(brand) ?? []), entry]);
   }
   const labels = new Map<ProviderInstanceId, string>();
@@ -73,12 +75,13 @@ export function providerColumnLabels(
   entries: ReadonlyArray<LabelEntry>,
 ): ReadonlyMap<ProviderInstanceId, string> {
   const counts = new Map<string, number>();
-  for (const entry of entries) counts.set(brandOf(entry), (counts.get(brandOf(entry)) ?? 0) + 1);
+  for (const entry of entries)
+    counts.set(providerBrand(entry), (counts.get(providerBrand(entry)) ?? 0) + 1);
   const short = providerShortLabels(entries);
   return new Map(
     entries.map((entry) => [
       entry.instanceId,
-      (counts.get(brandOf(entry)) ?? 0) > 1
+      (counts.get(providerBrand(entry)) ?? 0) > 1
         ? (short.get(entry.instanceId) ?? entry.displayName)
         : entry.displayName,
     ]),
@@ -99,8 +102,8 @@ export function chipAccountTag(
   );
   const entry = signedIn.find((candidate) => candidate.instanceId === instanceId);
   if (!entry) return null;
-  const brand = brandOf(entry);
-  const twins = signedIn.filter((candidate) => brandOf(candidate) === brand);
+  const brand = providerBrand(entry);
+  const twins = signedIn.filter((candidate) => providerBrand(candidate) === brand);
   if (twins.length < 2) return null;
   const tag = providerShortLabels(twins).get(instanceId) ?? null;
   // Names that read alike fall back to the whole name: too long for a chip.
