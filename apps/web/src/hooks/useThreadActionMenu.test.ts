@@ -19,6 +19,8 @@ function deferred<T>() {
 
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
+  missing: false,
+  pinnedAt: null as string | null,
   effects: [] as string[],
   completed: deferred<void>(),
   show: vi.fn<
@@ -63,16 +65,20 @@ vi.mock("../state/entities", () => ({
   readEnvironmentSupportsSettlement: () => true,
   readEnvironmentSupportsSnooze: () => true,
   readEnvironmentSupportsTitleRegeneration: () => true,
-  readThreadShell: () => ({
-    id: "thread",
-    environmentId: "secondary",
-    projectId: "project",
-    title: "Thread",
-    branch: "main",
-    worktreePath: null,
-    runtime: null,
-    latestRun: null,
-  }),
+  readThreadShell: () =>
+    state.missing
+      ? null
+      : {
+          id: "thread",
+          environmentId: "secondary",
+          projectId: "project",
+          title: "Thread",
+          branch: "main",
+          worktreePath: null,
+          runtime: null,
+          latestRun: null,
+          pinnedAt: state.pinnedAt,
+        },
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
   useServerConfigs: () => new Map(),
 }));
@@ -175,6 +181,8 @@ const createMenu = () =>
 
 beforeEach(() => {
   state.granted = new Set(["primary"]);
+  state.missing = false;
+  state.pinnedAt = null;
   state.effects = [];
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
@@ -283,5 +291,51 @@ describe("thread menu project window", () => {
     expect(open).toHaveBeenCalledExactlyOnceWith({ projectKey: "project" });
     // The current window stays where it is.
     expect(state.effects).toEqual(["open-project-window"]);
+  });
+});
+
+describe("a list row's menu", () => {
+  const row = {
+    environmentId: EnvironmentId.make("secondary"),
+    threadId: ThreadId.make("thread"),
+  };
+  // The pane's one menu: bound to no thread, and with no title editor to rename in.
+  const createListMenu = () =>
+    useThreadActionMenu({ threadRef: null, projectCwd: "/project", onStartRename: () => {} });
+  const shownIds = () => state.show.mock.calls[0]![0].map((item) => item.id);
+
+  it("opens for the row's thread, at the pointer, without Rename", () => {
+    expect(createListMenu().openMenuFor(row, position)).toBe(true);
+    expect(state.show.mock.calls[0]![1]).toEqual(position);
+    expect(shownIds()).toContain("pin");
+    expect(shownIds()).not.toContain("rename");
+  });
+
+  it("offers Unpin on a pinned thread and unpins that thread", async () => {
+    state.granted.add("secondary");
+    state.pinnedAt = "2026-12-01T00:00:00Z";
+    state.show.mockResolvedValue("unpin");
+    createListMenu().openMenuFor(row, position);
+    expect(shownIds()).toContain("unpin");
+    expect(shownIds()).not.toContain("pin");
+    await state.completed.promise;
+    expect(state.effects).toEqual(["confirmAndUnpinThread"]);
+  });
+
+  it("opens nothing for a thread the live list does not hold", () => {
+    state.missing = true;
+    expect(createListMenu().openMenuFor(row, position)).toBe(false);
+    expect(state.show).not.toHaveBeenCalled();
+  });
+
+  it("lets a row unpin only where the thread's own machine grants changes", () => {
+    expect(createListMenu().canUnpin(row)).toBe(false);
+    state.granted.add("secondary");
+    expect(createListMenu().canUnpin(row)).toBe(true);
+  });
+
+  it("opens nothing from the heading's opener while it is bound to no thread", () => {
+    createListMenu().openMenu(position);
+    expect(state.show).not.toHaveBeenCalled();
   });
 });

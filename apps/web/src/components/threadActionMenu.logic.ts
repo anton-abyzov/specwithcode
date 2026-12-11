@@ -181,6 +181,8 @@ export interface ThreadActionMenuState {
   readonly titleLocked?: boolean;
   /** A thread heading's own menu: it renames any thread, so Rename stays on a locked title. */
   readonly renameFromHeading?: boolean;
+  /** A list row has no title editor of its own: Rename stays with the open thread's heading. */
+  readonly renameUnavailable?: boolean;
   /** Archive rejects a thread with an attached provider, so disable it here rather than let the action fail. */
   readonly isRunning: boolean;
   /**
@@ -249,12 +251,14 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const offersRename = !state.titleLocked || state.renameFromHeading === true;
+  const offersRename =
+    state.renameUnavailable !== true && (!state.titleLocked || state.renameFromHeading === true);
   const say = paneWords(state.isPersonal);
   const offersProjectMove =
     !state.isPersonal &&
     state.supports.projectMove === true &&
     state.moveToProjectBlockedReason !== undefined;
+  const offersRegenerate = state.supports.titleRegeneration && !state.titleLocked;
   const handoff = state.isPersonal ? undefined : state.handoff;
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.branch
@@ -320,13 +324,15 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.supports.titleRegeneration && !state.titleLocked
+    ...(offersRegenerate
       ? [
           {
             id: "regenerate-title" as const,
             label: state.isRegeneratingTitle ? "Regenerating…" : "Regenerate title",
             icon: "refresh-cw",
             disabled: state.isRegeneratingTitle,
+            // Without Rename it opens the title group.
+            ...(offersRename ? {} : { separatorBefore: true }),
           },
         ]
       : []),
@@ -334,7 +340,7 @@ export function buildThreadActionMenuItems(
       id: "mark-unread",
       label: "Mark unread",
       icon: "mail-open",
-      ...(offersRename ? {} : { separatorBefore: true }),
+      ...(offersRename || offersRegenerate ? {} : { separatorBefore: true }),
     },
     ...(state.projectFilter
       ? [

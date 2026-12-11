@@ -59,9 +59,9 @@ const server = await createServer({
           ? NodePath.join(app, "src", source.slice(2))
           : source.startsWith(".")
             ? NodePath.resolve(NodePath.dirname(importer), source)
-            : // The "~" alias may already have made this one absolute; left real, it
-              // imports this fixture's session stub back while that stub loads.
-              source.replace(/\.(tsx?|jsx?)$/, "") === NodePath.join(app, "src/state/server")
+            : // The "~" alias may already have made this one absolute; left real, a stubbed
+              // module would load beside its stub and ask it for exports it does not have.
+              source.startsWith(NodePath.join(app, "src") + NodePath.sep)
               ? source
               : null;
         if (target === null) return;

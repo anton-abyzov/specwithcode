@@ -105,6 +105,8 @@ import { useProjectThreadIncrementProgress } from "../../../studio/useThreadIncr
 import { useSidebarThreadPlans } from "../../sidebar/SidebarPlanProgress";
 import { ProjectPaneBar, type ProjectPaneBarProps } from "./ProjectPaneBar";
 import { Tip } from "./Tip";
+import { ThreadRowRequests } from "./ThreadRowRequests";
+import { ThreadUnpinButton, threadRowMenuHandlers } from "./threadRowMenu";
 import { UnplannedThreadChip, UnplannedThreadsFilter } from "./UnplannedThreads";
 import { useUnplannedNotice } from "../../../studio/unplannedNotice";
 import { HandoffRowAction, HandoffRowBadge } from "../../handoff/HandoffBadge";
@@ -190,6 +192,12 @@ export function ThreadsPane({
   resolveBlockedReason?: (thread: EnvironmentThreadShell) => string | null;
   machineLabels?: ReadonlyMap<string, string>;
   onToggleResolved: (thread: EnvironmentThreadShell) => void;
+  /** Opens a row's own thread menu; false when none opened, so the right-click keeps its default. */
+  onThreadMenu?: (thread: EnvironmentThreadShell, position: { x: number; y: number }) => boolean;
+  /** Unpins a pinned topic from its row. */
+  onUnpin?: (thread: EnvironmentThreadShell) => void;
+  /** Whether the thread's own machine lets this window unpin it; without it, `canChange`. */
+  canUnpinThread?: (thread: EnvironmentThreadShell) => boolean;
   /**
    * Anything the project has to say above the list, such as a failed archive load. It
    * receives the machine filter, so per-machine notices such as remote workers follow it.
@@ -1209,6 +1217,10 @@ export function ThreadsPane({
                           data-attention={group === "Needs you" ? "" : undefined}
                           data-thread-id={thread.id}
                           data-thread-environment={thread.environmentId}
+                          {...threadRowMenuHandlers(
+                            props.onThreadMenu &&
+                              ((position) => props.onThreadMenu!(thread, position)),
+                          )}
                         >
                           <button
                             type="button"
@@ -1371,6 +1383,15 @@ export function ThreadsPane({
                               props.onOpen(threadId, environmentId)
                             }
                           />
+                          {props.personal && props.onUnpin && thread.pinnedAt != null ? (
+                            <ThreadUnpinButton
+                              label={say("Unpin thread")}
+                              disabled={
+                                hostOffline || !(props.canUnpinThread?.(thread) ?? props.canChange)
+                              }
+                              onUnpin={() => props.onUnpin?.(thread)}
+                            />
+                          ) : null}
                           <Tip label={resolveBlocked ?? `${action} ${thread.title}`}>
                             <button
                               type="button"
@@ -1410,46 +1431,11 @@ export function ThreadsPane({
                             </button>
                           </Tip>
                         </article>
-                        {(() => {
-                          const root = props.attention?.roots.find(
-                            (root) =>
-                              root.thread.id === thread.id &&
-                              root.thread.environmentId === thread.environmentId,
-                          );
-                          const children =
-                            root?.actions.filter((action) => action.threadId !== thread.id) ?? [];
-                          if (!children.length) return null;
-                          return (
-                            <details className="w-full px-4 pb-2 text-xs" data-attention-requests>
-                              <summary className="cursor-pointer">
-                                {children.length} {children.length === 1 ? "request" : "requests"}{" "}
-                                from subagents
-                              </summary>
-                              <ul>
-                                {children.map((request) => (
-                                  <li key={request.key}>
-                                    <button
-                                      type="button"
-                                      className="py-1 text-left underline"
-                                      data-request-id={request.requestId}
-                                      onClick={() =>
-                                        (props.onOpenAction ?? props.onOpen)(
-                                          request.threadId as ThreadId,
-                                          request.environmentId as EnvironmentId,
-                                          request.reason,
-                                        )
-                                      }
-                                    >
-                                      {attentionActionWord(request.reason)} ·{" "}
-                                      {request.title || "Subagent"}. Open{" "}
-                                      {request.reason === "message" ? "message" : "request"}
-                                    </button>
-                                  </li>
-                                ))}
-                              </ul>
-                            </details>
-                          );
-                        })()}
+                        <ThreadRowRequests
+                          attention={props.attention}
+                          thread={thread}
+                          onOpen={props.onOpenAction ?? props.onOpen}
+                        />
                       </div>
                     );
                   })}

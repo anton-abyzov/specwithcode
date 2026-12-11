@@ -101,6 +101,10 @@ const render = (
       | "remoteWorkerCount"
       | "renderNotice"
       | "attention"
+      | "canChange"
+      | "onThreadMenu"
+      | "onUnpin"
+      | "canUnpinThread"
     >
   > = {},
 ) =>
@@ -617,6 +621,150 @@ describe("a held queue alone", () => {
     expect(held.textContent).toContain("Queue held");
     expect(container.querySelector(".sws-threads-head [role=status]")!.textContent).toContain(
       "Nothing needs you",
+    );
+  });
+});
+
+describe("a row's own menu and pin", () => {
+  const row = (id: string) => container.querySelector<HTMLElement>(`[data-thread-id="${id}"]`)!;
+  const rightClick = (target: Element, button = 2) => {
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button,
+      clientX: 40,
+      clientY: 60,
+    });
+    act(() => void target.dispatchEvent(event));
+    return event;
+  };
+  const press = (target: Element, init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    act(() => void target.dispatchEvent(event));
+    return event;
+  };
+  const taxes = thread("taxes", "Taxes", "2026-11-03T00:00:00Z");
+
+  it("opens the thread menu at the pointer instead of the system menu", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const event = rightClick(row("a").querySelector(".sws-thread-open strong")!);
+    expect(onThreadMenu).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), {
+      x: 40,
+      y: 60,
+    });
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("keeps the default menu when no thread menu opened", () => {
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu: () => false });
+    expect(rightClick(row("a")).defaultPrevented).toBe(false);
+    expect(
+      press(row("a").querySelector(".sws-thread-open")!, { key: "ContextMenu" }),
+    ).toHaveProperty("defaultPrevented", false);
+  });
+
+  it.each([
+    ["the Menu key", { key: "ContextMenu" }],
+    ["Shift+F10", { key: "F10", shiftKey: true }],
+  ])("opens the thread menu from %s on a focused row", (_name, init) => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const event = press(row("a").querySelector(".sws-thread-open")!, init);
+    expect(onThreadMenu).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("leaves other keys and plain F10 alone", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    expect(press(open, { key: "F10" }).defaultPrevented).toBe(false);
+    expect(press(open, { key: "Enter" }).defaultPrevented).toBe(false);
+    expect(onThreadMenu).not.toHaveBeenCalled();
+  });
+
+  it("opens one menu when the key sends its own contextmenu event too", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    press(open, { key: "ContextMenu" });
+    // The key's own event carries no mouse button.
+    const echo = rightClick(open, 0);
+    expect(onThreadMenu).toHaveBeenCalledTimes(1);
+    expect(echo.defaultPrevented).toBe(true);
+    // A right-click straight after is the person's, and opens.
+    rightClick(open);
+    expect(onThreadMenu).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a held key and other modifiers", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    press(open, { key: "ContextMenu", repeat: true });
+    press(open, { key: "F10", shiftKey: true, metaKey: true });
+    press(open, { key: "F10", shiftKey: true, ctrlKey: true });
+    expect(onThreadMenu).not.toHaveBeenCalled();
+  });
+
+  it("follows the topic's own machine for its pin", () => {
+    const away = { ...taxes, id: "away", environmentId: "m1" } as typeof taxes;
+    render(true, [taxes, away], false, {
+      onUnpin: vi.fn(),
+      canChange: false,
+      canUnpinThread: (thread) => thread.environmentId === "m1",
+    });
+    const pinOf = (id: string) =>
+      row(id).querySelector<HTMLButtonElement>(".sws-thread-pin-action")!;
+    expect(pinOf("taxes").disabled).toBe(true);
+    expect(pinOf("away").disabled).toBe(false);
+  });
+
+  it("leaves a dialog its row opened to its own menu", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    // A portal's events reach the row through React though its nodes live elsewhere.
+    const article = row("a");
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    const handlers = Object.entries(article).find(([key]) =>
+      key.startsWith("__reactProps$"),
+    )![1] as {
+      onContextMenu: (event: unknown) => void;
+      onKeyDown: (event: unknown) => void;
+    };
+    const preventDefault = vi.fn();
+    handlers.onContextMenu({ currentTarget: article, target: outside, preventDefault });
+    handlers.onKeyDown({
+      currentTarget: article,
+      target: outside,
+      key: "ContextMenu",
+      preventDefault,
+    });
+    expect(onThreadMenu).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+    outside.remove();
+  });
+
+  it("unpins a pinned topic from its row in one click", () => {
+    const onUnpin = vi.fn();
+    render(true, [taxes, thread("trip", "Trip")], false, { onUnpin });
+    expect(container.querySelector('[data-group="Pinned"]')?.contains(row("taxes"))).toBe(true);
+    const unpin = row("taxes").querySelector<HTMLButtonElement>(".sws-thread-pin-action")!;
+    expect(unpin.getAttribute("aria-label")).toBe("Unpin topic");
+    act(() => unpin.click());
+    expect(onUnpin).toHaveBeenCalledWith(expect.objectContaining({ id: "taxes" }));
+    expect(onToggleResolved).not.toHaveBeenCalled();
+    expect(row("trip").querySelector(".sws-thread-pin-action")).toBeNull();
+  });
+
+  it("shows no pin in a project's threads, and disables it where topics cannot change", () => {
+    render(false, [taxes], false, { onUnpin: vi.fn() });
+    expect(row("taxes").querySelector(".sws-thread-pin-action")).toBeNull();
+    render(true, [taxes], false, { onUnpin: vi.fn(), canChange: false });
+    expect(row("taxes").querySelector<HTMLButtonElement>(".sws-thread-pin-action")?.disabled).toBe(
+      true,
     );
   });
 });

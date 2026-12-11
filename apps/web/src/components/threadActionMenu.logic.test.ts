@@ -129,6 +129,18 @@ describe("buildThreadActionMenuItems", () => {
     expect(markUnread?.separatorBefore).toBe(true);
   });
 
+  it("leaves rename out of a list row's menu, and keeps regenerate", () => {
+    const state = { ...baseState, renameUnavailable: true };
+    expect(ids(state)).not.toContain("rename");
+    expect(ids(state)).toContain("regenerate-title");
+    // The divider opens the title group once, at Regenerate, not after it.
+    const items = buildThreadActionMenuItems(state);
+    expect(items.find((item) => item.id === "regenerate-title")?.separatorBefore).toBe(true);
+    expect(items.find((item) => item.id === "mark-unread")?.separatorBefore).not.toBe(true);
+    // Even where a heading would rename a locked title.
+    expect(ids({ ...state, titleLocked: true, renameFromHeading: true })).not.toContain("rename");
+  });
+
   it("offers rename, not regenerate, from a coordinator-named thread's heading", () => {
     const state = { ...baseState, titleLocked: true, renameFromHeading: true };
     expect(ids(state)).toContain("rename");
