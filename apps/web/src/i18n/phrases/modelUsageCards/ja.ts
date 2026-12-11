@@ -17,4 +17,9 @@ export const modelUsageCardsJa: PhraseCatalog = {
   "Could not read usage": "使用量を読み取れませんでした",
   "No usage reading yet": "使用量はまだ取得していません",
   "{name} does not report its sign-in": "{name} はサインイン状態を提供しません",
+  "Per token": "トークン課金",
+  "no plan limit to show": "表示できるプラン上限なし",
+  "{name} reports no plan usage to Persi": "{name} はプランの使用量を Persi に報告しません",
+  "Billed per use. Persi never picks this source by itself.":
+    "使用量に応じて課金されます。Persi がこのソースを自動で選ぶことはありません。",
 };

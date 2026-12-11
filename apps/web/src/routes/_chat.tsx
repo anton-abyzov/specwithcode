@@ -1,10 +1,13 @@
 import { AuthPreviewOperateScope } from "@specweave-studio/contracts";
 import { Outlet, createFileRoute, redirect, useNavigate, useParams } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
-import { ThreadRouteView } from "../components/ThreadRouteView";
+
+const ThreadRouteView = lazy(() =>
+  import("../components/ThreadRouteView").then((module) => ({ default: module.ThreadRouteView })),
+);
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useHiddenAideThread } from "../studio/hiddenAideRoute";
 import { useLegacySidebarEnabled } from "../hooks/useSettings";
@@ -217,7 +220,15 @@ function ChatRouteLayout() {
   return (
     <>
       <ChatRouteGlobalShortcuts />
-      {threadTarget ? aideHidden ? null : <ThreadRouteView target={threadTarget} /> : <Outlet />}
+      {threadTarget ? (
+        aideHidden ? null : (
+          <Suspense fallback={null}>
+            <ThreadRouteView target={threadTarget} />
+          </Suspense>
+        )
+      ) : (
+        <Outlet />
+      )}
     </>
   );
 }

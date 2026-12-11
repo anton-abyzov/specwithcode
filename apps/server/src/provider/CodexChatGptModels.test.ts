@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
 import { chatGptModels } from "./CodexChatGptModels.ts";
 
 it.effect(
@@ -124,4 +124,53 @@ it.effect("a release this Codex build does not list borrows its line's newest op
     assert.deepEqual(models[0]!.capabilities, newest);
     assert.isNull(models[1]!.capabilities);
   }),
+);
+
+it.effect(
+  "sends client_version and filters models whose minimal_client_version exceeds the running CLI",
+  () =>
+    Effect.gen(function* () {
+      const seenQueries: string[] = [];
+      const http = HttpClient.make((request) =>
+        Effect.sync(() => {
+          seenQueries.push(UrlParams.toString(request.urlParams));
+          return HttpClientResponse.fromWeb(
+            request,
+            new Response(
+              JSON.stringify({
+                models: [
+                  {
+                    slug: "gpt-6.2-astra",
+                    display_name: "GPT-6.2-Astra",
+                    visibility: "list",
+                    minimal_client_version: "0.166.0",
+                  },
+                  {
+                    slug: "gpt-6.3-astra",
+                    display_name: "GPT-6.3-Astra",
+                    visibility: "list",
+                    minimal_client_version: "0.177.0",
+                  },
+                ],
+              }),
+            ),
+          );
+        }),
+      );
+      const older = yield* chatGptModels("token", [], "0.172.0").pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      assert.deepEqual(
+        older.map((model) => model.slug),
+        ["gpt-6.2-astra"],
+      );
+      const newer = yield* chatGptModels("token", [], "v0.177.1").pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      assert.deepEqual(
+        newer.map((model) => model.slug),
+        ["gpt-6.2-astra", "gpt-6.3-astra"],
+      );
+      assert.deepEqual(seenQueries, ["client_version=0.172.0", "client_version=0.177.1"]);
+    }),
 );

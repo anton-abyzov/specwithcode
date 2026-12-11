@@ -308,6 +308,26 @@ export function laneEntryLabel(
   return `${providerLabel(provider, selection.instanceId)} · ${findModel(provider, selection.model)?.name ?? selection.model}`;
 }
 
+/**
+ * Why a configured lane model is absent from `provider.models`: when the local
+ * CLI is behind latest, say so instead of blaming account entitlements.
+ */
+export function unlistedModelReason(
+  provider: Pick<ServerProvider, "version" | "versionAdvisory">,
+): string {
+  if (provider.versionAdvisory?.status === "behind_latest") {
+    const current = (provider.version ?? provider.versionAdvisory.currentVersion)
+      ?.replace(/^v/i, "")
+      .trim();
+    const latest = provider.versionAdvisory.latestVersion?.replace(/^v/i, "").trim();
+    if (current && latest) {
+      return `not listed by installed CLI v${current} (update to v${latest})`;
+    }
+    return "not listed by installed CLI (update available)";
+  }
+  return "not offered by this account";
+}
+
 /** Why a lane entry cannot take a new worker now, or null when it can. */
 export function laneEntryUnavailable(
   selection: ModelSelection,
@@ -324,7 +344,7 @@ export function laneEntryUnavailable(
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   if (provider === undefined) return "not on this machine";
   const model = findModel(provider, selection.model);
-  if (model === undefined) return "not offered by this account";
+  if (model === undefined) return unlistedModelReason(provider);
   const floor = input.policy.minimumTier;
   const tier = modelTier(model);
   if (floor != null && (tier === null || tierRank(tier) < tierRank(floor)))

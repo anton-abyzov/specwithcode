@@ -3,6 +3,7 @@ import { needsYouLabel } from "@specweave-studio/client-runtime/state/projectAtt
 import { answeredRuntimeRequestCopy } from "@specweave-studio/shared/projectAttention";
 import * as DateTime from "effect/DateTime";
 import { environmentShell } from "../../state/shell";
+import { PageHiddenContext } from "../../state/shownPage";
 import { useProjectAttention } from "../../studio/useProjectAttention";
 import { paneWords } from "../../studio/assistantTerms";
 import { hasProjectFolder } from "../../studio/sendToMachine";
@@ -33,7 +34,6 @@ import {
   whenHostReady,
 } from "../../lib/durableComposerDraftBindings";
 import { hostSendFailureText, retryTransientSend } from "../../lib/transientSendRetry";
-import { ProjectCoordinatorDetails } from "./ProjectCoordinatorDetails";
 import { ProjectMachineHandoff } from "./ProjectMachineHandoff";
 import { useMachineHandoffRequest } from "./useMachineHandoffRequest";
 import { FolderCopyBanner } from "./FolderCopyBanner";
@@ -42,7 +42,17 @@ import { OtherMachineAssistantNotice } from "./OtherMachineAssistantNotice";
 import { ProjectPlan } from "./ProjectPlan";
 import { TimelineDetailMenu } from "../chat/TimelineDetailMenu";
 import { CoordinatorSpecweaveCard } from "../chat/CoordinatorSpecweaveCard";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { PanelRightIcon, SettingsIcon } from "lucide-react";
@@ -160,7 +170,6 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { SidebarInset } from "../ui/sidebar";
 import { Button } from "../ui/button";
 import { isElectron } from "../../env";
-import { ProjectWorkspaceSettings } from "./ProjectWorkspaceSettings";
 import { useProjectSettingsDialog } from "./useProjectSettingsDialog";
 import { fileAttachmentStagingLimit } from "../chat/composerAttachmentFiles";
 import { coordinatorRetryMessage, coordinatorRetryFingerprint } from "./coordinatorRecovery";
@@ -243,6 +252,12 @@ import {
   environmentWaitsForReconnectGrace,
   scheduleEnvironmentReconnectWarning,
 } from "../ChatView.logic";
+import { ProjectCoordinatorDetails } from "./ProjectCoordinatorDetails";
+const ProjectWorkspaceSettings = lazy(() =>
+  import("./ProjectWorkspaceSettings").then((module) => ({
+    default: module.ProjectWorkspaceSettings,
+  })),
+);
 const OVERVIEW_OPEN_STORAGE_KEY = "studio:project-overview-open:v1";
 const PANE_TAB_STORAGE_KEY = "studio:project-pane-tab:v1";
 // A tab saved by an older build may be the retired `designs`, which now reads as Artifacts.
@@ -385,8 +400,15 @@ export function ProjectWorkspaceSurface({
   // Every host's threads are read only while one is open in the panel, which may
   // be a subagent or fork of another project's thread; otherwise an update to
   // another project's thread renders nothing here.
+  const pageHidden = useContext(PageHiddenContext);
   const { executionScopes, archived, shells, projectShells, workers, linkTargets } =
-    useProjectThreadInventory(project, iconCheckouts, mainCoordinatorId, true, loadedProjects);
+    useProjectThreadInventory(
+      project,
+      iconCheckouts,
+      mainCoordinatorId,
+      !pageHidden,
+      loadedProjects,
+    );
   // "Open coordinator on X" only where X kept a conversation of its own.
   const checkouts = useMemo(
     () =>
@@ -2062,35 +2084,37 @@ export function ProjectWorkspaceSurface({
               <OtherMachineAssistantNotice machineName={machineName} />
             ) : null}
             {coordinatorDetailsOpen && coordinatorId ? (
-              <ProjectCoordinatorDetails
-                environmentId={project.environmentId}
-                threadId={coordinatorId}
-                error={error}
-                view={coordinatorReviewView}
-                runId={coordinatorReviewView === "activity" ? coordinatorActivityRunId : null}
-                routing={{
-                  coordinatorModelControls,
-                  saveCoordinatorModel,
-                  continueCoordinator: (operation) =>
-                    runAfterSave(() => operation(continuationSelection.selection())),
-                  coordinatorThreadId: coordinatorId,
-                  send: (text, attachments) => routingSend(text, undefined, attachments),
-                  openCoordinator,
-                  openThread: openThreadInPane,
-                  coordinatorQuestion: coordinatorQuestion && {
-                    question: coordinatorQuestion,
-                    composer,
-                    environmentId: project.environmentId,
-                    cwd: project.workspaceRoot ?? undefined,
-                    uploadsSupported,
-                    canAttach: canOperate && connected,
-                    hostReachable: connected,
-                    maxFileBytes,
-                    composerProblem,
-                  },
-                }}
-                onClose={() => setCoordinatorDetailsOpen(false)}
-              />
+              <Suspense fallback={null}>
+                <ProjectCoordinatorDetails
+                  environmentId={project.environmentId}
+                  threadId={coordinatorId}
+                  error={error}
+                  view={coordinatorReviewView}
+                  runId={coordinatorReviewView === "activity" ? coordinatorActivityRunId : null}
+                  routing={{
+                    coordinatorModelControls,
+                    saveCoordinatorModel,
+                    continueCoordinator: (operation) =>
+                      runAfterSave(() => operation(continuationSelection.selection())),
+                    coordinatorThreadId: coordinatorId,
+                    send: (text, attachments) => routingSend(text, undefined, attachments),
+                    openCoordinator,
+                    openThread: openThreadInPane,
+                    coordinatorQuestion: coordinatorQuestion && {
+                      question: coordinatorQuestion,
+                      composer,
+                      environmentId: project.environmentId,
+                      cwd: project.workspaceRoot ?? undefined,
+                      uploadsSupported,
+                      canAttach: canOperate && connected,
+                      hostReachable: connected,
+                      maxFileBytes,
+                      composerProblem,
+                    },
+                  }}
+                  onClose={() => setCoordinatorDetailsOpen(false)}
+                />
+              </Suspense>
             ) : null}
             <div className="contents">
               <h2 className="sr-only">{machinePrivate ? "Persi" : "Coordinator"}</h2>
@@ -2720,33 +2744,35 @@ export function ProjectWorkspaceSurface({
           ) : null}
         </ProjectWorkspaceColumns>
         {tab && snapshot && (
-          <ProjectWorkspaceSettings
-            project={project}
-            coordinatorThreadModel={coordinator?.modelSelection ?? null}
-            iconCheckouts={iconCheckouts}
-            projectKey={projectKey}
-            snapshot={snapshot}
-            initialTab={tab}
-            initialRow={settingsRow}
-            focusName={focusName}
-            onClose={closeSettings}
-            onSaved={query.refresh}
-            onOpenThread={openThread}
-            canOperate={canOperate && connected}
-            accessNotice={
-              !connected
-                ? tx("{machine} is not connected. Changes can be made once it reconnects.", {
-                    machine: machineName,
-                  })
-                : operateAccess === "unknown"
-                  ? "Checking this connection's access…"
-                  : undefined
-            }
-            onDeleted={() => {
-              closeSettings();
-              void navigate({ to: "/" });
-            }}
-          />
+          <Suspense fallback={null}>
+            <ProjectWorkspaceSettings
+              project={project}
+              coordinatorThreadModel={coordinator?.modelSelection ?? null}
+              iconCheckouts={iconCheckouts}
+              projectKey={projectKey}
+              snapshot={snapshot}
+              initialTab={tab}
+              initialRow={settingsRow}
+              focusName={focusName}
+              onClose={closeSettings}
+              onSaved={query.refresh}
+              onOpenThread={openThread}
+              canOperate={canOperate && connected}
+              accessNotice={
+                !connected
+                  ? tx("{machine} is not connected. Changes can be made once it reconnects.", {
+                      machine: machineName,
+                    })
+                  : operateAccess === "unknown"
+                    ? "Checking this connection's access…"
+                    : undefined
+              }
+              onDeleted={() => {
+                closeSettings();
+                void navigate({ to: "/" });
+              }}
+            />
+          </Suspense>
         )}
       </div>
     </SidebarInset>

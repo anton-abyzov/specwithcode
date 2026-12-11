@@ -4,6 +4,8 @@ import { DESKTOP_FEEDBACK_ACTIONS } from "@specweave-studio/contracts";
 import { useSettingsOriginTracker } from "./settings/useSettingsOriginTracker";
 import * as Schema from "effect/Schema";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -38,9 +40,9 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import LegacyThreadSidebar from "./LegacySidebar";
 import { useThreadVisitedMigration } from "../hooks/useThreadVisitedMigration";
-import ThreadSidebar from "./Sidebar";
+const LegacyThreadSidebar = lazy(() => import("./LegacySidebar"));
+const ThreadSidebar = lazy(() => import("./Sidebar"));
 import { DeferredViewerOverlayHost } from "./DeferredViewerOverlayHost";
 import { ViewerOverlayRouteGuard } from "./ViewerOverlayRouteGuard";
 import { LowDiskSpaceBanner } from "./LowDiskSpaceBanner";
@@ -357,9 +359,13 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
           >
             {/* Settings opens as a sheet over the app, so the app sidebar stays. */}
             {legacySidebarEnabled ? (
-              <LegacyThreadSidebar />
+              <Suspense fallback={null}>
+                <LegacyThreadSidebar />
+              </Suspense>
             ) : inboxSidebarEnabled ? (
-              <ThreadSidebar />
+              <Suspense fallback={null}>
+                <ThreadSidebar />
+              </Suspense>
             ) : (
               <StudioSidebar />
             )}

@@ -591,7 +591,7 @@ describe("providerMaintenanceRunner", () => {
       const updateState = result.providers[0]?.updateState;
 
       assert.strictEqual(updateState?.status, "failed");
-      assert.strictEqual(updateState?.message, "Update command exited with code 1.");
+      assert.strictEqual(updateState?.message, "Update command exited with code 1: permission denied");
       assert.include(updateState?.output ?? "", "permission denied");
     }).pipe(
       Effect.provide(
@@ -1099,4 +1099,23 @@ it.effect("maps a ProviderInUseError from the idle check to updateState.inUse", 
       ),
     ),
   );
+});
+
+it("extracts diagnostic lines while skipping npm notice noise", () => {
+  assert.strictEqual(
+    ProviderMaintenanceRunner.extractFailureSummary(
+      "npm notice New major version of npm available!\nnpm warn deprecated foo@1.0.0\nnpm error code EACCES\nnpm error EACCES: permission denied, rename '/usr/local/lib'",
+    ),
+    "npm error code EACCES",
+  );
+  assert.isNull(ProviderMaintenanceRunner.extractFailureSummary("   \n  "));
+});
+
+it("preserves stderr/stdout on maintenanceCommandError", () => {
+  const execErr = Object.assign(new Error("Command failed: npm install"), {
+    stderr: "npm error EACCES: permission denied",
+    stdout: "added 0 packages",
+  });
+  const wrapped = ProviderMaintenanceRunner.maintenanceCommandError(execErr);
+  assert.include(wrapped.output ?? "", "EACCES: permission denied");
 });

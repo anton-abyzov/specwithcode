@@ -159,6 +159,38 @@ describe("ConnectionStorage.makeCatalogStore", () => {
       expect(held).toContain("studio:connection-catalog");
     }),
   );
+
+  it.effect("caches repeated reads and invalidates when another store updates", () =>
+    Effect.gen(function* () {
+      let stored: string | null = null;
+      let reads = 0;
+      const backend: ConnectionStorage.CatalogBackend = {
+        read: Effect.sync(() => {
+          reads += 1;
+          return stored;
+        }),
+        write: (raw) =>
+          Effect.sync(() => {
+            stored = raw;
+          }),
+      };
+      const first = yield* ConnectionStorage.makeCatalogStore(backend);
+      const second = yield* ConnectionStorage.makeCatalogStore(backend);
+
+      yield* first.read;
+      yield* first.read;
+      yield* first.read;
+      expect(reads).toBe(1);
+
+      yield* second.update((document) => ({
+        ...document,
+        disabledEnvironmentIds: [EnvironmentId.make("env-cached")],
+      }));
+      const afterUpdate = yield* first.read;
+      expect(afterUpdate.disabledEnvironmentIds).toEqual(["env-cached"]);
+      expect(reads).toBe(3);
+    }),
+  );
 });
 
 const fixedHandle = (database: IDBDatabase) => ({

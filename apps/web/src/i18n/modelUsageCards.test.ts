@@ -65,6 +65,10 @@ const CARD_PHRASES = [
 ];
 
 const NEW_PHRASES = [
+  "Per token",
+  "no plan limit to show",
+  "{name} reports no plan usage to Persi",
+  "Billed per use. Persi never picks this source by itself.",
   "{percent}% left",
   "{scope}: {percent}% left",
   "resets {time}",
@@ -74,7 +78,6 @@ const NEW_PHRASES = [
   "Balance {amounts}",
   "Balance not reported",
   "too low to run",
-  "billed per token",
   "Not reported by {name}",
   "with this sign-in",
   "Open usage page",

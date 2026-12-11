@@ -17,4 +17,9 @@ export const modelUsageCardsRu: PhraseCatalog = {
   "Could not read usage": "Не удалось прочитать использование",
   "No usage reading yet": "Данных об использовании пока нет",
   "{name} does not report its sign-in": "{name} не сообщает о входе",
+  "Per token": "За токены",
+  "no plan limit to show": "лимита плана нет",
+  "{name} reports no plan usage to Persi": "{name} не сообщает Persi об использовании плана",
+  "Billed per use. Persi never picks this source by itself.":
+    "Оплата за использование. Persi никогда не выбирает этот источник сам.",
 };

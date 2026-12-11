@@ -1,4 +1,8 @@
-import { observeNotificationEpisode } from "../notificationEpisodes";
+import {
+  endNotificationEpisodesBatch,
+  hasTrackedNotificationEpisodes,
+  observeNotificationEpisode,
+} from "../notificationEpisodes";
 import {
   attentionLeadThreadId,
   attentionOwnerMachine,
@@ -393,6 +397,8 @@ function EnvironmentNotifications({
     const threadById = new Map<string, (typeof threads)[number]>(
       threads.map((rawThread) => [rawThread.id, rawThread]),
     );
+    const trackBaselineAbsence = hasTrackedNotificationEpisodes();
+    const endedEpisodes: Array<{ readonly scope: string; readonly revision: string }> = [];
     for (const rawThread of threads) {
       // A provider's own subagents are part of their parent's turn. A worker a
       // coordinator delegated is its own thread: its status and this alert
@@ -421,19 +427,21 @@ function EnvironmentNotifications({
         (action) => action.reason !== "limit",
       );
       // Baseline absence must end persisted episodes too, including after every client restarted.
-      for (const reason of ["plan", "held"] as const) {
-        if (
-          (!prior || prior.raw !== rawThread) &&
-          !observedActions.some((action) => action.reason === reason)
-        ) {
-          const scope = JSON.stringify([
-            environmentId,
-            thread.projectId,
-            thread.id,
-            observation.generation,
-            reason,
-          ]);
-          void observeNotificationEpisode(scope, false, observation.revision, false);
+      if (trackBaselineAbsence) {
+        for (const reason of ["plan", "held"] as const) {
+          if (
+            (!prior || prior.raw !== rawThread) &&
+            !observedActions.some((action) => action.reason === reason)
+          ) {
+            const scope = JSON.stringify([
+              environmentId,
+              thread.projectId,
+              thread.id,
+              observation.generation,
+              reason,
+            ]);
+            endedEpisodes.push({ scope, revision: observation.revision });
+          }
         }
       }
       const episodeIds = new Map<string, Promise<string | null>>();
@@ -503,7 +511,7 @@ function EnvironmentNotifications({
             previousAction.action.generation,
             previousAction.action.reason,
           ]);
-          void observeNotificationEpisode(scope, false, thread.updatedAt, false);
+          endedEpisodes.push({ scope, revision: thread.updatedAt });
         }
       }
       if (thread.archivedAt !== null || thread.deletedAt != null) continue;
@@ -941,6 +949,9 @@ function EnvironmentNotifications({
         };
         void dispatch();
       }
+    }
+    if (endedEpisodes.length > 0) {
+      void endNotificationEpisodesBatch(endedEpisodes);
     }
     for (const id of previous.current.keys()) {
       if (!next.has(id)) onWithdraw(`${environmentId}:${id}`);

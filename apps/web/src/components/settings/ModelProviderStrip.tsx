@@ -84,7 +84,7 @@ export function ModelProviderStrip(props: { readonly environment: EnvironmentPre
     <div id="model-providers-strip" className="flex flex-col gap-2">
       {shown.length > 0 ? (
         <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {shown.map(({ provider, signIn, reading }) => (
+          {shown.map(({ provider, signIn, reading, perToken }) => (
             <li
               key={provider.instanceId}
               data-overview-provider={provider.instanceId}
@@ -126,8 +126,13 @@ export function ModelProviderStrip(props: { readonly environment: EnvironmentPre
               </span>
               {/* "Sign in needed" says it all: a signed-out account has no usage to word. */}
               {signIn === "sign-in" ? null : (
-                <span className="ps-6.5">
-                  <ProviderUsageLine reading={reading} name={nameOf(provider)} nowMs={nowMs} />
+                <span className="min-w-0 ps-6.5">
+                  <ProviderUsageLine
+                    reading={reading}
+                    name={nameOf(provider)}
+                    nowMs={nowMs}
+                    perToken={perToken}
+                  />
                 </span>
               )}
             </li>

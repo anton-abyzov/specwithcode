@@ -46,14 +46,26 @@ import { type FleetLink, fleetRequest, toFleetLink } from "./fleetTransport.ts";
 export const SHARED_MODEL_SETUP_PATH = "/api/studio/shared-model-setup";
 const MAX_BODY_BYTES = 262_144;
 const EXCHANGE_INTERVAL = Duration.minutes(1);
+const PEER_CONCURRENCY = 8;
 
 const decodeExchange = Schema.decodeUnknownOption(SharedModelSetupExchange);
 
 /**
- * One read-merge-write at a time on this server, so a peer's merge and this
- * machine's own publish never write over each other.
+ * One read-merge-write at a time per settings service, so a peer's merge and
+ * this machine's own publish never write over each other, while separate
+ * servers in the same process do not serialize on one another.
  */
-const lock = Semaphore.makeUnsafe(1);
+const locks = new WeakMap<ServerSettings.ServerSettingsService["Service"], Semaphore.Semaphore>();
+const lockFor = (
+  settings: ServerSettings.ServerSettingsService["Service"],
+): Semaphore.Semaphore => {
+  let lock = locks.get(settings);
+  if (lock === undefined) {
+    lock = Semaphore.makeUnsafe(1);
+    locks.set(settings, lock);
+  }
+  return lock;
+};
 
 /** The shared logic stamps with ISO times; the clock is Effect's. */
 const dateAt = (millis: number): SetupClock => ({
@@ -82,6 +94,7 @@ export const settingsStore = (
   settings: ServerSettings.ServerSettingsService["Service"],
   machine: Effect.Effect<SetupMachine> = thisMachine,
 ): SetupStore => {
+  const lock = lockFor(settings);
   const publish = Effect.gen(function* () {
     // Machine and time first: the read and the write then run with no wait between them.
     const self = yield* machine;
@@ -113,6 +126,7 @@ export const settingsStore = (
  * Sends this machine's copy to one peer, which merges it and answers with its
  * own. Null when the peer is offline, refuses (no settings write for this
  * machine's token) or is too old to know the route; the next round retries.
+ * The exchange is a pure newest-stamp merge, so address failover is safe.
  */
 export async function exchangeSharedModelSetup(
   fetcher: FleetLink | FleetFetch,
@@ -123,6 +137,7 @@ export async function exchangeSharedModelSetup(
     const { response } = await fleetRequest(fetcher, peer, SHARED_MODEL_SETUP_PATH, {
       method: "POST",
       token: peer.managementToken,
+      idempotent: true,
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ setup: local }),
     });
@@ -137,28 +152,54 @@ export async function exchangeSharedModelSetup(
   }
 }
 
-/** One round with every peer that has a management token. Returns the peers reached. */
+/**
+ * One round with every peer that has a management token. Fans out concurrently
+ * so an offline peer never delays delivery to online peers, then runs one
+ * follow-up pass to any peer whose reply lagged behind a newer edit merged
+ * from another peer during the same round. Returns the peers reached.
+ */
 export const syncSharedModelSetup = (input: {
   readonly fetcher: FleetLink | FleetFetch;
   readonly peers: ReadonlyArray<NicknamePeer>;
   readonly store: SetupStore;
 }): Effect.Effect<ReadonlyArray<string>> =>
   Effect.gen(function* () {
-    const reached: Array<string> = [];
     const link = toFleetLink(input.fetcher);
     // Stamp this machine's edits when they are made, even with no peer in reach,
     // so an edit made offline keeps its own time against a peer's.
-    yield* input.store.outgoing;
-    for (const peer of input.peers) {
-      const local = yield* input.store.outgoing;
-      // Nothing to share yet: a peer turned on later sends its copy here instead.
-      if (!local.enabled) continue;
-      const reply = yield* Effect.promise(() => exchangeSharedModelSetup(link, peer, local));
-      if (reply === null) continue;
-      reached.push(peer.id);
-      yield* input.store.merge(reply);
+    const local = yield* input.store.outgoing;
+    // Nothing to share yet: a peer turned on later sends its copy here instead.
+    if (!local.enabled || input.peers.length === 0) return [];
+    const results = yield* Effect.forEach(
+      input.peers,
+      (peer) =>
+        Effect.gen(function* () {
+          const reply = yield* Effect.promise(() => exchangeSharedModelSetup(link, peer, local));
+          if (reply === null) return null;
+          yield* input.store.merge(reply);
+          return { peer, reply } as const;
+        }),
+      { concurrency: PEER_CONCURRENCY },
+    );
+    const contacted = results.filter((entry) => entry !== null);
+    if (contacted.length > 1) {
+      const merged = yield* input.store.outgoing;
+      if (!sameSetupValues(local, merged)) {
+        const lagging = contacted.filter(({ reply }) => !sameSetupValues(reply, merged));
+        yield* Effect.forEach(
+          lagging,
+          ({ peer }) =>
+            Effect.gen(function* () {
+              const reply = yield* Effect.promise(() =>
+                exchangeSharedModelSetup(link, peer, merged),
+              );
+              if (reply !== null) yield* input.store.merge(reply);
+            }),
+          { concurrency: PEER_CONCURRENCY, discard: true },
+        );
+      }
     }
-    return reached;
+    return contacted.map(({ peer }) => peer.id);
   });
 
 const refusal = (status: number, error: string) =>
@@ -225,9 +266,18 @@ export const layer = Layer.effectDiscard(
       current.providerLimitExcludedModels,
       current.sharedModelSetup,
     ];
-    yield* settings.streamChanges.pipe(
-      Stream.map(watched),
+    // The change stream starts with the next write, so seed it with today's
+    // values and react only when the watched model setup actually differs.
+    const initial = yield* settings.getSettings.pipe(
+      Effect.map(watched),
+      Effect.catchCause(() => Effect.succeed<ReadonlyArray<unknown>>([])),
+    );
+    yield* Stream.concat(
+      Stream.succeed(initial),
+      settings.streamChanges.pipe(Stream.map(watched)),
+    ).pipe(
       Stream.changesWith(sameSetupValues),
+      Stream.drop(1),
       Stream.debounce(Duration.seconds(1)),
       Stream.runForEach(() => round),
       Effect.forkScoped,
