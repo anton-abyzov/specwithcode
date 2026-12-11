@@ -113,7 +113,7 @@ function anchor(href: string, base = "http://127.0.0.1:9/file/page.html") {
   return { tagName: "A", href: resolved, parentElement: null, getAttribute: () => href };
 }
 
-function installLinkScript(top = false, openElements: ReadonlyArray<unknown> = []) {
+function installLinkScript(top = false, nativePopup: unknown = null) {
   const posted: unknown[] = [];
   const timers: Array<() => void> = [];
   const parent = {
@@ -134,7 +134,10 @@ function installLinkScript(top = false, openElements: ReadonlyArray<unknown> = [
     window,
     parent: window.parent,
     location: window.location,
-    document: { querySelectorAll: () => openElements },
+    document: {
+      querySelector: (selector: string) =>
+        selector === "dialog:modal,:popover-open" ? nativePopup : null,
+    },
     setTimeout: (fn: () => void) => timers.push(fn),
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
       listeners.set(type, fn);
@@ -195,15 +198,10 @@ describe("the link script, running", () => {
     page.key("Escape", { isComposing: true });
     page.key("Escape", { pageTakesIt: true });
     expect(page.posted).toHaveLength(1);
-    // An open dialog or menu on the page answers Escape itself.
-    const shown = { getClientRects: () => [{}], closest: () => null };
-    const menuPage = installLinkScript(false, [shown]);
-    menuPage.key("Escape");
-    expect(menuPage.posted).toHaveLength(0);
-    const hidden = { getClientRects: () => [], closest: () => null };
-    const plainPage = installLinkScript(false, [hidden]);
-    plainPage.key("Escape");
-    expect(plainPage.posted).toEqual([ESCAPE_REPORT]);
+    // A modal dialog or open popover: the browser closes it on this Escape.
+    const modalPage = installLinkScript(false, {});
+    modalPage.key("Escape");
+    expect(modalPage.posted).toHaveLength(0);
     const top = installLinkScript(true);
     top.key("Escape");
     expect(top.posted).toHaveLength(0);

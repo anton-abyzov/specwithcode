@@ -80,7 +80,7 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanelShell";
 import { FaviconImage } from "./preview/PreviewFaviconIcon";
-import { reportedFrameEscape } from "./frameEscape";
+import { reportedFrameEscape, shellFrameEscape } from "./frameEscape";
 import { previewBridge } from "./preview/previewBridge";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { PinnedPageTabIcon } from "./chat/PinnedPageTab";
@@ -938,10 +938,20 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
     if (reportedFrameEscape(event, contentRef.current) === null) return;
     closeSurface(activeFile);
   });
+  // A PDF reports nothing; the desktop window sends the Escape pressed in it.
+  const closeOnShellEscape = useEffectEvent(() => {
+    if (!escapeCloses || activeFile === null) return;
+    if (shellFrameEscape(contentRef.current) === null) return;
+    closeSurface(activeFile);
+  });
   useEffect(() => {
     if (!readerHandlesEscape) return;
     window.addEventListener("message", closeOnFrameEscape);
-    return () => window.removeEventListener("message", closeOnFrameEscape);
+    const stopShellEscape = window.desktopBridge?.onFrameEscape?.(closeOnShellEscape);
+    return () => {
+      window.removeEventListener("message", closeOnFrameEscape);
+      stopShellEscape?.();
+    };
   }, [readerHandlesEscape]);
 
   const updateTabScrollState = useCallback(() => {

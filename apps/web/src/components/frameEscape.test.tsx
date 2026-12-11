@@ -86,6 +86,7 @@ describe("what Escape can cancel on a whiteboard (1777)", () => {
     selectedElementIds: {},
     selectedGroupIds: {},
     editingGroupId: null,
+    editingFrame: null,
     editingTextElement: null,
     newElement: null,
     multiElement: null,
@@ -104,6 +105,7 @@ describe("what Escape can cancel on a whiteboard (1777)", () => {
     ["a selection", { selectedElementIds: { a: true } }, 0],
     ["an open dialog", { openDialog: { name: "help" } }, 0],
     ["an open menu", { openMenu: "canvas" }, 0],
+    ["a frame title being edited", { editingFrame: "frame-1" }, 0],
     [
       "a drawing tool",
       { activeTool: { type: "rectangle" } as WhiteboardEscapeState["activeTool"] },

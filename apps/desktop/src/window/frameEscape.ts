@@ -2,13 +2,14 @@
 export function isPlainEscapeDown(
   input: Pick<
     Electron.Input,
-    "type" | "key" | "isAutoRepeat" | "meta" | "control" | "alt" | "shift"
+    "type" | "key" | "isAutoRepeat" | "isComposing" | "meta" | "control" | "alt" | "shift"
   >,
 ): boolean {
   return (
     input.type === "keyDown" &&
     input.key === "Escape" &&
     !input.isAutoRepeat &&
+    !input.isComposing &&
     !input.meta &&
     !input.control &&
     !input.alt &&

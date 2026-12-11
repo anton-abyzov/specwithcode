@@ -6,6 +6,7 @@ export type WhiteboardEscapeState = Pick<
   | "selectedElementIds"
   | "selectedGroupIds"
   | "editingGroupId"
+  | "editingFrame"
   | "editingTextElement"
   | "newElement"
   | "multiElement"
@@ -37,6 +38,7 @@ export function whiteboardEscapeState(state: WhiteboardEscapeState, openElements
     ids(state.selectedElementIds),
     ids(state.selectedGroupIds),
     state.editingGroupId,
+    state.editingFrame,
     state.editingTextElement?.id ?? null,
     state.newElement?.id ?? null,
     state.multiElement?.id ?? null,
@@ -65,6 +67,15 @@ export function isPlainEscape(event: KeyboardEvent): boolean {
     !event.altKey &&
     !event.shiftKey
   );
+}
+
+/** A field the editor draws (a frame title, the library search, a colour's hex): Escape leaves it first. */
+export function isEditableElement(element: Element | null): boolean {
+  if (element === null) return false;
+  if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
+  if (element instanceof HTMLInputElement)
+    return !["button", "checkbox", "radio", "range"].includes(element.type);
+  return element instanceof HTMLElement && element.isContentEditable;
 }
 
 /** The editor's own pop-ups on screen: menus, dialogs and popovers it draws itself. */
