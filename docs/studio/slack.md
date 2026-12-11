@@ -50,7 +50,7 @@ Your app asks Slack for these user scopes and nothing else. There are no bot sco
 | `users:read`       | Show who wrote each message by name (`users.info`).                                        |
 | `chat:write`       | Post a message as you, only after you choose **Send** on its card (`chat.postMessage`).    |
 
-If you untick a scope on Slack's consent screen, the status lists it as missing, and a tool that needs it answers that the sign-in lacks a permission. Sign in again to grant it.
+If Slack grants fewer scopes than these, for example because the app's manifest was edited, the status lists the missing ones, and a tool that needs one answers that the sign-in lacks a permission. Add the scope to the app and sign in again.
 
 ## Limits
 
