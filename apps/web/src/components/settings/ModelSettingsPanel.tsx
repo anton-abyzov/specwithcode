@@ -80,7 +80,7 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         ) : null}
         <ModelTracksSettings />
         {/* Project settings > Models links here when the machines' global setups differ (1733). */}
-        <SettingsSearchTarget id="shared-model-setup">
+        <SettingsSearchTarget id="shared-model-setup" className="[&:not(:empty)]:mt-4">
           <SharedModelSetupCard environmentId={environmentId} />
         </SettingsSearchTarget>
       </SettingsSection>
