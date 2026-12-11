@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-10T06:00:00Z",
+  "updatedAt": "2026-12-11T06:00:00Z",
   "compatibility": [
     {
       "driver": "muse",
@@ -104,7 +104,19 @@
       "gpt-daybreak-red-latest"
     ],
     "claudeAgent": ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5"],
-    "antigravity": ["gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low"]
+    "antigravity": [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "gemini-3.8-flash-high",
+      "gemini-3.8-flash-medium",
+      "gemini-3.8-flash-low"
+    ]
   },
   "providers": {
     "claudeAgent": {
@@ -855,10 +867,50 @@
     },
     "antigravity": {
       "defaults": {
-        "chat": "gemini-3.8-flash-high"
+        "chat": "gemini-4-neon"
       },
       "profiles": {},
       "models": [
+        {
+          "slug": "gemini-4-neon",
+          "name": "Gemini 4 Neon",
+          "status": "current"
+        },
+        {
+          "slug": "gemini-4-carbon",
+          "name": "Gemini 4 Carbon",
+          "status": "current"
+        },
+        {
+          "slug": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen",
+          "status": "current"
+        },
+        {
+          "slug": "gemini-pro-orchestrator-neon",
+          "name": "Orchestrator (Neon)",
+          "status": "current"
+        },
+        {
+          "slug": "gemini-pro-orchestrator",
+          "name": "Orchestrator (Carbon)",
+          "status": "current"
+        },
+        {
+          "slug": "gemini-pro-orchestrator-argon",
+          "name": "Orchestrator (Argon)",
+          "status": "current"
+        },
+        {
+          "slug": "claude-opus-5-5",
+          "name": "Claude Opus 5.5",
+          "status": "current"
+        },
+        {
+          "slug": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5",
+          "status": "current"
+        },
         {
           "slug": "gemini-3.8-flash-high",
           "name": "Gemini 3.8 Flash (High)",

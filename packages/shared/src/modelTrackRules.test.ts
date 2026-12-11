@@ -8,6 +8,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import { effectiveFallbackOrder } from "./modelTiers.ts";
+import { usageResetAt } from "./providerFallback.ts";
 import { defaultTrackSelections } from "./modelTracks.ts";
 import { providerUsageReading } from "./providerUsageReading.ts";
 import {
@@ -751,5 +752,143 @@ describe("adding a model picked on a source a track never starts on (1629)", () 
     expect(trackEntrySource({ entry: sel("codex-api", luna), providers: here })).toEqual(
       sel("codex-free", luna),
     );
+  });
+});
+
+describe("Antigravity CLI as a Claude source", () => {
+  // The models `agy acp` lists on a Google AI Ultra account.
+  const antigravity = provider(
+    "antigravity",
+    "antigravity",
+    [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ],
+    null,
+    { displayName: "Antigravity", auth: { status: "authenticated", type: "oauth-personal" } },
+  );
+  const anthropic = provider(
+    "claudeAgent",
+    "claudeAgent",
+    ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"],
+    13,
+  );
+  const copilotModels = ["claude-opus-5.5", "claude-sonnet-5.5", "claude-fable-5"];
+  const copilots = [
+    provider("acpRegistry_github_copilot", "acpRegistry", copilotModels, 40, copilotIcon),
+    provider("acpRegistry_github_copilot_2", "acpRegistry", copilotModels, 60, copilotIcon),
+  ];
+  const here = [antigravity, ...copilots, anthropic];
+  const row = (track: "daily" | "complex", model: string) =>
+    describeTrack({ track, saved: [], providers: here, nowMs: now }).find(
+      (entry) => entry.model === model,
+    );
+
+  it("adds Antigravity to Claude Opus 5.5 unheld, after Claude and the Copilot sources", () => {
+    const opus = row("daily", "claude-opus-5-5");
+    expect(opus?.sources.map((source) => [source.provider.instanceId, source.slug])).toEqual([
+      ["claudeAgent", "claude-opus-5-5"],
+      // Copilot sources report room, so the one with more goes first;
+      // Antigravity reports none and the maker's harness is not it.
+      ["acpRegistry_github_copilot", "claude-opus-5.5"],
+      ["acpRegistry_github_copilot_2", "claude-opus-5.5"],
+      ["antigravity", "claude-opus-5-5"],
+    ]);
+    expect(opus?.sources.at(-1)).toMatchObject({ hold: null, used: true });
+    // A saved Opus row walks the same chain.
+    const saved = describeTrack({
+      track: "daily",
+      saved: [sel("claudeAgent", "claude-opus-5-5")],
+      providers: here,
+      nowMs: now,
+    });
+    expect(ids(saved[0]?.sources ?? [])).toEqual([
+      "claudeAgent",
+      "acpRegistry_github_copilot",
+      "acpRegistry_github_copilot_2",
+      "antigravity",
+    ]);
+  });
+
+  it("matches no Antigravity model for Claude Fable 5.2", () => {
+    const fable = row("complex", "claude-fable-5-2");
+    expect(fable).toBeDefined();
+    expect(fable?.sources.map((source) => [source.provider.instanceId, source.slug])).toEqual([
+      ["claudeAgent", "claude-fable-5-2"],
+      ["acpRegistry_github_copilot", "claude-fable-5"],
+      ["acpRegistry_github_copilot_2", "claude-fable-5"],
+    ]);
+  });
+
+  it("limits only the Claude rows when the Claude group of `agy usage` is spent", () => {
+    // Windows as the server publishes them: each group names its members,
+    // with the session's slugs added.
+    const claudeReset = "2026-11-14T19:30:00.000Z";
+    const limited = {
+      ...antigravity,
+      usageLimits: {
+        checkedAt: fresh,
+        windows: [
+          {
+            id: "Claude%20and%20GPT%20models/3p-5h",
+            kind: "session" as const,
+            label: "Claude and GPT models: Five Hour",
+            modelScope: "Claude and GPT models",
+            modelIds: [
+              "Claude Opus 5.5",
+              "claude-opus-5-5",
+              "Claude Sonnet 5.5",
+              "claude-sonnet-5-5",
+            ],
+            usedPercent: 100,
+            resetsAt: claudeReset,
+          },
+          {
+            id: "Gemini%20Models/gemini-5h",
+            kind: "session" as const,
+            label: "Gemini Models: Five Hour",
+            modelScope: "Gemini Models",
+            modelIds: ["Gemini 4 Neon", "gemini-4-neon", "antigravity-default"],
+            usedPercent: 8,
+            resetsAt: reset,
+          },
+        ],
+      },
+    } satisfies ServerProvider;
+    for (const slug of ["claude-opus-5-5", "claude-sonnet-5-5"]) {
+      expect(sourceStatus(limited, now, slug)).toEqual({
+        state: "limited",
+        until: Date.parse(claudeReset),
+        stillRuns: false,
+      });
+    }
+    expect(sourceStatus(limited, now, "gemini-4-neon")).toEqual({
+      state: "ready",
+      until: null,
+      stillRuns: false,
+    });
+    // The source as a whole stays ready: a model-bound window caps no turn
+    // without its model.
+    expect(sourceStatus(limited, now)).toEqual({ state: "ready", until: null, stillRuns: false });
+    expect(usageResetAt(limited, 100, now, "gemini-4-neon")).toBeNull();
+    const opus = describeTrack({
+      track: "daily",
+      saved: [],
+      providers: [limited, ...copilots, anthropic],
+      nowMs: now,
+    }).find((entry) => entry.model === "claude-opus-5-5");
+    expect(
+      opus?.sources.find((source) => source.provider.instanceId === "antigravity")?.status,
+    ).toEqual({
+      state: "limited",
+      until: Date.parse(claudeReset),
+      stillRuns: false,
+    });
   });
 });

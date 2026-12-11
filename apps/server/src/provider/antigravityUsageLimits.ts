@@ -76,12 +76,127 @@ export function attachAntigravityModelSlugs(
   return changed ? { ...limits, windows } : limits;
 }
 
+/**
+ * Binds `alias` (the provider default) to the windows of the model that
+ * carries it after the manifest has picked the default. The session marks
+ * whatever model it is on as the default, and `attachAntigravityModelSlugs`
+ * runs before the manifest moves the alias, so without this a Claude session
+ * would leave the Gemini default limited by the Claude group's quota.
+ */
+export function bindAntigravityDefaultAlias(
+  limits: ServerProviderUsageLimits,
+  models: ReadonlyArray<{
+    readonly slug: string;
+    readonly aliases?: ReadonlyArray<string> | undefined;
+  }>,
+  alias: string,
+): ServerProviderUsageLimits {
+  const target = models.find((model) => model.aliases?.includes(alias))?.slug;
+  let changed = false;
+  const windows = limits.windows.map((window) => {
+    if (!window.modelIds?.length) return window;
+    const others = window.modelIds.filter((id) => id !== alias);
+    const ids = target !== undefined && others.includes(target) ? [...others, alias] : others;
+    if (ids.length === window.modelIds.length && ids.every((id) => window.modelIds!.includes(id))) {
+      return window;
+    }
+    changed = true;
+    return { ...window, modelIds: ids };
+  });
+  return changed ? { ...limits, windows } : limits;
+}
+
 export function antigravityPlanLabel(meta: unknown): string | undefined {
   if (!Predicate.isObject(meta) || !Predicate.isObject(meta.antigravity)) return;
   const tier = meta.antigravity.tier;
   if (!Predicate.isObject(tier) || typeof tier.name !== "string") return;
   const name = tier.name.trim();
   return name && name.length <= 120 && !/\p{C}/u.test(name) ? name : undefined;
+}
+
+const USAGE_JSON_MEMBERS = /^Models within this group: ([^\r\n]+?)\.?$/u;
+
+const usageText = (value: unknown, max: number) =>
+  typeof value === "string" && value.trim() && value.length <= max && !/\p{C}/u.test(value)
+    ? value.trim()
+    : undefined;
+
+/**
+ * Reads the Antigravity CLI's `agy usage --json` answer. Each group's buckets
+ * bind to the models the group lists, so a spent Claude group limits only the
+ * Claude rows. Anything unreadable is "usage unknown", never a failure.
+ */
+export function parseAntigravityUsageJson(
+  output: string,
+  checkedAt: string,
+): ServerProviderUsageLimits {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    parsed = undefined;
+  }
+  const data =
+    Predicate.isObject(parsed) && Predicate.isObject(parsed.command)
+      ? parsed.command.data
+      : undefined;
+  const groups = Predicate.isObject(data) && Array.isArray(data.groups) ? data.groups : [];
+  const windows = new Map<string, ServerProviderUsageWindow>();
+  for (const entry of groups) {
+    if (!Predicate.isObject(entry) || !Array.isArray(entry.buckets)) continue;
+    const group = usageText(entry.name, 120);
+    if (!group) continue;
+    const listed = Array.isArray(entry.models)
+      ? entry.models.map((member) => usageText(member, 120))
+      : USAGE_JSON_MEMBERS.exec(usageText(entry.description, 2_000) ?? "")?.[1]?.split(",");
+    const members = [
+      ...new Set((listed ?? []).map((member) => member?.trim() ?? "").filter(Boolean)),
+    ];
+    for (const bucket of entry.buckets) {
+      if (!Predicate.isObject(bucket)) continue;
+      const fraction = bucket.remaining_fraction;
+      if (typeof fraction !== "number" || !(fraction >= 0 && fraction <= 1)) continue;
+      const name = usageText(bucket.name, 120) ?? usageText(bucket.window, 40);
+      if (!name) continue;
+      const window = usageText(bucket.window, 40)?.toLowerCase();
+      const weekly = window === "weekly";
+      const fiveHour = window === "5h";
+      const reset =
+        typeof bucket.reset_time === "string"
+          ? DateTime.make(bucket.reset_time).pipe(
+              Option.map(DateTime.formatIso),
+              Option.getOrUndefined,
+            )
+          : undefined;
+      const id = [group, usageText(bucket.id, 120) ?? name]
+        .map((part) => encodeURIComponent(part.toWellFormed()))
+        .join("/");
+      const short = name.replace(/\s+limit remaining$/iu, "").trim() || name;
+      windows.set(id, {
+        id,
+        kind: weekly ? "weekly" : fiveHour ? "session" : "other",
+        ...(weekly ? { windowDurationMins: 10_080 } : fiveHour ? { windowDurationMins: 300 } : {}),
+        modelScope: group,
+        label: group + ": " + short,
+        // A group that names no members binds to no model. Without the list
+        // its scope ("Claude and GPT models") would be matched against model
+        // slugs, and a spent group must never mark the whole source limited.
+        modelIds: members,
+        // Any quota left keeps the window under 100%.
+        usedPercent:
+          fraction > 0 && (1 - fraction) * 100 > 99
+            ? Math.floor((1 - fraction) * 100)
+            : Math.round((1 - fraction) * 100),
+        ...(reset ? { resetsAt: reset } : {}),
+      });
+    }
+  }
+  if (windows.size) return makeUsageLimits({ checkedAt, windows: windows.values() });
+  return makeUnavailableUsageLimits({
+    checkedAt,
+    reason: "probeFailed",
+    message: "The Antigravity CLI returned no readable quota for this account.",
+  });
 }
 
 /** Only read percentages from buckets under the Quota Limits heading. */

@@ -84,11 +84,27 @@ const removedEnvironmentKeys = new Set([
   "ELECTRON_RUN_AS_NODE",
 ]);
 
+/**
+ * How the provider starts its agent: Google's ACP registry bundle, or the
+ * Antigravity CLI (`agy acp`) when the configured executable is `agy`.
+ */
+export type AntigravityLauncher = "bundle" | "cli";
+
+/** Folder under the profile where each launcher keeps conversations and brain files. */
+export const ANTIGRAVITY_DATA_FOLDERS = {
+  bundle: "antigravity-acp",
+  cli: "antigravity-cli",
+} as const satisfies Record<AntigravityLauncher, string>;
+
 export interface AntigravityProfile {
   readonly platform: NodeJS.Platform;
+  readonly launcher: AntigravityLauncher;
+  /** GEMINI_HOME for the bundle, `--gemini-dir` for the CLI. */
   readonly geminiHome: string;
-  readonly acpDirectory: string;
-  readonly tokenPath: string;
+  /** The launcher's data folder: `antigravity-acp` or `antigravity-cli`. */
+  readonly dataDirectory: string;
+  /** The bundle's sign-in file. The CLI keeps its sign-in in the system keychain. */
+  readonly tokenPath: string | null;
   /** Parent of the per-process temp directories PyInstaller unpacks into. */
   readonly tempDirectory: string;
   readonly browserCommand: string;
@@ -349,6 +365,8 @@ const linkAntigravityUserSkills = Effect.fn("linkAntigravityUserSkills")(functio
 /** Prepares a private profile without reading or copying Google credentials. */
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
   readonly profileDirectory: string;
+  /** Defaults to the bundle. */
+  readonly launcher?: AntigravityLauncher;
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly runtimeExecutablePath?: string;
   readonly platform?: NodeJS.Platform;
@@ -359,6 +377,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   readonly tempDirectory?: string;
 }) {
   const auth = input.auth ?? ANTIGRAVITY_PERSONAL_AUTH;
+  const launcher = input.launcher ?? "bundle";
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -393,18 +412,19 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   }
 
   const geminiHome = path.resolve(input.profileDirectory);
-  const acpDirectory = path.join(geminiHome, "antigravity-acp");
-  const tempDirectory = input.tempDirectory ?? path.join(acpDirectory, "tmp");
+  const dataDirectory = path.join(geminiHome, ANTIGRAVITY_DATA_FOLDERS[launcher]);
+  const tempDirectory = input.tempDirectory ?? path.join(dataDirectory, "tmp");
   const profile: AntigravityProfile = {
     platform,
+    launcher,
     geminiHome,
-    acpDirectory,
-    tokenPath: path.join(acpDirectory, "acp_token.json"),
+    dataDirectory,
+    tokenPath: launcher === "bundle" ? path.join(dataDirectory, "acp_token.json") : null,
     tempDirectory,
     browserCommand,
   };
   const environment = antigravityEnvironment(profile, input.baseEnv ?? process.env, auth);
-  yield* Effect.gen(function* () {
+  const browserPreflight = Effect.gen(function* () {
     const child = yield* spawner.spawn(
       ChildProcess.make(helperExecutable, ["-e", browserHelperSource, "--", browserPreflightUrl], {
         env: environment,
@@ -442,8 +462,13 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         : authSupportError("Antigravity browser suppression could not be verified."),
     ),
   );
+  // The CLI never opens a browser from ACP: it signs in from its own terminal.
+  if (launcher === "bundle") yield* browserPreflight;
 
-  for (const directory of [geminiHome, acpDirectory, tempDirectory]) {
+  // `agy usage --log-file` writes under log/; create it rather than rely on agy to.
+  const directories = [geminiHome, dataDirectory, tempDirectory];
+  if (launcher === "cli") directories.push(path.join(dataDirectory, "log"));
+  for (const directory of directories) {
     yield* fs
       .makeDirectory(directory, { recursive: true, mode: 0o700 })
       .pipe(
@@ -463,24 +488,28 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   }
   // Rewriting on every launch keeps a method, project, or location edit in
   // Settings effective. The agent also records auth.type here after a
-  // sign-in, which matches the value written below.
-  yield* fs
-    .writeFileString(path.join(acpDirectory, "settings.json"), antigravityProfileSettings(auth))
-    .pipe(
-      Effect.mapError(() =>
-        authSupportError("The Antigravity profile settings could not be written."),
-      ),
-    );
+  // sign-in, which matches the value written below. The CLI does not read it.
+  if (launcher === "bundle")
+    yield* fs
+      .writeFileString(path.join(dataDirectory, "settings.json"), antigravityProfileSettings(auth))
+      .pipe(
+        Effect.mapError(() =>
+          authSupportError("The Antigravity profile settings could not be written."),
+        ),
+      );
   yield* linkAntigravityUserSkills({ profileDirectory: geminiHome, userHome, platform });
   return profile;
 });
 
 /** Applies the same subscription-only launch settings to every ACP process. */
 export function buildAntigravityAcpSpawnInput(input: {
-  readonly installation: {
-    readonly executablePath: string;
-    readonly harnessPath: string;
-  };
+  readonly installation:
+    | {
+        readonly launcher?: "bundle";
+        readonly executablePath: string;
+        readonly harnessPath: string;
+      }
+    | { readonly launcher: "cli"; readonly executablePath: string };
   readonly profile: AntigravityProfile;
   readonly cwd: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -488,17 +517,30 @@ export function buildAntigravityAcpSpawnInput(input: {
   /** Per-process temp directory. Defaults to the profile's shared temp directory. */
   readonly runtimeTempDirectory?: string;
 }): AcpSpawnInput {
+  const environment = antigravityEnvironment(
+    input.profile,
+    input.baseEnv ?? process.env,
+    input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
+    input.runtimeTempDirectory,
+  );
+  if (input.installation.launcher === "cli") {
+    // The CLI ignores GEMINI_HOME. `--gemini-dir` keeps its conversations,
+    // MCP config and hooks in the instance profile; its sign-in is the
+    // machine's keychain entry, reached through HOME.
+    return {
+      command: input.installation.executablePath,
+      args: ["acp", "--gemini-dir", input.profile.geminiHome],
+      cwd: input.cwd,
+      env: environment,
+      extendEnv: false,
+    };
+  }
   return {
     command: input.installation.executablePath,
     args: input.profile.platform === "linux" ? ["--uid="] : [],
     cwd: input.cwd,
     env: {
-      ...antigravityEnvironment(
-        input.profile,
-        input.baseEnv ?? process.env,
-        input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
-        input.runtimeTempDirectory,
-      ),
+      ...environment,
       ANTIGRAVITY_HARNESS_PATH: input.installation.harnessPath,
     },
     extendEnv: false,

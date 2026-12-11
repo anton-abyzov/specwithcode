@@ -49,7 +49,10 @@ import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
-import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
+import {
+  ANTIGRAVITY_DATA_FOLDERS,
+  resolveAntigravityInstanceDirectories,
+} from "../provider/antigravityAuthSupport.ts";
 import { mergeProviderInstanceEnvironment } from "../provider/ProviderInstanceEnvironment.ts";
 import { readOpenCodeUsage } from "./opencodeUsageReader.ts";
 import { readAntigravityUsage } from "./antigravityUsageReader.ts";
@@ -751,7 +754,9 @@ export const make = Effect.gen(function* () {
               }),
           ),
         );
-        antigravityRoots.push(path.join(directories.profile, "antigravity-acp"));
+        // Either launcher may have run for this instance, so read both data folders.
+        for (const folder of Object.values(ANTIGRAVITY_DATA_FOLDERS))
+          antigravityRoots.push(path.join(directories.profile, folder));
       }
     }
     const antigravityDirs = new Set<string>();
