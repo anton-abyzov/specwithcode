@@ -1422,6 +1422,15 @@ describe("cleaning up the projects list", () => {
     expect(state.navigate).toHaveBeenCalledWith({ to: "/design", search: { project: "p2" } });
   });
 
+  it("has no Design row: designs are found in each project's Artifacts", async () => {
+    await render();
+    const labels = [...container.querySelectorAll(".sws-side-row-label")].map(
+      (label) => label.textContent,
+    );
+    expect(labels).toContain("Overview");
+    expect(labels).not.toContain("Design");
+  });
+
   it("renames a double-clicked project in place, keeping the single click", async () => {
     await render();
     const row = [...container.querySelectorAll<HTMLAnchorElement>('a[href^="/projects/"]')].find(
