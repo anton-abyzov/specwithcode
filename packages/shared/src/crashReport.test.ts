@@ -386,6 +386,13 @@ describe("open-model vendor keys", () => {
     expect(text).toContain("by the endpoint");
   });
 
+  it("redacts a Slack refresh token", () => {
+    const refreshToken = ["xo" + "xe", "1", "AbCdEfGh12345678"].join("-");
+    const text = redactDiagnosticText(`refresh failed for ${refreshToken} at Slack`);
+    expect(text).not.toContain("AbCdEfGh12345678");
+    expect(text).toContain("<redacted-key>");
+  });
+
   it("redacts a bare DeepSeek-style sk- key", () => {
     const text = redactDiagnosticText(`request rejected for ${deepseekKey} by the endpoint`);
     expect(text).not.toContain("0123456789abcdef");

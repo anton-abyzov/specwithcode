@@ -92,6 +92,7 @@ describe("project credentials manifest", () => {
       `-----BEGIN ${"OPENSSH"} PRIVATE KEY-----`,
       `${"s"}k-${"b".repeat(40)}`,
       `${"xo"}xb-${"1234567890"}-${"abcdefghij"}`,
+      `${"xo"}xe-1-${"abcdefghij"}`,
       `${"AK"}IA${"IOSFODNN7EXAMPLE"}`,
       `${"ey"}J${"a".repeat(12)}.${"b".repeat(12)}.${"c".repeat(12)}`,
       "c".repeat(40),

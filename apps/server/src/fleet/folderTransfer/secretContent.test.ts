@@ -12,6 +12,7 @@ import { findSecretLocations } from "./secretLocations.ts";
 // Built at run time so no fixture reads as a real credential to a secret scanner.
 const AWS_KEY = `AKIA${"Q".repeat(16)}`;
 const GITHUB_TOKEN = `ghp_${"a1".repeat(18)}`;
+const SLACK_REFRESH_TOKEN = `${"xo"}xe-1-${"Ab12".repeat(5)}`;
 
 let base: string;
 let root: string;
@@ -92,6 +93,7 @@ describe("tokenKind", () => {
   it("knows well-known token formats and nothing else", () => {
     expect(tokenKind(`{"key":"${AWS_KEY}"}`)).toBe("AWS access key");
     expect(tokenKind(`token: ${GITHUB_TOKEN}`)).toBe("GitHub token");
+    expect(tokenKind(`refresh: ${SLACK_REFRESH_TOKEN}`)).toBe("Slack token");
     expect(tokenKind("-----BEGIN OPENSSH PRIVATE KEY-----\n")).toBe("private key");
     expect(tokenKind('{"name":"app","version":"1.0.0","sha":"0123456789abcdef"}')).toBeNull();
   });
