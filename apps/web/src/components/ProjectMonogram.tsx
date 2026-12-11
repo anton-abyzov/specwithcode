@@ -5,7 +5,10 @@ import { cn } from "~/lib/utils";
 const monogramSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 // Han, kana, Hangul and full-width forms run about one em wide, so two of
 // them need a smaller size than two Latin capitals to stay inside the tile.
-const WIDE_GLYPH = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/u;
+const WIDE_GLYPH =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\uFF00-\uFFE6]/u;
+// The widest capitals: a pair of them overruns the tile in a wide interface font.
+const WIDE_LETTER = /[MWmw\u0428\u0429\u0416\u042E\u0424\u041C]/u;
 const TILE_SHADE = "linear-gradient(135deg, rgb(255 255 255 / 0.14), rgb(0 0 0 / 0.24))";
 
 function monogramMetrics(text: string) {
@@ -13,6 +16,9 @@ function monogramMetrics(text: string) {
   if (glyphs.length <= 1) return { fontSize: 9.2, y: 11.3, letterSpacing: undefined };
   if (glyphs.some((glyph) => WIDE_GLYPH.test(glyph))) {
     return { fontSize: 6.4, y: 10.3, letterSpacing: undefined };
+  }
+  if (glyphs.some((glyph) => WIDE_LETTER.test(glyph))) {
+    return { fontSize: 6.8, y: 10.5, letterSpacing: -0.3 };
   }
   return { fontSize: 7.6, y: 10.75, letterSpacing: -0.25 };
 }
