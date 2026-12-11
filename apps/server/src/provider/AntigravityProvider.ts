@@ -19,6 +19,8 @@ import type * as EffectAcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as EffectAcpSchema from "@specweave-studio/effect-acp/compat";
 
 import type { AcpSessionRuntimeStartResult } from "./acp/AcpSessionRuntime.ts";
+import { antigravityPlanLabel, parseAntigravityQuota } from "./antigravityUsageLimits.ts";
+import { makeUnavailableUsageLimits } from "./providerUsageLimits.ts";
 import type { CommandProbe } from "./commandWatch.ts";
 import { makeManagedServerProvider } from "./makeManagedServerProvider.ts";
 import {
@@ -118,6 +120,7 @@ function isMissingInstallation(error: EffectAcpErrors.AcpError | ProviderSetupEr
 interface AntigravityProviderState {
   readonly draft: ServerProviderDraft;
   readonly authRevision: number;
+  readonly lastClearRevision: number;
 }
 
 interface AntigravityProviderOptions {
@@ -185,6 +188,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const metadata = yield* SubscriptionRef.make<AntigravityProviderState>({
     draft: initialDraft,
     authRevision: 0,
+    lastClearRevision: 0,
   });
   // Skills the driver discovered on disk per workspace. Session callbacks
   // rewrite the workspace entry with native commands and must keep these, or
@@ -273,33 +277,57 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
     ...(options.installProbe ? { installProbe: options.installProbe } : {}),
-    enrichSnapshot: ({ publishSnapshot }) =>
-      SubscriptionRef.changes(metadata).pipe(
-        Stream.runForEach((state) =>
-          options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
-        ),
-      ),
   });
 
+  let latestCatalogRead = 0;
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntimeStartResult,
     cwd?: string,
+    readCatalog?: Effect.Effect<{
+      readonly report?: string;
+      readonly commands?: ReadonlyArray<EffectAcpSchema.AvailableCommand>;
+      readonly configOptions?: ReadonlyArray<EffectAcpSchema.SessionConfigOption>;
+    }>,
   ) {
     const before = yield* SubscriptionRef.get(metadata);
+    const catalogRead = readCatalog ? ++latestCatalogRead : undefined;
+    const catalog = readCatalog ? yield* readCatalog : undefined;
+    const planLabel = antigravityPlanLabel(started.sessionSetupResult._meta);
     const supportsTextGeneration = yield* options.supportsTextGeneration;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     yield* SubscriptionRef.update(metadata, (state) => {
       if (
-        state.authRevision !== before.authRevision &&
-        state.draft.auth.status === "unauthenticated"
+        before.authRevision < state.lastClearRevision ||
+        (catalogRead !== undefined && catalogRead !== latestCatalogRead)
       ) {
         return state;
       }
       const { message: _previousMessage, ...draft } = state.draft;
       const workspaces = draft.workspaceSnapshots ?? [];
       const workspace = cwd ? workspaces.find((entry) => entry.cwd === cwd) : undefined;
+      const previous =
+        draft.auth.status === "authenticated" &&
+        (!planLabel || planLabel === draft.usageLimits?.planLabel)
+          ? draft.usageLimits
+          : undefined;
+      const observed =
+        catalog?.report === undefined
+          ? undefined
+          : parseAntigravityQuota(catalog.report, updatedAt);
+      // A failed or skipped read cannot renew the observation time of a prior balance.
+      const limits = observed?.windows.length
+        ? observed
+        : previous?.windows.length
+          ? previous
+          : (observed ??
+            makeUnavailableUsageLimits({
+              checkedAt: updatedAt,
+              reason: "unsupported",
+              message: "This session supplied no quota percentages or reset times.",
+            }));
       return {
         authRevision: state.authRevision + 1,
+        lastClearRevision: state.lastClearRevision,
         draft: {
           ...draft,
           installed: true,
@@ -312,7 +340,16 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             ...signInCapabilities,
           },
           checkedAt: updatedAt,
-          models: buildAntigravityModelsFromSession(started.sessionSetupResult),
+          usageLimits: {
+            ...limits,
+            ...(planLabel ? { planLabel } : {}),
+          },
+          ...(catalog?.commands ? { slashCommands: nativeCommands(catalog.commands) } : {}),
+          models: buildAntigravityModelsFromSession(
+            catalog?.configOptions
+              ? { configOptions: catalog.configOptions }
+              : started.sessionSetupResult,
+          ),
           supportsTextGeneration,
           ...(cwd
             ? {
@@ -383,8 +420,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       (state) =>
         ({
           authRevision: state.authRevision + 1,
+          lastClearRevision: state.authRevision + 1,
           draft: {
             ...state.draft,
+            usageLimits: undefined,
             // The configured method stays, so the card keeps naming the right sign-in.
             auth: {
               status: "unauthenticated",
@@ -436,7 +475,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   return {
-    snapshot: { ...managed, getSnapshot },
+    snapshot: {
+      ...managed,
+      getSnapshot,
+      // Session metadata owns these account readings. Publish each atomic draft
+      // directly so a managed health snapshot cannot restore a previous plan.
+      streamChanges: SubscriptionRef.changes(metadata).pipe(
+        Stream.mapEffect((state) => options.stampIdentity(state.draft)),
+      ),
+    },
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,

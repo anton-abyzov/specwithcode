@@ -340,6 +340,75 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     ),
   );
 
+  it.effect(
+    "keeps a native read through ordinary sessions and drops it on a change of account",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeHarness();
+          yield* h.initialize;
+          const account = {
+            ...started,
+            sessionSetupResult: {
+              ...sessionSetupResult,
+              _meta: { antigravity: { tier: { name: "Example Plan" } } },
+            },
+          };
+          yield* h.provider.onSessionStarted(
+            account,
+            undefined,
+            Effect.succeed({
+              configOptions: [{ ...modelConfig, options: [modelOptions[0]!] }],
+              commands,
+              report:
+                "### Quota Limits\n- **Sample Group**\n  - **Weekly Limit Remaining:** 73% remaining",
+            }),
+          );
+          const first = yield* h.provider.snapshot.getSnapshot;
+          expect(first.models).toHaveLength(1);
+          expect(first.usageLimits).toMatchObject({
+            planLabel: "Example Plan",
+            windows: [{ usedPercent: 27 }],
+          });
+          yield* h.provider.onSessionStarted(account);
+          expect((yield* h.provider.snapshot.getSnapshot).usageLimits).toEqual(first.usageLimits);
+          for (const catalog of [{}, { report: "" }]) {
+            yield* h.provider.onSessionStarted(account, undefined, Effect.succeed(catalog));
+            expect((yield* h.provider.snapshot.getSnapshot).usageLimits).toEqual(first.usageLimits);
+          }
+          const entered = yield* Deferred.make<void>();
+          const done = yield* Deferred.make<void>();
+          const pending = yield* h.provider
+            .onSessionStarted(
+              account,
+              undefined,
+              Deferred.succeed(entered, undefined).pipe(
+                Effect.andThen(Deferred.await(done)),
+                Effect.as({
+                  report:
+                    "### Quota Limits\n- **Sample Group**\n  - **Weekly Limit Remaining:** 67% remaining",
+                }),
+              ),
+            )
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(entered);
+          yield* h.provider.onSessionStarted(account);
+          yield* Deferred.succeed(done, undefined);
+          yield* Fiber.join(pending);
+          expect(
+            (yield* h.provider.snapshot.getSnapshot).usageLimits?.windows[0]?.usedPercent,
+          ).toBe(33);
+          yield* h.provider.onSignedOut;
+          expect((yield* h.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
+          yield* h.provider.onSessionStarted(started);
+          expect((yield* h.provider.snapshot.getSnapshot).usageLimits).toMatchObject({
+            windows: [],
+            unavailable: { reason: "unsupported" },
+          });
+        }),
+      ),
+  );
+
   it.effect("clears all account metadata on sign-out and authentication failure", () =>
     Effect.scoped(
       Effect.gen(function* () {

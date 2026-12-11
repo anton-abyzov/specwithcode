@@ -21,6 +21,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type { AvailableCommand, SessionConfigOption } from "@specweave-studio/effect-acp/compat";
+import { supportsAntigravityUsageCommand } from "../antigravityUsageLimits.ts";
 import type { AcpError } from "@specweave-studio/effect-acp/errors";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
@@ -320,22 +322,56 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
 
       const publishCatalog = (
         started: AcpSessionRuntimeStartResult,
-        runtime: Pick<AcpSessionRuntime["Service"], "getEvents" | "drainEvents">,
+        runtime: Pick<AcpSessionRuntime["Service"], "getEvents" | "drainEvents" | "prompt">,
       ): Effect.Effect<void> =>
         Effect.gen(function* () {
-          yield* provider.onSessionStarted(started);
+          let commands: ReadonlyArray<AvailableCommand> | undefined;
+          let configOptions: ReadonlyArray<SessionConfigOption> | undefined;
+          const usageAdvertised = yield* Deferred.make<void>();
+          let report = "";
           yield* Stream.runForEach(runtime.getEvents(), (event) => {
             if (event._tag === "EventStreamBarrier") {
               return Deferred.succeed(event.acknowledge, undefined).pipe(Effect.asVoid);
             }
-            if (event._tag === "ConfigOptionsUpdated") {
-              return provider.onConfigOptionsUpdated(event.configOptions);
+            if (event._tag === "ConfigOptionsUpdated") configOptions = event.configOptions;
+            if (event._tag === "ContentDelta") report = (report + event.text).slice(0, 32_769);
+            if (event._tag === "AvailableCommandsUpdated") {
+              commands = event.availableCommands;
+              if (commands.some((command) => command.name === "usage")) {
+                return Deferred.succeed(usageAdvertised, undefined).pipe(Effect.asVoid);
+              }
             }
-            return event._tag === "AvailableCommandsUpdated"
-              ? provider.onAvailableCommands(event.availableCommands)
-              : Effect.void;
+            return Effect.void;
           }).pipe(Effect.forkScoped);
-          yield* runtime.drainEvents;
+          const readQuota = Effect.gen(function* () {
+            yield* runtime.drainEvents;
+            if (
+              !antigravityAuthUsesBrowser(auth.authMethod) ||
+              !supportsAntigravityUsageCommand(started.initializeResult, true)
+            )
+              return undefined;
+            // Some agents announce commands after the session/new response.
+            yield* Deferred.await(usageAdvertised).pipe(Effect.timeoutOption("2 seconds"));
+            if (!commands?.some((command) => command.name === "usage")) return undefined;
+            report = "";
+            const result = yield* runtime.prompt({ prompt: [{ type: "text", text: "/usage" }] });
+            yield* runtime.drainEvents;
+            return result.stopReason === "end_turn" && report.length <= 32_768 ? report : "";
+          }).pipe(
+            Effect.timeoutOrElse({ duration: "15 seconds", orElse: () => Effect.succeed("") }),
+            Effect.orElseSucceed(() => ""),
+          );
+          yield* provider.onSessionStarted(
+            started,
+            undefined,
+            readQuota.pipe(
+              Effect.map((report) => ({
+                ...(report !== undefined ? { report } : {}),
+                ...(commands ? { commands } : {}),
+                ...(configOptions ? { configOptions } : {}),
+              })),
+            ),
+          );
         }).pipe(Effect.scoped);
 
       const authFlow: AntigravityAuth = yield* makeAntigravityAuth({

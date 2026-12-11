@@ -56,7 +56,11 @@ function shellQuote(value: string): string {
 }
 
 const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
-  options: { readonly config?: Partial<AntigravitySettings>; readonly enabled?: boolean } = {},
+  options: {
+    readonly config?: Partial<AntigravitySettings>;
+    readonly enabled?: boolean;
+    readonly usageFixture?: boolean;
+  } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -67,7 +71,10 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-antigravity-driver-" });
   const instanceId = ProviderInstanceId.make(path.basename(root));
   const mockAgentPath = yield* path.fromFileUrl(
-    new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+    new URL(
+      options.usageFixture ? "./AntigravityUsageFixture.mjs" : "../../../scripts/acp-mock-agent.ts",
+      import.meta.url,
+    ),
   );
   const requestLog = path.join(root, "requests.jsonl");
   const directories = yield* resolveAntigravityInstanceDirectories(config.stateDir, instanceId);
@@ -265,6 +272,28 @@ const layerTest = ServerConfig.layerTest(process.cwd(), {
 );
 
 it.layer(layerTest)("AntigravityDriver", (it) => {
+  it.effect.skipIf(windowsHost)(
+    "explicit refresh reads native usage for a signed-in instance",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ enabled: true, usageFixture: true });
+        yield* h.refresh();
+        expect((yield* h.instance.snapshot.getSnapshot).auth.status).toBe("authenticated");
+        yield* h.refresh();
+        const snapshot = yield* h.instance.snapshot.refresh;
+        expect(snapshot.usageLimits).toMatchObject({
+          planLabel: "Example Plan",
+          windows: [
+            { modelScope: "Sample Group", usedPercent: 27, resetsAt: "2031-03-07T10:45:00.000Z" },
+          ],
+        });
+        expect(
+          (yield* h.readRequests).filter((request) => request.method === "session/prompt"),
+        ).toHaveLength(2);
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
   it.effect.skipIf(windowsHost)(
     "preserves the Node install message when starting a standalone provider",
     () =>
