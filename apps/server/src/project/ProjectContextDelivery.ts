@@ -20,7 +20,7 @@ import {
 } from "./ProjectContextSnapshot.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Workspace from "./ProjectWorkspaceService.ts";
-import { ownerCheckWords } from "./projectRouting.ts";
+import { ownerCheckWords } from "./workerFollowUp.ts";
 import * as ProjectKnowledge from "./knowledge/ProjectKnowledge.ts";
 import { isKnowledgeDocumentSection } from "./knowledge/knowledgeSections.ts";
 

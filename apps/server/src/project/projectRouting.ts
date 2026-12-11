@@ -6,7 +6,6 @@ import {
   type Project,
 } from "@specweave-studio/contracts";
 
-import { workerFollowUpText } from "./workerFollowUp.ts";
 /**
  * Which projects a personal assistant may hand work to. The evidence is the
  * approval it already has: its own folder and the additional folders the user
@@ -116,60 +115,4 @@ export function routeRefusalMessage(
     case "outside_folders":
       return `${names.target}'s folder is outside ${names.assistant}'s approved folders, so ${names.assistant} cannot hand it work. The user can add that folder under ${names.assistant}'s project settings > Environment, or you can offer to reach all their projects with studio_route_reach_propose, which shows them a card to decide on. Do not ask for or add a folder yourself, and do not start its work here or in another project.`;
   }
-}
-
-const COMMAND_LINE = /^\s*[/$]/u;
-
-/**
- * The stored message's fields the check reads. Spelled out here, so this
- * module imports nothing from the provider adapter.
- */
-export interface TypedMessage {
-  readonly messageId: string;
-  readonly text: string;
-  readonly createdBy?: string | undefined;
-  readonly creationSource?: string | undefined;
-  readonly senderThreadId?: string | undefined;
-  readonly scheduledTaskId?: string | undefined;
-  readonly peerMessage?: unknown;
-  readonly notification?: unknown;
-  readonly delegatedCompletion?: unknown;
-}
-
-/** Sent from the person's phone through the project's Telegram bot: relayed by the server, written by them. */
-const sentFromPersonsPhone = (messageId: string): boolean =>
-  messageId.startsWith("telegram-message:");
-
-/**
- * The words the person typed in this stored message, or null when the message
- * is not theirs to check: an agent's or a schedule's message, a card answer the
- * server wrote, or a command line. Called on the message as stored, never on
- * the provider text, which carries notes, handoff history and child results in
- * front of it.
- */
-export function ownerCheckWords(message: TypedMessage): string | null {
-  if (message.createdBy !== "user") return null;
-  if (message.scheduledTaskId !== undefined) return null;
-  if (
-    message.peerMessage !== undefined ||
-    message.notification !== undefined ||
-    message.delegatedCompletion !== undefined
-  )
-    return null;
-  // A reply the person typed in one of the assistant's topics arrives wrapped,
-  // with that topic as sender; any other relayed message is not theirs.
-  const followUp = workerFollowUpText({
-    id: message.messageId,
-    text: message.text,
-    senderThreadId: message.senderThreadId,
-  });
-  if (message.senderThreadId !== undefined && followUp === null) return null;
-  const typed =
-    message.creationSource === "web" ||
-    message.creationSource === "mobile" ||
-    sentFromPersonsPhone(message.messageId);
-  if (!typed) return null;
-  // A mention or attachment is stored as a link; its label is the person's word, its address is not.
-  const words = (followUp ?? message.text).replace(/\]\(studio-context:\/\/[^)\s]*\)/gu, "]");
-  return COMMAND_LINE.test(words) ? null : words;
 }

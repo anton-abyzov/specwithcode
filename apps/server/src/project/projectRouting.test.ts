@@ -7,7 +7,6 @@ import {
   ThreadId,
 } from "@specweave-studio/contracts";
 import {
-  ownerCheckWords,
   assistantFolders,
   grantingFolder,
   isWithinFolder,
@@ -23,7 +22,7 @@ import {
   type OwnerCandidate,
   type OwnerCheck,
 } from "./sharedRepositories.ts";
-import { workerFollowUpPrefix } from "./workerFollowUp.ts";
+import { ownerCheckWords, workerFollowUpPrefix } from "./workerFollowUp.ts";
 
 const project = (id: string, workspaceRoot: string, settings: object = {}) => ({
   id: ProjectId.make(id),
