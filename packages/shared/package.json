@@ -200,6 +200,10 @@
       "types": "./src/toolActivity.ts",
       "import": "./src/toolActivity.ts"
     },
+    "./skillUse": {
+      "types": "./src/skillUse.ts",
+      "import": "./src/skillUse.ts"
+    },
     "./toolOutput": {
       "types": "./src/toolOutput.ts",
       "import": "./src/toolOutput.ts"

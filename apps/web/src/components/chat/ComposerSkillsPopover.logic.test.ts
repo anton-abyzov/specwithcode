@@ -8,6 +8,7 @@ import {
   composerSkillCatalog,
   composerSkillFilesNamed,
   composerSkillsListScope,
+  composerSkillsUntrustedNote,
   pageComposerSkillGroups,
   collectSessionSkillUses,
   composerSkillsDiscoveryError,
@@ -232,6 +233,47 @@ describe("buildComposerSkillGroups", () => {
     expect(groups[1]!.items[0]!.detail).toBe("Checking…");
     // The agent reported these paths itself, so the level is its own word.
     expect(groups[1]!.items[0]!.location).toEqual({ kind: "reported" });
+  });
+
+  it("marks a listed skill used when the agent named it with a folder prefix", () => {
+    const groups = buildComposerSkillGroups({
+      skills: [
+        skill({
+          name: "sw-review",
+          scope: "project",
+          path: "/repo/.agents/skills/sw-review/SKILL.md",
+        }),
+        ...skills,
+      ],
+      instanceId: "claudeAgent",
+      snapshot: null,
+      uses: [
+        { name: "specweave-umb:sw-review", via: "tool" },
+        { name: "sw-review", via: "tool" },
+        { name: "other-folder:gone", via: "tool" },
+        { name: "gone", via: "tool" },
+        // A plugin namespace stays: this is not the user skill `do`.
+        { name: "sw:do", via: "tool" },
+      ],
+    });
+    const used = groups[0]!;
+    expect(used.label).toBe("Used in this session");
+    expect(used.items.map((item) => [item.name, item.missing])).toEqual([
+      ["sw-review", false],
+      ["other-folder:gone", true],
+      ["sw:do", false],
+    ]);
+    expect(
+      countSessionSkillsUsed(
+        [skill({ name: "sw-review" }), skill({ name: "sw:do" })],
+        [
+          { name: "specweave-umb:sw-review", via: "tool" },
+          { name: "SW-Review", via: "token" },
+          { name: "sw:do", via: "token" },
+          { name: "do", via: "token" },
+        ],
+      ),
+    ).toBe(2);
   });
 });
 
@@ -596,5 +638,37 @@ describe("where the list comes from", () => {
     expect(
       composerSkillsListScope({ skills: [{ path: "/x/SKILL.md" }], workspaceDiscovery: undefined }),
     ).toBe("folder");
+  });
+});
+
+describe("project skills the agent skipped", () => {
+  it("says so when the folder's project skills were skipped as untrusted", () => {
+    expect(
+      composerSkillsUntrustedNote({
+        agent: "Muse",
+        workspace: { projectSkillsUntrusted: true },
+        provider: undefined,
+      }),
+    ).toBe("Muse skipped this folder's project skills because the folder is not trusted.");
+  });
+
+  it("reads the folder's own snapshot before the provider's", () => {
+    expect(
+      composerSkillsUntrustedNote({
+        agent: "Muse",
+        workspace: {},
+        provider: { projectSkillsUntrusted: true },
+      }),
+    ).toBeNull();
+    expect(
+      composerSkillsUntrustedNote({
+        agent: "Muse",
+        workspace: undefined,
+        provider: { projectSkillsUntrusted: true },
+      }),
+    ).toBe("Muse skipped this folder's project skills because the folder is not trusted.");
+    expect(
+      composerSkillsUntrustedNote({ agent: "Muse", workspace: undefined, provider: {} }),
+    ).toBeNull();
   });
 });

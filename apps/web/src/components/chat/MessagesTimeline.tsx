@@ -129,6 +129,7 @@ import { toolActivityFaviconUrl } from "@specweave-studio/shared/favicon";
 import { formatDuration, thoughtLabel } from "@specweave-studio/shared/orchestrationTiming";
 import { getProjectFaviconCacheKey } from "@specweave-studio/shared/projectFavicon";
 import { claudeSkillInvocation } from "@specweave-studio/shared/toolActivity";
+import { SkillUseVersionTag } from "./SkillUseVersionTag";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   createContext,
@@ -7350,6 +7351,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
           ) : null}
           {outcomeChip ? <WorkEntryOutcomeChip chip={outcomeChip} /> : null}
+          <SkillUseVersionTag item={payload} />
           {copyText ? (
             <Button
               size="icon-micro"

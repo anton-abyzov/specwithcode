@@ -48,6 +48,7 @@ export * from "./releaseRuns.ts";
 export * from "./googleAccount.ts";
 export * from "./server.ts";
 export * from "./skillDiscovery.ts";
+export * from "./skillUse.ts";
 export * from "./storageCleanupPlan.ts";
 export * from "./storageReclaim.ts";
 export * from "./settings.ts";
@@ -132,6 +133,7 @@ export * from "./skillAuthoring.ts";
 export * from "./skillPublication.ts";
 export * from "./workflowCapabilities.ts";
 export * from "./threadIncrementProgress.ts";
+export * from "./threadSkillUses.ts";
 
 export * from "./machineHandoff.ts";
 export * from "./handoffMode.ts";

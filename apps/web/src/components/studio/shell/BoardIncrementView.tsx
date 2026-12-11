@@ -78,6 +78,7 @@ import {
 } from "./BoardIncrementReports";
 import { parentPath, pathInside } from "./boardPaths";
 import { BoardNeedsYouBlock } from "./BoardNeedsYouBlock";
+import { BoardIncrementSkills } from "../board/BoardIncrementSkills";
 import { BoardMachineMark, type BoardThread } from "./BoardThreads";
 
 export interface BoardViewFile {
@@ -631,6 +632,7 @@ export function BoardIncrementView(props: BoardIncrementViewProps) {
             )}
           </Section>
         ) : null}
+        {threads.length > 0 ? <BoardIncrementSkills threads={threads} /> : null}
 
         {!supported && card ? (
           <div className="sws-board-view-note">

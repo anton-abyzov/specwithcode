@@ -28,6 +28,7 @@ vi.mock("../../ui/tooltip", () => ({
     cloneElement(render, {}, children),
   TooltipPopup: () => null,
 }));
+vi.mock("../board/BoardIncrementSkills", () => ({ BoardIncrementSkills: () => null }));
 vi.mock("../../../studio/projectWorkspace", () => ({
   projectWorkspace: {
     boardIncrement: ({

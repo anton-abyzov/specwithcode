@@ -119,6 +119,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsKnowledgeReindex]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsThreadReportsRead]: AuthFilesystemReadScope,
   [WS_METHODS.projectsThreadIncrementProgressRead]: AuthFilesystemReadScope,
+  // The same permission as reading the threads themselves (1781 AC-04).
+  [WS_METHODS.projectsThreadSkillUsesRead]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsIncrementsList]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoard]: AuthFilesystemReadScope,
   [WS_METHODS.projectsBoardIncrement]: AuthFilesystemReadScope,
