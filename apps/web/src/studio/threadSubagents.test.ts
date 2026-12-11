@@ -723,7 +723,10 @@ describe("a listed thread whose own run is over", () => {
       "Nothing needs you · 1 working.",
     );
     // A settled thread is not listed in Working for its children, so it is not counted.
-    const settled = shell("brand", COORDINATOR, { ...ran(120, 90), settledOverride: "settled" });
+    const settled = shell("brand", COORDINATOR, {
+      ...(ran(120, 90) as object),
+      settledOverride: "settled",
+    } as never);
     expect(header(settled, [shell("A", "brand", live())], false)).toBe("Nothing needs you.");
   });
 

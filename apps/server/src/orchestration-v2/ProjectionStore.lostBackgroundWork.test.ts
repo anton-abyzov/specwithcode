@@ -92,7 +92,9 @@ it.effect.each(layers)(
         apply({
           type,
           runId: run.id,
-          ...(type === "run.created" ? { nodeId: run.rootNodeId, driver } : {}),
+          ...(type === "run.created"
+            ? { ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }), driver }
+            : {}),
           providerInstanceId,
           payload: run,
         });
@@ -159,7 +161,7 @@ it.effect.each(layers)("%s: an archived thread carries no lost work", ([, testLa
       type: "run.created",
       threadId,
       runId: run.id,
-      nodeId: run.rootNodeId,
+      ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
       driver,
       providerInstanceId,
       occurredAt: at("15:41:00"),
