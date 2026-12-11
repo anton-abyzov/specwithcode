@@ -15,6 +15,64 @@ export interface StagedProviderUpdate {
 }
 
 const CLAUDE_NATIVE_PACKAGE = "@anthropic-ai/claude-code-darwin-arm64";
+export const MAX_RETAINED_STAGED_RELEASES = 3;
+
+function stagedReleaseNamesInWrapper(
+  wrapper: string,
+  provider: "codex" | "claude",
+): readonly string[] {
+  const pattern = new RegExp(`(?:^|[\\\\/\\s])${provider}-\\d+\\.\\d+\\.\\d+-[^\\\\/\\s"]+`, "g");
+  const names = new Set<string>();
+  for (const match of wrapper.matchAll(pattern)) {
+    const cleaned = match[0].replace(/^[\\/\s]+/, "");
+    if (cleaned) names.add(cleaned);
+  }
+  return [...names];
+}
+
+/**
+ * Best-effort cleanup of older staged `<provider>-<semver>-*` directories so
+ * repeated updates do not accumulate gigabytes of stale packages. Always keeps
+ * the newly activated stage, any directory referenced by the previous wrapper,
+ * and the newest remaining releases up to `maxRetained`. Unrelated files and
+ * other providers' directories are never touched.
+ */
+export async function pruneStagedProviderReleases(input: {
+  readonly releasesDirectory: string;
+  readonly provider: "codex" | "claude";
+  readonly keepNames: readonly string[];
+  readonly maxRetained?: number;
+}): Promise<number> {
+  const maxRetained = Math.max(1, input.maxRetained ?? MAX_RETAINED_STAGED_RELEASES);
+  const pattern = new RegExp(`^${input.provider}-\\d+\\.\\d+\\.\\d+-`);
+  const entries = await fs.readdir(input.releasesDirectory, { withFileTypes: true });
+  const matching: Array<{
+    readonly name: string;
+    readonly fullPath: string;
+    readonly mtimeMs: number;
+  }> = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !pattern.test(entry.name)) continue;
+    const fullPath = path.join(input.releasesDirectory, entry.name);
+    const stat = await fs.stat(fullPath).catch(() => null);
+    matching.push({ name: entry.name, fullPath, mtimeMs: stat?.mtimeMs ?? 0 });
+  }
+  if (matching.length <= maxRetained) return 0;
+
+  const kept = new Set<string>(
+    input.keepNames.filter((name) => matching.some((entry) => entry.name === name)),
+  );
+  const candidates = matching
+    .filter((entry) => !kept.has(entry.name))
+    .sort((left, right) => right.mtimeMs - left.mtimeMs || right.name.localeCompare(left.name));
+  const extraKeep = Math.max(0, maxRetained - kept.size);
+  let removed = 0;
+  for (const stale of candidates.slice(extraKeep)) {
+    await fs.rm(stale.fullPath, { recursive: true, force: true }).catch(() => undefined);
+    removed += 1;
+  }
+  return removed;
+}
 
 /** No scripts, shell, global installs, auth homes, or old-release mutations. */
 export async function stageProviderUpdate(
@@ -87,7 +145,9 @@ export async function stageProviderUpdate(
         ? await run(input.nodePath, [entrypoint, "--version"])
         : await run(entrypoint, ["--version"])
     ).trim();
-    if (output !== (input.provider === "codex" ? `codex-cli ${version}` : `${version} (Claude Code)`))
+    if (
+      output !== (input.provider === "codex" ? `codex-cli ${version}` : `${version} (Claude Code)`)
+    )
       throw new Error(
         `The staged ${label} executable reported ${JSON.stringify(output)}. Existing installation preserved.`,
       );
@@ -109,6 +169,14 @@ export async function stageProviderUpdate(
     await fs.rm(stage, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   }
+  await pruneStagedProviderReleases({
+    releasesDirectory: input.releasesDirectory,
+    provider: input.provider,
+    keepNames: [
+      path.basename(stage),
+      ...stagedReleaseNamesInWrapper(input.expectedWrapper, input.provider),
+    ],
+  }).catch(() => undefined);
   return `Verified ${label} ${version}. New sessions use the update; existing release files were preserved.`;
 }
 
