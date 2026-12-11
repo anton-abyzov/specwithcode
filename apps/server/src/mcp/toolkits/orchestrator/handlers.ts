@@ -92,8 +92,9 @@ const delegateLoadNote = Effect.gen(function* () {
   const caller = yield* loadCaller();
   const projectId = caller.caller?.projectId;
   if (projectId === undefined || (yield* workGrantOf(caller)) !== undefined) return undefined;
-  const projects = yield* ProjectService.ProjectService;
-  const project = Option.getOrUndefined(yield* projects.getById(projectId));
+  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  if (Option.isNone(projects)) return undefined;
+  const project = Option.getOrUndefined(yield* projects.value.getById(projectId));
   return yield* busyMachineNote(projectHolders(project?.workspaceSettings));
 }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
 
