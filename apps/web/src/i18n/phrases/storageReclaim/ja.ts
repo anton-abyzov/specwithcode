@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** Japanese: Settings > Storage, Reclaim space (1767). */
+/** Japanese: Settings > Machines > Storage, Reclaim space (1767). */
 export const storageReclaimJa: PhraseCatalog = {
   "Could not be checked": "確認できませんでした",
   "Database copies made before updates": "アップデート前のデータベースのコピー",

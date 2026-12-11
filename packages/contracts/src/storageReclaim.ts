@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 /**
- * Settings > Storage's Reclaim view (increment 1767): per kind of data the app
+ * Settings > Machines > Storage's Reclaim view (increment 1767): per kind of data the app
  * keeps, what it holds, what the server would remove now without asking, and
  * the folders it keeps for a person to decide on. The server decides what is
  * safe each time; a client only names a category, or one offered folder.

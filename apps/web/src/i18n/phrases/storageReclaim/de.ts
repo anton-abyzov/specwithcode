@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** German, informal "du": Settings > Storage, Reclaim space (1767). */
+/** German, informal "du": Settings > Machines > Storage, Reclaim space (1767). */
 export const storageReclaimDe: PhraseCatalog = {
   "Could not be checked": "Konnte nicht geprüft werden",
   "Database copies made before updates": "Datenbankkopien vor Updates",

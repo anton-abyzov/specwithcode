@@ -3,7 +3,7 @@
  * Scratch folders past the retention cutoff that hold something a person may
  * still want are offered instead of removed: kept, listed in
  * `scratch-offers.json` beside `home-usage.json`, and removed only when a
- * person asks for that one folder by name (Settings > Storage > Reclaim).
+ * person asks for that one folder by name (Settings > Machines > Storage > Reclaim).
  *
  * A folder is offered when it holds media or evidence outside rebuildable
  * folders (`node_modules`, `DerivedData` and the rest of `isOpaqueFolder`),
@@ -646,8 +646,11 @@ export interface RemoveOfferedResult {
  * folder directly in the scratch folder, unchanged since it was offered, and
  * pass the automatic pass's guards again: no running process works in it,
  * nothing changed in it for a week, and (last, right before removal) no
- * thread, session, terminal or project owns it. Never fails: a refusal or a
- * failed removal comes back with its reason.
+ * thread, session, terminal or project owns it. The folder is measured again
+ * first, outside `lease` (the workspace lease a turn start takes): an offered
+ * folder is large, and a turn start there must not wait on its walk. The real
+ * path, process, age and owner checks and the removal run inside it. Never
+ * fails: a refusal or a failed removal comes back with its reason.
  */
 export const removeOfferedScratch = Effect.fn("ScratchOffers.removeOffered")(function* <
   E1,
@@ -664,8 +667,9 @@ export const removeOfferedScratch = Effect.fn("ScratchOffers.removeOffered")(fun
   /** Measures one direct child of the scratch folder again. */
   readonly measureChild: (name: string) => Effect.Effect<WalkChild | null, E1>;
   readonly isOwned: (path: string) => Effect.Effect<boolean, E2>;
-  /** Removes the folder (under the workspace lease). */
+  /** Removes the folder; runs inside `lease`, so it must not take the lease itself. */
   readonly remove: (path: string) => Effect.Effect<void, E3>;
+  readonly lease: <A, E>(path: string, effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
 }) {
   const refuse = (reason: string, bytes = 0): RemoveOfferedResult => ({
     removed: false,
@@ -687,43 +691,53 @@ export const removeOfferedScratch = Effect.fn("ScratchOffers.removeOffered")(fun
     NodePath.join(realRoot, name) !== target
   )
     return refuse("it is not directly in the scratch folder", offer.bytes);
-  // A link or a moved folder resolves elsewhere: only the folder itself goes.
-  const real = yield* Effect.tryPromise(() => NodeFS.promises.realpath(target)).pipe(
-    Effect.orElseSucceed(() => null),
-  );
-  if (real !== target) return refuse("it is gone or no longer a plain folder", offer.bytes);
+  // Measured outside the lease: the walk of a large folder can take minutes.
   const fresh = yield* input.measureChild(name).pipe(Effect.orElseSucceed(() => null));
   if (fresh === null || fresh.newestMs === null)
     return refuse("its contents could not be read again", offer.bytes);
   if (offer.newestMs === null || fresh.newestMs > offer.newestMs)
     return refuse("it changed since it was offered", offer.bytes);
-  const cwds = yield* input.processCwds;
-  if (cwds === null) return refuse("running processes' folders are unknown", offer.bytes);
-  const [decision] = decideScratchRetention({
-    scratchRoots: input.scratchRoots,
-    children: [fresh],
-    processCwds: cwds,
-    afterDays: SCRATCH_PRUNE_MIN_AGE_MS / DAY_MS,
-    now: yield* input.now,
-    foldCase: input.foldCase,
-    join: NodePath.join,
-  });
-  if (decision === undefined || decision.action !== "remove")
-    return refuse(decision?.reason ?? "it is gone", offer.bytes);
-  // Owners last, right before removal; an unreadable owner list keeps it.
-  if (yield* input.isOwned(target).pipe(Effect.orElseSucceed(() => true)))
-    return refuse("a thread, session, terminal or project uses it", offer.bytes);
-  const removal = yield* input.remove(target).pipe(Effect.result);
-  if (removal._tag === "Failure") {
-    yield* Effect.logWarning("offered scratch folder removal failed", {
-      path: target,
-      error: removal.failure,
-    });
-    return refuse("removing it failed", offer.bytes);
-  }
+  // From here to the removal the lease is held: a turn that starts before is
+  // seen by the checks, and one that starts after waits for the removal.
+  const checked = yield* input.lease(
+    target,
+    Effect.gen(function* () {
+      // A link or a moved folder resolves elsewhere: only the folder itself goes.
+      const real = yield* Effect.tryPromise(() => NodeFS.promises.realpath(target)).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (real !== target) return refuse("it is gone or no longer a plain folder", offer.bytes);
+      const cwds = yield* input.processCwds;
+      if (cwds === null) return refuse("running processes' folders are unknown", offer.bytes);
+      const [decision] = decideScratchRetention({
+        scratchRoots: input.scratchRoots,
+        children: [fresh],
+        processCwds: cwds,
+        afterDays: SCRATCH_PRUNE_MIN_AGE_MS / DAY_MS,
+        now: yield* input.now,
+        foldCase: input.foldCase,
+        join: NodePath.join,
+      });
+      if (decision === undefined || decision.action !== "remove")
+        return refuse(decision?.reason ?? "it is gone", offer.bytes);
+      // Owners last, right before removal; an unreadable owner list keeps it.
+      if (yield* input.isOwned(target).pipe(Effect.orElseSucceed(() => true)))
+        return refuse("a thread, session, terminal or project uses it", offer.bytes);
+      const removal = yield* input.remove(target).pipe(Effect.result);
+      if (removal._tag === "Failure") {
+        yield* Effect.logWarning("offered scratch folder removal failed", {
+          path: target,
+          error: removal.failure,
+        });
+        return refuse("removing it failed", offer.bytes);
+      }
+      return { removed: true, bytes: fresh.bytes } satisfies RemoveOfferedResult;
+    }),
+  );
+  if (!checked.removed) return checked;
   yield* Effect.logInfo("removed an offered scratch folder on request", {
     path: target,
-    bytes: fresh.bytes,
+    bytes: checked.bytes,
   });
   // Unrecorded, the next pass rewrites the file without it anyway.
   const latest = yield* readScratchOffers(input.stateDir);
@@ -731,5 +745,5 @@ export const removeOfferedScratch = Effect.fn("ScratchOffers.removeOffered")(fun
     checkedAt: latest.checkedAt ?? DateTime.formatIso(DateTime.makeUnsafe(yield* input.now)),
     offers: latest.offers.filter((entry) => entry.path !== target),
   }).pipe(Effect.catch((error) => Effect.logWarning("scratch offers write failed", { error })));
-  return { removed: true, bytes: fresh.bytes } satisfies RemoveOfferedResult;
+  return checked;
 });

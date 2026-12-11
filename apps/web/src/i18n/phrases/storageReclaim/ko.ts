@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** Korean: Settings > Storage, Reclaim space (1767). */
+/** Korean: Settings > Machines > Storage, Reclaim space (1767). */
 export const storageReclaimKo: PhraseCatalog = {
   "Could not be checked": "확인할 수 없음",
   "Database copies made before updates": "업데이트 전 데이터베이스 사본",

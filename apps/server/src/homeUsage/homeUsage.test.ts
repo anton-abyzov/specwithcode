@@ -183,9 +183,17 @@ describe("scratch retention", () => {
     readonly fresh?: Array<WalkChild>;
     readonly owned?: ReadonlySet<string>;
     readonly cwds?: Array<Array<string> | null>;
+    /** Runs as the lease on a path is taken: a turn that started there first. */
+    readonly onLease?: (path: string) => void;
+    /** Real paths that differ from the folder's own (a link swapped in). */
+    readonly realPaths?: ReadonlyMap<string, string | null>;
   }) => {
     const removed: Array<string> = [];
     const ownerChecks: Array<string> = [];
+    // Each step with the leases held at that moment.
+    const steps: Array<{ readonly step: string; readonly leased: ReadonlyArray<string> }> = [];
+    const leased = new Set<string>();
+    const step = (name: string) => steps.push({ step: name, leased: [...leased] });
     const cwdReads = [...(input.cwds ?? [[], []])];
     return runScratchRetention({
       scratchRoots: [SCRATCH],
@@ -194,17 +202,37 @@ describe("scratch retention", () => {
       now: Effect.succeed(NOW),
       foldCase: false,
       join: NodePath.posix.join,
-      processCwds: Effect.sync(() => (cwdReads.length > 1 ? cwdReads.shift()! : cwdReads[0]!)),
+      processCwds: Effect.sync(() => {
+        step("processes");
+        return cwdReads.length > 1 ? cwdReads.shift()! : cwdReads[0]!;
+      }),
       measureChildren: (names) =>
-        Effect.succeed(
-          (input.fresh ?? input.children).filter((entry) => names.includes(entry.name)),
-        ),
+        Effect.sync(() => {
+          step("measure");
+          return (input.fresh ?? input.children).filter((entry) => names.includes(entry.name));
+        }),
       isOwned: (path) =>
         Effect.sync(() => {
+          step("owners");
           ownerChecks.push(path);
           return input.owned?.has(path) ?? false;
         }),
-      remove: (path) => Effect.sync(() => void removed.push(path)),
+      remove: (path) =>
+        Effect.sync(() => {
+          step("remove");
+          removed.push(path);
+        }),
+      lease: (path, effect) =>
+        Effect.suspend(() => {
+          input.onLease?.(path);
+          leased.add(path);
+          return effect.pipe(Effect.ensuring(Effect.sync(() => leased.delete(path))));
+        }),
+      realPath: (path) =>
+        Effect.sync(() => {
+          step("real path");
+          return input.realPaths?.has(path) === true ? input.realPaths.get(path)! : path;
+        }),
       // Every folder passes the content checks (scratchOffers.test.ts covers them).
       inspect: (path) =>
         Effect.succeed({
@@ -215,7 +243,7 @@ describe("scratch retention", () => {
               (entry) => NodePath.posix.join(SCRATCH, entry.name) === path,
             )?.newestMs ?? null,
         }),
-    }).pipe(Effect.map((result) => ({ result, removed, ownerChecks })));
+    }).pipe(Effect.map((result) => ({ result, removed, ownerChecks, steps })));
   };
 
   EffectVitest.it.effect("removes unowned old folders and reports their size", () =>
@@ -253,6 +281,49 @@ describe("scratch retention", () => {
       });
       expect(entered.removed).toEqual([]);
     }),
+  );
+
+  EffectVitest.it.effect(
+    "measures a folder last outside its lease, then holds the lease from the real path, process and owner checks to the removal",
+    () =>
+      Effect.gen(function* () {
+        const { removed, steps } = yield* runRetention({ children: [child("old", 30)] });
+        expect(removed).toEqual([`${SCRATCH}/old`]);
+        const start = steps.findIndex((entry) => entry.step === "real path");
+        // The walk right before the lease: a turn start there never waits on it.
+        expect(steps[start - 1]).toEqual({ step: "measure", leased: [] });
+        const last = steps.slice(start);
+        expect(last.map((entry) => entry.step)).toEqual([
+          "real path",
+          "processes",
+          "owners",
+          "remove",
+        ]);
+        for (const entry of last) expect(entry.leased).toEqual([`${SCRATCH}/old`]);
+        expect(
+          steps.filter((entry) => entry.step === "measure" && entry.leased.length > 0),
+        ).toEqual([]);
+      }),
+  );
+
+  EffectVitest.it.effect(
+    "keeps a folder a turn took while the removal waited for its lease, or a link swapped in",
+    () =>
+      Effect.gen(function* () {
+        const owned = new Set<string>();
+        const taken = yield* runRetention({
+          children: [child("old", 30)],
+          owned,
+          // The turn start records its thread, then holds the lease first.
+          onLease: (path) => void owned.add(path),
+        });
+        expect(taken.removed).toEqual([]);
+        const swapped = yield* runRetention({
+          children: [child("old", 30)],
+          realPaths: new Map([[`${SCRATCH}/old`, "/elsewhere/old"]]),
+        });
+        expect(swapped.removed).toEqual([]);
+      }),
   );
 
   EffectVitest.it.effect("removes nothing when running processes cannot be listed", () =>

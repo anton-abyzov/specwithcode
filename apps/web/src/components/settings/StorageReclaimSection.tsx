@@ -13,11 +13,12 @@ import {
   describeStorageReclaimOffer,
   describeStorageReclaimRun,
   describeStorageReclaimSafe,
+  STORAGE_RECLAIM_NO_SCOPE,
   storageReclaimCategoryTitle,
   storageReclaimShown,
   useStorageReclaim,
 } from "../../lib/storageReclaim";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentScopeAccess } from "../../state/session";
 import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -41,7 +42,9 @@ export function StorageReclaimSection() {
         <StorageReclaimMachine
           key={environment.environmentId}
           environmentId={environment.environmentId}
-          label={machines.length > 1 ? environment.label : null}
+          // Named whenever several machines are selected, even if only one is over its
+          // size: the buttons delete files, so the row must say on which machine.
+          label={connectedEnvironments.length > 1 ? environment.label : null}
         />
       ))}
     </SettingsSection>
@@ -57,9 +60,13 @@ function StorageReclaimMachine({
   label: string | null;
 }) {
   const tx = useTx();
-  const { state, check, run } = useStorageReclaim(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const checking = state.status === "checking";
+  // Loading or signed out is not a missing permission: the view still asks nothing,
+  // but the permission line is kept for a real denial.
+  const access = useEnvironmentScopeAccess(environmentId, AuthSettingsWriteScope);
+  const { state, check, run } = useStorageReclaim(environmentId, canWrite);
+  // Without the scope nothing is asked, so the view never sits in "checking".
+  const checking = canWrite && state.status === "checking";
   const busy = checking || state.status === "running";
   const reclaim = state.reclaim;
 
@@ -88,15 +95,20 @@ function StorageReclaimMachine({
         <Button
           size="sm"
           variant="outline"
-          disabled={busy}
+          disabled={!canWrite || busy}
           onClick={() => void check()}
           data-storage-reclaim-check=""
         >
-          {checking ? tx("Checking…") : tx("Check again")}
+          {checking ? tx("Checking…") : reclaim === null ? tx("Check") : tx("Check again")}
         </Button>
       }
     >
       <div className="space-y-3 pb-3 text-xs">
+        {!canWrite && access === "denied" ? (
+          <p className="text-muted-foreground" data-storage-reclaim-no-scope="">
+            {tx(STORAGE_RECLAIM_NO_SCOPE)}
+          </p>
+        ) : null}
         {state.status === "ran" ? (
           <p role="status" className="text-success-foreground">
             {describeStorageReclaimRun(state.result, tx)}

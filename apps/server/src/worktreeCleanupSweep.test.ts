@@ -612,6 +612,68 @@ describe("the worktree sweep", () => {
     );
 
     sweepTest(
+      "keeps a finished or idle chat's folder while its own session starts, runs or waits with no run in progress",
+      () =>
+        Effect.gen(function* () {
+          const f = yield* sweepFixture;
+          yield* f.fs.writeFileString(
+            f.path.join(f.repo, ".git", "info", "exclude"),
+            "node_modules/\n",
+          );
+          const quiet = { latestRunCompletedAt: at(-73 * HOUR_MS) };
+          const session = (folder: string, status: string, threadId: string) =>
+            f.sql`INSERT INTO orchestration_v2_projection_provider_sessions VALUES (${JSON.stringify(
+              { cwd: folder },
+            )}, ${status}, ${threadId})`;
+          const finished: Array<string> = [];
+          for (const status of ["starting", "running", "waiting", "ready", "error"]) {
+            const folder = yield* f.addWorktree(`own-session-${status}`);
+            yield* f.addChat({
+              id: `own-session-${status}`,
+              folder,
+              branch: `own-session-${status}`,
+              state: "settled",
+              shell: quiet,
+            });
+            yield* session(folder, status, `own-session-${status}`);
+            finished.push(folder);
+          }
+          // Open and idle by its runs, but its session works: dependencies stay.
+          const idle = yield* f.addWorktree("own-session-idle");
+          yield* f.commit(idle, "local.txt");
+          yield* f.fs.makeDirectory(f.path.join(idle, "node_modules", "dep"), {
+            recursive: true,
+          });
+          yield* f.fs.writeFileString(
+            f.path.join(idle, "node_modules", "dep", "index.js"),
+            "module.exports = 1;\n",
+          );
+          yield* f.addChat({
+            id: "own-session-idle",
+            folder: idle,
+            branch: "own-session-idle",
+            state: "open",
+            shell: quiet,
+          });
+          yield* session(idle, "running", "own-session-idle");
+
+          const result = yield* f.sweep("apply");
+          expect(f.reasons(result.items, [...finished, idle])).toEqual([
+            "keep:in-use",
+            "keep:in-use",
+            "keep:in-use",
+            // Between turns, or its provider connection failed: at rest.
+            "remove:resolved",
+            "remove:resolved",
+            "keep:in-use",
+          ]);
+          expect(f.itemOf(result.items, idle)?.dependencyBytes).toBeUndefined();
+          expect(yield* f.fs.exists(f.path.join(idle, "node_modules"))).toBe(true);
+          expect(f.removed.toSorted()).toEqual(finished.slice(3).toSorted());
+        }),
+    );
+
+    sweepTest(
       "plans without removing anything, and the sweep then removes what the plan listed",
       () =>
         Effect.gen(function* () {

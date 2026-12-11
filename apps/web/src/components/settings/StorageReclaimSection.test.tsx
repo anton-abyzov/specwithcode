@@ -9,8 +9,12 @@ const atoms = vi.hoisted(() => ({
 }));
 const state = vi.hoisted(() => ({
   canWrite: true,
+  /** The session's answer for the scope; null follows canWrite (granted or denied). */
+  access: null as "granted" | "denied" | "signed-out" | "unknown" | null,
   capable: true,
   level: "large",
+  /** A second selected machine, under its warning size, when set. */
+  secondMachine: false,
   getReclaim: vi.fn(),
   runReclaim: vi.fn(),
   confirm: vi.fn(),
@@ -25,6 +29,7 @@ vi.mock("../../state/use-atom-command", () => ({
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => state.canWrite,
   useEnvironmentScope: () => state.canWrite,
+  useEnvironmentScopeAccess: () => state.access ?? (state.canWrite ? "granted" : "denied"),
 }));
 vi.mock("../../confirmDialog", () => ({ requestConfirmDialog: state.confirm }));
 vi.mock("./SettingsScopeContext", () => ({
@@ -48,6 +53,18 @@ vi.mock("./SettingsScopeContext", () => ({
           },
         },
       },
+      ...(state.secondMachine
+        ? [
+            {
+              environmentId: "env-m5",
+              label: "MacBook M5",
+              serverConfig: {
+                environment: { capabilities: { storageReclaim: true } },
+                storage: { homeUsage: { level: "ok" } },
+              },
+            },
+          ]
+        : []),
     ],
   }),
 }));
@@ -144,8 +161,10 @@ beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   state.canWrite = true;
+  state.access = null;
   state.capable = true;
   state.level = "large";
+  state.secondMachine = false;
   state.getReclaim.mockReset();
   state.runReclaim.mockReset();
   state.confirm.mockReset();
@@ -257,14 +276,84 @@ describe("StorageReclaimSection", () => {
     });
   });
 
-  it("never runs from a connection without the settings scope", async () => {
+  it("asks nothing from a connection without the settings scope", async () => {
+    // The server answers the view only to the settings scope.
+    state.canWrite = false;
+    state.getReclaim.mockResolvedValue({ _tag: "Failure", cause: "not authorized" });
+    await mount();
+    expect(state.getReclaim).not.toHaveBeenCalled();
+    const checkButton = root().find(
+      (node) => node.type === "button" && node.props["data-storage-reclaim-check"] !== undefined,
+    );
+    expect(checkButton.props.disabled).toBe(true);
+    expect(text(checkButton)).toBe("Check");
+    // Even if the disabled button is pressed, nothing is asked.
+    await press(checkButton);
+    expect(state.getReclaim).not.toHaveBeenCalled();
+    expect(root().findAll((node) => node.props.role === "alert")).toHaveLength(0);
+    expect(runButtons()).toHaveLength(0);
+    expect(text()).toContain("This connection cannot change this machine's storage.");
+  });
+
+  it.each(["unknown", "signed-out"] as const)(
+    "does not report a missing permission while the session is %s",
+    async (access) => {
+      state.canWrite = false;
+      state.access = access;
+      await mount();
+      expect(state.getReclaim).not.toHaveBeenCalled();
+      const checkButton = root().find(
+        (node) => node.type === "button" && node.props["data-storage-reclaim-check"] !== undefined,
+      );
+      expect(checkButton.props.disabled).toBe(true);
+      expect(root().findAll((node) => node.props.role === "alert")).toHaveLength(0);
+      expect(text()).not.toContain("This connection cannot change this machine's storage.");
+    },
+  );
+
+  it("loads once the connection gains the settings scope", async () => {
     state.canWrite = false;
     await mount();
+    expect(state.getReclaim).not.toHaveBeenCalled();
+    state.canWrite = true;
+    await act(async () => {
+      renderer!.update(<StorageReclaimSection />);
+    });
+    expect(state.getReclaim).toHaveBeenCalledTimes(1);
+    expect(text(row("worktrees"))).toContain("Finished worktrees");
+  });
+
+  it("never runs once the scope is lost after the view loaded", async () => {
+    await mount();
+    state.canWrite = false;
+    await act(async () => {
+      renderer!.update(<StorageReclaimSection />);
+    });
     expect(runButtons()[0]!.props.disabled).toBe(true);
     // Even if the disabled button is pressed, the hook refuses before any request.
     await press(runButtons()[0]!);
     expect(state.runReclaim).not.toHaveBeenCalled();
     expect(text()).toContain("This connection cannot change this machine's storage.");
+  });
+
+  it.each([
+    ["one machine is selected", false, null],
+    ["several are selected and only this one is over its size", true, "MacBook M4"],
+  ])("names the machine when %s", async (_why, secondMachine, label) => {
+    state.secondMachine = secondMachine;
+    await mount();
+    const machineRow = root().find(
+      (node) => typeof node.type === "function" && node.props["data-storage-reclaim"] === "env-m4",
+    );
+    expect(machineRow.props.title).toBe(label ?? "The app folder is over its warning size");
+    expect(machineRow.props.literal).toBe(label !== null);
+    // Only the machine over its size gets a view.
+    expect(
+      root().findAll(
+        (node) =>
+          typeof node.type === "function" && node.props["data-storage-reclaim"] === "env-m5",
+      ),
+    ).toHaveLength(0);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   pathSpellings,
   withBusyThreads,
   worktreeOwnersOf,
+  worktreeSessionAtRest,
   worktreeThreadState,
 } from "./worktreeOwnership.ts";
 
@@ -30,6 +31,33 @@ const fixture = Effect.gen(function* () {
 });
 
 describe("worktree ownership", () => {
+  it.effect("reads each session's status, and only ready or error is at rest", () =>
+    Effect.gen(function* () {
+      const { root } = yield* fixture;
+      const row = (status: string | undefined) => ({
+        thread_id: "chat",
+        payload_json: JSON.stringify({ cwd: root }),
+        ...(status === undefined ? {} : { status }),
+      });
+      const statuses = ["starting", "ready", "running", "waiting", "error", undefined];
+      const { sessions } = yield* decodeWorktreeBindings({
+        projects: [],
+        threads: [],
+        sessions: statuses.map(row),
+      });
+      expect(sessions.map((session) => session.status)).toEqual([
+        "starting",
+        "ready",
+        "running",
+        "waiting",
+        "error",
+        null,
+      ]);
+      // A row read without its status counts as working.
+      expect(sessions.map(worktreeSessionAtRest)).toEqual([false, true, false, false, true, false]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("matches a folder recorded through a symlinked parent by its real path", () =>
     Effect.gen(function* () {
       const { fs, path, root } = yield* fixture;

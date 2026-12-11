@@ -2203,7 +2203,7 @@ const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup
   error: EnvironmentAuthorizationError,
 });
 
-/** Settings > Storage's Reclaim view: held, safe and offered per category. Removes nothing. */
+/** Settings > Machines > Storage's Reclaim view: held, safe and offered per category. Removes nothing. */
 const WsServerGetStorageReclaimRpc = Rpc.make(WS_METHODS.serverGetStorageReclaim, {
   payload: Schema.Struct({}),
   success: StorageReclaim,

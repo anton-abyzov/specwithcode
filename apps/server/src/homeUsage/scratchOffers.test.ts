@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ServerSettings } from "@specweave-studio/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -17,7 +18,12 @@ import { afterEach, describe, expect } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { makeHomeUsageGuard } from "./guard.ts";
-import { inspectScratchFolder, SCRATCH_OFFERS_FILE } from "./scratchOffers.ts";
+import {
+  inspectScratchFolder,
+  removeOfferedScratch,
+  SCRATCH_OFFERS_FILE,
+  writeScratchOffers,
+} from "./scratchOffers.ts";
 
 const temps: Array<string> = [];
 afterEach(() => {
@@ -131,7 +137,12 @@ function scratchFolder() {
   return { user, baseDir, stateDir, scratch, later };
 }
 
-const build = (folder: ReturnType<typeof scratchFolder>, owned: ReadonlySet<string>) =>
+const build = (
+  folder: ReturnType<typeof scratchFolder>,
+  owned: ReadonlySet<string>,
+  /** Runs as the lease on a path is taken: a turn that started there first. */
+  onLease: (path: string) => void = () => undefined,
+) =>
   makeHomeUsageGuard({
     baseDir: folder.baseDir,
     stateDir: folder.stateDir,
@@ -141,8 +152,9 @@ const build = (folder: ReturnType<typeof scratchFolder>, owned: ReadonlySet<stri
     userHome: folder.user,
     publish: () => Effect.void,
     processCwds: Effect.succeed([]),
-    isOwned: (path) => Effect.succeed(owned.has(NodePath.basename(path))),
-    guardRemoval: (_path, effect) => effect,
+    isOwned: (path) => Effect.sync(() => owned.has(NodePath.basename(path))),
+    anotherInstance: Effect.succeed(null),
+    guardRemoval: (path, effect) => Effect.sync(() => onLease(path)).pipe(Effect.andThen(effect)),
   });
 
 const reasonsByName = (stateDir: string) => {
@@ -244,6 +256,101 @@ describe("scratch offers", () => {
         expect(NodeFS.existsSync(dirty)).toBe(false);
         expect(Object.keys(reasonsByName(folder.stateDir))).not.toContain("dirty");
         expect(Object.keys(reasonsByName(folder.stateDir))).toContain("shots");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  EffectVitest.it.effect(
+    "keeps an offered folder a turn took while the removal waited for its lease",
+    () =>
+      Effect.gen(function* () {
+        const folder = scratchFolder();
+        const owned = new Set<string>();
+        const leased: Array<string> = [];
+        const guard = yield* build(folder, owned, (path) => {
+          leased.push(path);
+          // The turn start recorded its thread, then held the lease first.
+          if (NodePath.basename(path) === "dirty") owned.add("dirty");
+        });
+        yield* guard.run(settings as unknown as ServerSettings, folder.later);
+        yield* TestClock.setTime(folder.later);
+        const dirty = NodePath.join(folder.scratch, "dirty");
+        const result = yield* guard.removeOffered(dirty);
+        expect(result).toMatchObject({
+          removed: false,
+          reason: "a thread, session, terminal or project uses it",
+        });
+        expect(NodeFS.existsSync(dirty)).toBe(true);
+        expect(leased).toContain(dirty);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  EffectVitest.it.effect(
+    "measures an offered folder before its lease and holds the lease only for the last checks and the removal",
+    () =>
+      Effect.gen(function* () {
+        const user = NodeFS.realpathSync(
+          NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "offer-")),
+        );
+        temps.push(user);
+        const scratch = NodePath.join(user, "scratch");
+        const stateDir = NodePath.join(user, "state");
+        const big = NodePath.join(scratch, "big");
+        NodeFS.mkdirSync(big, { recursive: true });
+        NodeFS.mkdirSync(stateDir, { recursive: true });
+        const now = Date.UTC(2026, 11, 10);
+        const newestMs = now - 30 * DAY;
+        yield* writeScratchOffers(stateDir, {
+          checkedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+          offers: [{ path: big, bytes: 6e9, newestMs, reasons: ["large"], detail: "" }],
+        });
+        // Each step with whether the lease was held at that moment.
+        const steps: Array<readonly [string, boolean]> = [];
+        let leased = false;
+        const step = (name: string) => steps.push([name, leased]);
+        const result = yield* removeOfferedScratch({
+          stateDir,
+          requested: big,
+          scratchRoots: [scratch],
+          foldCase: false,
+          now: Effect.succeed(now),
+          processCwds: Effect.sync(() => {
+            step("processes");
+            return [];
+          }),
+          measureChild: (name) =>
+            Effect.sync(() => {
+              step("measure");
+              return { name, kind: "directory" as const, bytes: 6e9, newestMs };
+            }),
+          isOwned: () =>
+            Effect.sync(() => {
+              step("owners");
+              return false;
+            }),
+          remove: (path) =>
+            Effect.sync(() => {
+              step("remove");
+              NodeFS.rmSync(path, { recursive: true });
+            }),
+          lease: (_path, effect) =>
+            Effect.sync(() => {
+              leased = true;
+            }).pipe(
+              Effect.andThen(effect),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  leased = false;
+                }),
+              ),
+            ),
+        });
+        expect(result).toEqual({ removed: true, bytes: 6e9 });
+        expect(steps).toEqual([
+          ["measure", false],
+          ["processes", true],
+          ["owners", true],
+          ["remove", true],
+        ]);
       }).pipe(Effect.provide(testLayer)),
   );
 

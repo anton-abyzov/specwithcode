@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** Russian: Settings > Storage, Reclaim space (1767). */
+/** Russian: Settings > Machines > Storage, Reclaim space (1767). */
 export const storageReclaimRu: PhraseCatalog = {
   "Could not be checked": "Не удалось проверить",
   "Database copies made before updates": "Копии базы данных перед обновлениями",

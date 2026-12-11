@@ -510,6 +510,15 @@ export const make = Effect.gen(function* () {
   const diskSpace = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
   const backupRetention = yield* Effect.serviceOption(BackupRetention);
   const platform = yield* HostProcessPlatform;
+  /** The database of another instance on this base dir (a dev server), or null. */
+  const anotherInstanceDatabase = Effect.sync(() => {
+    const r = findAnotherInstanceDatabaseSync(
+      config.baseDir,
+      config.stateDir,
+      casesFoldOn(platform),
+    );
+    return r.ok ? r.otherDb : r.reason;
+  });
   const homeUsage = yield* makeHomeUsageGuard({
     baseDir: config.baseDir,
     stateDir: config.stateDir,
@@ -523,6 +532,7 @@ export const make = Effect.gen(function* () {
       }),
     processCwds: listProcessCwds(platform),
     isOwned: orphanOwned,
+    anotherInstance: anotherInstanceDatabase,
     guardRemoval: withWorkspaceLease,
   });
 
@@ -557,15 +567,6 @@ export const make = Effect.gen(function* () {
       // Unrecorded, the next start sweeps again: slower, never unsafe.
       Effect.catch((error) => Effect.logWarning("storage cleanup state write failed", { error })),
     );
-  /** The database of another instance on this base dir (a dev server), or null. */
-  const anotherInstanceDatabase = Effect.sync(() => {
-    const r = findAnotherInstanceDatabaseSync(
-      config.baseDir,
-      config.stateDir,
-      casesFoldOn(platform),
-    );
-    return r.ok ? r.otherDb : r.reason;
-  });
   const cleanOrphanWorktrees = Effect.fn("StorageCleanup.cleanOrphanWorktrees")(function* (
     serverSettings: ServerSettings,
     now: number,
@@ -1276,7 +1277,7 @@ export const make = Effect.gen(function* () {
       ),
     );
   });
-  // Settings > Storage > Reclaim (1767): its checks and removals run on this worker too.
+  // Settings > Machines > Storage > Reclaim (1767): its checks and removals run on this worker too.
   const reclaim = yield* makeStorageReclaim({
     enqueue: (run) => worker.enqueue({ kind: "job", run }),
     settings: settingsService.getSettings,
@@ -1475,7 +1476,7 @@ export class StorageCleanupService extends Context.Service<
     readonly runOnce: Effect.Effect<void>;
     readonly plan: Effect.Effect<StorageCleanupPlan>;
     readonly cleanNow: Effect.Effect<StorageCleanupRunResult>;
-    /** Settings > Storage > Reclaim: held, safe and offered per category. Removes nothing. */
+    /** Settings > Machines > Storage > Reclaim: held, safe and offered per category. Removes nothing. */
     readonly reclaim: Effect.Effect<StorageReclaim>;
     readonly runReclaim: (input: StorageReclaimRunInput) => Effect.Effect<StorageReclaimRunResult>;
   }

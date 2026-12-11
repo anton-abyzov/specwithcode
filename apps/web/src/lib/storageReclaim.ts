@@ -135,14 +135,17 @@ export type StorageReclaimState =
       readonly reclaim: StorageReclaim | null;
     };
 
-const NO_SCOPE_MESSAGE = "This connection cannot change this machine's storage.";
+/** Why a connection without the settings scope sees no Reclaim view. */
+export const STORAGE_RECLAIM_NO_SCOPE = "This connection cannot change this machine's storage.";
 
 /**
- * The Reclaim view of one machine. It loads when shown: the server answers from its
- * last checks, so a load costs no Git host lookups. A run names one category, or one
- * offered folder, and the server decides again what is safe before it removes anything.
+ * The Reclaim view of one machine. It loads when shown, and only for a connection
+ * with the settings scope: the view names folders and branches, so the server answers
+ * it only to that scope. A load can ask the Git host about a finished worktree whose
+ * pull request answer is not cached. A run names one category, or one offered
+ * folder, and the server decides again what is safe before it removes anything.
  */
-export function useStorageReclaim(environmentId: EnvironmentId) {
+export function useStorageReclaim(environmentId: EnvironmentId, canWrite: boolean) {
   const tx = useTx();
   const getReclaim = useAtomCommand(serverEnvironment.getStorageReclaim, {
     reportFailure: false,
@@ -163,11 +166,14 @@ export function useStorageReclaim(environmentId: EnvironmentId) {
   }, [environmentId, getReclaim]);
 
   useEffect(() => {
+    // Without the scope the server refuses the view: ask nothing, so no error shows.
+    if (!canWrite) return;
     // oxlint-disable-next-line react/set-state-in-effect -- state is set only after the server answers.
     void load();
-  }, [load]);
+  }, [canWrite, load]);
 
   const check = async () => {
+    if (!canWrite) return;
     setState((current) => ({ status: "checking", reclaim: current.reclaim }));
     await load();
   };
@@ -177,7 +183,7 @@ export function useStorageReclaim(environmentId: EnvironmentId) {
     if (shown === null || state.status === "running" || state.status === "checking") return;
     // Read again at the moment of the run: the scope can be lost after the view loaded.
     if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) {
-      setState({ status: "error", message: tx(NO_SCOPE_MESSAGE), reclaim: shown });
+      setState({ status: "error", message: tx(STORAGE_RECLAIM_NO_SCOPE), reclaim: shown });
       return;
     }
     setState({ status: "running", reclaim: shown, input });

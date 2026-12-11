@@ -5,7 +5,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcCommand } from "./runtime.ts";
 
 /**
- * RPC commands of Settings > Storage: the cleanup plan, "Clean up now" and the
+ * RPC commands of Settings > Machines > Storage: the cleanup plan, "Clean up now" and the
  * Reclaim view. Kept apart from `server.ts` for its line limit; spread into
  * `createServerEnvironmentAtoms`.
  */

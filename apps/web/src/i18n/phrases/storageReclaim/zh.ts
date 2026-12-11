@@ -1,6 +1,6 @@
 import type { PhraseCatalog } from "../../phrases";
 
-/** Simplified Chinese: Settings > Storage, Reclaim space (1767). */
+/** Simplified Chinese: Settings > Machines > Storage, Reclaim space (1767). */
 export const storageReclaimZh: PhraseCatalog = {
   "Could not be checked": "无法检查",
   "Database copies made before updates": "更新前的数据库副本",

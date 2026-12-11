@@ -1,5 +1,5 @@
 /**
- * Settings > Storage's Reclaim view (increment 1767): per kind of data, what
+ * Settings > Machines > Storage's Reclaim view (increment 1767): per kind of data, what
  * the app folder holds, what the server would remove now without asking, and
  * the scratch folders it keeps for a person to decide on.
  *
@@ -71,6 +71,9 @@ const WORKTREES_FAILED = "Chat worktrees could not be checked, so nothing is cou
 const NO_BACKUP_PRUNER = "This install has no database backup pruner.";
 const BACKUPS_CANNOT_RUN = "The database backup pruner could not run on this machine.";
 const SCRATCH_UNCHECKED = "No scratch check has finished yet; it runs every six hours.";
+const SCRATCH_OTHER_INSTANCE =
+  "Another copy of the app keeps its chats in this folder, so no scratch folder is offered or removed here.";
+const SCRATCH_OFF = "Deleting old scratch folders is off in settings.";
 const CHECK_STOPPED = "The check stopped before it finished; nothing was removed.";
 const RUN_STOPPED = "The run stopped before it finished; check again to see what is left.";
 const RUN_FAILED = "Removing stopped on an error; the server log has the details.";
@@ -183,22 +186,34 @@ export const makeStorageReclaim = <E1, E2, E3>(
         ),
       );
 
+    /**
+     * Why no scratch folder may be offered or removed now, or null. The same
+     * gates as the automatic pass: another instance's chats, or retention off.
+     */
+    const scratchBlocked = Effect.gen(function* () {
+      if ((yield* deps.anotherInstance) !== null) return SCRATCH_OTHER_INSTANCE;
+      const settings = yield* deps.settings;
+      return settings.storageCleanup.scratchAfterDays === null ? SCRATCH_OFF : null;
+    });
+
     const scratchCategory = (held: number | null) =>
-      deps.homeUsage.scratchOffers.pipe(
-        Effect.map((read) =>
-          category("scratch", {
-            heldBytes: held,
-            // Plain old folders go with the automatic pass; only offers wait for a person.
-            offered: read.offers.map((offer) => ({
-              path: offer.path,
-              label: offer.path.split(/[\\/]/).findLast((part) => part !== "") ?? offer.path,
-              bytes: offer.bytes,
-              reasons: [...offer.reasons],
-              detail: offer.detail,
-            })),
-            note: read.checkedAt === null ? SCRATCH_UNCHECKED : null,
-          }),
-        ),
+      Effect.gen(function* () {
+        const blocked = yield* scratchBlocked;
+        if (blocked !== null) return category("scratch", { heldBytes: held, note: blocked });
+        const read = yield* deps.homeUsage.scratchOffers;
+        return category("scratch", {
+          heldBytes: held,
+          // Plain old folders go with the automatic pass; only offers wait for a person.
+          offered: read.offers.map((offer) => ({
+            path: offer.path,
+            label: offer.path.split(/[\\/]/).findLast((part) => part !== "") ?? offer.path,
+            bytes: offer.bytes,
+            reasons: [...offer.reasons],
+            detail: offer.detail,
+          })),
+          note: read.checkedAt === null ? SCRATCH_UNCHECKED : null,
+        });
+      }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("storage reclaim could not read scratch offers", { cause }).pipe(
             Effect.as(category("scratch", { heldBytes: held, note: SCRATCH_UNCHECKED })),
@@ -307,18 +322,20 @@ export const makeStorageReclaim = <E1, E2, E3>(
           // go with the automatic pass, and offers only one by one.
           const requested = input.offeredPath;
           if (requested === undefined) return Effect.succeed(NOTHING);
-          return deps.homeUsage.removeOffered(requested).pipe(
-            Effect.map((result): Removed =>
-              result.removed
-                ? { count: 1, bytes: result.bytes }
-                : {
-                    ...NOTHING,
-                    note: sentence(
-                      `That folder was not removed: ${result.reason ?? "it could not be checked"}`,
-                    ),
-                  },
-            ),
-          );
+          return Effect.gen(function* () {
+            const blocked = yield* scratchBlocked;
+            if (blocked !== null) return { ...NOTHING, note: blocked } satisfies Removed;
+            const result = yield* deps.homeUsage.removeOffered(requested);
+            const removed: Removed = result.removed
+              ? { count: 1, bytes: result.bytes }
+              : {
+                  ...NOTHING,
+                  note: sentence(
+                    `That folder was not removed: ${result.reason ?? "it could not be checked"}`,
+                  ),
+                };
+            return removed;
+          });
         }
       }
     };

@@ -71,10 +71,16 @@ const reclaimFixture = (
     readonly anotherInstance?: string | null;
     readonly rulesOn?: boolean;
     readonly backupPlan?: Effect.Effect<BackupPruneResult | null>;
+    readonly scratchOff?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
     const f = yield* sweepFixture;
+    if (gates.scratchOff === true)
+      f.hooks.settings = {
+        ...f.hooks.settings,
+        storageCleanup: { ...f.hooks.settings.storageCleanup, scratchAfterDays: null },
+      };
     const services = yield* Effect.context<Layer.Success<typeof testLayer>>();
     yield* f.fs.writeFileString(f.path.join(f.repo, ".git", "info", "exclude"), "node_modules/\n");
     const merged = yield* f.addWorktree("reclaim-merged");
@@ -122,6 +128,8 @@ const reclaimFixture = (
       pruneWhenDue: Effect.void,
     });
     const worker = yield* makeDrainableWorker((job: Effect.Effect<void>) => job);
+    /** Every path a scratch run passed on to the offered-folder removal. */
+    const offeredRemovals: Array<string> = [];
     const reclaim = yield* makeStorageReclaim({
       enqueue: worker.enqueue,
       settings: Effect.sync(() => f.hooks.settings),
@@ -145,10 +153,14 @@ const reclaimFixture = (
             measureChild: () => Effect.die("not reached"),
             isOwned: () => Effect.die("not reached"),
             remove: () => Effect.die("not reached"),
-          }).pipe(Effect.provideContext(services)),
+            lease: () => Effect.die("not reached"),
+          }).pipe(
+            Effect.provideContext(services),
+            Effect.ensuring(Effect.sync(() => void offeredRemovals.push(requested))),
+          ),
       },
     });
-    return { f, merged, kept, offered, notOffered, backupCalls, reclaim };
+    return { f, merged, kept, offered, notOffered, backupCalls, offeredRemovals, reclaim };
   });
 
 const byKey = (categories: ReadonlyArray<StorageReclaimCategory>) =>
@@ -213,6 +225,31 @@ sweepTest("a scratch run removes only a folder the offers file lists", () =>
     for (const folder of [offered, notOffered]) expect(yield* f.fs.exists(folder)).toBe(true);
   }),
 );
+
+for (const [name, gates, note] of [
+  [
+    "another instance in the folder",
+    { anotherInstance: "/other/state.sqlite" },
+    "Another copy of the app keeps its chats in this folder, so no scratch folder is offered or removed here.",
+  ],
+  [
+    "scratch retention off",
+    { scratchOff: true },
+    "Deleting old scratch folders is off in settings.",
+  ],
+] as const)
+  sweepTest(`with ${name}, scratch lists no offer and a run removes nothing`, () =>
+    Effect.gen(function* () {
+      const { f, offered, offeredRemovals, reclaim } = yield* reclaimFixture(gates);
+      const view = byKey((yield* reclaim.get).categories);
+      expect(view.scratch).toMatchObject({ offered: [], safeCount: 0, note, available: true });
+      const result = yield* reclaim.run({ category: "scratch", offeredPath: offered });
+      expect([result.removedCount, result.removedBytes]).toEqual([0, 0]);
+      expect(byKey(result.reclaim.categories).scratch).toMatchObject({ offered: [], note });
+      expect(offeredRemovals).toEqual([]);
+      expect(yield* f.fs.exists(offered)).toBe(true);
+    }),
+  );
 
 sweepTest("a backups run prunes through the pruner, then plans the view after", () =>
   Effect.gen(function* () {

@@ -62,6 +62,7 @@ import {
   pathSpellings,
   pathWithin,
   worktreeOwnersOf,
+  worktreeSessionAtRest,
   worktreeThreadState,
 } from "./git/worktreeOwnership.ts";
 import { checkWorktreeRegistration } from "./git/worktreeRegistration.ts";
@@ -400,17 +401,22 @@ export const makeWorktreeCleanupSweep = Effect.fn("WorktreeCleanupSweep.make")(f
       ctx.processCwds?.some(
         (cwd) => pathWithin(path, realFolder, cwd) || pathWithin(path, folder, cwd),
       ) ?? false;
-    // A session record of a chat of this folder that is finished, or open but
-    // idle, is a session at rest: an idle chat's provider session stays
-    // "ready" between turns. The process list below, the open-file probes of
-    // a dependency prune and the recheck before removal still catch one that works.
-    const atRest = new Set(
+    // A session of a chat of this folder that is finished, or open but idle,
+    // is at rest only while its own status says so: an idle chat's provider
+    // session stays "ready" between turns. One starting, running or waiting
+    // works, whatever its chat's runs show. The process list below, the
+    // open-file probes of a dependency prune and the recheck before removal
+    // still catch one that works.
+    const restingChats = new Set(
       group.chats
         .filter((chat) => stateOf(chat) !== "open" || idleOf(chat))
         .map((chat) => chat.id as string),
     );
     const working = sessions.filter(
-      (session) => session.threadId === null || !atRest.has(session.threadId),
+      (session) =>
+        session.threadId === null ||
+        !restingChats.has(session.threadId) ||
+        !worktreeSessionAtRest(session),
     );
     const inUse =
       terminals.length > 0

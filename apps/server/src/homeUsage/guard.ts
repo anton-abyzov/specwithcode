@@ -7,7 +7,8 @@
  * abnormally, and runs the scratch folder retention from the same walk. Old
  * scratch folders it keeps for a person to decide on are recorded in
  * `scratch-offers.json` beside the usage file; `removeOffered` removes one of
- * them on request.
+ * them on request. With another instance of the app in the same folder (its
+ * chats are in its own database), it measures but removes and offers nothing.
  *
  * @module homeUsage/guard
  */
@@ -56,6 +57,9 @@ const HomeUsageState = Schema.Struct({
 const decodeHomeUsageState = Schema.decodeUnknownOption(Schema.fromJsonString(HomeUsageState));
 const encodeHomeUsageState = Schema.encodeSync(Schema.fromJsonString(HomeUsageState));
 
+/** Why an offered folder stays while another instance shares the folder. */
+const OTHER_INSTANCE_REFUSAL = "another copy of the app keeps its chats in this folder";
+
 /** One line for logs: "172 GB: worktrees 102 GB, database 23 GB, ...". */
 export function describeHomeUsage(usage: StorageHomeUsage): string {
   const parts = usage.parts
@@ -89,7 +93,12 @@ export const makeHomeUsageGuard = <E>(input: {
   readonly processCwds: Effect.Effect<ReadonlyArray<string> | null>;
   /** The orphan-worktree sweep's ownership check. */
   readonly isOwned: (path: string) => Effect.Effect<boolean, E>;
-  /** Wraps one removal (the workspace lease the sweeps take). */
+  /**
+   * The database of another instance sharing the base folder, or null. Its
+   * scratch folders look unowned here, so none is removed or offered then.
+   */
+  readonly anotherInstance: Effect.Effect<string | null>;
+  /** Takes the workspace lease on one path (the lease the sweeps and turn starts take). */
   readonly guardRemoval: <A, E2>(
     path: string,
     effect: Effect.Effect<A, E2>,
@@ -186,6 +195,13 @@ export const makeHomeUsageGuard = <E>(input: {
             `app folder is ${usage.level === "large" ? "over its size warning" : "growing fast"}: ${describeHomeUsage(usage)}`,
           ).pipe(Effect.annotateLogs(annotations));
 
+      const otherInstance = yield* input.anotherInstance;
+      if (otherInstance !== null) {
+        yield* Effect.logInfo("scratch retention skipped: another instance uses this folder", {
+          database: otherInstance,
+        });
+        return;
+      }
       yield* offersLock.withPermits(1)(scratchPass(walk.parts, settings, now));
     });
 
@@ -206,8 +222,18 @@ export const makeHomeUsageGuard = <E>(input: {
         measureRest: false,
       }).pipe(Effect.map((result): ReadonlyArray<WalkChild> => result.parts[0]?.children ?? []));
 
-    const removeFolder = (folder: string) =>
-      input.guardRemoval(folder, fs.remove(folder, { recursive: true }));
+    const removeFolder = (folder: string) => fs.remove(folder, { recursive: true });
+
+    /**
+     * Holds the lease on every spelling of `folder` (real and configured, in a
+     * stable order) around `effect`: the last checks and the removal.
+     */
+    const leaseScratch =
+      (roots: ReadonlyArray<string>) =>
+      <A, E2>(folder: string, effect: Effect.Effect<A, E2>): Effect.Effect<A, E2> =>
+        [...new Set([folder, ...roots.map((root) => path.join(root, path.basename(folder)))])]
+          .toSorted()
+          .reduceRight((inner, key) => input.guardRemoval(key, inner), effect);
 
     const scratchPass = (
       parts: ReadonlyArray<{ readonly key: string; readonly children?: ReadonlyArray<WalkChild> }>,
@@ -231,6 +257,8 @@ export const makeHomeUsageGuard = <E>(input: {
             measureChildren: (names) => measureChildren(roots[0]!, names),
             isOwned: input.isOwned,
             remove: removeFolder,
+            lease: leaseScratch(roots),
+            realPath: (folder) => fs.realPath(folder).pipe(Effect.orElseSucceed(() => null)),
             inspect: (folder) => inspectScratchFolder(git, folder),
             report,
           });
@@ -264,6 +292,8 @@ export const makeHomeUsageGuard = <E>(input: {
     const removeOffered = (requested: string) =>
       offersLock.withPermits(1)(
         Effect.gen(function* () {
+          if ((yield* input.anotherInstance) !== null)
+            return { removed: false, bytes: 0, reason: OTHER_INSTANCE_REFUSAL };
           const roots = yield* scratchRoots;
           if (roots === null)
             return { removed: false, bytes: 0, reason: "the scratch folder is unknown" };
@@ -280,6 +310,7 @@ export const makeHomeUsageGuard = <E>(input: {
               ),
             isOwned: input.isOwned,
             remove: removeFolder,
+            lease: leaseScratch(roots),
           });
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
