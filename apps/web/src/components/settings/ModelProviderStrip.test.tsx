@@ -228,9 +228,9 @@ describe("ModelProviderStrip", () => {
       `Used up · resets T${Date.parse(monthlyReset)} · included models still run`,
     );
     expect(line("antigravity")).toBe(`Gemini Pro: 62% left · resets T${Date.parse(weeklyReset)}`);
-    expect(line("claudeAgent_deepseek")).toBe("Balance 12.50 USD, 3.00 CNY · billed per token");
+    expect(line("claudeAgent_deepseek")).toBe("Per tokenBalance 12.50 USD, 3.00 CNY");
     expect(line("codex")).toContain("Not reported by Codex · with this sign-in");
-    expect(line("acpRegistry_gemini")).toBe("Not reported by Gemini CLI · billed per token");
+    expect(line("acpRegistry_gemini")).toBe("Per tokenno plan limit to show");
     expect(line("muse")).toBe("Not reported by Muse Code");
     expect(line("cursor")).toBe("Could not read usage");
     expect(textOf(root.root)).not.toContain("Usage unknown");
@@ -252,16 +252,14 @@ describe("ModelProviderStrip", () => {
       }),
     ]).renderer;
     const lowLine = usage(low, "claudeAgent_deepseek");
-    expect(shownText(lowLine)).toBe("Balance 0.00 USD · too low to run · billed per token");
+    expect(shownText(lowLine)).toBe("Per tokenBalance 0.00 USD · too low to run");
     const words = lowLine.findAll(
-      (node) => node.type === "span" && node.props.children === shownText(lowLine),
+      (node) => node.type === "span" && node.props.children === "Balance 0.00 USD · too low to run",
     );
     expect(words[0]?.props.className).toContain("text-warning-foreground");
     act(() => renderer?.unmount());
     const empty = render([deepSeek({ isAvailable: true, balances: [] })]).renderer;
-    expect(shownText(usage(empty, "claudeAgent_deepseek"))).toBe(
-      "Balance not reported · billed per token",
-    );
+    expect(shownText(usage(empty, "claudeAgent_deepseek"))).toBe("Per tokenBalance not reported");
   });
 
   it("puts the reason in the title and opens the vendor's usage page outside", () => {

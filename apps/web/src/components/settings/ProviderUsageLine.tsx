@@ -114,6 +114,8 @@ export function ProviderUsageLine(props: {
     at === null ? [] : [tx("resets {time}", { time: clock(at, nowMs) })];
   let parts: string[];
   let title: string | null = null;
+  // Billed per request: marked on the card, since such a source is never picked by itself.
+  let perToken = false;
   let link: { readonly url: string; readonly label: string } | null = null;
   switch (reading.kind) {
     case "room": {
@@ -138,20 +140,23 @@ export function ProviderUsageLine(props: {
       parts = [
         amounts === "" ? tx("Balance not reported") : tx("Balance {amounts}", { amounts }),
         ...(reading.available ? [] : [tx("too low to run")]),
-        tx("billed per token"),
       ];
+      perToken = true;
       break;
     }
     case "not-reported":
-      parts = [
-        tx("Not reported by {name}", { name }),
-        ...(reading.why === "per-token"
-          ? [tx("billed per token")]
-          : reading.why === "sign-in-type"
-            ? [tx("with this sign-in")]
-            : []),
-      ];
-      title = reading.message;
+      perToken = reading.why === "per-token";
+      parts = perToken
+        ? [tx("no plan limit to show")]
+        : [
+            tx("Not reported by {name}", { name }),
+            ...(reading.why === "sign-in-type" ? [tx("with this sign-in")] : []),
+          ];
+      title =
+        reading.message ??
+        (reading.why === "no-reader"
+          ? tx("{name} gives no way to read its plan usage", { name })
+          : null);
       link = reading.link !== null && safeUrl(reading.link.url) ? reading.link : null;
       break;
     case "check-failed":
@@ -167,6 +172,19 @@ export function ProviderUsageLine(props: {
   return (
     <span className="flex min-w-0 items-start gap-2" data-usage-kind={reading.kind}>
       {reading.kind === "room" ? <UsageBar usedPercent={reading.usedPercent} /> : null}
+      {perToken ? (
+        <CardHint
+          label={tx("Per token")}
+          detail={tx("Each request is billed. Persi never picks this source by itself.")}
+        >
+          <span
+            className="shrink-0 rounded border border-warning/50 px-1 text-[11px] leading-4 text-warning-foreground"
+            data-per-token
+          >
+            {tx("Per token")}
+          </span>
+        </CardHint>
+      ) : null}
       <CardHint label={text} detail={title}>
         <span
           className={cn(

@@ -99,6 +99,10 @@ try {
     await check("DeepSeek shows a balance", async () => {
       assert.match(await cardText("claudeAgent_deepseek"), /Balance 12\.50 USD/);
     });
+    await check("per-token cards carry the Per token mark", async () => {
+      assert.match(await cardText("claudeAgent_deepseek"), /Per token/);
+      assert.match(await cardText("acpRegistry_gemini"), /Per token/);
+    });
     await check("Codex says Not reported", async () => {
       assert.match(await cardText("codex"), /Not reported/);
     });
