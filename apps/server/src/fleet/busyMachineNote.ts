@@ -7,7 +7,6 @@ import * as Effect from "effect/Effect";
 
 import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 
-
 /** Grant states in which this machine may start a worker on the other one. */
 const ALLOWS_WORKERS = new Set(["ready", "grant_expiring"]);
 /** At most this many free machines are named, so the note stays one line. */
@@ -59,9 +58,7 @@ export interface BusyNoteSource {
     | Effect.Effect<{ readonly load?: OrchestratorMcpMachineLoad | undefined }>
     | undefined;
   readonly cachedMachineFacts?:
-    | Effect.Effect<
-        ReadonlyMap<string, { readonly load?: OrchestratorMcpMachineLoad | undefined }>
-      >
+    | Effect.Effect<ReadonlyMap<string, { readonly load?: OrchestratorMcpMachineLoad | undefined }>>
     | undefined;
   readonly listMachines: (input: {
     readonly projectId: undefined;
