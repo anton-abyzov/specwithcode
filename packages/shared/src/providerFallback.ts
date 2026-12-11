@@ -240,6 +240,21 @@ export function isPaidModelOn(
 
 /** Suggestions need a recent successful observation, not merely an installed CLI. */
 export const FALLBACK_USAGE_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * Providers whose usage is read only by starting their agent on demand
+ * (Antigravity's `/usage`): no turn renews the reading, so a reading this
+ * old still counts, and a spent live window still blocks.
+ */
+const ON_DEMAND_USAGE_DRIVERS: ReadonlySet<string> = new Set(["antigravity"]);
+export const ON_DEMAND_USAGE_MAX_AGE_MS = 60 * 60_000;
+
+/** How old a usage reading may be and still count as known room for `provider`. */
+export function fallbackUsageMaxAgeMs(provider: ServerProvider): number {
+  return ON_DEMAND_USAGE_DRIVERS.has(provider.driver)
+    ? ON_DEMAND_USAGE_MAX_AGE_MS
+    : FALLBACK_USAGE_MAX_AGE_MS;
+}
 export function hasUsableFallbackCapacity(
   provider: ServerProvider,
   nowMs: number,
@@ -257,7 +272,7 @@ export function hasUsableFallbackCapacity(
   if (
     !Number.isFinite(observedAt) ||
     observedAt > nowMs ||
-    nowMs - observedAt > FALLBACK_USAGE_MAX_AGE_MS
+    nowMs - observedAt > fallbackUsageMaxAgeMs(provider)
   )
     return false;
   const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
@@ -324,7 +339,8 @@ export function usageUnknownReason(
     return { kind: "check-failed", message: limits.unavailable.message ?? null };
   const observedAt = Date.parse(limits.nativeAllowanceObservedAt ?? limits.checkedAt);
   if (!Number.isFinite(observedAt) || observedAt > nowMs) return { kind: "stale", readAt: null };
-  if (nowMs - observedAt > FALLBACK_USAGE_MAX_AGE_MS) return { kind: "stale", readAt: observedAt };
+  if (nowMs - observedAt > fallbackUsageMaxAgeMs(provider))
+    return { kind: "stale", readAt: observedAt };
   const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
   if (
     Number.isFinite(deniedAt) &&
@@ -409,7 +425,11 @@ export function reportsNoUsage(provider: ServerProvider): boolean {
   return (
     limits === undefined ||
     (limits.windows.length === 0 &&
-      (provider.openModelPreset === "deepseek" || limits.unavailable?.unmetered === true))
+      (provider.openModelPreset === "deepseek" ||
+        limits.unavailable?.unmetered === true ||
+        // An on-demand provider with no quota read yet (an older agent, an
+        // API-key sign-in, a failed read) behaves as before it could report.
+        ON_DEMAND_USAGE_DRIVERS.has(provider.driver)))
   );
 }
 

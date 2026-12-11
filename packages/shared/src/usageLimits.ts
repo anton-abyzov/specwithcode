@@ -843,6 +843,19 @@ export function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? "Could not read limits.";
   }
+  const balance = limits.deepSeekBalance;
+  if (limits.windows.length === 0 && balance) {
+    const amounts = balance.balances
+      .map(({ currency, total }) => `${total} ${currency}`)
+      .join(", ");
+    return [
+      balance.isAvailable ? null : "DeepSeek reports this balance is unavailable for use.",
+      amounts ? `Balance ${amounts}.` : null,
+      "DeepSeek bills per token and reports no token limit.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   return limits.windows.length === 0 ? "No limits reported." : null;
 }
 

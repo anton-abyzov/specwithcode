@@ -940,7 +940,9 @@ export function ModelPickerUsageBand({
           <span
             className={cn(
               "ms-auto shrink-0 tabular-nums",
-              state.kind === "stale" ? "text-warning-foreground" : "text-muted-foreground",
+              state.kind === "stale" || (scopedOnly && !trusted)
+                ? "text-warning-foreground"
+                : "text-muted-foreground",
             )}
           >
             {ago}
@@ -1038,6 +1040,10 @@ export function ModelPickerUsageBand({
           {isAvailabilityBlocking(state) || (!trusted && !scopedOnly) ? (
             <p className={cn("mt-1.5", TONE_TEXT[sentence.tone])} role="note">
               {sentence.long}
+            </p>
+          ) : scopedOnly && !trusted ? (
+            <p className="mt-1.5 text-warning-foreground" role="note">
+              {tx("These readings are old; usage may have changed since. Refresh to read again.")}
             </p>
           ) : null}
         </>

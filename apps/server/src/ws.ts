@@ -2571,23 +2571,14 @@ const layerWsRpc = (
                 { concurrency: "unbounded", discard: true },
               );
             }
-            // A targeted or person-pressed refresh asks for fresh usage too:
-            // providers that only learn usage from a live agent read it now.
-            // A model refresh reads usage itself; workspace refreshes keep their timers.
-            if (
-              !input.refreshModels &&
-              input.cwd === undefined &&
-              (input.instanceId !== undefined || input.fresh === true)
-            ) {
+            // An untargeted refresh a person pressed reads on-demand usage too;
+            // a targeted one does so in the registry's refreshInstance.
+            if (!input.refreshModels && input.instanceId === undefined && input.fresh === true) {
               const instances = yield* providerInstances.listInstances;
-              yield* Effect.forEach(
-                instances.filter(
-                  (instance) =>
-                    input.instanceId === undefined || input.instanceId === instance.instanceId,
-                ),
-                (instance) => instance.refreshUsage ?? Effect.void,
-                { concurrency: "unbounded", discard: true },
-              );
+              yield* Effect.forEach(instances, (instance) => instance.refreshUsage ?? Effect.void, {
+                concurrency: "unbounded",
+                discard: true,
+              });
             }
             let providers = yield* input.cwd !== undefined && input.instanceId !== undefined
               ? providerRegistry.refreshWorkspaceSnapshot({

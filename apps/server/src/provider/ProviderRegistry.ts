@@ -856,6 +856,10 @@ export const layer = Layer.effect(
       if (!providerSource) {
         return yield* Ref.get(providersRef);
       }
+      // A provider that learns usage only from a live agent reads it now when
+      // its reading has aged (it throttles itself and never fails).
+      const usageInstance = yield* instanceRegistry.getInstance(instanceId);
+      yield* usageInstance?.refreshUsage ?? Effect.void;
       if (options?.fresh) {
         const instance = yield* instanceRegistry.getInstance(instanceId);
         yield* instance?.invalidateCaches ?? Effect.void;

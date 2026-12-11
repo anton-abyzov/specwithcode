@@ -126,12 +126,13 @@ describe("Antigravity usage", () => {
       checkedAt,
     );
     const mapped = attachAntigravityModelSlugs(limits, [
-      { slug: "example-model-a", name: "Example Model A" },
+      { slug: "example-model-a", name: "Example Model A", aliases: ["example-default"] },
       { slug: "unrelated-slug", name: "Unrelated" },
     ]);
     expect(mapped.windows[0]?.modelIds).toEqual([
       "Example Model A",
       "example-model-a",
+      "example-default",
       "Example Model B",
     ]);
     expect(attachAntigravityModelSlugs(limits, [])).toBe(limits);

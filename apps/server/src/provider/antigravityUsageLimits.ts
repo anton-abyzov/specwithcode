@@ -42,14 +42,20 @@ const normalizeModelName = (value: string) => value.toLowerCase().replace(/[^a-z
  */
 export function attachAntigravityModelSlugs(
   limits: ServerProviderUsageLimits,
-  models: ReadonlyArray<{ readonly slug: string; readonly name: string }>,
+  models: ReadonlyArray<{
+    readonly slug: string;
+    readonly name: string;
+    readonly aliases?: ReadonlyArray<string> | undefined;
+  }>,
 ): ServerProviderUsageLimits {
   if (models.length === 0) return limits;
   const byName = new Map<string, string[]>();
   for (const model of models) {
+    // The default model's alias names it too, so a turn on the alias reads its group.
+    const ids = [model.slug, ...(model.aliases ?? [])];
     for (const key of [normalizeModelName(model.name), normalizeModelName(model.slug)]) {
       if (!key) continue;
-      byName.set(key, [...(byName.get(key) ?? []), model.slug]);
+      byName.set(key, [...(byName.get(key) ?? []), ...ids]);
     }
   }
   let changed = false;
