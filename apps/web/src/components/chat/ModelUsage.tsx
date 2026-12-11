@@ -750,7 +750,10 @@ function BandWindow({
       data-model-usage-window={window.id}
       data-scope={family ? "model" : "account"}
     >
-      <span className={cn("truncate text-muted-foreground", blocker && trusted && "opacity-70")}>
+      <span
+        title={label}
+        className={cn("break-words text-muted-foreground", blocker && trusted && "opacity-70")}
+      >
         {label}
       </span>
       <span
