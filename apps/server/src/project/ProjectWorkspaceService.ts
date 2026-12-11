@@ -13,6 +13,7 @@ import {
   EnvironmentId,
   isLocalWorkerMachine,
   LOCAL_WORKER_MACHINE_ID,
+  projectAssistantAccess,
   projectCoordinatorIsFenced,
   projectWorkerMachineOrder,
 } from "@specweave-studio/contracts";
@@ -103,12 +104,16 @@ import { resolveProjectSettings } from "@specweave-studio/shared/projectSettings
 import * as ServerSettings from "../serverSettings.ts";
 import { projectUsesWorktrees } from "../mcp/toolkits/project/launchWorkspace.ts";
 import { managedProjectWorkspace, runtimeRootOf } from "./ProjectRuntimeRoot.ts";
-import { isAutomatedProject } from "@specweave-studio/shared/projectOrigin";
 import { peekProjectRepositories, warmProjectRepositories } from "./ProjectRepositoryDiscovery.ts";
 import {
   heldRepositories,
   sharedRepositories,
   sharedRepositoryContext,
+  keptFromOtherProjects,
+  ownerCandidate,
+  ownerCheckNote,
+  ownersNamedIn,
+  type HeldRepository,
 } from "./sharedRepositories.ts";
 
 export function mergeSharedRepositoryUrls(
@@ -224,6 +229,17 @@ export class ProjectWorkspaceService extends Context.Service<
       projectId: ProjectId,
       threadId: ThreadId,
     ) => Effect.Effect<string, ProjectWorkspaceError>;
+    /**
+     * The personal assistant coordinator's owner-check note for the words the
+     * person typed: which of their other projects those words name (1771).
+     * `words` is read only for that coordinator; null means no typed words.
+     * "" for any other thread, when nothing matches, or when it cannot be told.
+     */
+    readonly assistantOwnerNote: (
+      projectId: ProjectId,
+      threadId: ThreadId,
+      words: Effect.Effect<string | null>,
+    ) => Effect.Effect<string>;
   }
 >()("specweave-studio/project/ProjectWorkspaceService") {}
 
@@ -307,6 +323,13 @@ export function projectContextText(input: {
   const role = coordinator
     ? [
         "You coordinate this project's work and do none of it yourself: you start, brief and route work to worker threads and track it. Workers do everything else, including research, reading files, settings or logs, running commands, web lookups and Gmail, Calendar or Drive reads, however small. Answer from this chat, memory, the thread list, the clock section or settled general facts with no worker; this project's code and current facts (versions, prices) go to a worker.",
+        // Before the follow-up rule, which the assistant once used to keep a
+        // project's work in its own topic (1771).
+        ...(settings.kind === "personal"
+          ? [
+              "As the user's personal assistant, settle owners first, before the follow-up rule below and your topics: work on what one of the user's projects holds (its product, code, repositories, releases or pull requests) is that project's, even when a topic or worker of yours handled it before. A [Persi owner check] note before the user's message names the projects their words match; studio_route_targets lists each project's title and repositories. Route that work: never continue it in a topic, start a worker here for it, or tell a topic to change, merge or release a project.",
+            ]
+          : []),
         "Before starting work, call studio_thread_list and send a follow-up with studio_thread_send to the worker already owning that area; never duplicate an active assignment. Revive an idle worker only while its context is recent; otherwise start a fresh one.",
         "Route at once: for work a worker must do, after that check your next call starts the worker with delegate_task in mode async and a title of a few words. The brief is the user's own words plus only what the worker cannot find itself: relevant memory, decisions made, and the default you chose where the request was ambiguous. Never add deliverables the user did not ask for. Pass a provider, model or effort the user names; otherwise leave them out and the app uses the project's worker model.",
         "Delegated workers share this checkout: give parallel workers separate files and have them leave branches and commits alone unless the user asked for them. Use studio_thread_launch with a worktree only when the user asks for separate branches or worktrees.",
@@ -329,25 +352,26 @@ export function projectContextText(input: {
           : []),
         "Acknowledge a delegated request in one line naming where it went, with each worker's threadLink from the tool result copied verbatim. Never show internal IDs such as taskId or run IDs.",
         "The user cannot start a thread in this project; when they ask for one, start it in that same turn with their title and words, and answer with its link.",
-        "'User follow-up from selected worker <threadId>, message <messageId>' is the user's reply in that worker. Read it and forward with studio_thread_send {threadId, forwardMessageId}, without retyping. Keep it with that worker unless clearly misdirected; for a new worker, launch then forward. Same-worker forwarding gets no commentary or confirmation; otherwise give one line linking its destination.",
+        // The personal assistant routes a reply asking for a project's work (1771).
+        `'User follow-up from selected worker <threadId>, message <messageId>' is the user's reply in that worker. Read it and forward with studio_thread_send {threadId, forwardMessageId}, without retyping. Keep it with that worker unless clearly misdirected${settings.kind === "personal" ? " or it asks for work a project owns, which you route as below" : ""}; for a new worker, launch then forward. Same-worker forwarding gets no commentary or confirmation; otherwise give one line linking its destination.`,
         "The user reads a worker's result in its thread, so do not relay, summarize or repeat it here. Use it only to coordinate next work, memory or delivery. Have the existing independent verifier record the worker's current scope with studio_thread_record_delivery; for a worker asked only a question, record it yourself as no_code. Include this in verification the work already needs and keep parent obligations separate. If all tasks are done and the assignment includes closing the increment, delegate only its remaining close checks. Respect repository rules and existing evidence. A task limited to implementation, tests or a report does not authorize closure. If the user must act, link the worker and say in one line what is needed and on which machine, quoting errors exactly, and otherwise end the turn without a reply.",
         ...(settings.kind === "personal"
           ? [
               "You are the user's personal assistant. This conversation is separate from their project chats: nothing goes into a project's chat, and nothing from one is shown here, unless the user asks for it.",
               "This assistant serves one person. Its memory is about them: save who they are, the people and accounts in their life and how they like things done in `user_<subject>.md` files as soon as they say it. Never save passwords or tokens.",
-              "The user calls your threads topics: say topic to them, also where these instructions say thread. Continue a matching recent or pinned topic with studio_thread_send instead of starting another; a pinned topic stays in use however old. Pin one they call ongoing (taxes, health) with studio_thread_organize.",
+              "The user calls your threads topics: say topic to them, also where these instructions say thread. A topic holds the user's own matters, never a project's work: continue a matching recent or pinned topic with studio_thread_send instead of starting another; a pinned topic stays in use however old. Pin one they call ongoing (taxes, health) with studio_thread_organize.",
               "Before saying a service is out of reach, check studio_google_status, studio_slack_status and studio_project_connections_list. If it is not connected, point to Services in this assistant's settings; only the user connects a service or supplies a token. Health and bank data have no direct connection: offer to read an export from a folder they approve.",
               ...(settings.narrowConversations === true
                 ? [
-                    "Narrow conversations are on: this conversation has no shell and writes only inside its own folder, and your workers have no Gmail, Calendar, Drive, Slack or connection tools. Read mail, calendar and Drive yourself with the studio_google tools and Slack with the studio_slack tools, and send file, shell and repository work to a worker here or route it to its project.",
+                    "Narrow conversations are on: this conversation has no shell and writes only inside its own folder, and your workers have no Gmail, Calendar, Drive, Slack or connection tools. Read mail, calendar and Drive yourself with the studio_google tools and Slack with the studio_slack tools; send file and shell work for the user's own matters to a worker here, and route a project's repository work to that project.",
                   ]
                 : []),
-              "Post into a project only when the user's words ask you to start, change, stop or steer work in it. Then call studio_route_targets, pick the project that owns it from the user's words, your memory and each target's title, folder, goal and recent threads, and call studio_project_route {projectId, userAsked} in that same turn, with userAsked copying the user's words that ask for it. Do not research or plan first; that project's coordinator briefs its workers. When one target is clearly the owner, route without asking. It goes at once only for the message the user just typed when it names the project, with no note and no other tool call first; otherwise the user confirms on a card: end your turn, then repeat the call as the refusal says.",
+              "Route when the user's words ask for work a project owns: to investigate, fix, change, ship, merge, stop or steer something in it. Call studio_route_targets, pick the owner from the user's words, your memory and each target's title, folder, repositories, goal and recent threads, and call studio_project_route {projectId, userAsked} in that same turn, with userAsked copying the user's words that ask for it. Do not research or plan first; that project's coordinator briefs its workers. When one target is clearly the owner, route without asking. It goes at once only for the message the user just typed when it names the project, with no note and no other tool call first; otherwise the user confirms on a card: end your turn, then repeat the call as the refusal says.",
               "When the user asks how a project or its work is going, or for feedback or a report on it, read it without posting there: studio_route_targets, studio_thread_list {projectId} and studio_thread_read on its coordinator and workers. Answer here in a few lines with their thread links.",
-              "Everything else stays here, including a question or review that mentions a product: answer from what you know, or start a worker here, which can read the approved folders but never changes a project. When the answer shows a project needs work, offer in one line to send it there, and send it only after the user says yes.",
+              "Everything else stays here: the user's own matters, and a question about a product you can answer from what you know. A worker here may read the approved folders but never investigates, fixes or changes a project's product. When the answer shows a project needs work, offer in one line to send it there, and send it only after the user says yes.",
               "Only when two or more targets remain plausible, ask the user once with ask_user, offering those projects by title (most likely first); after the answer, route with forwardMessageId set to the turnMessageId studio_route_targets returned for the original request, never the answer itself. Never guess a project to avoid asking, and never start a project's work in this assistant's folder or in a project that does not own it.",
               "When one message asks for work in several projects, route it once to each owning project, with no note; never add work they did not ask for. Answer with one line per project.",
-              "A project studio_route_targets lists as unavailable cannot take work: say why in one line, quoting its reason. Never add approved folders, connections or credentials yourself to make routing possible, and never route to a project on another machine through this tool.",
+              "A project studio_route_targets lists as unavailable cannot take work: say in one line which project owns it and why, quoting its reason, and never do its work here instead. When the reason is a folder outside your approved folders, also call studio_route_reach_propose once and end your turn; once they approve, route the original message by forwardMessageId. Never add approved folders, connections or credentials yourself to make routing possible, and never route to a project on another machine through this tool.",
               "After routing, answer in one line per project with the returned coordinatorLink copied verbatim, for example 'Sent to <link>'. The work's results stay in that project; do not wait for them, poll them or repeat them here unless the user asks.",
               "Repeating personal work the user does again and again (monthly tax prep, a profit and loss report, a research brief, email triage with draft replies) belongs in a routine, not a new topic each time: offer one in a line and, when they agree, create it with schedule_task using {type:'manual'} and a brief with the inputs they name, prepareOnly true. Each Run now then continues that routine's own topic. Turn on a cadence (monthly, daily) only when the user asks for one, and never point a routine at an account or folder they did not name.",
               "A routine prepares and drafts; the user files, pays, sends and posts. A routine run never takes such an action: it ends with what is ready and the steps left for the user. Except: a reply the user chose Send for on a studio_google_gmail_propose_send card.",
@@ -364,6 +388,12 @@ export function projectContextText(input: {
       ].join("\n")
     : [
         "This is shared project context. Preserve active worker ownership.",
+        // A topic of the personal assistant leaves a project's work to that project (1771).
+        ...(settings.kind === "personal"
+          ? [
+              "You work on the user's own matters: when a message asks you to investigate, fix, change, merge or release what one of the user's projects holds, do none of it and say in one line that the assistant should route it to that project.",
+            ]
+          : []),
         ...(machine === undefined ? [] : [workerMachineLine(machine)]),
         "Your final message is your report: the user reads it in this thread, and the coordinator only uses it to coordinate. Give each path in full, including its worktree or scratch folder.",
         input.core === true
@@ -523,6 +553,47 @@ const make = Effect.gen(function* () {
     project.workspaceRoot !== null &&
     isScratchWorkspaceRoot(serverConfig.value.baseDir, project.workspaceRoot);
   /**
+   * The person's other projects on this machine: not this one, not deleted, not a
+   * chat's Scratch folder, not a personal assistant and not an automated check.
+   * Folderless and archived projects are kept; each caller narrows further.
+   */
+  const otherProjectRows = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      const rows = yield* projects.list();
+      // Stored roots are compared as stored: an unanswering mount never blocks a turn.
+      const isScratchRoot = Option.isSome(serverConfig)
+        ? storedScratchRootMatcher(serverConfig.value.baseDir)
+        : () => false;
+      return rows.filter(
+        (row) =>
+          row.projectId !== projectId &&
+          row.deletedAt === null &&
+          !keptFromOtherProjects(row, isScratchRoot),
+      );
+    });
+  /**
+   * Each project's repositories as last read, without running Git: a folderless
+   * project holds none, and a project never read or read too long ago is queued
+   * to be read in the background, one at a time, so a later turn sees it.
+   */
+  const peekHeld = (rows: ReadonlyArray<ProjectStore.ProjectRow>) => {
+    const held = new Map<string, ReadonlyArray<HeldRepository>>();
+    const unread: Array<Parameters<typeof warmProjectRepositories>[0][number]> = [];
+    for (const row of rows) {
+      if (row.workspaceRoot === null) {
+        held.set(row.projectId, []);
+        continue;
+      }
+      const saved = row.workspaceSettings?.environment.repositories ?? [];
+      const known = peekProjectRepositories(row.projectId, row.workspaceRoot, saved);
+      if (known === undefined || known.stale)
+        unread.push({ projectId: row.projectId, workspaceRoot: row.workspaceRoot, saved });
+      held.set(row.projectId, heldRepositories(known?.value ?? null));
+    }
+    if (unread.length > 0) warmProjectRepositories(unread);
+    return held;
+  };
+  /**
    * Repositories this project shares with other projects on this machine, as the
    * environment section's last paragraph (1721); "" when none or when it cannot be told.
    * Other projects' lists come only from what was already read: building a context never
@@ -536,40 +607,57 @@ const make = Effect.gen(function* () {
   ) =>
     Effect.gen(function* () {
       if (own.every((repository) => repository.origin === null)) return "";
-      const rows = yield* projects.list();
-      // Stored roots are compared as stored: an unanswering mount never blocks a turn.
-      const isScratchRoot = Option.isSome(serverConfig)
-        ? storedScratchRootMatcher(serverConfig.value.baseDir)
-        : () => false;
-      const candidates = rows.filter(
-        (row) =>
-          row.projectId !== projectId &&
-          row.deletedAt === null &&
-          row.workspaceRoot !== null &&
-          !isScratchRoot(row.workspaceRoot) &&
-          row.workspaceSettings?.kind !== "personal" &&
-          row.workspaceSettings?.archived !== true &&
-          !isAutomatedProject(row),
+      const candidates = (yield* otherProjectRows(projectId)).filter(
+        (row) => row.workspaceRoot !== null && row.workspaceSettings?.archived !== true,
       );
-      const unread: Array<Parameters<typeof warmProjectRepositories>[0][number]> = [];
-      const others = candidates.map((row) => {
-        const saved = row.workspaceSettings?.environment.repositories ?? [];
-        const known = peekProjectRepositories(row.projectId, row.workspaceRoot!, saved);
-        if (known === undefined || known.stale)
-          unread.push({
-            projectId: row.projectId,
-            workspaceRoot: row.workspaceRoot!,
-            saved,
-          });
-        return {
-          projectId: row.projectId as string,
-          title: row.title,
-          logicalId: row.workspaceSettings?.logicalProject?.id ?? null,
-          repositories: heldRepositories(known?.value ?? null),
-        };
-      });
-      if (unread.length > 0) warmProjectRepositories(unread);
+      const held = peekHeld(candidates);
+      const others = candidates.map((row) => ({
+        projectId: row.projectId as string,
+        title: row.title,
+        logicalId: row.workspaceSettings?.logicalProject?.id ?? null,
+        repositories: held.get(row.projectId) ?? [],
+      }));
       return sharedRepositoryContext(sharedRepositories({ projectId, logicalId, own, others }));
+    }).pipe(Effect.orElseSucceed(() => ""));
+  /**
+   * The owner-check note for the personal assistant's coordinator (1771): which
+   * projects the assistant may reach the person's typed words name. Archived and
+   * paused projects stay in, so the assistant can say why they cannot take work.
+   */
+  const assistantOwnerNote = (
+    projectId: ProjectId,
+    threadId: ThreadId,
+    typed: Effect.Effect<string | null>,
+  ) =>
+    Effect.gen(function* () {
+      const found = yield* projects.get(projectId);
+      if (Option.isNone(found)) return "";
+      const project = found.value;
+      const settings = project.workspaceSettings;
+      if (settings?.kind !== "personal" || settings.coordinatorThreadId !== threadId) return "";
+      const words = yield* typed;
+      if (words === null) return "";
+      const ownNames = [project.title, settings.iconSeedTitle ?? ""];
+      const rows = (yield* otherProjectRows(projectId)).filter((row) =>
+        projectAssistantAccess(row.workspaceSettings),
+      );
+      const held = peekHeld(rows);
+      const candidates = rows.map((row) =>
+        ownerCandidate(
+          {
+            projectId: row.projectId,
+            title: row.title,
+            workspaceRoot: row.workspaceRoot,
+            inactive:
+              row.workspaceSettings?.archived === true ||
+              row.workspaceSettings?.paused === true ||
+              projectCoordinatorIsFenced(row.workspaceSettings),
+          },
+          held.get(row.projectId) ?? [],
+          ownNames,
+        ),
+      );
+      return ownerCheckNote(ownersNamedIn(words, candidates));
     }).pipe(Effect.orElseSucceed(() => ""));
   const refuseChatMemory = (projectId: ProjectId) =>
     new ProjectWorkspaceError({ projectId, code: "invalid", detail: CHAT_MEMORY_REFUSAL });
@@ -935,7 +1023,9 @@ const make = Effect.gen(function* () {
                 saved: settings.environment.repositories,
               }),
             );
-      // The personal assistant and chats never learn other projects' names here.
+      // The personal assistant and chats never learn other projects' names here; the
+      // assistant's coordinator hears only the projects a typed message names, in its
+      // owner-check note.
       const sharedRepositoryText =
         discovery === null || settings.kind === "personal"
           ? ""
@@ -1212,6 +1302,7 @@ const make = Effect.gen(function* () {
     reindexKnowledge: (input) =>
       withKnowledge(input.projectId, (service) => service.reindex(input)),
     contextSnapshot,
+    assistantOwnerNote,
     context: (projectId, threadId) =>
       contextSnapshot(projectId, threadId).pipe(
         Effect.map((sections) => sections.map((s) => s.value).join("\n\n")),
