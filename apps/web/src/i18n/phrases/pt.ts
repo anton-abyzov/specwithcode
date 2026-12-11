@@ -21,6 +21,7 @@ import { previewUnreachablePt } from "./previewUnreachable/pt";
 import { guidedAddPt } from "./guidedAdd/pt";
 import { starNoticePt } from "./starNotice/pt";
 import { allowedDevicesPt } from "./allowedDevices/pt";
+import { phoneInstallsPt } from "./phoneInstalls/pt";
 import { featureLoadPt } from "./featureLoad/pt";
 import { connectAdminFiltersPt } from "./connectAdminFilters/pt";
 import { serverListPt } from "./serverList/pt";
@@ -40,6 +41,7 @@ export const pt: PhraseCatalog = {
   ...guidedAddPt,
   ...starNoticePt,
   ...allowedDevicesPt,
+  ...phoneInstallsPt,
   ...featureLoadPt,
   ...connectAdminFiltersPt,
   ...serverListPt,

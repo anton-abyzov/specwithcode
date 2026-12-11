@@ -19,6 +19,7 @@ import {
   relayMobileDeviceRemovals,
   relayMobileDevices,
 } from "../persistence/schema.ts";
+import { phoneGroupOf } from "./PhoneIdentity.ts";
 
 export class PhoneRemovalPersistenceError extends Schema.TaggedError<PhoneRemovalPersistenceError>()(
   "PhoneRemovalPersistenceError",
@@ -539,6 +540,7 @@ export const make = Effect.gen(function* () {
           clerkSessionId: relayMobileDevices.clerkSessionId,
           lastSeenAt: relayMobileDevices.lastSeenAt,
           updatedAt: relayMobileDevices.updatedAt,
+          phoneIdentity: relayMobileDevices.phoneIdentity,
         })
         .from(relayMobileDevices)
         .where(eq(relayMobileDevices.userId, input.userId))
@@ -563,6 +565,7 @@ export const make = Effect.gen(function* () {
           iosMajorVersion: row.iosMajorVersion,
           bundleId: row.bundleId,
           lastSeenAt: row.lastSeenAt ?? row.updatedAt,
+          phoneGroup: phoneGroupOf(row.phoneIdentity),
           current:
             usesSession(row) ||
             (row.proofKeyThumbprint !== null && currentKeys.has(row.proofKeyThumbprint)),

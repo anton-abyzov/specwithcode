@@ -169,6 +169,45 @@ class RelayClientTest {
         assertEquals(36, body["androidApiLevel"]!!.jsonPrimitive.content.toInt())
         assertNull(body["iosMajorVersion"])
         assertNull(body["pushToken"])
+        assertTrue("phoneIdentity" !in body, "a null phoneIdentity is left out of the body")
+    }
+
+    @Test
+    fun registrationCarriesThePhoneIdentityWhenSet() = runBlocking {
+        server.enqueue(token())
+        server.enqueue(json("{}"))
+        val identity = phoneIdentityHint("9774d56d682e549c")!!
+        relay.registerDevice(
+            ConnectDeviceRegistration(
+                "device-1",
+                "Pixel 9",
+                androidApiLevel = 36,
+                preferences = ConnectDeviceRegistration.Preferences(notificationsEnabled = true),
+                phoneIdentity = identity,
+            ),
+        )
+        taken()
+        val body = WireJson.parseToJsonElement(taken().body.readUtf8()).jsonObject
+        assertEquals(identity, body["phoneIdentity"]!!.jsonPrimitive.content)
+        assertEquals("device-1", body["deviceId"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun phoneIdentityHintIsAStableLowercaseHash() {
+        val hint = phoneIdentityHint("9774d56d682e549c")!!
+        assertTrue(Regex("^[0-9a-f]{64}$").matches(hint))
+        assertEquals(hint, phoneIdentityHint("9774d56d682e549c"))
+        // SHA-256 of "specwithcode-phone-android-v1\n9774d56d682e549c".
+        assertEquals("c09e906b948ea6217a5856382513c6244049aa7211397ba493e2364f5d856838", hint)
+        assertTrue(hint != phoneIdentityHint("0123456789abcdef"))
+        assertTrue("9774d56d682e549c" !in hint)
+    }
+
+    @Test
+    fun phoneIdentityHintIsNullWithoutAnId() {
+        assertNull(phoneIdentityHint(null))
+        assertNull(phoneIdentityHint(""))
+        assertNull(phoneIdentityHint("   "))
     }
 
     @Test

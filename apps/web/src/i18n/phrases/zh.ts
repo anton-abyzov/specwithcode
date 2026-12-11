@@ -21,6 +21,7 @@ import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
 import { starNoticeZh } from "./starNotice/zh";
 import { allowedDevicesZh } from "./allowedDevices/zh";
+import { phoneInstallsZh } from "./phoneInstalls/zh";
 import { featureLoadZh } from "./featureLoad/zh";
 import { connectAdminFiltersZh } from "./connectAdminFilters/zh";
 import { serverListZh } from "./serverList/zh";
@@ -40,6 +41,7 @@ export const zh: PhraseCatalog = {
   ...guidedAddZh,
   ...starNoticeZh,
   ...allowedDevicesZh,
+  ...phoneInstallsZh,
   ...featureLoadZh,
   ...connectAdminFiltersZh,
   ...serverListZh,

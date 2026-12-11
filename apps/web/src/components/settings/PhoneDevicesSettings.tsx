@@ -26,11 +26,17 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
+  groupDetail,
+  groupPhones,
+  groupTitle,
+  installDetail,
+  installLabel,
   phoneDetail,
   phoneTitle,
   removedPhoneToast,
   removePhoneDialogCopy,
   visiblePhones,
+  type PhoneGroup,
 } from "./PhoneDevices.logic";
 import { SettingsRow, TeamRulesLabel } from "./settingsLayout";
 
@@ -39,6 +45,8 @@ import { SettingsRow, TeamRulesLabel } from "./settingsLayout";
  * A removed phone is signed out and stays cut off until it signs in again.
  * Rows inside "Your phone", shown only while this window is signed in to Connect.
  * With no phone yet it draws nothing: the card's steps already say how to add one.
+ * Installs on one phone (Persi and Persi Dev, or an earlier install) share one row,
+ * with a line per install that removes only that install.
  */
 export function PhoneDevicesSettings() {
   const tx = useTx();
@@ -46,7 +54,10 @@ export function PhoneDevicesSettings() {
   const { summary: teamRules } = useTeamRules(usePrimaryEnvironmentId());
   const teamRulesLock = teamRulesReachLock(teamRules, "phones");
   const removePhone = useAtomCommand(removeManagedRelayPhoneCommand, { reportFailure: false });
-  const [confirming, setConfirming] = useState<RelayPhoneRecord | null>(null);
+  const [confirming, setConfirming] = useState<{
+    readonly phone: RelayPhoneRecord;
+    readonly group: PhoneGroup;
+  } | null>(null);
   const [removingDeviceId, setRemovingDeviceId] = useState<string | null>(null);
   const [removed, setRemoved] = useState<{
     readonly accountId: string | null;
@@ -62,9 +73,9 @@ export function PhoneDevicesSettings() {
   if (!phonesState.accountId) return null;
   const accountId = phonesState.accountId;
   const removedDeviceIds = removed.accountId === accountId ? removed.deviceIds : new Set<string>();
-  const phones = visiblePhones(phonesState.data ?? [], removedDeviceIds);
+  const groups = groupPhones(visiblePhones(phonesState.data ?? [], removedDeviceIds));
 
-  const handleRemove = async (phone: RelayPhoneRecord) => {
+  const handleRemove = async (phone: RelayPhoneRecord, group: PhoneGroup) => {
     if (removingDeviceId !== null) return;
     setRemovingDeviceId(phone.deviceId);
     const result = await removePhone({ accountId, deviceId: phone.deviceId });
@@ -80,7 +91,7 @@ export function PhoneDevicesSettings() {
         ]),
       }));
       phonesState.refresh();
-      toastManager.add({ type: "success", ...removedPhoneToast(phone, result.value) });
+      toastManager.add({ type: "success", ...removedPhoneToast(phone, result.value, group) });
       return;
     }
     if (isAtomCommandInterrupted(result)) return;
@@ -123,39 +134,92 @@ export function PhoneDevicesSettings() {
         />
       ) : null;
     }
-    if (phones.length === 0) return null;
-    return phones.map((phone) => (
-      <SettingsRow
-        key={phone.deviceId}
-        title={
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate">{phoneTitle(phone)}</span>
-            {phone.current ? (
-              <Badge variant="secondary" size="sm">
-                {tx("This phone")}
-              </Badge>
-            ) : null}
-          </span>
-        }
-        description={phoneDetail(phone, nowMs)}
-        // Remove only takes access away, so the rule leaves it available.
-        status={teamRulesLock ? <TeamRulesLabel>{teamRulesLock.setBy}</TeamRulesLabel> : undefined}
-        control={
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={removingDeviceId !== null}
-            onClick={() => setConfirming(phone)}
+    if (groups.length === 0) return null;
+    const teamRulesStatus = teamRulesLock ? (
+      // Remove only takes access away, so the rule leaves it available.
+      <TeamRulesLabel>{teamRulesLock.setBy}</TeamRulesLabel>
+    ) : undefined;
+    const titleWithBadge = (title: string, current: boolean) => (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="truncate">{title}</span>
+        {current ? (
+          <Badge variant="secondary" size="sm">
+            {tx("This phone")}
+          </Badge>
+        ) : null}
+      </span>
+    );
+    return groups.map((group) => {
+      const [only] = group.phones;
+      if (group.phones.length === 1 && only) {
+        return (
+          <SettingsRow
+            key={group.key}
+            title={titleWithBadge(phoneTitle(only), only.current)}
+            description={phoneDetail(only, nowMs)}
+            status={teamRulesStatus}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={removingDeviceId !== null}
+                onClick={() => setConfirming({ phone: only, group })}
+              >
+                {tx("Remove")}
+              </Button>
+            }
+          />
+        );
+      }
+      const title = groupTitle(group);
+      return (
+        <SettingsRow
+          key={group.key}
+          title={titleWithBadge(title, group.current)}
+          description={groupDetail(group)}
+          status={teamRulesStatus}
+        >
+          <ul
+            data-phone-installs
+            aria-label={tx("Apps on {phone}", { phone: title })}
+            className="mt-2 mb-2 space-y-1 border-l border-border/60 pl-3"
           >
-            {tx("Remove")}
-          </Button>
-        }
-      />
-    ));
+            {group.phones.map((phone) => (
+              <li
+                key={phone.deviceId}
+                className="flex min-w-0 flex-wrap items-center justify-between gap-2"
+              >
+                <span className="min-w-0 text-xs text-muted-foreground">
+                  {installDetail(phone, group, nowMs)}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={removingDeviceId !== null}
+                  aria-label={tx("Remove {app} from {phone}", {
+                    app: installLabel(phone, group),
+                    phone: title,
+                  })}
+                  onClick={() => setConfirming({ phone, group })}
+                >
+                  {tx("Remove")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </SettingsRow>
+      );
+    });
   })();
 
-  const dialogCopy = confirming ? removePhoneDialogCopy(confirming) : null;
-  const pending = confirming !== null && removingDeviceId === confirming.deviceId;
+  const dialogCopy = confirming ? removePhoneDialogCopy(confirming.phone, confirming.group) : null;
+  const confirmLabel =
+    dialogCopy?.confirm === "Remove app"
+      ? tx("Remove app")
+      : dialogCopy?.confirm === "Remove install"
+        ? tx("Remove install")
+        : tx("Remove phone");
+  const pending = confirming !== null && removingDeviceId === confirming.phone.deviceId;
 
   return (
     <>
@@ -186,11 +250,11 @@ export function PhoneDevicesSettings() {
               variant="destructive"
               disabled={pending}
               onClick={() => {
-                if (confirming) void handleRemove(confirming);
+                if (confirming) void handleRemove(confirming.phone, confirming.group);
               }}
             >
               {pending ? <Spinner size="sm" /> : null}
-              {pending ? tx("Removing…") : tx("Remove phone")}
+              {pending ? tx("Removing…") : confirmLabel}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

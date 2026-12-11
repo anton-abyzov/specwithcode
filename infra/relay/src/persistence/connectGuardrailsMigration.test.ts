@@ -19,8 +19,8 @@ const migrations = NodeFS.readdirSync(
 const at = "2026-12-01T00:00:00.000Z";
 
 describe("the connect guardrails migration", () => {
-  it("is the newest migration and runs on an empty database", () => {
-    expect(migrations.at(-1)).toBe(MIGRATION);
+  it("runs on an empty database with every later migration", () => {
+    expect(migrations).toContain(MIGRATION);
     const database = new NodeSqlite.DatabaseSync(":memory:");
     for (const entry of migrations) applyMigration(database, entry);
     const tables = database
@@ -38,7 +38,9 @@ describe("the connect guardrails migration", () => {
 
   it("keeps existing rows and marks overridden accounts' slots as granted", () => {
     const database = new NodeSqlite.DatabaseSync(":memory:");
-    for (const entry of migrations.slice(0, -1)) applyMigration(database, entry);
+    for (const entry of migrations.slice(0, migrations.indexOf(MIGRATION))) {
+      applyMigration(database, entry);
+    }
     const insertAllocation = database.prepare(
       `insert into relay_managed_endpoint_allocations
         (user_id, environment_id, hostname, tunnel_id, tunnel_name, dns_record_id, ready_at, generation, created_at, updated_at)
