@@ -257,7 +257,10 @@ export const syncSharedModelSetup = (input: {
             exchangeSharedModelSetup(link, item.peer, item.payload),
           );
           if (reply === null) return null;
-          yield* input.store.merge(reply);
+          yield* input.store.merge({
+            ...reply,
+            fromEnvironmentId: reply.fromEnvironmentId ?? item.peer.environmentId,
+          });
           if (item.kind === "notice") {
             input.onTargetNoticeDelivered?.(item.peer.environmentId);
           }
@@ -291,7 +294,10 @@ export const syncSharedModelSetup = (input: {
                 exchangeSharedModelSetup(link, peer, merged),
               );
               if (reply === null) return null;
-              yield* input.store.merge(reply);
+              yield* input.store.merge({
+                ...reply,
+                fromEnvironmentId: reply.fromEnvironmentId ?? peer.environmentId,
+              });
               return peer.id;
             }),
           { concurrency: PEER_CONCURRENCY },
@@ -348,6 +354,7 @@ export const layer = Layer.effectDiscard(
     const settings = yield* ServerSettings.ServerSettingsService;
     const targets = yield* FleetTargets.FleetTargets;
     const store = settingsStore(settings);
+    const selfId = (yield* thisMachine).environmentId;
     const pendingNotices = new Set<string>();
     let notifyAllNonMembers = false;
     let lastShared: SharedModelSetup | undefined;
@@ -360,7 +367,7 @@ export const layer = Layer.effectDiscard(
             notifyAllNonMembers = true;
           } else {
             for (const id of prev.target.environmentIds) {
-              if (!next.enabled || !isTargetMember(next.target, id)) {
+              if (id !== selfId && (!next.enabled || !isTargetMember(next.target, id))) {
                 pendingNotices.add(id);
               }
             }

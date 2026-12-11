@@ -611,6 +611,21 @@ describe("sharedModelSetup", () => {
     expect(reenabled.sharedModelSetup.enabled).toBe(true);
     expect(reenabled.sharedModelSetup.target?.environmentIds).toEqual(["env-m4", "env-m5"]);
     expect(reenabled.modelLanes.complex).toEqual([astra]);
+    // Every section shares target.stamp (=== enabledAt), even when afterTarget floors past now.
+    const skewedReenable = enableSharing(machineSetupValues(settings([sonnet])), M5, T0, {
+      target: [M4.environmentId],
+      afterTarget: {
+        updatedAt: T3.toISOString(),
+        environmentId: M4.environmentId,
+        label: M4.label,
+      },
+    });
+    expect(skewedReenable.sharedModelSetup?.sections?.tracks?.stamp).toEqual(
+      skewedReenable.sharedModelSetup?.target?.stamp,
+    );
+    expect(skewedReenable.sharedModelSetup?.enabledAt).toBe(
+      skewedReenable.sharedModelSetup?.target?.stamp.updatedAt,
+    );
   });
 
   it("handles clock skew in both directions: preserves baseline from departing ahead-clock member and rejects excluded behind-clock edits (1808)", () => {

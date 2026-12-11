@@ -553,7 +553,10 @@ describe("shared model setup sync", () => {
           const { fetcher: base } = network([m5, m4, m3]);
           const hosts: Array<string> = [];
           const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
-            hosts.push(new URL(String(input)).host);
+            const parsed = new URL(String(input));
+            if (parsed.pathname === SharedModelSetupSync.SHARED_MODEL_SETUP_PATH) {
+              hosts.push(parsed.host);
+            }
             return base(input, init);
           }) as typeof globalThis.fetch;
 
@@ -603,8 +606,10 @@ describe("shared model setup sync", () => {
           const { fetcher: base } = network([m5, m4, m1]);
           const postCounts = new Map<string, number>();
           const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
-            const host = new URL(String(input)).host;
-            postCounts.set(host, (postCounts.get(host) ?? 0) + 1);
+            const parsed = new URL(String(input));
+            if (parsed.pathname === SharedModelSetupSync.SHARED_MODEL_SETUP_PATH) {
+              postCounts.set(parsed.host, (postCounts.get(parsed.host) ?? 0) + 1);
+            }
             return base(input, init);
           }) as typeof globalThis.fetch;
 
@@ -627,6 +632,73 @@ describe("shared model setup sync", () => {
           // m1 needed pass 2 to receive m4's edit (2 POSTs), but m4 already had it (only 1 POST).
           expect(postCounts.get("m1.fixture.ts.net")).toBe(2);
           expect(postCounts.get("m4.fixture.ts.net")).toBe(1);
+        }),
+      ),
+  );
+
+  it.live(
+    "tags legacy peer replies with peer.environmentId so an excluded legacy peer with a behind clock cannot overwrite the group (1808)",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const m5 = yield* makeServer("https://m5.fixture.ts.net", MINI);
+          yield* m5.write(lanes([fable]));
+          yield* enable(m5, "2026-12-08T15:00:00.000Z", [M4, M3]);
+          const before = yield* m5.read();
+          const narrowed = makeSharedTarget(
+            [MINI, M4],
+            { environmentId: MINI, label: "M5" },
+            { toISOString: () => "2026-12-08T15:05:00.000Z" },
+            before.sharedModelSetup.target?.stamp,
+          );
+          yield* m5.write(updateSharedTarget(narrowed));
+
+          // Legacy m3 omits `target` and `fromEnvironmentId` and replies with a behind-clock edit (15:00:00.001Z <= 15:05:00Z).
+          const legacyReply = {
+            enabled: true,
+            enabledAt: "2026-12-08T15:00:00.000Z",
+            sections: {
+              tracks: {
+                values: { modelLanes: { complex: [sonnet], routine: [] } },
+                stamp: {
+                  updatedAt: "2026-12-08T15:00:00.001Z",
+                  environmentId: M3,
+                  label: "m3",
+                },
+              },
+            },
+          };
+          const fetcher = (async (input: string | URL | Request) => {
+            const parsed = new URL(String(input));
+            if (parsed.pathname === "/.well-known/studio/environment") {
+              return Response.json({
+                environmentId: M3,
+                label: "m3",
+                platform: { os: "darwin", arch: "arm64" },
+                serverVersion: "0.1.0-test",
+                orchestrationProtocolVersion: 2,
+                capabilities: { repositoryIdentity: true },
+              });
+            }
+            return Response.json({ setup: legacyReply });
+          }) as typeof globalThis.fetch;
+
+          yield* SharedModelSetupSync.syncSharedModelSetup({
+            fetcher,
+            peers: [
+              {
+                id: "m3",
+                url: "https://m3.fixture.ts.net",
+                environmentId: EnvironmentId.make(M3),
+                managementToken: "fleet-management",
+              },
+            ],
+            store: m5.store,
+            notifyExcluded: new Set([M3]),
+          });
+
+          // Because syncSharedModelSetup attaches peer.environmentId (M3), M5 rejects excluded m3's behind-clock edit.
+          expect((yield* m5.read()).modelLanes.complex).toEqual([fable]);
         }),
       ),
   );

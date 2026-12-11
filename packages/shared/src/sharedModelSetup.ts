@@ -591,8 +591,7 @@ export function enableSharing(
     const part: Record<string, unknown> = {};
     for (const key of MACHINE_SETUP_SECTION_KEYS[section])
       if (values[key] !== undefined) part[key] = values[key];
-    const sectionStamp = stampOf(chosen, now, options?.afterSections?.[section]?.stamp);
-    sections[section] = { values: part as MachineSetupValues, stamp: sectionStamp };
+    sections[section] = { values: part as MachineSetupValues, stamp: target.stamp };
   }
   return {
     ...valuesPatch(values as MachineSetupValues),

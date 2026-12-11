@@ -550,6 +550,44 @@ describe("SharedModelSetupCard", () => {
     expect(m4Write.patch.sharedModelSetup?.clearSections).toBe(true);
     const m3Write = writes.find((w) => w.environmentId === "m3")!;
     expect(m3Write.patch.sharedModelSetup?.enabled).toBeUndefined();
+
+    // joinExisting also sends joinSharedSetup (not updateSharedTarget) to an unsynced enabled:false member.
+    act(() => renderer?.unmount());
+    state.run.mockClear();
+    const enabledPair = applyServerSettingsPatch(
+      withLanes([fable, astra]),
+      enableSharing(
+        machineSetupValues(withLanes([fable, astra])),
+        { environmentId: "M5", label: "M5" },
+        new Date("2026-12-08T15:00:00.000Z"),
+        { target: ["m4"] },
+      ),
+    );
+    state.environments = [
+      machine("m3", withLanes([astra])),
+      machine("M5", enabledPair),
+      machine("m4", withLanes([neon])),
+    ];
+    state.writable = new Set(["m3", "M5", "m4"]);
+    render("m3");
+    await act(async () => button("Join shared setup").props.onClick());
+    const joinWrites = (
+      state.run.mock.calls[0]![0] as {
+        serverWrites: Array<{
+          environmentId: string;
+          patch: {
+            modelLanes?: unknown;
+            sharedModelSetup?: { enabled?: boolean; clearSections?: boolean };
+          };
+        }>;
+      }
+    ).serverWrites;
+    const m4JoinWrite = joinWrites.find((w) => w.environmentId === "m4")!;
+    expect(m4JoinWrite.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m4JoinWrite.patch.sharedModelSetup?.enabled).toBe(true);
+    expect(m4JoinWrite.patch.sharedModelSetup?.clearSections).toBe(true);
+    const m5JoinWrite = joinWrites.find((w) => w.environmentId === "M5")!;
+    expect(m5JoinWrite.patch.sharedModelSetup?.enabled).toBeUndefined();
   });
 
   it("reconciles fleet-wide winning target against stale/legacy peers and floors re-enable past future-skewed disable stamp (1808)", async () => {
