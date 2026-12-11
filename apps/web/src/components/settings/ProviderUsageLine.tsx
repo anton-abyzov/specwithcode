@@ -185,7 +185,7 @@ export function ProviderUsageLine(props: {
           detail={tx("Billed per use. Persi never picks this source by itself.")}
         >
           <span
-            className="shrink-0 whitespace-nowrap border border-warning/50 px-1 text-[11px] leading-4 text-warning-foreground"
+            className="shrink-0 whitespace-nowrap border border-warning/50 px-1 text-2xs leading-4 text-warning-foreground"
             data-per-token
           >
             {tx("Per token")}
