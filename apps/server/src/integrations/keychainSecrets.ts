@@ -1,5 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - the macOS Keychain is reached through /usr/bin/security.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -85,13 +87,37 @@ const hasUnsafeKeychainChar = (value: string): boolean => {
  * `namespace` separates multiple servers running on the same Mac (using their
  * `baseDir`), while `key` identifies the specific secret.
  */
+/**
+ * The login Keychain belongs to the account's own home folder. A server
+ * started with `HOME` pointed elsewhere (a verifier's scratch folder) has no
+ * default keychain, and `security` then puts a "Keychain Not Found" dialog on
+ * the person's screen. Such a server stores secrets in files instead.
+ */
+export const loginKeychainReachable = (
+  env: Readonly<Record<string, string | undefined>>,
+  accountHome: () => string = () => NodeOS.userInfo().homedir,
+): boolean => {
+  const home = env.HOME;
+  if (home === undefined || home.length === 0) return true;
+  try {
+    return NodePath.resolve(home) === NodePath.resolve(accountHome());
+  } catch {
+    return false;
+  }
+};
+
 export const makeKeychainStore = (input: {
   readonly service: string;
   readonly namespace: string;
   readonly platform: string;
 }): KeychainStoreShape => {
   const { service, namespace, platform } = input;
-  if (platform !== "darwin" || hasUnsafeKeychainChar(namespace) || hasUnsafeKeychainChar(service)) {
+  if (
+    platform !== "darwin" ||
+    !loginKeychainReachable(process.env) ||
+    hasUnsafeKeychainChar(namespace) ||
+    hasUnsafeKeychainChar(service)
+  ) {
     return unavailableKeychain;
   }
   const accountFor = (key: string): string | null =>
