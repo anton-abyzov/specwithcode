@@ -48,6 +48,7 @@ import {
   runUnderHeavyCheckGate,
   tryAcquireHeavyCheckLock,
 } from "./heavyCheckLock.ts";
+import { redactArgv } from "./redactArgv.ts";
 import {
   ensureVerificationCopy,
   ensureVerificationCopyDependencies,
@@ -311,11 +312,13 @@ export function recordChecksRunReceipt(input: {
     const lockPath = `${receiptPath}.lock`;
 
     return withReceiptFileLock(lockPath, () => {
-      const commandText = input.command.join(" ").trim();
+      // Receipts outlive the run and any agent can read them: never store a secret.
+      const argv = redactArgv(input.command);
+      const commandText = argv.join(" ").trim();
       const nowIso = new Date().toISOString();
       const nextEntry: ChecksReceiptCommandEntry = {
         command: commandText,
-        argv: [...input.command],
+        argv,
         runCwd,
         ok: input.exitCode === 0,
         exitCode: input.exitCode,
@@ -352,6 +355,13 @@ export function recordChecksRunReceipt(input: {
           priorCommands = [];
         }
       }
+
+      // A receipt written before redaction may still hold a secret: redact it on
+      // rewrite, and so its key matches the new, redacted entry for the same command.
+      priorCommands = priorCommands.map((entry) => {
+        const redacted = redactArgv(entry.argv);
+        return { ...entry, argv: redacted, command: redacted.join(" ").trim() };
+      });
 
       const mergedCommands = [
         ...priorCommands.filter((entry) => receiptCommandKey(entry.runCwd, entry.argv) !== nextKey),

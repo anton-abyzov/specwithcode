@@ -10,6 +10,7 @@ import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import {
   acquireHeavyCheckLock,
+  describeHolder,
   HEAVY_CHECK_EXIT_WAIT_TIMEOUT,
   HEAVY_CHECK_LOCK_ID_ENV,
   type HeavyCheckPaths,
@@ -428,6 +429,32 @@ describe("heavy-check gate", () => {
     assert.isFalse(releaseHeavyCheckLock(paths, "someone-else"));
     assert.isTrue(releaseHeavyCheckLock(paths, record!.id));
     assert.isNull(readHolder(paths));
+  });
+
+  it("keeps secrets out of the lock record and the holder line", () => {
+    const token = `gho_${"a1B2c3D4e5".repeat(4)}`;
+    const record = tryAcquireHeavyCheckLock({
+      paths,
+      command: ["env", `GITHUB_TOKEN=${token}`, "gh", "--token", "plain-secret", "pr", "list"],
+    });
+    assert.isNotNull(record);
+    const onDisk = NodeFS.readFileSync(paths.lockFile, "utf8");
+    assert.notInclude(onDisk, token);
+    assert.notInclude(onDisk, "plain-secret");
+    assert.deepStrictEqual(readHolder(paths)?.command, [
+      "env",
+      "GITHUB_TOKEN=[redacted]",
+      "gh",
+      "--token",
+      "[redacted]",
+      "pr",
+      "list",
+    ]);
+    // A record written before redaction existed is redacted when shown.
+    const line = describeHolder({ ...record!, command: ["gh", `--api-key=${token}`] });
+    assert.include(line, '"gh --api-key=[redacted]"');
+    assert.notInclude(line, token);
+    assert.isTrue(releaseHeavyCheckLock(paths, record!.id));
   });
 
   it("reads --wait-timeout values", () => {

@@ -30,6 +30,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { redactArgv } from "./redactArgv.ts";
+
 /** Set for the command a gate runs, so a nested `checks run` runs directly. */
 export const HEAVY_CHECK_LOCK_ID_ENV = "STUDIO_HEAVY_CHECKS_LOCK_ID";
 /** Overrides the folder that holds the lock and the queue. */
@@ -341,7 +343,7 @@ export async function acquireHeavyCheckLock(options: AcquireOptions): Promise<Ac
           startedAt,
           host,
           label,
-          command: options.command,
+          command: redactArgv(options.command),
           cwd,
           threadId,
           acquiredAt: new Date().toISOString(),
@@ -403,7 +405,7 @@ export function tryAcquireHeavyCheckLock(
     startedAt: processStartTime(process.pid),
     host: NodeOS.hostname(),
     label: options.label ?? null,
-    command: options.command,
+    command: redactArgv(options.command),
     cwd: options.cwd ?? process.cwd(),
     threadId: (options.env ?? process.env)[THREAD_ID_ENV]?.trim() || null,
     acquiredAt: new Date().toISOString(),
@@ -424,7 +426,8 @@ const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
 
 /** `label (command) in cwd, thread X, PID n, since <time>` for one holder. */
 export function describeHolder(record: HeavyCheckRecord, now = Date.now()): string {
-  const command = record.command.join(" ");
+  // Redacted again: a record written before redaction existed may still hold a secret.
+  const command = redactArgv(record.command).join(" ");
   const shown = command.length > 120 ? `${command.slice(0, 117)}...` : command;
   const held = now - Date.parse(record.acquiredAt);
   return [

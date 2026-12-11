@@ -69,6 +69,7 @@ import {
 import { gptLiveVoices, LiveVoices, resolveLiveVoice } from "./liveVoices.ts";
 import { findPercy, observePercy, percyState, sendToPercy } from "./percyLink.ts";
 import { VoiceKeyStore } from "./VoiceKeyStore.ts";
+import { VoiceTranscripts } from "./VoiceTranscripts.ts";
 import { voiceRefusal } from "./voiceRefusal.ts";
 
 /** Earlier turns a reopened session is given, per phone. */
@@ -173,6 +174,8 @@ const make = Effect.gen(function* () {
   const keys = yield* VoiceKeyStore;
   /** Absent in tests that do not need it: GPT-Live's voices only (1705). */
   const liveVoices = Option.getOrNull(yield* Effect.serviceOption(LiveVoices));
+  /** Absent in tests that do not need it: no transcript is saved (1795 AC-06). */
+  const transcripts = Option.getOrNull(yield* Effect.serviceOption(VoiceTranscripts));
   const bridgeScope = yield* Effect.scope;
   const starting = yield* Semaphore.make(1);
   /**
@@ -437,7 +440,10 @@ const make = Effect.gen(function* () {
                     closedAt: () => record.socketClosedAt,
                     cutBy: () => record.cutBy,
                   });
-                  if (record.lockedPhone) session.relay.lockedPhone = true;
+                  if (record.lockedPhone) {
+                    session.relay.lockedPhone = true;
+                    session.relay.lockedAt = startedAt;
+                  }
                   record.session = session;
                   live.set(device, session);
                   return session;
@@ -459,6 +465,7 @@ const make = Effect.gen(function* () {
                   if (live.get(device) === session) live.delete(device);
                   keepEnded(session.sessionId, device, result);
                 },
+                ...(transcripts === null ? {} : { transcripts }),
               });
               // A cutoff between admission and here (the switch, the deadline) has
               // already ended it: the phone hears the refusal, not a dead session.
@@ -509,6 +516,8 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           if (!(yield* lockedPhoneVoice)) return yield* voiceRefusal("live-unavailable");
           session.relay.lockedPhone = true;
+          // The transcript says when the phone locked, not that the whole call was locked.
+          session.relay.lockedAt ??= yield* Clock.currentTimeMillis;
         }),
       );
     });

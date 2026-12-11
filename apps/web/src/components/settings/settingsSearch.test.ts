@@ -79,6 +79,24 @@ describe("searchSettings", () => {
     expect(searchSettings("wsl")).toEqual([]);
   });
 
+  it("finds the locked-phone voice switch by lock screen words only in the desktop app", async () => {
+    const ids = (found: ReadonlyArray<SettingsSearchItem>) => found.map((item) => item.id);
+    expect(ids(searchSettings("lock screen"))).not.toContain("locked-phone-voice");
+    vi.resetModules();
+    vi.doMock("~/env", () => ({ isElectron: true }));
+    try {
+      const desktop = await import("./settingsSearch");
+      expect(ids(desktop.searchSettings("lock screen"))).toContain("locked-phone-voice");
+      expect(ids(desktop.searchSettings("locked iPhone"))).toContain("locked-phone-voice");
+      expect(ids(desktop.searchSettings("Talk while your iPhone is locked"))[0]).toBe(
+        "locked-phone-voice",
+      );
+    } finally {
+      vi.doUnmock("~/env");
+      vi.resetModules();
+    }
+  });
+
   it("hides macOS-only settings on other platforms", () => {
     vi.stubGlobal("navigator", { platform: "Win32" });
     try {
@@ -214,11 +232,9 @@ describe("searchSettings", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
-
 });
 
 describe("settings search targets", () => {
-
   it("treats device-local rows as reachable from every selection", () => {
     const setting = getSettingsSearchTargetScope("time-format")!;
     expect(setting).toEqual({ title: "Time format", scope: null });
