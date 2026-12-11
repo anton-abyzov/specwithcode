@@ -1,5 +1,7 @@
 export const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "chat_thread_sidebar_width";
-const THREAD_SIDEBAR_DEFAULT_WIDTH = 16 * 16;
+// Wide enough for the brand lockup and a short machine name beside the macOS window controls,
+// so a new window does not open at one width and widen to the brand's minimum a frame later.
+const THREAD_SIDEBAR_DEFAULT_WIDTH = 17 * 16;
 export const THREAD_SIDEBAR_MIN_WIDTH = 13 * 16;
 export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
 

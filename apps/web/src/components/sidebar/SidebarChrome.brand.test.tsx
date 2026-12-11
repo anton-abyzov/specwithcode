@@ -27,13 +27,14 @@ describe("SidebarBrandMark", () => {
     expect(PERSI_MARK_ASPECT).toBeCloseTo(1.46, 2);
   });
 
-  it("colours the mark by theme on the sidebar and fixes the dark-ground iris on stage artwork", () => {
+  it("colours the mark by theme on the sidebar and white, like the wordmark, on stage artwork", () => {
     const themed = render(false).querySelector("[data-persi-mark]");
     expect(themed?.getAttribute("class")).toContain("dark:fill-[#A88CF6]");
     expect(themed?.hasAttribute("fill")).toBe(false);
 
     const onArtwork = render(true).querySelector("[data-persi-mark]");
-    expect(onArtwork?.getAttribute("fill")).toBe("#A88CF6");
+    expect(onArtwork?.getAttribute("fill")).toBe("currentColor");
+    expect(onArtwork?.getAttribute("class")).toContain("text-white");
     expect(onArtwork?.getAttribute("class")).not.toContain("dark:fill");
   });
 });

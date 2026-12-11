@@ -93,6 +93,11 @@ export function PersiWordmark({
 /** The mark's paths and their bounds; persi.dev frames its header mark as tightly. */
 export function readMark(root) {
   const svg = FS.readFileSync(Path.join(root, "assets/brand/persi-mark-silhouette.svg"), "utf8");
+  if (/<text|<image|<line|stroke=|<use|href=/.test(svg)) {
+    throw new Error(
+      "persi-mark-silhouette.svg must be filled paths only (no text, image, stroke or reference)",
+    );
+  }
   const paths = [...svg.matchAll(/<path [^>]*\bd="([^"]+)"/g)].map((match) => match[1]);
   if (paths.length === 0 || paths.some((d) => /[^MLZ\d.\s-]/.test(d))) {
     throw new Error("persi-mark-silhouette.svg must be paths of straight segments (M, L, Z)");
@@ -124,12 +129,20 @@ const MARK =
 /**
  * Decorative: it sits beside the wordmark, which names the product. Iris like persi.dev's header:
  * by the app theme with \`ground="theme"\`, or fixed for a ground that does not follow the theme.
+ * \`ground="artwork"\` takes the text colour: iris has no contrast on coloured stage artwork.
  */
 export function PersiMark({
   ground = "theme",
   ...props
-}: SVGProps<SVGSVGElement> & { readonly ground?: "theme" | "dark" | "light" }) {
-  const fill = ground === "theme" ? undefined : ground === "dark" ? "${IRIS_ON_DARK}" : "${IRIS_ON_LIGHT}";
+}: SVGProps<SVGSVGElement> & { readonly ground?: "theme" | "dark" | "light" | "artwork" }) {
+  const fill =
+    ground === "theme"
+      ? undefined
+      : ground === "artwork"
+        ? "currentColor"
+        : ground === "dark"
+          ? "${IRIS_ON_DARK}"
+          : "${IRIS_ON_LIGHT}";
   return (
     <svg
       aria-hidden="true"

@@ -9,12 +9,20 @@ const MARK =
 /**
  * Decorative: it sits beside the wordmark, which names the product. Iris like persi.dev's header:
  * by the app theme with `ground="theme"`, or fixed for a ground that does not follow the theme.
+ * `ground="artwork"` takes the text colour: iris has no contrast on coloured stage artwork.
  */
 export function PersiMark({
   ground = "theme",
   ...props
-}: SVGProps<SVGSVGElement> & { readonly ground?: "theme" | "dark" | "light" }) {
-  const fill = ground === "theme" ? undefined : ground === "dark" ? "#A88CF6" : "#6D4FB5";
+}: SVGProps<SVGSVGElement> & { readonly ground?: "theme" | "dark" | "light" | "artwork" }) {
+  const fill =
+    ground === "theme"
+      ? undefined
+      : ground === "artwork"
+        ? "currentColor"
+        : ground === "dark"
+          ? "#A88CF6"
+          : "#6D4FB5";
   return (
     <svg
       aria-hidden="true"
