@@ -1,5 +1,3 @@
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { RelayPhoneRecord } from "@specweave-studio/contracts/relay";
@@ -126,14 +124,6 @@ function rowTitles(html: string): Array<string> {
   );
 }
 
-/** With PHONE_GROUPS_SHOT_DIR set, writes each card as a page for a screenshot. */
-function shot(name: string, html: string) {
-  const dir = process.env.PHONE_GROUPS_SHOT_DIR;
-  if (!dir) return;
-  NodeFS.mkdirSync(dir, { recursive: true });
-  NodeFS.writeFileSync(NodePath.join(dir, `${name}.card.html`), html);
-}
-
 beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(NOW);
 });
@@ -145,7 +135,6 @@ afterEach(() => {
 describe("Phones list", () => {
   it("shows each install as its own phone when the relay sends no phone group", () => {
     const html = render(phones(null));
-    shot("phones-before", html);
     expect(rowTitles(html)).toEqual(["iPhone Duo", "iPhone Duo", "iPhone 16 Pro"]);
     expect(html).toContain("App 0.1.9 (dev build)");
     expect(html).not.toContain("data-phone-installs");
@@ -153,7 +142,6 @@ describe("Phones list", () => {
 
   it("shows the store and dev builds on one phone as one row with a line per app", () => {
     const html = render(phones("4f2a9c1e7b3d5a60"));
-    shot("phones-after", html);
     expect(rowTitles(html)).toEqual(["iPhone Duo", "iPhone 16 Pro"]);
     expect(html).toContain("iOS 27 · 2 apps");
     expect(html).toContain("Persi · App 0.1.9 · Last seen 7 hours ago");
