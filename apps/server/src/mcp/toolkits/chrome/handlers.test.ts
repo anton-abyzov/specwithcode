@@ -457,6 +457,64 @@ describe("a click that deletes or shuts down a cloud project (1679)", () => {
           quoted(PENDING_MESSAGE({ ...HELD, via: "script" })),
         );
 
+        // Multi-key approval loop: a script hitting two distinct guarded resources
+        // settles a card for each and carries both approved keys on retry (locally and over chrome_peer).
+        const CLOSE_BILLING = {
+          url: "https://console.cloud.google.com/billing",
+          label: "Close billing account",
+          context: "Billing",
+        };
+        const multiCards = cardThreads();
+        const multiHost = machineA(null, true, multiCards.layer);
+        const multiChrome = multiHost.chrome!;
+        yield* multiHost.call("t-multi", "chrome_open", {
+          url: "https://console.cloud.google.com/",
+        });
+        multiChrome.scriptClicks = [SHUT_DOWN, CLOSE_BILLING];
+        const firstHold = yield* multiHost.exit("t-multi", "chrome_evaluate", {
+          expression: "a.click(); b.click()",
+        });
+        expect(Exit.isFailure(firstHold)).toBe(true);
+        expect(multiCards.recorded).toHaveLength(1);
+        multiCards.answer(ALLOW_LABEL);
+        // After approving the first key, retrying hits the second key and raises its own card.
+        const secondHold = yield* multiHost.exit("t-multi", "chrome_evaluate", {
+          expression: "a.click(); b.click()",
+        });
+        expect(Exit.isFailure(secondHold)).toBe(true);
+        expect(multiCards.recorded).toHaveLength(2);
+        multiCards.answer(ALLOW_LABEL);
+        // With both cards approved, the script runs cleanly.
+        const multiDone = yield* multiHost.call("t-multi", "chrome_evaluate", {
+          expression: "a.click(); b.click()",
+        });
+        expect(multiDone.tabId).toBeGreaterThan(0);
+
+        // Same multi-key sequence over chrome_peer.
+        const peerMultiCards = cardThreads();
+        const bMulti = machineB();
+        const aMulti = machineA(bMulti, false, peerMultiCards.layer);
+        yield* aMulti.call("t-peer-multi", "chrome_open", {
+          url: "https://console.cloud.google.com/",
+        });
+        bMulti.chrome.scriptClicks = [SHUT_DOWN, CLOSE_BILLING];
+        const peerFirstHold = yield* aMulti.exit("t-peer-multi", "chrome_evaluate", {
+          expression: "a.click(); b.click()",
+        });
+        expect(Exit.isFailure(peerFirstHold)).toBe(true);
+        expect(peerMultiCards.recorded).toHaveLength(1);
+        peerMultiCards.answer(ALLOW_LABEL);
+        const peerSecondHold = yield* aMulti.exit("t-peer-multi", "chrome_evaluate", {
+          expression: "a.click(); b.click()",
+        });
+        expect(Exit.isFailure(peerSecondHold)).toBe(true);
+        expect(peerMultiCards.recorded).toHaveLength(2);
+        peerMultiCards.answer(ALLOW_LABEL);
+        const peerMultiDone = yield* aMulti.call("t-peer-multi", "chrome_evaluate", {
+          expression: "a.click(); b.click()",
+        });
+        expect(peerMultiDone.tabId).toBeGreaterThan(0);
+
         remoteCards.answer(ALLOW_LABEL);
         yield* a.call("t1", "chrome_press", { key: "Enter" });
         expect(b.calls.at(-1)!.arguments).toMatchObject({ approvedCloudAction: HELD.key });

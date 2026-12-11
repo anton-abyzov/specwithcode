@@ -191,9 +191,22 @@ export function describeFocusedScript(enter: boolean): string {
   if (el && typeof el.closest === 'function') {
     const control = el.closest(${JSON.stringify(CONTROL_SELECTOR)});
     if (control) items.push(describe(control));
-    if (${JSON.stringify(enter)} && el.tagName === 'INPUT' && !/^(?:button|submit|reset|image)$/i.test(el.type || '') && el.form) {
-      const submit = [...el.form.elements].find((item) => item.matches('button:not([type]),button[type=submit],input[type=submit],input[type=image]'));
-      if (submit) items.push(describe(submit));
+    if (${JSON.stringify(enter)} && el.tagName === 'INPUT' && !/^(?:button|submit|reset|image)$/i.test(el.type || '')) {
+      const submit = el.form
+        ? [...el.form.elements].find((item) => item.matches('button:not([type]),button[type=submit],input[type=submit],input[type=image]'))
+        : null;
+      if (submit) {
+        items.push(describe(submit));
+      } else {
+        const dialog = el.closest('[role="dialog"],dialog');
+        if (dialog) {
+          const buttons = dialog.querySelectorAll('button,[role="button"],input[type="submit"],input[type="button"]');
+          for (let i = 0; i < buttons.length && i < 16; i++) {
+            const btn = buttons[i];
+            if (btn && btn !== control) items.push(describe(btn));
+          }
+        }
+      }
     }
   }
   return { url: location.href, items };

@@ -41,6 +41,8 @@ export interface FakeChrome {
    * when it reads as guarded and its key is not allowed.
    */
   scriptClick: { label: string; context: string; url: string } | null;
+  /** Optional list of controls the next agent script clicks, checked in order. */
+  scriptClicks: Array<{ label: string; context: string; url: string }>;
   /** The cloud guard in the page: whether it is set up, what it lets through, what it stopped. */
   readonly guard: { installed: boolean; allowed: string[]; refused: Array<object> };
 }
@@ -83,6 +85,7 @@ export function connectFake(
     box: { width: 5, height: 5 },
     focused: null,
     scriptClick: null,
+    scriptClicks: [],
     guard: { installed: false, allowed: [], refused: [] },
   };
   const reply = (id: number, body: { result?: unknown; error?: string }) =>
@@ -155,6 +158,10 @@ export function connectFake(
             }
             if (expression.includes("swc-cloud-guard-click"))
               return reply(message.id, { result: { result: { value: true } } });
+            if (expression.includes("swc-describe-target"))
+              return reply(message.id, { result: { result: { value: fake.target } } });
+            if (expression.includes("swc-describe-focused"))
+              return reply(message.id, { result: { result: { value: fake.focused } } });
             return reply(message.id, { result: { result: { value: null } } });
           }
           if (method === "Runtime.evaluate") {
@@ -188,12 +195,17 @@ export function connectFake(
               return reply(message.id, {
                 result: { result: { value: { given: expression.match(/"name":/g)?.length ?? 0 } } },
               });
-            const click = fake.scriptClick;
-            if (click !== null && !expression.includes("swc-") && fake.guard.installed) {
-              // The page's guard stops a script's click it reads as guarded.
-              const held = classifyDestructiveCloudClick(click);
-              if (held !== null && !fake.guard.allowed.includes(held.key))
-                fake.guard.refused.push(click);
+            const scriptTargets = [
+              ...(fake.scriptClick === null ? [] : [fake.scriptClick]),
+              ...fake.scriptClicks,
+            ];
+            if (scriptTargets.length > 0 && !expression.includes("swc-") && fake.guard.installed) {
+              // The page's guard stops every script click it reads as guarded and unapproved.
+              for (const click of scriptTargets) {
+                const held = classifyDestructiveCloudClick(click);
+                if (held !== null && !fake.guard.allowed.includes(held.key))
+                  fake.guard.refused.push(click);
+              }
             }
             if (expression === "throw" || expression.startsWith("throw "))
               return reply(message.id, {

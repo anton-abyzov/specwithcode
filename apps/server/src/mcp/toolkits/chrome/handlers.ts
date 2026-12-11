@@ -507,20 +507,33 @@ const run = <N extends ChromeToolName>(action: N, input: Record<string, unknown>
             approved,
           );
         });
-      return yield* act().pipe(
-        Effect.catch((error) =>
-          Effect.gen(function* () {
+      const approvedKeys: Array<string> = [];
+      const MAX_CLOUD_APPROVAL_ROUNDS = 5;
+      while (true) {
+        const result = yield* act(
+          approvedKeys.length === 0 ? undefined : approvedKeys.join("\n"),
+        ).pipe(
+          Effect.map((value) => ({ ok: true as const, value })),
+          Effect.catch((error) => {
             const held = heldIn(error);
-            if (held === null) return yield* error;
-            yield* settleHeldCloudClick(
-              scope,
-              held,
-              target.kind === "remote" ? target.machine.label : undefined,
-            );
-            return yield* act(held.key);
+            if (
+              held === null ||
+              approvedKeys.includes(held.key) ||
+              approvedKeys.length >= MAX_CLOUD_APPROVAL_ROUNDS
+            ) {
+              return Effect.fail(error);
+            }
+            return Effect.succeed({ ok: false as const, held });
           }),
-        ),
-      );
+        );
+        if (result.ok) return result.value;
+        yield* settleHeldCloudClick(
+          scope,
+          result.held,
+          target.kind === "remote" ? target.machine.label : undefined,
+        );
+        approvedKeys.push(result.held.key);
+      }
     }
     if (target.kind === "local") return yield* runLocal(threadId, action, input);
     if (!target.remembered || !movable(action, input))

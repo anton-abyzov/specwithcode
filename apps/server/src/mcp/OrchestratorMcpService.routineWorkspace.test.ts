@@ -296,6 +296,9 @@ describe("routines scheduled over MCP", () => {
       }),
     );
     expect(unboundExit._tag).toBe("Failure");
+    expect(String(unboundExit)).toContain(
+      "Child runtime mode full-access is broader than parent mode auto-accept-edits.",
+    );
     expect(unbound.saved).toHaveLength(0);
 
     const bound = makeHarness("thread-bound");
@@ -306,6 +309,9 @@ describe("routines scheduled over MCP", () => {
       }),
     );
     expect(unbindExit._tag).toBe("Failure");
+    expect(String(unbindExit)).toContain(
+      "Child runtime mode full-access is broader than parent mode auto-accept-edits.",
+    );
     expect(bound.saved).toHaveLength(0);
   });
 });

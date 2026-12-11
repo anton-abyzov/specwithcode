@@ -4885,17 +4885,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    * The mode a new chat starts in. An agent's command carries its caller's
    * mode, already inherited and capped to that caller, so it is kept: a Full
    * access coordinator's workers run on Full access even when the project's
-   * saved mode is lower. A system launch (such as a handoff arrival, already
-   * clamped to the source mode, grant ceiling and rules) also keeps its own
-   * mode. Only a person's draft takes the project's saved mode, falling back
-   * to the command's own.
+   * saved mode is lower. A non-review system launch (such as a handoff
+   * arrival, already clamped to the source mode, grant ceiling and rules) also
+   * keeps its own mode. A person's draft — and an automatic adversarial review
+   * (`reviewOf` set) — takes the project's saved mode, falling back to the
+   * command's own.
    */
   const creationRuntimeMode = Effect.fn("orchestrationV2.dispatch.creationRuntimeMode")(function* (
     command: OrchestrationV2ServerCommand & { readonly createdBy: OrchestrationV2Actor },
     projectId: ProjectId,
     commandMode: RuntimeMode,
   ) {
-    if (command.createdBy !== "user" || Option.isNone(serverSettings)) return commandMode;
+    const isAdversarialReview = "reviewOf" in command && command.reviewOf !== undefined;
+    const keepsCommandMode =
+      command.createdBy === "agent" || (command.createdBy === "system" && !isAdversarialReview);
+    if (keepsCommandMode || Option.isNone(serverSettings)) return commandMode;
     const settings = yield* serverSettings.value.getSettings.pipe(mapDispatchError(command));
     const saved = settings.projectSettingsOverrides[projectId]?.defaultRuntimeMode;
     // A saved default from before the rules is nobody's request, so it lowers.

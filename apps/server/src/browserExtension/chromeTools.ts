@@ -24,7 +24,13 @@ import {
   type RelayProfile,
   unavailableTab,
 } from "./relayHub.ts";
-import { armCloudGuard, guardedDomClick, heldByCloudGuard } from "./cloudDeleteGuard.ts";
+import {
+  armCloudGuard,
+  guardedDomClick,
+  heldByCloudGuard,
+  inMainGuardWorld,
+  parseApprovedCloudActions,
+} from "./cloudDeleteGuard.ts";
 import {
   appendChunkScript,
   clearUploadScript,
@@ -121,6 +127,7 @@ function refuseHeld(
   approvedCloudAction: string | undefined,
   via: NonNullable<HeldCloudClick["via"]>,
 ) {
+  const approved = new Set(parseApprovedCloudActions(approvedCloudAction));
   for (const item of items) {
     if (typeof item !== "object" || item === null) continue;
     const { label, context } = item as { label?: unknown; context?: unknown };
@@ -130,7 +137,7 @@ function refuseHeld(
       label,
       context: typeof context === "string" ? context : "",
     });
-    if (held === null || held.key === approvedCloudAction) continue;
+    if (held === null || approved.has(held.key)) continue;
     throw new BrowserRelayError(
       "needs_approval",
       heldCloudClickMessage({ ...held, label, ...(via === "click" ? {} : { via }) }),
@@ -505,17 +512,44 @@ export class ChromeTools {
    * with the Chrome, so a lent Chrome is held too. A page that cannot be read
    * is not held: the guard is a net under the rule agents are given, not the rule.
    */
+  /**
+   * Runs a guard inspection script in the main frame's isolated guard world
+   * when available so page-world prototype overrides cannot hide a target,
+   * falling back to the page's world only when isolated worlds are unavailable.
+   */
+  private async inspectInGuardWorld<T>(
+    profile: RelayProfile,
+    tabId: number,
+    expression: string,
+  ): Promise<T | null> {
+    const isolated = await inMainGuardWorld<T>(
+      (method, params) => this.cdp(profile, tabId, method, params),
+      expression,
+    );
+    if (isolated.available) return isolated.value;
+    return this.evaluate<T>(profile, tabId, expression).catch(() => null);
+  }
+
   private async holdCloudDelete(
     profile: RelayProfile,
     tabId: number,
+    url: string,
     target: ElementTarget,
     approvedCloudAction: string | undefined,
   ) {
-    const described = await this.evaluate<{
-      label?: unknown;
-      context?: unknown;
-      url?: unknown;
-    } | null>(profile, tabId, describeTargetScript(target)).catch(() => null);
+    const expression = describeTargetScript(target);
+    const described =
+      url === "" || cloudConsoleOf(url) !== null
+        ? await this.inspectInGuardWorld<{
+            label?: unknown;
+            context?: unknown;
+            url?: unknown;
+          } | null>(profile, tabId, expression)
+        : await this.evaluate<{
+            label?: unknown;
+            context?: unknown;
+            url?: unknown;
+          } | null>(profile, tabId, expression).catch(() => null);
     if (described === null || typeof described !== "object" || typeof described.url !== "string")
       return;
     refuseHeld(described.url, [described], approvedCloudAction, "click");
@@ -523,9 +557,10 @@ export class ChromeTools {
 
   /**
    * The same hold for a key that presses the focused control (Enter, Space),
-   * and for Enter in a field, the form's default button it submits. Only a
-   * guarded console page, or one whose address Chrome did not give, pays for
-   * the look at the page; every other key passes untouched.
+   * and for Enter in a field, the form's default button or enclosing dialog
+   * action it submits. Only a guarded console page, or one whose address
+   * Chrome did not give, pays for the look at the page; every other key passes
+   * untouched.
    */
   private async holdKeyPress(
     profile: RelayProfile,
@@ -535,11 +570,11 @@ export class ChromeTools {
     approvedCloudAction: string | undefined,
   ) {
     if (!keyActivates(key) || (url !== "" && cloudConsoleOf(url) === null)) return;
-    const described = await this.evaluate<{ url?: unknown; items?: unknown } | null>(
+    const described = await this.inspectInGuardWorld<{ url?: unknown; items?: unknown } | null>(
       profile,
       tabId,
       describeFocusedScript(keySubmits(key)),
-    ).catch(() => null);
+    );
     if (
       described === null ||
       typeof described !== "object" ||
@@ -558,7 +593,7 @@ export class ChromeTools {
     const profile = this.begin(input.profile, threadId, "chrome_click");
     const { tabId, url } = await this.useTabAt(profile, threadId, input.tabId);
     const box = await this.locate(profile, tabId, input);
-    await this.holdCloudDelete(profile, tabId, input, options.approvedCloudAction);
+    await this.holdCloudDelete(profile, tabId, url, input, options.approvedCloudAction);
     if (box.width > 0 && box.height > 0) {
       const at = { x: box.x, y: box.y };
       await this.cdp(profile, tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
@@ -609,7 +644,14 @@ export class ChromeTools {
       await this.holdKeyPress(profile, tabId, url, ENTER, options.approvedCloudAction);
     await this.cdp(profile, tabId, "Input.insertText", { text: input.text });
     if (input.submit === true) {
+      const command = (method: string, params?: object) => this.cdp(profile, tabId, method, params);
+      const guarded =
+        url === "" || cloudConsoleOf(url) !== null
+          ? await armCloudGuard(command, options.approvedCloudAction)
+          : [];
       await this.pressKey(profile, tabId, "Enter");
+      const held = await heldByCloudGuard(command, guarded, options.approvedCloudAction);
+      if (held !== null) throw new BrowserRelayError("needs_approval", heldCloudClickMessage(held));
       await this.waitForLoad(profile, tabId);
     }
     return this.page(profile, tabId);
@@ -642,7 +684,14 @@ export class ChromeTools {
     const key = keyDefinition(input.key);
     if (key !== null)
       await this.holdKeyPress(profile, tabId, url, key, options.approvedCloudAction);
+    const command = (method: string, params?: object) => this.cdp(profile, tabId, method, params);
+    const guarded =
+      url === "" || cloudConsoleOf(url) !== null
+        ? await armCloudGuard(command, options.approvedCloudAction)
+        : [];
     await this.pressKey(profile, tabId, input.key);
+    const held = await heldByCloudGuard(command, guarded, options.approvedCloudAction);
+    if (held !== null) throw new BrowserRelayError("needs_approval", heldCloudClickMessage(held));
     await sleep(SETTLE_MS);
     return this.page(profile, tabId);
   }
@@ -679,17 +728,20 @@ export class ChromeTools {
     let set: { missing?: boolean; error?: string; given?: number } | undefined;
     try {
       for (const [index, file] of files.entries()) {
-        // The checked path has no link left in it: a link put there since is not followed.
+        // The checked path has no link left in it: a link put there since is
+        // not followed, and O_NONBLOCK avoids hanging if a FIFO replaced it.
         const handle = await NodeFSP.open(
           file.path,
-          NodeFSP.constants.O_RDONLY | (NodeFSP.constants.O_NOFOLLOW ?? 0),
+          NodeFSP.constants.O_RDONLY |
+            (NodeFSP.constants.O_NOFOLLOW ?? 0) |
+            (NodeFSP.constants.O_NONBLOCK ?? 0),
         ).catch(() => {
           throw new BrowserRelayError("invalid_request", `${file.name} could not be read.`);
         });
         try {
-          // And it is still the file that was checked.
+          // And it is still the regular file that was checked.
           const opened = await handle.stat();
-          if (opened.dev !== file.dev || opened.ino !== file.ino)
+          if (!opened.isFile() || opened.dev !== file.dev || opened.ino !== file.ino)
             throw new BrowserRelayError(
               "invalid_request",
               `${file.name} changed while it was being uploaded. Try again once it is complete.`,

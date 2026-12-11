@@ -118,11 +118,7 @@ const sessionsForThread = (
 
 const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlError> =>
   Effect.try({
-    try: () => {
-      const url = normalizePreviewUrl(rawUrl);
-      if (isBlockedPreviewUrl(url)) throw new Error(PREVIEW_BLOCKED_DESTINATION_MESSAGE);
-      return url;
-    },
+    try: () => normalizePreviewUrl(rawUrl),
     catch: (cause) => {
       if (isPreviewUrlNormalizationError(cause)) {
         return new PreviewInvalidUrlError({
@@ -139,7 +135,19 @@ const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlEr
         cause,
       });
     },
-  });
+  }).pipe(
+    Effect.flatMap((url) =>
+      isBlockedPreviewUrl(url)
+        ? Effect.fail(
+            new PreviewInvalidUrlError({
+              inputLength: rawUrl.length,
+              reason: "blocked-destination",
+              cause: new Error(PREVIEW_BLOCKED_DESTINATION_MESSAGE),
+            }),
+          )
+        : Effect.succeed(url),
+    ),
+  );
 
 const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 

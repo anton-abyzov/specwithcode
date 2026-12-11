@@ -17,6 +17,7 @@ const { fromPartition, sessions, showMessageBox } = vi.hoisted(() => ({
       readonly getUserAgent: ReturnType<typeof vi.fn<() => string>>;
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
+      readonly setProxy: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
       readonly webRequest: { readonly onBeforeRequest: ReturnType<typeof vi.fn> };
     }
@@ -31,6 +32,7 @@ vi.mock("electron", () => ({
   BrowserWindow: { fromWebContents: () => null },
 }));
 
+import { PREVIEW_EGRESS_BYPASS_LIST } from "@specweave-studio/shared/previewEgressProxy";
 import * as BrowserSession from "./BrowserSession.ts";
 
 const layer = BrowserSession.layer.pipe(Layer.provide(NodeServices.layer));
@@ -47,6 +49,7 @@ describe("BrowserSession", () => {
         getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 studio/0.0.27"),
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
+        setProxy: vi.fn(() => Promise.resolve()),
         setUserAgent: vi.fn(),
         webRequest: { onBeforeRequest: vi.fn() },
       };
@@ -90,6 +93,15 @@ describe("BrowserSession", () => {
         assert.strictEqual(cancelled("ws://[::ffff:a9fe:a9fe]/"), true);
         assert.strictEqual(cancelled("http://localhost:5173/"), false);
         assert.strictEqual(cancelled("http://192.168.1.20:3000/"), false);
+        assert.strictEqual(browserSession.setProxy.mock.calls.length, 1);
+        const proxyConfig = browserSession.setProxy.mock.calls[0]![0] as {
+          mode: string;
+          proxyRules: string;
+          proxyBypassRules: string;
+        };
+        assert.strictEqual(proxyConfig.mode, "fixed_servers");
+        assert.match(proxyConfig.proxyRules, /^socks5:\/\/127\.0\.0\.1:\d+$/);
+        assert.strictEqual(proxyConfig.proxyBypassRules, PREVIEW_EGRESS_BYPASS_LIST);
       }
       assert.strictEqual(sessions.size, 2);
     }).pipe(Effect.provide(layer)),
@@ -154,6 +166,7 @@ describe("BrowserSession", () => {
           getUserAgent: vi.fn(() => userAgent),
           setPermissionRequestHandler: vi.fn(),
           setPermissionCheckHandler: vi.fn(),
+          setProxy: vi.fn(() => Promise.resolve()),
           setUserAgent: vi.fn((next: string) => {
             userAgent = next;
           }),

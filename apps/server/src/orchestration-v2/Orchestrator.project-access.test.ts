@@ -98,6 +98,30 @@ it.effect("a system launch keeps its clamped mode instead of taking the project 
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("an automatic system adversarial review still takes the project default", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make("thread:system-review");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-system-review"),
+      threadId,
+      projectId,
+      title: "Adversarial review",
+      modelSelection,
+      runtimeMode: "auto",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "system",
+      creationSource: "server",
+      reviewOf: { threadId: ThreadId.make("thread:source"), incrementId: null },
+    });
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(projection.thread.runtimeMode, "full-access");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("creation waits for the project permission update gate", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
