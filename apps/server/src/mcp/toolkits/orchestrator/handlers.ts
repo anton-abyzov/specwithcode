@@ -27,15 +27,15 @@ import {
   withoutMachine,
 } from "./remote.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
+import { accountInGrant } from "../../../fleet/workGrantPolicy.ts";
+import { thisMachineHardware } from "../../../fleet/thisMachineHardware.ts";
 import {
   busyMachineNote,
   projectHolders,
   projectMayMoveWork,
-} from "../../../fleet/busyMachineNote.ts";
-import * as ProjectService from "../../../project/ProjectService.ts";
-import { accountInGrant } from "../../../fleet/workGrantPolicy.ts";
-import { thisMachineHardware } from "../../../fleet/thisMachineHardware.ts";
-import { thisMachineLoadSample } from "../../../fleet/thisMachineLoad.ts";
+  thisMachineLoadSample,
+} from "../../../fleet/thisMachineLoad.ts";
 import { thisMachinePlatform } from "../../../fleet/thisMachinePlatform.ts";
 import {
   assertPersonalThreadReadable,

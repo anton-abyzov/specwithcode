@@ -114,13 +114,11 @@ import {
 } from "./remoteLaunch.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import {
+  invalidateThisMachineLoadCache,
+  readThisMachineRunLoadMarker,
   busyMachineNote,
   projectHolders,
   projectMayMoveWork,
-} from "../../../fleet/busyMachineNote.ts";
-import {
-  invalidateThisMachineLoadCache,
-  readThisMachineRunLoadMarker,
 } from "../../../fleet/thisMachineLoad.ts";
 import { routeReachPropose, routeTargets, routeToProject } from "./route.ts";
 import {

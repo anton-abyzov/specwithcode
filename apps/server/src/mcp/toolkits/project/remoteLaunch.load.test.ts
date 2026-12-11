@@ -22,7 +22,7 @@ import * as ServerConfig from "../../../config.ts";
 import { IosSimulatorSupport } from "../../../device/iosSimulatorSupport.ts";
 import { XcodeBuildSupport } from "../../../device/xcodeBuildSupport.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
-import { formatBusyMachineNote } from "../../../fleet/busyMachineNote.ts";
+import { formatBusyMachineNote } from "../../../fleet/thisMachineLoad.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { unscopedGrant } from "../../../fleet/workGrantPolicy.ts";

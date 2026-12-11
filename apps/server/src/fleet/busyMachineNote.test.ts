@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, type OrchestratorMcpMachineLoad } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 
-import { busyMachineNote, formatBusyMachineNote } from "./busyMachineNote.ts";
+import { busyMachineNote, formatBusyMachineNote } from "./thisMachineLoad.ts";
 import * as RemoteWorkers from "./RemoteWorkers.ts";
 
 const load = (busyReasons: ReadonlyArray<string>): OrchestratorMcpMachineLoad => ({
