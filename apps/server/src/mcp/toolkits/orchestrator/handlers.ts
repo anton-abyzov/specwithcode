@@ -26,6 +26,7 @@ import {
   withoutMachine,
 } from "./remote.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { busyMachineNote } from "../../../fleet/busyMachineNote.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { accountInGrant } from "../../../fleet/workGrantPolicy.ts";
 import { thisMachineHardware } from "../../../fleet/thisMachineHardware.ts";
@@ -168,7 +169,16 @@ const handlers = {
       yield* guardTargets([input.target]);
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.delegateTask(scope, withoutMachine(input), yield* routingOptions);
+      const result = yield* service.delegateTask(
+        scope,
+        withoutMachine(input),
+        yield* routingOptions,
+      );
+      // The child always runs here: say when here is busy and where is free.
+      const loadNote = yield* busyMachineNote(scope.caller?.projectId).pipe(
+        Effect.catchCause(() => Effect.succeed(undefined)),
+      );
+      return loadNote === undefined ? result : { ...result, loadNote };
     }),
   ),
   advisor: McpToolAccess.consults((input) =>

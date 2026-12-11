@@ -113,6 +113,7 @@ import {
   placementSkippable,
 } from "./remoteLaunch.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { busyMachineNote } from "../../../fleet/busyMachineNote.ts";
 import {
   invalidateThisMachineLoadCache,
   readThisMachineRunLoadMarker,
@@ -1207,6 +1208,19 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           yield* remoteWorkers.value.recordLaunch("local", loadObservedAt);
         }
         const effortValue = modelSelectionEffortValue(thread.modelSelection);
+        const placement = finalizePlacement({
+          placed,
+          landed,
+          attemptSkipped: skipped,
+          explicit,
+        });
+        // Work another machine sent here is that machine's to place, not this one's.
+        const busyNote =
+          work === undefined
+            ? yield* busyMachineNote(thread.projectId).pipe(
+                Effect.catchCause(() => Effect.succeed(undefined)),
+              )
+            : undefined;
         return {
           threadId: thread.id,
           threadLink: formatStudioThreadLink(thread.id, thread.title || input.title),
@@ -1223,12 +1237,13 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           // Tells a coordinator on another machine that this one applied its grant's checks.
           delegationChecked: true,
           loadObservedAt,
-          placement: finalizePlacement({
-            placed,
-            landed,
-            attemptSkipped: skipped,
-            explicit,
-          }),
+          placement:
+            busyNote === undefined
+              ? placement
+              : {
+                  ...placement,
+                  note: placement.note === undefined ? busyNote : `${placement.note} ${busyNote}`,
+                },
         };
       }),
   ),
