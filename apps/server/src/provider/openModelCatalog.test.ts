@@ -115,6 +115,16 @@ describe("listOpenModels", () => {
     expect(result.models.map((model) => model.id)).not.toContain("vendor/alpha");
   });
 
+  it("does not call a key invalid when only OpenRouter's public list refuses", async () => {
+    const { fetch } = fakeFetch((url) =>
+      url.endsWith("/key") ? json({ data: {} }) : json({ error: "no" }, 401),
+    );
+    const checked = await listOpenModels({ presetId: "openrouter", key: KEY }, { fetch });
+    expect(checked).toMatchObject({ source: "bundled", keyStatus: "valid" });
+    const unkeyed = await listOpenModels({ presetId: "openrouter" }, { fetch });
+    expect(unkeyed).toMatchObject({ source: "bundled", keyStatus: "unverified" });
+  });
+
   it("lists OpenRouter without a key but does not vouch for one", async () => {
     const { fetch, calls } = fakeFetch(() => json(openRouterModels));
     const result = await listOpenModels({ presetId: "openrouter" }, { fetch });

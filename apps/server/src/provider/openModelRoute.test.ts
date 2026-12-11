@@ -167,6 +167,14 @@ describe("stampOpenModelSnapshot", () => {
     ).toBe("Update Claude Code.");
   });
 
+  it("keeps the person's chosen default first when it is also a custom model", () => {
+    const { route } = routeFor("ollama", { models: ["my-custom"] });
+    const found = stampOpenModelSnapshot(claudeSnapshot(), route, ["qwen3-coder", "my-custom"]);
+    expect(found.models.filter((model) => model.isDefault).map((model) => model.slug)).toEqual([
+      "my-custom",
+    ]);
+  });
+
   it("reads the preset's token sign-in as your key or local, never a subscription", () => {
     // What Claude Code 2.1.331 reports under a preset's environment:
     // authMethod oauth_token, which the probe maps to an unverified subscription.

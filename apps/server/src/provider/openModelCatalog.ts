@@ -95,6 +95,7 @@ const positiveNumber = (value: unknown): number | undefined => {
 
 /** OpenRouter prices are USD per token as strings; free is "0", variable is "-1". */
 const perMillion = (value: unknown): number | undefined => {
+  if (typeof value === "string" && value.trim() === "") return undefined;
   const parsed = typeof value === "string" ? Number(value) : value;
   if (typeof parsed !== "number" || !Number.isFinite(parsed) || parsed < 0) return undefined;
   return Number((parsed * 1_000_000).toPrecision(4));
@@ -250,9 +251,16 @@ async function listOpenRouter(
   ]);
   if (keyCheck !== undefined && refused(keyCheck)) return fallback(preset, keyCheck);
   const keyStatus: OpenModelKeyStatus = keyCheck?.kind === "ok" ? "valid" : "unverified";
+  // The list is public, so only the key check can say the key was refused.
   if (models.kind !== "ok") {
-    const result = fallback(preset, models);
-    return result.keyStatus === "invalid" ? result : { ...result, keyStatus };
+    const result = refused(models)
+      ? bundled(
+          preset,
+          keyStatus,
+          `Could not load ${preset.label}'s model list. Showing the models Persi knows.`,
+        )
+      : fallback(preset, models);
+    return { ...result, keyStatus };
   }
   return live(preset, keyStatus, parseOpenRouter(models.body));
 }

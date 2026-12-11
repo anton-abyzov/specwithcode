@@ -248,7 +248,14 @@ export function buildOpenModelEnvironment(
   if (preset.kind === "key" && key.length === 0) {
     throw new Error(`${preset.label} needs your API key.`);
   }
-  const baseUrl = input.baseUrl?.trim() || preset.baseUrl;
+  const typedBaseUrl = preset.kind === "local" ? input.baseUrl?.trim() : undefined;
+  // A local address typed without a scheme, such as `127.0.0.1:11500`, gets
+  // `http://`, as the model list request does.
+  const baseUrl = typedBaseUrl
+    ? /^[a-z][a-z0-9+.-]*:\/\//i.test(typedBaseUrl)
+      ? typedBaseUrl
+      : `http://${typedBaseUrl}`
+    : preset.baseUrl;
   const main = cleanModelIds(input.models)[0] ?? preset.models?.main;
   const models = main ? { main, small: preset.models?.small ?? main } : undefined;
   const row = (name: string, value: string, sensitive = false) => ({ name, value, sensitive });
