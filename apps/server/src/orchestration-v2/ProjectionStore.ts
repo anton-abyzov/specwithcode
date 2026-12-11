@@ -88,6 +88,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import * as ShellSnapshotCache from "./ShellSnapshotCache.ts";
+import { lostBackgroundWorkField, lostBackgroundWorkLabels } from "./ShellLostBackgroundWork.ts";
 import { cancelledForUpdate } from "./RestartQueueHold.ts";
 import { isDismissedAtTurnEnd, isDismissedTurnEndCard } from "./ClaudeFormResponses.ts";
 import { parsePendingQuestionSource, pendingRequestPrompt } from "./pendingQuestionPrompt.ts";
@@ -1227,6 +1228,8 @@ type ShellThreadRow = {
   readonly item_count: number;
   readonly runless_item_count: number;
   readonly held_queued_count: number;
+  /** JSON of the newest run's lost background work; see lostBackgroundWorkField. */
+  readonly lost_background_work_json?: string | null;
 };
 
 type ShellRunRow = {
@@ -1259,6 +1262,9 @@ type ShellRunItemCountRow = {
 };
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeLostBackgroundWork = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(Schema.Struct({ label: Schema.String }))),
+);
 
 const encodeThreadPayload = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
@@ -1947,6 +1953,10 @@ export function threadShellFromProjection(
       projection.thread.activeProviderThreadId,
     ),
     ...heldQueuedCountField(projection.runs),
+    ...lostBackgroundWorkField({
+      thread: projection.thread,
+      labels: lostBackgroundWorkLabels(projection.runs),
+    }),
     itemCount: activeLocalTurnItems(projection).length,
     visibleItemCount: projection.visibleTurnItems.length,
     createdAt: projection.thread.createdAt,
@@ -2071,6 +2081,8 @@ type ShellThreadState = {
   readonly itemCount: number;
   readonly runlessItemCount: number;
   readonly heldQueuedCount: number;
+  /** Labels of the newest run's lost background work; null while another run is queued or active. */
+  readonly lostBackgroundWorkLabels: ReadonlyArray<string> | null;
   readonly updatedAt: OrchestrationV2ThreadProjection["updatedAt"];
   readonly runOrdinalById: ReadonlyMap<RunId, number>;
   readonly itemCountByRunId: ReadonlyMap<RunId, number>;
@@ -2362,6 +2374,10 @@ function shellFromState(input: {
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
     ...(input.state.heldQueuedCount > 0 ? { heldQueuedCount: input.state.heldQueuedCount } : {}),
+    ...lostBackgroundWorkField({
+      thread: input.state.thread,
+      labels: input.state.lostBackgroundWorkLabels,
+    }),
     itemCount: input.state.itemCount,
     visibleItemCount: input.visibleItemCount,
     createdAt: input.state.thread.createdAt,
@@ -6462,7 +6478,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 WHERE held.thread_id = t.thread_id
                   AND held.status = 'queued'
                   AND json_extract(held.payload_json, '$.queueHeld') IS 1
-              ) AS held_queued_count
+              ) AS held_queued_count,
+              -- Mirrors lostBackgroundWorkLabels: the newest run's lost work while no
+              -- run is queued (held or not) or active, so presented is the newest run.
+              CASE
+                WHEN instr(presented.payload_json, '"restartCancelledBackgroundWork"') > 0
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_runs busy
+                    WHERE busy.thread_id = t.thread_id
+                      AND busy.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+                  )
+                THEN json_extract(presented.payload_json, '$.restartCancelledBackgroundWork')
+              END AS lost_background_work_json
             FROM orchestration_v2_projection_threads t
             -- The newest run not waiting in a held queue, matching latestUnheldRun.
             LEFT JOIN orchestration_v2_projection_runs presented ON presented.run_id = (
@@ -7028,6 +7055,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           itemCount: row.item_count,
           runlessItemCount: row.runless_item_count,
           heldQueuedCount: Number(row.held_queued_count ?? 0),
+          lostBackgroundWorkLabels:
+            row.lost_background_work_json == null
+              ? null
+              : // A label that does not decode costs the hint, not the list.
+                yield* decodeLostBackgroundWork(row.lost_background_work_json).pipe(
+                  Effect.map((work) => work.map((entry) => entry.label)),
+                  Effect.orElseSucceed(() => null),
+                ),
           updatedAt: thread.updatedAt,
           runOrdinalById: runOrdinalsByThreadId.get(ThreadId.make(row.thread_id)) ?? new Map(),
           itemCountByRunId: itemCountsByThreadId.get(ThreadId.make(row.thread_id)) ?? new Map(),

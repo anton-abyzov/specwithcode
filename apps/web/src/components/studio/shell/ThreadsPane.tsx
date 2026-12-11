@@ -58,7 +58,7 @@ import {
 } from "../../../studio/threadPaneFilters";
 import { useMachineNicknames } from "../../../studio/machineNickname";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
-import { withRunningSubagents } from "../../../studio/threadSubagents";
+import { type ListedDelegation, withRunningSubagents } from "../../../studio/threadSubagents";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../../state/environments";
 import {
   buildThreadPaneGroups,
@@ -75,7 +75,7 @@ import {
   THREAD_TONE_LABELS,
   attentionActionWord,
   hiddenWaiting,
-  threadAttentionWord,
+  threadRowLead,
   threadsSummary,
   threadStatusWord,
   threadTone,
@@ -171,6 +171,8 @@ export function ThreadsPane({
   threads: readonly EnvironmentThreadShell[];
   /** Working subagents per `environmentId:threadId`; they roll up into their thread's row. */
   runningSubagents?: ReadonlyMap<string, number>;
+  /** What each thread's direct children do at a given time: waiting on, stalled, unread. */
+  delegation?: ListedDelegation;
   attention?: ProjectAttention;
   /** A check's project: its summary counts nothing as waiting on the person. */
   unattended?: boolean | undefined;
@@ -236,6 +238,7 @@ export function ThreadsPane({
   const say = paneWords(props.personal);
   const tx = useTx();
   const now = nowFromMinute(useNowMinute());
+  const delegation = useMemo(() => props.delegation?.(now), [props.delegation, now]);
   const [sortBy, setSortBy] = useLocalStorage<ThreadSort, ThreadSort>(
     SORT_STORAGE_KEY,
     "activity",
@@ -526,6 +529,7 @@ export function ThreadsPane({
       props.runningSubagents,
       unreachable,
       props.attention,
+      delegation,
     );
     const built = findKeys
       ? grouped.map((entry) => ({
@@ -552,6 +556,7 @@ export function ThreadsPane({
     sortBy,
     props.runningSubagents,
     props.attention,
+    delegation,
     props.environmentId,
     unreachable,
     showUnplannedOnly,
@@ -569,6 +574,7 @@ export function ThreadsPane({
       props.runningSubagents,
       unreachable,
       props.attention,
+      delegation,
     );
     const needsYouThreads = unsearched.find((entry) => entry.group === "Needs you")?.threads ?? [];
     const countedWaitingByMachineAndThread = new Set<string>();
@@ -606,6 +612,7 @@ export function ThreadsPane({
     sortBy,
     props.runningSubagents,
     props.attention,
+    delegation,
     props.unattended,
     unreachable,
     threadFacts,
@@ -834,6 +841,7 @@ export function ThreadsPane({
                     props.attention,
                     props.unattended,
                     shownWaiting,
+                    delegation,
                   ),
                 )}
           </p>
@@ -1133,19 +1141,21 @@ export function ThreadsPane({
               {isFolded ? null : (
                 <div className="sws-thread-list" id={listId}>
                   {rows.map((thread) => {
-                    const subagentsWorking =
-                      props.runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ?? 0;
+                    const rowKey = `${thread.environmentId}:${thread.id}`;
+                    const subagentsWorking = props.runningSubagents?.get(rowKey) ?? 0;
                     const hostOffline = unreachable.has(thread.environmentId);
                     const ownTone = threadTone(thread, hostOffline);
-                    // A subagent's question puts its parent here; the row says which one.
-                    const attentionWord = threadAttentionWord(thread, props.attention);
-                    const tone = attentionWord
-                      ? group === "Working"
-                        ? "background"
-                        : "waiting"
-                      : subagentsWorking > 0 && ownTone === "idle"
-                        ? "working"
-                        : ownTone;
+                    // An idle thread says what its children leave (waiting on, stalled, unread);
+                    // else a subagent's question puts its parent here and the row says which one.
+                    const lead = threadRowLead(
+                      thread,
+                      ownTone,
+                      group,
+                      delegation,
+                      props.attention,
+                      say,
+                    );
+                    const tone = lead.tone;
                     const entry =
                       entriesByEnvironment
                         .get(thread.environmentId)
@@ -1163,7 +1173,7 @@ export function ThreadsPane({
                     // The group heading already says "Working" or "Needs you"; a row
                     // names only a more specific state, such as "Answer needed".
                     const statusWord =
-                      attentionWord ??
+                      lead.word ??
                       (settled && subagentsWorking > 0
                         ? `${subagentsWorking} ${subagentsWorking === 1 ? "subagent" : "subagents"} working`
                         : withRunningSubagents(
@@ -1216,7 +1226,7 @@ export function ThreadsPane({
                                 <span className="sws-thread-meta-lead">
                                   {rowStatus
                                     ? (() => {
-                                        const blocker = threadAttentionNote(thread);
+                                        const blocker = lead.tip ?? threadAttentionNote(thread);
                                         const word = (
                                           <span
                                             className="sws-thread-status"
@@ -1318,7 +1328,7 @@ export function ThreadsPane({
                               </Tooltip>
                             ) : null}
                             <span className="sr-only">
-                              , {THREAD_TONE_LABELS[tone]}, {label.full}, updated
+                              , {lead.spoken ?? THREAD_TONE_LABELS[tone]}, {label.full}, updated
                             </span>
                             <time className="sws-thread-age" dateTime={sessionStateSince(thread)}>
                               {compactAge(sessionStateSince(thread), now)}

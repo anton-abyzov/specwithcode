@@ -11020,6 +11020,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    * thread's pull request watches end, and every wake its delegated tasks still owe is
    * dropped, since Stop stops those tasks too. Nothing automatic starts the thread again.
    * `cohortRunIds` are dropped even when they owe nothing, like a plain interrupt's.
+   * An update's own Stop resumes on its own: it keeps the watches and the owed wakes,
+   * so a task that finishes after the update still wakes its parent.
    */
   const holdStoppedThread = (input: {
     readonly command: Extract<
@@ -11128,6 +11130,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
       }
+      if (input.command.cause === "service_update") return;
       const pullRequests = current.pullRequests ?? [];
       if (pullRequests.some((link) => link.watch !== undefined)) {
         yield* emitEvent({
@@ -11362,7 +11365,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const completionCohortRunId = completionMessage?.delegatedCompletion?.parentRunId ?? run.id;
       // Stop holds the rest of the thread too. A plain interrupt only drops the wakes owed by
-      // this run's delegated tasks, or on a wake run, by the cohort that woke it.
+      // this run's delegated tasks, or on a wake run, by the cohort that woke it. An update's
+      // interrupt drops none: the thread resumes after it and its tasks still report back.
       const stopRemainingWork = () =>
         command.holdQueue === true
           ? holdStoppedThread({
@@ -11374,6 +11378,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cancelledTask: requested.cause === "delegated_cancel",
             })
           : Effect.gen(function* () {
+              if (command.cause === "service_update") return;
               yield* disposeDelegatedCompletionCohort({
                 command,
                 events,

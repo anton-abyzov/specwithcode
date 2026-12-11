@@ -231,6 +231,8 @@ export interface EnvironmentThreadShell {
   /** What the thread's last report says stops the work; null when nothing does. */
   readonly reportedBlocker?: string | null;
   readonly reportedWait?: string | null;
+  /** Background work the latest run lost to a restart, with no run since; absent when none. */
+  readonly lostBackgroundWork?: ReadonlyArray<string>;
   /** Queued messages held until someone resumes or discards them; absent when none. */
   readonly heldQueuedCount?: number;
   /** Where the agent's newest todo list stands; null without one. */
@@ -451,6 +453,7 @@ export function presentThreadShell(
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     reportedBlocker: thread.reportedBlocker ?? null,
     reportedWait: thread.reportedWait ?? null,
+    ...(thread.lostBackgroundWork?.length ? { lostBackgroundWork: thread.lostBackgroundWork } : {}),
     ...(thread.heldQueuedCount ? { heldQueuedCount: thread.heldQueuedCount } : {}),
     planProgress: thread.planProgress ?? null,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],

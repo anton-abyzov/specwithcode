@@ -10,6 +10,7 @@ import {
 import {
   threadAwaitingPerson,
   subagentExecutionStatus,
+  threadRunHealth,
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "./models.ts";
@@ -389,6 +390,12 @@ export function aggregateProjectAttention(input: {
   readonly raises?:
     | ((thread: EnvironmentThreadShell, ownerMachineId: string) => boolean)
     | undefined;
+  /**
+   * The time to judge a descendant's heartbeat by: a subagent whose run went
+   * quiet (`threadRunHealth` says stalled) then does not keep its root working.
+   * Without it every running descendant counts, as before.
+   */
+  readonly nowMs?: number | undefined;
 }): ProjectAttention {
   const members = new Map(input.members.map((m) => [memberKey(m.environmentId, m.projectId), m]));
   const keyOf = (t: EnvironmentThreadShell) => keysOf(t).identity;
@@ -479,7 +486,8 @@ export function aggregateProjectAttention(input: {
       if (wait && !root.waits.includes(wait)) root.waits.push(wait);
       const executionActive =
         thread.lineage?.relationshipToParent !== "subagent" ||
-        subagentExecutionStatus({ thread }) === "running";
+        (subagentExecutionStatus({ thread }) === "running" &&
+          (input.nowMs === undefined || threadRunHealth(thread, input.nowMs)?.state !== "stalled"));
       root.working ||=
         root.thread.settledOverride !== "settled" &&
         observation.active &&

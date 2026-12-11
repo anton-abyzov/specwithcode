@@ -8,6 +8,12 @@ import type { ProjectAttention } from "@specweave-studio/client-runtime/state/pr
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import { threadRuntimeIsActive } from "@specweave-studio/client-runtime/state/shell";
 import {
+  NO_THREAD_DELEGATION,
+  threadDelegationWords,
+  type ThreadDelegationKind,
+  type ThreadDelegationState,
+} from "@specweave-studio/client-runtime/state/thread-delegation";
+import {
   GROK_BUILD_CURSOR_ACCOUNT_NAME,
   GROK_BUILD_PROVIDER_NAME,
   PROVIDER_DISPLAY_NAMES,
@@ -486,6 +492,20 @@ export type ThreadPaneGroup = {
 };
 
 /** Keep the lifecycle discoverable, including empty resolved history. */
+/**
+ * How many direct children keep an idle thread at work, heartbeat included;
+ * undefined when its own run is active or its children were not read.
+ * `root.working` counts any running descendant, however quiet, so the list and
+ * its header both go by this instead.
+ */
+function delegatedChildWork(
+  thread: EnvironmentThreadShell,
+  delegation: ReadonlyMap<string, ThreadDelegationState> | undefined,
+): number | undefined {
+  if (threadRuntimeIsActive(thread.runtime)) return undefined;
+  return delegation?.get(`${thread.environmentId}:${thread.id}`)?.working.length;
+}
+
 export function buildThreadPaneGroups(
   threads: readonly EnvironmentThreadShell[],
   sortBy: ThreadSort,
@@ -495,8 +515,11 @@ export function buildThreadPaneGroups(
   /** Hosts that cannot be reached now; their threads are listed as offline. */
   unreachable?: ReadonlySet<string>,
   attention?: ProjectAttention,
+  /** Each thread's direct children (listedThreadDelegation), by `environmentId:threadId`. */
+  delegation?: ReadonlyMap<string, ThreadDelegationState>,
 ): ThreadPaneGroup[] {
   const groupOf = (thread: EnvironmentThreadShell) => {
+    const key = `${thread.environmentId}:${thread.id}`;
     const root = attention?.roots.find(
       (r) => r.thread.environmentId === thread.environmentId && r.thread.id === thread.id,
     );
@@ -507,10 +530,11 @@ export function buildThreadPaneGroups(
     // is reconnecting or still reading its list keeps them where they were.
     if (root && (root.freshness === "offline" || root.freshness === "unauthorized"))
       return "Offline";
-    if (root?.working || root?.waits?.length) return "Working";
+    const childWork = delegatedChildWork(thread, delegation);
+    if ((childWork === undefined ? root?.working : childWork > 0) || root?.waits?.length)
+      return "Working";
     const group = projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false);
-    return group === "Idle" &&
-      (runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ?? 0) > 0
+    return group === "Idle" && (childWork ?? runningSubagents?.get(key) ?? 0) > 0
       ? "Working"
       : group;
   };
@@ -560,14 +584,29 @@ export function threadsSummary(
   unattended = false,
   /** The machine the list is narrowed to, and how many of the waiting it still shows. */
   shown?: { readonly count: number; readonly label: string },
+  /** Each listed thread's direct children, so the count agrees with the Working group. */
+  delegation?: ReadonlyMap<string, ThreadDelegationState>,
 ): string {
+  // The coordinator is not a row, so counting it would say more than the list shows.
+  const listedRoots = attention?.roots.filter((root) => !root.coordinator && !root.actions.length);
+  const rootWorks = (root: NonNullable<typeof listedRoots>[number]) => {
+    // The list's own gates come first (buildThreadPaneGroups): a settled or
+    // offline thread is never in Working for its children.
+    const gated =
+      !delegation ||
+      root.thread.settledOverride === "settled" ||
+      root.freshness === "offline" ||
+      root.freshness === "unauthorized";
+    const childWork = gated ? undefined : delegatedChildWork(root.thread, delegation);
+    return childWork === undefined ? root.working : childWork > 0;
+  };
+  const workingCount = delegation
+    ? (listedRoots?.filter(rootWorks).length ?? 0)
+    : (attention?.working ?? 0);
   if (unattended)
-    return `Automated project. Nothing here alerts you.${attention?.working ? ` ${attention.working} working.` : ""}`;
+    return `Automated project. Nothing here alerts you.${workingCount ? ` ${workingCount} working.` : ""}`;
   const dependencyCount =
-    // The coordinator is not a row, so counting it would say more than the list shows.
-    attention?.roots.filter(
-      (root) => !root.coordinator && !root.actions.length && !root.working && root.waits?.length,
-    ).length ?? 0;
+    listedRoots?.filter((root) => !rootWorks(root) && root.waits?.length).length ?? 0;
   const coordinatorCount =
     attention?.roots.filter((root) => root.coordinator && root.actions.length > 0).length ?? 0;
   const countedScope =
@@ -584,14 +623,16 @@ export function threadsSummary(
   const elsewhere = attention?.elsewhere ?? 0;
   const elsewhereScope = elsewhere > 0 ? `, ${elsewhere} more alerting on another machine` : "";
   if (attention)
-    return `${attention.complete && attention.count === 0 ? "Nothing needs you" : attention.label}${countedScope}${shownScope}${elsewhereScope}${attention.working + dependencyCount > 0 ? ` · ${attention.working + dependencyCount} working` : ""}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
+    return `${attention.complete && attention.count === 0 ? "Nothing needs you" : attention.label}${countedScope}${shownScope}${elsewhereScope}${workingCount + dependencyCount > 0 ? ` · ${workingCount + dependencyCount} working` : ""}${attention.staleCount > 0 ? ` · ${attention.staleCount} last observed` : ""}.`;
   const waiting = waitingCount(threads, unreachable);
   const working = threads.filter(
     (thread) =>
       projectThreadGroup(thread, unreachable?.has(thread.environmentId) ?? false) === "Working" ||
       (thread.settledOverride !== "settled" &&
         !unreachable?.has(thread.environmentId) &&
-        (runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ?? 0) > 0),
+        (delegatedChildWork(thread, delegation) ??
+          runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ??
+          0) > 0),
   ).length;
   if (threads.length === 0)
     return remoteWorkers > 0
@@ -713,6 +754,76 @@ export function threadTone(thread: EnvironmentThreadShell, hostOffline = false):
   if (threadHeldQueue(thread) !== null) return "held";
   if (threadDependencyWait(thread)) return "background";
   return group === "Working" ? "working" : "idle";
+}
+
+const DELEGATION_TONES: Record<ThreadDelegationKind, ThreadTone> = {
+  waiting: "background",
+  stalled: "failed",
+  unread: "idle",
+};
+const DELEGATION_TIPS: Record<ThreadDelegationKind, string> = {
+  waiting: "Waiting on",
+  stalled: "Stalled",
+  unread: "Results not read",
+};
+
+/**
+ * What a row says while its own run is over and its children are what is
+ * left: waiting on threads, stalled, or results not read, with the threads
+ * named for its hover. Null when something outranks it: a question for the
+ * person (its own or a subagent's), a failed run, a limit or a held queue.
+ * A result not read never covers the thread's own wait.
+ */
+export function threadDelegationRow(
+  thread: EnvironmentThreadShell,
+  state: ThreadDelegationState | undefined,
+  ownTone: ThreadTone,
+  attention?: ProjectAttention,
+  /** The pane's wording (paneWords): "thread" reads "topic" in the personal assistant. */
+  say: (text: string) => string = (text) => text,
+): { readonly word: string; readonly tone: ThreadTone; readonly tip: string | null } | null {
+  if (ownTone !== "idle" && ownTone !== "background" && ownTone !== "working") return null;
+  const root = attention?.roots.find(
+    (r) => r.thread.environmentId === thread.environmentId && r.thread.id === thread.id,
+  );
+  if (root?.actions.length) return null;
+  const words = threadDelegationWords(thread, state ?? NO_THREAD_DELEGATION);
+  if (words === null || (words.kind === "unread" && ownTone !== "idle")) return null;
+  // A count is the app's own words; a label that names a thread keeps its title as it is.
+  const counted = words.kind === "waiting" || words.threads.length > 1;
+  return {
+    word: counted ? say(words.label) : words.label,
+    tone: DELEGATION_TONES[words.kind],
+    tip: words.names === null ? null : `${DELEGATION_TIPS[words.kind]}: ${words.names}`,
+  };
+}
+
+/**
+ * What a list row leads with beyond its own status: its children's state
+ * (threadDelegationRow), else a subagent's question or wait from the
+ * project's attention (threadAttentionWord), and the tone that goes with it.
+ */
+export function threadRowLead(
+  thread: EnvironmentThreadShell,
+  ownTone: ThreadTone,
+  group: ThreadPaneGroup["group"],
+  delegation: ReadonlyMap<string, ThreadDelegationState> | undefined,
+  attention?: ProjectAttention,
+  say?: (text: string) => string,
+): {
+  readonly word: string | null;
+  readonly tone: ThreadTone;
+  readonly tip: string | null;
+  /** What a screen reader says for the row's state when the tone's own label would mislead. */
+  readonly spoken: string | null;
+} {
+  const state = delegation?.get(`${thread.environmentId}:${thread.id}`);
+  const delegated = threadDelegationRow(thread, state, ownTone, attention, say);
+  // "Stalled" takes the failed tone, whose label says "Run failed"; say the word.
+  if (delegated) return { ...delegated, spoken: delegated.word };
+  const word = threadAttentionWord(thread, attention);
+  const tone = word ? (group === "Working" ? "background" : "waiting") : ownTone;
+  return { word, tone, tip: null, spoken: null };
 }
 
 /** "Reply needed · Do you accept this plan?": what the person must do, then what about. */
