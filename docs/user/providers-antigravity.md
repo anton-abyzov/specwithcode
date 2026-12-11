@@ -1,8 +1,10 @@
 # Antigravity
 
 Persi runs Google's official Antigravity ACP agent on your selected environment.
-It has its own sign-in, separate from the Antigravity IDE or CLI. Google controls
-which models and account access are available through this agent.
+By default it uses a managed runtime with its own sign-in, separate from the
+Antigravity IDE or CLI. You can [run the Antigravity CLI instead](#run-the-antigravity-cli-instead),
+which shares the machine's sign-in. Google controls which models and account access
+are available through this agent.
 
 ## Set up Antigravity
 
@@ -66,6 +68,34 @@ Set **Binary path** to the ACP executable on the environment and update it yours
 Leave the field blank to use the managed runtime, or a compatible executable on
 `PATH` if no managed runtime is installed.
 
+## Run the Antigravity CLI instead
+
+Persi can run Google's Antigravity CLI, `agy`, in place of the managed runtime.
+The managed runtime stays the default while **Binary path** is empty.
+
+1. Install the CLI on the environment with `brew install --cask antigravity-cli`,
+   or with Google's install script:
+   `curl -fsSL https://antigravity.google/cli/install.sh | bash`.
+2. Run `agy` once in a terminal on that machine and sign in.
+3. In **Settings > Providers > Antigravity**, set **Binary path** to `agy` or to its
+   full path.
+
+The provider then shows the CLI and its version in place of the runtime controls.
+Persi does not install, update, or remove the CLI.
+
+The CLI uses the machine's sign-in, the same one the Antigravity app uses. Persi
+does not sign it in or out. Every Persi instance on that machine that runs the CLI
+uses the same Google account. To change the account, run `/logout` in `agy`, then
+sign in again there.
+
+With the CLI, Google also offers Claude Opus 5.5 and Claude Sonnet 5.5 on Google
+AI Ultra and on paid Google AI Pro plans that are not a trial. These models draw a
+separate Claude quota with five-hour and weekly limits. They appear as another
+source for those models in **Settings > Models > Tracks**.
+
+Persi never turns on AI credit overage. That is the CLI's own **Use AI credits**
+setting, and it is off by default.
+
 ## Models and threads
 
 The model list comes from your Antigravity account and can differ from other
@@ -107,7 +137,8 @@ inspect activity.
 
 Add an Antigravity provider instance for each Google account in
 **Settings > Providers** on web or desktop. Each has its own sign-in; downloaded
-runtimes are shared on the environment.
+runtimes are shared on the environment. Instances that run the Antigravity CLI
+share the machine's one sign-in instead, and sign-out happens in the CLI.
 
 | Action                    | Effect                                                            |
 | ------------------------- | ----------------------------------------------------------------- |
