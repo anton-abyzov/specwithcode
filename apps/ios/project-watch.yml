@@ -60,6 +60,8 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: WatchWidgets
+      # The Persi mark's outlines, shared with the watch app's state mark.
+      - path: Watch/PersiMarkOutlines.swift
     info:
       path: WatchWidgets/Info.plist
       properties:
