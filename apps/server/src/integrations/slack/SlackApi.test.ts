@@ -200,8 +200,8 @@ it.effect("drops anything but a short code from Slack's error", () => {
   return withApi(fake, (api) =>
     Effect.gen(function* () {
       const error = yield* api.authTest(Redacted.make(USER_TOKEN)).pipe(Effect.flip);
-      assert.notInclude(error.message, "<script>");
-      assert.isAtMost(error.code?.length ?? 0, 60);
+      assert.isUndefined(error.code);
+      assert.notInclude(`${error.message} ${JSON.stringify(error)}`, "xoxp");
     }),
   );
 });
@@ -243,6 +243,7 @@ it.effect("reads search matches with their channel, and a user's display name", 
         id: "C0123ABCD",
         name: "launch",
         isPrivate: false,
+        isDirect: false,
       });
       assert.deepStrictEqual(fake.seen[0]?.form, {
         query: "launch",

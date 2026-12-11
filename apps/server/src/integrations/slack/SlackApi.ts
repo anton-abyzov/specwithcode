@@ -75,6 +75,8 @@ export interface SlackChannel {
   readonly id: string;
   readonly name: string | null;
   readonly isPrivate: boolean;
+  /** A direct or group direct message, which Persi does not read (no DM scopes). */
+  readonly isDirect: boolean;
 }
 
 export interface SlackSearchMatch extends SlackRawMessage {
@@ -212,11 +214,18 @@ const RawChannel = Schema.Struct({
   id: Schema.String,
   name: Schema.optional(Schema.String),
   is_private: Schema.optional(Schema.Boolean),
+  is_im: Schema.optional(Schema.Boolean),
+  is_mpim: Schema.optional(Schema.Boolean),
 });
 const toChannel = (raw: typeof RawChannel.Type): SlackChannel => ({
   id: raw.id,
   name: raw.name ?? null,
   isPrivate: raw.is_private === true,
+  isDirect:
+    raw.is_im === true ||
+    raw.is_mpim === true ||
+    raw.id.startsWith("D") ||
+    (raw.name?.startsWith("mpdm-") ?? false),
 });
 const decodeList = Schema.decodeUnknownEffect(
   Schema.Struct({
@@ -263,11 +272,9 @@ const decodePosted = Schema.decodeUnknownEffect(
 );
 const decodePermalink = Schema.decodeUnknownEffect(Schema.Struct({ permalink: Schema.String }));
 
-/** Slack's error codes are short snake_case words; anything else is dropped. */
-const safeCode = (code: string | undefined) => {
-  const cleaned = code?.replace(/[^a-z0-9_.]/giu, "").slice(0, 60);
-  return cleaned === undefined || cleaned === "" ? undefined : cleaned;
-};
+/** Slack's error codes are short snake_case words; anything else is dropped whole. */
+const safeCode = (code: string | undefined) =>
+  code !== undefined && /^[a-z][a-z0-9_.]{0,59}$/u.test(code) ? code : undefined;
 
 const nonEmpty = (value: string | undefined) =>
   value === undefined || value.trim() === "" ? null : value.trim();

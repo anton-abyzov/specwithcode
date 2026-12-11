@@ -972,7 +972,8 @@ const make = Effect.gen(function* () {
       return yield* withToken((token) =>
         Effect.gen(function* () {
           const found = yield* api.searchMessages({ token, query, count });
-          const matches = found.matches.slice(0, count);
+          // `search:read` reaches direct messages too; the owner chose no DM access.
+          const matches = found.matches.filter((match) => !match.channel.isDirect).slice(0, count);
           const known = yield* namesFor(token, matches.flatMap(slackMessageUserIds));
           return {
             workspace: workspace.name,

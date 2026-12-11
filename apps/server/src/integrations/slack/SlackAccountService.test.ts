@@ -153,12 +153,20 @@ const makeHarness = (
         }
         return Effect.succeed({
           total: 99,
-          matches: Array.from({ length: count + 5 }, (_, index) => ({
-            ts: `1712345678.${String(index).padStart(6, "0")}`,
-            user: "U0002",
-            text: `match ${index}`,
-            channel: { id: "C0000LAUNCH", name: "launch", isPrivate: false },
-          })),
+          matches: [
+            {
+              ts: "1712345677.000001",
+              user: "U0002",
+              text: "a direct message",
+              channel: { id: "D0000DIRECT", name: null, isPrivate: true, isDirect: true },
+            },
+            ...Array.from({ length: count + 5 }, (_, index) => ({
+              ts: `1712345678.${String(index).padStart(6, "0")}`,
+              user: "U0002",
+              text: `match ${index}`,
+              channel: { id: "C0000LAUNCH", name: "launch", isPrivate: false, isDirect: false },
+            })),
+          ],
         });
       }),
     conversationsList: ({ token, cursor }) =>
@@ -166,18 +174,20 @@ const makeHarness = (
         use("conversations.list", token);
         return cursor === null
           ? {
-              channels: [{ id: "C0000GENERAL", name: "general", isPrivate: false }],
+              channels: [
+                { id: "C0000GENERAL", name: "general", isPrivate: false, isDirect: false },
+              ],
               nextCursor: "page-2",
             }
           : {
-              channels: [{ id: "C0000LAUNCH", name: "launch", isPrivate: false }],
+              channels: [{ id: "C0000LAUNCH", name: "launch", isPrivate: false, isDirect: false }],
               nextCursor: null,
             };
       }),
     conversationsInfo: ({ token, channel }) =>
       Effect.sync(() => {
         use("conversations.info", token);
-        return { id: channel, name: "launch", isPrivate: false };
+        return { id: channel, name: "launch", isPrivate: false, isDirect: false };
       }),
     conversationsHistory: ({ token, limit }) =>
       Effect.sync(() => {
@@ -593,6 +603,8 @@ it.effect("searches and reads with names resolved, oldest first, within the caps
       assert.strictEqual(found.query, "launch");
       assert.strictEqual(found.total, 99);
       assert.lengthOf(found.matches, SLACK_SEARCH_MAX_RESULTS);
+      // Direct messages are left out: Persi has no DM access.
+      assert.isFalse(found.matches.some((match) => match.text === "a direct message"));
       assert.strictEqual(found.matches[0]?.author, "Ann");
       assert.deepStrictEqual(found.matches[0]?.channel, { id: "C0000LAUNCH", name: "launch" });
 
