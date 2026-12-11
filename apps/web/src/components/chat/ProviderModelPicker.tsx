@@ -358,8 +358,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ? providerInstanceAccountLabel(triggerEntry)
       : null;
   // The label already names the harness, so the chip's provider part is left out.
-  const labelWithAccount =
-    parts && badgeAccountLabel ? `${parts.model} · ${badgeAccountLabel}` : currentLabel;
+  const labelWithAccount = badgeAccountLabel
+    ? `${parts ? parts.model : currentLabel} · ${badgeAccountLabel}`
+    : currentLabel;
   const tooltipName = parts
     ? accountTag
       ? `${currentLabel} · ${accountTag}`

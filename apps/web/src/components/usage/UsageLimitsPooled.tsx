@@ -41,7 +41,7 @@ import {
 } from "./usageProviderFilter";
 import { providerGroupOf } from "./subscriptions/providerGroups";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { isDefaultProviderInstance } from "../../providerInstances";
+import { shouldShowInstanceBadge } from "../../providerInstances";
 import { getDriverOption } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
@@ -81,13 +81,19 @@ function AccountAvatar({
         }
         accentColor={account.accentColor}
         // Same rule as the composer: the default instance is what a bare logo means (1798).
+        // The shared rule (1798). The account's name sits beside the mark, so only an
+        // accent badges it; the default instance and hub-redeemed accounts never do.
         showBadge={
           Boolean(account.displayName) &&
           "instanceId" in account.redeem.input &&
-          !isDefaultProviderInstance({
-            instanceId: account.redeem.input.instanceId,
-            driverKind: account.driver,
-          })
+          shouldShowInstanceBadge(
+            {
+              instanceId: account.redeem.input.instanceId,
+              driverKind: account.driver,
+              accentColor: account.accentColor,
+            },
+            [],
+          )
         }
         indicatorBackground="var(--popover)"
         className={cn("size-5", className)}

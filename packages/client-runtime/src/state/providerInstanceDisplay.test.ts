@@ -155,6 +155,20 @@ describe("shouldShowInstanceBadge", () => {
 });
 
 describe("isProviderInstanceAmbiguous", () => {
+  it("tells ACP agents apart by their registry icon when the agent id is missing (1798)", () => {
+    const copilot = {
+      driverKind: acpRegistry,
+      acpRegistryIconUrl:
+        "https://cdn.agentclientprotocol.com/registry/icons/github-copilot-cli.svg",
+    };
+    const gemini = {
+      driverKind: acpRegistry,
+      acpRegistryIconUrl: "https://cdn.agentclientprotocol.com/registry/icons/gemini.svg",
+    };
+    expect(isProviderInstanceAmbiguous(copilot, [copilot, gemini])).toBe(false);
+    expect(isProviderInstanceAmbiguous(copilot, [copilot, { ...copilot }])).toBe(true);
+  });
+
   it("still names the default instance in text when a second instance shares its driver", () => {
     const first = { driverKind: codex };
     expect(isProviderInstanceAmbiguous(first, [first, { driverKind: codex }])).toBe(true);

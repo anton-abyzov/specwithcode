@@ -92,25 +92,36 @@ export function isProviderInstanceAmbiguous(
     readonly driverKind: ProviderDriverKind;
     readonly accentColor?: string | undefined;
     readonly acpRegistryAgentId?: string | undefined;
+    readonly acpRegistryIconUrl?: string | undefined;
   },
   entries: Iterable<{
     readonly driverKind: ProviderDriverKind;
     readonly acpRegistryAgentId?: string | undefined;
+    readonly acpRegistryIconUrl?: string | undefined;
   }>,
 ): boolean {
   if (entry.accentColor) return true;
   let sharedProviderCount = 0;
   for (const candidate of entries) {
     if (candidate.driverKind !== entry.driverKind) continue;
-    if (
-      entry.driverKind === "acpRegistry" &&
-      candidate.acpRegistryAgentId !== entry.acpRegistryAgentId
-    ) {
+    if (entry.driverKind === "acpRegistry" && acpAgentKey(candidate) !== acpAgentKey(entry)) {
       continue;
     }
     if (++sharedProviderCount > 1) return true;
   }
   return false;
+}
+
+/**
+ * Which ACP agent an entry runs. Settings-applied entries carry the agent id;
+ * entries straight from snapshots carry only the registry icon, which names
+ * the same agent (`.../github-copilot-cli.svg`).
+ */
+function acpAgentKey(entry: {
+  readonly acpRegistryAgentId?: string | undefined;
+  readonly acpRegistryIconUrl?: string | undefined;
+}): string | undefined {
+  return entry.acpRegistryAgentId ?? entry.acpRegistryIconUrl;
 }
 
 /**
@@ -126,10 +137,12 @@ export function shouldShowInstanceBadge(
     readonly driverKind: ProviderDriverKind;
     readonly accentColor?: string | undefined;
     readonly acpRegistryAgentId?: string | undefined;
+    readonly acpRegistryIconUrl?: string | undefined;
   },
   entries: Iterable<{
     readonly driverKind: ProviderDriverKind;
     readonly acpRegistryAgentId?: string | undefined;
+    readonly acpRegistryIconUrl?: string | undefined;
   }>,
 ): boolean {
   if (isDefaultProviderInstance(entry)) return false;

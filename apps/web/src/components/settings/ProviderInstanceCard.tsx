@@ -42,6 +42,7 @@ import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
   normalizeProviderAccentColor,
+  providerInstanceAccountLabel,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
@@ -808,6 +809,13 @@ export function ProviderInstanceCard({
     },
     instanceSiblings ?? [],
   );
+  const titleIconLabel = titleIconBadge
+    ? providerInstanceAccountLabel({
+        instanceId,
+        driverKind: driverKind ?? instance.driver,
+        displayName,
+      })
+    : null;
   const titleIconNode = (
     <ProviderInstanceIcon
       driverKind={driverKind ?? instance.driver}
@@ -821,6 +829,7 @@ export function ProviderInstanceCard({
       }
       openModelPreset={openModelPresetOfEnvironment(instance.environment)?.id}
       showBadge={titleIconBadge}
+      {...(titleIconLabel ? { label: titleIconLabel } : {})}
       className="size-5"
       iconClassName="size-4 text-foreground/80"
       badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
@@ -1035,7 +1044,11 @@ export function ProviderInstanceCard({
             type="button"
             className="pointer-events-auto absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={onSelect}
-            aria-label={tx("Select {name}", { name: displayName })}
+            aria-label={
+              titleIconLabel
+                ? `${tx("Select {name}", { name: displayName })}, ${titleIconLabel}`
+                : tx("Select {name}", { name: displayName })
+            }
             aria-pressed={selected}
           />
           {titleIconNode}
