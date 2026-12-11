@@ -401,10 +401,9 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
           yield* h.provider.onSignedOut;
           expect((yield* h.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
           yield* h.provider.onSessionStarted(started);
-          expect((yield* h.provider.snapshot.getSnapshot).usageLimits).toMatchObject({
-            windows: [],
-            unavailable: { reason: "unsupported" },
-          });
+          const unread = (yield* h.provider.snapshot.getSnapshot).usageLimits;
+          expect(unread?.windows).toEqual([]);
+          expect(unread?.unavailable).toBeUndefined();
         }),
       ),
   );

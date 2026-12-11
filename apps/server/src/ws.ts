@@ -2589,6 +2589,8 @@ const layerWsRpc = (
               : input.instanceId !== undefined
                 ? providerRegistry.refreshInstance(input.instanceId, {
                     fresh: input.fresh === true,
+                    // A model refresh below reads usage itself.
+                    readUsage: input.refreshModels !== true,
                   })
                 : providerRegistry.refresh();
             if (input.refreshModels) {
@@ -2615,7 +2617,9 @@ const layerWsRpc = (
                       }),
                   ),
                 );
-                providers = yield* providerRegistry.refreshInstance(instance.instanceId);
+                providers = yield* providerRegistry.refreshInstance(instance.instanceId, {
+                  readUsage: false,
+                });
               }
             }
             return { providers };

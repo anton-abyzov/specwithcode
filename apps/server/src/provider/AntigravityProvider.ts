@@ -343,17 +343,23 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           ? undefined
           : attachAntigravityModelSlugs(parseAntigravityQuota(catalog.report, updatedAt), models);
       // A failed or skipped read cannot renew the observation time of a prior balance.
+      // A session that read nothing (an ordinary turn, or the first after a
+      // restart) says nothing about quota: it is unread, not unsupported, so
+      // the chip keeps asking for a read.
       const limits = observed?.windows.length
         ? observed
         : previous?.windows.length
           ? previous
-          : (observed ??
-            makeUnavailableUsageLimits({
-              checkedAt: updatedAt,
-              reason: "unsupported",
-              message:
-                catalog?.quotaNote ?? "This session supplied no quota percentages or reset times.",
-            }));
+          : catalog === undefined
+            ? { checkedAt: updatedAt, windows: [] }
+            : (observed ??
+              makeUnavailableUsageLimits({
+                checkedAt: updatedAt,
+                reason: "unsupported",
+                message:
+                  catalog?.quotaNote ??
+                  "This session supplied no quota percentages or reset times.",
+              }));
       return {
         authRevision: state.authRevision + 1,
         lastClearRevision: state.lastClearRevision,
@@ -475,12 +481,15 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
    * quota and discard reads started before, so only the new account's read shows.
    */
   const forgetAccountUsage = Effect.fn("AntigravityProvider.forgetAccountUsage")(function* () {
+    // A new check time makes the change publish: the managed snapshot only
+    // republishes when it differs from the last one.
+    const updatedAt = DateTime.formatIso(yield* DateTime.now);
     yield* SubscriptionRef.update(metadata, (state) => {
       const { usageLimits: _previous, ...draft } = state.draft;
       return {
         authRevision: state.authRevision + 1,
         lastClearRevision: state.authRevision + 1,
-        draft,
+        draft: { ...draft, checkedAt: updatedAt },
       } satisfies AntigravityProviderState;
     });
   });

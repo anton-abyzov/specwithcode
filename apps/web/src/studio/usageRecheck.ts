@@ -46,6 +46,17 @@ export function needsUsageRecheck(state: ModelAvailability, nowMs: number): bool
 export const ON_DEMAND_USAGE_DRIVERS: ReadonlySet<string> = new Set(["antigravity"]);
 
 /**
+ * Whether an on-demand provider's reading is worth a fresh read: as for any
+ * provider, and also while nothing was read yet or only model-scoped windows
+ * came back (no turn ever renews them).
+ */
+export function onDemandNeedsUsageRecheck(state: ModelAvailability, nowMs: number): boolean {
+  return (
+    (state.kind === "unknown" && state.reason === "noWindows") || needsUsageRecheck(state, nowMs)
+  );
+}
+
+/**
  * Whether the chip's own state is unsure enough to ask while the picker is
  * closed. A chip whose provider reads usage on demand asks whenever its
  * reading is old, as the open picker does.
@@ -56,11 +67,9 @@ export function chipNeedsUsageRecheck(
 ): boolean {
   if (
     options.readsOnDemand === true &&
-    ((state.kind === "unknown" && state.reason === "noWindows") ||
-      needsUsageRecheck(state, options.nowMs ?? Date.now()))
-  ) {
+    onDemandNeedsUsageRecheck(state, options.nowMs ?? Date.now())
+  )
     return true;
-  }
   return (
     (state.kind === "stale" && state.wasExhausted) ||
     (state.kind === "unknown" && state.reason === "notRead")
@@ -75,6 +84,8 @@ export function planUsageRecheck<Id extends string>(input: {
   readonly candidates: ReadonlyArray<{
     readonly instanceId: Id;
     readonly state: ModelAvailability;
+    /** The provider reads usage only on demand (see `ON_DEMAND_USAGE_DRIVERS`). */
+    readonly readsOnDemand?: boolean;
   }>;
   readonly nowMs: number;
   readonly lastAskedAt: ReadonlyMap<string, number>;
@@ -82,13 +93,15 @@ export function planUsageRecheck<Id extends string>(input: {
   readonly inFlight: ReadonlySet<string>;
   readonly needs?: (state: ModelAvailability, nowMs: number) => boolean;
 }): Id[] {
-  const needs = input.needs ?? needsUsageRecheck;
   return input.candidates
-    .filter(({ instanceId, state }) => {
+    .filter(({ instanceId, state, readsOnDemand }) => {
       if (input.inFlight.has(instanceId)) return false;
       const asked = input.lastAskedAt.get(instanceId);
       if (asked !== undefined && input.nowMs - asked < input.throttleMs) return false;
-      return needs(state, input.nowMs);
+      if (input.needs) return input.needs(state, input.nowMs);
+      return readsOnDemand
+        ? onDemandNeedsUsageRecheck(state, input.nowMs)
+        : needsUsageRecheck(state, input.nowMs);
     })
     .map(({ instanceId }) => instanceId);
 }

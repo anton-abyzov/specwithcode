@@ -57,6 +57,24 @@ describe("usage re-check", () => {
     expect(chipNeedsUsageRecheck({ kind: "unreported" }, onDemand)).toBe(false);
   });
 
+  it("lets the open picker read an on-demand provider with only scoped windows", () => {
+    const due = planUsageRecheck({
+      candidates: [
+        {
+          instanceId: "antigravity",
+          state: { kind: "unknown", reason: "noWindows" },
+          readsOnDemand: true,
+        },
+        { instanceId: "claudeAgent", state: { kind: "unknown", reason: "noWindows" } },
+      ],
+      nowMs: now,
+      lastAskedAt: new Map(),
+      inFlight: new Set(),
+      throttleMs: USAGE_RECHECK_THROTTLE_MS,
+    });
+    expect(due).toEqual(["antigravity"]);
+  });
+
   it("throttles each instance and skips one already being read", () => {
     const candidates = [
       { instanceId: "codex", state: staleLimit },

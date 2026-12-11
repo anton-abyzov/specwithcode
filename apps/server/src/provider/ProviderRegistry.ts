@@ -112,6 +112,11 @@ export class ProviderRegistry extends Context.Service<
       options?: {
         /** Drop the instance's cached probe first, so the read reaches the CLI. */
         readonly fresh?: boolean;
+        /**
+         * Whether an aged on-demand usage reading is read again first
+         * (default true); false when the caller reads usage itself.
+         */
+        readonly readUsage?: boolean;
       },
     ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
 
@@ -849,7 +854,11 @@ export const layer = Layer.effect(
 
     const refreshInstance = Effect.fn("refreshInstance")(function* (
       instanceId: ProviderInstanceId,
-      options?: { readonly fresh?: boolean },
+      options?: {
+        readonly fresh?: boolean;
+        /** False when the caller reads usage itself (a model refresh). */
+        readonly readUsage?: boolean;
+      },
     ) {
       const sources = yield* getLiveSources;
       const providerSource = sources.find((candidate) => candidate.instanceId === instanceId);
@@ -858,8 +867,10 @@ export const layer = Layer.effect(
       }
       // A provider that learns usage only from a live agent reads it now when
       // its reading has aged (it throttles itself and never fails).
-      const usageInstance = yield* instanceRegistry.getInstance(instanceId);
-      yield* usageInstance?.refreshUsage ?? Effect.void;
+      if (options?.readUsage !== false) {
+        const usageInstance = yield* instanceRegistry.getInstance(instanceId);
+        yield* usageInstance?.refreshUsage ?? Effect.void;
+      }
       if (options?.fresh) {
         const instance = yield* instanceRegistry.getInstance(instanceId);
         yield* instance?.invalidateCaches ?? Effect.void;
@@ -1330,7 +1341,10 @@ export const layer = Layer.effect(
         }),
       refresh: (provider?: ProviderDriverKind) =>
         refresh(provider).pipe(Effect.catchCause(recoverRefreshFailure), Effect.flatMap(ruled)),
-      refreshInstance: (instanceId: ProviderInstanceId, options?: { readonly fresh?: boolean }) =>
+      refreshInstance: (
+        instanceId: ProviderInstanceId,
+        options?: { readonly fresh?: boolean; readonly readUsage?: boolean },
+      ) =>
         refreshInstance(instanceId, options).pipe(
           Effect.catchCause(recoverRefreshFailure),
           Effect.flatMap(ruled),

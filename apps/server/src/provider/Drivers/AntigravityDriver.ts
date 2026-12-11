@@ -20,6 +20,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -394,7 +395,10 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         instanceId,
         makeRuntime: makeDisposableRuntime,
         onAuthenticated: (started, runtime) =>
-          provider.forgetAccountUsage.pipe(Effect.andThen(publishCatalog(started, runtime))),
+          provider.forgetAccountUsage.pipe(
+            Effect.andThen(markCatalogRead),
+            Effect.andThen(publishCatalog(started, runtime)),
+          ),
         onSignedOut: Effect.suspend(() => provider.onSignedOut),
         usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
         resetProfile: Clock.currentTimeMillis.pipe(
@@ -542,7 +546,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
           }),
       });
 
-      const refreshModels = Effect.fn("AntigravityDriver.refreshModels")(
+      const readCatalogNow = Effect.fn("AntigravityDriver.refreshModels")(
         function* () {
           const processScope = yield* Scope.make();
           yield* Effect.addFinalizer((exit) => Scope.close(processScope, exit));
@@ -589,31 +593,30 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
         ),
       );
 
-      // Reading quota starts a disposable agent (a large one-file bundle), so a
-      // demand for fresh usage reuses a reading younger than this and never
-      // runs two reads at once.
-      let usageReadInFlight = false;
+      // Reading quota starts a disposable agent (a large one-file bundle).
+      // Reads take turns, and a demand for fresh usage waits five minutes
+      // after any read, failed ones included.
+      const catalogLock = yield* Semaphore.make(1);
+      let lastCatalogReadAt = Number.NEGATIVE_INFINITY;
+      const markCatalogRead = Clock.currentTimeMillis.pipe(
+        Effect.map((now) => {
+          lastCatalogReadAt = now;
+        }),
+      );
+      const refreshModels = () =>
+        catalogLock.withPermits(1)(markCatalogRead.pipe(Effect.andThen(readCatalogNow())));
       const refreshUsage = Effect.suspend(() => {
-        if (!enabled || usageReadInFlight || !antigravityAuthUsesBrowser(auth.authMethod)) {
-          return Effect.void;
-        }
-        return Effect.gen(function* () {
-          const snapshot = yield* provider.snapshot.getSnapshot;
-          if (snapshot.auth.status !== "authenticated") return;
-          const limits = snapshot.usageLimits;
-          const checkedAt = limits?.windows.length
-            ? Option.getOrUndefined(
-                Option.map(DateTime.make(limits.checkedAt), DateTime.toEpochMillis),
-              )
-            : undefined;
-          const nowMs = yield* Clock.currentTimeMillis;
-          if (checkedAt !== undefined && nowMs - checkedAt < ANTIGRAVITY_USAGE_FRESH_MS) return;
-          usageReadInFlight = true;
-          yield* refreshModels().pipe(
-            Effect.ignore,
-            Effect.ensuring(Effect.sync(() => (usageReadInFlight = false))),
-          );
-        });
+        if (!enabled || !antigravityAuthUsesBrowser(auth.authMethod)) return Effect.void;
+        return catalogLock.withPermits(1)(
+          Effect.gen(function* () {
+            const snapshot = yield* provider.snapshot.getSnapshot;
+            if (snapshot.auth.status !== "authenticated") return;
+            const nowMs = yield* Clock.currentTimeMillis;
+            if (nowMs - lastCatalogReadAt < ANTIGRAVITY_USAGE_FRESH_MS) return;
+            yield* markCatalogRead;
+            yield* readCatalogNow().pipe(Effect.ignore);
+          }),
+        );
       });
 
       return {

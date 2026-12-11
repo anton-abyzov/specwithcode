@@ -353,6 +353,7 @@ function useUsageRecheck(input: {
             .map((entry) => ({
               instanceId: entry.instanceId,
               state: readState(entry.instanceId, null),
+              readsOnDemand: ON_DEMAND_USAGE_DRIVERS.has(entry.snapshot.driver),
             })),
           nowMs,
           lastAskedAt,
