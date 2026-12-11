@@ -60,7 +60,7 @@ export const make = Effect.gen(function* () {
       // The grouping hint only labels rows; a malformed hint or a failed
       // hash registers the phone without it.
       const hint = normalizePhoneIdentity(input.payload.phoneIdentity);
-      if (input.payload.phoneIdentity !== undefined && hint === undefined) {
+      if (input.payload.phoneIdentity != null && hint === undefined) {
         yield* Effect.annotateCurrentSpan({ "relay.mobile.phone_identity_invalid": true });
       }
       const phoneIdentity =

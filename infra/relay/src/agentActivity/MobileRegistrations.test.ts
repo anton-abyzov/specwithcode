@@ -430,7 +430,7 @@ describe("MobileRegistrations", () => {
         Layer.provideMerge(layerSqliteRelayDb()),
       );
 
-    const registerWith = (userId: string, deviceId: string, phoneIdentity?: string) =>
+    const registerWith = (userId: string, deviceId: string, phoneIdentity?: string | null) =>
       Effect.gen(function* () {
         const registrations = yield* MobileRegistrations.MobileRegistrations;
         return yield* registrations.registerDevice({
@@ -483,6 +483,17 @@ describe("MobileRegistrations", () => {
           "user-1/upper": null,
           "user-1/short": null,
           "user-1/none": null,
+        });
+      }).pipe(Effect.provide(layerStored())),
+    );
+
+    it.effect("registers a phone that sends an empty or null hint", () =>
+      Effect.gen(function* () {
+        expect(yield* registerWith("user-1", "empty", "")).toEqual({ ok: true });
+        expect(yield* registerWith("user-1", "null", null)).toEqual({ ok: true });
+        expect(yield* stored).toEqual({
+          "user-1/empty": null,
+          "user-1/null": null,
         });
       }).pipe(Effect.provide(layerStored())),
     );

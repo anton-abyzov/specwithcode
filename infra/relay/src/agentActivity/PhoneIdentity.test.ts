@@ -18,6 +18,8 @@ describe("PhoneIdentity", () => {
     expect(normalizePhoneIdentity(`${"a".repeat(63)}g`)).toBeUndefined();
     expect(normalizePhoneIdentity(` ${"a".repeat(63)}`)).toBeUndefined();
     expect(normalizePhoneIdentity(`${HINT}\n`)).toBeUndefined();
+    expect(normalizePhoneIdentity(null)).toBeUndefined();
+    expect(normalizePhoneIdentity(`  ${HINT}  `)).toBeUndefined();
   });
 
   it.effect("hashes the hint with the account, so accounts never share a value", () =>

@@ -66,6 +66,15 @@ describe("phone grouping", () => {
     if (withoutHint._tag === "Success") expect(withoutHint.value.phoneIdentity).toBeUndefined();
   });
 
+  it.each(["", "   ", null, `  ${phoneIdentity}  `])(
+    "decodes a registration with phoneIdentity %j unchanged",
+    (value) => {
+      const decoded = decodeDevice({ ...ios, phoneIdentity: value });
+      expect(decoded._tag).toBe("Success");
+      if (decoded._tag === "Success") expect(decoded.value.phoneIdentity).toBe(value);
+    },
+  );
+
   const decodePhone = Schema.decodeUnknownExit(RelayPhoneRecord);
   const phone = {
     deviceId: "device",

@@ -14,8 +14,8 @@ const phoneIdentityPattern = /^[0-9a-f]{64}$/;
  * The hint when it is 64 lowercase hex characters, otherwise undefined. A
  * malformed hint is ignored, not rejected, so a bad build keeps its push.
  */
-export const normalizePhoneIdentity = (raw?: string): string | undefined =>
-  raw !== undefined && phoneIdentityPattern.test(raw) ? raw : undefined;
+export const normalizePhoneIdentity = (raw: string | null | undefined): string | undefined =>
+  typeof raw === "string" && phoneIdentityPattern.test(raw) ? raw : undefined;
 
 export const accountPhoneIdentity = Effect.fn("relay.phone_identity.for_account")(function* (
   userId: string,

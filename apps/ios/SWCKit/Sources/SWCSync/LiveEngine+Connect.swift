@@ -11,8 +11,10 @@ public final class ConnectRuntime {
   /// Identifies this phone to the relay; kept across launches.
   let deviceId: String
   /// Shared by every install on this phone, so the desktop groups them (1790).
-  /// Sent only at registration; nil when the Keychain has none to share.
-  let phoneIdentity: String?
+  /// Sent only at registration. Read again until the Keychain has one, since
+  /// a launch before first unlock cannot read it.
+  let phoneIdentityStore: any PhoneIdentityStore
+  private var cachedPhoneIdentity: String?
   /// The four characters machines show beside this phone (1406), from its DPoP key.
   var shortID: String?
   var checkedAt: [String: Date] = [:]
@@ -50,6 +52,13 @@ public final class ConnectRuntime {
   /// sign-in; inside `rejectionRetryInterval` Clerk is not asked again.
   var lastUnconfirmed: (at: Date, generation: Int)?
   var rejectionRetryInterval: TimeInterval = 30
+
+  /// The phone hint, or nil while the Keychain has none to share.
+  func phoneIdentity() -> String? {
+    if let cachedPhoneIdentity { return cachedPhoneIdentity }
+    cachedPhoneIdentity = phoneIdentityStore.phoneIdentity()
+    return cachedPhoneIdentity
+  }
 
   /// Stops refusal handling: a sign-out or sign-in makes pending checks stale.
   func endRejectionHandling() {
@@ -97,7 +106,7 @@ public final class ConnectRuntime {
     let bridge = ConnectSessionBridge { [account] refresh in try await account.sessionToken(refresh: refresh) }
     let deviceId = Self.deviceId(defaults)
     self.deviceId = deviceId
-    phoneIdentity = phoneIdentityStore.phoneIdentity()
+    self.phoneIdentityStore = phoneIdentityStore
     relay = RelayClient(config: account.config, session: bridge, keys: keys, transport: transport, deviceId: deviceId)
     authorizer = ConnectAuthorizer(relay: relay, credentials: credentials, http: http, deviceId: deviceId, clientLabel: clientLabel)
     self.voiceStore = voiceStore

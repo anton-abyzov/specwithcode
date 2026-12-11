@@ -30,7 +30,7 @@ import {
   groupPhones,
   groupTitle,
   installDetail,
-  installName,
+  installLabel,
   phoneDetail,
   phoneTitle,
   removedPhoneToast,
@@ -197,7 +197,7 @@ export function PhoneDevicesSettings() {
                   variant="outline"
                   disabled={removingDeviceId !== null}
                   aria-label={tx("Remove {app} from {phone}", {
-                    app: installName(phone),
+                    app: installLabel(phone, group),
                     phone: title,
                   })}
                   onClick={() => setConfirming({ phone, group })}

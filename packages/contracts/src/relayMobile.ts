@@ -40,9 +40,9 @@ export const RelayDeviceRegistrationRequest = Schema.Struct({
   model: Schema.optional(TrimmedNonEmptyString),
   // Opaque per-phone hint (64 lowercase hex) shared by every install on one
   // phone. Groups rows in "Your phones" only; never used for removal, dedupe
-  // or auth. Optional so older builds keep registering; a malformed value is
-  // ignored by the relay, not rejected.
-  phoneIdentity: Schema.optional(TrimmedNonEmptyString),
+  // or auth. Optional so older builds keep registering. Any string or null
+  // decodes; the relay ignores a value that is not 64 lowercase hex.
+  phoneIdentity: Schema.optional(Schema.NullOr(Schema.String)),
   preferences: RelayAgentAwarenessPreferences,
 }).check(
   Schema.makeFilter((device) =>

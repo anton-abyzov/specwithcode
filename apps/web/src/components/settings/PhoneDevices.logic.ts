@@ -148,7 +148,7 @@ export function groupTitle(group: PhoneGroup): string {
 }
 
 /** An install's name inside its group, e.g. "Persi (earlier install)". */
-function installLabel(phone: RelayPhoneRecord, group: PhoneGroup): string {
+export function installLabel(phone: RelayPhoneRecord, group: PhoneGroup): string {
   return `${installName(phone)}${isEarlierInstall(phone, group) ? " (earlier install)" : ""}`;
 }
 

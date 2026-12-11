@@ -6,6 +6,7 @@ import {
   groupDetail,
   groupPhones,
   installDetail,
+  installLabel,
   isEarlierInstall,
   removedPhoneToast,
   removePhoneDialogCopy,
@@ -162,6 +163,9 @@ describe("groupPhones", () => {
       /^Persi \(earlier install\) · App 0\.1\.7 · Last seen /,
     );
     expect(group && groupDetail(group)).toBe("iOS 27 · 2 installs");
+    // The Remove buttons of the two installs need different accessible names.
+    expect(group && installLabel(now0, group)).toBe("Persi");
+    expect(group && installLabel(old, group)).toBe("Persi (earlier install)");
   });
 });
 
