@@ -56,6 +56,7 @@ import { sha256 } from "../nodeCrypto.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { expandHomePath } from "../pathExpansion.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { isVersionAtLeast } from "../project/SkillUpdate.ts";
 import { checkIdentity, FleetError, type FleetTarget, readBoundedJson } from "../studioFleet.ts";
 import { type FleetLink, fleetRequest, reachFleetMachine } from "./fleetTransport.ts";
 import {
@@ -295,8 +296,17 @@ export function runFailureText(run: FleetSkillRun, what: string): string {
   return `${what} exited with ${run.exitCode}${tail === "" ? "." : `: ${tail}`}`;
 }
 
-/** What runs vskill through npx: `npx --yes vskill@latest <args>`. */
-export const NPX_VSKILL_ARGS: ReadonlyArray<string> = ["--yes", "vskill@latest"];
+/**
+ * The vskill version fleet installs run. Pinned so every machine runs the same
+ * installer: an installed vskill older than this one is passed over for
+ * `npx vskill@<this>`. Bump it with each vskill release.
+ */
+export const FLEET_VSKILL_VERSION = "1.2.23";
+
+const VSKILL_VERSION_TIMEOUT = Duration.seconds(20);
+
+/** What runs vskill through npx: `npx --yes vskill@<FLEET_VSKILL_VERSION> <args>`. */
+export const NPX_VSKILL_ARGS: ReadonlyArray<string> = ["--yes", `vskill@${FLEET_VSKILL_VERSION}`];
 
 interface Prepared {
   readonly vskill: string;
@@ -352,13 +362,32 @@ export const makeFleetSkillWorker = (deps: FleetSkillWorkerDeps) =>
         } else {
           root = deps.home;
         }
-        const installed = yield* deps.resolveVskill;
+        const found = yield* deps.resolveVskill;
+        // An installed vskill runs only when it is at least the pinned version.
+        const probe =
+          found === null
+            ? null
+            : yield* deps.run({
+                command: found,
+                args: ["--version"],
+                // The install folder, never a wider one: a probe has no business elsewhere.
+                cwd: root,
+                timeout: VSKILL_VERSION_TIMEOUT,
+              });
+        const installed =
+          probe !== null &&
+          probe.exitCode === 0 &&
+          isVersionAtLeast(probe.stdout, FLEET_VSKILL_VERSION)
+            ? found
+            : null;
         const npx = installed === null && deps.resolveNpx ? yield* deps.resolveNpx : null;
         const vskill = installed ?? npx;
         if (vskill === null)
           return yield* refuse(
             "vskill-missing",
-            "Neither vskill nor npx is installed on this machine (looked on PATH, in the usual user install folders and npm's global bin). Install Node.js, or vskill with npm i -g vskill, there.",
+            found !== null
+              ? `vskill on this machine is older than ${FLEET_VSKILL_VERSION} and npx is missing. Update vskill there.`
+              : "Neither vskill nor npx is installed on this machine (looked on PATH, in the usual user install folders and npm's global bin). Install Node.js, or vskill with npm i -g vskill, there.",
           );
         const userLock = `${deps.home}/.agents`;
         return {

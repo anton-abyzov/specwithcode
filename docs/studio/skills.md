@@ -25,6 +25,12 @@ Select **Copies differ** in the popover or detail to open **Compare** directly. 
 
 Select writable destinations, choose **Choose this copy**, inspect the exact destination changes, then select **Confirm replacement**. **Cancel** performs no writes. A changed source or destination invalidates the preview; refresh and review again. Copy replacement does not publish a new registry version.
 
+## Skills in thread folders
+
+When a thread runs in a worktree Persi made for it, Persi links each project skill folder that the thread folder lacks into the same skill root, so skills kept out of git still load there. It never writes into a repository's main checkout and never overwrites a folder or a link git tracks. The links stay out of `git status` through a `.gitignore` inside the thread folder's skill root; the repository's shared exclude file is never changed. List a skill name on its own line in `.agents/skills/.no-worktree-links` to keep it out of thread folders.
+
+A Copilot instance with its own `COPILOT_HOME` also reads your personal `~/.agents/skills` and `~/.copilot/skills`. Muse loads a thread folder's skills only when that folder is inside one of the provider's trusted folders, which is empty by default. Settings does not show this list yet. Set it in the app's `settings.json` (in the app's `userdata` folder) under `providerInstances.<Muse instance id>.config.trustedWorkspaceRoots`, as an array of absolute folder paths.
+
 ## Install on other machines
 
 **Available on** reports observations from the selected machine and its linked fleet members. Expand a machine to inspect agents and refresh its observation. Offline, inaccessible, incomplete and unknown states are not proof that a skill is absent. A project must be linked on a target before project-scope availability can be checked.

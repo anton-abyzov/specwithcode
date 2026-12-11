@@ -51,6 +51,7 @@ import { makeAcpNativeLoggerFactory } from "../../provider/acp/AcpNativeLogging.
 import * as ProviderEventLoggers from "../../provider/ProviderEventLoggers.ts";
 import { isCommandMissingCause } from "../../provider/providerSnapshot.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
+import { withCopilotPersonalSkillDirsFor } from "../../provider/acp/CopilotPersonalSkillDirs.ts";
 import { isSignedOut, signedOutMessage } from "../../provider/acp/AcpSignedOutRecord.ts";
 import {
   COPILOT_USAGE_AGENT_ID,
@@ -572,7 +573,10 @@ export const AcpRegistryAdapterV2Driver: ProviderAdapterDriver<
       return makeAcpRegistryAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
-        environment: mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+        environment: withCopilotPersonalSkillDirsFor(
+          input.config,
+          mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+        ),
         childProcessSpawner,
         crypto,
         fileSystem,

@@ -1032,7 +1032,7 @@ export const StudioFleetSkillRefusal = Schema.Literals([
 ]);
 export type StudioFleetSkillRefusal = typeof StudioFleetSkillRefusal.Type;
 
-/** How vskill ran: the installed one, or `npx --yes vskill@latest` where none is installed. */
+/** How vskill ran: the installed one, or `npx --yes vskill@<pinned version>` where none is installed. */
 export const StudioFleetSkillVia = Schema.Literals(["vskill", "npx"]);
 export type StudioFleetSkillVia = typeof StudioFleetSkillVia.Type;
 

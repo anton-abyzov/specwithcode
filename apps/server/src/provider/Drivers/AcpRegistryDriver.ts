@@ -47,6 +47,7 @@ import {
   resolveCopilotHome,
 } from "../copilotUsageLimits.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
+import { withCopilotPersonalSkillDirsFor } from "../acp/CopilotPersonalSkillDirs.ts";
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
@@ -766,7 +767,10 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         continuationKey: continuationIdentity.continuationKey,
       };
       const effectiveConfig = { ...config, enabled } satisfies AcpRegistrySettings;
-      const processEnvironment = mergeProviderInstanceEnvironment(environment, hostEnvironment);
+      const processEnvironment = withCopilotPersonalSkillDirsFor(
+        effectiveConfig,
+        mergeProviderInstanceEnvironment(environment, hostEnvironment),
+      );
       const orchestrationAdapter = yield* AcpRegistryAdapterV2Driver.create({
         instanceId,
         displayName,

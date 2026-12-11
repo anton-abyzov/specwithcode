@@ -7,8 +7,10 @@
  * with `$HOME`, a project skill's path is relative to the folder, and bundled
  * and plugin skills carry a `bundled://` or `plugin://` locator. When the
  * folder is not trusted, Muse skips its project skills and says so with the
- * diagnostic `project-skills-untrusted`; the app reports that and never
- * trusts the folder itself.
+ * diagnostic `project-skills-untrusted`; the app reports that. It passes
+ * `--trust-workspace` only for folders the person listed in the Muse setting
+ * "Folders Muse may trust" (see `MuseWorkspaceTrust.ts`), and never writes
+ * Muse's own trust file.
  *
  * The driver runs the command (see `MuseDriver.ts`); this module builds the
  * arguments and reads the answer. A missing program, a non-zero exit, a
@@ -27,13 +29,17 @@ export const MUSE_SKILLS_MAX_OUTPUT_BYTES = 4_000_000;
 /** Muse's diagnostic for project skills it skipped because the folder is untrusted. */
 export const MUSE_PROJECT_SKILLS_UNTRUSTED = "project-skills-untrusted";
 
-/** Never `--trust-workspace`: trusting a folder is the person's choice in Muse. */
-export const museSkillsListArgs = (cwd: string): ReadonlyArray<string> => [
+/**
+ * `--trust-workspace` only when `trusted`: the folder is one the person listed
+ * in "Folders Muse may trust". The app never writes Muse's trust file.
+ */
+export const museSkillsListArgs = (cwd: string, trusted = false): ReadonlyArray<string> => [
   "skills",
   "list",
   "--workspace",
   cwd,
   "--json",
+  ...(trusted ? ["--trust-workspace"] : []),
 ];
 
 export interface MuseSkillsCommandOutput {
@@ -135,9 +141,11 @@ export const listMuseSkills = Effect.fn("listMuseSkills")(function* (input: {
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
   readonly run: MuseSkillsCommandRunner;
+  /** The folder is one the person listed in "Folders Muse may trust". */
+  readonly trusted?: boolean;
 }): Effect.fn.Return<MuseSkillsListing, never, Path.Path> {
   const path = yield* Path.Path;
-  const output = yield* input.run(museSkillsListArgs(input.cwd)).pipe(
+  const output = yield* input.run(museSkillsListArgs(input.cwd, input.trusted === true)).pipe(
     Effect.timeoutOption(MUSE_SKILLS_TIMEOUT_MS),
     Effect.map(Option.getOrUndefined),
     // A missing program, a failed spawn or a defect: the list is empty.

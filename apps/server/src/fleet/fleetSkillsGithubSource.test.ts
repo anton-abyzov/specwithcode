@@ -3,7 +3,12 @@ import { describe, expect, it } from "@effect/vitest";
 
 import { vskillContentSha } from "../project/projectSkillsInventory.ts";
 import type { SkillSourceRead } from "../project/SkillRepoSources.ts";
-import { type FleetSkillAsk, type FleetSkillRun, makeFleetSkillWorker } from "./fleetSkills.ts";
+import {
+  FLEET_VSKILL_VERSION,
+  type FleetSkillAsk,
+  type FleetSkillRun,
+  makeFleetSkillWorker,
+} from "./fleetSkills.ts";
 import {
   type GithubSkillDeps,
   prepareGithubSkill,
@@ -87,7 +92,7 @@ function fake(
         if (input.args.includes("--version"))
           return {
             exitCode: 0,
-            stdout: `${options.vskillVersion ?? "1.2.14"}\n`,
+            stdout: `${options.vskillVersion ?? FLEET_VSKILL_VERSION}\n`,
             stderr: "",
             timedOut: false,
           };
@@ -161,7 +166,7 @@ describe("a GitHub-source skill install on a fleet machine", () => {
     }),
   );
 
-  it.effect("falls back to npx vskill@latest when vskill is not installed and says so", () =>
+  it.effect("falls back to the pinned npx vskill when vskill is not installed and says so", () =>
     Effect.gen(function* () {
       const { deps, runs } = fake({ vskill: null, lock: null });
       const plan = yield* prepareGithubSkill(deps, ask());
@@ -170,7 +175,11 @@ describe("a GitHub-source skill install on a fleet machine", () => {
       expect(result).toMatchObject({ ok: true, via: "npx" });
       const install = runs.find((run) => run.args.includes("install"))!;
       expect(install.command).toBe("/usr/local/bin/npx");
-      expect(install.args.slice(0, 3)).toEqual(["--yes", "vskill@latest", "install"]);
+      expect(install.args.slice(0, 3)).toEqual([
+        "--yes",
+        `vskill@${FLEET_VSKILL_VERSION}`,
+        "install",
+      ]);
     }),
   );
 
@@ -288,6 +297,17 @@ describe("a GitHub-source skill install on a fleet machine", () => {
     Effect.gen(function* () {
       const { deps } = fake({ vskillVersion: "1.2.9" });
       expect((yield* prepareGithubSkill(deps, ask())).via).toBe("npx");
+    }),
+  );
+
+  it.effect("uses the pinned npx vskill when the installed one is older than the pin", () =>
+    Effect.gen(function* () {
+      const { deps, runs } = fake({ vskillVersion: "1.2.10" });
+      const plan = yield* prepareGithubSkill(deps, ask());
+      expect(plan.via).toBe("npx");
+      yield* runGithubSkill(deps, ask(), plan);
+      const install = runs.find((run) => run.args.includes("install"))!;
+      expect(install.args.slice(0, 2)).toEqual(["--yes", `vskill@${FLEET_VSKILL_VERSION}`]);
     }),
   );
 
