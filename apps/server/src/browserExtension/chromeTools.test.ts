@@ -517,7 +517,7 @@ describe("ChromeTools", () => {
     connectFake(extension, token);
     const status = extension.status();
     expect(status.storeUrl).toBe(
-      "https://chromewebstore.google.com/detail/specwithcode-browser/okoinngelinfjfkmkcnbgndapeiofgbb",
+      "https://chromewebstore.google.com/detail/persi-browser/okoinngelinfjfkmkcnbgndapeiofgbb",
     );
     expect(status.profiles[0]).toMatchObject({ label: "Personal", fromStore: false });
     expect(status.profiles[0]).not.toHaveProperty("extensionId");

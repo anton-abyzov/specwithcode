@@ -15,7 +15,7 @@ it from `ProviderLogoMarks.tsx`, so a provider looks the same everywhere.
 - Multicolour marks keep their brand colours; monochrome marks follow the
   surrounding text colour, so they read in light and dark themes.
 
-The marks were checked in October 2026; Z.ai, OpenRouter and LM Studio on November 28, 2026. Each is a trademark of its owner and is
+The marks were checked in October 2026; Z.ai, OpenRouter and LM Studio on November 28, 2026; Qwen on December 11, 2026. Each is a trademark of its owner and is
 used only to identify that provider.
 
 | Brand                                      | Source                                                                             |
@@ -31,7 +31,7 @@ used only to identify that provider.
 | Pi                                         | 4x4 pixel mark from `pi-coding-agent` 1.3.0                                        |
 | Meta                                       | Meta infinity mark for Muse Code, which has no mark of its own                     |
 | Ollama                                     | Llama head (lobehub `ollama`, same as simple-icons)                                |
-| Qwen                                       | Qwen mark (lobehub `qwen-color`, same shape as Qwen Code's ACP icon)               |
+| Qwen                                       | Qwen mark, #082DFF light and white dark (QwenLM/qwen-code `qwen-code-logo.svg`)    |
 | Kimi                                       | "K only" mark from MoonshotAI/Branding-Guide                                       |
 | Mistral                                    | Mistral pixel M (lobehub `mistral-color`)                                          |
 | Kiro                                       | Kiro tile (lobehub `kiro-color`, tile colour from Kiro's own icon)                 |
