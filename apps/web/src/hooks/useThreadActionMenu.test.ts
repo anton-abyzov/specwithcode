@@ -328,6 +328,12 @@ describe("a list row's menu", () => {
     expect(state.show).not.toHaveBeenCalled();
   });
 
+  it("lets a row unpin only where the thread's own machine grants changes", () => {
+    expect(createListMenu().canUnpin(row)).toBe(false);
+    state.granted.add("secondary");
+    expect(createListMenu().canUnpin(row)).toBe(true);
+  });
+
   it("opens nothing from the heading's opener while it is bound to no thread", () => {
     createListMenu().openMenu(position);
     expect(state.show).not.toHaveBeenCalled();

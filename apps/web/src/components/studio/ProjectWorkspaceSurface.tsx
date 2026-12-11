@@ -773,7 +773,7 @@ export function ProjectWorkspaceSurface({
   );
   const actions = useThreadActions();
   // One menu for every row of the Threads pane; a row has no title editor, so no Rename.
-  const { openMenuFor: openThreadRowMenu } = useThreadActionMenu({
+  const { openMenuFor: openThreadRowMenu, canUnpin } = useThreadActionMenu({
     threadRef: null,
     projectCwd: project.workspaceRoot,
     onStartRename: noRowRename,
@@ -2645,6 +2645,9 @@ export function ProjectWorkspaceSurface({
                     openThreadRowMenu(scopeThreadRef(thread.environmentId, thread.id), position)
                   }
                   onUnpin={(thread) => void unpin(thread)}
+                  canUnpinThread={(thread) =>
+                    canUnpin(scopeThreadRef(thread.environmentId, thread.id))
+                  }
                   canChangeThread={(thread) =>
                     thread.environmentId === project.environmentId && canOperate && connected
                   }

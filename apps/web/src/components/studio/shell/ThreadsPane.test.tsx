@@ -104,6 +104,7 @@ const render = (
       | "canChange"
       | "onThreadMenu"
       | "onUnpin"
+      | "canUnpinThread"
     >
   > = {},
 ) =>
@@ -680,6 +681,65 @@ describe("a row's own menu and pin", () => {
     expect(press(open, { key: "F10" }).defaultPrevented).toBe(false);
     expect(press(open, { key: "Enter" }).defaultPrevented).toBe(false);
     expect(onThreadMenu).not.toHaveBeenCalled();
+  });
+
+  it("opens one menu when the key sends its own contextmenu event too", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    press(open, { key: "ContextMenu" });
+    const echo = rightClick(open);
+    expect(onThreadMenu).toHaveBeenCalledTimes(1);
+    expect(echo.defaultPrevented).toBe(true);
+  });
+
+  it("ignores a held key and other modifiers", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    const open = row("a").querySelector(".sws-thread-open")!;
+    press(open, { key: "ContextMenu", repeat: true });
+    press(open, { key: "F10", shiftKey: true, metaKey: true });
+    press(open, { key: "F10", shiftKey: true, ctrlKey: true });
+    expect(onThreadMenu).not.toHaveBeenCalled();
+  });
+
+  it("follows the topic's own machine for its pin", () => {
+    const away = { ...taxes, id: "away", environmentId: "m1" } as typeof taxes;
+    render(true, [taxes, away], false, {
+      onUnpin: vi.fn(),
+      canChange: false,
+      canUnpinThread: (thread) => thread.environmentId === "m1",
+    });
+    const pinOf = (id: string) =>
+      row(id).querySelector<HTMLButtonElement>(".sws-thread-pin-action")!;
+    expect(pinOf("taxes").disabled).toBe(true);
+    expect(pinOf("away").disabled).toBe(false);
+  });
+
+  it("leaves a dialog its row opened to its own menu", () => {
+    const onThreadMenu = vi.fn(() => true);
+    render(false, [thread("a", "Fix sign-in")], false, { onThreadMenu });
+    // A portal's events reach the row through React though its nodes live elsewhere.
+    const article = row("a");
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    const handlers = Object.entries(article).find(([key]) =>
+      key.startsWith("__reactProps$"),
+    )![1] as {
+      onContextMenu: (event: unknown) => void;
+      onKeyDown: (event: unknown) => void;
+    };
+    const preventDefault = vi.fn();
+    handlers.onContextMenu({ currentTarget: article, target: outside, preventDefault });
+    handlers.onKeyDown({
+      currentTarget: article,
+      target: outside,
+      key: "ContextMenu",
+      preventDefault,
+    });
+    expect(onThreadMenu).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+    outside.remove();
   });
 
   it("unpins a pinned topic from its row in one click", () => {

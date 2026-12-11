@@ -123,6 +123,7 @@
   color: var(--foreground);
 }
 .sws-thread-pin-action:disabled {
+  opacity: var(--disabled-opacity);
   cursor: not-allowed;
 }
 .sws-thread-pin-action svg {

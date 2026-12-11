@@ -98,6 +98,17 @@ function failureToast(title: string, error: unknown) {
 }
 
 /**
+ * Whether this window may unpin the thread: its own machine grants changes and knows
+ * pinning. The same two reads the menu makes for its Unpin item.
+ */
+function canUnpinThread(target: ScopedThreadRef): boolean {
+  return (
+    readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope) &&
+    readEnvironmentSupportsPinning(target.environmentId)
+  );
+}
+
+/**
  * The per-thread action menu (pin, settle, snooze, rename, copy, delete…) as
  * a self-contained hook, for surfaces other than the sidebar row: a thread's
  * heading (`openMenu`) and the rows of a thread list (`openMenuFor`). Renders through the native context-menu bridge and dispatches
@@ -387,7 +398,8 @@ export function useThreadActionMenu(input: {
             markThreadUnread(threadRef);
             return;
           case "copy-path": {
-            const workspacePath = thread.worktreePath ?? projectCwd;
+            // The thread's own project folder: in a list it may live on another machine.
+            const workspacePath = thread.worktreePath ?? menuProject?.workspaceRoot ?? projectCwd;
             if (!workspacePath) {
               toastManager.add(
                 stackedThreadToast({
@@ -542,5 +554,5 @@ export function useThreadActionMenu(input: {
     void readLocalApi()?.contextMenu.close();
   }, []);
 
-  return { openMenu, openMenuFor, closeMenu };
+  return { openMenu, openMenuFor, canUnpin: canUnpinThread, closeMenu };
 }

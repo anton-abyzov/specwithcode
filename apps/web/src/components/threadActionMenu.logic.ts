@@ -258,6 +258,7 @@ export function buildThreadActionMenuItems(
     !state.isPersonal &&
     state.supports.projectMove === true &&
     state.moveToProjectBlockedReason !== undefined;
+  const offersRegenerate = state.supports.titleRegeneration && !state.titleLocked;
   const handoff = state.isPersonal ? undefined : state.handoff;
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.branch
@@ -323,13 +324,15 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.supports.titleRegeneration && !state.titleLocked
+    ...(offersRegenerate
       ? [
           {
             id: "regenerate-title" as const,
             label: state.isRegeneratingTitle ? "Regenerating…" : "Regenerate title",
             icon: "refresh-cw",
             disabled: state.isRegeneratingTitle,
+            // Without Rename it opens the title group.
+            ...(offersRename ? {} : { separatorBefore: true }),
           },
         ]
       : []),
@@ -337,7 +340,7 @@ export function buildThreadActionMenuItems(
       id: "mark-unread",
       label: "Mark unread",
       icon: "mail-open",
-      ...(offersRename ? {} : { separatorBefore: true }),
+      ...(offersRename || offersRegenerate ? {} : { separatorBefore: true }),
     },
     ...(state.projectFilter
       ? [

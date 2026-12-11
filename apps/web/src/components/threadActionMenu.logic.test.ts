@@ -133,6 +133,10 @@ describe("buildThreadActionMenuItems", () => {
     const state = { ...baseState, renameUnavailable: true };
     expect(ids(state)).not.toContain("rename");
     expect(ids(state)).toContain("regenerate-title");
+    // The divider opens the title group once, at Regenerate, not after it.
+    const items = buildThreadActionMenuItems(state);
+    expect(items.find((item) => item.id === "regenerate-title")?.separatorBefore).toBe(true);
+    expect(items.find((item) => item.id === "mark-unread")?.separatorBefore).not.toBe(true);
     // Even where a heading would rename a locked title.
     expect(ids({ ...state, titleLocked: true, renameFromHeading: true })).not.toContain("rename");
   });

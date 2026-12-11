@@ -1854,12 +1854,8 @@ export const updateOutdatedServer = fixtureAnything("updateOutdatedServer");
 
 /** state/threads: the page reloads a thread whose pending question has no card (1676). */
 export const useReloadEnvironmentThread = () => () => {};
-export const readEnvironments = fixtureAnything("readEnvironments");
-export const readEnvironmentSupportsServerBrowser = fixtureAnything(
-  "readEnvironmentSupportsServerBrowser",
-);
-export const useEnvironmentSupportsServerBrowser = fixtureAnything(
-  "useEnvironmentSupportsServerBrowser",
-);
+export const readEnvironments = () => [];
+export const readEnvironmentSupportsServerBrowser = () => false;
+export const useEnvironmentSupportsServerBrowser = () => false;
 export const resolveAssetUrl = fixtureAnything("resolveAssetUrl");
-export const useEnvironmentSessionReadFailed = fixtureAnything("useEnvironmentSessionReadFailed");
+export const useEnvironmentSessionReadFailed = () => false;

@@ -196,6 +196,8 @@ export function ThreadsPane({
   onThreadMenu?: (thread: EnvironmentThreadShell, position: { x: number; y: number }) => boolean;
   /** Unpins a pinned topic from its row. */
   onUnpin?: (thread: EnvironmentThreadShell) => void;
+  /** Whether the thread's own machine lets this window unpin it; without it, `canChange`. */
+  canUnpinThread?: (thread: EnvironmentThreadShell) => boolean;
   /**
    * Anything the project has to say above the list, such as a failed archive load. It
    * receives the machine filter, so per-machine notices such as remote workers follow it.
@@ -1384,7 +1386,9 @@ export function ThreadsPane({
                           {props.personal && props.onUnpin && thread.pinnedAt != null ? (
                             <ThreadUnpinButton
                               label={say("Unpin thread")}
-                              disabled={!props.canChange}
+                              disabled={
+                                hostOffline || !(props.canUnpinThread?.(thread) ?? props.canChange)
+                              }
                               onUnpin={() => props.onUnpin?.(thread)}
                             />
                           ) : null}
