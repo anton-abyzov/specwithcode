@@ -416,12 +416,15 @@ const NO_BLOCKER = new RegExp(
 /**
  * What follows the opening clause when it takes the verdict back: `none right
  * now, but I need your call on AC-03` and `none (except the token)` name a
- * blocker after all. A bracketed qualifier may come first: `none (for now), but`.
+ * blocker after all. A qualifier may come first, in brackets or not: `none
+ * (for now), but`, `none (for now, but`.
  */
-const NO_BLOCKER_TAKEN_BACK =
-  /^(?:\s*\([^)]*\))?[\s.;:,!?()—–-]*(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from|yet|save for|barring|only)\b/i;
-/** A list item's marker. */
-const LIST_MARKER = /^\s*(?:[-*+]|\d+[.)])\s+/gm;
+const NO_BLOCKER_TAKEN_BACK = new RegExp(
+  `^[\\s.;:,!?()\\u2014\\u2013-]*(?:${NO_BLOCKER_WHEN}[\\s.;:,!?()\\u2014\\u2013-]*)?(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from|yet|save for|barring|only)\\b`,
+  "i",
+);
+/** A list item's marker, with its indent. */
+const LIST_MARKER = /^(\s*)(?:[-*+]|\d+[.)])\s+/;
 /** Where a blocker part's opening clause ends. */
 const CLAUSE_END = /[.;:,!?()\u2014\u2013]|\s-\s/;
 /** Long enough to read in a tooltip and a row, short enough to never be a wall. */
@@ -459,16 +462,14 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
         part.push(block);
       }
     }
-    if (part !== null) value = part.join(" ");
+    if (part !== null) value = part.join("\n");
   }
   if (value === null) return null;
   const plain = plainBlockerText(value);
   // A list says nothing blocks only when every item does: `none for now` in
   // the first item does not answer for a request in the second.
   const items =
-    field !== undefined && typeof field.value !== "string"
-      ? field.value
-      : value.split(LIST_MARKER).slice(1);
+    field !== undefined && typeof field.value !== "string" ? field.value : listItems(value);
   const parts = items.length > 1 ? items.map(plainBlockerText) : [plain];
   if (parts.every(saysNoBlocker)) return { kind: "none" };
   return {
@@ -489,6 +490,29 @@ export function reportBlocker(text: string): string | null {
   return verdict?.kind === "open" ? verdict.text : null;
 }
 
+/**
+ * The top-level items of a blocker part that is a list and nothing else. A
+ * part that opens with prose is read by its opening clause, whatever list
+ * follows: `none. Files:` with a list of paths is still no blocker, and a
+ * question with a list of options is still a question. A nested item and a
+ * paragraph after the list belong to the item above them.
+ */
+function listItems(value: string): string[] {
+  const lines = value.split("\n").filter((line) => line.trim().length > 0);
+  const first = LIST_MARKER.exec(lines[0] ?? "");
+  if (first === null) return [];
+  const items: string[] = [];
+  for (const line of lines) {
+    const marker = LIST_MARKER.exec(line);
+    if (marker !== null && marker[1]!.length <= first[1]!.length) {
+      items.push(line.slice(marker[0].length));
+    } else {
+      items[items.length - 1] += `\n${line}`;
+    }
+  }
+  return items;
+}
+
 /** A blocker part as plain text on one line: no emphasis marks, no list markers. */
 function plainBlockerText(value: string): string {
   // Emphasis marks go, but never inside a link's destination: a thread ID
@@ -497,7 +521,7 @@ function plainBlockerText(value: string): string {
     .split(/(\]\([^)\s]*\))/)
     .map((piece, index) => (index % 2 === 1 ? piece : piece.replace(/[*_`]/g, "")))
     .join("")
-    .replace(LIST_MARKER, "")
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
 }
