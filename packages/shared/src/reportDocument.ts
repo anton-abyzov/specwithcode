@@ -393,12 +393,30 @@ export function markdownDocument(text: string): MarkdownDocument {
 const BLOCKER_LABELS =
   /^(blockers?|blocked(?: on| by)?|decision needed|needs? from you|question for you)$/i;
 /**
- * An opening clause that says nothing blocks the work. The verdict comes from
- * the opening clause alone: `none. I also fixed X` is a report with notes, not
- * a blocker, however long the notes run, and `No access to staging` is one.
+ * Words that say when, or for whom, nothing blocks the work: `none for now`,
+ * `none for you right now`, `nothing on my side yet`. They qualify the verdict
+ * without naming a blocker. A scope is not in the list: `none for the fix` and
+ * `none for #913` often go on to ask for something else, as do `none except
+ * the token` and `nothing until you approve`, so those stay open.
  */
-const NO_BLOCKER =
-  /^(?:none|no|nothing|n\/?a|-+|—|not blocked|unblocked|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?(?: (?:remain(?:ing)?|left|here|now|found))?|none (?:remain(?:ing)?|left|so far|now|here)|nothing (?:blocking|blocks)(?: (?:it|this|the work))?)$/i;
+const NO_BLOCKER_QUALIFIER =
+  "(?:for now|for the moment|for the time being|at this time|at this point|at the moment|at present|right now|just now|now|yet|so far|currently|today|here|left|remain(?:ing)?|found|known|to report|on my (?:side|end)|from my (?:side|end)|from me|that I know of|this (?:turn|round|pass)|for you(?: to decide)?|that needs? (?:you|a decision|your (?:decision|input|attention)))";
+/**
+ * An opening clause that says nothing blocks the work. The verdict comes from
+ * the opening clause alone: `none. I also fixed X` and `none for now. You will
+ * be asked to approve Y later` are reports with notes, not blockers, however
+ * long the notes run, and `No access to staging` is one.
+ */
+const NO_BLOCKER = new RegExp(
+  `^(?:no|n\\/?a|-+|—|not blocked|unblocked|(?:none|nothing|no(?: (?:open|outstanding|known|remaining|current|new))? blockers?|nothing (?:blocking|blocks)(?: (?:it|this|the work))?)(?: ${NO_BLOCKER_QUALIFIER}){0,2})$`,
+  "i",
+);
+/**
+ * What follows the opening clause when it takes the verdict back: `none right
+ * now, but I need your call on AC-03` names a blocker after all.
+ */
+const NO_BLOCKER_TAKEN_BACK =
+  /^[\s.;:,!?\u2014\u2013-]*(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from)\b/i;
 /** Where a blocker part's opening clause ends. */
 const CLAUSE_END = /[.;:,!?()\u2014\u2013]|\s-\s/;
 /** Long enough to read in a tooltip and a row, short enough to never be a wall. */
@@ -448,7 +466,13 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (plain.length === 0 || NO_BLOCKER.test(openingClause(plain))) return { kind: "none" };
+  const opening = openingClause(plain);
+  if (
+    plain.length === 0 ||
+    (NO_BLOCKER.test(opening) &&
+      !NO_BLOCKER_TAKEN_BACK.test(plain.slice(plain.indexOf(opening) + opening.length)))
+  )
+    return { kind: "none" };
   return {
     kind: "open",
     text:

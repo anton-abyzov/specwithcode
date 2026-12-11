@@ -146,6 +146,41 @@ describe("reportBlocker", () => {
     }
   });
 
+  it("reads none with a time or scope qualifier, then a note, as not blocked", () => {
+    for (const text of [
+      "**Blockers:** none for now. You'll be asked to approve the report-sharing design when it's ready.",
+      "**Blockers:** None at this time.",
+      "**Blockers:** none yet; the review is still running.",
+      "**Blockers:** Nothing on my side right now.",
+      "**Blockers:** no blockers at the moment, the build is green.",
+      "Blockers: none so far",
+      "**Blockers:** none currently (CI is running).",
+      "**Blockers:** none for you right now. When the new deck ships, I'll ask you for two minutes.",
+      "**Blockers:** none that need you. The app updates itself when a machine is idle.",
+      "**Blockers:** none today; the scheduled retry is the next step.",
+    ]) {
+      expect(reportBlocker(text)).toBeNull();
+    }
+  });
+
+  it("reads none followed by an exception as a blocker", () => {
+    for (const text of [
+      "**Blockers:** None except the staging token. Can you grant it?",
+      "**Blockers:** none for now unless you want the Windows build too",
+      "**Blockers:** Nothing until you approve the plan.",
+      "**Blockers:** none other than the expired certificate",
+      "**Blockers:** no blockers besides the signing key",
+      "**Blockers:** none for #913. On M5, if you want to settle it: #937 needs your call.",
+      "**Blockers:** none for the fix. The open question is the review requirement.",
+      "**Blockers:** Unchanged. Anton needs to unlock the M5.",
+      "**Blockers:** none right now, but I need your call on AC-03 before 1646 closes.",
+      "**Blockers:** None; however, the release needs your approval.",
+      "**Blockers:** none - except the signing key",
+    ]) {
+      expect(reportBlocker(text)).not.toBeNull();
+    }
+  });
+
   it("reads a blocker that opens with no as a blocker", () => {
     expect(reportBlocker("**Blockers:** No access to the staging token; can you grant it?")).toBe(
       "No access to the staging token; can you grant it?",
