@@ -362,10 +362,13 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
  */
 export function resolveUsageLimitsAfterProbe(input: {
   readonly driver?: ProviderDriverKind;
+  readonly openModelPreset?: string | undefined;
   readonly published: ServerProviderUsageLimits | undefined;
   readonly probed: ServerProviderUsageLimits | undefined;
 }): ServerProviderUsageLimits | undefined {
   const { published, probed } = input;
+  // A routed monetary balance belongs only to this read of the instance key.
+  if (input.openModelPreset === "deepseek") return probed;
   const invalidEvidence = probed?.unavailable?.invalidResponse
     ? probed.unavailable
     : published?.unavailable?.invalidResponse
