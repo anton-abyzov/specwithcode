@@ -1,8 +1,8 @@
 import { PERSONAL_ASSISTANT_LABEL } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
-import { ConciergeBellIcon } from "lucide-react";
 
 import { useTx } from "../i18n";
+import { PersiGlyph } from "./PersiGlyph";
 import type { LegacySidebarAssistantLink } from "./LegacySidebar.logic";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
 
@@ -34,7 +34,7 @@ export function LegacySidebarAssistantLinks({
                 />
               }
             >
-              <ConciergeBellIcon />
+              <PersiGlyph tone="gold" />
               <span className="flex-1 truncate">{link.title}</span>
               {link.hint ? (
                 <span className="truncate text-sidebar-muted-foreground text-xs">{link.hint}</span>

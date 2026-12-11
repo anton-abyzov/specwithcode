@@ -182,7 +182,7 @@ import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown, { ChatMarkdownAssetImage } from "../ChatMarkdown";
 import { ThreadRoutineRun } from "./ThreadRoutineRun";
 import { ReasoningPreviewMarkdown } from "./reasoningPreview";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiGlyph } from "../PersiGlyph";
 import { ThreadContextChip } from "../ThreadContextChip";
 import {
   BotIcon,
@@ -6477,7 +6477,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "device":
       return <SmartphoneIcon className={className} aria-hidden />;
     case "studio-code":
-      return <StudioWordmark className={className} aria-hidden />;
+      return <PersiGlyph tone="mono" className={className} />;
     case "check":
       return <CheckIcon className={className} aria-hidden />;
     case "circle-alert":

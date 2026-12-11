@@ -2,6 +2,7 @@ import type { ProjectIconColor, ProjectIconOverride } from "@specweave-studio/co
 import {
   assistantIconChoices,
   assistantIconGlyph,
+  assistantMarkBody,
   type AssistantIcon,
 } from "@specweave-studio/shared/assistantIcon";
 import { projectIconNameForDisplay } from "@specweave-studio/shared/projectIconLegacy";
@@ -10,6 +11,7 @@ import { Suspense } from "react";
 
 import { cn } from "~/lib/utils";
 import { useTx } from "../../i18n";
+import { PersiGlyph } from "../PersiGlyph";
 import { PROJECT_ICON_COLORS, projectIconColorClassName } from "../../projectIconColors";
 
 export type AssistantLucideIcon = Extract<ProjectIconOverride, { kind: "lucide" }>;
@@ -37,6 +39,14 @@ export function AssistantIconGlyph(props: {
   readonly icon: AssistantLucideIcon;
   readonly className?: string;
 }) {
+  const markBody = assistantMarkBody(props.icon);
+  if (markBody) {
+    return (
+      <span aria-hidden="true" className={cn("inline-flex size-4 shrink-0", props.className)}>
+        <PersiGlyph tone={markBody} className="size-full" />
+      </span>
+    );
+  }
   const colorClassName = projectIconColorClassName(props.icon.color);
   return (
     <span
@@ -86,7 +96,10 @@ export function AssistantIconChoice(props: {
       <div role="radiogroup" aria-label={tx("Icon")} className="flex flex-wrap gap-1">
         {choices.map((choice) => {
           const owner = usedBy(choice);
-          const name = tx(label(choice.name));
+          const body = assistantMarkBody(asOverride(choice));
+          const name = body
+            ? `${tx("Persi")} (${tx(body === "gold" ? "Amber" : "Violet")})`
+            : tx(label(choice.name));
           return (
             <button
               key={choice.name}
@@ -123,22 +136,25 @@ export function AssistantIconChoice(props: {
           );
         })}
       </div>
-      <div role="radiogroup" aria-label={tx("Colour")} className="flex flex-wrap gap-1">
-        {PROJECT_ICON_COLORS.map((color) => (
-          <button
-            key={color.value}
-            type="button"
-            role="radio"
-            aria-checked={props.value.color === color.value}
-            aria-label={tx(color.label)}
-            title={tx(color.label)}
-            className="flex size-5 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-ring aria-checked:ring-offset-1 aria-checked:ring-offset-background"
-            onClick={() => props.onChange({ ...props.value, color: color.value })}
-          >
-            <span className={cn("size-3.5 rounded-full", color.swatchClassName)} />
-          </button>
-        ))}
-      </div>
+      {/* The Persi glyph keeps its own colours, so there is nothing to pick for it. */}
+      {assistantMarkBody(props.value) ? null : (
+        <div role="radiogroup" aria-label={tx("Colour")} className="flex flex-wrap gap-1">
+          {PROJECT_ICON_COLORS.map((color) => (
+            <button
+              key={color.value}
+              type="button"
+              role="radio"
+              aria-checked={props.value.color === color.value}
+              aria-label={tx(color.label)}
+              title={tx(color.label)}
+              className="flex size-5 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-ring aria-checked:ring-offset-1 aria-checked:ring-offset-background"
+              onClick={() => props.onChange({ ...props.value, color: color.value })}
+            >
+              <span className={cn("size-3.5 rounded-full", color.swatchClassName)} />
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

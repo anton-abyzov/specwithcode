@@ -47,6 +47,18 @@ export function assistantIconGlyph(icon: AnyIcon | null | undefined): string | n
   return `monogram:${icon.text.toLowerCase()}`;
 }
 
+/**
+ * Which Persi mark body an assistant icon draws as, or null for its own glyph.
+ * The sparkles and the bell are redrawn as the mark when read; stored icons are
+ * not rewritten, so the other assistants keep their distinct glyphs.
+ */
+export function assistantMarkBody(icon: AnyIcon | null | undefined): "gold" | "lavender" | null {
+  if (icon?.kind !== "lucide") return null;
+  if (icon.name === "sparkles") return "gold";
+  if (icon.name === "concierge-bell") return "lavender";
+  return null;
+}
+
 const colorOf = (icon: AnyIcon | null | undefined) =>
   icon && icon.kind !== "emoji" ? (icon.color ?? null) : null;
 
