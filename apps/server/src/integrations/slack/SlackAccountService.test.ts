@@ -121,6 +121,8 @@ const makeHarness = (
       expiresInSeconds: rotate ? 3600 : null,
     };
   };
+  /** Slack answers `is_limited`: the plan hides the channel's older messages. */
+  let historyLimited = false;
   const messages: ReadonlyArray<SlackRawMessage> = [
     { ts: "1712345680.000300", user: "U0002", text: "third <@U0001>" },
     { ts: "1712345679.000200", user: "U0001", text: "second" },
@@ -216,12 +218,16 @@ const makeHarness = (
     conversationsHistory: ({ token, limit }) =>
       Effect.sync(() => {
         use("conversations.history", token);
-        return { messages: messages.slice(0, limit), hasMore: limit < messages.length };
+        return {
+          messages: historyLimited ? [] : messages.slice(0, limit),
+          hasMore: !historyLimited && limit < messages.length,
+          historyLimited,
+        };
       }),
     conversationsReplies: ({ token }) =>
       Effect.sync(() => {
         use("conversations.replies", token);
-        return { messages: messages.toReversed(), hasMore: false };
+        return { messages: messages.toReversed(), hasMore: false, historyLimited: false };
       }),
     usersInfo: ({ token, user }) =>
       Effect.sync(() => {
@@ -306,6 +312,9 @@ const makeHarness = (
     },
     secrets,
     keychainItems,
+    setHistoryLimited: (limited: boolean) => {
+      historyLimited = limited;
+    },
     calls,
     exchanges,
     refreshesWith,
@@ -667,6 +676,17 @@ it.effect("searches and reads with names resolved, oldest first, within the caps
         ["second", "third @Anton"],
       );
       assert.isTrue(read.hasMore);
+      assert.isFalse(read.historyLimited);
+      assert.isNull(read.notice);
+
+      // A free plan hides old messages: the read says so and does not call the channel empty.
+      harness.setHistoryLimited(true);
+      const limited = yield* slack.readChannel(PERSONAL, { channel: "#Launch" });
+      assert.lengthOf(limited.messages, 0);
+      assert.isFalse(limited.hasMore);
+      assert.isTrue(limited.historyLimited);
+      assert.include(limited.notice ?? "", "hiding older messages");
+      harness.setHistoryLimited(false);
 
       const thread = yield* slack.readThread(PERSONAL, {
         channel: "https://acme.slack.com/archives/C0000LAUNCH/p1712345678000100",

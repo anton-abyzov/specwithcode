@@ -140,7 +140,12 @@ export class SlackApi extends Context.Service<
       readonly oldest?: string | undefined;
       readonly latest?: string | undefined;
     }) => Effect.Effect<
-      { readonly messages: ReadonlyArray<SlackRawMessage>; readonly hasMore: boolean },
+      {
+        readonly messages: ReadonlyArray<SlackRawMessage>;
+        readonly hasMore: boolean;
+        /** Slack left out older messages because of the workspace's plan (`is_limited`). */
+        readonly historyLimited: boolean;
+      },
       SlackApiError
     >;
     /** The parent first, then replies oldest first. */
@@ -240,6 +245,8 @@ const decodeMessages = Schema.decodeUnknownEffect(
   Schema.Struct({
     messages: Schema.Array(SlackRawMessage),
     has_more: Schema.optional(Schema.Boolean),
+    // Sent by `conversations.history` when the plan hides older messages. Only `true` counts.
+    is_limited: Schema.optional(Schema.Unknown),
   }),
 );
 const decodeSearch = Schema.decodeUnknownEffect(
@@ -481,7 +488,13 @@ const make = Effect.gen(function* () {
           inclusive: oldest === undefined && latest === undefined ? undefined : "true",
         }),
         decodeMessages,
-      ).pipe(Effect.map((body) => ({ messages: body.messages, hasMore: body.has_more === true }))),
+      ).pipe(
+        Effect.map((body) => ({
+          messages: body.messages,
+          hasMore: body.has_more === true,
+          historyLimited: body.is_limited === true,
+        })),
+      ),
     conversationsReplies: ({ token, channel, ts, limit }) =>
       decoded(
         "conversations.replies",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Slack: a channel read now says when Slack's plan hides older messages.** On a free Slack plan, Slack returns only about the last 90 days, so a channel with older messages could read as empty. `studio_slack_read_channel` now sets `historyLimited` and adds a notice, so an agent no longer reports such a channel as empty. The send check also confirms the channel was found in the workspace the card was made for before the approval is used up.
+
 - Settings shows each phone once when it has both Persi and Persi Dev, or an earlier install, and each app can still be removed on its own. The phone's row lists one line per app with its version, when it was last seen and its own **Remove**, and Settings > Machines counts the phone once ("Phone: 1 linked"). Phones group only once their apps update to send the phone hint; until then each install keeps its own row.
 
 - **Settings > Machines > Storage has a Reclaim space section** when a machine's app folder is over its warning size. It lists finished worktrees, dependency installs in idle worktrees, database copies made before updates and scratch folders, each with what it holds and what is safe to remove now, and a **Remove** button with the size for each one that has something safe. The machine checks again when you press it and removes only what is still safe. Scratch folders that hold media, large files or unsaved Git work, or that could not be checked, are listed with the reason and removed only one at a time after you confirm. When the cleanup of old database copies stopped, the reason shows under its row. The "Over the warning size" status and the low disk space notice's **Review storage** open this section. Translated in every app language.

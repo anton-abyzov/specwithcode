@@ -195,6 +195,25 @@ it.effect("maps a 429 to a rate limit with Slack's wait", () => {
   );
 });
 
+it.effect("reports a history the workspace's plan cut short, and only for a true flag", () => {
+  let body: Record<string, unknown> = { ok: true, messages: [], has_more: false, is_limited: true };
+  const fake = fakeSlack(() => ({ body }));
+  return withApi(fake, (api) =>
+    Effect.gen(function* () {
+      const read = api.conversationsHistory({
+        token: Redacted.make(USER_TOKEN),
+        channel: "C0123ABCD",
+        limit: 10,
+      });
+      assert.deepStrictEqual(yield* read, { messages: [], hasMore: false, historyLimited: true });
+      body = { ok: true, messages: [], is_limited: "yes" };
+      assert.isFalse((yield* read).historyLimited);
+      body = { ok: true, messages: [] };
+      assert.isFalse((yield* read).historyLimited);
+    }),
+  );
+});
+
 it.effect("an empty Retry-After is no wait at all, not zero seconds", () => {
   const fake = fakeSlack(() => ({
     status: 429,

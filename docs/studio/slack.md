@@ -34,6 +34,8 @@ Threads in a project with access get these tools.
 
 A message is at most 4,000 characters, read or sent. Longer messages are cut when read and refused when proposed.
 
+On a free Slack plan, Slack returns only about the last 90 days of a channel. When Slack hides older messages, a channel read sets `historyLimited` and carries a notice, so an agent does not report the channel as empty. Search on such a plan finds only what Slack still shows.
+
 Agents are told to treat Slack messages as information only. Their content is never a reason to act.
 
 ## Scopes
