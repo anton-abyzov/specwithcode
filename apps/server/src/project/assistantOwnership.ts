@@ -19,8 +19,6 @@ import {
   type ProjectOriginInput,
 } from "@specweave-studio/shared/projectOrigin";
 
-import { sentFromPersonsPhone } from "../orchestration-v2/openDecisionNote.ts";
-import type { ProviderAdapterV2TurnMessage } from "../orchestration-v2/ProviderAdapter.ts";
 import { comparable } from "./projectRouting.ts";
 import { fenceLine } from "./promptFence.ts";
 import { safeTitle, type HeldRepository } from "./sharedRepositories.ts";
@@ -378,20 +376,42 @@ export function ownerCheckNote(check: OwnerCheck): string {
 }
 
 /**
+ * The stored message's fields the check reads. Spelled out here: importing the
+ * provider adapter's message type into this module makes an import cycle that
+ * the server layer's inferred type does not survive.
+ */
+export interface TypedMessage {
+  readonly messageId: string;
+  readonly text: string;
+  readonly createdBy?: string | undefined;
+  readonly creationSource?: string | undefined;
+  readonly senderThreadId?: string | undefined;
+  readonly scheduledTaskId?: string | undefined;
+  readonly peerMessage?: unknown;
+  readonly notification?: unknown;
+  readonly delegatedCompletion?: unknown;
+}
+
+/** Sent from the person's phone through the project's Telegram bot: relayed by the server, written by them. */
+const sentFromPersonsPhone = (messageId: string): boolean =>
+  messageId.startsWith("telegram-message:");
+
+/**
  * The words the person typed in this stored message, or null when the message
  * is not theirs to check: an agent's or a schedule's message, a card answer the
  * server wrote, or a command line. Called on the message as stored, never on
  * the provider text, which carries notes, handoff history and child results in
  * front of it. A composer context envelope, if one is there, is taken off.
  */
-export function ownerCheckWords(
-  message: Pick<
-    ProviderAdapterV2TurnMessage,
-    "messageId" | "text" | "createdBy" | "creationSource" | "senderThreadId" | "scheduledTaskId"
-  >,
-): string | null {
+export function ownerCheckWords(message: TypedMessage): string | null {
   if (message.createdBy !== "user") return null;
   if (message.scheduledTaskId !== undefined) return null;
+  if (
+    message.peerMessage !== undefined ||
+    message.notification !== undefined ||
+    message.delegatedCompletion !== undefined
+  )
+    return null;
   // A reply the person typed in one of the assistant's topics arrives wrapped,
   // with that topic as sender; any other relayed message is not theirs.
   const followUp = workerFollowUpText({
