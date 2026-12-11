@@ -75,11 +75,11 @@ export function openModelRouteOf(
     preset,
     baseUrl: rowValue(environment, "ANTHROPIC_BASE_URL") ?? preset.baseUrl,
     billing: openModelRouteBilling(preset, environment),
-    modelIds: openModelPresetModelIds(
-      preset,
+    modelIds: openModelPresetModelIds(preset, [
       rowValue(environment, "ANTHROPIC_DEFAULT_OPUS_MODEL") ??
-        rowValue(environment, "ANTHROPIC_DEFAULT_SONNET_MODEL"),
-    ),
+        rowValue(environment, "ANTHROPIC_DEFAULT_SONNET_MODEL") ??
+        "",
+    ]),
   };
 }
 

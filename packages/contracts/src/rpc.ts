@@ -112,6 +112,7 @@ import {
   AcpRegistrySetProviderInput,
   AcpRegistrySetProviderResult,
 } from "./acpRegistry.ts";
+import { OpenModelListInput, OpenModelListResult } from "./openModels.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {} from "./serviceUpdatePreparation.ts";
 import {
@@ -622,6 +623,7 @@ export const WS_METHODS = {
   serverDetectLocalUsageHubs: "server.detectLocalUsageHubs",
   serverAdoptLocalUsageHub: "server.adoptLocalUsageHub",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
+  serverListOpenModels: "server.listOpenModels",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
   serverAcceptAcpRegistryUrlAuth: "server.acceptAcpRegistryUrlAuth",
@@ -960,6 +962,13 @@ const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry
   payload: AcpRegistrySearchInput,
   success: AcpRegistrySearchResult,
   error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+});
+
+/** Never fails: a refused key or an unreachable vendor comes back as a bundled list. */
+const WsServerListOpenModelsRpc = Rpc.make(WS_METHODS.serverListOpenModels, {
+  payload: OpenModelListInput,
+  success: OpenModelListResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerPrepareAcpRegistryAgentRpc = Rpc.make(WS_METHODS.serverPrepareAcpRegistryAgent, {
@@ -2569,6 +2578,10 @@ export const WsCloneDestinationRpcGroup = RpcGroup.make(
   WsSourceControlInspectDestinationRpc,
 ).middleware(RpcScopeAuthorization);
 
+/** Open-model vendor lists for the Add open model dialog; its own group for the same depth reason. */
+const WsOpenModelsRpcGroup =
+  RpcGroup.make(WsServerListOpenModelsRpc).middleware(RpcScopeAuthorization);
+
 /** Folder checks and SpecWeave increments; their own group for the same depth reason. */
 export const WsProjectPlanningRpcGroup = RpcGroup.make(...projectPlanningRpcs).middleware(
   RpcScopeAuthorization,
@@ -2714,6 +2727,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsComposerDraftsRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsProjectSyncRpcGroup)
   .merge(WsCloneDestinationRpcGroup)
+  .merge(WsOpenModelsRpcGroup)
   .merge(WsProvisionRpcGroup)
   .merge(WsMachineToolsRpcGroup)
   .merge(WsCloudEnvironmentsRpcGroup)

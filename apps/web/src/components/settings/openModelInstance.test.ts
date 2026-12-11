@@ -1,11 +1,7 @@
-import { OPEN_MODEL_PRESETS, openModelPresetById } from "@specweave-studio/shared/openModelPresets";
+import { openModelPresetById } from "@specweave-studio/shared/openModelPresets";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  canCreateOpenModelInstance,
-  openModelInstance,
-  openModelPresetNeedsModel,
-} from "./openModelInstance";
+import { openModelInstance } from "./openModelInstance";
 
 const preset = (id: string) => {
   const found = openModelPresetById(id);
@@ -26,6 +22,7 @@ describe("openModelInstance", () => {
     const deepseek = openModelInstance({
       preset: preset("deepseek"),
       key: " sk-test-deepseek ",
+      models: [],
       existingIds: new Set(["claudeAgent"]),
     });
     expect(deepseek).toEqual({
@@ -62,6 +59,7 @@ describe("openModelInstance", () => {
     const zai = openModelInstance({
       preset: preset("zai"),
       key: "sk-test-zai",
+      models: [],
       existingIds: new Set(["claudeAgent_zai"]),
     });
     expect(zai.instanceId).toBe("claudeAgent_zai_2");
@@ -73,7 +71,7 @@ describe("openModelInstance", () => {
     const router = openModelInstance({
       preset: preset("openrouter"),
       key: "sk-test-or",
-      model: " vendor/model-1 ",
+      models: [" vendor/model-1 "],
       existingIds: new Set(),
     });
     expect(router.instanceId).toBe("claudeAgent_openrouter");
@@ -88,7 +86,11 @@ describe("openModelInstance", () => {
   });
 
   it("needs nothing for a local runtime, and keeps an address it was given", () => {
-    const ollama = openModelInstance({ preset: preset("ollama"), existingIds: new Set() });
+    const ollama = openModelInstance({
+      preset: preset("ollama"),
+      models: [],
+      existingIds: new Set(),
+    });
     expect(ollama.instanceId).toBe("claudeAgent_ollama");
     // The runtime lists its own models, so none are written until discovery.
     expect(ollama.instance.config).toBeUndefined();
@@ -103,7 +105,7 @@ describe("openModelInstance", () => {
       preset: preset("lmstudio"),
       key: "sk-test-ignored",
       baseUrl: " http://127.0.0.1:1300 ",
-      model: "qwen-local",
+      models: ["qwen-local"],
       existingIds: new Set(),
     });
     const rows = lmstudio.instance.environment ?? [];
@@ -129,29 +131,11 @@ describe("openModelInstance", () => {
       preset: preset("kimi"),
       key: "sk-test-kimi",
       baseUrl: "http://127.0.0.1:9999",
+      models: [],
       existingIds: new Set(),
     });
     expect(kimi.instance.environment?.find((row) => row.name === "ANTHROPIC_BASE_URL")?.value).toBe(
       "https://api.moonshot.ai/anthropic",
     );
-  });
-});
-
-describe("open-model form rules", () => {
-  it("asks a keyed preset for its key, and OpenRouter alone for a model id", () => {
-    expect(OPEN_MODEL_PRESETS.filter(openModelPresetNeedsModel).map((entry) => entry.id)).toEqual([
-      "openrouter",
-    ]);
-    expect(canCreateOpenModelInstance({ preset: preset("kimi"), key: " ", model: "" })).toBe(false);
-    expect(canCreateOpenModelInstance({ preset: preset("kimi"), key: "sk-test", model: "" })).toBe(
-      true,
-    );
-    expect(
-      canCreateOpenModelInstance({ preset: preset("openrouter"), key: "sk-test", model: "" }),
-    ).toBe(false);
-    expect(
-      canCreateOpenModelInstance({ preset: preset("openrouter"), key: "sk-test", model: "a/b" }),
-    ).toBe(true);
-    expect(canCreateOpenModelInstance({ preset: preset("ollama"), key: "", model: "" })).toBe(true);
   });
 });

@@ -166,6 +166,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   onManageProviders?: () => void;
+  onAddOpenModel?: () => void;
   /** Open the settings where the fallback order is set. */
   onEditFallbackOrder?: () => void;
   /** One-click install here, and providers ready on the user's other machines. */
@@ -1507,6 +1508,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               <ModelPickerActions
                 onRequestClose={props.onRequestClose}
                 onManageProviders={props.onManageProviders}
+                onAddOpenModel={props.onAddOpenModel}
                 secondaryAction={props.secondaryAction}
                 onEditFallbackOrder={props.onEditFallbackOrder}
                 hints={<ModelPickerKeyHints effort={effort !== null} />}
