@@ -346,20 +346,38 @@ check("owned runtime has no original brand, env or origin", () => {
   assert.deepEqual(findings, []);
 });
 check("real first-party mark replaced", () => {
-  // The current SpecWithCode mark is the path data of assets/brand/specwithcode-mark.svg;
-  // scripts/export-studio-icons.py copies it into each of these files.
-  const mark = /<path[^>]*\sd="([^"]+)"/.exec(read("assets/brand/specwithcode-mark.svg"))?.[1];
-  assert.ok(mark, "assets/brand/specwithcode-mark.svg has no path data");
-  assert.ok(read("assets/prod/logo.svg").includes(mark));
-  assert.ok(read("apps/web/src/components/StudioWordmark.tsx").includes(mark));
-  assert.doesNotMatch(read("apps/web/src/components/StudioWordmark.tsx"), /M33.4509/);
+  // The Persi mark is the path data of assets/brand/persi-mark-dark.svg (persi.dev's mark);
+  // scripts/brand/persi-mark.mjs writes it into the components, the DMG backgrounds and the
+  // Android and widget silhouettes. assets/prod/logo.svg is persi.dev's mark-light.svg.
+  const masters = ["persi-mark-dark.svg", "persi-mark-light.svg"].map((n) =>
+    read(`assets/brand/${n}`),
+  );
+  const outlines = [...masters[0].matchAll(/<path[^>]*\sd="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(outlines.length >= 4, "assets/brand/persi-mark-dark.svg has no mark paths");
+  for (const d of outlines) assert.ok(masters[1].includes(d), "the light mark master differs");
+  // The earlier ">=" tile, and the upstream marks before it.
+  const old = /M318\.38 331\.459|#6E7DFF|#4A58E8|M33\.4509/i;
+  for (const p of [
+    "assets/prod/logo.svg",
+    "apps/web/src/components/StudioWordmark.tsx",
+    "apps/mobile/src/components/StudioWordmark.tsx",
+    "apps/mobile/assets/widget/StudioMark.svg",
+    "apps/mobile/modules/studio-agent-notifications/android/src/main/res/drawable/agent_activity_mark.xml",
+    "apps/desktop/resources/dmg/dmg-background-latest.svg",
+    "apps/desktop/resources/dmg/dmg-background-nightly.svg",
+  ]) {
+    const s = read(p);
+    for (const d of outlines)
+      assert.ok(s.includes(d), `${p} does not carry the current Persi mark`);
+    assert.doesNotMatch(s, old, `${p} still carries the old mark`);
+  }
+  assert.doesNotMatch(read("assets/prod/logo-small.svg"), old);
   assert.match(read("apps/web/index.html"), /<title>Persi<\/title>/);
   for (const p of [
     "apps/desktop/resources/dmg/dmg-background-latest.svg",
     "apps/desktop/resources/dmg/dmg-background-nightly.svg",
   ]) {
-    assert.ok(read(p).includes(mark), `${p} does not carry the current mark`);
-    assert.doesNotMatch(read(p), /M33\.4509|base64,|M16 22H40/);
+    assert.doesNotMatch(read(p), /base64,|M16 22H40/);
   }
 });
 // Upstream leftovers anywhere in the tree. The checks above pin known files;

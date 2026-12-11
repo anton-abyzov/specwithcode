@@ -8,6 +8,7 @@
 //   assets/brand/persi-wordmark-dark.svg    "per" white, slash and "si" gold, for dark grounds
 //   assets/brand/persi-wordmark-light.svg   "per" ink, slash and "si" deep gold, for light grounds
 //   assets/brand/tab/*                      the "/si" tile for browser tabs
+//   assets/brand/persi-mark-*.svg          the mark; see scripts/brand/persi-mark.mjs
 //   assets/brand/persi-mark-silhouette.svg  the E-rise mark in one colour, beside the wordmark
 // The app icon (dock, launcher, stores) is the E-rise kit and is not written here.
 
@@ -15,6 +16,8 @@ import { createHash } from "node:crypto";
 import * as FS from "node:fs";
 import * as Path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { DMG_MARK_BLOCK, dmgMarkBlock, markMasters, markOutputs } from "./persi-mark.mjs";
 
 // persi.dev's --wv-iris, the same as the app's default --primary in each appearance.
 const IRIS_ON_LIGHT = "#6D4FB5";
@@ -230,12 +233,18 @@ const IOS_IMAGESET = `{
 
 const DMG_BLOCK = /<!-- persi-wordmark -->[\s\S]*?<!-- \/persi-wordmark -->\n?/;
 
-/** The DMG background with the wordmark centred under its last line, above the 32 px kept free. */
+/**
+ * The DMG background with the mark above the install line, in place of its marker block, and the
+ * wordmark centred under the last line, above the 32 px kept free.
+ */
 function dmgBackground(root, name, dark) {
-  const svg = FS.readFileSync(Path.join(root, "apps/desktop/resources/dmg", name), "utf8").replace(
-    DMG_BLOCK,
-    "",
-  );
+  const source = FS.readFileSync(Path.join(root, "apps/desktop/resources/dmg", name), "utf8");
+  if (!DMG_MARK_BLOCK.test(source)) {
+    throw new Error(`${name} has no <!-- persi-mark --> block`);
+  }
+  const svg = source
+    .replace(DMG_MARK_BLOCK, dmgMarkBlock(markMasters(root).dark))
+    .replace(DMG_BLOCK, "");
   const height = 16;
   const width = Number(((height * dark.width) / dark.height).toFixed(2));
   const block = `<!-- persi-wordmark --><svg x="${(640 - width) / 2}" y="378" width="${width}" height="${height}" viewBox="${dark.viewBox}"><path fill="${dark.ink}" d="${dark.per}"/><path fill="${dark.gold}" d="${dark.si}"/></svg><!-- /persi-wordmark -->\n`;
@@ -300,6 +309,7 @@ export function outputs(root) {
     ["apps/marketing/public/favicon-16x16.png", copy("tab/persi-tab-16.png")],
     ["apps/marketing/public/favicon-32x32.png", copy("tab/persi-tab-32.png")],
     ...stampedPages(root),
+    ...markOutputs(root),
   ];
 }
 
