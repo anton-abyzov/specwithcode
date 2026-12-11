@@ -301,7 +301,7 @@ export function runFailureText(run: FleetSkillRun, what: string): string {
  * installer: an installed vskill older than this one is passed over for
  * `npx vskill@<this>`. Bump it with each vskill release.
  */
-export const FLEET_VSKILL_VERSION = "1.2.23";
+export const FLEET_VSKILL_VERSION = "1.2.24";
 
 const VSKILL_VERSION_TIMEOUT = Duration.seconds(20);
 
