@@ -126,6 +126,25 @@ describe("withPendingWorkflows on a head with required checks", () => {
     const rows = withPendingWorkflows([skipped("a")], [suite("QUEUED", "Checks")]);
     expect(rows[1]).not.toHaveProperty("required");
   });
+
+  it("keeps required: true when a WAITING run precedes a running run of the same workflow", () => {
+    const checks: ReadonlyArray<PullRequestCheck> = [
+      { name: "Tests", status: "success", description: null, url: null, required: true },
+    ];
+    const rows = withPendingWorkflows(checks, [
+      { status: "WAITING", workflowName: "Checks", url: "https://example.com/waiting" },
+      { status: "IN_PROGRESS", workflowName: "Checks", url: "https://example.com/running" },
+    ]).slice(1);
+    expect(rows).toEqual([
+      {
+        name: "Checks",
+        status: "pending",
+        description: "Workflow running; its jobs have not all reported yet.",
+        url: "https://example.com/running",
+        required: true,
+      },
+    ]);
+  });
 });
 
 describe("check suites in the core read", () => {

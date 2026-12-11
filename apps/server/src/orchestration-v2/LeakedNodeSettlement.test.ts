@@ -442,6 +442,24 @@ describe("LeakedNodeSettlement", () => {
           resolvedAt: null,
         },
       };
+      // Pending secret and access request items stay owned by their handlers.
+      const secret = endedThread("secret");
+      const secretNode = secret.child("secret-node", "tool_call");
+      const secretItem = itemOf(secretNode, "secret:req", "waiting", {
+        type: "secret_request",
+        label: "API key",
+        reason: "Need token",
+        secretStatus: "pending",
+      });
+      const access = endedThread("access");
+      const accessNode = access.child("access-node", "tool_call");
+      const accessItem = itemOf(accessNode, "access:req", "waiting", {
+        type: "access_request",
+        accessTitle: "Use Chrome",
+        reason: "Open tab",
+        subjects: [{ kind: "app", key: "app:chrome", label: "Chrome", detail: "Read tab" }],
+        accessStatus: "pending",
+      });
       // A deleted thread, and one another machine runs.
       const deleted = endedThread("deleted", "completed", { deletedAt: SEEDED });
       const deletedTodo = deleted.child("todo", "todo_list");
@@ -497,6 +515,12 @@ describe("LeakedNodeSettlement", () => {
         ...asking.events,
         node(askingTodo),
         question,
+        ...secret.events,
+        node(secretNode),
+        item(secretItem),
+        ...access.events,
+        node(accessNode),
+        item(accessItem),
         ...deleted.events,
         node(deletedTodo),
         ...remote.events,
@@ -702,6 +726,22 @@ describe("planLeakedNodeSettlement", () => {
       DateTime.formatIso((settled!.payload as OrchestrationV2TurnItem).updatedAt),
       DateTime.formatIso(ENDED),
     );
+  });
+
+  it("clears streaming on settled proposed_plan items", () => {
+    const planItem = itemOf(todoNode, "plan:proposed", "running", {
+      type: "proposed_plan",
+      planId: PlanId.make("plan:p1"),
+      markdown: "Steps",
+      streaming: true,
+    });
+    const [event] = LeakedNodeSettlement.planLeakedNodeSettlement({
+      thread: { id: threadId, updatedAt: SEEDED },
+      nodes: [],
+      items: [{ item: planItem, ownerStatus: "interrupted", ownerCompletedAt: ENDED }],
+      eventIds,
+    });
+    assert.equal((event!.payload as { streaming?: boolean }).streaming, false);
   });
 
   function planLeakedNodeSettlementFor(status: "cancelled") {

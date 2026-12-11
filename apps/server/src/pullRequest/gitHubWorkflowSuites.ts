@@ -102,11 +102,16 @@ export function withPendingWorkflows(
   suites: ReadonlyArray<GitHubWorkflowSuite>,
 ): ReadonlyArray<PullRequestCheck> {
   const gated = checks.some((check) => check.required === true);
-  const added = new Set<string>();
-  const pending: Array<PullRequestCheck> = [];
+  const byName = new Map<string, GitHubWorkflowSuite>();
   for (const suite of suites) {
-    if (suite.status === "COMPLETED" || added.has(suite.workflowName)) continue;
-    added.add(suite.workflowName);
+    if (suite.status === "COMPLETED") continue;
+    const existing = byName.get(suite.workflowName);
+    if (existing === undefined || (existing.status === "WAITING" && suite.status !== "WAITING")) {
+      byName.set(suite.workflowName, suite);
+    }
+  }
+  const pending: Array<PullRequestCheck> = [];
+  for (const suite of byName.values()) {
     pending.push({
       name: suite.workflowName,
       status: "pending",

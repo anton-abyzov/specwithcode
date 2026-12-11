@@ -689,7 +689,7 @@ export function threadsSummary(
     : (listedRoots?.filter((root) => !root.working && !root.waits?.length && root.descendantWorking)
         .length ?? 0);
   if (unattended) {
-    const figures = movingFigures(workingCount, waitingOnThreads);
+    const figures = movingFigures(workingCount + dependencyCount, waitingOnThreads);
     return `Automated project. Nothing here alerts you.${figures.length ? ` ${figures.join(", ")}.` : ""}`;
   }
   const coordinatorCount =

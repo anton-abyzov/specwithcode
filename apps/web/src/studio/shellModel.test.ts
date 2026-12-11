@@ -1263,4 +1263,13 @@ describe("the Threads header splits working from waiting on threads", () => {
     // Read by the list's children instead, a quiet child no longer holds it there.
     expect(working([asked], attention, children({ asked: 0 }))).toEqual([]);
   });
+
+  it("counts waiting dependencies in the unattended header when no delegation map is passed", () => {
+    const waiting = root(asked, { waits: ["Waiting for CI"] });
+    const childOnly = root(thread({ id: "child-only" }), { descendantWorking: true });
+    const attention = attentionOf([waiting, childOnly]);
+    expect(
+      threadsSummary([asked, childOnly.thread], 0, undefined, undefined, attention, true),
+    ).toBe("Automated project. Nothing here alerts you. 1 working, 1 waiting on threads.");
+  });
 });

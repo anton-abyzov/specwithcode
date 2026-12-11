@@ -126,7 +126,10 @@ const quietFilters = (sql: SqlClient.SqlClient, environmentId: string | null) =>
     LEFT JOIN orchestration_v2_projection_nodes bn ON bn.node_id = b.node_id
     WHERE b.thread_id = t.thread_id
       AND b.status IN ('pending', 'running', 'waiting')
-      AND b.type IN ('command_execution', 'dynamic_tool', 'subagent')
+      AND b.type IN (
+        'command_execution', 'dynamic_tool', 'subagent',
+        'approval_request', 'user_input_request', 'secret_request', 'access_request'
+      )
       AND (
         (r.run_id IS NOT NULL AND b.run_id = r.run_id)
         OR (r.run_id IS NULL AND b.run_id IS NULL AND bn.root_node_id = root.node_id)
@@ -244,7 +247,8 @@ export const selectLeakedOpenItems = (
       AND root.run_id IS NULL
     WHERE i.status IN ('pending', 'running', 'waiting')
       AND i.type NOT IN (
-        'command_execution', 'dynamic_tool', 'subagent', 'approval_request', 'user_input_request'
+        'command_execution', 'dynamic_tool', 'subagent',
+        'approval_request', 'user_input_request', 'secret_request', 'access_request'
       )
       AND (n.node_id IS NULL OR n.kind <> 'subagent')
       AND ${endedOwner(sql, sql`i.run_id`, input.olderThan)}
@@ -335,7 +339,9 @@ export function planLeakedNodeSettlement(input: {
         status,
         completedAt,
         updatedAt: later(item.updatedAt, completedAt),
-        ...(item.type === "reasoning" || item.type === "assistant_message"
+        ...(item.type === "reasoning" ||
+        item.type === "assistant_message" ||
+        item.type === "proposed_plan"
           ? { streaming: false }
           : {}),
       } as OrchestrationV2TurnItem,
