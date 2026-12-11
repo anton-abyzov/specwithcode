@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,6 +40,7 @@ import com.specwithcode.transport.ConnectConfig
 import com.specwithcode.transport.CredentialStore
 import com.specwithcode.transport.MachineHttp
 import com.specwithcode.transport.MachineRegistry
+import com.specwithcode.transport.phoneIdentityHint
 import java.io.File
 import java.util.UUID
 import com.specwithcode.android.app.EngineMode
@@ -108,6 +110,7 @@ class AppGraph(context: Context) {
                     model = listOfNotNull(Build.MANUFACTURER?.replaceFirstChar { it.uppercase() }, Build.MODEL)
                         .filter { it.isNotBlank() }.distinct().joinToString(" ").ifBlank { null },
                     canReceivePushes = FirebasePush.configured,
+                    phoneIdentity = phoneIdentity(appContext),
                 ),
                 subjects = PrefsSubjectStore(appContext),
                 onSignedOut = { AgentAlerts.clearAll(appContext) },
@@ -136,6 +139,15 @@ class AppGraph(context: Context) {
                 prefs.edit { putString("device_id", it) }
             }
         }
+
+        /**
+         * A hint shared by every install of this signed build on this phone, so "Your phones" shows a
+         * reinstall as the same phone. Hashed from ANDROID_ID, which is scoped to the signing key,
+         * user and device; null when it is unavailable. The deviceId above stays random.
+         */
+        fun phoneIdentity(context: Context): String? = phoneIdentityHint(
+            runCatching { Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) }.getOrNull(),
+        )
     }
 }
 
