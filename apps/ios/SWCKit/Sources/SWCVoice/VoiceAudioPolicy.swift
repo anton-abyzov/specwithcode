@@ -72,7 +72,12 @@ extension VoiceAudioPolicy {
   /// idle goes back to the relay's session instead.
   @MainActor
   public static func apply(_ use: VoiceAudioUse, relaying: Bool? = nil, session: AVAudioSession = .sharedInstance()) throws {
-    try apply(setup(for: use, relaying: relaying ?? PhoneAudioKeepAlive.shared.isHeld), session: session)
+    let keepAlive = PhoneAudioKeepAlive.shared
+    // The relay's silence steps aside before a turn changes the session, and
+    // comes back once the turn has handed the session back.
+    if use != .idle { keepAlive.voiceTurn(true) }
+    try apply(setup(for: use, relaying: relaying ?? keepAlive.isHeld), session: session)
+    if use == .idle { keepAlive.voiceTurn(false) }
   }
 
   @MainActor

@@ -54,9 +54,9 @@ final class WatchLiveBridge {
   /// iOS ended background time: end the session and tell the watch.
   func suspend() { relay.suspend() }
 
-  /// The keep-alive is playing, so iOS keeps the app running past its
-  /// background time.
-  var keptAlive: Bool { PhoneAudioKeepAlive.shared.isRunning }
+  /// The keep-alive (or a voice turn in its place) keeps the app running
+  /// past its background time.
+  var keptAlive: Bool { PhoneAudioKeepAlive.shared.keepsAppRunning }
 
   /// The iPhone is locking: the full session's logins become unreadable,
   /// so its connections are let go now rather than kept up under the lock.

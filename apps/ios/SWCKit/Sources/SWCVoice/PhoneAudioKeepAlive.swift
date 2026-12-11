@@ -20,6 +20,9 @@ public protocol KeepAliveAudio: AnyObject {
   func start() throws
   /// Stops the silence and lets the audio session go.
   func stop()
+  /// Stops the silence and leaves the audio session as it is, for a voice
+  /// turn that has just taken it.
+  func pause()
   var onEvent: (@MainActor (KeepAliveAudioEvent) -> Void)? { get set }
 }
 
@@ -45,6 +48,12 @@ public final class PhoneAudioKeepAlive {
 
   /// Something holds the keep-alive, whether or not iOS let it play.
   public var isHeld: Bool { !reasons.isEmpty }
+  /// A voice turn on this iPhone (Talk, Siri, CarPlay) has the audio session.
+  public private(set) var turnActive = false
+
+  /// iOS keeps the app running: the silence plays, or a voice turn holds
+  /// the audio session in its place.
+  public var keepsAppRunning: Bool { isRunning || (isHeld && turnActive) }
 
   public init(audio: any KeepAliveAudio) {
     self.audio = audio
@@ -52,7 +61,7 @@ public final class PhoneAudioKeepAlive {
   }
 
   public func hold(_ reason: String) {
-    guard reasons.insert(reason).inserted, reasons.count == 1 else { return }
+    guard reasons.insert(reason).inserted, reasons.count == 1, !turnActive else { return }
     start(reason)
   }
 
@@ -61,6 +70,23 @@ public final class PhoneAudioKeepAlive {
     audio.stop()
     isRunning = false
     Self.log.info("keep-alive stopped: \(reason, privacy: .public) released")
+  }
+
+  /// A voice turn on this iPhone takes the audio session (`true`) or lets
+  /// it go (`false`). The silence steps aside for the turn's microphone and
+  /// comes back after it, so it never sets a playback session under an
+  /// open microphone (`VoiceAudioPolicy.apply`).
+  public func voiceTurn(_ active: Bool) {
+    guard active != turnActive else { return }
+    turnActive = active
+    guard isHeld else { return }
+    if active {
+      audio.pause()
+      isRunning = false
+      Self.log.info("keep-alive paused for a voice turn")
+    } else {
+      start("after a voice turn")
+    }
   }
 
   private func start(_ why: String) {
@@ -81,8 +107,9 @@ public final class PhoneAudioKeepAlive {
       isRunning = false
       Self.log.info("keep-alive interrupted")
     case .interruptionEnded, .configurationChanged, .mediaServicesReset:
-      // Started again only while a session still holds it.
-      guard isHeld else { return }
+      // Started again only while a session still holds it and no voice
+      // turn has the audio session.
+      guard isHeld, !turnActive else { return }
       audio.stop()
       start("restart after \(event)")
     }
@@ -103,6 +130,7 @@ final class NoAudio: KeepAliveAudio {
   var onEvent: (@MainActor (KeepAliveAudioEvent) -> Void)?
   func start() throws { throw LiveUnavailable.unsupported }
   func stop() {}
+  func pause() {}
 }
 
 #if os(iOS)
@@ -149,11 +177,15 @@ final class SilenceAudio: KeepAliveAudio {
   }
 
   func stop() {
+    pause()
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  func pause() {
     if let engineWatch { NotificationCenter.default.removeObserver(engineWatch) }
     engineWatch = nil
     engine?.stop()
     engine = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
   private nonisolated static func observe(_ name: Notification.Name, object: AnyObject?, _ then: @escaping @MainActor () -> Void) -> any NSObjectProtocol {

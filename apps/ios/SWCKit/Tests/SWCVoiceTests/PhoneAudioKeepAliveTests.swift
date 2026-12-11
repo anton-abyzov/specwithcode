@@ -8,6 +8,8 @@ import Testing
   var starts = 0
   var stops = 0
   var refuse = false
+  var pauses = 0
+  func pause() { pauses += 1 }
   func start() throws {
     starts += 1
     if refuse { throw LiveUnavailable.unsupported }
@@ -67,5 +69,32 @@ import Testing
     audio.refuse = false
     audio.onEvent?(.interruptionEnded)
     #expect(keepAlive.isRunning, "A later chance to start is taken while held")
+  }
+
+  @Test func aVoiceTurnOnThisIPhonePausesTheSilenceAndItsEndRestartsIt() {
+    let audio = FakeKeepAliveAudio()
+    let keepAlive = PhoneAudioKeepAlive(audio: audio)
+    keepAlive.hold("watch-live")
+    keepAlive.voiceTurn(true)
+    #expect(audio.pauses == 1 && audio.stops == 0, "The turn keeps its audio session")
+    #expect(!keepAlive.isRunning && keepAlive.keepsAppRunning, "The turn keeps the app running meanwhile")
+    audio.onEvent?(.configurationChanged)
+    #expect(audio.starts == 1, "No playback session under the turn's microphone")
+    keepAlive.voiceTurn(false)
+    #expect(audio.starts == 2 && keepAlive.isRunning)
+  }
+
+  @Test func aSessionStartedDuringAVoiceTurnWaitsForItsEnd() {
+    let audio = FakeKeepAliveAudio()
+    let keepAlive = PhoneAudioKeepAlive(audio: audio)
+    keepAlive.voiceTurn(true)
+    keepAlive.hold("watch-live")
+    #expect(audio.starts == 0 && keepAlive.keepsAppRunning)
+    keepAlive.voiceTurn(false)
+    #expect(audio.starts == 1 && keepAlive.isRunning)
+    keepAlive.voiceTurn(true)
+    keepAlive.release("watch-live")
+    keepAlive.voiceTurn(false)
+    #expect(audio.starts == 1 && !keepAlive.keepsAppRunning, "Nothing restarts once the session ended")
   }
 }
