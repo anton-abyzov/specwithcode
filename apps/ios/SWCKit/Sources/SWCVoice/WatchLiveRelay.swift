@@ -28,13 +28,17 @@ public final class WatchLiveRelay {
     public var lockedReady: () async -> (any VoiceRpc)?
     /// A locked session ended: lets its connection go, and a refused login with it.
     public var lockedEnded: (LiveUnavailable?) -> Void
+    /// Chooses which of Persi's machines serves live voice (1719), unlocked
+    /// only; bounded by its owner (3 seconds at most).
+    public var pickMachine: () async -> Void
 
-    public init(isLocked: @escaping () -> Bool, full: @escaping () -> (any VoiceRpc)?, lockedEnabled: @escaping () -> Bool, lockedReady: @escaping () async -> (any VoiceRpc)?, lockedEnded: @escaping (LiveUnavailable?) -> Void) {
+    public init(isLocked: @escaping () -> Bool, full: @escaping () -> (any VoiceRpc)?, lockedEnabled: @escaping () -> Bool, lockedReady: @escaping () async -> (any VoiceRpc)?, lockedEnded: @escaping (LiveUnavailable?) -> Void, pickMachine: @escaping () async -> Void = {}) {
       self.isLocked = isLocked
       self.full = full
       self.lockedEnabled = lockedEnabled
       self.lockedReady = lockedReady
       self.lockedEnded = lockedEnded
+      self.pickMachine = pickMachine
     }
   }
 
@@ -109,6 +113,14 @@ public final class WatchLiveRelay {
       defer {
         if starting == id { starting = nil }
         settleLocked()
+      }
+      // Which machine serves live voice (1719): chosen after the reservation,
+      // so an end, a suspend or a second start during the pick is seen, and
+      // counted against the start's one deadline.
+      if !routes.isLocked() {
+        await routes.pickMachine()
+        guard starting == id else { return refuse(takeSuspended(id) ? .phoneSuspended : .unreachable, "ended while choosing the machine") }
+        guard ContinuousClock.now < deadline else { return refuse(.unreachable, "choosing the machine took too long") }
       }
       let locked = routes.isLocked()
       let rpc: any VoiceRpc

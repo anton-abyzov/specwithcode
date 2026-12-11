@@ -10,29 +10,23 @@ import SWCWatchCore
 @MainActor
 final class WatchLiveBridge {
   private let relay: WatchLiveRelay
-  private weak var model: AppModel?
 
   init(model: AppModel) {
-    self.model = model
     let talk = VoiceTalk.shared
     relay = WatchLiveRelay(routes: .init(
       isLocked: { talk.isLocked() },
       full: { model.aideEnabled ? talk.liveRoute(model) : nil },
       lockedEnabled: { talk.settings.worksWhenLocked },
       lockedReady: { await talk.lockedRouteWhenReady(model) },
-      lockedEnded: { talk.lockedEnded(model, $0) }
+      lockedEnded: { talk.lockedEnded(model, $0) },
+      // Persi's own machine may run an app too old for live voice (1719).
+      // Asked at most every 5 minutes, in 3 seconds at most, inside the start.
+      pickMachine: { await talk.pickVoiceMachine(model, ifOlderThan: 300) }
     ), selectedVoice: { talk.settings.liveVoiceId })
   }
 
   func handle(_ packet: WatchLivePacket) async -> WatchLiveAnswer {
-    // Which of Persi's machines serves live voice: Persi's own may run an app
-    // too old for it (1719). Asked at most every 5 minutes, in 3 seconds at most.
-    // The start's one deadline counts from here, before the machine is chosen.
-    let arrived = ContinuousClock.now
-    if case .start = packet, let model, !VoiceTalk.shared.isLocked() {
-      await VoiceTalk.shared.pickVoiceMachine(model, ifOlderThan: 300)
-    }
-    return await relay.handle(packet, arrived: arrived)
+    await relay.handle(packet)
   }
 
   func end() { relay.end() }

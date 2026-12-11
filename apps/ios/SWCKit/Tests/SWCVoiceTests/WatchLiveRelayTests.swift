@@ -46,6 +46,11 @@ import SWCWire
     /// Holds the locked route like a cold wake still loading Persi's machine.
     var holdReady = false
     var waiting: CheckedContinuation<Void, Never>?
+    var pickCalls = 0
+    /// Holds the machine pick, as when Persi's machines are slow to answer.
+    var holdPick = false
+    var pickWaiting: CheckedContinuation<Void, Never>?
+    var pickTakes: Duration?
     let full = FakeVoiceRpc()
     let voice = FakeVoiceRpc()
   }
@@ -62,7 +67,12 @@ import SWCWire
           if world.holdReady { await withCheckedContinuation { world.waiting = $0 } }
           return world.hasLogin ? world.voice : nil
         },
-        lockedEnded: { world.released.append($0) }
+        lockedEnded: { world.released.append($0) },
+        pickMachine: {
+          world.pickCalls += 1
+          if let takes = world.pickTakes { try? await Task.sleep(for: takes) }
+          if world.holdPick { await withCheckedContinuation { world.pickWaiting = $0 } }
+        }
       ),
       selectedVoice: { world.voiceId },
       startLimit: startLimit,
@@ -478,5 +488,93 @@ import SWCWire
     let deadline = ContinuousClock.now + .seconds(3)
     while world.released.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
     #expect(world.released == [.needsUnlock])
+  }
+
+  // 1795 AC-03: the machine is chosen inside the start's reservation, so an
+  // End, a suspend or a second start during the pick is seen.
+
+  /// Starts an unlocked session whose machine pick is held; returns once it waits.
+  func pickStart(_ relay: WatchLiveRelay, _ world: World, _ id: UUID) async -> Task<WatchLiveAnswer, Never> {
+    world.holdPick = true
+    let start = Task { await relay.handle(.start(id, locale: "en_US")) }
+    for _ in 0..<2_000 where world.pickWaiting == nil { await Task.yield() }
+    #expect(world.pickWaiting != nil)
+    return start
+  }
+
+  func picked(_ world: World) {
+    world.holdPick = false
+    world.pickWaiting?.resume()
+    world.pickWaiting = nil
+  }
+
+  @Test func theWatchEndingWhileTheMachineIsPickedOpensNothing() async {
+    let (relay, world) = make()
+    let id = UUID()
+    let start = await pickStart(relay, world, id)
+    #expect(relay.isActive, "Reserved before the pick")
+    _ = await relay.handle(.end(id))
+    picked(world)
+    #expect(failed(await start.value) == .unreachable)
+    #expect(world.opened.isEmpty)
+    #expect(!relay.isActive)
+    #expect(relay.lastEnded == nil, "Nothing was running")
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-full", "A fresh start works")
+  }
+
+  @Test func iOSSuspendingWhileTheMachineIsPickedOpensNothingAndSaysSo() async {
+    let (relay, world) = make()
+    let id = UUID()
+    let start = await pickStart(relay, world, id)
+    relay.suspend()
+    picked(world)
+    #expect(failed(await start.value) == .phoneSuspended)
+    #expect(world.opened.isEmpty)
+    #expect(failed(await relay.handle(.exchange(id, []))) == .unreachable, "Said once, on the start")
+  }
+
+  @Test func aSecondStartWhileTheMachineIsPickedIsRefusedAndPicksOnce() async {
+    let (relay, world) = make()
+    let first = await pickStart(relay, world, UUID())
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    picked(world)
+    #expect(started(await first.value) == "live-full")
+    #expect(world.pickCalls == 1)
+    #expect(world.opened.map(\.login) == ["full"])
+  }
+
+  @Test func aLockedStartNeverPicksAMachine() async {
+    let (relay, world) = make()
+    world.locked = true
+    #expect(started(await relay.handle(.start(UUID(), locale: "en_US"))) == "live-voice")
+    #expect(world.pickCalls == 0)
+  }
+
+  @Test func theIPhoneLockingWhileTheMachineIsPickedUsesTheVoiceLogin() async {
+    let (relay, world) = make()
+    let start = await pickStart(relay, world, UUID())
+    world.locked = true
+    picked(world)
+    #expect(started(await start.value) == "live-voice")
+    #expect(world.opened.map(\.login) == ["voice"], "Never the full session once locked")
+  }
+
+  @Test func thePickCountsAgainstTheStartsOneDeadline() async {
+    let (relay, world) = make(startLimit: .milliseconds(200))
+    world.pickTakes = .milliseconds(300)
+    #expect(failed(await relay.handle(.start(UUID(), locale: "en_US"))) == .unreachable)
+    #expect(world.opened.isEmpty)
+    #expect(!relay.isActive)
+  }
+
+  /// Another Watch took over during the pick (`WatchLink` ends the relay).
+  @Test func theRelayEndedWhileTheMachineIsPickedOpensNothing() async {
+    let (relay, world) = make()
+    let start = await pickStart(relay, world, UUID())
+    relay.end()
+    picked(world)
+    #expect(failed(await start.value) == .unreachable)
+    #expect(world.opened.isEmpty)
+    #expect(!relay.isActive)
   }
 }
