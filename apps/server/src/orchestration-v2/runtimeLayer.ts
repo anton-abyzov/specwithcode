@@ -262,7 +262,14 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
   Layer.provide(
     Layer.mergeAll(
       ProjectContextDelivery.layer.pipe(
-        Layer.provide(Layer.merge(layerProjectWorkspaceProvided, layerProjectKnowledgeProvided)),
+        Layer.provide(
+          Layer.mergeAll(
+            layerProjectWorkspaceProvided,
+            layerProjectKnowledgeProvided,
+            // The owner check reads the stored message (1771).
+            ProjectionStore.layer,
+          ),
+        ),
       ),
       layerContextHandoffServiceProvided,
       layerEventSinkProvided,
