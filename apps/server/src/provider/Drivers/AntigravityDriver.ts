@@ -295,7 +295,17 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
             baseEnv: processEnvironment,
             auth,
           });
-          cliUsageCommand = { ...usage, args: ["usage", "--json"] };
+          // Its log goes to the profile, or every read leaves one in the
+          // person's own CLI folder.
+          cliUsageCommand = {
+            ...usage,
+            args: [
+              "--log-file",
+              path.join(profile.dataDirectory, "log", "usage.log"),
+              "usage",
+              "--json",
+            ],
+          };
         }
         const runtime = yield* makeAntigravityAcpRuntime({
           ...input,

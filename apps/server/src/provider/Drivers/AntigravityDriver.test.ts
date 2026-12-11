@@ -196,7 +196,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       executablePath,
       [
         "#!/bin/sh",
-        `if [ "$1" = usage ]; then cat ${shellQuote(usagePath)}; exit ${usage.exitCode ?? 0}; fi`,
+        `if [ "$3" = usage ]; then cat ${shellQuote(usagePath)}; exit ${usage.exitCode ?? 0}; fi`,
         ...(signedOutCli ? ["export STUDIO_ACP_REQUIRE_AUTH=1"] : []),
         `exec ${shellQuote(nodePath)} ${shellQuote(mockAgentPath)} "$@"`,
         "",
@@ -752,8 +752,10 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         });
         const requests = (yield* h.readRequests).map((request) => request.method);
         expect(requests).not.toContain("session/prompt");
-        const usage = h.launches.filter((entry) => entry.args[0] === "usage");
-        expect(usage.map((entry) => entry.args)).toEqual([["usage", "--json"]]);
+        const usage = h.launches.filter((entry) => entry.args.includes("usage"));
+        expect(usage.map((entry) => entry.args.slice(2))).toEqual([["usage", "--json"]]);
+        expect(usage[0]?.args[0]).toBe("--log-file");
+        expect(usage[0]?.args[1]).toMatch(/antigravity-cli[\\/]log[\\/]usage\.log$/);
         expect(usage[0]?.extendEnv).toBe(false);
         expect(usage[0]?.credentialKeys).toEqual([]);
         // The read's timeout waits for the kill, so a child that ignores SIGTERM is killed hard.
