@@ -5,6 +5,7 @@ import {
 import { assertPersonalChatBoundary } from "../../personalChatBoundary.ts";
 import {
   CommandId,
+  isPersonOnlyQuestionCard,
   MessageId,
   type ProjectId,
   type RuntimeRequestId,
@@ -492,8 +493,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   studio_pending_request_respond: writesThread((input) =>
     Effect.gen(function* () {
-      // Approval cards for project changes, and reply cards whose Send sends
-      // mail, are the user's alone to answer.
+      // Approval cards for project changes, and cards whose Send sends mail or
+      // a Slack message, are the user's alone to answer.
       // So are an MCP server's forms: the person reviews what is sent (1481).
       const { projection: target } = yield* readReadableThread(input.threadId, ["runtimeRequests"]);
       if (
@@ -501,6 +502,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         isGmailSendRequestId(input.requestId) ||
         isCloudDeleteRequestId(input.requestId) ||
         isProjectRouteRequestId(input.requestId) ||
+        // Every person-only card, Slack sends (1769) among them, by the contracts' own rule.
+        isPersonOnlyQuestionCard(input.requestId) ||
         target.runtimeRequests.some(
           (request) => request.id === input.requestId && request.kind === "mcp-elicitation",
         )

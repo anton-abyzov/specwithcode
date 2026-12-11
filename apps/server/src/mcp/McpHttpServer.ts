@@ -8,6 +8,8 @@ import { ProjectConnectionsToolkit } from "./toolkits/projectConnections/tools.t
 import { GoogleToolkit } from "./toolkits/google/tools.ts";
 import { TEAM_RULES_REFUSED_HEADER } from "@specweave-studio/contracts";
 import * as GoogleHandlers from "./toolkits/google/handlers.ts";
+import { SlackToolkit } from "./toolkits/slack/tools.ts";
+import * as SlackHandlers from "./toolkits/slack/handlers.ts";
 import * as ProjectConnectionsHandlers from "./toolkits/projectConnections/handlers.ts";
 import { ProjectPlanToolkit } from "./toolkits/projectPlan/tools.ts";
 import * as ProjectPlanHandlers from "./toolkits/projectPlan/handlers.ts";
@@ -1383,6 +1385,7 @@ export const layer = Layer.mergeAll(
   toolkitRegistration(ProjectPlanToolkit, ProjectPlanHandlers.layer),
   toolkitRegistration(ProjectConnectionsToolkit, ProjectConnectionsHandlers.layer),
   toolkitRegistration(GoogleToolkit, GoogleHandlers.layer),
+  toolkitRegistration(SlackToolkit, SlackHandlers.layer),
   // The runner is not a server-wide service, and registerToolkit's type does not ask for it.
   toolkitRegistration(SpecweaveToolkit, SpecweaveHandlers.layer).pipe(
     Layer.provide(ProcessRunner.layer),

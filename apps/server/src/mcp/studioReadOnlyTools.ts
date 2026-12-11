@@ -3,9 +3,9 @@ import { CLAUDE_READ_ONLY_STUDIO_MCP_ALLOWED_TOOLS } from "../orchestration-v2/A
 /**
  * Persi's own tools that only read state, by bare tool name. A provider
  * may run them without asking in any mode: the read-only toolkit tools Claude
- * already allows, plus Google's setup status and the status of this thread's
- * own delegated tasks. Gmail, Drive and Calendar content, and other threads'
- * transcripts, stay behind approval.
+ * already allows, plus Google's and Slack's setup status and the status of this
+ * thread's own delegated tasks. Gmail, Drive, Calendar and Slack content, and
+ * other threads' transcripts, stay behind approval.
  */
 // Read-only, but they return what other threads said: excerpts, snippets or queued text.
 export const THREAD_CONTENT_TOOLS: ReadonlySet<string> = new Set([
@@ -22,6 +22,7 @@ export const STUDIO_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
     name.replace(/^mcp__studio-code__/, ""),
   ).filter((name) => !THREAD_CONTENT_TOOLS.has(name)),
   "studio_google_status",
+  "studio_slack_status",
   "task_status",
 ]);
 
