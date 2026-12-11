@@ -4,7 +4,16 @@
 
 The production icons are the Persi E-rise icon, copied from its icon kit (increment 1751): the macOS, iOS and universal 1024 PNGs, the Windows and web icons in `prod/`, the Icon Composer projects `prod/app-icon.icon` and `apps/ios/App/AppIcon.icon` (one `emblem.png` layer), `prod/persi-linux/` (every Linux size, with the pixel-fitted 16 to 64 px cuts; the production desktop build copies these instead of resizing the 1024 PNG), the web and marketing public icons, the Chrome extension icons, the iOS logo image set, native Android launcher layers and Expo's Android artwork. `brand/persi-mark-silhouette.svg` is the one-colour master. The kit is drawn from vector sources by its own generator; to change the icon, copy a new kit drop over the repository.
 
-The generators below still draw the earlier mark from `brand/`, so `generatorLock` in `brand/brand.json` makes `brand:rollout`, `icons:export` and `icons:export:android` refuse to write (`icons:check` reports the lock and compares nothing). Remove the lock only after they draw the Persi masters. The icons in `nightly/` and `dev/` stay on the earlier artwork until then; Expo's Android foreground, monochrome and notification layers are shared by every variant, so those already show Persi.
+The generators below still draw the earlier mark from `brand/`, so `generatorLock` in `brand/brand.json` makes `brand:rollout`, `icons:export` and `icons:export:android` refuse to write (`icons:check` reports the lock and compares nothing). Remove the lock only after they draw the Persi masters. Expo's Android foreground, monochrome and notification layers are shared by every variant, so those show Persi in every build.
+
+## Dev and nightly icons
+
+`python3 scripts/brand/persi-channel-icons.py` draws `dev/` and `nightly/` from the production kit (Pillow and `rsvg-convert`), so dev runs and nightly builds show the Persi icon with its gold planet and are still told apart from production:
+
+- nightly: the production icon with a navy "NIGHTLY" ribbon across the lower right corner;
+- dev: the production emblem on the blueprint paper (`dev/app-icon.icon/Assets/background.svg`) with a blue "DEV" ribbon.
+
+Every file keeps its name, pixel size and format. At 48 px and below (favicons, the small Windows sizes) a corner in the ribbon's colour stands in for the ribbon. The letters are strokes drawn by the script, not a font. The Icon Composer projects hold the production `emblem.png`, the ribbon as `channel.png` and, for dev, the blueprint paper; the nightly sky and cloud layers stay in `nightly/app-icon.icon/Assets` for the Android background. The script also writes the Expo splash icons `apps/mobile/assets/android-splash-icon-{dev,nightly}.png` (the variant's background layer under the shared foreground, with no ribbon, because the splash mask crops corners). Run it again after copying a new production kit drop; `--check` fails when a file is missing, an Icon Composer project differs, or a kit still holds the earlier `mark.svg`.
 
 ## Persi wordmark
 
@@ -53,7 +62,7 @@ Masters must be filled paths. The design was drawn with round-capped strokes (ch
 
 It runs `python3 scripts/export-studio-icons.py` (Pillow and `rsvg-convert`), then `node scripts/export-android-icons.ts` (sharp). Running it twice changes nothing.
 
-- `assets/{prod,dev,nightly}`: macOS and Linux icons on the classic macOS grid (an 824px continuous-corner body inset 100px with a soft shadow), full-bleed iOS icons, apple-touch icons, favicons, web and Windows ICOs (the small mark at 16-32px). All three variants share the tile artwork.
+- `assets/{prod,dev,nightly}` (locked; dev and nightly now come from `persi-channel-icons.py`): macOS and Linux icons on the classic macOS grid (an 824px continuous-corner body inset 100px with a soft shadow), full-bleed iOS icons, apple-touch icons, favicons, web and Windows ICOs (the small mark at 16-32px). All three variants share the tile artwork.
 - Icon Composer projects `assets/{prod,dev,nightly}/app-icon.icon` and `apps/ios/App/AppIcon.icon`: the mark as the `mark.svg` layer in its own group (no glass, translucency or shadow, so it stays solid white). Production and iOS fill with the gradient, with a dark gradient for the Dark appearance; Tinted is derived by the system. Dev and nightly keep their own fill and background layers.
 - The web and marketing public icons, `apps/marketing/src/assets/icon-nightly.webp`, and the `?v=` stamps on the pages that link them. It would also overwrite `assets/prod/logo.svg`, `logo-small.svg`, `apps/marketing/src/assets/icon.webp` and the widget's `StudioMark.svg`, which now hold the Persi mark.
 - `apps/chrome-extension/icons/icon-{16,32,48,128}.png`. Render the store promo PNGs with `store/screenshots/src/render.mjs` when a listing is updated.
