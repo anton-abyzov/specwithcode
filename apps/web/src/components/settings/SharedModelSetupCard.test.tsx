@@ -12,7 +12,9 @@ import {
   enableSharing,
   keepSectionLocal,
   machineSetupValues,
+  makeSharedTarget,
   publishLocalEdits,
+  updateSharedTarget,
 } from "@specweave-studio/shared/sharedModelSetup";
 import { act, type ReactNode } from "react";
 import { create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
@@ -49,12 +51,40 @@ vi.mock("../ui/radio-group", () => ({
   },
   Radio: () => null,
 }));
+vi.mock("../ui/checkbox", () => ({
+  Checkbox: (props: {
+    checked?: boolean;
+    disabled?: boolean;
+    "aria-label"?: string;
+    onCheckedChange?: (checked: boolean) => void;
+  }) => (
+    <input
+      type="checkbox"
+      checked={props.checked === true}
+      disabled={props.disabled === true}
+      aria-label={props["aria-label"]}
+      onChange={(event) => props.onCheckedChange?.(event.target.checked)}
+    />
+  ),
+}));
 vi.mock("../ui/badge", () => ({
   Badge: ({ children }: { children?: ReactNode }) => <span data-badge>{children}</span>,
 }));
 vi.mock("../ui/button", () => ({
-  Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => (
-    <button onClick={onClick}>{children}</button>
+  Button: ({
+    children,
+    onClick,
+    disabled,
+    "aria-pressed": ariaPressed,
+  }: {
+    children?: ReactNode;
+    onClick?: () => void;
+    disabled?: boolean;
+    "aria-pressed"?: boolean;
+  }) => (
+    <button disabled={disabled} aria-pressed={ariaPressed} onClick={onClick}>
+      {children}
+    </button>
   ),
 }));
 
@@ -121,10 +151,12 @@ const byMachine = (label: string) =>
   renderer!.root.find((node) => node.props["data-machine"] === label);
 const button = (label: string) =>
   renderer!.root.find((node) => node.type === "button" && text(node) === label);
+const checkboxOf = (label: string) =>
+  byMachine(label).find((node) => node.type === "input" && node.props.type === "checkbox");
 
 beforeEach(() => {
   state.environments = [];
-  state.writable = new Set(["M5", "m4", "m1"]);
+  state.writable = new Set(["M5", "m4", "m1", "m3"]);
   state.snapshots = [];
   state.run.mockClear();
 });
@@ -155,12 +187,15 @@ describe("SharedModelSetupCard", () => {
     expect(text(byMachine("m1"))).toContain("Takes the shared setup from a paired machine");
     expect(state.run).not.toHaveBeenCalled();
 
-    await act(async () => button("Share M5's setup with every machine").props.onClick());
+    await act(async () => button("Share M5's setup with all machines").props.onClick());
     expect(state.run).toHaveBeenCalledTimes(1);
     const plan = state.run.mock.calls[0]![0] as {
       serverWrites: Array<{
         environmentId: string;
-        patch: { modelLanes?: unknown; sharedModelSetup?: { enabled: boolean } };
+        patch: {
+          modelLanes?: unknown;
+          sharedModelSetup?: { enabled: boolean; target?: { mode: string } };
+        };
       }>;
     };
     // Each connected machine is written through its own settings write; the offline one is not.
@@ -170,7 +205,61 @@ describe("SharedModelSetupCard", () => {
       routine: [],
     });
     expect(plan.serverWrites[1]!.patch.sharedModelSetup?.enabled).toBe(true);
+    expect(plan.serverWrites[1]!.patch.sharedModelSetup?.target?.mode).toBe("all");
     // Each machine's previous setup is kept on this device.
+    expect(
+      (state.snapshots as Array<{ environmentId: string }>).map((s) => s.environmentId),
+    ).toEqual(["M5", "m4"]);
+  });
+
+  it("lets a user pick one specific machine or a subset of two machines, showing diffs only for selected recipients (1808 AC-01)", async () => {
+    state.environments = [
+      machine("M5", withLanes([fable, astra])),
+      machine("m4", withLanes([neon])),
+      machine("m1", withLanes([fable])),
+      machine("m3", withLanes([astra])),
+    ];
+    render("M5");
+
+    // Switching to Choose machines starts blank with disabled CTA so picking 1 or 2 machines takes 1-2 clicks.
+    act(() => button("Choose machines").props.onClick());
+    expect(button("Pick at least one machine").props.disabled).toBe(true);
+    expect(text(byMachine("m4"))).toContain("Keeps its own setup");
+    expect(text(byMachine("m4"))).not.toContain("What M5's setup changes on m4:");
+
+    // Pick only m4 -> diff appears for m4, stays hidden for m1 and m3.
+    act(() => checkboxOf("m4").props.onChange({ target: { checked: true } }));
+    expect(text(byMachine("m4"))).toContain("What M5's setup changes on m4:");
+    expect(text(byMachine("m1"))).toContain("Keeps its own setup");
+    expect(text(byMachine("m1"))).not.toContain("What M5's setup changes on m1:");
+    expect(button("Share M5's setup with m4").props.disabled).toBe(false);
+
+    // Pick m1 as well -> CTA names both m4 and m1.
+    act(() => checkboxOf("m1").props.onChange({ target: { checked: true } }));
+    expect(button("Share M5's setup with m4 and m1").props.disabled).toBe(false);
+
+    // Uncheck m1 -> back to 1-to-1 M5 -> m4 and apply.
+    act(() => checkboxOf("m1").props.onChange({ target: { checked: false } }));
+    await act(async () => button("Share M5's setup with m4").props.onClick());
+
+    const plan = state.run.mock.calls[0]![0] as {
+      serverWrites: Array<{
+        environmentId: string;
+        patch: {
+          sharedModelSetup?: {
+            enabled: boolean;
+            target?: { mode: string; environmentIds: string[] };
+          };
+        };
+      }>;
+    };
+    expect(plan.serverWrites.map((w) => w.environmentId)).toEqual(["M5", "m4"]);
+    expect(plan.serverWrites[0]!.patch.sharedModelSetup?.target?.mode).toBe("selected");
+    expect(plan.serverWrites[0]!.patch.sharedModelSetup?.target?.environmentIds).toEqual([
+      "M5",
+      "m4",
+    ]);
+    // Only M5 and m4 were snapshotted; untouched m1 and m3 were never written or snapshotted.
     expect(
       (state.snapshots as Array<{ environmentId: string }>).map((s) => s.environmentId),
     ).toEqual(["M5", "m4"]);
@@ -256,6 +345,149 @@ describe("SharedModelSetupCard", () => {
     ]);
   });
 
+  it("lets a user add/remove machines and switch between Selected and All live in SharedSetupStatus (1808 AC-02)", async () => {
+    const selective = enableSharing(
+      machineSetupValues(withLanes([fable, astra])),
+      { environmentId: "M5", label: "M5" },
+      new Date("2026-12-08T15:00:00.000Z"),
+      { target: ["m4"] },
+    );
+    const m5 = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, selective);
+    const m4 = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, selective);
+    const m3 = withLanes([neon]);
+    state.environments = [machine("M5", m5), machine("m4", m4), machine("m3", m3)];
+    render("M5");
+
+    // Scope-aware heading and Not shared badge for excluded m3 (never "Joining").
+    expect(text(renderer!.root)).toContain("Shared model setup: M5 and m4");
+    expect(text(byMachine("m3"))).toContain("Not included");
+    expect(text(byMachine("m3"))).not.toContain("Joining");
+    expect(
+      machineShareState(machine("m3", m3), "M5" as EnvironmentId, m5.sharedModelSetup).kind,
+    ).toBe("not-included");
+
+    // Check m3 to add it live -> snapshots m3, writes atomic joinSharedSetup to m3 + updateSharedTarget to M5 & m4.
+    await act(async () => checkboxOf("m3").props.onChange({ target: { checked: true } }));
+    const addPlan = state.run.mock.calls[0]![0] as {
+      serverWrites: Array<{
+        environmentId: string;
+        patch: {
+          modelLanes?: unknown;
+          sharedModelSetup?: {
+            enabled?: boolean;
+            clearSections?: boolean;
+            target?: { mode: string; environmentIds: string[] };
+          };
+        };
+      }>;
+    };
+    expect(addPlan.serverWrites.map((w) => w.environmentId)).toEqual(["M5", "m4", "m3"]);
+    const m3Write = addPlan.serverWrites.find((w) => w.environmentId === "m3")!;
+    expect(m3Write.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m3Write.patch.sharedModelSetup?.clearSections).toBe(true);
+    expect(m3Write.patch.sharedModelSetup?.target?.environmentIds).toEqual(["M5", "m3", "m4"]);
+    expect(
+      (state.snapshots as Array<{ environmentId: string }>).map((s) => s.environmentId),
+    ).toEqual(["m3"]);
+
+    // Uncheck m4 on a 2-machine group -> cleanly disables sharing on both without overwriting local modelLanes.
+    state.run.mockClear();
+    await act(async () => checkboxOf("m4").props.onChange({ target: { checked: false } }));
+    const disablePlan = state.run.mock.calls[0]![0] as {
+      serverWrites: Array<{
+        environmentId: string;
+        patch: {
+          modelLanes?: unknown;
+          sharedModelSetup?: {
+            enabled?: boolean;
+            clearSections?: boolean;
+            addLocalOnly?: string[];
+          };
+        };
+      }>;
+    };
+    expect(disablePlan.serverWrites.map((w) => w.environmentId)).toEqual(["M5", "m4"]);
+    for (const write of disablePlan.serverWrites) {
+      expect(write.patch.modelLanes).toBeUndefined();
+      expect(write.patch.sharedModelSetup?.enabled).toBe(false);
+      expect(write.patch.sharedModelSetup?.clearSections).toBe(true);
+      expect(write.patch.sharedModelSetup?.addLocalOnly).toEqual([
+        "tracks",
+        "review",
+        "advisor",
+        "fallback",
+      ]);
+    }
+
+    // Switching from Selected to All writes joinSharedSetup to excluded m3 and mode: "all" to M5/m4.
+    state.run.mockClear();
+    await act(async () => button("All machines").props.onClick());
+    const allPlan = state.run.mock.calls[0]![0] as {
+      serverWrites: Array<{
+        environmentId: string;
+        patch: { sharedModelSetup?: { target?: { mode: string } } };
+      }>;
+    };
+    expect(allPlan.serverWrites.map((w) => w.environmentId)).toEqual(["M5", "m4", "m3"]);
+    expect(allPlan.serverWrites[0]!.patch.sharedModelSetup?.target?.mode).toBe("all");
+  });
+
+  it("shows excluded-machine view with Join shared setup and Share instead (1808 AC-06)", async () => {
+    const selective = enableSharing(
+      machineSetupValues(withLanes([fable, astra])),
+      { environmentId: "M5", label: "M5" },
+      new Date("2026-12-08T15:00:00.000Z"),
+      { target: ["m4"] },
+    );
+    const m5 = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, selective);
+    const m4 = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, selective);
+    const m3 = withLanes([neon]);
+    state.environments = [machine("M5", m5), machine("m4", m4), machine("m3", m3)];
+    render("m3");
+
+    expect(text(renderer!.root)).toContain("This machine keeps its own model setup");
+    expect(text(renderer!.root)).toContain("M5 and m4 share one model setup. m3 is not included.");
+
+    // Clicking Join shared setup writes atomic joinSharedSetup to m3 + updateSharedTarget to M5 & m4.
+    await act(async () => button("Join shared setup").props.onClick());
+    const joinPlan = state.run.mock.calls[0]![0] as {
+      serverWrites: Array<{
+        environmentId: string;
+        patch: {
+          modelLanes?: unknown;
+          sharedModelSetup?: { target?: { environmentIds: string[] }; clearSections?: boolean };
+        };
+      }>;
+    };
+    expect(joinPlan.serverWrites.map((w) => w.environmentId)).toEqual(["m3", "M5", "m4"]);
+    expect(joinPlan.serverWrites[0]!.patch.modelLanes).toEqual({
+      complex: [fable, astra],
+      routine: [],
+    });
+    expect(joinPlan.serverWrites[0]!.patch.sharedModelSetup?.clearSections).toBe(true);
+    expect(joinPlan.serverWrites[0]!.patch.sharedModelSetup?.target?.environmentIds).toEqual([
+      "M5",
+      "m3",
+      "m4",
+    ]);
+
+    // Clicking "Share m3's setup instead" opens ShareSetupChoice and excludes prior members not picked.
+    state.run.mockClear();
+    act(() => button("Share m3's setup instead").props.onClick());
+    act(() => button("Choose machines").props.onClick());
+    act(() => checkboxOf("m4").props.onChange({ target: { checked: true } }));
+    await act(async () => button("Share m3's setup with m4").props.onClick());
+    const replacePlan = state.run.mock.calls[0]![0] as {
+      serverWrites: Array<{
+        environmentId: string;
+        patch: { sharedModelSetup?: { enabled?: boolean; target?: { environmentIds: string[] } } };
+      }>;
+    };
+    expect(replacePlan.serverWrites.map((w) => w.environmentId)).toEqual(["m4", "m3", "M5"]);
+    const m5Exclude = replacePlan.serverWrites.find((w) => w.environmentId === "M5")!;
+    expect(m5Exclude.patch.sharedModelSetup?.enabled).toBe(false);
+  });
+
   it("names a machine as joining when another machine already shares", () => {
     const enabled = applyServerSettingsPatch(
       DEFAULT_SERVER_SETTINGS,
@@ -274,6 +506,171 @@ describe("SharedModelSetupCard", () => {
       machineShareState(machine("m4", enabled), "M5" as EnvironmentId, enabled.sharedModelSetup)
         .kind,
     ).toBe("in-sync");
+  });
+
+  it("sends atomic joinSharedSetup (not updateSharedTarget) to unsynced enabled:false members in changeTarget and joinExisting (1808)", async () => {
+    const enabledAll = applyServerSettingsPatch(
+      withLanes([fable, astra]),
+      enableSharing(
+        machineSetupValues(withLanes([fable, astra])),
+        { environmentId: "M5", label: "M5" },
+        new Date("2026-12-08T15:00:00.000Z"),
+        { target: "all" },
+      ),
+    );
+    // m4 is connected and included under mode "all", yet still has enabled: false locally.
+    state.environments = [
+      machine("M5", enabledAll),
+      machine("m4", withLanes([neon])),
+      machine("m3", enabledAll),
+    ];
+    state.writable = new Set(["M5", "m4", "m3"]);
+    render("M5");
+
+    // Active scope button ("All machines") stays enabled (not greyed out), only aria-pressed=true.
+    expect(button("All machines").props.disabled).toBe(false);
+    expect(button("All machines").props["aria-pressed"]).toBe(true);
+
+    // Switching All -> Selected must send joinSharedSetup to unsynced m4 and updateSharedTarget to enabled M5/m3.
+    await act(async () => button("Selected machines").props.onClick());
+    const writes = (
+      state.run.mock.calls[0]![0] as {
+        serverWrites: Array<{
+          environmentId: string;
+          patch: {
+            modelLanes?: unknown;
+            sharedModelSetup?: { enabled?: boolean; clearSections?: boolean };
+          };
+        }>;
+      }
+    ).serverWrites;
+    const m4Write = writes.find((w) => w.environmentId === "m4")!;
+    expect(m4Write.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m4Write.patch.sharedModelSetup?.enabled).toBe(true);
+    expect(m4Write.patch.sharedModelSetup?.clearSections).toBe(true);
+    const m3Write = writes.find((w) => w.environmentId === "m3")!;
+    expect(m3Write.patch.sharedModelSetup?.enabled).toBeUndefined();
+
+    // joinExisting also sends joinSharedSetup (not updateSharedTarget) to an unsynced enabled:false member.
+    act(() => renderer?.unmount());
+    state.run.mockClear();
+    const enabledPair = applyServerSettingsPatch(
+      withLanes([fable, astra]),
+      enableSharing(
+        machineSetupValues(withLanes([fable, astra])),
+        { environmentId: "M5", label: "M5" },
+        new Date("2026-12-08T15:00:00.000Z"),
+        { target: ["m4"] },
+      ),
+    );
+    state.environments = [
+      machine("m3", withLanes([astra])),
+      machine("M5", enabledPair),
+      machine("m4", withLanes([neon])),
+    ];
+    state.writable = new Set(["m3", "M5", "m4"]);
+    render("m3");
+    await act(async () => button("Join shared setup").props.onClick());
+    const joinWrites = (
+      state.run.mock.calls[0]![0] as {
+        serverWrites: Array<{
+          environmentId: string;
+          patch: {
+            modelLanes?: unknown;
+            sharedModelSetup?: { enabled?: boolean; clearSections?: boolean };
+          };
+        }>;
+      }
+    ).serverWrites;
+    const m4JoinWrite = joinWrites.find((w) => w.environmentId === "m4")!;
+    expect(m4JoinWrite.patch.modelLanes).toEqual({ complex: [fable, astra], routine: [] });
+    expect(m4JoinWrite.patch.sharedModelSetup?.enabled).toBe(true);
+    expect(m4JoinWrite.patch.sharedModelSetup?.clearSections).toBe(true);
+    const m5JoinWrite = joinWrites.find((w) => w.environmentId === "M5")!;
+    expect(m5JoinWrite.patch.sharedModelSetup?.enabled).toBeUndefined();
+  });
+
+  it("reconciles fleet-wide winning target against stale/legacy peers and floors re-enable past future-skewed disable stamp (1808)", async () => {
+    const futureDisable = makeSharedTarget(
+      ["M5"],
+      { environmentId: "M5", label: "M5" },
+      { toISOString: () => "2099-01-01T00:00:00.000Z" },
+    );
+    const m5Disabled = applyServerSettingsPatch(
+      withLanes([fable]),
+      updateSharedTarget(futureDisable),
+    );
+    // Stale legacy peer m4 still has enabled: true, target: undefined.
+    const legacyM4 = applyServerSettingsPatch(withLanes([neon]), {
+      ...enableSharing(
+        machineSetupValues(withLanes([neon])),
+        { environmentId: "m4", label: "m4" },
+        new Date("2026-12-08T15:00:00.000Z"),
+      ),
+      sharedModelSetup: {
+        enabled: true,
+        enabledAt: "2026-12-08T15:00:00.000Z",
+        sections: {},
+        localOnly: [],
+      },
+    });
+    state.environments = [machine("M5", m5Disabled), machine("m4", legacyM4)];
+    state.writable = new Set(["M5", "m4"]);
+    render("M5");
+
+    // Newer inactive target on M5 wins over stale legacy m4 -> shows ShareSetupChoice, not "M5 takes it within a minute".
+    expect(button("Share M5's setup with all machines")).toBeDefined();
+
+    // Re-enabling floors target.stamp past M5's 2099 disable stamp so the write applies cleanly.
+    await act(async () => button("Share M5's setup with all machines").props.onClick());
+    const reenableWrite = (
+      state.run.mock.calls[0]![0] as {
+        serverWrites: Array<{
+          environmentId: string;
+          patch: { sharedModelSetup?: { target?: { stamp: { updatedAt: string } } } };
+        }>;
+      }
+    ).serverWrites[0]!;
+    expect(
+      Date.parse(reenableWrite.patch.sharedModelSetup!.target!.stamp.updatedAt),
+    ).toBeGreaterThan(Date.parse("2099-01-01T00:00:00.000Z"));
+
+    // Excluded m3 with explicit target [M5, m4] alongside legacy m4 (target: undefined) still sees excluded card.
+    act(() => renderer?.unmount());
+    const m3ExcludedTarget = makeSharedTarget(
+      ["M5", "m4"],
+      { environmentId: "M5", label: "M5" },
+      { toISOString: () => "2026-12-08T15:05:00.000Z" },
+    );
+    const m3Excluded = applyServerSettingsPatch(withLanes([astra]), {
+      sharedModelSetup: { enabled: false, target: m3ExcludedTarget, clearSections: true },
+    });
+    state.environments = [machine("m3", m3Excluded), machine("m4", legacyM4)];
+    state.writable = new Set(["m3"]);
+    render("m3");
+    expect(text(renderer!.root)).toContain("This machine keeps its own model setup");
+    expect(button("Join shared setup")).toBeDefined();
+  });
+
+  it("disables Apply when no connected writable machine is in the chosen setup or recipients (1808)", () => {
+    state.environments = [
+      machine("M5", withLanes([fable])),
+      machine("m4", withLanes([neon])),
+      machine("m3", null),
+    ];
+    // M5 is writable, m4 is read-only, m3 is offline.
+    state.writable = new Set(["M5"]);
+    render("M5");
+
+    // Pick Start from m4 (read-only) and Choose machines -> check only m3 (offline): zero writable members.
+    act(() => state.pick!("m4"));
+    act(() => button("Choose machines").props.onClick());
+    act(() => checkboxOf("m3").props.onChange({ target: { checked: true } }));
+    expect(button("Share m4's setup with m3").props.disabled).toBe(true);
+
+    // Checking M5 (writable) enables Apply.
+    act(() => checkboxOf("M5").props.onChange({ target: { checked: true } }));
+    expect(button("Share m4's setup with M5 and m3").props.disabled).toBe(false);
   });
 });
 
@@ -517,4 +914,3 @@ describe("readable machine differences (1732)", () => {
     expect(text(byMachine("m1"))).not.toContain("Closest to this machine");
   });
 });
-
