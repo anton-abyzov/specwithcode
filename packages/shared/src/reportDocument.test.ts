@@ -163,6 +163,9 @@ describe("reportBlocker", () => {
       "**Blockers:** none for you right now. When the new deck ships, I'll ask you for two minutes.",
       "**Blockers:** none that need you. The app updates itself when a machine is idle.",
       "**Blockers:** none today; the scheduled retry is the next step.",
+      "**Blockers:**\n  - None for now.\n    - CI is still running.",
+      "## Blockers\n  - None for now.\n  - None yet.",
+      "**Blockers:** none (CI is running). The next step is the scheduled retry.",
     ]) {
       expect(reportBlocker(text)).toBeNull();
     }
@@ -196,6 +199,13 @@ describe("reportBlocker", () => {
       "**Blockers:** On M5: approve the redirect URI before merge. Status by track:\n- None for now (iOS)\n- None yet (Windows)",
       "**Blockers:** none (for now, but I need your call on AC-03).",
       "**Blockers:** none (for now — except the staging token).",
+      "**Blockers:**\n  - None for now.\n  - On M5: approve the redirect URI.",
+      "## Blockers\n  - None for now.\n  - On M5: approve the redirect URI.",
+      "**Blockers:**\n  - None for now.\n\n  - On M5: approve the redirect URI.",
+      "**Blockers:** none (CI is running), but I need your approval on AC-03.",
+      "**Blockers:** none (for you right now), but I need your call on AC-03.",
+      "**Blockers:** none (remaining), except the staging token.",
+      "**Blockers:** none (for you right now, but I need your call on AC-03).",
     ]) {
       expect(reportBlocker(text)).not.toBeNull();
     }

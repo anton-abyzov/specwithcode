@@ -416,11 +416,12 @@ const NO_BLOCKER = new RegExp(
 /**
  * What follows the opening clause when it takes the verdict back: `none right
  * now, but I need your call on AC-03` and `none (except the token)` name a
- * blocker after all. A qualifier may come first, in brackets or not: `none
- * (for now), but`, `none (for now, but`.
+ * blocker after all. Qualifiers and a bracketed note may come first: `none
+ * (for now), but`, `none (for you right now, but`, `none (CI is running), but`.
  */
+const NO_BLOCKER_BREAK = "[\\s.;:,!?()\\u2014\\u2013-]*";
 const NO_BLOCKER_TAKEN_BACK = new RegExp(
-  `^[\\s.;:,!?()\\u2014\\u2013-]*(?:${NO_BLOCKER_WHEN}[\\s.;:,!?()\\u2014\\u2013-]*)?(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from|yet|save for|barring|only)\\b`,
+  `^${NO_BLOCKER_BREAK}(?:(?:${NO_BLOCKER_WHEN}|${NO_BLOCKER_COUNT})${NO_BLOCKER_BREAK}){0,2}(?:\\([^)]*\\)${NO_BLOCKER_BREAK})?(?:but|except|however|though|although|unless|until|besides|other than|apart from|aside from|yet|save for|barring|only)\\b`,
   "i",
 );
 /** A list item's marker, with its indent. */
@@ -457,7 +458,9 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
       const labeled = labelOf(block);
       if (labeled) {
         if (part !== null) break;
-        if (BLOCKER_LABELS.test(labeled.label)) part = labeled.body ? [labeled.body] : [];
+        if (BLOCKER_LABELS.test(labeled.label)) {
+          part = labeled.body ? [withFirstLineIndent(block, labeled.body)] : [];
+        }
       } else if (part !== null) {
         part.push(block);
       }
@@ -488,6 +491,18 @@ export function reportBlockerVerdict(text: string): ReportBlockerVerdict | null 
 export function reportBlocker(text: string): string | null {
   const verdict = reportBlockerVerdict(text);
   return verdict?.kind === "open" ? verdict.text : null;
+}
+
+/**
+ * A labeled part's body with the indent of its first line put back when the
+ * body starts on its own line. The label reader trims it, and a list indented
+ * under `**Blockers:**` would otherwise read its second item as nested.
+ */
+function withFirstLineIndent(block: string, body: string): string {
+  const start = block.trimEnd().length - body.length;
+  if (start < 0) return body;
+  const indent = block.slice(block.lastIndexOf("\n", start - 1) + 1, start);
+  return /^[ \t]+$/.test(indent) ? indent + body : body;
 }
 
 /**
