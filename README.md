@@ -13,7 +13,7 @@
 
 <p align="center">Persi runs the coding agents you already use, Claude Code, Codex and Copilot, as one team on your own machines. Every project gets a coordinator: it hands out the work, can have a different model family review the result, and, with SpecWeave set up in the project, keeps the plan and the proof of done as files in your repository. The same app briefs you each morning on the mail that needs a reply and on your day, and sends only the replies you approve.</p>
 
-<p align="center"><sub>From the makers of <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a>.</sub></p>
+<p align="center"><sub>From the makers of <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a>. Website: <a href="https://persi.dev/">persi.dev</a>.</sub></p>
 
 <p align="center">
   <a href="https://github.com/anton-abyzov/specwithcode/releases/latest/download/SpecWithCode-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-000000?logo=apple&logoColor=white&style=for-the-badge" /></a>

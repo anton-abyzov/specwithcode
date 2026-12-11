@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><sub>来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。</sub></p>
+<p align="center"><sub>来自 <a href="https://github.com/anton-abyzov/specweave">SpecWeave</a> 的开发团队。官网：<a href="https://persi.dev/">persi.dev</a>。</sub></p>
 
 <p align="center"><a href="README.md">English</a> | 简体中文</p>
 
