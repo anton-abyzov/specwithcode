@@ -49,6 +49,7 @@ import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import { currentTeamRules } from "../../teamRules/TeamRules.ts";
 import { makeKeychainSecretStorage, unavailableKeychain } from "../keychainSecrets.ts";
 import * as SlackApi from "./SlackApi.ts";
+import * as SlackSendApproval from "./SlackSendApproval.ts";
 import {
   base64Url,
   buildSlackAuthorizationUrl,
@@ -1138,18 +1139,28 @@ export const layer = Layer.effect(SlackAccountService, make);
 /**
  * The `slack.*` handlers, registered apart from the rest of the WebSocket API
  * (see `WsSlackRpcGroup`); the group's middleware authorizes every call.
+ * Disconnect and Remove also drop the frozen send copies of the workspace that
+ * was signed in, so no card outlives the sign-in it was made under.
  */
 export const layerRpcHandlers = WsSlackRpcGroup.middleware(RpcInstrumentation).toLayer(
   Effect.gen(function* () {
     const service = yield* SlackAccountService;
+    const approvals = yield* SlackSendApproval.SlackSendApproval;
+    const forgettingCopies = (signOut: Effect.Effect<SlackStatus, SlackError>) =>
+      Effect.gen(function* () {
+        const teamId = (yield* service.status).workspace?.teamId ?? null;
+        const next = yield* signOut;
+        if (teamId !== null) yield* approvals.purgeWorkspace(teamId);
+        return next;
+      });
     return {
       [SLACK_RPC_METHODS.slackStatus]: () => service.status,
       [SLACK_RPC_METHODS.slackConfigureClient]: (input) => service.configureClient(input),
       [SLACK_RPC_METHODS.slackStartSignIn]: () => service.startSignIn,
       [SLACK_RPC_METHODS.slackCompleteSignIn]: (input) => service.completeSignIn(input),
       [SLACK_RPC_METHODS.slackSetProjectAccess]: (input) => service.setProjectAccess(input),
-      [SLACK_RPC_METHODS.slackDisconnect]: () => service.disconnect,
-      [SLACK_RPC_METHODS.slackRemove]: () => service.remove,
+      [SLACK_RPC_METHODS.slackDisconnect]: () => forgettingCopies(service.disconnect),
+      [SLACK_RPC_METHODS.slackRemove]: () => forgettingCopies(service.remove),
     };
   }),
 );
