@@ -649,7 +649,9 @@ const make = Effect.gen(function* () {
             title: row.title,
             workspaceRoot: row.workspaceRoot,
             inactive:
-              row.workspaceSettings?.archived === true || row.workspaceSettings?.paused === true,
+              row.workspaceSettings?.archived === true ||
+              row.workspaceSettings?.paused === true ||
+              projectCoordinatorIsFenced(row.workspaceSettings),
           },
           held.get(row.projectId) ?? [],
           ownNames,

@@ -313,6 +313,20 @@ const rows: ReadonlyArray<
     [],
   ],
   [
+    "R28 an archived project's title yields to a live project holding that repository",
+    "Fix the specwithcode build",
+    [
+      ...warm,
+      ownerCandidate(
+        { projectId: "p-old", title: "specwithcode", workspaceRoot: "/w/old", inactive: true },
+        [],
+        own,
+      ),
+    ],
+    ["specweave: specwithcode -> specwithcode, repository, exact"],
+    [],
+  ],
+  [
     "R27 a folder with an everyday name is not a name",
     "update the notes on the website",
     [...warm, candidate("Acme", "/w/acme/website"), candidate("Journal", "/w/acme/notes")],

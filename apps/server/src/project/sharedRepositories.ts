@@ -421,7 +421,17 @@ const better = (a: Hit, b: Hit) =>
 export function ownersNamedIn(text: string, candidates: ReadonlyArray<OwnerCandidate>): OwnerCheck {
   const words = wordsOf(text);
   if (words.first.size === 0) return { owners: [], ambiguous: [] };
-  const hits = hitsOf(words, candidates);
+  const found = hitsOf(words, candidates);
+  // An archived or paused project's own name yields to a live project that
+  // names the same word exactly, even as a repository it holds.
+  const liveExact = new Set(
+    found
+      .filter((hit) => hit.rank >= RANK.repository && candidates[hit.candidate]!.inactive !== true)
+      .map((hit) => hit.match.said),
+  );
+  const hits = found.filter(
+    (hit) => candidates[hit.candidate]!.inactive !== true || !liveExact.has(hit.match.said),
+  );
   // Per said, only the hits at its highest rank stay.
   const topRank = new Map<string, number>();
   for (const hit of hits)
