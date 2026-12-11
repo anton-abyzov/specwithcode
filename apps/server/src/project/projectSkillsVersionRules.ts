@@ -17,9 +17,18 @@ export const CLAUDE_ONLY_KEYS: ReadonlyArray<string> = [
   "context",
 ];
 
-/** True when a frontmatter line belongs to the value of the key above it. */
+/**
+ * True when a frontmatter line belongs to the value of the key above it:
+ * indented, a block list item, or the column-0 `]` or `}` that closes a
+ * multiline flow collection (optionally followed by spaces or a comment).
+ */
 function isContinuationLine(line: string): boolean {
-  return /^[ \t]/.test(line) || line === "-" || line.startsWith("- ");
+  return (
+    /^[ \t]/.test(line) ||
+    line === "-" ||
+    line.startsWith("- ") ||
+    /^[\]}][ \t]*(?:#.*)?$/.test(line)
+  );
 }
 
 /** A blank line or a column-0 YAML comment: neither ends a value block by itself. */

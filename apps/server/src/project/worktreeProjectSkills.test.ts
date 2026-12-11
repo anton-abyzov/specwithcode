@@ -369,6 +369,98 @@ describe("ensureWorktreeProjectSkills", () => {
     expect(result.linked).toEqual([]);
     expect(await NodeFSP.readdir(elsewhere)).toEqual([]);
   });
+
+  it("never follows a project skill, skill root or opt-out file out of the project", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    const shared = NodePath.join(project, ".agents", "skills");
+    await writeSkill(shared, "inside");
+    await writeSkill(NodePath.join(base, "outside"), "secret");
+    await NodeFSP.symlink(
+      NodePath.join(base, "outside", "secret"),
+      NodePath.join(shared, "escape"),
+    );
+    // Links that stay inside the project keep working.
+    await NodeFSP.mkdir(NodePath.join(project, ".claude", "skills"), { recursive: true });
+    await NodeFSP.symlink(
+      "../../.agents/skills/inside",
+      NodePath.join(project, ".claude", "skills", "alias"),
+    );
+    await NodeFSP.mkdir(NodePath.join(project, ".cursor"));
+    await NodeFSP.symlink("../.agents/skills", NodePath.join(project, ".cursor", "skills"));
+    // A whole skill root that leads out of the project.
+    await writeSkill(NodePath.join(base, "outside-skills"), "far");
+    await NodeFSP.mkdir(NodePath.join(project, ".gemini"));
+    await NodeFSP.symlink(
+      NodePath.join(base, "outside-skills"),
+      NodePath.join(project, ".gemini", "skills"),
+    );
+    // An opt-out file outside the project is never read.
+    await NodeFSP.writeFile(NodePath.join(base, "outside-opt-out"), "inside\n");
+    await NodeFSP.symlink(
+      NodePath.join(base, "outside-opt-out"),
+      NodePath.join(shared, ".no-worktree-links"),
+    );
+    const worktree = await setFolder(base);
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked.toSorted()).toEqual([
+      ".agents/skills/inside",
+      ".claude/skills/alias",
+      ".cursor/skills/inside",
+    ]);
+    expect(result.skipped).toEqual([
+      { path: ".agents/skills/escape", reason: "skill leads outside the project" },
+      { path: ".gemini/skills", reason: "skill root leads outside the project" },
+      // The same link seen through the in-project alias root.
+      { path: ".cursor/skills/escape", reason: "skill leads outside the project" },
+    ]);
+    await expect(NodeFSP.lstat(NodePath.join(worktree, ".gemini"))).rejects.toThrow();
+  });
+
+  it("never links over a tracked skill folder that is missing on disk", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await writeSkill(NodePath.join(project, ".claude", "skills"), "sw-a");
+    const app = NodePath.join(base, "app");
+    await repository(app);
+    await writeSkill(NodePath.join(app, ".claude", "skills"), "sw-a", "app-own");
+    commitAll(app);
+    const worktree = NodePath.join(base, "app-thread");
+    git(app, "worktree", "add", "-q", "-b", "thread", worktree);
+    await NodeFSP.rm(NodePath.join(worktree, ".claude", "skills", "sw-a"), { recursive: true });
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked).toEqual([]);
+    expect(result.skipped).toEqual([{ path: ".claude/skills/sw-a", reason: "tracked in git" }]);
+    await expect(
+      NodeFSP.lstat(NodePath.join(worktree, ".claude", "skills", "sw-a")),
+    ).rejects.toThrow();
+  });
+
+  it("skips a thread skill root that resolves to the thread folder itself", async () => {
+    const base = await scratch();
+    const project = NodePath.join(base, "project");
+    await writeSkill(NodePath.join(project, ".claude", "skills"), "one");
+    const app = NodePath.join(base, "app");
+    await repository(app);
+    await NodeFSP.mkdir(NodePath.join(app, ".claude"));
+    await NodeFSP.symlink("..", NodePath.join(app, ".claude", "skills"));
+    commitAll(app);
+    const worktree = NodePath.join(base, "app-thread");
+    git(app, "worktree", "add", "-q", "-b", "thread", worktree);
+
+    const result = await run({ projectRoot: project, worktree }, base);
+
+    expect(result.linked).toEqual([]);
+    expect(result.skipped).toEqual([
+      { path: ".claude/skills", reason: "skill root leads outside the thread folder" },
+    ]);
+    await expect(NodeFSP.lstat(NodePath.join(worktree, "one"))).rejects.toThrow();
+    await expect(NodeFSP.lstat(NodePath.join(worktree, ".gitignore"))).rejects.toThrow();
+  });
 });
 
 describe("linkProjectSkillsOnce", () => {
@@ -427,6 +519,31 @@ describe("linkProjectSkillsOnce", () => {
       yield* Effect.promise(() => writeSkill(NodePath.join(project, ".claude", "skills"), "two"));
       yield* linkProjectSkillsOnce(project, "/thread", fake);
       expect(calls).toHaveLength(3);
+    }),
+  );
+
+  it.effect("tries again after a pass that failed inside, such as a git failure", () =>
+    Effect.gen(function* () {
+      const base = yield* Effect.promise(scratch);
+      const project = NodePath.join(base, "project");
+      yield* Effect.promise(() => writeSkill(NodePath.join(project, ".agents", "skills"), "one"));
+      const worktree = yield* Effect.promise(() => setFolder(base));
+      let gitMissing = true;
+      const linked: string[][] = [];
+      const pass = async (input: WorktreeProjectSkillsInput) => {
+        const environment = environmentOf(base);
+        if (gitMissing) environment.PATH = NodePath.join(base, "no-bin");
+        const result = await ensureWorktreeProjectSkills({ ...input, environment });
+        linked.push([...result.linked]);
+        return result;
+      };
+      yield* linkProjectSkillsOnce(project, worktree, pass);
+      gitMissing = false;
+      yield* linkProjectSkillsOnce(project, worktree, pass);
+      expect(linked).toEqual([[], [".agents/skills/one"]]);
+      // A finished pass is remembered.
+      yield* linkProjectSkillsOnce(project, worktree, pass);
+      expect(linked).toHaveLength(2);
     }),
   );
 });

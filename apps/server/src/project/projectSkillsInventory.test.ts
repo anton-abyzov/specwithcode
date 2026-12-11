@@ -268,6 +268,9 @@ describe("skill file helpers", () => {
       "argument-hint: >\n  a folded\n  hint\n",
       "allowed-tools:\n  - Read\n\n  - Write\nmodel: opus\n",
       "allowed-tools:\n# tools\n  - Read\n",
+      // A flow collection that closes at column 0.
+      "allowed-tools: [\n  Read,\n  Write\n]\n",
+      "allowed-tools: {\n  a: Read\n}  # tools\nmodel: opus\n",
     ]) {
       const claude = clean.replace("version: 1.0.12\n", `version: 1.0.12\n${claudeOnly}`);
       assert.strictEqual(
