@@ -966,6 +966,8 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "slack-project-access",
     title: "Slack project access",
     to: "/settings/integrations",
+    // The project switches show only once a workspace is connected.
+    targetId: "slack",
     searchTerms: ["slack projects agents search read send approval switches"],
   },
   {

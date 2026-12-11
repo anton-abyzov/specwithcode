@@ -256,6 +256,19 @@ describe("Slack tab", () => {
     expect(container.querySelector('[data-testid="slack-projects"]')).not.toBeNull();
   });
 
+  it("keeps the workspace, its projects and Disconnect in reach while signing in again", async () => {
+    runtime.status = connected({
+      connectionState: "signing-in",
+      signIn: { authorizationUrl: "https://slack.com/oauth/v2/authorize?x=1", expiresAt: "" },
+    });
+    await render();
+    expect(container.querySelector('[data-testid="slack-setup"]')).toBeNull();
+    expect(container.querySelector('[data-testid="slack-workspace"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="slack-projects"]')).not.toBeNull();
+    expect(container.querySelector('input[aria-label="Address Slack sent you to"]')).not.toBeNull();
+    expect(button("Disconnect")).toBeDefined();
+  });
+
   it("locks every Slack control a team rule turns off, but not Disconnect or Remove", async () => {
     runtime.status = connected();
     runtime.teamRules = { status: "active", owner: "Acme", tools: { slack: false } };

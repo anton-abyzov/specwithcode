@@ -223,7 +223,8 @@ export function SlackSettingsPanel() {
   };
 
   const state = status?.connectionState ?? null;
-  const hasWorkspace = state === "connected" || state === "needs-sign-in";
+  // A workspace stays shown while signing in again, so its projects and Disconnect stay in reach.
+  const hasWorkspace = status?.workspace != null;
   const clientSaved = status?.clientId != null;
   const showClientInput = status !== null && (!clientSaved || replacingClient);
 
@@ -418,6 +419,11 @@ export function SlackSettingsPanel() {
               <span className="text-muted-foreground text-xs">
                 {tx("Slack asks you to allow the permissions, then sends you back here.")}
               </span>
+              {status.lastError ? (
+                <span role="alert" className="text-destructive-foreground text-xs">
+                  {status.lastError}
+                </span>
+              ) : null}
               <div>
                 <Button
                   size="sm"
@@ -527,7 +533,7 @@ export function SlackSettingsPanel() {
               </TeamRulesInert>
             </div>
           ) : null}
-          {status.lastError && state === "connected" ? (
+          {status.lastError && state !== "needs-sign-in" ? (
             <span className="text-destructive-foreground text-xs">{status.lastError}</span>
           ) : null}
         </div>
