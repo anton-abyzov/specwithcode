@@ -208,6 +208,7 @@ export const AntigravityDriver: ProviderDriver<AntigravitySettings, AntigravityD
           );
         const profile = yield* prepareAntigravityProfile({
           profileDirectory,
+          launcher: executable.launcher,
           baseEnv: processEnvironment,
           auth,
           userHome,

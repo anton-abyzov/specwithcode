@@ -161,7 +161,7 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
   const stagingReleased = yield* Deferred.make<void>();
   const requests: string[] = [];
   const validations: Array<{
-    executable: AntigravityInstallation.AntigravityExecutable;
+    executable: AntigravityInstallation.AntigravityBundleExecutable;
     version: string;
   }> = [];
   const installationFs = options.fileSystem ?? fs;
@@ -182,7 +182,10 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
     ...(options.useDefaultValidation
       ? {}
       : {
-          validate: (executable: AntigravityInstallation.AntigravityExecutable, version: string) =>
+          validate: (
+            executable: AntigravityInstallation.AntigravityBundleExecutable,
+            version: string,
+          ) =>
             Effect.sync(() => validations.push({ executable, version })).pipe(
               Effect.andThen(options.validate?.(executable, version) ?? Effect.void),
             ),
@@ -226,6 +229,11 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
   return { installation, fs, path, baseDir, requests, validations, stagingReleased };
 });
 
+const asBundle = (executable: AntigravityInstallation.AntigravityExecutable) => {
+  if (executable.launcher !== "bundle") throw new Error("Expected the bundle launcher.");
+  return executable;
+};
+
 const terminalState = (installation: AntigravityInstallation.AntigravityInstallation["Service"]) =>
   installation.changes.pipe(
     Stream.filter((state) => ["succeeded", "failed", "cancelled"].includes(state.phase)),
@@ -238,7 +246,7 @@ const expectPreviousRelease = Effect.fn("test.expectPreviousAntigravityRelease")
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const resolved = yield* installation.resolve();
+  const resolved = asBundle(yield* installation.resolve());
   expect(resolved.version).toBe(previousVersion);
   expect(resolved.managedVersionDirectory).toBe(
     path.join(installation.managedDirectory, "versions", previousReleaseId),
@@ -298,7 +306,7 @@ it.layer(NodeServices.layer)("Antigravity installation", (it) => {
         installedVersion: "fixture-new",
       });
       yield* Deferred.await(stagingReleased);
-      const selected = yield* installation.resolve();
+      const selected = asBundle(yield* installation.resolve());
       expect(selected).toMatchObject({ source: "managed", version: "fixture-new" });
       expect(path.dirname(selected.harnessPath)).toBe(path.dirname(selected.executablePath));
       expect(yield* fs.readFileString(selected.executablePath)).toBe(serverContents);
@@ -804,6 +812,75 @@ it.layer(NodeServices.layer)("Antigravity installation", (it) => {
       }),
   );
 
+  it.effect.skipIf(HostProcessPlatform.defaultValue() === "win32")(
+    "selects the Antigravity CLI only through a configured agy path and reads its version once",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs
+          .makeTempDirectoryScoped({ prefix: "studio-agy-cli-test-" })
+          .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
+        const binDirectory = path.join(baseDir, "bin");
+        const caskDirectory = path.join(baseDir, "cask");
+        const probes = path.join(baseDir, "probes.log");
+        const wrapper = path.join(caskDirectory, "agy");
+        const agy = path.join(binDirectory, "agy");
+        yield* fs.makeDirectory(binDirectory);
+        yield* fs.makeDirectory(caskDirectory);
+        yield* fs.writeFileString(
+          wrapper,
+          `#!/bin/sh\necho probe >> '${probes}'\necho ' 1.5.29 '\necho 'second line'\n`,
+          { mode: 0o755 },
+        );
+        yield* fs.symlink(wrapper, agy);
+        const { installation } = yield* makeHarness({ baseDir, previous: true });
+
+        const expected = {
+          launcher: "cli",
+          executablePath: agy,
+          source: "override",
+          version: "1.5.29",
+          managedVersionDirectory: null,
+        };
+        expect(yield* installation.resolve(agy)).toEqual(expected);
+        expect(yield* installation.resolve("agy", { PATH: binDirectory })).toEqual(expected);
+        expect((yield* fs.readFileString(probes)).trim().split("\n")).toHaveLength(1);
+
+        // An empty path keeps the bundle, even with agy on PATH.
+        expect(yield* installation.resolve(undefined, { PATH: binDirectory })).toMatchObject({
+          launcher: "bundle",
+          source: "managed",
+        });
+
+        // A CLI is never a managed directory: no lease, and removal leaves it alone.
+        const scope = yield* Scope.make();
+        yield* installation.acquire(agy).pipe(Scope.provide(scope));
+        yield* installation.remove([agy]);
+        yield* Scope.close(scope, Exit.void);
+        expect(yield* fs.exists(wrapper)).toBe(true);
+        expect(
+          yield* installation.resolve(undefined, { PATH: binDirectory }).pipe(Effect.flip),
+        ).toMatchObject({ operation: "resolve" });
+
+        // Other names still need the harness sibling.
+        const other = path.join(binDirectory, "gemini");
+        yield* fs.writeFileString(other, "#!/bin/sh\necho 1.0.0\n", { mode: 0o755 });
+        expect(yield* installation.resolve(other).pipe(Effect.flip)).toMatchObject({
+          operation: "resolve",
+        });
+
+        // A failing --version leaves the version unknown.
+        const broken = path.join(baseDir, "broken", "antigravity");
+        yield* fs.makeDirectory(path.dirname(broken));
+        yield* fs.writeFileString(broken, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+        expect(yield* installation.resolve(broken)).toMatchObject({
+          launcher: "cli",
+          version: null,
+        });
+      }),
+  );
+
   it.effect("keeps leased releases available while new sessions resolve the new release", () =>
     Effect.gen(function* () {
       const { installation, fs, stagingReleased } = yield* makeHarness({ previous: true });
@@ -828,7 +905,7 @@ it.layer(NodeServices.layer)("Antigravity installation", (it) => {
     () =>
       Effect.gen(function* () {
         const { installation, baseDir, fs, path } = yield* makeHarness({ previous: true });
-        const previous = yield* installation.resolve();
+        const previous = asBundle(yield* installation.resolve());
         yield* fs.remove(previous.harnessPath);
         const externalDirectory = path.join(baseDir, "external");
         yield* fs.makeDirectory(externalDirectory);

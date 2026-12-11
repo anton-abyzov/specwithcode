@@ -106,12 +106,13 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     yield* fs.chmod(executablePath, 0o755);
     yield* fs.chmod(harnessPath, 0o755);
     return {
+      launcher: "bundle",
       executablePath,
       harnessPath,
       source: "managed",
       version: name,
       managedVersionDirectory: directory,
-    } satisfies AntigravityInstallation.AntigravityExecutable;
+    } satisfies AntigravityInstallation.AntigravityBundleExecutable;
   });
 
   const first = yield* makeExecutable("runtime 'one");
