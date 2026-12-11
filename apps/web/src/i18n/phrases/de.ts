@@ -10,6 +10,7 @@ import { actionMachineDe } from "./actionMachine/de";
 import { coordinatorMessagesDe } from "./coordinatorMessages/de";
 import { providerSignInDe } from "./providerSignIn/de";
 import { limitHopsDe } from "./limitHops/de";
+import { slowHistoryDe } from "./slowHistory/de";
 import { installedPagesDe } from "./installedPages/de";
 import { guidedTourDe } from "./guidedTour/de";
 import { helperChatsDe } from "./helperChats/de";
@@ -53,6 +54,7 @@ export const de: PhraseCatalog = {
   ...coordinatorMessagesDe,
   ...providerSignInDe,
   ...limitHopsDe,
+  ...slowHistoryDe,
   ...installedPagesDe,
   ...guidedTourDe,
   ...helperChatsDe,

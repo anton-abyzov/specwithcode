@@ -131,10 +131,14 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
     [app.attachmentId, app.title, turnItems],
   );
   const [waitedTooLong, setWaitedTooLong] = useState(false);
+  // The wait starts again once the page is found, so a page that a slow
+  // machine sent late still gets its own time to load.
+  const pageFound = page !== null;
   useEffect(() => {
+    setWaitedTooLong(false);
     const timer = window.setTimeout(() => setWaitedTooLong(true), THREAD_WAIT_LIMIT_MS);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [pageFound]);
   // The thread arrives as its newest window; a page published long ago may sit
   // in older history, so page back to the start of the thread before calling it gone.
   const history = useThreadHistory(threadRef);
@@ -169,6 +173,7 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
       .catch(() => setHistoryFailed(true))
       .finally(() => setHistoryPages((pages) => pages + 1));
   }, [canPageBack, history.loading, historyPages, loadEarlier, threadRef]);
+  const olderHistoryPending = canPageBack || (page === null && history.loading);
   const state = artifactAppViewState({
     install: app,
     routeInstallId: app.installId,
@@ -179,8 +184,9 @@ function InstalledPageWindow({ app }: { readonly app: DesktopArtifactApp }) {
     threadDeleted: threadShell?.deletedAt != null,
     threadStatus,
     pageFound: page !== null,
-    olderHistoryPending: canPageBack || (page === null && history.loading),
-    waitedTooLong,
+    olderHistoryPending,
+    // A slow machine retries an older page for up to about 90 s; wait it out.
+    waitedTooLong: waitedTooLong && !olderHistoryPending,
   });
   // What the shell says the version in this window may do; null until it has answered.
   const [permissions, setPermissions] = useState<DesktopArtifactAppPermissions | null>(null);

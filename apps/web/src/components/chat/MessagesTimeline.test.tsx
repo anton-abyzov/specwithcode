@@ -514,6 +514,26 @@ describe("MessagesTimeline", () => {
       markup.indexOf("Load earlier steps"),
     );
     expect(markup.indexOf("Load earlier steps")).toBeLessThan(markup.indexOf("Latest step"));
+
+    // A late page from a busy machine: the steps stay and the row says so (1582).
+    const slowMarkup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        timelineEntries={[promptEntry, step]}
+        historyControls={{
+          hasMoreHistory: true,
+          loading: true,
+          slow: true,
+          error: null,
+          onLoadEarlier: () => {},
+          windowTurnStartKey: "thread-1:item-prompt",
+        }}
+      />,
+    );
+    expect(slowMarkup).toContain("Loading earlier steps…");
+    expect(slowMarkup).toContain("The machine is slow to answer. Still loading…");
+    expect(slowMarkup).toContain("Latest step");
+    expect(slowMarkup).not.toContain("timed out");
   });
 
   it("treats the follow re-arm band above the content bottom as the live edge", async () => {
