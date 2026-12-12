@@ -93,6 +93,7 @@ export const WorkGrantPolicyRecord = Schema.Struct({
 export type WorkGrantPolicyRecord = typeof WorkGrantPolicyRecord.Type;
 
 export const WorkOriginRecord = Schema.Struct({
+  singleHop: Schema.optionalKey(Schema.Literal(true)),
   threadId: Schema.String,
   coordinatorEnvironmentId: Schema.String,
   path: Schema.Array(Schema.String),
@@ -118,7 +119,7 @@ export class WorkGrantsError extends Schema.TaggedError<WorkGrantsError>()("Work
 }) {
   override get message(): string {
     return this.reason === "reapproval_required"
-      ? "Approve this device again in SpecWithCode."
+      ? "Approve this device again in Persi."
       : this.reason === "ended"
         ? "This machine's time limit here ended. Allow it again with a new time limit."
         : this.reason === "unknown_grant"
@@ -296,6 +297,39 @@ export const withOwnRoutines = (
         routinesSettledAt: now,
         // Already on by the owner's choice: nothing was granted by itself.
         ...(record.routines === true ? {} : { routinesAutoGranted: true }),
+        updatedAt: now,
+      }
+    : record;
+
+/**
+ * A coordinator that holds this machine's management pairing is a machine of
+ * the same owner, even if an older join or a corrected policy left it marked
+ * as "other". Normalize it to the owner's full, renewable grant.
+ */
+export const withOwnIdentity = (
+  record: WorkGrantPolicyRecord,
+  managers: ReadonlySet<string>,
+  now: string,
+): WorkGrantPolicyRecord =>
+  !record.legacy &&
+  managers.has(record.coordinatorEnvironmentId) &&
+  (record.owner !== "self" ||
+    record.projects.kind !== "all" ||
+    record.accounts.kind !== "all" ||
+    record.revokedAt !== null ||
+    (record.endsAt !== undefined && record.endsAt !== null) ||
+    record.interruptAt !== null ||
+    record.interruptedAt !== null)
+    ? {
+        ...record,
+        owner: "self",
+        projects: { kind: "all" },
+        accounts: { kind: "all" },
+        revokedAt: null,
+        endsAt: null,
+        interruptAt: null,
+        interruptedAt: null,
+        principalPending: true,
         updatedAt: now,
       }
     : record;
@@ -504,8 +538,9 @@ export const make = Effect.gen(function* () {
           (current) => {
             at = now;
             const changed = change(current);
-            const next = withOwnRoutines(changed, managing, isoOf(now));
-            upgraded = next !== changed;
+            const normalized = withOwnIdentity(changed, managing, isoOf(now));
+            const next = withOwnRoutines(normalized, managing, isoOf(now));
+            upgraded = next !== normalized;
             return next;
           },
           managing,
@@ -556,6 +591,7 @@ export const make = Effect.gen(function* () {
               coordinatorEnvironmentId: EnvironmentId.make(found.coordinatorEnvironmentId),
               path: found.path.map((entry) => EnvironmentId.make(entry)),
               hops: found.hops,
+              ...(found.singleHop ? { singleHop: true } : {}),
             } satisfies WorkOrigin;
         }
         return undefined;
@@ -574,6 +610,7 @@ export const make = Effect.gen(function* () {
           coordinatorEnvironmentId: origin.coordinatorEnvironmentId,
           path: [...origin.path],
           hops: origin.hops,
+          ...(origin.singleHop ? { singleHop: true as const } : {}),
           recordedAt: isoOf(now),
         },
       ].slice(-MAX_ORIGINS);

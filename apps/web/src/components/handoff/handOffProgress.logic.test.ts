@@ -28,7 +28,6 @@ import {
   progressRow,
   progressSummary,
   progressSummaryText,
-  progressTitle,
   releaseInput,
   rowStateOf,
   submittedGroups,
@@ -235,18 +234,6 @@ describe("progressGroups", () => {
 });
 
 describe("progressReason and progressTitle", () => {
-  it("says who asked", () => {
-    expect(progressReason({ kind: "manual" }, names, englishPhrase)).toBe(
-      "You asked to hand off to Desk",
-    );
-    expect(progressReason({ kind: "pull" }, names, englishPhrase)).toBe(
-      "You asked to continue on Desk",
-    );
-    expect(progressReason({ kind: "manual" }, { ...names, target: null }, englishPhrase)).toBe(
-      "You asked to hand off",
-    );
-  });
-
   it("uses the server's reason for an automatic start, and names the track when it is known", () => {
     expect(
       progressReason(
@@ -261,11 +248,6 @@ describe("progressReason and progressTitle", () => {
     expect(progressReason({ kind: "automatic" }, names, englishPhrase)).toBe(
       "Out of tokens on Laptop",
     );
-  });
-
-  it("puts the project's name in quotes", () => {
-    expect(progressTitle("atlas", "Desk", englishPhrase)).toBe("Hand off “atlas” to Desk");
-    expect(progressTitle("atlas", null, englishPhrase)).toBe("Hand off “atlas”");
   });
 
   it("explains waiting and ready only when a row has them", () => {

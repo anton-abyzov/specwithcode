@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import { describe, expect } from "@effect/vitest";
 import {
+  RunId,
   ThreadId,
   type OrchestrationV2ThreadShell,
   type TerminalSummary,
@@ -9,6 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type * as FileSystem from "effect/FileSystem";
+import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 
 import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
@@ -16,7 +18,14 @@ import { createWorktreeSet, resolveWorktreeSetRepositories } from "./git/worktre
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { pruneStagedDependencyInstalls } from "./worktreeCleanupRemoval.ts";
 import { reflogOnlyCommits } from "./worktreeCleanupSweep.ts";
-import { at, HOUR_MS, NOW_MS, sweepFixture, sweepTest } from "./worktreeCleanupSweep.testkit.ts";
+import {
+  at,
+  DAY_MS,
+  HOUR_MS,
+  NOW_MS,
+  sweepFixture,
+  sweepTest,
+} from "./worktreeCleanupSweep.testkit.ts";
 import { worktreeSetManifestPath } from "./worktreeSet.ts";
 
 type Fixture = Effect.Success<typeof sweepFixture>;
@@ -565,7 +574,9 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
           shell: { latestRunCompletedAt: at(-72 * HOUR_MS) },
         });
 
-        // A settled parent with a still-open sub-chat on the same folder vetoes dependency pruning.
+        // A settled parent with an open sub-chat whose run is still in progress
+        // (its stored run, not its shell, says so) vetoes dependency pruning.
+        // An open sub-chat that is idle no longer does.
         const withOpenSub = yield* f.addWorktree("dep-open-subchat");
         yield* f.commit(withOpenSub, "local.txt");
         yield* f.fs.makeDirectory(f.path.join(withOpenSub, "node_modules", "dep"), {
@@ -587,6 +598,7 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
           folder: withOpenSub,
           branch: "dep-open-subchat",
           state: "open",
+          run: "running",
           shell: {
             latestRunCompletedAt: at(-72 * HOUR_MS),
             lineage: {
@@ -828,6 +840,235 @@ describe("the worktree sweep keeps what it cannot prove safe", () => {
         ).toBe(true);
         const pkgBEntries = yield* f.fs.readDirectory(f.path.join(multiFolder, "packages", "b"));
         expect(pkgBEntries.some((name) => name.startsWith(".specwithcode-prune-"))).toBe(false);
+      }),
+  );
+});
+
+describe("finished chats left alone for a week", () => {
+  /** A chat whose last run ended `quietMs` ago: finished when it completed. */
+  const lastRun = (status: "completed" | "failed", quietMs: number) => ({
+    status,
+    latestRunId: RunId.make("run-1"),
+    latestRunCompletedAt: at(-quietMs),
+    createdAt: at(-quietMs),
+  });
+
+  sweepTest(
+    "removes a finished chat's pushed folder after 7 quiet days, and nothing open, recent or unsaved",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        // Its pull request is open, so the merged rule never applies.
+        f.hooks.pullRequest = () => "open";
+        const week = 7 * DAY_MS + HOUR_MS;
+        const add = Effect.fn("test.addFinished")(function* (
+          name: string,
+          status: "completed" | "failed",
+          quietMs: number,
+        ) {
+          const folder = yield* f.addWorktree(name);
+          yield* f.commit(folder, `${name}.txt`);
+          yield* f.run(folder, ["push", "origin", name]);
+          yield* f.addChat({
+            id: name,
+            folder,
+            branch: name,
+            state: "open",
+            shell: lastRun(status, quietMs),
+          });
+          return folder;
+        });
+        const pushed = yield* add("week-pushed", "completed", week);
+        const sixDays = yield* add("six-days", "completed", 6 * DAY_MS);
+        const failed = yield* add("week-failed", "failed", week);
+        const unpushed = yield* add("week-unpushed", "completed", week);
+        yield* f.commit(unpushed, "local.txt");
+        const edited = yield* add("week-edited", "completed", week);
+        yield* f.fs.writeFileString(f.path.join(edited, "week-edited.txt"), "edit\n");
+        const untracked = yield* add("week-untracked", "completed", week);
+        yield* f.fs.writeFileString(f.path.join(untracked, "notes.md"), "draft\n");
+        const stashed = yield* add("week-stashed", "completed", week);
+        yield* f.fs.writeFileString(f.path.join(stashed, "week-stashed.txt"), "stash me\n");
+        yield* f.run(stashed, ["stash", "push", "-m", "keep this"]);
+        // An idle open sub-chat (its last run failed) keeps its parent's folder too.
+        const withSub = yield* add("week-sub", "completed", week);
+        yield* f.addChat({
+          id: "week-sub-review",
+          folder: withSub,
+          branch: "week-sub",
+          state: "open",
+          parent: "week-sub",
+          shell: lastRun("failed", week),
+        });
+
+        const result = yield* f.sweep("apply");
+        expect(
+          f.reasons(result.items, [
+            pushed,
+            sixDays,
+            failed,
+            unpushed,
+            edited,
+            untracked,
+            stashed,
+            withSub,
+          ]),
+        ).toEqual([
+          "remove:inactive",
+          "keep:open",
+          "keep:open",
+          "keep:unpushed",
+          "keep:changes",
+          // Git status counts a new file as a change.
+          "keep:changes",
+          "keep:stash",
+          "keep:open",
+        ]);
+        expect(f.itemOf(result.items, pushed)?.detail).toContain("its work is pushed");
+        expect(f.removed).toEqual([pushed]);
+        // The branch stays, so the chat gets its folder back when it resumes.
+        expect((yield* f.run(f.repo, ["rev-parse", "--verify", "week-pushed"])).exitCode).toBe(0);
+      }),
+  );
+});
+
+describe("a sweep limited to removals or to dependencies", () => {
+  sweepTest(
+    "removes no folder when asked for dependencies, and prunes none when asked for removals",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "node_modules/\n",
+        );
+        // Resolved and pushed: the sweep would remove it.
+        const done = yield* f.addWorktree("only-done");
+        yield* f.addChat({ id: "only-done", folder: done, branch: "only-done", state: "settled" });
+        // Kept for its unpushed commit, idle for days: the sweep would prune its installs.
+        const kept = yield* f.addWorktree("only-kept");
+        yield* f.commit(kept, "local.txt");
+        yield* f.fs.makeDirectory(f.path.join(kept, "node_modules", "dep"), { recursive: true });
+        yield* f.fs.writeFileString(f.path.join(kept, "node_modules", "dep", "index.js"), "1");
+        yield* f.addChat({ id: "only-kept", folder: kept, branch: "only-kept", state: "settled" });
+
+        // Every keep of an apply sweep is logged at info with its reason (AC-07).
+        const keptLogs: Array<Record<string, unknown>> = [];
+        const captureKeeps = Logger.layer(
+          [
+            Logger.make(({ logLevel, message }) => {
+              const [text, fields] = Array.isArray(message) ? message : [message];
+              if (logLevel === "Info" && text === "storage cleanup kept worktree")
+                keptLogs.push(fields as Record<string, unknown>);
+            }),
+          ],
+          { mergeWithExisting: false },
+        );
+        const removals = yield* f
+          .sweep("apply", { only: "removals" })
+          .pipe(Effect.provide(captureKeeps));
+        expect(keptLogs.find((log) => log.folder === kept)).toMatchObject({
+          reason: "unpushed",
+          dependencies: "Dependency pruning was not requested.",
+        });
+        expect(f.reasons(removals.items, [done, kept])).toEqual([
+          "remove:resolved",
+          "keep:unpushed",
+        ]);
+        expect(removals.removed.map((entry) => entry.path)).toEqual([done]);
+        expect(yield* f.fs.exists(f.path.join(kept, "node_modules", "dep", "index.js"))).toBe(true);
+
+        const again = yield* f.addWorktree("only-again");
+        yield* f.addChat({
+          id: "only-again",
+          folder: again,
+          branch: "only-again",
+          state: "settled",
+        });
+        const dependencies = yield* f
+          .sweep("apply", { only: "dependencies" })
+          .pipe(Effect.provide(captureKeeps));
+        expect(keptLogs.find((log) => log.folder === again)).toMatchObject({
+          reason: "no-rule",
+          detail: "Removals were not requested.",
+        });
+        expect(dependencies.removed).toEqual([]);
+        // Its item says keep, so no caller counts the folder as freed.
+        expect(f.reasons(dependencies.items, [again])).toEqual(["keep:no-rule"]);
+        expect(yield* f.fs.exists(again)).toBe(true);
+        expect(yield* f.fs.exists(f.path.join(kept, "node_modules"))).toBe(
+          HostProcessPlatform.defaultValue() === "win32",
+        );
+      }),
+  );
+});
+
+describe("generated build output", () => {
+  sweepTest(
+    "removes an iOS worktree whose only ignored files are generated, and keeps one with evidence in build/",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* sweepFixture;
+        yield* f.fs.writeFileString(
+          f.path.join(f.repo, ".git", "info", "exclude"),
+          "DerivedData/\n.build/\n.gradle/\nGenerated/\n*.xcodeproj/\nbuild/\n/Info.plist\n",
+        );
+        const seed = (folder: string) =>
+          Effect.gen(function* () {
+            for (const [file, text] of [
+              ["DerivedData/App/Build/Products/App.app/App", "bin"],
+              ["DerivedData/App/Build/Intermediates/Assets.car/icon.png", "png"],
+              [".build/debug/App", "bin"],
+              [".gradle/8.10/checksums/checksums.lock", "lock"],
+              ["Generated/Strings.swift", "enum L {}"],
+              ["App.xcodeproj/project.pbxproj", "{}"],
+              // XcodeGen writes it beside the project.
+              ["Info.plist", "<plist/>"],
+              ["build/Release/App.o", "obj"],
+              // xcodebuild -derivedDataPath build, and Gradle's resource intermediates.
+              ["build/Build/Products/Debug-iphonesimulator/App.app/AppIcon60x60@2x.png", "png"],
+              ["build/intermediates/merged_res/debug/drawable/logo.png", "png"],
+            ] as const) {
+              yield* f.fs.makeDirectory(f.path.dirname(f.path.join(folder, file)), {
+                recursive: true,
+              });
+              yield* f.fs.writeFileString(f.path.join(folder, file), text);
+            }
+          });
+        const clean = yield* f.addWorktree("ios-clean");
+        yield* seed(clean);
+        const shot = yield* f.addWorktree("ios-shot");
+        yield* seed(shot);
+        yield* f.fs.writeFileString(f.path.join(shot, "build", "evidence.png"), "png");
+        const results = yield* f.addWorktree("ios-results");
+        yield* seed(results);
+        yield* f.fs.makeDirectory(f.path.join(results, "build", "Run.xcresult", "Data"), {
+          recursive: true,
+        });
+        yield* f.fs.writeFileString(
+          f.path.join(results, "build", "Run.xcresult", "Data", "data.0"),
+          "x",
+        );
+        const secret = yield* f.addWorktree("ios-secret");
+        yield* seed(secret);
+        yield* f.fs.writeFileString(f.path.join(secret, "Generated", "api-token.json"), "{}");
+        for (const [id, folder] of [
+          ["ios-clean", clean],
+          ["ios-shot", shot],
+          ["ios-results", results],
+          ["ios-secret", secret],
+        ] as const)
+          yield* f.addChat({ id, folder, branch: id, state: "settled" });
+
+        const result = yield* f.sweep("apply");
+        expect(f.reasons(result.items, [clean, shot, results, secret])).toEqual([
+          "remove:resolved",
+          "keep:media",
+          "keep:media",
+          "keep:ignored-files",
+        ]);
+        expect(f.removed).toEqual([clean]);
+        expect(yield* f.fs.readFileString(f.path.join(shot, "build", "evidence.png"))).toBe("png");
       }),
   );
 });

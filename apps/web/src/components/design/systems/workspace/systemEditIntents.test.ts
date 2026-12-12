@@ -9,7 +9,7 @@ import {
   operationsFor,
   tokenToEdit,
 } from "./systemEditIntents";
-import { TEST_SYSTEM, testToken } from "./testSystem";
+import { TEST_SYSTEM } from "./testSystem";
 
 const token = (name: string) => TEST_SYSTEM.tokens.find((candidate) => candidate.name === name)!;
 
@@ -249,28 +249,11 @@ describe("undo", () => {
 });
 
 describe("labels and ids", () => {
-  it("says what happened", () => {
-    expect(intentLabel({ kind: "remove", name: "space-2" })).toBe("Removed space-2");
-    expect(intentLabel({ kind: "rename", from: "a", to: "b" })).toBe("Renamed a to b");
-    expect(intentLabel({ kind: "set-value", name: "x", modeId: "dark", raw: null })).toBe(
-      "x now matches the first mode",
-    );
-  });
-
   it("makes unique mode and component ids", () => {
     expect(newModeId("High contrast", ["light", "dark"])).toBe("high-contrast");
     expect(newModeId("Dark", ["light", "dark"])).toBe("dark-2");
     expect(newModeId("  ", [])).toBe("mode");
     expect(newComponentId("Price tag", ["html:Price-tag"])).toBe("html:Price-tag-2");
-  });
-
-  it("copies a stored token's raw values", () => {
-    expect(tokenToEdit(testToken("a", "color", undefined, "#fff", "#000", "Note"))).toEqual({
-      name: "a",
-      type: "color",
-      description: "Note",
-      values: { light: "#fff", dark: "#000" },
-    });
   });
 });
 

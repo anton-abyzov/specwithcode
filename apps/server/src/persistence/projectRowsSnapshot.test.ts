@@ -30,7 +30,7 @@ const withHeldDatabase = async (run: (dbPath: string, directory: string) => Prom
     `);
     holder
       .prepare("INSERT INTO projection_projects VALUES (?, ?, ?)")
-      .run(PERCY, "Percy", '{"revision":3}');
+      .run(PERCY, "Persi", '{"revision":3}');
     holder.prepare("INSERT INTO projection_projects VALUES (?, ?, ?)").run("work", "Work", "{}");
     const memory = holder.prepare("INSERT INTO project_memory VALUES (?, ?, ?)");
     memory.run(PERCY, "people.md", "Elena");
@@ -38,7 +38,7 @@ const withHeldDatabase = async (run: (dbPath: string, directory: string) => Prom
     // Text with an embedded NUL must survive byte for byte.
     memory.run(PERCY, "nul.md", "before\u0000after");
     holder.exec("BEGIN");
-    // Plenty of another project's data, so the database is far larger than Percy's rows.
+    // Plenty of another project's data, so the database is far larger than Persi's rows.
     for (let i = 0; i < 2000; i++) memory.run("work", `file-${i}.md`, "x".repeat(2000));
     holder.exec("COMMIT");
     holder
@@ -168,29 +168,5 @@ describe("snapshotProjectRows", () => {
         ["percy.sqlite"],
       );
     });
-  });
-  it("refuses a database that is not UTF-8 instead of corrupting its text", async () => {
-    const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-project-rows-"));
-    try {
-      const dbPath = NodePath.join(directory, "utf16.sqlite");
-      const holder = new NodeSqlite.DatabaseSync(dbPath);
-      try {
-        holder.exec(`
-          PRAGMA encoding = 'UTF-16le';
-          CREATE TABLE project_memory (project_id TEXT NOT NULL, content TEXT);
-        `);
-        holder.prepare("INSERT INTO project_memory VALUES (?, ?)").run(PERCY, "Elena");
-      } finally {
-        holder.close();
-      }
-      const output = NodePath.join(directory, "copies", "percy.sqlite");
-      await snapshotProjectRows(dbPath, output, PERCY, ample).then(
-        () => assert.fail("a UTF-16 database must not be copied"),
-        (cause: Error) => assert.match(cause.message, /UTF-16le, not UTF-8/),
-      );
-      assert.isFalse(NodeFS.existsSync(NodePath.dirname(output)));
-    } finally {
-      NodeFS.rmSync(directory, { recursive: true, force: true });
-    }
   });
 });

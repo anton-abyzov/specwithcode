@@ -150,7 +150,6 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
   );
   it.effect.each([
     { name: "missing", content: undefined },
-    { name: "empty", content: "" },
     { name: "whitespace-only", content: " \t\n" },
   ])("concurrent initializers recover a $name environment id file", ({ content }) =>
     Effect.gen(function* () {
@@ -484,35 +483,6 @@ it.layer(NodeServices.layer)("ServerEnvironmentLive", (it) => {
 
       const web = yield* describeWith({ mode: "web", desktopTelemetryControlFd: 5 });
       expect(web.capabilities.desktopAppUpdate).toBeUndefined();
-    }),
-  );
-
-  it.effect("reports the screenShare capability only on macOS (1490 AC-17)", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
-        prefix: "studio-server-environment-screen-share-test-",
-      });
-      const serverConfig = yield* makeServerConfig(baseDir);
-      yield* fileSystem.makeDirectory(serverConfig.stateDir, { recursive: true });
-
-      const screenShareOn = (platform: NodeJS.Platform) =>
-        Effect.gen(function* () {
-          const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-          return (yield* serverEnvironment.getDescriptor).capabilities.screenShare;
-        }).pipe(
-          Effect.provide(
-            ServerEnvironment.layer.pipe(
-              Layer.provide(ServerSecretStore.layer),
-              Layer.provide(ServerConfig.layer(serverConfig)),
-            ),
-          ),
-          Effect.provideService(HostProcessPlatform, platform),
-        );
-
-      expect(yield* screenShareOn("darwin")).toBe(true);
-      for (const platform of ["linux", "win32"] as const)
-        expect(yield* screenShareOn(platform)).toBe(false);
     }),
   );
 

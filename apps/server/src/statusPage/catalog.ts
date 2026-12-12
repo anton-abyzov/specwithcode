@@ -143,7 +143,7 @@ export type TailscaleState =
   | { readonly state: "unavailable" };
 
 /**
- * SpecWithCode Connect on this Mac. `managed` runs a tunnel for phone and
+ * Persi Connect on this Mac. `managed` runs a tunnel for phone and
  * browser access; `publish_only` only publishes agent activity. `tunnel` is
  * the connector's runtime state, `unknown` when this process cannot see it.
  */
@@ -421,7 +421,7 @@ export function buildStatusServices(input: StatusInputs): ReadonlyArray<BuiltSer
     level: levelOf(localComponents),
     detail: detailOf(
       localComponents,
-      `SpecWithCode ${input.serverVersion} · up ${formatDuration(input.now - input.startedAt)}`,
+      `Persi ${input.serverVersion} · up ${formatDuration(input.now - input.startedAt)}`,
     ),
     source: "This machine",
     sourceUrl: null,
@@ -518,7 +518,7 @@ export function buildStatusServices(input: StatusInputs): ReadonlyArray<BuiltSer
           ? "degraded"
           : "major_outage";
     const detail = dormant
-      ? `Offline for ${formatDuration(input.now - offlineSince)}; not counted in the overall status. Remove it in Settings, Machines, if it is gone for good.`
+      ? `Offline for ${formatDuration(input.now - offlineSince)}; not counted in the overall status. Remove it in Settings > Machines if it is gone for good.`
       : machine.status === "reachable"
         ? `Reachable at ${machine.url}`
         : machine.status === "identity-mismatch"
@@ -611,7 +611,7 @@ export function buildStatusServices(input: StatusInputs): ReadonlyArray<BuiltSer
     services.push({
       id: "connect",
       group: "machines",
-      name: "SpecWithCode Connect",
+      name: "Persi Connect",
       level: levelOf(connectComponents),
       detail: detailOf(connectComponents, linkDetail),
       source: "This machine",

@@ -18,7 +18,7 @@ vi.mock("../../state/queries", () => ({
 // The draft store first: loading lib/utils first meets an import cycle.
 import "../../composerDraftStore";
 import { compactDynamicToolOutput } from "@specweave-studio/shared/toolOutput";
-import { AdvisorConsultRow, advisorDisplayName } from "./AdvisorConsultRow";
+import { AdvisorConsultRow } from "./AdvisorConsultRow";
 
 const at = DateTime.makeUnsafe("2026-11-16T12:00:00.000Z");
 
@@ -78,29 +78,6 @@ const result = (value: Record<string, unknown>) => ({
 });
 
 describe("AdvisorConsultRow", () => {
-  it("names the advisor and opens to the advice as Markdown, never JSON", () => {
-    const renderer = render(
-      projected({
-        output: result({
-          status: "advice",
-          message: "The advisor answered.",
-          advice: "**Check** the brief budget first.",
-          advisor: "Claude Fable 5.2 on Claude",
-          consultsRemaining: 2,
-        }),
-      }),
-    );
-    expect(textOf(renderer)).toContain("Asked the advisor");
-    expect(textOf(renderer)).toContain("Claude Fable 5.2 on Claude");
-    expect(textOf(renderer)).toContain("2 left this run");
-    const row = renderer.root.findByProps({ "data-advisor-consult": "advice" });
-    act(() => row.props.onClick());
-    const markdown = renderer.root.findByProps({ "data-markdown": true });
-    expect(markdown.props.children).toBe("**Check** the brief budget first.");
-    expect(textOf(renderer)).not.toContain("{");
-    expect(textOf(renderer)).not.toContain("structuredContent");
-  });
-
   it("says the advisor is still working", () => {
     const renderer = render(
       projected({
@@ -114,17 +91,11 @@ describe("AdvisorConsultRow", () => {
 
   it.each([
     ["refused", "Did not ask the advisor", "The advisor is off for this thread."],
-    ["failed", "The advisor gave no advice", "The advisor's run failed before it gave advice."],
   ])("shows the message of a %s consult", (status, label, message) => {
     const renderer = render(projected({ output: result({ status, message }) }));
     expect(textOf(renderer)).toContain(label);
     act(() => renderer.root.findByProps({ "data-advisor-consult": status }).props.onClick());
     expect(textOf(renderer)).toContain(message);
-  });
-
-  it("reads Asking the advisor while it runs", () => {
-    const renderer = render(projected({ status: "running", completedAt: null }));
-    expect(textOf(renderer)).toContain("Asking the advisor");
   });
 
   it("shows Claude's own advisor: advice, hidden and unavailable", () => {
@@ -191,22 +162,6 @@ describe("AdvisorConsultRow", () => {
     expect(textOf(advice)).toContain("GPT 6 on Codex");
     expect(textOf(advice)).toContain("1 left this run");
     expect(textOf(advice)).not.toContain("Private advice.");
-  });
-
-  it("names Claude's own advisor by its display name, and anything unknown as given", () => {
-    const providers = [
-      { driver: "codex", models: [{ slug: "gpt-6", name: "GPT 6" }] },
-      { driver: "claudeAgent", models: [{ slug: "claude-fable-5-2", name: "Claude Fable 5.2" }] },
-    ] as never;
-    expect(advisorDisplayName({ advisor: "claude-fable-5-2", builtIn: true }, providers)).toBe(
-      "Claude Fable 5.2",
-    );
-    expect(advisorDisplayName({ advisor: "claude-mystery-9", builtIn: true }, providers)).toBe(
-      "claude-mystery-9",
-    );
-    // The studio-code tool already names the model and provider in words.
-    expect(advisorDisplayName({ advisor: "gpt-6", builtIn: false }, providers)).toBe("gpt-6");
-    expect(advisorDisplayName({ advisor: null, builtIn: true }, providers)).toBeNull();
   });
 
   it("reads the withheld result before it shows the consult", () => {

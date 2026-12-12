@@ -329,35 +329,6 @@ describe("Personal routines", () => {
       model: "fixture",
     });
   });
-  it("names each routine's thread and opens the one it has", async () => {
-    state.tasks = [
-      {
-        id: "own",
-        projectId: "project",
-        title: "SEO watch",
-        enabled: true,
-        schedule: { type: "manual" },
-        ownThread: true,
-        threadId: null,
-      },
-      {
-        id: "worker",
-        projectId: "project",
-        title: "CI wake",
-        enabled: true,
-        schedule: { type: "manual" },
-        threadId: "worker-thread",
-      },
-    ];
-    await render(true, false, true);
-    expect(container.textContent).toContain("Own thread");
-    await click("Open thread");
-    expect(openThread).toHaveBeenCalledWith("worker-thread", "host");
-  });
-  it("offers no templates outside a personal project", async () => {
-    await render();
-    expect(container.textContent).not.toContain("Start from a template");
-  });
 });
 
 describe("a linked copy whose routines run on another machine", () => {

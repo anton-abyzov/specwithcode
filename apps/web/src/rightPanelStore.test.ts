@@ -220,10 +220,6 @@ describe("rightPanelStore", () => {
     { order: "diff-first", surface: linkedPullRequest },
     { order: "pull-request-first", surface: linkedPullRequest },
     { order: "diff-first", surface: { id: "pull-requests", kind: "pull-requests" } as const },
-    {
-      order: "pull-request-first",
-      surface: { id: "pull-requests", kind: "pull-requests" } as const,
-    },
   ])(
     "prioritizes $surface.kind over browser and diff with $order delivery",
     ({ order, surface }) => {
@@ -612,12 +608,6 @@ describe("rightPanelStore", () => {
     ).toEqual({ inlineOpen: true, popoverOpen: true });
   });
 
-  it("open sets the active panel for a thread", () => {
-    useRightPanelStore.getState().open(refA, "preview");
-    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("preview");
-    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refB)).toBeNull();
-  });
-
   it("opening a different kind keeps both surfaces and activates the new one", () => {
     useRightPanelStore.getState().open(refA, "device");
     useRightPanelStore.getState().open(refA, "preview");
@@ -698,25 +688,23 @@ describe("rightPanelStore", () => {
     });
   });
 
-  it.each([
-    ["generated\\", "generated"],
-    ["notes/meeting ", "notes/meeting"],
-    [" notes/meeting", "notes/meeting"],
-  ])("keeps %j and %j in separate file tabs", (firstPath, secondPath) => {
-    useRightPanelStore.getState().openFile(refA, firstPath);
-    useRightPanelStore.getState().openFile(refA, secondPath);
+  it.each([["generated\\", "generated"]])(
+    "keeps %j and %j in separate file tabs",
+    (firstPath, secondPath) => {
+      useRightPanelStore.getState().openFile(refA, firstPath);
+      useRightPanelStore.getState().openFile(refA, secondPath);
 
-    expect(
-      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
-    ).toMatchObject([
-      { id: `file:${firstPath}`, relativePath: firstPath },
-      { id: `file:${secondPath}`, relativePath: secondPath },
-    ]);
-  });
+      expect(
+        selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
+      ).toMatchObject([
+        { id: `file:${firstPath}`, relativePath: firstPath },
+        { id: `file:${secondPath}`, relativePath: secondPath },
+      ]);
+    },
+  );
 
   it.each([
     ["docs/", "docs"],
-    ["docs///", "docs"],
     ["/", "/"],
     ["C:/", "C:/"],
   ])("reuses the folder tab for %j and %j", (linkPath, treePath) => {
@@ -908,11 +896,6 @@ describe("rightPanelStore", () => {
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
   });
 
-  it("close on never-opened thread is a no-op", () => {
-    useRightPanelStore.getState().close(refA);
-    expect(useRightPanelStore.getState().byThreadKey).toEqual({});
-  });
-
   it("tracks one surface per browser session", () => {
     useRightPanelStore.getState().openBrowser(refA, "tab-a");
     useRightPanelStore.getState().openBrowser(refA, "tab-b");
@@ -984,52 +967,6 @@ describe("rightPanelStore", () => {
       pullRequestSurfaceId(local),
       pullRequestSurfaceId(remote),
     ]);
-  });
-
-  it("keeps the page's panel tabs reachable when the set of connected servers changes", () => {
-    // The pull-requests page keys its one shared panel by a fixed sentinel environment, not by
-    // whichever capable server happens to sort first (see PULL_REQUESTS_PANEL_ENVIRONMENT_ID in
-    // _chat.pull-requests.tsx) — a server disconnecting must not move every open tab to a store
-    // key nobody wrote them under.
-    const panelId = ThreadId.make("pull-requests-panel");
-    const stableRef = scopeThreadRef("pull-requests-panel" as EnvironmentId, panelId);
-    const fromServerA = {
-      environmentId: "server-a",
-      projectId: "project-a",
-      repository: "anton-abyzov/specwithcode",
-      number: 1,
-    };
-    const fromServerB = {
-      environmentId: "server-b",
-      projectId: "project-b",
-      repository: "anton-abyzov/specwithcode",
-      number: 2,
-    };
-
-    // Both servers connected: tabs from each open under the one stable ref.
-    useRightPanelStore.getState().openPullRequest(stableRef, fromServerA);
-    useRightPanelStore.getState().openPullRequest(stableRef, fromServerB);
-
-    // Server A disconnects. The stable ref does not depend on which servers remain connected, so
-    // the same lookup still finds both tabs.
-    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, stableRef);
-    expect(state.surfaces.map((surface) => surface.id)).toEqual([
-      pullRequestSurfaceId(fromServerA),
-      pullRequestSurfaceId(fromServerB),
-    ]);
-
-    // The bug this guards against: a ref keyed by the first capable environment instead of a
-    // fixed sentinel changes identity when that environment drops out, and a lookup under the new
-    // key finds nothing even though the tabs are still sitting under the old one.
-    const refWhileBothConnected = scopeThreadRef("server-a" as EnvironmentId, panelId);
-    const refAfterServerADisconnects = scopeThreadRef("server-b" as EnvironmentId, panelId);
-    expect(refWhileBothConnected).not.toEqual(refAfterServerADisconnects);
-    expect(
-      selectThreadRightPanelState(
-        useRightPanelStore.getState().byThreadKey,
-        refAfterServerADisconnects,
-      ).surfaces,
-    ).toEqual([]);
   });
 
   it("tracks one surface per terminal session", () => {

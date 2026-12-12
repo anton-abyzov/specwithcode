@@ -60,7 +60,7 @@ import { AddDeviceDialog, showMachinesTarget } from "./AddDeviceDialog";
 export interface MachineSetup {
   readonly connect: MachineConnect;
   readonly connectLocked: boolean;
-  /** The rule that keeps phones off this machine, or it off SpecWithCode Connect. */
+  /** The rule that keeps phones off this machine, or it off Persi Connect. */
   readonly lock: TeamRulesLock | null;
   readonly phones: MachinePhones;
   readonly step: MachineNextStep;
@@ -84,7 +84,7 @@ const nothing = () => {};
 /**
  * Reads this machine's setup and hands it to the page, so the summary, the
  * phone card and the page's order all draw from one answer. A build without
- * SpecWithCode Connect has no steps to offer.
+ * Persi Connect has no steps to offer.
  */
 export function MachineSetupState({
   environmentId,
@@ -451,7 +451,7 @@ export function MachineNextStepHead({
         </>
       ) : cannotAct ? (
         <span className="text-xs text-muted-foreground" data-machine-next-step-where>
-          {tx("Open SpecWithCode on {machine} to do this.", { machine: machineName })}
+          {tx("Open Persi on {machine} to do this.", { machine: machineName })}
         </span>
       ) : (
         <Button

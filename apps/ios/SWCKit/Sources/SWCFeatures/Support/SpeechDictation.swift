@@ -229,8 +229,8 @@ nonisolated enum DictationError: LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .speechDenied: "Speech recognition is off for SpecWithCode. Turn it on in Settings > Privacy & Security > Speech Recognition."
-    case .microphoneDenied: "The microphone is off for SpecWithCode. Turn it on in Settings > Privacy & Security > Microphone."
+    case .speechDenied: "Speech recognition is off for Persi. Turn it on in Settings > Privacy & Security > Speech Recognition."
+    case .microphoneDenied: "The microphone is off for Persi. Turn it on in Settings > Privacy & Security > Microphone."
     case .unavailable: "Dictation is not available on this device."
     case let .language(name): "Dictation in \(name) is not available on this iPhone. Pick another language in Settings."
     }
@@ -295,7 +295,7 @@ final class AppleSpeechEngine: SpeechEngine {
     request.shouldReportPartialResults = true
     request.addsPunctuation = true
     request.taskHint = .dictation
-    request.contextualStrings = ["SpecWeave", "SpecWithCode", "coordinator", "increment"]
+    request.contextualStrings = ["Persi", "SpecWeave", "SpecWithCode", "coordinator", "increment"]
     if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
     feed.request = request
     task = Self.recognitionTask(recognizer, request: request, onEvent: onEvent) { [weak self] in

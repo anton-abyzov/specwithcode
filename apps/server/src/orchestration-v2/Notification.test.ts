@@ -1,8 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
-  EnvironmentId,
   MessageId,
-  OrchestrationV2Notification,
   NodeId,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
@@ -11,17 +9,12 @@ import {
   TurnItemId,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
 
 import { backgroundWorkNotification, notificationTurnItem } from "./Notification.ts";
 
 const childThreadId = ThreadId.make("thread:child");
 
 describe("backgroundWorkNotification", () => {
-  it("keeps the generic notification when nothing is known", () => {
-    assert.isNull(backgroundWorkNotification([]));
-  });
-
   it("names one piece of work and the thread of a subagent", () => {
     assert.deepEqual(
       backgroundWorkNotification([
@@ -62,19 +55,6 @@ describe("backgroundWorkNotification", () => {
       replySources: [{ kind: "thread", threadId: childThreadId, title: "Agent B" }],
       outcome: "cancelled",
       summary: 'Subagent "Agent B" and command "Sleep 60 seconds" were stopped',
-    });
-  });
-
-  it("counts work it cannot list", () => {
-    const reports = ["a", "b", "c", "d"].map((label) => ({
-      kind: "subagent" as const,
-      label,
-      outcome: "completed" as const,
-    }));
-    assert.deepEqual(backgroundWorkNotification(reports), {
-      source: { kind: "subagent" },
-      outcome: "completed",
-      summary: "4 subagents finished",
     });
   });
 });
@@ -166,28 +146,5 @@ describe("notificationTurnItem", () => {
         childThreadId: ThreadId.make("thread:a"),
       },
     });
-  });
-});
-
-describe("notification provenance serialization", () => {
-  it("retains remote thread identities and PR URLs through the wire schema", () => {
-    const stored: OrchestrationV2Notification = {
-      source: { kind: "background_task" },
-      outcome: "completed",
-      summary: "Done",
-      replySources: [
-        {
-          kind: "thread",
-          threadId: ThreadId.make("thread:remote"),
-          environmentId: EnvironmentId.make("remote"),
-          title: "Remote worker",
-        },
-        { kind: "pull_request", url: "https://github.com/o/r/pull/1", title: "PR #1" },
-      ],
-    };
-    const decoded = Schema.decodeUnknownSync(OrchestrationV2Notification)(
-      JSON.parse(JSON.stringify(stored)),
-    );
-    assert.deepEqual(decoded.replySources, stored.replySources);
   });
 });

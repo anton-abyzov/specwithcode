@@ -1,5 +1,5 @@
 /**
- * "Use my Percy on <machine>" (1448 D-12 to D-16): what the switch, its
+ * "Use my Persi on <machine>" (1448 D-12 to D-16): what the switch, its
  * confirmation and the machines table say and send. Pure: the calls themselves
  * are in `personalShareCommands.ts`.
  *
@@ -12,12 +12,12 @@ import type {
   PersonalShareStatus,
 } from "@specweave-studio/contracts";
 
-/** The switch's anchor in Settings > General; the sidebar offer links to it. */
+/** The switch's anchor in Settings > Persi; the sidebar offer links to it. */
 export const PERCY_SHARED_SETTING_ID = "percy-shared";
 
 /** What the switch does, shown under it. */
 export const PERCY_SHARED_DESCRIPTION =
-  "Percy's memory, instructions, name and attached repositories are kept the same on every machine of your Connect account that has this switch on. Chats started on {machine} can be listed and opened on those machines and on phones you allowed there. Gmail, Calendar and Drive access stays with each machine.";
+  "Persi's memory, instructions, name and attached repositories are kept the same on every machine of your Connect account that has this switch on. Chats started on {machine} can be listed and opened on those machines and on phones you allowed there. Gmail, Calendar and Drive access stays with each machine.";
 
 /** A sentence and its values, translated where it is shown. */
 export interface Phrase {
@@ -25,7 +25,7 @@ export interface Phrase {
   readonly values?: Readonly<Record<string, string>>;
 }
 
-/** Another machine's state for the shared Percy, in a person's words. */
+/** Another machine's state for the shared Persi, in a person's words. */
 export function shareMachineStateText(state: PersonalShareMachineState, machine: string): Phrase {
   switch (state) {
     case "joined":
@@ -57,7 +57,7 @@ export function shareRefusalText(
   switch (refusal) {
     case "not_connected":
       return {
-        text: "Sign in to SpecWithCode Connect on {machine} first: Percy belongs to your Connect account.",
+        text: "Sign in to Persi Connect on {machine} first: Persi belongs to your Connect account.",
         values: { machine },
       };
     case "assistant_off":
@@ -92,7 +92,7 @@ export function shareAccessBlockedText(
       };
     case "no-machine":
       return {
-        text: "This window has no machine of its own. Open SpecWithCode on a machine and turn it on in Settings > General there.",
+        text: "This window has no machine of its own. Open Persi on a machine and turn it on in Settings > Persi there.",
       };
   }
 }
@@ -124,7 +124,7 @@ export type ShareStartPlan =
   | { readonly kind: "single"; readonly environmentId: string }
   | { readonly kind: "new"; readonly environmentId: string };
 
-export const DEFAULT_SHARED_ASSISTANT_NAME = "Percy";
+export const DEFAULT_SHARED_ASSISTANT_NAME = "Persi";
 
 /** Whether the window can make this seat the start: this machine, or one it may change. */
 export const shareSeatStartable = (

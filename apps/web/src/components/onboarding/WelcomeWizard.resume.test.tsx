@@ -159,14 +159,6 @@ it("Quit & Reopen from Access saves the step and the machines being set up", asy
   );
 });
 
-it("after reopening, setup opens on Access for the same machines", async () => {
-  mocks.take.mockResolvedValue(marker());
-  await render();
-  expect(mocks.take).toHaveBeenCalledTimes(1);
-  expect(step()).toBe("access");
-  expect(document.querySelector("[data-access-row='mac-apps']")).not.toBeNull();
-});
-
 it("waits for every machine it names before reopening on Access", async () => {
   mocks.environments = [machine("this-mac", "This Mac")];
   mocks.take.mockResolvedValue(marker());
@@ -210,7 +202,7 @@ it("after reopening, Files and commands shows the saved answer without Change", 
   await render();
   expect(step()).toBe("access");
   const files = document.querySelector("[data-access-row='files']");
-  expect(files?.textContent).toContain("Settings > General");
+  expect(files?.textContent).toContain("Settings > Projects > Threads");
   const buttons = [...(files?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim());
   expect(buttons).not.toContain("Change");
 });
@@ -231,7 +223,7 @@ it("after reopening, Files and commands waits for settings before it shows", asy
   mocks.hydrated = true;
   await render();
   expect(document.querySelector("[data-access-row='files']")?.textContent).toContain(
-    "Settings > General",
+    "Settings > Projects > Threads",
   );
 });
 

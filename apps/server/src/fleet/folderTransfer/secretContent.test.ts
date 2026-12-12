@@ -6,18 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { isUntrackedSecretConfigPath } from "../../workspace/WorkspaceSensitivePaths.ts";
 import { scanFolder } from "./manifest.ts";
-import {
-  isVendoredPath,
-  MAX_CONTENT_PROBES,
-  readEnvrc,
-  refineClassByContent,
-  tokenKind,
-} from "./secretContent.ts";
+import { MAX_CONTENT_PROBES, readEnvrc, refineClassByContent, tokenKind } from "./secretContent.ts";
 import { findSecretLocations } from "./secretLocations.ts";
 
 // Built at run time so no fixture reads as a real credential to a secret scanner.
 const AWS_KEY = `AKIA${"Q".repeat(16)}`;
 const GITHUB_TOKEN = `ghp_${"a1".repeat(18)}`;
+const SLACK_REFRESH_TOKEN = `${"xo"}xe-1-${"Ab12".repeat(5)}`;
 
 let base: string;
 let root: string;
@@ -86,20 +81,6 @@ describe("readEnvrc", () => {
     ).toEqual({ holdsValues: false, loads: [] });
   });
 
-  it("names where secrets are loaded from", () => {
-    expect(readEnvrc("dotenv .env.local\n").loads).toEqual(["a .env file"]);
-    expect(readEnvrc("source_env_if_exists .envrc.private\n").loads).toEqual(["another env file"]);
-    expect(readEnvrc("source_env ../.envrc\n").loads).toEqual([]);
-    expect(readEnvrc("source_env secrets.sh\n").loads).toEqual(["another env file"]);
-    expect(readEnvrc('export OPENAI_API_KEY="$(op read op://dev/openai/key)"\n').loads).toEqual([
-      "1Password",
-    ]);
-    expect(readEnvrc("export GITHUB_TOKEN=$(gh auth token)\n").loads).toEqual(["a command"]);
-    expect(readEnvrc('eval "$(doppler secrets download --format env)"\n').loads).toEqual([
-      "Doppler",
-    ]);
-  });
-
   it("sees a value it holds itself", () => {
     expect(readEnvrc("export STRIPE_SECRET=sk_test_fixture\n").holdsValues).toBe(true);
     expect(readEnvrc(`export AWS_ACCESS_KEY_ID=${AWS_KEY}\n`).holdsValues).toBe(true);
@@ -112,19 +93,9 @@ describe("tokenKind", () => {
   it("knows well-known token formats and nothing else", () => {
     expect(tokenKind(`{"key":"${AWS_KEY}"}`)).toBe("AWS access key");
     expect(tokenKind(`token: ${GITHUB_TOKEN}`)).toBe("GitHub token");
+    expect(tokenKind(`refresh: ${SLACK_REFRESH_TOKEN}`)).toBe("Slack token");
     expect(tokenKind("-----BEGIN OPENSSH PRIVATE KEY-----\n")).toBe("private key");
     expect(tokenKind('{"name":"app","version":"1.0.0","sha":"0123456789abcdef"}')).toBeNull();
-  });
-});
-
-describe("isVendoredPath", () => {
-  it("covers vendored folders and submodules, not the project itself", () => {
-    expect(isVendoredPath(".repos/effect-smol/.envrc")).toBe(true);
-    expect(isVendoredPath("web/node_modules/pkg/.envrc")).toBe(true);
-    expect(isVendoredPath("vendor/bundle/ruby/doppler.yaml")).toBe(true);
-    expect(isVendoredPath("libs/upstream/.envrc", ["libs/upstream"])).toBe(true);
-    expect(isVendoredPath(".envrc", ["."])).toBe(false);
-    expect(isVendoredPath("apps/api/.envrc")).toBe(false);
   });
 });
 

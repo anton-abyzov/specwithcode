@@ -10,7 +10,7 @@ export function openRepository() {
   void ensureLocalApi().shell.openExternal(SPECWITHCODE_REPO_URL);
 }
 
-/** Settings > About: always shown. */
+/** Settings > App > General > About: always shown. */
 export function StarOnGitHubButton() {
   const tx = useTx();
   return (

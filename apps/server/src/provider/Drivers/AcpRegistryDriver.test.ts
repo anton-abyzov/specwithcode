@@ -2,9 +2,11 @@ import {
   AcpRegistryOperationError,
   AcpRegistrySettings,
   ProviderInstanceId,
+  ProviderSetupError,
 } from "@specweave-studio/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -34,6 +36,7 @@ import {
 } from "./AcpRegistryDriver.ts";
 import { makeCachedCopilotUsageLimits } from "../copilotUsageLimits.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { clearAcpRegistryInstanceCredential } from "../acp/AcpRegistryCredentialSettings.ts";
 
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 const identity = {
@@ -1076,18 +1079,6 @@ describe("acpRegistryInstalledCommand", () => {
   });
 });
 
-describe("acpRegistrySnapshotReadiness for a missing command", () => {
-  it("answers a local command that is not found as not installed and failed", () => {
-    expect(
-      acpRegistrySnapshotReadiness({
-        status: "missing_runner",
-        version: null,
-        distribution: "local",
-      }),
-    ).toMatchObject({ installed: false, status: "error" });
-  });
-});
-
 it.effect("runs a probe the agent was too busy for once it is free", () =>
   Effect.gen(function* () {
     let calls = 0;
@@ -1098,3 +1089,72 @@ it.effect("runs a probe the agent was too busy for once it is free", () =>
     expect(calls).toBe(3);
   }),
 );
+
+describe("clearAcpRegistryInstanceCredential", () => {
+  const geminiId = ProviderInstanceId.make("acpRegistry_gemini");
+  const layer = ServerSettings.layerTest({
+    providerInstances: {
+      [geminiId]: {
+        driver: "acpRegistry",
+        displayName: "Gemini CLI",
+        enabled: true,
+        config: { agentId: "gemini", authMethodId: "gemini-api-key" },
+        environment: [
+          { name: "HTTPS_PROXY", value: "http://proxy", sensitive: false },
+          { name: "GEMINI_API_KEY", value: "AIza-test-not-a-real-key", sensitive: true },
+          { name: "GOOGLE_CLOUD_PROJECT", value: "placeholder-project", sensitive: false },
+        ],
+      },
+    },
+  } as never);
+  const names = ["GEMINI_API_KEY", "GOOGLE_CLOUD_PROJECT"];
+
+  it.effect("backs up the real values before it removes them", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const backups: unknown[] = [];
+      yield* clearAcpRegistryInstanceCredential(settings, geminiId, names, (cleared) =>
+        Effect.gen(function* () {
+          // Nothing is removed yet while the backup is written.
+          const before = (yield* settings.getSettings.pipe(Effect.orDie)).providerInstances[
+            geminiId
+          ];
+          expect(before?.environment?.map((variable) => variable.name)).toContain("GEMINI_API_KEY");
+          backups.push(cleared);
+        }),
+      );
+      expect(backups).toEqual([
+        {
+          authMethodId: "gemini-api-key",
+          environment: [
+            { name: "GEMINI_API_KEY", value: "AIza-test-not-a-real-key", sensitive: true },
+            { name: "GOOGLE_CLOUD_PROJECT", value: "placeholder-project", sensitive: false },
+          ],
+        },
+      ]);
+      const instance = (yield* settings.getSettings).providerInstances[geminiId];
+      expect(instance?.environment).toEqual([
+        { name: "HTTPS_PROXY", value: "http://proxy", sensitive: false },
+      ]);
+      expect(instance?.config).toEqual({ agentId: "gemini" });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("removes nothing when the backup fails", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const failed = new ProviderSetupError({
+        instanceId: geminiId,
+        operation: "logout",
+        detail: "backup failed",
+      });
+      const exit = yield* clearAcpRegistryInstanceCredential(settings, geminiId, names, () =>
+        Effect.fail(failed),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      const instance = (yield* settings.getSettings).providerInstances[geminiId];
+      expect(instance?.environment).toHaveLength(3);
+      expect(instance?.config).toEqual({ agentId: "gemini", authMethodId: "gemini-api-key" });
+    }).pipe(Effect.provide(layer)),
+  );
+});

@@ -8,12 +8,7 @@ import {
   AuthTerminalOperateScope,
 } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
-import {
-  compareSkillSourceVersions,
-  formatSkillSourceVersion,
-  parseSkillRepoRef,
-  skillRepoRefusalMessage,
-} from "./projectSkillRepos.ts";
+import { compareSkillSourceVersions, parseSkillRepoRef } from "./projectSkillRepos.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 describe("skill repo reference", () => {
@@ -46,12 +41,6 @@ describe("skill repo reference", () => {
     ])
       expect(parseSkillRepoRef(text), text).toBeNull();
   });
-
-  it("names the machine to sign in on", () => {
-    expect(skillRepoRefusalMessage("needs-sign-in", "acme/private", "M4")).toBe(
-      "Sign in to GitHub on M4 to read acme/private",
-    );
-  });
 });
 
 describe("skill source versions", () => {
@@ -59,13 +48,6 @@ describe("skill source versions", () => {
     version,
     commit,
     contentHash,
-  });
-
-  it("shows the version with the short source commit", () => {
-    expect(formatSkillSourceVersion(copy("1.2.0", null, "3f9c2ab0000"))).toBe("1.2.0 · 3f9c2ab");
-    expect(formatSkillSourceVersion(copy(null, null, "3f9c2ab0000"))).toBe("3f9c2ab");
-    expect(formatSkillSourceVersion({ version: "1.2.0", commit: null })).toBe("1.2.0");
-    expect(formatSkillSourceVersion(null)).toBe("");
   });
 
   it("counts the same version with other content as different", () => {

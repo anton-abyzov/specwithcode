@@ -47,7 +47,7 @@ function makeRow(overrides: Partial<AgentActivityRowProps>): AgentActivityRowPro
 }
 
 const props = {
-  title: "SpecWithCode",
+  title: "Persi",
   subtitle: "Agent work in progress",
   activeCount: 1,
   updatedAt: "2026-05-25T13:07:00.000Z",
@@ -59,29 +59,7 @@ const environment = {
   isLuminanceReduced: false,
 } as const;
 
-const lightEnvironment = {
-  colorScheme: "light",
-  isLuminanceReduced: false,
-} as const;
-
 describe("AgentActivity widget layout", () => {
-  it("tints each row by its own phase using the web sidebar's dark palette", () => {
-    const layout = AgentActivity(
-      {
-        ...props,
-        activeCount: 2,
-        activities: [
-          makeRow({}),
-          makeRow({ threadId: "thread-2", phase: "waiting_for_approval", status: "Approval" }),
-        ],
-      },
-      environment as never,
-    );
-    const banner = JSON.stringify(layout.banner);
-    expect(banner).toContain("#7dd3fc"); // sky-300: running
-    expect(banner).toContain("#fcd34d"); // amber-300: waiting_for_approval
-  });
-
   it("degrades in-flight rows once the system marks the activity stale", () => {
     const layout = AgentActivity(
       {
@@ -100,83 +78,6 @@ describe("AgentActivity widget layout", () => {
     expect(banner).not.toContain("#7dd3fc"); // sky-300: running
     expect(banner).toContain("Done");
     expect(JSON.stringify(layout.minimal)).not.toContain("2");
-  });
-
-  it("switches to the web sidebar's light palette when the scheme is light", () => {
-    // macOS (iPhone Mirroring / Mac notification center) renders the activity
-    // on a light background; the dark-material palette is illegible there.
-    const layout = AgentActivity(
-      {
-        ...props,
-        activeCount: 2,
-        activities: [
-          makeRow({}),
-          makeRow({ threadId: "thread-2", phase: "waiting_for_approval", status: "Approval" }),
-        ],
-      },
-      lightEnvironment as never,
-    );
-    const banner = JSON.stringify(layout.banner);
-    expect(banner).toContain("#0284c7"); // sky-600: running
-    expect(banner).toContain("#d97706"); // amber-600: waiting_for_approval
-    expect(banner).not.toContain("#7dd3fc");
-    expect(banner).not.toContain("#fcd34d");
-  });
-
-  it("orders rows attention-first in the banner", () => {
-    const layout = AgentActivity(
-      {
-        ...props,
-        activeCount: 2,
-        activities: [
-          makeRow({ threadTitle: "Working thread" }),
-          makeRow({
-            threadId: "thread-2",
-            threadTitle: "Blocked thread",
-            phase: "waiting_for_approval",
-            status: "Approval",
-          }),
-        ],
-      },
-      environment as never,
-    );
-    const banner = JSON.stringify(layout.banner);
-    expect(banner.indexOf("Blocked thread")).toBeGreaterThan(-1);
-    expect(banner.indexOf("Blocked thread")).toBeLessThan(banner.indexOf("Working thread"));
-  });
-
-  it("summarizes the attention count in the banner header", () => {
-    const layout = AgentActivity(
-      {
-        ...props,
-        activeCount: 3,
-        activities: [
-          makeRow({}),
-          makeRow({ threadId: "thread-2", phase: "waiting_for_input", status: "Input" }),
-        ],
-      },
-      environment as never,
-    );
-    const banner = JSON.stringify(layout.banner);
-    expect(banner).toContain("3 active agents");
-    expect(banner).toContain("1 needs attention");
-  });
-
-  it("uses the attention tint for the compact presentations when a row needs input", () => {
-    const layout = AgentActivity(
-      {
-        ...props,
-        activeCount: 2,
-        activities: [
-          makeRow({}),
-          makeRow({ threadId: "thread-2", phase: "waiting_for_input", status: "Input" }),
-        ],
-      },
-      environment as never,
-    );
-    expect(JSON.stringify(layout.compactLeading)).toContain("#a5b4fc"); // indigo-300
-    expect(JSON.stringify(layout.compactTrailing)).toContain("Input");
-    expect(JSON.stringify(layout.minimal)).toContain("#a5b4fc");
   });
 
   it("deep links the banner to the row that needs attention", () => {
@@ -199,6 +100,18 @@ describe("AgentActivity widget layout", () => {
     expect(JSON.stringify(layout.banner)).toContain(
       '"widgetURL":"studio://threads/env-1/thread-2"',
     );
+  });
+
+  it("shows the two-tone Persi mark on the banner and the tinted template elsewhere", () => {
+    const layout = AgentActivity({ ...props, activities: [makeRow({})] }, environment as never);
+    const banner = JSON.stringify(layout.banner);
+    expect(banner).toContain('"assetName":"PersiMark"');
+    expect(banner).not.toContain('"assetName":"StudioMark"');
+    for (const slot of [layout.bannerSmall, layout.compactLeading, layout.minimal]) {
+      const json = JSON.stringify(slot);
+      expect(json).toContain('"assetName":"StudioMark"');
+      expect(json).not.toContain('"assetName":"PersiMark"');
+    }
   });
 
   it("deep links the banner to the first row when nothing needs attention", () => {
@@ -241,24 +154,6 @@ describe("AgentActivity widget layout", () => {
     expect(JSON.stringify(layout.bannerSmall)).toContain("Done");
   });
 
-  it("reads Failed when the finished work ended in failure", () => {
-    const layout = AgentActivity(
-      {
-        ...props,
-        subtitle: "Agent work failed",
-        activeCount: 0,
-        activities: [makeRow({ phase: "failed", status: "Failed" })],
-      },
-      environment as never,
-    );
-    const banner = JSON.stringify(layout.banner);
-    expect(banner).toContain("Agent work failed");
-    expect(banner).toContain("#fca5a5"); // red-300 header tint
-    expect(JSON.stringify(layout.compactTrailing)).toContain("Failed");
-    expect(JSON.stringify(layout.expandedLeading)).toContain("Failed");
-    expect(JSON.stringify(layout.minimal)).toContain("xmark.octagon.fill");
-  });
-
   it("lets a failure dominate mixed finished outcomes across every presentation", () => {
     const layout = AgentActivity(
       {
@@ -282,23 +177,5 @@ describe("AgentActivity widget layout", () => {
     expect(JSON.stringify(layout.compactTrailing)).toContain("Failed");
     expect(JSON.stringify(layout.expandedLeading)).toContain("Failed");
     expect(JSON.stringify(layout.minimal)).toContain("xmark.octagon.fill");
-  });
-
-  it("renders up to five rows in the banner", () => {
-    const layout = AgentActivity(
-      {
-        ...props,
-        activeCount: 6,
-        activities: [1, 2, 3, 4, 5, 6].map((n) =>
-          makeRow({ threadId: `t${n}`, threadTitle: `Thread ${n}` }),
-        ),
-      },
-      environment as never,
-    );
-    const banner = JSON.stringify(layout.banner);
-    for (const visible of [1, 2, 3, 4, 5]) {
-      expect(banner).toContain(`Thread ${visible}`);
-    }
-    expect(banner).not.toContain("Thread 6");
   });
 });

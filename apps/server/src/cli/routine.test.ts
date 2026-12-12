@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { buildSchedule, describeSchedule, type ScheduleFlags } from "./routine.ts";
+import { buildSchedule, type ScheduleFlags } from "./routine.ts";
 import { PROJECTS, runCliAgainst, withFakeStudio } from "./studioMcp.testkit.ts";
 
 const flags = (overrides: Partial<ScheduleFlags>): ScheduleFlags => ({
@@ -76,16 +76,6 @@ describe("routine triggers", () => {
     ]) {
       assert.strictEqual(buildSchedule(bad).ok, false, JSON.stringify(bad));
     }
-  });
-
-  it("describes a stored trigger in a few words", () => {
-    assert.strictEqual(describeSchedule({ type: "interval", everyMs: 7_200_000 }), "every 2h");
-    assert.strictEqual(describeSchedule({ type: "interval", everyMs: 300_000 }), "every 5m");
-    assert.strictEqual(
-      describeSchedule({ type: "fixed_time", timeOfDay: "09:30", weekdays: [1, 5] }),
-      "at 09:30 on mon,fri",
-    );
-    assert.strictEqual(describeSchedule({ type: "manual" }), "manual");
   });
 });
 

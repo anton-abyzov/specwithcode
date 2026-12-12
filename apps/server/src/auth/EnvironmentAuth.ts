@@ -121,7 +121,7 @@ export interface IssuedBearerSession {
 }
 
 /**
- * Sessions an MCP client (an agent SpecWithCode did not launch) obtains through
+ * Sessions an MCP client (an agent Persi did not launch) obtains through
  * OAuth. They are accepted only by `/mcp`, where every action is capped by the
  * access the user approved; the HTTP API and WebSocket reject them so an agent
  * token cannot reach the full RPC surface around that cap.
@@ -242,7 +242,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       previousSessionToken?: string,
       options?: {
-        /** The request came through SpecWithCode Connect (see `refuseUnboundCoordinatorGrant`). */
+        /** The request came through Persi Connect (see `refuseUnboundCoordinatorGrant`). */
         readonly overConnect?: boolean;
       },
     ) => Effect.Effect<
@@ -260,7 +260,7 @@ export class EnvironmentAuth extends Context.Service<
       requestMetadata: AuthClientMetadata,
       input?: {
         readonly proofKeyThumbprint?: string;
-        /** The request came through SpecWithCode Connect (see `refuseUnboundCoordinatorGrant`). */
+        /** The request came through Persi Connect (see `refuseUnboundCoordinatorGrant`). */
         readonly overConnect?: boolean;
         /** The attached app's proof, read only from a direct loopback request (`deviceApprover.ts`). */
         readonly desktopOwnerProof?: string;
@@ -374,7 +374,7 @@ export class EnvironmentAuth extends Context.Service<
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<ReadonlyArray<AuthClientSession>, ServerAuthInternalError>;
     /**
-     * Revoking a SpecWithCode Connect phone's session ends every session bound
+     * Revoking a Persi Connect phone's session ends every session bound
      * to its DPoP key and reports that key, so the caller can remove the phone
      * from the account too.
      */
@@ -433,7 +433,9 @@ export class EnvironmentAuth extends Context.Service<
         | "proofKeyThumbprint"
         | "deviceKey"
         | "boundDevice"
-      >,
+      > &
+        // Absent for a watcher that never holds a voice login, such as an MCP client's.
+        Partial<Pick<AuthenticatedSession, "scopes">>,
     ) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
     readonly issueWebSocketTicket: (
       session: Pick<AuthenticatedSession, "sessionId" | "boundDevice">,
@@ -446,7 +448,7 @@ export class EnvironmentAuth extends Context.Service<
     /**
      * Only `mcp-client` sessions: a bearer one with `Bearer`, or a proof-bound
      * one with `DPoP` and a valid proof. Never cookies. A bearer grant held by
-     * another machine is refused over SpecWithCode Connect.
+     * another machine is refused over Persi Connect.
      */
     readonly authenticateMcpClient: (
       request: HttpServerRequest.HttpServerRequest,
@@ -892,14 +894,14 @@ export const make = Effect.gen(function* () {
         // Connect address, only from the tailnet.
         if (session.principal?.kind === "coordinator" && arrivedOverConnect(request)) {
           return Effect.logWarning(
-            "Rejected an unbound fleet machine credential over SpecWithCode Connect.",
+            "Rejected an unbound fleet machine credential over Persi Connect.",
           ).pipe(
             Effect.andThen(
               Effect.fail(
                 new ServerAuthInvalidCredentialError({
                   diagnostic:
                     session.subject === FLEET_INVITATION_SUBJECT
-                      ? "This management token works only over Tailscale. On that machine, choose Join one of your machines again and add the new line here to use SpecWithCode Connect."
+                      ? "This management token works only over Tailscale. On that machine, choose Join one of your machines again and add the new line here to use Persi Connect."
                       : "This credential works only over Tailscale.",
                 }),
               ),
@@ -1049,13 +1051,13 @@ export const make = Effect.gen(function* () {
     options?.overConnect === true &&
     options.proofKeyThumbprint === undefined
       ? Effect.logWarning(
-          "Refused an unbound exchange of a fleet machine's pairing code over SpecWithCode Connect.",
+          "Refused an unbound exchange of a fleet machine's pairing code over Persi Connect.",
         ).pipe(
           Effect.andThen(
             Effect.fail(
               new ServerAuthInvalidCredentialError({
                 diagnostic:
-                  "Over SpecWithCode Connect this code works only with a DPoP proof. Use Tailscale, or pair again.",
+                  "Over Persi Connect this code works only with a DPoP proof. Use Tailscale, or pair again.",
               }),
             ),
           ),
@@ -1258,6 +1260,17 @@ export const make = Effect.gen(function* () {
                 if (grantedScopes.length === 0) {
                   return yield* new ServerAuthScopeNotGrantedError({});
                 }
+                // A voice-only login (1690) is only for a phone this machine approves now:
+                // a pairing credential minted before the phone was removed gets nothing.
+                if (
+                  EnvironmentAuthPolicy.isVoiceOnlyScopes(grantedScopes) &&
+                  !(yield* approvedProofKey(input?.proofKeyThumbprint))
+                ) {
+                  return yield* new ServerAuthInvalidCredentialError({
+                    diagnostic: "device_not_approved",
+                    deviceRefusal: "device_not_approved",
+                  });
+                }
                 // A bad or absent proof is no error: the session is the plain pairing it was.
                 const desktopOwner =
                   input?.desktopOwnerProof !== undefined &&
@@ -1286,7 +1299,7 @@ export const make = Effect.gen(function* () {
                       ...(input?.proofKeyThumbprint
                         ? {
                             proofKeyThumbprint: input.proofKeyThumbprint,
-                            ttl: Duration.hours(1),
+                            ttl: EnvironmentAuthPolicy.dpopSessionTtl(grantedScopes),
                           }
                         : {}),
                       // Desktop restarts forget the previous bearer token. Replace
@@ -1630,10 +1643,21 @@ export const make = Effect.gen(function* () {
       Option.isSome(binding) && binding.value.subject === "cloud-connect"
         ? binding.value.proofKeyThumbprint
         : null;
-    const revoked = yield* revokeSession(targetSessionId);
     if (connectProofKeyThumbprint === null) {
-      return { revoked, connectProofKeyThumbprint };
+      return { revoked: yield* revokeSession(targetSessionId), connectProofKeyThumbprint };
     }
+    // Before the owner hears "removed": the relay never tells this machine about
+    // its own removal, so this Mac forgets the phone here (1690). Approval goes
+    // first: if that write fails nothing has changed and a retry is safe, and no
+    // step after it can leave an approved phone with its sessions gone.
+    yield* deviceTrust
+      .remove(ConnectDeviceTrust.deviceKeyOfThumbprint(connectProofKeyThumbprint))
+      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    // A code minted for its key before now can no longer be spent.
+    yield* bootstrapCredentials
+      .revokeByProofKey(connectProofKeyThumbprint)
+      .pipe(Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })));
+    const revoked = yield* revokeSession(targetSessionId);
     const revokedWithKey = yield* revokeSessionsByProofKeyThumbprints([connectProofKeyThumbprint]);
     return { revoked: revoked || revokedWithKey > 0, connectProofKeyThumbprint };
   });
@@ -1753,11 +1777,17 @@ export const make = Effect.gen(function* () {
   // Browser-cookie sockets end at expiry because re-pairing replaces the session.
   // Relay/mobile/hosted clients renew hourly DPoP tokens, and desktop clients cache
   // bearers. Their sockets end on revoke or replacement; reconnect needs a valid token.
+  // A locked phone's voice login (1690 D-09) cannot renew, so its socket ends at
+  // its 7-day expiry too, not only on revoke.
   const watchSessionEnd: EnvironmentAuth["Service"]["watchSessionEnd"] = (session) =>
     sessions
       .watchEnd({
         sessionId: session.sessionId,
-        expiresAt: session.method === "browser-session-cookie" ? session.expiresAt : undefined,
+        expiresAt:
+          session.method === "browser-session-cookie" ||
+          (session.scopes !== undefined && EnvironmentAuthPolicy.isVoiceOnlyScopes(session.scopes))
+            ? session.expiresAt
+            : undefined,
       })
       .pipe(
         Effect.map((ended) => {
@@ -1846,6 +1876,12 @@ export const make = Effect.gen(function* () {
 
   const issueRefused = (message: string) =>
     Effect.fail(new ServerAuthSessionTokenIssueError({ cause: new Error(message) }));
+
+  /** Whether this machine approves the device holding this proof key now. */
+  const approvedProofKey = (proofKeyThumbprint: string | undefined) =>
+    proofKeyThumbprint === undefined || proofKeyThumbprint.trim() === ""
+      ? Effect.succeed(false)
+      : deviceTrust.isApproved(ConnectDeviceTrust.deviceKeyOfThumbprint(proofKeyThumbprint));
 
   /** A key this machine removed or denied gets no new session, whatever its subject (1327). */
   const refuseTurnedAwayKey = (proofKeyThumbprint: string | undefined) =>
@@ -2031,7 +2067,7 @@ export class StaticMcpTokenInputError extends Schema.TaggedError<StaticMcpTokenI
  * `mcp` tool, n8n, a bot). It carries its own device principal, so work
  * grants bind it like any signed-in agent, and it is listed and revoked with
  * the other MCP clients. Never key-bound, and not a machine's grant, so it is
- * accepted over SpecWithCode Connect within its access ceiling. The token is
+ * accepted over Persi Connect within its access ceiling. The token is
  * returned once and never logged.
  */
 export const mintStaticMcpClientToken = Effect.fn("EnvironmentAuth.mintStaticMcpClientToken")(

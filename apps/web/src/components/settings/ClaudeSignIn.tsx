@@ -1,4 +1,4 @@
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -93,7 +93,7 @@ export function ClaudeSignIn({
   const sent = flowId !== null && sentFlow === flowId;
   const link =
     auth?.phase === "waiting" && auth.interaction?.type === "browser" ? auth.interaction.url : null;
-  // A machine whose SpecWithCode cannot run the sign-in still has the command.
+  // A machine whose Persi cannot run the sign-in still has the command.
   const commandOnly = query.error !== null;
   // Another window started it: only that window can finish or cancel it.
   const elsewhere = active && flowId === null;
@@ -255,7 +255,8 @@ export function ClaudeSignIn({
         : failed !== null
           ? "failed"
           : "idle";
-  const account = maskEmail(provider?.auth.email) || provider?.auth.login?.trim();
+  const account =
+    maskedAccountText(provider?.auth.email) ?? maskedAccountText(provider?.auth.login);
   const description = done
     ? [
         account ? tx("Signed in as {account}.", { account }) : tx("Signed in."),

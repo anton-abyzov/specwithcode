@@ -58,7 +58,7 @@ import {
 } from "../../../studio/threadPaneFilters";
 import { useMachineNicknames } from "../../../studio/machineNickname";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
-import { withRunningSubagents } from "../../../studio/threadSubagents";
+import { type ListedDelegation, withRunningSubagents } from "../../../studio/threadSubagents";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../../state/environments";
 import {
   buildThreadPaneGroups,
@@ -75,7 +75,7 @@ import {
   THREAD_TONE_LABELS,
   attentionActionWord,
   hiddenWaiting,
-  threadAttentionWord,
+  threadRowLead,
   threadsSummary,
   threadStatusWord,
   threadTone,
@@ -105,11 +105,20 @@ import { useProjectThreadIncrementProgress } from "../../../studio/useThreadIncr
 import { useSidebarThreadPlans } from "../../sidebar/SidebarPlanProgress";
 import { ProjectPaneBar, type ProjectPaneBarProps } from "./ProjectPaneBar";
 import { Tip } from "./Tip";
+import { ThreadRowRequests } from "./ThreadRowRequests";
+import { ThreadUnpinButton, threadRowMenuHandlers } from "./threadRowMenu";
 import { UnplannedThreadChip, UnplannedThreadsFilter } from "./UnplannedThreads";
 import { useUnplannedNotice } from "../../../studio/unplannedNotice";
 import { HandoffRowAction, HandoffRowBadge } from "../../handoff/HandoffBadge";
 import { designRoute } from "../../design/gallery/designLinks";
 import { SignedOutBanner } from "./SignedOutBanner";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "../../FinderDictation";
+import { finderThreadKey } from "../../finderSearch";
+import { useFinderThreadKeys } from "../../useFinderThreadKeys";
 import { useTx } from "../../../i18n";
 import type { ProviderInstanceEntry } from "../../../providerInstances";
 import {
@@ -164,6 +173,8 @@ export function ThreadsPane({
   threads: readonly EnvironmentThreadShell[];
   /** Working subagents per `environmentId:threadId`; they roll up into their thread's row. */
   runningSubagents?: ReadonlyMap<string, number>;
+  /** What each thread's direct children do at a given time: waiting on, stalled, unread. */
+  delegation?: ListedDelegation;
   attention?: ProjectAttention;
   /** A check's project: its summary counts nothing as waiting on the person. */
   unattended?: boolean | undefined;
@@ -181,6 +192,12 @@ export function ThreadsPane({
   resolveBlockedReason?: (thread: EnvironmentThreadShell) => string | null;
   machineLabels?: ReadonlyMap<string, string>;
   onToggleResolved: (thread: EnvironmentThreadShell) => void;
+  /** Opens a row's own thread menu; false when none opened, so the right-click keeps its default. */
+  onThreadMenu?: (thread: EnvironmentThreadShell, position: { x: number; y: number }) => boolean;
+  /** Unpins a pinned topic from its row. */
+  onUnpin?: (thread: EnvironmentThreadShell) => void;
+  /** Whether the thread's own machine lets this window unpin it; without it, `canChange`. */
+  canUnpinThread?: (thread: EnvironmentThreadShell) => boolean;
   /**
    * Anything the project has to say above the list, such as a failed archive load. It
    * receives the machine filter, so per-machine notices such as remote workers follow it.
@@ -229,6 +246,7 @@ export function ThreadsPane({
   const say = paneWords(props.personal);
   const tx = useTx();
   const now = nowFromMinute(useNowMinute());
+  const delegation = useMemo(() => props.delegation?.(now), [props.delegation, now]);
   const [sortBy, setSortBy] = useLocalStorage<ThreadSort, ThreadSort>(
     SORT_STORAGE_KEY,
     "activity",
@@ -246,6 +264,15 @@ export function ThreadsPane({
         : current.filter((name) => name !== group),
     );
   const findShown = findOpen || query !== "";
+  // Voice and meaning: hiding the field turns the microphone off; the pane
+  // keeps its groups and sort, and keeps threads the query reaches by meaning.
+  const findDictation = useFinderDictation({
+    inputRef: findRef,
+    onChange: setQuery,
+    open: findShown,
+    scope: `threads-pane-find:${props.environmentId}`,
+  });
+  const findKeys = useFinderThreadKeys(allThreads, query);
   const findButtonRef = useRef<HTMLButtonElement>(null);
   const [limits, setLimits] = useState<Partial<Record<ThreadPaneGroup["group"], number>>>({});
   // With the project on one machine the composer already names it, so rows stay quiet.
@@ -503,14 +530,23 @@ export function ThreadsPane({
   if (unplannedOnly && unplannedAnswered && unplannedCount === 0) setUnplannedOnly(false);
   const showUnplannedOnly = unplannedOnly && unplannedCount > 0;
   const groups = useMemo(() => {
-    const built = buildThreadPaneGroups(
+    const grouped = buildThreadPaneGroups(
       allThreads,
       sortBy,
-      query,
+      "",
       props.runningSubagents,
       unreachable,
       props.attention,
+      delegation,
     );
+    const built = findKeys
+      ? grouped.map((entry) => ({
+          ...entry,
+          threads: entry.threads.filter((thread) =>
+            findKeys.has(finderThreadKey(thread.environmentId, thread.id)),
+          ),
+        }))
+      : grouped;
     const unplannedShown = showUnplannedOnly
       ? built.map((entry) => ({
           ...entry,
@@ -524,10 +560,11 @@ export function ThreadsPane({
   }, [
     props.personal,
     allThreads,
-    query,
+    findKeys,
     sortBy,
     props.runningSubagents,
     props.attention,
+    delegation,
     props.environmentId,
     unreachable,
     showUnplannedOnly,
@@ -545,6 +582,7 @@ export function ThreadsPane({
       props.runningSubagents,
       unreachable,
       props.attention,
+      delegation,
     );
     const needsYouThreads = unsearched.find((entry) => entry.group === "Needs you")?.threads ?? [];
     const countedWaitingByMachineAndThread = new Set<string>();
@@ -582,6 +620,7 @@ export function ThreadsPane({
     sortBy,
     props.runningSubagents,
     props.attention,
+    delegation,
     props.unattended,
     unreachable,
     threadFacts,
@@ -799,7 +838,7 @@ export function ThreadsPane({
           <p role="status">
             {offerStarters && !props.attention
               ? props.personal
-                ? "No topics yet. Ask Percy for a new topic, or pick one below."
+                ? "No topics yet. Ask Persi for a new topic, or pick one below."
                 : "No threads yet. Pick a first task, or ask the coordinator for one."
               : say(
                   threadsSummary(
@@ -810,6 +849,7 @@ export function ThreadsPane({
                     props.attention,
                     props.unattended,
                     shownWaiting,
+                    delegation,
                   ),
                 )}
           </p>
@@ -840,7 +880,7 @@ export function ThreadsPane({
               }
             >
               <span className="sws-dot" data-tone="waiting" aria-hidden />
-              {props.personal ? "Percy" : machine ? `${machine} coordinator` : "Coordinator"} ·{" "}
+              {props.personal ? "Persi" : machine ? `${machine} coordinator` : "Coordinator"} ·{" "}
               {attentionActionWord(action.reason)}
             </button>
           ))}
@@ -1041,8 +1081,10 @@ export function ThreadsPane({
                   }
                 }}
               />
+              <FinderDictationButton dictation={findDictation} label="project threads" />
             </label>
           ) : null}
+          <FinderDictationStatus dictation={findDictation} />
         </div>
         {matches === 0 &&
         (searching || (anyFilter && matchingRemoteWorkers === 0)) &&
@@ -1107,19 +1149,21 @@ export function ThreadsPane({
               {isFolded ? null : (
                 <div className="sws-thread-list" id={listId}>
                   {rows.map((thread) => {
-                    const subagentsWorking =
-                      props.runningSubagents?.get(`${thread.environmentId}:${thread.id}`) ?? 0;
+                    const rowKey = `${thread.environmentId}:${thread.id}`;
+                    const subagentsWorking = props.runningSubagents?.get(rowKey) ?? 0;
                     const hostOffline = unreachable.has(thread.environmentId);
                     const ownTone = threadTone(thread, hostOffline);
-                    // A subagent's question puts its parent here; the row says which one.
-                    const attentionWord = threadAttentionWord(thread, props.attention);
-                    const tone = attentionWord
-                      ? group === "Working"
-                        ? "background"
-                        : "waiting"
-                      : subagentsWorking > 0 && ownTone === "idle"
-                        ? "working"
-                        : ownTone;
+                    // An idle thread says what its children leave (waiting on, stalled, unread);
+                    // else a subagent's question puts its parent here and the row says which one.
+                    const lead = threadRowLead(
+                      thread,
+                      ownTone,
+                      group,
+                      delegation,
+                      props.attention,
+                      say,
+                    );
+                    const tone = lead.tone;
                     const entry =
                       entriesByEnvironment
                         .get(thread.environmentId)
@@ -1137,7 +1181,7 @@ export function ThreadsPane({
                     // The group heading already says "Working" or "Needs you"; a row
                     // names only a more specific state, such as "Answer needed".
                     const statusWord =
-                      attentionWord ??
+                      lead.word ??
                       (settled && subagentsWorking > 0
                         ? `${subagentsWorking} ${subagentsWorking === 1 ? "subagent" : "subagents"} working`
                         : withRunningSubagents(
@@ -1173,6 +1217,10 @@ export function ThreadsPane({
                           data-attention={group === "Needs you" ? "" : undefined}
                           data-thread-id={thread.id}
                           data-thread-environment={thread.environmentId}
+                          {...threadRowMenuHandlers(
+                            props.onThreadMenu &&
+                              ((position) => props.onThreadMenu!(thread, position)),
+                          )}
                         >
                           <button
                             type="button"
@@ -1190,7 +1238,7 @@ export function ThreadsPane({
                                 <span className="sws-thread-meta-lead">
                                   {rowStatus
                                     ? (() => {
-                                        const blocker = threadAttentionNote(thread);
+                                        const blocker = lead.tip ?? threadAttentionNote(thread);
                                         const word = (
                                           <span
                                             className="sws-thread-status"
@@ -1292,7 +1340,7 @@ export function ThreadsPane({
                               </Tooltip>
                             ) : null}
                             <span className="sr-only">
-                              , {THREAD_TONE_LABELS[tone]}, {label.full}, updated
+                              , {lead.spoken ?? THREAD_TONE_LABELS[tone]}, {label.full}, updated
                             </span>
                             <time className="sws-thread-age" dateTime={sessionStateSince(thread)}>
                               {compactAge(sessionStateSince(thread), now)}
@@ -1335,6 +1383,15 @@ export function ThreadsPane({
                               props.onOpen(threadId, environmentId)
                             }
                           />
+                          {props.personal && props.onUnpin && thread.pinnedAt != null ? (
+                            <ThreadUnpinButton
+                              label={say("Unpin thread")}
+                              disabled={
+                                hostOffline || !(props.canUnpinThread?.(thread) ?? props.canChange)
+                              }
+                              onUnpin={() => props.onUnpin?.(thread)}
+                            />
+                          ) : null}
                           <Tip label={resolveBlocked ?? `${action} ${thread.title}`}>
                             <button
                               type="button"
@@ -1374,46 +1431,11 @@ export function ThreadsPane({
                             </button>
                           </Tip>
                         </article>
-                        {(() => {
-                          const root = props.attention?.roots.find(
-                            (root) =>
-                              root.thread.id === thread.id &&
-                              root.thread.environmentId === thread.environmentId,
-                          );
-                          const children =
-                            root?.actions.filter((action) => action.threadId !== thread.id) ?? [];
-                          if (!children.length) return null;
-                          return (
-                            <details className="w-full px-4 pb-2 text-xs" data-attention-requests>
-                              <summary className="cursor-pointer">
-                                {children.length} {children.length === 1 ? "request" : "requests"}{" "}
-                                from subagents
-                              </summary>
-                              <ul>
-                                {children.map((request) => (
-                                  <li key={request.key}>
-                                    <button
-                                      type="button"
-                                      className="py-1 text-left underline"
-                                      data-request-id={request.requestId}
-                                      onClick={() =>
-                                        (props.onOpenAction ?? props.onOpen)(
-                                          request.threadId as ThreadId,
-                                          request.environmentId as EnvironmentId,
-                                          request.reason,
-                                        )
-                                      }
-                                    >
-                                      {attentionActionWord(request.reason)} ·{" "}
-                                      {request.title || "Subagent"}. Open{" "}
-                                      {request.reason === "message" ? "message" : "request"}
-                                    </button>
-                                  </li>
-                                ))}
-                              </ul>
-                            </details>
-                          );
-                        })()}
+                        <ThreadRowRequests
+                          attention={props.attention}
+                          thread={thread}
+                          onOpen={props.onOpenAction ?? props.onOpen}
+                        />
                       </div>
                     );
                   })}

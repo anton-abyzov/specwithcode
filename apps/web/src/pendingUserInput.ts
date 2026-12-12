@@ -39,10 +39,27 @@ function normalizeSelectedOptionValues(value: string[] | undefined): string[] {
   return Array.from(new Set(value.filter((entry) => typeof entry === "string")));
 }
 
-export function resolvePendingUserInputAnswer(
+/**
+ * An untouched multi-select starts with the asker's recommended options ticked
+ * (the all-projects card pre-ticks reachable projects, 1687 AC-07). Any touch
+ * yields a defined draft, so unticking everything does not resurrect the seed.
+ */
+function effectivePendingUserInputDraft(
   question: UserInputQuestion,
   draft: PendingUserInputDraftAnswer | undefined,
+): PendingUserInputDraftAnswer | undefined {
+  if (draft !== undefined || !question.multiSelect) return draft;
+  const recommended = question.options
+    .filter((option) => option.recommended === true)
+    .map((option) => option.value ?? option.label);
+  return recommended.length > 0 ? { selectedOptionValues: recommended } : undefined;
+}
+
+export function resolvePendingUserInputAnswer(
+  question: UserInputQuestion,
+  rawDraft: PendingUserInputDraftAnswer | undefined,
 ): string | string[] | null {
+  const draft = effectivePendingUserInputDraft(question, rawDraft);
   if (draft?.attachmentsBlocked) return null;
   const customAnswer =
     question.allowCustomAnswer === false ? null : normalizeDraftAnswer(draft?.customAnswer);
@@ -54,6 +71,8 @@ export function resolvePendingUserInputAnswer(
     (value) => question.options.some((option) => (option.value ?? option.label) === value),
   );
   if (question.multiSelect) {
+    // An optional multi-select is answered even with nothing ticked.
+    if (selectedOptionValues.length === 0 && question.required === false) return [];
     return selectedOptionValues.length > 0
       ? selectedOptionValues
       : question.allowCustomAnswer !== false && (draft?.attachmentCount ?? 0) > 0
@@ -106,9 +125,10 @@ export function carryDisplacedCustomAnswerIntoPrompt(
 
 export function togglePendingUserInputOptionSelection(
   question: UserInputQuestion,
-  draft: PendingUserInputDraftAnswer | undefined,
+  rawDraft: PendingUserInputDraftAnswer | undefined,
   optionValue: string,
 ): PendingUserInputDraftAnswer {
+  const draft = effectivePendingUserInputDraft(question, rawDraft);
   if (question.multiSelect) {
     const selectedOptionValues = normalizeSelectedOptionValues(draft?.selectedOptionValues);
     const nextSelectedOptionValues = selectedOptionValues.includes(optionValue)
@@ -176,7 +196,9 @@ export function derivePendingUserInputProgress(
   const normalizedQuestionIndex =
     questions.length === 0 ? 0 : Math.max(0, Math.min(questionIndex, questions.length - 1));
   const activeQuestion = questions[normalizedQuestionIndex] ?? null;
-  const activeDraft = activeQuestion ? draftAnswers[activeQuestion.id] : undefined;
+  const activeDraft = activeQuestion
+    ? effectivePendingUserInputDraft(activeQuestion, draftAnswers[activeQuestion.id])
+    : undefined;
   const resolvedAnswer = activeQuestion
     ? resolvePendingUserInputAnswer(activeQuestion, activeDraft)
     : null;

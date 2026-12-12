@@ -6,7 +6,7 @@ import SWCSync
 @Suite("Launch options")
 struct LaunchOptionsTests {
   @Test func noArgumentsMeansLive() {
-    #expect(LaunchOptions.parse(["SpecWithCode"]) == LaunchOptions())
+    #expect(LaunchOptions.parse(["Persi"]) == LaunchOptions())
   }
 
   @Test func fixtureWithoutScenarioIsDefault() {
@@ -55,6 +55,11 @@ struct DeepLinkTests {
     #expect(DeepLink(url: try #require(URL(string: "specwithcode://pair"))) == .pair(link: nil))
     #expect(DeepLink(url: try #require(URL(string: "specwithcode://pair?link="))) == .pair(link: nil))
     #expect(DeepLink(url: try #require(URL(string: "specwithcode://pair?pairingUrl=https%3A%2F%2Fm4.ts.net%2Fpair%23token%3Dx"))) == .pair(link: "https://m4.ts.net/pair#token=x"))
+  }
+
+  @Test func talkLinkStartsAVoiceTurn() throws {
+    #expect(DeepLink(url: try #require(URL(string: "specwithcode://talk"))) == .talk)
+    #expect(DeepLink(url: try #require(URL(string: "SpecWithCode://TALK"))) == .talk)
   }
 
   @Test func threadLink() throws {
@@ -156,7 +161,7 @@ struct LogicTests {
       ThreadSummary(ref: ThreadRef(environmentId: env, threadId: "t-\(projectId)-\(minutesAgo)"), projectRef: ProjectRef(environmentId: env, projectId: projectId), title: "Work", activity: .idle, updatedAt: now.addingTimeInterval(-minutesAgo * 60), machineLabel: "Office Mac", machineOnline: true)
     }
     let projects = [
-      project("aide", "Percy", kind: .personal),
+      project("aide", "Persi", kind: .personal),
       project("old", "Recipe app"),
       project("new", "Spec site"),
       project("pinA", "Pinned A", pinned: true),
@@ -175,7 +180,7 @@ struct LogicTests {
     ]
 
     let opened = SearchResults(query: " \n", projects: projects, threads: threads)
-    #expect(opened.projects.map(\.title) == ["Percy", "Pinned A", "Pinned B", "Linked repo", "Spec site", "Recipe app", "Quiet notes"])
+    #expect(opened.projects.map(\.title) == ["Persi", "Pinned A", "Pinned B", "Linked repo", "Spec site", "Recipe app", "Quiet notes"])
     #expect(opened.threads.isEmpty)
     #expect(!opened.isEmpty)
 

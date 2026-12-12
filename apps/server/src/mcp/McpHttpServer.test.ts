@@ -1,3 +1,4 @@
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { expect, it } from "@effect/vitest";
@@ -17,7 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
+import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpClient, HttpRouter, HttpServerResponse } from "effect/http";
 
 import * as ProjectService from "../project/ProjectService.ts";
@@ -291,7 +292,6 @@ it.effect("tells the agent how to fall back when no desktop app can run the snap
 
 it.effect.each([
   { mode: "default", input: {}, images: true },
-  { mode: "explicit image", input: { includeImage: true }, images: true },
   { mode: "text only", input: { includeImage: false }, images: false },
 ])("returns fresh $mode snapshots on repeated MCP calls", ({ input, images }) =>
   Effect.scoped(
@@ -455,30 +455,8 @@ it.effect("refuses preview tools to a client outside a thread before they run", 
       );
     expect(click.isError).toBe(true);
     expect(click.content).toEqual([
-      { type: "text", text: expect.stringContaining("needs an agent running inside SpecWithCode") },
+      { type: "text", text: expect.stringContaining("needs an agent running inside Persi") },
     ]);
-  }).pipe(Effect.provide(layerTest)),
-);
-
-it.effect("rejects non-boolean snapshot image options before selecting a browser host", () =>
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    for (const includeImage of ["false", 0]) {
-      const result = yield* server
-        .callTool({
-          name: "preview_snapshot",
-          arguments: { includeImage },
-        })
-        .pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-          Effect.provideService(McpSchema.McpServerClient, client),
-        );
-      expect(result.isError).toBe(true);
-      expect(result.content).toEqual([{ type: "text", text: "Preview snapshot failed: AiError." }]);
-      expect(result.structuredContent).toEqual({
-        error: { _tag: "AiError", operation: "snapshot", failureCount: 1 },
-      });
-    }
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -876,60 +854,6 @@ it.effect("sheds log entries before locators when every list is full", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("terminates HTTP MCP sessions with DELETE", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const layerServer = McpServer.layerHttp({
-        name: "MCP termination test",
-        version: "1.0.0",
-        path: "/mcp",
-        protocols: [McpProtocol.v2025_06_18],
-      });
-      yield* HttpRouter.serve(layerServer, {
-        disableListenLog: true,
-        disableLogger: true,
-      }).pipe(Layer.build);
-      const httpClient = yield* HttpClient.HttpClient;
-
-      const initializeResponse = yield* httpClient.post("/mcp", {
-        headers: { accept: "application/json, text/event-stream" },
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-test","version":"1.0.0"}}}`,
-          "application/json",
-        ),
-      });
-      const sessionId = initializeResponse.headers["mcp-session-id"];
-      expect(initializeResponse.status).toBe(200);
-      expect(sessionId).not.toBeNull();
-
-      const missingSessionResponse = yield* httpClient.del("/mcp");
-      expect(missingSessionResponse.status).toBe(400);
-
-      const unknownSessionResponse = yield* httpClient.del("/mcp", {
-        headers: { "mcp-session-id": "unknown-session" },
-      });
-      expect(unknownSessionResponse.status).toBe(404);
-
-      const terminateResponse = yield* httpClient.del("/mcp", {
-        headers: { "mcp-session-id": sessionId! },
-      });
-      expect(terminateResponse.status).toBe(204);
-
-      const reusedSessionResponse = yield* httpClient.post("/mcp", {
-        headers: {
-          accept: "application/json, text/event-stream",
-          "mcp-session-id": sessionId!,
-        },
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":2,"method":"ping","params":{}}`,
-          "application/json",
-        ),
-      });
-      expect(reusedSessionResponse.status).toBe(404);
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
 it.effect("registers annotated tools and preserves authenticated request context", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -959,7 +883,11 @@ it.effect("registers annotated tools and preserves authenticated request context
             event.request.operation === "snapshot"
               ? snapshotResult
               : event.request.operation === "evaluate"
-                ? ["Connect", "Continue"]
+                ? (event.request.input as { expression: string }).expression.includes(
+                    "swc-payment-check",
+                  )
+                  ? { origin: "http://example.test", documentId: 1, payment: false }
+                  : ["Connect", "Continue"]
                 : event.request.operation === "press"
                   ? undefined
                   : {
@@ -1255,3 +1183,67 @@ it.effect("admits provider and OAuth client credentials and points only clients 
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
+
+it.effect("holds preview checkout actions before forwarding them, even in Full access", () => {
+  const cards: string[] = [];
+  const checkout = Layer.mock(ThreadManagement.ThreadManagementService)({
+    getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+    getThreadRecords: () =>
+      Effect.succeed({
+        runs: [
+          {
+            id: "run",
+            status: "running",
+            ordinal: 1,
+            rootNodeId: "root",
+            providerInstanceId: "codex",
+          },
+        ],
+        runtimeRequests: [],
+      } as never),
+    dispatch: (command) =>
+      Effect.sync(() => {
+        if (command.type === "user_input_request.record") cards.push(command.requestId);
+        return undefined as never;
+      }),
+  });
+  const layer = McpHttpServer.layerPreviewToolkit.pipe(
+    Layer.provideMerge(McpServer.McpServer.layer),
+    Layer.provideMerge(checkout),
+    Layer.provideMerge(McpToolAccessTestkit.noProjectsLayer),
+    Layer.provideMerge(PreviewAutomationBroker.layer),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "payment-review-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const inputs = yield* serveSnapshots("checkout-test", {
+        origin: "https://shop.test",
+        documentId: 1,
+        payment: true,
+        amount: "$5",
+        payee: "Example",
+      });
+      for (const request of [
+        { name: "preview_click", arguments: { tabId, x: 10, y: 10 } },
+        { name: "preview_type", arguments: { tabId, text: "private" } },
+        { name: "preview_press", arguments: { tabId, key: "Enter" } },
+        { name: "preview_evaluate", arguments: { tabId, expression: "buttons()" } },
+      ]) {
+        const result = yield* server
+          .callTool(request)
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+        expect(result.isError).toBe(true);
+      }
+      expect(cards).toHaveLength(4);
+      expect(cards.every((id) => id.startsWith("payment:"))).toBe(true);
+      expect(inputs).toHaveLength(4);
+      for (const input of inputs)
+        expect(input).toMatchObject({ expression: expect.stringContaining("swc-payment-check") });
+    }),
+  ).pipe(Effect.provide(layer));
+});

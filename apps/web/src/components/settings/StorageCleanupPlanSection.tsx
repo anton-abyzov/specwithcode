@@ -25,7 +25,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 export const STORAGE_CLEANUP_ROWS_SHOWN = 20;
 
 /**
- * Settings > Storage, machine scope: what the storage cleanup would remove and
+ * Settings > Machines > Storage, machine scope: what the storage cleanup would remove and
  * what it keeps, with the reason for each folder, and "Clean up now". Only
  * machines whose server answers the plan get a row, so an older server never
  * sees a request it cannot answer.
@@ -132,9 +132,7 @@ function StorageCleanupPlanMachine({
                   {tx(
                     "Dependency folders are left out: their files are shared with the package store.",
                   )}
-                  {plan.complete ? null : (
-                    <> {tx("Some folders could not be fully checked.")}</>
-                  )}
+                  {plan.complete ? null : <> {tx("Some folders could not be fully checked.")}</>}
                 </p>
               )}
             </div>

@@ -1,13 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  existingCopyLine,
-  machineHoldings,
-  otherProjectNote,
-  otherProjectOf,
-  pickedHolding,
-  sendHeader,
-  sendPlan,
-} from "./sendToMachine";
+import { machineHoldings, otherProjectOf, pickedHolding, sendPlan } from "./sendToMachine";
 
 const identity = { canonicalKey: "example.com/acme/specweave", rootPath: "/Users/sam/specweave" };
 const project = (
@@ -158,60 +150,6 @@ describe("a source that is not linked to the destination's project", () => {
 describe("the dialog's words", () => {
   const copy = { kind: "copy", copy: { workspaceRoot: "/Users/sam/specweave" } } as const;
   const main = { kind: "main", copy: copy.copy } as const;
-
-  const say = (words: { text: string; values?: Readonly<Record<string, string>> }) =>
-    words.text.replace(/\{(\w+)\}/g, (slot, name: string) => words.values?.[name] ?? slot);
-
-  it("names the real Main under the title, and where it goes on a move", () => {
-    const base = { source: "box-a", there: "Rack F", main: "laptopE" };
-    expect(say(sendHeader({ ...base, move: false }))).toBe(
-      "From box-a. The coordinator stays on laptopE.",
-    );
-    expect(say(sendHeader({ ...base, move: true }))).toBe(
-      "From box-a. The coordinator continues on Rack F.",
-    );
-    expect(say(sendHeader({ ...base, move: true, there: null }))).toBe(
-      "From box-a. The coordinator continues on the machine you choose.",
-    );
-    // Nothing in sight names Main: never guessed as the source.
-    expect(say(sendHeader({ ...base, move: false, main: null }))).toBe("From box-a.");
-  });
-
-  it("says plainly when the source is not linked to the destination's project", () => {
-    const base = { source: "deskB", there: "Rack F", main: "deskB", move: false };
-    expect(say(sendHeader({ ...base, otherProject: { main: "laptopE" } }))).toBe(
-      "From deskB. Rack F has this repository as a separate project (coordinator on laptopE).",
-    );
-    expect(say(sendHeader({ ...base, otherProject: { main: null } }))).toBe(
-      "From deskB. Rack F has this repository as a separate project.",
-    );
-    expect(say(otherProjectNote({ source: "deskB", there: "Rack F", main: "laptopE" }))).toBe(
-      "Only files go into Rack F's folder. Its coordinator stays on laptopE. To make them one project, link deskB to it from the machine menu.",
-    );
-    expect(say(otherProjectNote({ source: "deskB", there: "Rack F", main: null }))).toContain(
-      "Its coordinator does not change",
-    );
-  });
-
-  it("says once what the machine already has", () => {
-    const line = (input: Parameters<typeof existingCopyLine>[0]) => {
-      const text = existingCopyLine(input);
-      return text === null ? null : say(text);
-    };
-    expect(line({ there: "deskB", holding: copy })).toBe(
-      "deskB already has this project, at ~/specweave. Sync brings it up to date.",
-    );
-    expect(line({ there: "laptopE", holding: main })).toBe(
-      "laptopE already has the coordinator, at ~/specweave.",
-    );
-    expect(
-      line({
-        there: "deskB",
-        holding: { kind: "several", copies: [copy.copy, copy.copy], mainId: null },
-      }),
-    ).toBe("deskB has this project in 2 folders. Pick one.");
-    expect(line({ there: "deskB", holding: { kind: "none" } })).toBeNull();
-  });
 
   it("says exactly what each choice does before the click", () => {
     const base = { there: "deskB", main: "laptopE", way: "copy", localFiles: 3 } as const;

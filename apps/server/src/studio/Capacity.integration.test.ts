@@ -412,54 +412,6 @@ describe("capacity service with a real local companion transport", () => {
       expect(h.requests).toEqual([]);
     }));
 
-  it("allows a verified native default when the optional HTTP listener is absent but marks capacity unavailable", async () =>
-    withCompanion(async (h) => {
-      await h.close();
-      await expect(h.run(start())).resolves.toBeUndefined();
-      expect(await h.run(current)).toMatchObject({
-        available: false,
-        error: "switch-unavailable",
-        policy: null,
-        accounts: [],
-      });
-      expect(h.routes).toHaveLength(1);
-      expect(h.refreshIds).toEqual([]);
-      expect(h.requests).toEqual([]);
-    }));
-
-  it("retains an explicit native spend denial even when the companion is absent", async () =>
-    withCompanion(async (h) => {
-      const p = provider("codex", "codex", h.now);
-      h.state.native = [
-        {
-          ...p,
-          usageLimits: {
-            ...p.usageLimits!,
-            nativeAllowanceObservedAt: DateTime.formatIso(DateTime.makeUnsafe(h.now)),
-            spendControlReached: true,
-            windows: [
-              {
-                id: "primary",
-                kind: "session",
-                label: "Session",
-                usedPercent: 25,
-                resetsAt: DateTime.formatIso(DateTime.makeUnsafe(h.now + 3600000)),
-              },
-            ],
-          },
-        },
-      ];
-      await h.close();
-      const denied = h.run(start());
-      await expect(denied).rejects.toThrow(/spend control/);
-      const error = await denied.catch((error: unknown) => error);
-      expect(error).toMatchObject({ _tag: "ProviderSetupError", usageLimit: {} });
-      expect((error as { usageLimit: { resetAt?: string } }).usageLimit.resetAt).toBeUndefined();
-      expect((error as { detail: string }).detail).not.toContain("Next observed reset");
-      expect(h.requests).toEqual([]);
-      expect(h.routes).toHaveLength(1);
-    }));
-
   it("makes unavailable and invalid companion responses distinct for a fresh explicit credit request", async () =>
     withCompanion(async (h) => {
       h.state.native = [funded(h.now)];

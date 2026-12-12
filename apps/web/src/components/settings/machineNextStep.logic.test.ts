@@ -1,3 +1,4 @@
+import type { RelayPhoneRecord } from "@specweave-studio/contracts/relay";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,10 +7,8 @@ import {
   machineDeregisteredNote,
   machineFacts,
   machineNextStep,
-  machineNextStepTitle,
   machinePhones,
   machineRole,
-  machineRoleLabel,
   machineVersionLabel,
   machineVersionState,
   withPhoneStepDismissed,
@@ -73,7 +72,7 @@ describe("machineConnect", () => {
     );
   });
 
-  it("has nothing to say in a build without SpecWithCode Connect", () => {
+  it("has nothing to say in a build without Persi Connect", () => {
     expect(machineConnect({ ...read, configured: false })).toEqual({ kind: "unavailable" });
   });
 
@@ -149,11 +148,6 @@ describe("machineNextStep", () => {
     expect(machineNextStep({ ...base, connect: on, phones: 1 })).toEqual({ kind: "done" });
   });
 
-  it("asks to sign in before anything else, even with phones on the account", () => {
-    expect(machineNextStep({ ...base, connect: signedOut, phones: 2 }).kind).toBe("sign-in");
-    expect(machineNextStep({ ...base, connect: off, phones: 2 }).kind).toBe("turn-on");
-  });
-
   it("keeps the step and drops the button in a window that cannot change the link", () => {
     expect(machineNextStep({ ...base, connect: signedOut, canChangeConnect: false })).toEqual({
       kind: "sign-in",
@@ -198,18 +192,6 @@ describe("machineNextStep", () => {
     expect(machineNextStep({ ...base, connect: { kind: "unavailable" } })).toEqual({
       kind: "done",
     });
-  });
-
-  it("names each step", () => {
-    expect(machineNextStepTitle({ kind: "sign-in", canAct: true })).toBe(
-      "Sign in to SpecWithCode Connect",
-    );
-    expect(machineNextStepTitle({ kind: "turn-on", canAct: true })).toBe(
-      "Turn on SpecWithCode Connect for this machine",
-    );
-    expect(machineNextStepTitle({ kind: "add-phone" })).toBe("Add your phone");
-    expect(machineNextStepTitle({ kind: "done" })).toBe("You are set");
-    expect(machineNextStepTitle({ kind: "loading" })).toBeNull();
   });
 });
 
@@ -266,19 +248,6 @@ describe("machineRole", () => {
   it("is not set up when it was meant to join and no machine may run work here yet", () => {
     expect(machineRole({ rows: [], chosen: "joined" })).toEqual({ kind: "not-set-up" });
   });
-
-  it("words each role", () => {
-    expect(machineRoleLabel({ kind: "main" })).toEqual({ text: "Main machine" });
-    expect(machineRoleLabel({ kind: "not-set-up" })).toEqual({ text: "Not set up" });
-    expect(machineRoleLabel({ kind: "helper", of: "M4", more: 0 })).toEqual({
-      text: "Helper for {machine}",
-      values: { machine: "M4" },
-    });
-    expect(machineRoleLabel({ kind: "helper", of: "M4", more: 2 })).toEqual({
-      text: "Helper for {machine} and {count} more",
-      values: { machine: "M4", count: 2 },
-    });
-  });
 });
 
 describe("machineVersionState", () => {
@@ -327,61 +296,6 @@ describe("machineFacts", () => {
     ).toEqual({ kind: "done" });
   });
 
-  it("always lists Connect, Phone and Other machines, in that order", () => {
-    expect(
-      machineFacts({
-        connect: signedOut,
-        connectLocked: false,
-        phones: null,
-        otherMachines: 0,
-      }).map((fact) => fact.key),
-    ).toEqual(["connect", "phone", "machines"]);
-  });
-
-  it("reads a new machine as the mockup does", () => {
-    expect(
-      texts({ connect: signedOut, connectLocked: false, phones: null, otherMachines: 0 }),
-    ).toEqual([
-      [false, "Connect: not signed in", undefined],
-      [false, "Phone: none yet", undefined],
-      [false, "Other machines: none", undefined],
-    ]);
-  });
-
-  it("marks what is in place and names the account", () => {
-    expect(texts({ connect: on, connectLocked: false, phones: 2, otherMachines: 3 })).toEqual([
-      [true, "Connect: linked as {account}", { account: "sam@example.com" }],
-      [true, "Phones: {count} linked", { count: 2 }],
-      [true, "Other machines: {count}", { count: 3 }],
-    ]);
-    expect(texts({ connect: on, connectLocked: false, phones: 1, otherMachines: 0 })[1]).toEqual([
-      true,
-      "Phone: 1 linked",
-      undefined,
-    ]);
-  });
-
-  it("says why Connect is not on", () => {
-    const connectText = (connect: MachineConnect, connectLocked = false) =>
-      machineFacts({ connect, connectLocked, phones: 0, otherMachines: 0 })[0].text;
-    expect(connectText(off)).toBe("Connect: off for this machine");
-    expect(connectText(off, true)).toBe("Connect: off by your team's rules");
-    expect(connectText(signedOut, true)).toBe("Connect: off by your team's rules");
-    expect(connectText({ ...off, deregistered: true })).toBe(
-      "Connect: deregistered from another device",
-    );
-    expect(connectText({ kind: "signed-out", deregistered: true })).toBe(
-      "Connect: deregistered from another device",
-    );
-    expect(connectText({ ...off, deregistered: true }, true)).toBe(
-      "Connect: off by your team's rules",
-    );
-    expect(connectText({ kind: "on", account: null })).toBe("Connect: on");
-    expect(connectText({ kind: "loading" })).toBe("Connect: checking…");
-    expect(connectText({ kind: "unknown" })).toBe("Connect: could not check");
-    expect(connectText({ kind: "unavailable" })).toBe("Connect: not in this build");
-  });
-
   it("does not call an unread phone list empty", () => {
     const phoneText = (connect: MachineConnect, phones: number | "loading" | null) =>
       machineFacts({ connect, connectLocked: false, phones, otherMachines: 0 })[1].text;
@@ -393,8 +307,45 @@ describe("machineFacts", () => {
 
 describe("machinePhones", () => {
   it("counts the account's phones once the list is read", () => {
-    expect(machinePhones({ accountId: "acct", phones: [{}, {}], pending: false })).toBe(2);
+    const record = (deviceId: string): RelayPhoneRecord => ({
+      deviceId,
+      label: "Phone",
+      platform: "ios",
+      model: "iPhone 16 Pro",
+      appVersion: "0.1.9",
+      lastSeenAt: "2026-12-11T10:00:00.000Z",
+      current: false,
+    });
+    expect(
+      machinePhones({ accountId: "acct", phones: [record("a"), record("b")], pending: false }),
+    ).toBe(2);
     expect(machinePhones({ accountId: "acct", phones: [], pending: true })).toBe(0);
+  });
+
+  it("counts two installs on one phone as one linked phone", () => {
+    const install = (deviceId: string, bundleId: string): RelayPhoneRecord => ({
+      deviceId,
+      label: "iPhone",
+      platform: "ios",
+      model: "iPhone Duo",
+      appVersion: "0.1.9",
+      bundleId,
+      lastSeenAt: "2026-12-11T10:00:00.000Z",
+      current: false,
+      phoneGroup: "0123456789abcdef",
+    });
+    const phones = machinePhones({
+      accountId: "acct",
+      phones: [
+        install("store", "com.specwithcode.ios"),
+        install("dev", "com.specwithcode.ios.dev"),
+      ],
+      pending: false,
+    });
+    expect(phones).toBe(1);
+    expect(
+      machineFacts({ connect: on, connectLocked: false, phones, otherMachines: 0 })[1],
+    ).toEqual(expect.objectContaining({ ok: true, text: "Phone: 1 linked" }));
   });
 
   it("is loading during the first read and unknown when that fails or nobody is signed in", () => {

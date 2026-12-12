@@ -9,7 +9,6 @@ import { currentTeamRules } from "../teamRules/TeamRules.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no createPublicKey.
 import * as NodeCrypto from "node:crypto";
 import {
-  AuthStandardClientScopes,
   type EnvironmentCloudLinkStateResult,
   type EnvironmentCloudPreferencesRequest,
   type EnvironmentCloudRelayConfigResult,
@@ -139,6 +138,7 @@ import {
 } from "./linkChecks.ts";
 import { desktopUpdateRestartPending, pendingUpdateHandoffExists } from "./updateHandoff.ts";
 import { legacyReplayMarkerName, replayMarkerName } from "./cloudReplayMarkers.ts";
+import { lockedPhoneVoiceAt, mintAllowed, mintPairingOf } from "./voiceMint.ts";
 
 const CLOUD_MINT_NONCE_PREFIX = "cloud-mint-nonce-";
 const CLOUD_MINT_JTI_PREFIX = "cloud-mint-jti-";
@@ -183,7 +183,7 @@ export class CloudLinkRelayConfigInvalidError extends Schema.TaggedError<CloudLi
  * that did not reach this server directly on loopback (`endpoint`), or a local
  * origin that is not a bare http(s) origin (`local`).
  */
-/** Team rules turn off SpecWithCode Connect on this machine. */
+/** Team rules turn off Persi Connect on this machine. */
 export class CloudLinkTeamRulesRefusedError extends Schema.TaggedError<CloudLinkTeamRulesRefusedError>()(
   "CloudLinkTeamRulesRefusedError",
   { refusal: Schema.String },
@@ -227,7 +227,7 @@ export class CloudLinkNotLinkedError extends Schema.TaggedError<CloudLinkNotLink
   {},
 ) {
   override get message(): string {
-    return "Link this environment to SpecWithCode Connect first.";
+    return "Link this environment to Persi Connect first.";
   }
 }
 
@@ -325,14 +325,14 @@ const INTERNAL_OPERATION_MESSAGES = {
   "persist-relay-config": "Could not persist environment relay configuration.",
   "register-endpoint-origin": "Could not register the managed endpoint origin.",
   "resolve-server-origin": "Could not resolve the local server origin.",
-  "persist-desired-link": "Could not persist desired SpecWithCode Connect link state.",
+  "persist-desired-link": "Could not persist desired Persi Connect link state.",
   "sign-recovery-proof": "Could not sign the managed tunnel recovery request.",
   "unsupported-recovered-tunnel":
-    "SpecWithCode Connect returned an unsupported managed tunnel configuration.",
+    "Persi Connect returned an unsupported managed tunnel configuration.",
   "persist-recovered-tunnel": "Could not persist the recovered managed tunnel configuration.",
   "read-relay-config": "Could not read environment relay configuration.",
   "remove-relay-config": "Could not remove environment relay configuration.",
-  "update-webhook-settings": "Could not update SpecWithCode Connect webhook settings.",
+  "update-webhook-settings": "Could not update Persi Connect webhook settings.",
   "read-preferences": "Could not read environment cloud preferences.",
   "persist-preferences": "Could not persist environment cloud preferences.",
   "answer-health": "Could not answer cloud health request.",
@@ -1623,7 +1623,7 @@ const make = Effect.gen(function* () {
       );
       if (forgotten)
         yield* Effect.logInfo(
-          "This machine was deregistered from another device; SpecWithCode Connect is off here",
+          "This machine was deregistered from another device; Persi Connect is off here",
         );
       return forgotten;
     },
@@ -1892,7 +1892,7 @@ const make = Effect.gen(function* () {
         proofOption.value.sub !== linkedCloudUserId ||
         proofOption.value.cnf.jkt !== proofOption.value.clientProofKeyThumbprint ||
         !hasBoundedCloudProofLifetime({ ...proofOption.value, nowSeconds }) ||
-        !hasExactScope({ scopes: proofOption.value.scope, expected: "environment:connect" })
+        !(yield* mintAllowed(proofOption.value.scope, lockedPhoneVoiceAt(config.stateDir)))
       ) {
         return yield* new CloudLinkProofRejectedError({ request: "mint" });
       }
@@ -1925,10 +1925,9 @@ const make = Effect.gen(function* () {
 
       const keyPair = yield* getOrCreateEnvironmentKeyPairFromSecretStore(secrets);
       const issued = yield* environmentAuth.createPairingLink({
-        scopes: AuthStandardClientScopes,
+        ...mintPairingOf(proof.scope),
         subject: "cloud-connect",
         ttl: Duration.minutes(2),
-        label: "SpecWithCode Connect connect",
         proofKeyThumbprint: proof.clientProofKeyThumbprint,
       });
       const responsePayload = {

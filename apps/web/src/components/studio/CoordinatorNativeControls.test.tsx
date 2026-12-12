@@ -279,25 +279,6 @@ it("starts an approved plan once and disables the action while awaiting the host
   expect(button("Implement plan").disabled).toBe(false);
 });
 
-it("preserves the coordinator host, scoped thread, and checkout for proposed-plan links", async () => {
-  const environmentId = EnvironmentId.make("remote-mac");
-  const threadRef = scopeThreadRef(
-    environmentId,
-    ThreadId.make("project-coordinator:remote-project"),
-  );
-  props.markdownContext = { environmentId, threadRef, cwd: "/remote/project-checkout" };
-  props.planMarkdown = "# Plan\nReview [source](src/remote.ts).";
-  await render();
-  expect(markdown.props).toMatchObject({
-    environmentId,
-    threadRef,
-    cwd: "/remote/project-checkout",
-    text: props.planMarkdown,
-    isStreaming: false,
-    headingLevelOffset: 2,
-  });
-});
-
 it("closes only after a previously visible final request resolves", async () => {
   const close = vi.fn();
   const routing = { onCoordinatorRequestsResolved: close } as unknown as ProjectMessageRouting;

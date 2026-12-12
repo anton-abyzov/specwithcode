@@ -43,7 +43,7 @@ import { localOnlyMemorySet } from "./memorySecretScan.ts";
 import * as ProjectService from "./ProjectService.ts";
 import * as ProjectWorkspaceService from "./ProjectWorkspaceService.ts";
 
-/** Where the Percy copies are kept, under the state folder; `percy on` and `undo` name it. */
+/** Where the Persi copies are kept, under the state folder; `percy on` and `undo` name it. */
 export const PERSONAL_LINK_BACKUP_SEGMENTS = ["backups", "personal-link"] as const;
 
 export const PersonalRestorePointReason = Schema.Literals(["before-link", "before-undo"]);

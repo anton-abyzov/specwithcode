@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsRu: PhraseCatalog = {
   "Window on {machine}": "Окно на {machine}",
+  "This window runs on {machine}": "Это окно работает на {machine}",
   "{machine}'s coordinator": "Координатор {machine}",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "Показан координатор {machine}. Это окно работает на {window}.",
@@ -32,14 +33,14 @@ export const machineLabelsRu: PhraseCatalog = {
     "Не удалось подключиться к {machine}. Выберите «Подключить…», чтобы попробовать снова.",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "Ждёт одобрения: введите {code} на {machine} или на устройстве, которому {machine} доверяет",
-  "{machine} is offline on SpecWithCode Connect": "{machine} не в сети в SpecWithCode Connect",
+  "{machine} is offline on Persi Connect": "{machine} не в сети в Persi Connect",
   "Choose Connect… to open {machine}": "Выберите «Подключить…», чтобы открыть {machine}",
-  "Sign in to SpecWithCode Connect on this device to open {machine}":
-    "Войдите в SpecWithCode Connect на этом устройстве, чтобы открыть {machine}",
-  "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.":
-    "Вы не у {machine}? Введите код в SpecWithCode на телефоне или компьютере, которому {machine} уже доверяет.",
-  "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
-    "Вы не у машины? Введите её код в SpecWithCode на телефоне или компьютере, которому эта машина уже доверяет.",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "Войдите в Persi Connect на этом устройстве, чтобы открыть {machine}",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "Вы не у {machine}? Введите код в Persi на телефоне или компьютере, которому {machine} уже доверяет.",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "Вы не у машины? Введите её код в Persi на телефоне или компьютере, которому эта машина уже доверяет.",
   // Machine hardware specs and live load summary (1610).
   "{cores} cores": "{cores} ядер",
   "{memory} GB RAM": "{memory} ГБ ОЗУ",

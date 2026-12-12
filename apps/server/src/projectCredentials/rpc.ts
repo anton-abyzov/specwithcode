@@ -153,7 +153,7 @@ export const layerRpcHandlers = WsProjectCredentialsRpcGroup.middleware(RpcInstr
           if (input.ids.some((id) => credentialEntry(id) === undefined))
             return yield* new ProjectCredentialsError({
               code: "invalid",
-              reason: "That is not a credential SpecWithCode checks.",
+              reason: "That is not a credential Persi checks.",
             });
           // Without the list of projects nothing says which tools are a project's own: no check runs.
           const shells = yield* projects.listShells().pipe(

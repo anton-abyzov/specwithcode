@@ -127,26 +127,6 @@ describe("openInInstalledBrowser", () => {
     };
   };
 
-  it.effect("launches the enumerated profile", () =>
-    Effect.gen(function* () {
-      const { launches, spawn } = recordingSpawn();
-      const opened = yield* openInInstalledBrowser({
-        request: {
-          url: "https://ads.google.com",
-          target: { browserId: "chrome", profileDirectory: "Profile 2" },
-        },
-        browsers: [chrome],
-        platform: "darwin",
-        spawn,
-      });
-      assert.isTrue(opened);
-      assert.deepStrictEqual(launches[0]?.args.slice(-2), [
-        "--profile-directory=Profile 2",
-        "https://ads.google.com/",
-      ]);
-    }),
-  );
-
   it.effect("refuses unknown profiles and non-web URLs without launching", () =>
     Effect.gen(function* () {
       const { launches, spawn } = recordingSpawn();

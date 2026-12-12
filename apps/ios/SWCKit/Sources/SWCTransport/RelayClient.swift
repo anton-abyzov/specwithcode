@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Clerk session behind SpecWithCode Connect. The app target implements it
+/// The Clerk session behind Persi Connect. The app target implements it
 /// with the Clerk SDK; SWCKit only needs the session JWT.
 public protocol ConnectSessionTokenProvider: Sendable {
   /// A Clerk session JWT from the relay's JWT template, nil when signed out.
@@ -93,9 +93,12 @@ public struct ConnectDeviceRegistration: Sendable, Hashable, Codable {
   public var pushToken: String?
   /// The hardware model shown in "Your phones", e.g. "iPhone 16 Pro".
   public var model: String?
+  /// Shared by every install on this phone, so the desktop groups them (1790).
+  /// Omitted when nil; never used for push, removal or auth.
+  public var phoneIdentity: String?
   public var preferences: Preferences
 
-  public init(deviceId: String, label: String, iosMajorVersion: Int, appVersion: String?, bundleId: String?, apsEnvironment: String?, pushToken: String?, model: String? = nil, preferences: Preferences) {
+  public init(deviceId: String, label: String, iosMajorVersion: Int, appVersion: String?, bundleId: String?, apsEnvironment: String?, pushToken: String?, model: String? = nil, phoneIdentity: String? = nil, preferences: Preferences) {
     self.deviceId = deviceId
     self.label = label
     self.iosMajorVersion = iosMajorVersion
@@ -104,6 +107,7 @@ public struct ConnectDeviceRegistration: Sendable, Hashable, Codable {
     self.apsEnvironment = apsEnvironment
     self.pushToken = pushToken
     self.model = model
+    self.phoneIdentity = phoneIdentity
     self.preferences = preferences
   }
 }
@@ -220,7 +224,7 @@ extension ConnectError: LocalizedError {
       case ("environment_connect_not_authorized", "environment_link_not_found"?):
         "This computer is no longer linked to your account."
       case ("environment_connect_not_authorized", _):
-        "This computer is not ready for SpecWithCode Connect yet. Update SpecWithCode on it and try again."
+        "This computer is not ready for Persi Connect yet. Update Persi on it and try again."
       case ("environment_endpoint_unavailable", _), ("environment_endpoint_timed_out", _):
         "The computer is offline."
       case ("auth_invalid", RelayClient.deviceRemoved?):
@@ -228,23 +232,26 @@ extension ConnectError: LocalizedError {
       case ("auth_invalid", _):
         "Your sign-in expired. Sign in again."
       default:
-        "SpecWithCode Connect is not available right now."
+        "Persi Connect is not available right now."
       }
     case .unreachable:
-      "SpecWithCode Connect could not be reached. Check your connection."
+      "Persi Connect could not be reached. Check your connection."
     case .invalidResponse:
-      "SpecWithCode Connect sent an answer the app could not read."
+      "Persi Connect sent an answer the app could not read."
     }
   }
 }
 
-/// Talks to the SpecWithCode Connect relay: exchanges the Clerk session for
+/// Talks to the Persi Connect relay: exchanges the Clerk session for
 /// DPoP-bound relay tokens, lists linked machines and asks for one-time
 /// machine credentials. The relay never carries machine traffic.
 public actor RelayClient {
   public static let connectScope = "environment:connect"
   public static let statusScope = "environment:status"
   public static let registrationScope = "mobile:registration"
+  /// The voice-only scope (1690 AC-02): talk to Persi and nothing else. Its
+  /// token is bound to the phone's second, voice-only DPoP key.
+  public static let voiceScope = "voice:converse"
   public static let clientId = "studio-mobile"
   static let upstreamUnavailable = "upstream_unavailable"
   /// `RelayAuthInvalidReason` for a phone removed from the account.
@@ -306,13 +313,16 @@ public actor RelayClient {
   }
 
   /// A one-time credential for the machine, bound to this device's key.
-  public func connect(_ environmentId: String, deviceId: String?) async throws -> ConnectBootstrap {
+  /// With `voiceOnly`, the credential holds `voice:converse` alone (1690).
+  public func connect(_ environmentId: String, deviceId: String?, voiceOnly: Bool = false) async throws -> ConnectBootstrap {
     struct Body: Encodable {
       let deviceId: String?
       let clientProofKeyThumbprint: String
+      let scope: String?
     }
-    let body = try JSONEncoder().encode(Body(deviceId: deviceId, clientProofKeyThumbprint: try thumbprint()))
-    let data = try await dpopRequest(path: "/v1/environments/\(Self.escape(environmentId))/connect", method: "POST", scopes: [Self.connectScope], body: body)
+    let body = try JSONEncoder().encode(Body(deviceId: deviceId, clientProofKeyThumbprint: try thumbprint(), scope: voiceOnly ? Self.voiceScope : nil))
+    let scope = voiceOnly ? Self.voiceScope : Self.connectScope
+    let data = try await dpopRequest(path: "/v1/environments/\(Self.escape(environmentId))/connect", method: "POST", scopes: [scope], body: body)
     let bootstrap = try decode(ConnectBootstrap.self, from: data)
     guard bootstrap.environmentId == environmentId else {
       throw ConnectError.invalidResponse("The relay answered for another computer.")

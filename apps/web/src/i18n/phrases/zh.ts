@@ -1,4 +1,7 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupZh } from "./sharedModelSetup/zh";
+import { projectModelsZh } from "./projectModels/zh";
+import { settingsAreasZh } from "./settingsAreas/zh";
 import { syncZh } from "./sync/zh";
 import { handoffZh } from "./handoff/zh";
 import { iphoneZh } from "./iphone/zh";
@@ -7,29 +10,45 @@ import { actionMachineZh } from "./actionMachine/zh";
 import { coordinatorMessagesZh } from "./coordinatorMessages/zh";
 import { providerSignInZh } from "./providerSignIn/zh";
 import { limitHopsZh } from "./limitHops/zh";
+import { modelUsageCardsZh } from "./modelUsageCards/zh";
 import { installedPagesZh } from "./installedPages/zh";
 import { guidedTourZh } from "./guidedTour/zh";
 import { helperChatsZh } from "./helperChats/zh";
 import { skillInstallScopeZh } from "./skillInstallScope/zh";
 import { accountConnectorsZh } from "./accountConnectors/zh";
 import { mcpSignInZh } from "./mcpSignIn/zh";
+import { slackZh } from "./slack/zh";
 import { deviceStepsZh } from "./deviceSteps/zh";
 import { previewUnreachableZh } from "./previewUnreachable/zh";
 import { guidedAddZh } from "./guidedAdd/zh";
 import { starNoticeZh } from "./starNotice/zh";
+import { allowedDevicesZh } from "./allowedDevices/zh";
+import { phoneInstallsZh } from "./phoneInstalls/zh";
 import { featureLoadZh } from "./featureLoad/zh";
+import { connectAdminFiltersZh } from "./connectAdminFilters/zh";
+import { serverListZh } from "./serverList/zh";
+import { storageReclaimZh } from "./storageReclaim/zh";
 
 /** Simplified Chinese Settings titles and labels. "会话" for thread, as in the message catalog. */
 export const zh: PhraseCatalog = {
+  ...sharedModelSetupZh,
+  ...projectModelsZh,
+  ...settingsAreasZh,
   ...syncZh,
   ...skillInstallScopeZh,
   ...accountConnectorsZh,
   ...mcpSignInZh,
+  ...slackZh,
   ...deviceStepsZh,
   ...previewUnreachableZh,
   ...guidedAddZh,
   ...starNoticeZh,
+  ...allowedDevicesZh,
+  ...phoneInstallsZh,
   ...featureLoadZh,
+  ...connectAdminFiltersZh,
+  ...serverListZh,
+  ...storageReclaimZh,
   ...handoffZh,
   ...iphoneZh,
   ...machineLabelsZh,
@@ -37,6 +56,7 @@ export const zh: PhraseCatalog = {
   ...coordinatorMessagesZh,
   ...providerSignInZh,
   ...limitHopsZh,
+  ...modelUsageCardsZh,
   ...installedPagesZh,
   ...guidedTourZh,
   ...helperChatsZh,
@@ -44,7 +64,6 @@ export const zh: PhraseCatalog = {
   "Accent color": "强调色",
   Account: "账户",
   "Account name": "账户名称",
-  "Accounts & integrations": "账户与集成",
   Actions: "操作",
   "Add a device with a code": "用代码添加设备",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -60,10 +79,9 @@ export const zh: PhraseCatalog = {
   "{joining} has joined the project; retry to finish listing it on {kept}.":
     "{joining} 已加入项目；请重试以完成在 {kept} 上的登记。",
   "Runs its own coordinator for this project.": "为此项目运行自己的协调器。",
-  "Update SpecWithCode on {machine} to link projects.":
-    "请更新 {machine} 上的 SpecWithCode 以关联项目。",
-  "Use this machine from a browser on a phone or another computer, also when SpecWithCode Connect is off or cannot be reached. The SpecWithCode app signed in to the same Connect account needs no code.":
-    "可从手机或另一台电脑的浏览器使用这台电脑，SpecWithCode Connect 已关闭或无法连接时也可以。用同一 Connect 账户登录的 SpecWithCode 应用无需代码。",
+  "Update Persi on {machine} to link projects.": "请更新 {machine} 上的 Persi 以关联项目。",
+  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "可从手机或另一台电脑的浏览器使用这台电脑，Persi Connect 已关闭或无法连接时也可以。用同一 Connect 账户登录的 Persi 应用无需代码。",
   "Add a device": "添加设备",
   "Add a machine": "添加电脑",
   "Add project starts in": "添加项目的起始文件夹",
@@ -123,7 +141,6 @@ export const zh: PhraseCatalog = {
   "Claude in Chrome (optional)": "Chrome 中的 Claude（可选）",
   "Claude workflow mode": "Claude 工作流模式",
   "Claude workflows": "Claude 工作流",
-  "Code & machines": "代码与电脑",
   "Code font": "代码字体",
   "Codex runtime": "Codex 运行时",
   "Collapse composer on scroll": "滚动时收起输入框",
@@ -136,7 +153,7 @@ export const zh: PhraseCatalog = {
   "Context window indicator": "上下文窗口指示器",
   "Continue threads after restarts": "重启后继续会话",
   Contrast: "对比度",
-  "Could not check SpecWithCode Connect": "无法检查 SpecWithCode Connect",
+  "Could not check Persi Connect": "无法检查 Persi Connect",
   "Could not load your phones": "无法加载你的手机",
   "Cursor account": "Cursor 账户",
   "Cursor account usage": "Cursor 账户用量",
@@ -188,7 +205,7 @@ export const zh: PhraseCatalog = {
   "Google account": "Google 账户",
   "Hardest work": "最难的工作",
   "Health check interval": "健康检查间隔",
-  "Help improve SpecWithCode": "帮助改进 SpecWithCode",
+  "Help improve Persi": "帮助改进 Persi",
   "Hide whitespace changes": "隐藏空白更改",
   "Hold webhooks while offline": "离线时暂存 Webhook",
   "Host & collection": "主机与收集",
@@ -314,10 +331,10 @@ export const zh: PhraseCatalog = {
   "Source control writer model": "源代码管理写作模型",
   "Source control writing style": "源代码管理写作风格",
   "Span Logs": "Span 日志",
-  "SpecWithCode Browser extension": "SpecWithCode 浏览器扩展",
-  "SpecWithCode Connect": "SpecWithCode Connect",
-  "SpecWithCode Connect account": "SpecWithCode Connect 账户",
-  "SpecWithCode service": "SpecWithCode 服务",
+  "Persi Browser extension": "Persi 浏览器扩展",
+  "Persi Connect": "Persi Connect",
+  "Persi Connect account": "Persi Connect 账户",
+  "Persi service": "Persi 服务",
   "Start from origin": "从 origin 开始",
   Storage: "存储",
   Submodules: "子模块",
@@ -404,8 +421,8 @@ export const zh: PhraseCatalog = {
     "在所选环境中，更新、崩溃或电脑重启后自动恢复中断的会话。",
   "Balanced uses the tiers below. Save usage moves routine text work (translation, transcripts, summaries, research) to Economy models. Best model always keeps every task on its usual model.":
     "“均衡”使用下方的档位。“节省用量”将日常文本工作（翻译、转录、摘要、调研）交给 Economy 模型。“始终用最佳模型”让每项任务使用其常用模型。",
-  "CLIProxyAPI hubs report Codex account quotas and skip Claude accounts. Adding a hub does not connect its models to SpecWithCode chats.":
-    "CLIProxyAPI 中心会报告 Codex 账户的配额并跳过 Claude 账户。添加中心不会把它的模型接入 SpecWithCode 聊天。",
+  "CLIProxyAPI hubs report Codex account quotas and skip Claude accounts. Adding a hub does not connect its models to Persi chats.":
+    "CLIProxyAPI 中心会报告 Codex 账户的配额并跳过 Claude 账户。添加中心不会把它的模型接入 Persi 聊天。",
   "Check installed provider CLIs for newer available versions.":
     "检查已安装的提供方 CLI 是否有新版本。",
   "Choose alerts for completions, failures and stalls. Input-needed alerts have their own switch below. Disconnect turns off all system alerts.":
@@ -433,8 +450,8 @@ export const zh: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "从 origin 上最新的匹配分支创建此项目的工作树，而不是从本地分支创建。",
   "Current version of the application.": "应用的当前版本。",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "删除临时文件夹中这么多天未变动的文件夹。会话、项目、智能体会话、终端或运行中的进程正在使用的文件夹始终保留。删除的文件夹不会被复制到任何地方。默认关闭。",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "删除临时文件夹中这么多天未变动的文件夹，默认 14 天。会话、项目、智能体会话、终端或运行中的进程正在使用的文件夹始终保留。包含媒体、大文件或未保存 Git 工作的文件夹永远不会被自动删除，而是列在“释放空间”下由你决定。删除的文件夹不会被复制到任何地方。",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "这么多天后删除不活跃的轮转日志文件。当前日志会保留。",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -472,7 +489,7 @@ export const zh: PhraseCatalog = {
     "会话开始后，仍在输入框下方保留分支和工作树控件。",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "每个聊天的原始事件日志（回放细节）保留这么多天。更早的活动会并入聊天本身：消息、步骤、标题和拉取请求链接仍可阅读。关联到其他电脑或仍在运行的聊天不会被并入。默认 7 天。",
-  "Link SpecWithCode Connect on the other machine": "在另一台电脑上关联 SpecWithCode Connect",
+  "Link Persi Connect on the other machine": "在另一台电脑上关联 Persi Connect",
   "Make a join line there": "在那里生成加入代码",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "当应用文件夹超过此大小，或其中某部分在两次检查之间增长 10 GB 以上时，在这里标记。每六小时检查一次大小。只有磁盘本身空间不足时才会显示通知。",
@@ -489,8 +506,8 @@ export const zh: PhraseCatalog = {
   "No routines match this machine and project selection.": "没有符合此电脑和项目选择的例行任务。",
   "No task routes below this tier, whatever its class allows.":
     "无论任务类型允许什么，任何任务都不会低于此档位。",
-  "Notices for dependencies, assets, and optional tools used by SpecWithCode.":
-    "SpecWithCode 使用的依赖、资源和可选工具的声明。",
+  "Notices for dependencies, assets, and optional tools used by Persi.":
+    "Persi 使用的依赖、资源和可选工具的声明。",
   "Notify when a thread needs your answer or approval. Connect notifications above first. Disconnect overrides this switch on this device.":
     "会话需要你回答或批准时通知你。请先在上方连接通知。在此设备上，“断开”优先于此开关。",
   "Off by default. The server sends product usage events only when STUDIO_TELEMETRY_ENABLED is set to true in its environment.":
@@ -521,8 +538,8 @@ export const zh: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "将每次同步推送到 origin 的 refs/specwithcode/handoff 下，包括未提交和未跟踪的文件。迁移不需要它。你的分支永远不会被推送。",
   Query: "查询",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "读取这台机器上的 Cursor 登录，以显示 Cursor 套餐限制和历史。Cursor 没有公开的用量 API，因此在你开启之前保持关闭。",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "读取这台机器上的 Cursor 登录，以显示 Cursor 套餐限制和历史。默认关闭：Cursor 没有公开的用量 API，且表示调用其私有接口违反其条款，可能导致你的账户被封禁。",
   "Turn on Cursor account usage?": "开启 Cursor 账户用量？",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor 没有公开的用量 API。应用会读取你的 Cursor 登录并调用 Cursor 的私有接口，Cursor 表示这违反其条款，可能导致你的账户被封禁。",
@@ -547,21 +564,20 @@ export const zh: PhraseCatalog = {
     "恢复按项目划分的会话树，而不是默认的扁平侧边栏。",
   "Restore the Projects and Recent tabs with pinning and snooze instead of projects and chats.":
     "恢复带固定和延后功能的“项目”和“最近”标签页，而不是项目和聊天。",
-  "Resume agent-owned conversations as SpecWithCode threads.":
-    "将智能体拥有的对话作为 SpecWithCode 会话继续。",
+  "Resume agent-owned conversations as Persi threads.": "将智能体拥有的对话作为 Persi 会话继续。",
   "Resume usage-limit stops at the reported reset time. Each thread can cancel its scheduled continuation.":
     "在报告的重置时间恢复因用量上限停止的会话。每个会话都可以取消其计划的继续。",
   "Run the selected WSL distro alongside Windows. Projects remain on their current filesystem.":
     "与 Windows 一起运行所选的 WSL 发行版。项目保留在当前的文件系统中。",
-  "Selected by SpecWithCode.": "由 SpecWithCode 选择。",
+  "Selected by Persi.": "由 Persi 选择。",
   "Set how fast panels open and close.": "设置面板打开和关闭的速度。",
   "Set how wide messages and the composer can grow on large screens.":
     "设置在大屏幕上消息和输入框最多能有多宽。",
   "Set whether the diff panel ignores whitespace-only edits by default.":
     "设置差异面板是否默认忽略仅空白的修改。",
   "Shared Codex config, sessions, and state.": "共享的 Codex 配置、会话和状态。",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "在侧边栏和命令面板中显示 Percy（你的私人助手）。“关闭”会隐藏它，但不删除其聊天。",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "在侧边栏和命令面板中显示 Persi（你的私人助手）。“关闭”会隐藏它，但不删除其聊天。",
   "Show a gentle cue on the captured window.": "在截取的窗口上显示轻微提示。",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
     "当此应用处于焦点时，若其他会话完成、失败或需要输入或批准，显示一条提示。",
@@ -691,8 +707,8 @@ export const zh: PhraseCatalog = {
   "This device": "此设备",
   "This machine: {name}": "这台电脑：{name}",
   "This project": "此项目",
-  "This provider is installed but disabled for new sessions in SpecWithCode.":
-    "该提供方已安装，但在 SpecWithCode 中对新会话停用。",
+  "This provider is installed but disabled for new sessions in Persi.":
+    "该提供方已安装，但在 Persi 中对新会话停用。",
   Unavailable: "不可用",
   "Waiting for the server to report installation and authentication details.":
     "正在等待服务器报告安装和登录信息。",
@@ -837,8 +853,8 @@ export const zh: PhraseCatalog = {
   "Not checked": "未检查",
   "Other declarations": "其他声明",
   "Not declared in any tool shown.": "未在显示的任何工具中声明。",
-  "Project trust, account permissions and runtime policy may prevent use. SpecWithCode project grants apply only to SpecWithCode-managed calls.":
-    "项目信任、账户权限和运行时策略可能会阻止使用。SpecWithCode 项目授权仅适用于由 SpecWithCode 管理的调用。",
+  "Project trust, account permissions and runtime policy may prevent use. Persi project grants apply only to Persi-managed calls.":
+    "项目信任、账户权限和运行时策略可能会阻止使用。Persi 项目授权仅适用于由 Persi 管理的调用。",
   "Some sources could not be inspected: {value}. Results are incomplete.":
     "部分来源无法检查：{value}。结果不完整。",
   "Connection limit reached. Results are incomplete.": "已达到连接上限。结果不完整。",
@@ -901,8 +917,8 @@ export const zh: PhraseCatalog = {
   "No proposals are waiting for review.": "没有等待审核的提案。",
   "New: ": "新增： ",
   "Update: ": "更新： ",
-  "Design systems give designs in SpecWithCode your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.":
-    "设计系统让 SpecWithCode 中的设计使用你真实的设计令牌和组件。项目的设计系统保存在项目文件夹中，随仓库一起流转；Playground 设计系统只保留在此电脑上。",
+  "Design systems give designs in Persi your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.":
+    "设计系统让 Persi 中的设计使用你真实的设计令牌和组件。项目的设计系统保存在项目文件夹中，随仓库一起流转；Playground 设计系统只保留在此电脑上。",
   "Loading design systems…": "正在加载设计系统…",
   "No design systems yet. Start one with New design system.":
     "还没有设计系统。点击“新建设计系统”创建一个。",
@@ -984,16 +1000,32 @@ export const zh: PhraseCatalog = {
   "e.g. Personal or Work": "例如：个人或工作",
   "Add an account or configure a provider on {environmentLabel}.":
     "在 {environmentLabel} 上添加账户或配置提供方。",
-  "Built-in providers": "内置提供方",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI 运行 {environmentLabel} 上已安装的 grok CLI。那里没有 CLI？请在下方添加注册表智能体 Grok Build，它会安装自己的副本。",
-  "How to connect": "连接方式",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor 账号 (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "在这台电脑上运行 grok 命令，使用它自己的登录或 xAI API 密钥。",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "适用于 Cursor 套餐或 Cursor API 密钥。使用 Cursor SDK，无需 CLI。",
+  "Choose a provider for {environmentLabel}.": "为 {environmentLabel} 选择提供商。",
+  "Search providers and models": "搜索提供商和模型",
+  "Coding agents": "编程智能体",
+  "API keys and local models": "API 密钥和本地模型",
+  "No matching providers or models.": "未找到匹配的提供商或模型。",
+  "Show all providers": "显示所有提供商",
+  "ChatGPT or Codex CLI": "ChatGPT 或 Codex CLI",
+  "Claude account or CLI": "Claude 账号或 CLI",
+  "Sign in or use an API key": "登录或使用 API 密钥",
+  "Use or install the CLI": "使用或安装 CLI",
+  "Meta \u00b7 Preview": "Meta · 预览",
+  "Pi coding agent": "Pi 编程智能体",
+  "Local runtime": "本地运行环境",
+  "Add Cursor": "添加 Cursor",
+  "Cursor added": "已添加 Cursor",
+  "Go back to Add provider and search by name.": "返回“添加提供商”并按名称搜索。",
+  "Choose models for Claude Code from your local runtime.": "为 Claude Code 选择本地模型。",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "在 Claude Code 中使用自己的 API 密钥。提供商按用量收费。",
+  "Connect ChatGPT or configure an existing Codex CLI.": "连接 ChatGPT 或配置已有的 Codex CLI。",
+  "Add a Claude account or configure Claude Code manually.":
+    "添加 Claude 账号或手动配置 Claude Code。",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "选择“下一步”使用已安装的 Grok Build CLI，或安装下方注册表中的智能体。",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "添加 Cursor 后，在“提供商”中登录或输入 Cursor API 密钥。在聊天模型选择器中选择此账号。用量报告为可选功能。",
   "Enter an official registry ID and any local executable or auth override.":
     "输入官方注册表 ID，以及任何本地可执行文件或认证覆盖设置。",
   "Search registry": "搜索注册表",
@@ -1043,8 +1075,8 @@ export const zh: PhraseCatalog = {
     "混合。输入指令以应用到所有选中的目标。",
   "Add project conventions, goals, and verification rules.": "添加项目约定、目标和验证规则。",
   "Add your working preferences and shared rules.": "添加你的工作偏好和共享规则。",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Grok Build、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
+  "Persi adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "Persi 会在这些指令之后加入自己的规则（回复风格、安全和编排）；编辑或清空此文本永远不会移除它们。原生项目指令仍会包含在内。这些指令会传达给 Claude Code、Codex、Grok Build、OpenCode 和 ACP 智能体中的每个协调者和工作者，以及 Claude 工作流工作者。新会话和恢复的轮次使用已保存的规则；正在运行的工作者保持其启动上下文。",
   "Effective instructions preview": "生效指令预览",
   "Global instructions": "全局指令",
   "Global instructions + project additions": "全局指令 + 项目补充",
@@ -1080,8 +1112,8 @@ export const zh: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "你当前在 {b} 上。这里设置的是另一台电脑 {b2} 上的 Chrome；它的配对码在这里的 Chrome 中无效。",
   "Set up Chrome on {thisComputer}": "在 {thisComputer} 上设置 Chrome",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "{machine} 上的每个对话、项目会话和 Percy，无论使用哪个提供方，都同时使用已配对的 Chrome 配置文件。每个都在自己的标签页中工作，位于蓝色的 SpecWithCode 标签组内。在这里允许你的其他已连接电脑后，那些电脑上的会话也可以使用它。",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue Persi tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "{machine} 上的每个对话、项目会话和 Persi，无论使用哪个提供方，都同时使用已配对的 Chrome 配置文件。每个都在自己的标签页中工作，位于蓝色的 Persi 标签组内。在这里允许你的其他已连接电脑后，那些电脑上的会话也可以使用它。",
   "Test connection": "测试连接",
   Reconnect: "重新连接",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1095,7 +1127,7 @@ export const zh: PhraseCatalog = {
   "Checked {value}": "检查于 {value}",
   Answered: "已回应",
   "No answer": "无回应",
-  "Use SpecWithCode Browser in Claude threads": "在 Claude 会话中使用 SpecWithCode Browser",
+  "Use Persi Browser in Claude threads": "在 Claude 会话中使用 Persi Browser",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "当 Chrome 配置文件与 {machine} 配对时，那里的 Claude 会话启动时不带 Claude in Chrome，因此智能体会使用上面指定的配置文件，而不会让你选择浏览器。关闭则保留 Claude in Chrome。从会话的下一条消息开始生效。",
   "A thread no longer listed": "已不在列表中的会话",
@@ -1115,13 +1147,13 @@ export const zh: PhraseCatalog = {
   "{name} is open, so its cookies can’t be read yet. Quit it, then continue.":
     "{name} 正在运行，暂时无法读取其 Cookie。请退出后继续。",
   "I’ve quit it": "我已退出",
-  "Let SpecWithCode read {name}’s cookies": "允许 SpecWithCode 读取 {name} 的 Cookie",
-  "To import cookies from {name}, SpecWithCode needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.":
-    "要从 {name} 导入 Cookie，SpecWithCode 需要“完全磁盘访问权限”。请在系统设置中开启，然后回来完成导入；导入完成后可以再次撤销。",
-  "Access is still required. Quit and reopen SpecWithCode if you just allowed it, then retry the import.":
-    "仍需访问权限。如果你刚刚允许，请退出并重新打开 SpecWithCode，然后重试导入。",
-  "If access doesn't update after you allow it, quit and reopen SpecWithCode, then retry the import.":
-    "如果允许后访问权限没有更新，请退出并重新打开 SpecWithCode，然后重试导入。",
+  "Let Persi read {name}’s cookies": "允许 Persi 读取 {name} 的 Cookie",
+  "To import cookies from {name}, Persi needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.":
+    "要从 {name} 导入 Cookie，Persi 需要“完全磁盘访问权限”。请在系统设置中开启，然后回来完成导入；导入完成后可以再次撤销。",
+  "Access is still required. Quit and reopen Persi if you just allowed it, then retry the import.":
+    "仍需访问权限。如果你刚刚允许，请退出并重新打开 Persi，然后重试导入。",
+  "If access doesn't update after you allow it, quit and reopen Persi, then retry the import.":
+    "如果允许后访问权限没有更新，请退出并重新打开 Persi，然后重试导入。",
   "Import from {name}": "从 {name} 导入",
   "Choose which cookies to import for {destinationEnvironmentName}.":
     "选择要为 {destinationEnvironmentName} 导入的 Cookie。",
@@ -1155,18 +1187,16 @@ export const zh: PhraseCatalog = {
   "Only these changes will be saved. We'll keep a backup.": "只会保存这些更改。我们会保留备份。",
   "Save shortcut": "保存快捷键",
   "Remove shortcut": "移除快捷键",
-  "Allow SpecWithCode to read your desktop settings. You'll review any changes here before saving.":
-    "允许 SpecWithCode 读取你的桌面设置。保存前你会在这里检查所有更改。",
+  "Allow Persi to read your desktop settings. You'll review any changes here before saving.":
+    "允许 Persi 读取你的桌面设置。保存前你会在这里检查所有更改。",
   "Preparing changes…": "正在准备更改…",
   "Review changes": "检查更改",
-  "Update SpecWithCode to finish setting up your shortcut.": "更新 SpecWithCode 以完成快捷键设置。",
+  "Update Persi to finish setting up your shortcut.": "更新 Persi 以完成快捷键设置。",
   "Connecting to your desktop…": "正在连接你的桌面…",
-  "Restart SpecWithCode to finish connecting your shortcut.":
-    "重启 SpecWithCode 以完成快捷键连接。",
+  "Restart Persi to finish connecting your shortcut.": "重启 Persi 以完成快捷键连接。",
   Troubleshooting: "故障排除",
   "Settings file": "设置文件",
-  "SpecWithCode also reads any files included by this file.":
-    "SpecWithCode 也会读取此文件包含的所有文件。",
+  "Persi also reads any files included by this file.": "Persi 也会读取此文件包含的所有文件。",
   "Linked to {resolvedPath}. The link will be kept.": "已链接到 {resolvedPath}。链接将被保留。",
   "Choose a different file…": "选择其他文件…",
   "Remove shortcut…": "移除快捷键…",
@@ -1175,8 +1205,8 @@ export const zh: PhraseCatalog = {
   "Manual setup": "手动设置",
   "{value} Change the keys if needed.": "{value} 如有需要可更改按键。",
   "Copy shortcut": "复制快捷键",
-  "Turn capture off in SpecWithCode to stop it. Remove the shortcut from {desktop} to free up the keys.":
-    "在 SpecWithCode 中关闭截取即可停止。从 {desktop} 中移除快捷键以释放按键。",
+  "Turn capture off in Persi to stop it. Remove the shortcut from {desktop} to free up the keys.":
+    "在 Persi 中关闭截取即可停止。从 {desktop} 中移除快捷键以释放按键。",
   "I've added the shortcut": "我已添加快捷键",
   "Reconnect ChatGPT": "重新连接 ChatGPT",
   "On OpenAI, sign in with the account you choose here.":
@@ -1186,11 +1216,11 @@ export const zh: PhraseCatalog = {
   "Continue with ChatGPT": "使用 ChatGPT 继续",
   "Manage usage": "管理用量",
   "Your ChatGPT plan is connected": "你的 ChatGPT 套餐已连接",
-  "Eligible usage in SpecWithCode uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.":
-    "SpecWithCode 中符合条件的用量使用你的 ChatGPT 套餐。请在 ChatGPT 中管理共享用量和额度设置。",
+  "Eligible usage in Persi uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.":
+    "Persi 中符合条件的用量使用你的 ChatGPT 套餐。请在 ChatGPT 中管理共享用量和额度设置。",
   "{providerName} on {environmentLabel}": "{environmentLabel} 上的 {providerName}",
-  "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with SpecWithCode on its own computer.":
-    "智能体会在你真实的 Chrome 中以你的身份发布内容、查看仪表板和填写表单。请选择要设置其 Chrome 的电脑：Chrome 只能与同一台电脑上的 SpecWithCode 配对。",
+  "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with Persi on its own computer.":
+    "智能体会在你真实的 Chrome 中以你的身份发布内容、查看仪表板和填写表单。请选择要设置其 Chrome 的电脑：Chrome 只能与同一台电脑上的 Persi 配对。",
   "Connect a machine to set up Chrome on it.": "连接一台电脑以在其上设置 Chrome。",
   "This computer": "这台电脑",
   "Not needed with the extension above. Open only if you also use Anthropic's Claude in Chrome extension on {machine}.":
@@ -1218,14 +1248,14 @@ export const zh: PhraseCatalog = {
   "Retry connection": "重试连接",
   "Open ChatGPT sign-in": "打开 ChatGPT 登录",
   "Signing in...": "正在登录...",
-  "If sign-in doesn't return to SpecWithCode, paste the URL from the final localhost page.":
-    "如果登录后没有返回 SpecWithCode，请粘贴最后一个 localhost 页面的 URL。",
+  "If sign-in doesn't return to Persi, paste the URL from the final localhost page.":
+    "如果登录后没有返回 Persi，请粘贴最后一个 localhost 页面的 URL。",
   "ChatGPT sign-in redirect URL": "ChatGPT 登录重定向 URL",
   "Paste the URL from the sign-in tab": "粘贴登录标签页中的 URL",
   Connect: "连接",
   "Try sign-in in your browser": "在浏览器中尝试登录",
   "Other ways to connect": "其他连接方式",
-  "Use SpecWithCode desktop for automatic return": "使用 SpecWithCode 桌面版自动返回",
+  "Use Persi desktop for automatic return": "使用 Persi 桌面版自动返回",
   "Having trouble signing in?": "登录遇到问题？",
   "Connected to ChatGPT.": "已连接到 ChatGPT。",
   "Setting up...": "正在设置...",
@@ -1241,8 +1271,8 @@ export const zh: PhraseCatalog = {
   "Codex home path": "Codex 主目录路径",
   "Codex shadow home path": "Codex 影子主目录路径",
   "Not used": "未使用",
-  "Sign in to SpecWithCode Connect": "登录 SpecWithCode Connect",
-  "Use SpecWithCode Connect": "使用 SpecWithCode Connect",
+  "Sign in to Persi Connect": "登录 Persi Connect",
+  "Use Persi Connect": "使用 Persi Connect",
   "Retrying…": "正在重试…",
   "Retry now": "立即重试",
   "Show less": "收起",
@@ -1250,8 +1280,8 @@ export const zh: PhraseCatalog = {
   "Granted scopes": "已授予的权限",
   "Pairing link scopes": "配对链接权限",
   "Create a new link to share from this client.": "创建一个新链接以从此客户端分享。",
-  "No address another machine can open yet. Turn on SpecWithCode Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "还没有其他电脑可以打开的地址。请在上方开启 SpecWithCode Connect、Tailscale HTTPS 或网络访问以获得可分享的链接，或复制代码并与此电脑的地址一起输入。",
+  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "还没有其他电脑可以打开的地址。请在上方开启 Persi Connect、Tailscale HTTPS 或网络访问以获得可分享的链接，或复制代码并与此电脑的地址一起输入。",
   Share: "分享",
   "Copy code": "复制代码",
   "Show link": "显示链接",
@@ -1316,9 +1346,9 @@ export const zh: PhraseCatalog = {
   Host: "主机",
   "Paste a full pairing URL here to fill both fields automatically.":
     "在此粘贴完整的配对 URL，即可自动填写两个字段。",
-  "This machine is on your SpecWithCode Connect account. This app can open it through Connect too.":
-    "这台电脑在你的 SpecWithCode Connect 账户中。此应用也可以通过 Connect 打开它。",
-  "Add SpecWithCode Connect": "添加 SpecWithCode Connect",
+  "This machine is on your Persi Connect account. This app can open it through Connect too.":
+    "这台电脑在你的 Persi Connect 账户中。此应用也可以通过 Connect 打开它。",
+  "Add Persi Connect": "添加 Persi Connect",
   "Add route": "添加路由",
   "SSH host or alias": "SSH 主机或别名",
   "Search hosts or type devbox": "搜索主机或输入 devbox",
@@ -1340,10 +1370,10 @@ export const zh: PhraseCatalog = {
     "此连接可以创建访问链接，但无法查看已授权的客户端。",
   "Enable network access?": "启用网络访问？",
   "Disable network access?": "停用网络访问？",
-  "Let your other devices connect to SpecWithCode over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use SpecWithCode Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "让你的其他设备通过本地网络连接 SpecWithCode。此模式使用普通 HTTP，流量不加密：同一网络中的任何人都能截获登录信息并用它控制应用。请只在你信任的网络中开启，远程访问请使用 SpecWithCode Connect 或 Tailscale HTTPS。配对设备即可授予访问权限。应用将重启。",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as SpecWithCode Connect or Tailscale HTTPS, keep working. SpecWithCode will restart.":
-    "通过本地网络连接的设备将断开。现有隧道（如 SpecWithCode Connect 或 Tailscale HTTPS）会继续工作。SpecWithCode 将重启。",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "让你的其他设备通过本地网络连接 Persi。此模式使用普通 HTTP，流量不加密：同一网络中的任何人都能截获登录信息并用它控制应用。请只在你信任的网络中开启，远程访问请使用 Persi Connect 或 Tailscale HTTPS。配对设备即可授予访问权限。应用将重启。",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
+    "通过本地网络连接的设备将断开。现有隧道（如 Persi Connect 或 Tailscale HTTPS）会继续工作。Persi 将重启。",
   "Restarting…": "正在重启…",
   "Restart and enable": "重启并启用",
   "Restart and disable": "重启并停用",
@@ -1353,33 +1383,33 @@ export const zh: PhraseCatalog = {
   "Start the WSL backend": "启动 WSL 后端",
   "Run only the WSL backend?": "仅运行 WSL 后端？",
   "Re-enable the Windows backend?": "重新启用 Windows 后端？",
-  "SpecWithCode will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.":
-    "SpecWithCode 将在 Windows 后端上重启。在 WSL 中打开的会话和项目会安全保留在发行版内，重新启用 WSL 后即可再次使用。",
-  "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in SpecWithCode until you re-enable WSL.":
-    "WSL 后端将停止。在 WSL 中打开的会话和项目会安全保留在发行版内，但在重新启用 WSL 之前无法在 SpecWithCode 中使用。",
-  "SpecWithCode will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.":
-    "SpecWithCode 将在新的发行版上重启 WSL 后端。当前发行版上仍在运行的会话将被中断。",
+  "Persi will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.":
+    "Persi 将在 Windows 后端上重启。在 WSL 中打开的会话和项目会安全保留在发行版内，重新启用 WSL 后即可再次使用。",
+  "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Persi until you re-enable WSL.":
+    "WSL 后端将停止。在 WSL 中打开的会话和项目会安全保留在发行版内，但在重新启用 WSL 之前无法在 Persi 中使用。",
+  "Persi will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.":
+    "Persi 将在新的发行版上重启 WSL 后端。当前发行版上仍在运行的会话将被中断。",
   "Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.":
     "让 WSL 后端与 Windows 后端一起运行，还是停止 Windows 后端只使用 WSL？之后可以在设置中更改。",
-  "SpecWithCode will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.":
-    "SpecWithCode 将重启并只启动 WSL 后端。在你再次关闭此选项之前，Windows 端的项目将无法访问。",
-  "SpecWithCode will restart and bring the Windows backend back up alongside WSL.":
-    "SpecWithCode 将重启，并让 Windows 后端与 WSL 一起重新运行。",
+  "Persi will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.":
+    "Persi 将重启并只启动 WSL 后端。在你再次关闭此选项之前，Windows 端的项目将无法访问。",
+  "Persi will restart and bring the Windows backend back up alongside WSL.":
+    "Persi 将重启，并让 Windows 后端与 WSL 一起重新运行。",
   "Applying…": "正在应用…",
   "Use only WSL": "仅使用 WSL",
   "Run both backends": "同时运行两个后端",
   "Disable WSL": "停用 WSL",
   "Switch distro": "切换发行版",
   "Disable Tailscale HTTPS?": "停用 Tailscale HTTPS？",
-  "SpecWithCode will restart the local backend without Tailscale Serve.":
-    "SpecWithCode 将在不使用 Tailscale Serve 的情况下重启本地后端。",
-  "Tailscale will stop serving HTTPS for the SpecWithCode service on this computer.":
-    "Tailscale 将停止为此电脑上的 SpecWithCode 服务提供 HTTPS。",
+  "Persi will restart the local backend without Tailscale Serve.":
+    "Persi 将在不使用 Tailscale Serve 的情况下重启本地后端。",
+  "Tailscale will stop serving HTTPS for the Persi service on this computer.":
+    "Tailscale 将停止为此电脑上的 Persi 服务提供 HTTPS。",
   "Set up Tailscale HTTPS?": "设置 Tailscale HTTPS？",
-  "SpecWithCode will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.":
-    "SpecWithCode 将在启用 Tailscale Serve 的情况下重启本地后端，并请求 Tailscale 将 HTTPS 流量代理到此后端。",
-  "Tailscale will serve HTTPS on your tailnet and forward it to the SpecWithCode service on this computer.":
-    "Tailscale 将在你的 tailnet 上提供 HTTPS，并转发到此电脑上的 SpecWithCode 服务。",
+  "Persi will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.":
+    "Persi 将在启用 Tailscale Serve 的情况下重启本地后端，并请求 Tailscale 将 HTTPS 流量代理到此后端。",
+  "Tailscale will serve HTTPS on your tailnet and forward it to the Persi service on this computer.":
+    "Tailscale 将在你的 tailnet 上提供 HTTPS，并转发到此电脑上的 Persi 服务。",
   "HTTPS port": "HTTPS 端口",
   "Enter a port from 1 to 65535.": "请输入 1 到 65535 之间的端口。",
   "HTTPS endpoint": "HTTPS 地址",
@@ -1470,8 +1500,8 @@ export const zh: PhraseCatalog = {
   "Server PID": "服务器 PID",
   "Loading live processes...": "正在加载活动进程...",
   "Refresh resource history": "刷新资源历史",
-  "Approximate active CPU time for the SpecWithCode server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.":
-    "所选时段内 SpecWithCode 服务器根进程及其子进程的大致活动 CPU 时间。只有在采样进程使用 CPU 时才会增长，旧样本会随时间窗口移动而移出。",
+  "Approximate active CPU time for the Persi server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.":
+    "所选时段内 Persi 服务器根进程及其子进程的大致活动 CPU 时间。只有在采样进程使用 CPU 时才会增长，旧样本会随时间窗口移动而移出。",
   Samples: "样本",
   "In-memory process samples retained by the server. This resets when the server restarts.":
     "服务器保存在内存中的进程样本。服务器重启后会重置。",
@@ -1536,22 +1566,22 @@ export const zh: PhraseCatalog = {
   "Revoked. That line no longer works anywhere.": "已撤销。该邀请码在任何地方都已失效。",
   "Making the line…": "正在生成邀请码…",
   "Manage access required": "需要“管理访问”权限",
-  "Tailscale is off here, so the line uses SpecWithCode Connect.":
-    "这里的 Tailscale 已关闭，因此邀请码使用 SpecWithCode Connect。",
+  "Tailscale is off here, so the line uses Persi Connect.":
+    "这里的 Tailscale 已关闭，因此邀请码使用 Persi Connect。",
   "Install Tailscale": "安装 Tailscale",
   "Or in Terminal:": "或在终端中：",
   "Command that installs Tailscale with Homebrew": "使用 Homebrew 安装 Tailscale 的命令",
   "Opening Tailscale…": "正在打开 Tailscale…",
   "Sign in to Tailscale": "登录 Tailscale",
   "Open the sign-in page again": "重新打开登录页面",
-  "Checking SpecWithCode Connect…": "正在检查 SpecWithCode Connect…",
-  "Link SpecWithCode Connect first": "请先关联 SpecWithCode Connect",
-  "The line carries this machine’s SpecWithCode Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "邀请码包含这台电脑的 SpecWithCode Connect 地址，因此你的主电脑可以从任何地方访问它。在这里关联 Connect 后会自动更新。你的主电脑无需登录。",
-  "SpecWithCode Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "SpecWithCode Connect 已在这台电脑上关联，现在就可以生成邀请码。无需在此窗口中登录。",
-  "Your main machine can then start work here. The line carries this machine’s SpecWithCode Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "之后你的主电脑就可以在这里开始工作。邀请码包含这台电脑的 SpecWithCode Connect 地址，所以请先在这里关联 Connect。之后，主电脑自己的密钥即可访问这台电脑；无需任何人保持登录。",
+  "Checking Persi Connect…": "正在检查 Persi Connect…",
+  "Link Persi Connect first": "请先关联 Persi Connect",
+  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "邀请码包含这台电脑的 Persi Connect 地址，因此你的主电脑可以从任何地方访问它。在这里关联 Connect 后会自动更新。你的主电脑无需登录。",
+  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "Persi Connect 已在这台电脑上关联，现在就可以生成邀请码。无需在此窗口中登录。",
+  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "之后你的主电脑就可以在这里开始工作。邀请码包含这台电脑的 Persi Connect 地址，所以请先在这里关联 Connect。之后，主电脑自己的密钥即可访问这台电脑；无需任何人保持登录。",
   "Search fonts…": "搜索字体…",
   "No fonts found.": "未找到字体。",
   "Hidden account": "隐藏的账户",
@@ -1569,14 +1599,14 @@ export const zh: PhraseCatalog = {
     "服务器上设置了 {environmentVariable}，因此在取消设置之前，它会覆盖这里选择的账户。",
   "When adding a machine, copy this machine's GitHub sign-in":
     "添加电脑时，复制这台电脑的 GitHub 登录",
-  "The token goes to that machine's secret store over the tailnet and is used by SpecWithCode only. Off: a one-time code is offered first.":
-    "令牌通过 tailnet 发送到那台电脑的密钥库，仅供 SpecWithCode 使用。关闭时：先提供一次性代码。",
+  "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":
+    "令牌通过 tailnet 发送到那台电脑的密钥库，仅供 Persi 使用。关闭时：先提供一次性代码。",
   "Ask before copying": "复制前询问",
   "Ask before copying this machine's GitHub sign-in": "复制这台电脑的 GitHub 登录前询问",
-  "gh on {environmentLabel}: {value}. SpecWithCode never switches or removes it.":
-    "{environmentLabel} 上的 gh：{value}。SpecWithCode 绝不会切换或移除它。",
-  "SpecWithCode's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.":
-    "SpecWithCode 在 {environmentLabel} 上的拉取请求和审查，以及它在那里启动的智能体、终端和 git，都通过 HTTPS 使用复制的 github.com 登录；它优先于那里的 GH_TOKEN 和 gh。{environmentLabel2} 的 gh 登录、git 配置和凭据助手保持不变，SSH 远程仓库继续使用 SSH 密钥。",
+  "gh on {environmentLabel}: {value}. Persi never switches or removes it.":
+    "{environmentLabel} 上的 gh：{value}。Persi 绝不会切换或移除它。",
+  "Persi's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.":
+    "Persi 在 {environmentLabel} 上的拉取请求和审查，以及它在那里启动的智能体、终端和 git，都通过 HTTPS 使用复制的 github.com 登录；它优先于那里的 GH_TOKEN 和 gh。{environmentLabel2} 的 gh 登录、git 配置和凭据助手保持不变，SSH 远程仓库继续使用 SSH 密钥。",
   " (one for github.com)": " （github.com 一个）",
   "Confirm copying the GitHub sign-in": "确认复制 GitHub 登录",
   "Copy {login}'s GitHub sign-in ({value}) from {sourceLabel}? It is stored only in {environmentLabel}'s secret store and can be removed here; revoking it on GitHub signs out every machine using it.{value2}":
@@ -1585,8 +1615,7 @@ export const zh: PhraseCatalog = {
   "{checkbox}Don't ask again": "{checkbox}不再询问",
   "Don't ask again": "不再询问",
   "Remove copied sign-in": "移除复制的登录",
-  "Use gh's {otherGhLogin} for SpecWithCode instead":
-    "改为让 SpecWithCode 使用 gh 的 {otherGhLogin}",
+  "Use gh's {otherGhLogin} for Persi instead": "改为让 Persi 使用 gh 的 {otherGhLogin}",
   "Machines you trust here can read PR data through each other's GitHub access. Enable both machines. Read and act may use broader permissions than the machine that owns them. This applies only to this device.":
     "你在这里信任的电脑可以通过彼此的 GitHub 访问权限读取 PR 数据。请同时启用两台电脑。读取和操作可能使用比所属电脑更宽的权限。仅适用于此设备。",
   "Sign in from here: {environmentLabel} runs gh, you approve it on github.com in this browser. The sign-in stays on {environmentLabel2}.":
@@ -1609,12 +1638,9 @@ export const zh: PhraseCatalog = {
   "Make default": "设为默认",
   "Morning briefing": "晨间简报",
   "Not connected": "未连接",
-  "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
-    "此应用连接的 SpecWithCode 服务（版本 {serverVersion}）早于 Google 账户支持。请更新该服务以使用此功能。",
+  "The Persi service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
+    "此应用连接的 Persi 服务（版本 {serverVersion}）早于 Google 账户支持。请更新该服务以使用此功能。",
   "Your own OAuth client": "你自己的 OAuth 客户端",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}在 Google Cloud Console 中启用 Gmail、Google Calendar 和 Google Drive API，设置同意屏幕，然后创建类型为 {span}、应用类型为 {span2} 的凭据。将其 ID 和密钥粘贴到这里。",
-  "OAuth client ID": "OAuth 客户端 ID",
   "Desktop app": "桌面应用",
   "Google OAuth client ID": "Google OAuth 客户端 ID",
   "Google OAuth client secret": "Google OAuth 客户端密钥",
@@ -1626,38 +1652,26 @@ export const zh: PhraseCatalog = {
   "not connected": "未连接",
   "Label, such as Work or Personal": "标签，例如工作或个人",
   "Save label": "保存标签",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "已登录为 {span}。SpecWithCode 可以读取 {value}。",
   "your account": "你的账户",
   "Connect your Google account": "连接你的 Google 账户",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "选择 SpecWithCode 可以读取的内容。Gmail 草稿让助手可以保存回复，并且只有在你于审核卡片上选择“发送”后才发送完全相同的副本。原始草稿保留在 Gmail 中。Google 会让你在浏览器中确认访问。",
   "Connect Google": "连接 Google",
   "Add another Google account": "添加另一个 Google 账户",
-  "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
-    "如果 Google 提示尚未验证 SpecWithCode，请选择“高级”，然后选择“前往 SpecWithCode”。",
+  "If Google says it has not verified Persi yet, choose Advanced, then Go to Persi.":
+    "如果 Google 提示尚未验证 Persi，请选择“高级”，然后选择“前往 Persi”。",
   "Finish in the {a}. This page updates when Google sends you back.":
     "请在{a}中完成。Google 返回后此页面会更新。",
   "Google sign-in tab": "Google 登录标签页",
-  "Google returns to {redirectUri}. If SpecWithCode runs on another machine, that page will not load: copy the address from the browser and paste it here.":
-    "Google 会返回到 {redirectUri}。如果 SpecWithCode 运行在另一台电脑上，该页面将无法加载：请从浏览器复制地址并粘贴到这里。",
+  "Google returns to {redirectUri}. If Persi runs on another machine, that page will not load: copy the address from the browser and paste it here.":
+    "Google 会返回到 {redirectUri}。如果 Persi 运行在另一台电脑上，该页面将无法加载：请从浏览器复制地址并粘贴到这里。",
   "Address Google sent you to": "Google 将你转到的地址",
   "Finish sign-in": "完成登录",
-  "Projects that may read each account": "可读取每个账户的项目",
-  "Projects that may read it": "可读取它的项目",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "让 Percy 和你选择的项目读取你的 Gmail、Calendar 和 Drive，这样 Percy 就能为你简报当天安排、查找文档或查看谁会参加会议。",
-  "Agents in a project see only the services you turn on for it.":
-    "项目中的智能体只能看到你为它开启的服务。",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "除非被要求使用其他账户，智能体会使用默认账户，并且可以读取这里开启的所有账户。",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "你的个人助手。连接账户后它就能立即访问。",
   "Hidden on this machine. You can still turn its access off here.":
     "已在这台电脑上隐藏。你仍可以在这里关闭它的访问权限。",
   "Proactive briefing": "主动简报",
-  "No projects yet. Percy above can already use this account.":
-    "还没有项目。上方的 Percy 已经可以使用这个账户。",
+  "No projects yet. Persi above can already use this account.":
+    "还没有项目。上方的 Persi 已经可以使用这个账户。",
   "No projects yet. Add one to let its agents read this account.":
     "还没有项目。添加一个项目，让它的智能体读取这个账户。",
   "Enable {service} for all active projects": "为所有活跃项目启用 {service}",
@@ -1665,10 +1679,8 @@ export const zh: PhraseCatalog = {
   "{service} for {title}": "{title} 的 {service}",
   "Make {account} the default for {title}": "将 {account} 设为 {title} 的默认账户",
   "this account": "这个账户",
-  "Percy is opened from its own entry, not as a project":
-    "Percy 从它自己的入口打开，而不是作为项目",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "智能体只读取。开启 Gmail 草稿后，它们会保存回复草稿，只有当你在回复卡片上选择“发送”时才会发送；它们从不更改或删除任何内容。SpecWithCode 从这台电脑与 Google 通信，将登录信息保存在这台电脑上的私有文件中，在你于下方开启之前不会向任何项目提供访问。只有 Percy 一开始就有访问权限。",
+  "Persi is opened from its own entry, not as a project":
+    "Persi 从它自己的入口打开，而不是作为项目",
   "Enable for all active projects": "为所有活跃项目启用",
   "Not now": "暂不",
   "{span} · {onCount} of {length} active": "{span} · {length} 个活跃中的 {onCount} 个",
@@ -1747,8 +1759,8 @@ export const zh: PhraseCatalog = {
   "Clear data": "清除数据",
   "Only available in the desktop app.": "仅在桌面应用中可用。",
   "Search keybindings": "搜索快捷键",
-  "SpecWithCode does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.":
-    "SpecWithCode 尚不识别此条件。仍然可以保存，但如果运行时不提供它，可能无法匹配。",
+  "Persi does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.":
+    "Persi 尚不识别此条件。仍然可以保存，但如果运行时不提供它，可能无法匹配。",
   "{description} The most recent matching binding wins when both conditions can apply.":
     "{description} 当两个条件都可能生效时，以最近匹配的绑定为准。",
   Condition: "条件",
@@ -1773,8 +1785,8 @@ export const zh: PhraseCatalog = {
   "Automatically balance load": "自动均衡负载",
   "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.":
     "共享项目中的新会话会在空闲 CPU 和内存最多的电脑上启动，并按每台电脑的偏好加权。",
-  "SpecWithCode will restart and start running a server on this computer again.":
-    "SpecWithCode 将重启，并再次在这台电脑上运行服务器。",
+  "Persi will restart and start running a server on this computer again.":
+    "Persi 将重启，并再次在这台电脑上运行服务器。",
   "Restart and turn off": "重启并关闭",
   "Restart and turn on": "重启并开启",
   "other machines": "其他电脑",
@@ -1842,8 +1854,8 @@ export const zh: PhraseCatalog = {
   "Connect to see its accounts.": "连接后可查看其账户。",
   "No account reported.": "未报告任何账户。",
   "allow workers": "允许工作者",
-  "Works once, until {expiresAt}. Paste it only into SpecWithCode on {machineLabel}, not into a chat.":
-    "仅可使用一次，有效期至 {expiresAt}。只能粘贴到 {machineLabel} 上的 SpecWithCode 中，不要粘贴到对话里。",
+  "Works once, until {expiresAt}. Paste it only into Persi on {machineLabel}, not into a chat.":
+    "仅可使用一次，有效期至 {expiresAt}。只能粘贴到 {machineLabel} 上的 Persi 中，不要粘贴到对话里。",
   Updates: "更新",
   "Service {currentVersion}": "服务 {currentVersion}",
   "Machine unreachable. Saved update permission has not changed.":
@@ -1875,10 +1887,10 @@ export const zh: PhraseCatalog = {
     "更新请求被拒绝或失败。请刷新状态后重试；权限变更后需要重新批准。",
   "Talk to a project's coordinator from your phone, like a personal agent. Messages you send become work for the coordinator on this machine, and its answers, your routines' results and waiting approvals come back to the chat.":
     "用手机与项目的协调者交流，就像使用个人智能体一样。你发送的消息会成为这台电脑上协调者的工作，它的回答、你的例行任务结果和待处理的批准会回到对话中。",
-  "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in SpecWithCode. Answers arrive while this machine is awake.":
-    "这台电脑主动调用 Telegram；它上面没有任何内容对互联网开放。只有发送配对码的那个对话可以联系协调者，批准仍在 SpecWithCode 中进行。这台电脑处于唤醒状态时才会收到回答。",
-  "The SpecWithCode service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.":
-    "此应用连接的 SpecWithCode 服务（版本 {serverVersion}）早于 Telegram 频道功能。请更新该服务以使用它。",
+  "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in Persi. Answers arrive while this machine is awake.":
+    "这台电脑主动调用 Telegram；它上面没有任何内容对互联网开放。只有发送配对码的那个对话可以联系协调者，批准仍在 Persi 中进行。这台电脑处于唤醒状态时才会收到回答。",
+  "The Persi service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.":
+    "此应用连接的 Persi 服务（版本 {serverVersion}）早于 Telegram 频道功能。请更新该服务以使用它。",
   "Bot token": "机器人令牌",
   "Telegram bot token": "Telegram 机器人令牌",
   "In Telegram, message @BotFather, send /newbot and paste the token it gives you. It stays on this machine.":
@@ -1919,8 +1931,8 @@ export const zh: PhraseCatalog = {
     "模组为工作台添加命令、面板和状态。每个模组都在没有网络、文件或凭据的沙盒中运行，并且只有在你批准其确切内容后才运行。任何编辑都会让它暂停，直到你再次批准。",
   "{value} {span}. Check a mod with {span2}.": "{value} {span}。用 {span2} 检查模组。",
   "Folder on this host:": "此主机上的文件夹：",
-  "The SpecWithCode service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
-    "此应用连接的 SpecWithCode 服务{value}早于模组功能，因此没有可显示的模组。请更新该服务以列出、批准和运行模组。",
+  "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
+    "此应用连接的 Persi 服务{value}早于模组功能，因此没有可显示的模组。请更新该服务以列出、批准和运行模组。",
   "No mods on this host yet.": "此主机上还没有模组。",
   "Approve {name}?": "批准 {name}？",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
@@ -1944,8 +1956,8 @@ export const zh: PhraseCatalog = {
   "Pair with a private QR code": "使用私有二维码配对",
   "Computer address · no pairing code": "电脑地址 · 无配对码",
   "Copy computer address": "复制电脑地址",
-  "This window cannot create pairing codes. Reopen SpecWithCode with access to this computer.":
-    "此窗口无法创建配对码。请以可访问这台电脑的方式重新打开 SpecWithCode。",
+  "This window cannot create pairing codes. Reopen Persi with access to this computer.":
+    "此窗口无法创建配对码。请以可访问这台电脑的方式重新打开 Persi。",
   "Ready to scan. The phone has not confirmed a connection yet.": "可以扫描了。手机尚未确认连接。",
   "This code expired. Generate a new code when your phone is ready.":
     "此代码已过期。手机准备好后请生成新代码。",
@@ -2146,7 +2158,6 @@ export const zh: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "已登录为 {redactedSensitiveText}",
   "Signed in as {value}": "已登录为 {value}",
   "Sign-in method": "登录方式",
-  "Provider default": "提供方默认",
   "Open browser": "打开浏览器",
   "Copy sign-in link": "复制登录链接",
   "Open docs": "打开文档",
@@ -2228,15 +2239,15 @@ export const zh: PhraseCatalog = {
   "Retry setup status": "重试设置状态",
   "Skip for now": "暂时跳过",
   "One step needs the administrator password": "有一个步骤需要管理员密码",
-  "SpecWithCode never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.":
-    "SpecWithCode 从不索要密码。请在 {environmentLabel} 的终端中阅读脚本，运行这一行，然后点击“重试”。",
+  "Persi never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.":
+    "Persi 从不索要密码。请在 {environmentLabel} 的终端中阅读脚本，运行这一行，然后点击“重试”。",
   "Your steps": "你的步骤",
   "Provisioning never signs in, copies sign-ins, allows workers or turns on billing.":
     "配置过程从不登录、复制登录、允许工作者或开启计费。",
   "Log: {logPath}": "日志：{logPath}",
   "Provision {environmentLabel}": "配置 {environmentLabel}",
-  "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the SpecWithCode server there, signs in, allows workers or turns on billing.":
-    "在 {environmentLabel} 本机上安装工作者所需的工具，版本为此版本固定的版本。它从不在那里重启 SpecWithCode 服务器、登录、允许工作者或开启计费。",
+  "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the Persi server there, signs in, allows workers or turns on billing.":
+    "在 {environmentLabel} 本机上安装工作者所需的工具，版本为此版本固定的版本。它从不在那里重启 Persi 服务器、登录、允许工作者或开启计费。",
   "Checking {environmentLabel}…": "正在检查 {environmentLabel}…",
   "Check and finish": "检查并完成",
   "Provisioning…": "正在配置…",
@@ -2320,7 +2331,7 @@ export const zh: PhraseCatalog = {
   Native: "原生",
   "Refresh resource telemetry": "刷新资源遥测",
   "Refresh telemetry snapshot": "刷新遥测快照",
-  "SpecWithCode system footprint": "SpecWithCode 系统占用",
+  "Persi system footprint": "Persi 系统占用",
   "Live native counters for the server, providers, terminals, desktop processes, and the monitor itself.":
     "服务器、提供方、终端、桌面进程以及监视器本身的实时原生计数器。",
   "{span}Sampling every {value}": "{span}每 {value} 采样一次",
@@ -2353,8 +2364,8 @@ export const zh: PhraseCatalog = {
   "Identity: {span}": "标识：{span}",
   "PID + start time": "PID + 启动时间",
   "Logical bytes by operation": "按操作统计的逻辑字节",
-  "Native counters identify which process is reading or writing. These application-level counters identify known SpecWithCode operations so process spikes can be correlated with specific persistence and logging paths.":
-    "原生计数器可识别哪个进程在读写。这些应用级计数器可识别已知的 SpecWithCode 操作，以便将进程峰值与具体的持久化和日志路径对应起来。",
+  "Native counters identify which process is reading or writing. These application-level counters identify known Persi operations so process spikes can be correlated with specific persistence and logging paths.":
+    "原生计数器可识别哪个进程在读写。这些应用级计数器可识别已知的 Persi 操作，以便将进程峰值与具体的持久化和日志路径对应起来。",
   "Delete finished ({length})": "删除已完成（{length}）",
   "Search routines": "搜索例行任务",
   Provider: "提供方",
@@ -2592,7 +2603,7 @@ export const zh: PhraseCatalog = {
   "Capture needs attention. Go back to check access.": "截取需要处理。返回检查访问权限。",
   "Couldn't finish this step. Try again or check Advanced for help.":
     "无法完成此步骤。请重试，或在“高级”中查看帮助。",
-  "Included with SpecWithCode. No download needed.": "随 SpecWithCode 提供，无需下载。",
+  "Included with Persi. No download needed.": "随 Persi 提供，无需下载。",
   "Disable extension": "停用扩展",
   "Remove capture helper": "移除截取辅助程序",
   "Update helper": "更新辅助程序",
@@ -2686,8 +2697,8 @@ export const zh: PhraseCatalog = {
   "Add machine": "添加电脑",
   "Adding a Linux server you rent? Start with the {a}.": "要添加租用的 Linux 服务器？请先阅读{a}。",
   "Linux worker guide": "Linux worker 指南",
-  "Link SpecWithCode Connect here first, then make a line to paste on your main machine.":
-    "先在这里关联 SpecWithCode Connect，然后生成一行命令粘贴到你的主电脑上。",
+  "Link Persi Connect here first, then make a line to paste on your main machine.":
+    "先在这里关联 Persi Connect，然后生成一行命令粘贴到你的主电脑上。",
   "Make a join line": "生成加入命令",
   "Turn Auto off": "关闭 Auto",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -2698,10 +2709,10 @@ export const zh: PhraseCatalog = {
   "task tiers": "任务等级",
   "Default ({value})": "默认（{value}）",
   "Let Auto use paid API models?": "允许 Auto 使用付费 API 模型？",
-  "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.":
-    "此项目中的 worker 可以在按 token 计费的提供方上运行，最高到你选择的等级。这些轮次按 API 费率计入提供方的 API 账户。SpecWithCode 无法读取或限制该余额；请在提供方处设置支出上限。",
-  "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.":
-    "在所有未单独覆盖此设置的项目中，worker 可以在按 token 计费的提供方上运行，最高到你选择的等级。这些轮次按 API 费率计入提供方的 API 账户。SpecWithCode 无法读取或限制该余额；请在提供方处设置支出上限。",
+  "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.":
+    "此项目中的 worker 可以在按 token 计费的提供方上运行，最高到你选择的等级。这些轮次按 API 费率计入提供方的 API 账户。Persi 无法读取或限制该余额；请在提供方处设置支出上限。",
+  "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.":
+    "在所有未单独覆盖此设置的项目中，worker 可以在按 token 计费的提供方上运行，最高到你选择的等级。这些轮次按 API 费率计入提供方的 API 账户。Persi 无法读取或限制该余额；请在提供方处设置支出上限。",
   "Allow paid API": "允许付费 API",
   "The team rules file has an error, so no agent turn can start on this machine. Fixing the file resumes agents without a restart.{value}":
     "团队规则文件有错误，因此此电脑上无法开始任何智能体轮次。修复文件后智能体会恢复，无需重启。{value}",
@@ -2743,7 +2754,7 @@ export const zh: PhraseCatalog = {
   "Keep both": "保留两者",
   "Update existing": "更新现有主题",
   "Theme file": "主题文件",
-  "Drop SpecWithCode or VS Code .json files": "拖入 SpecWithCode 或 VS Code 的 .json 文件",
+  "Drop Persi or VS Code .json files": "拖入 Persi 或 VS Code 的 .json 文件",
   "Add theme": "添加主题",
   "Use for light mode only": "仅用于浅色模式",
   "Use for dark mode only": "仅用于深色模式",
@@ -2809,8 +2820,6 @@ export const zh: PhraseCatalog = {
   idle: "空闲",
   "{value} is built in": "{value} 已内置",
   "{value} are built in": "{value} 已内置",
-  "Choose it under Built-in providers above.": "请在上方“内置提供方”中选择它。",
-  "Choose them under Built-in providers above.": "请在上方“内置提供方”中选择它们。",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "在上方登录，或在 {environmentLabel} 上运行 {code}，然后重新扫描以在此选择账户。上方保存的令牌也可以使用。",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
@@ -2966,8 +2975,8 @@ export const zh: PhraseCatalog = {
   "New thread in {activeProjectName}": "在 {activeProjectName} 中新建会话",
   "Thread title": "会话标题",
   "Chrome is not connected on {machine}": "{machine} 上未连接 Chrome",
-  "Copy the pairing code from Settings › Chrome and paste it into the SpecWithCode Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "从“设置 › Chrome”复制配对码，粘贴到智能体应使用的 Chrome 配置文件中的 SpecWithCode Browser 弹窗里，然后让智能体重试。",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "从“设置 › 电脑 › Chrome”复制配对码，粘贴到智能体应使用的 Chrome 配置文件中的 Persi Browser 弹窗里，然后让智能体重试。",
   "Connect Chrome on {machine}": "在 {machine} 上连接 Chrome",
   "More composer controls": "更多输入框控件",
   Mode: "模式",
@@ -2975,6 +2984,7 @@ export const zh: PhraseCatalog = {
   Access: "权限",
   "Show fewer notices": "显示更少通知",
   Notices: "通知",
+  "Nothing else needs you right now": "目前没有其他需要你处理的内容",
   "Show notice details": "显示通知详情",
   "Notice details": "通知详情",
   "Dismiss notice": "关闭通知",
@@ -3054,6 +3064,8 @@ export const zh: PhraseCatalog = {
   "Sent to the agent": "已发送给智能体",
   replied: "已回复",
   chose: "已选择",
+  "Recommended: {value}": "推荐：{value}",
+  "Not the recommended choice": "未选推荐项",
   "Choose a project": "选择项目",
   "or start without a project": "或不选项目直接开始",
   "What should we work on?": "我们来做点什么？",
@@ -3130,8 +3142,8 @@ export const zh: PhraseCatalog = {
   New: "新",
   "No other machine can take this thread now.": "目前没有其他电脑可以接手此会话。",
   "Link increment": "关联增量",
-  "Choose the SpecWeave increment this thread's plan card follows. SpecWithCode reads its spec and ledger and never writes to them.":
-    "选择此会话计划卡片所跟随的 SpecWeave 增量。SpecWithCode 会读取其规格和记录，但从不写入。",
+  "Choose the SpecWeave increment this thread's plan card follows. Persi reads its spec and ledger and never writes to them.":
+    "选择此会话计划卡片所跟随的 SpecWeave 增量。Persi 会读取其规格和记录，但从不写入。",
   "Search increments by number or title": "按编号或标题搜索增量",
   Increments: "增量",
   "Showing {length} of {total}.{value}": "显示 {length} / {total}。{value}",
@@ -3399,6 +3411,9 @@ export const zh: PhraseCatalog = {
   "Merge this conversation back into its source": "将此对话合并回其源对话",
   "Stop {childNoun}": "停止{childNoun}",
   "Agent replies in this project": "此项目中的智能体回复",
+  "Lead with the result in a few plain sentences": "先给出结果，用几句简单的话说明",
+  "Explain the steps behind the result": "解释得出结果的步骤",
+  "This project's checkouts use different styles": "此项目的各个检出使用不同的风格",
   "This connection cannot change project settings.": "此连接无法更改项目设置。",
   "Conversation shows": "会话显示",
   "Applies to": "应用于",
@@ -3561,12 +3576,12 @@ export const zh: PhraseCatalog = {
     "从你在此项目中的反馈中学到的规则，或由协调者记录的规则。匹配的“优先”规则会先尝试；“避免”规则会被跳过。",
   "Rules learned from your feedback, or recorded by the coordinator. Matching prefer rules are tried first; avoid rules are skipped.":
     "从你的反馈中学到的规则，或由协调者记录的规则。匹配的“优先”规则会先尝试；“避免”规则会被跳过。",
-  "Alerts on this device from connected machines while a SpecWithCode window is open or minimized. No mobile app needed.":
-    "当 SpecWithCode 窗口打开或最小化时，在此设备上接收来自已连接机器的提醒。无需移动应用。",
+  "Alerts on this device from connected machines while a Persi window is open or minimized. No mobile app needed.":
+    "当 Persi 窗口打开或最小化时，在此设备上接收来自已连接机器的提醒。无需移动应用。",
   "Alerts on this device from connected machines while this browser page is open. Closing it stops delivery.":
     "当此浏览器页面打开时，在此设备上接收来自已连接机器的提醒。关闭页面会停止推送。",
-  "This window cannot create pairing codes. Quit and reopen SpecWithCode so it signs in with full access to this computer.":
-    "此窗口无法创建配对码。请退出并重新打开 SpecWithCode，让它以对这台电脑的完全访问权限登录。",
+  "This window cannot create pairing codes. Quit and reopen Persi so it signs in with full access to this computer.":
+    "此窗口无法创建配对码。请退出并重新打开 Persi，让它以对这台电脑的完全访问权限登录。",
   "Selected environment: local tracing on; external diagnostic export configured.":
     "所选环境：本地追踪开启；外部诊断导出已配置。",
   "Selected environment: local tracing on; external diagnostic export off.":
@@ -3587,10 +3602,10 @@ export const zh: PhraseCatalog = {
     "此项目中的新 worktree 如何填充 git 子模块。",
   "How new worktrees populate git submodules. Projects and their specweave-studio.json can override it.":
     "新 worktree 如何填充 git 子模块。项目及其 specweave-studio.json 可以覆盖此设置。",
-  "Fetches this project's upstream refs when SpecWithCode starts. Use Pull to update the checkout.":
-    "SpecWithCode 启动时获取此项目的上游引用。使用 Pull 更新检出。",
-  "Fetches upstream refs when SpecWithCode starts. Use Pull to update checkouts. Projects can override it.":
-    "SpecWithCode 启动时获取上游引用。使用 Pull 更新检出。项目可以覆盖此设置。",
+  "Fetches this project's upstream refs when Persi starts. Use Pull to update the checkout.":
+    "Persi 启动时获取此项目的上游引用。使用 Pull 更新检出。",
+  "Fetches upstream refs when Persi starts. Use Pull to update checkouts. Projects can override it.":
+    "Persi 启动时获取上游引用。使用 Pull 更新检出。项目可以覆盖此设置。",
   "When a thread in its own worktree finishes, with nothing queued, its branch targets this repository's default branch. Merging waits for required checks and branch protection; nothing is force-pushed.":
     "当在自己 worktree 中的线程完成且队列为空时，其分支以此仓库的默认分支为目标。合并会等待必需检查和分支保护；不会强制推送任何内容。",
   "When a thread in its own worktree finishes, with nothing queued, its branch targets the repository's default branch. Merging waits for required checks and branch protection; nothing is force-pushed. New projects start on Open PR and auto-merge.":
@@ -3602,12 +3617,12 @@ export const zh: PhraseCatalog = {
     "允许此项目中的代理使用共享浏览器。在代理会话下次启动时生效。",
   "Allow agents to use the shared browser. Projects can override it.":
     "允许代理使用共享浏览器。项目可以覆盖此设置。",
-  "Let agents on this machine, in every project and with every provider, see and control its desktop through the SpecWithCode app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for SpecWithCode; allow them below. Applies when an agent session next starts.":
-    "让此机器上的代理在每个项目中、通过每个提供方，借助 SpecWithCode 应用查看并控制其桌面，用于系统设置和其他原生应用。目前仅支持 macOS；尚不支持 Windows 和 Linux。macOS 需要为 SpecWithCode 授予屏幕录制和辅助功能权限；请在下方允许。在代理会话下次启动时生效。",
-  "The SpecWithCode browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.":
-    "此项目的代理打开页面所用的 SpecWithCode 浏览器配置文件，包含其保存的登录信息。隔离标签页不保留登录信息。",
-  "The SpecWithCode browser profile agents open pages in, with its saved logins. Projects can choose their own.":
-    "代理打开页面所用的 SpecWithCode 浏览器配置文件，包含其保存的登录信息。项目可以选择自己的配置文件。",
+  "Let agents on this machine, in every project and with every provider, see and control its desktop through the Persi app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for Persi; allow them below. Applies when an agent session next starts.":
+    "让此机器上的代理在每个项目中、通过每个提供方，借助 Persi 应用查看并控制其桌面，用于系统设置和其他原生应用。目前仅支持 macOS；尚不支持 Windows 和 Linux。macOS 需要为 Persi 授予屏幕录制和辅助功能权限；请在下方允许。在代理会话下次启动时生效。",
+  "The Persi browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.":
+    "此项目的代理打开页面所用的 Persi 浏览器配置文件，包含其保存的登录信息。隔离标签页不保留登录信息。",
+  "The Persi browser profile agents open pages in, with its saved logins. Projects can choose their own.":
+    "代理打开页面所用的 Persi 浏览器配置文件，包含其保存的登录信息。项目可以选择自己的配置文件。",
   "Change accent color for {name}": "更改 {name} 的强调色",
   "Add accent color for {name}": "为 {name} 添加强调色",
   "{summary} · {count} project override": "{summary} · {count} 个项目覆盖",
@@ -3633,8 +3648,8 @@ export const zh: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label} 尚未在此服务器上认证。请在服务器主机上使用 {tool} 工具登录或配置凭据，以启用变更请求功能。",
   "Could not verify {label}. {detail}": "无法验证 {label}。{detail}",
-  "Open Settings > Machines > SpecWithCode Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "在那台机器上打开 设置 > 机器 > SpecWithCode Connect，或运行此命令。任何 Connect 账号都可以。此机器无需登录。",
+  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "在那台机器上打开 设置 > 机器 > Persi Connect，或运行此命令。任何 Connect 账号都可以。此机器无需登录。",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "在那台机器上，于 设置 > 机器 中选择“加入你的一台电脑”，然后输入此机器的 ID：",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -3810,7 +3825,7 @@ export const zh: PhraseCatalog = {
   "Connect an agent": "连接一个代理",
   "Sign in to Claude, Codex or another provider.": "登录 Claude、Codex 或其他提供方。",
   "Open Providers": "打开提供方",
-  "Point SpecWithCode at a folder or repository.": "将 SpecWithCode 指向一个文件夹或仓库。",
+  "Point Persi at a folder or repository.": "将 Persi 指向一个文件夹或仓库。",
   "Start a session": "开始一个会话",
   "Describe a task and an agent works on it.": "描述一个任务，代理就会开始处理。",
   "Set up a routine": "设置一个例程",
@@ -3820,10 +3835,8 @@ export const zh: PhraseCatalog = {
   "See it from here, then let agents work on it.": "在这里查看它，然后让代理在上面工作。",
   "Open Machines": "打开机器",
   "Agent device": "代理设备",
-  Gmail: "Gmail",
   Calendar: "日历",
   Drive: "云端硬盘",
-  "Gmail drafts": "Gmail 草稿",
   "Keybinding for {command}": "{command} 的快捷键",
   "Actions for {command}": "{command} 的操作",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -3858,8 +3871,8 @@ export const zh: PhraseCatalog = {
   "Signed in": "已登录",
   "Not reported": "未报告",
   "Set up here": "在此设置",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "在每台已开启的机器上，Percy 都是同一个。聊天会留在开始它的那台机器上。",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "在每台已开启的机器上，Persi 都是同一个。聊天会留在开始它的那台机器上。",
   "This assistant lives on {name}.": "此助手位于 {name}。",
   "Open this machine's assistant": "打开本机的助手",
   "Optional. Reach this computer from your phone and other machines.":
@@ -3950,15 +3963,15 @@ export const zh: PhraseCatalog = {
   "Each new thread gets its own branch and worktree, so parallel threads never share a checkout. Off: threads work in the project folder.":
     "每个新线程都有自己的分支和 worktree，并行线程不会共用同一个检出。关闭：线程在项目文件夹中工作。",
   "Adding a machine to this one?": "要把电脑添加到这台电脑吗？",
-  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
-    "{here} 上的智能体已经可以在 {machines} 上开始工作。在这里生成的加入命令会让你选择的电脑在 {here} 上开始工作。如果是要把新电脑添加到 {here}，请在新电脑上打开 SpecWithCode，在那里选择“加入你的一台电脑”，然后把它的加入命令粘贴到这里的“添加电脑”中。",
-  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
-    "这台电脑上的智能体已经可以在 {machines} 上开始工作。在这里生成的加入命令会让你选择的电脑在这台电脑上开始工作。如果是要把新电脑添加到这台电脑，请在新电脑上打开 SpecWithCode，在那里选择“加入你的一台电脑”，然后把它的加入命令粘贴到这里的“添加电脑”中。",
+  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
+    "{here} 上的智能体已经可以在 {machines} 上开始工作。在这里生成的加入命令会让你选择的电脑在 {here} 上开始工作。如果是要把新电脑添加到 {here}，请在新电脑上打开 Persi，在那里选择“加入你的一台电脑”，然后把它的加入命令粘贴到这里的“添加电脑”中。",
+  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
+    "这台电脑上的智能体已经可以在 {machines} 上开始工作。在这里生成的加入命令会让你选择的电脑在这台电脑上开始工作。如果是要把新电脑添加到这台电脑，请在新电脑上打开 Persi，在那里选择“加入你的一台电脑”，然后把它的加入命令粘贴到这里的“添加电脑”中。",
   "{count} more": "另外 {count} 台",
   "The app updates when idle if enabled below, or the next time you quit it. The service updates once no session is working. With “Pause running work for updates” on, running work pauses for it after the wait below and continues after the update. Off means you install from here.":
     "如果下方已启用，应用会在空闲时更新，否则在下次退出时更新。服务在没有会话运行时更新。开启“为更新暂停运行中的工作”后，运行中的工作会在下方的等待时间后为其暂停，并在更新后继续。“关闭”表示你从这里安装。",
-  "Applies once “Pause running work for updates” is on: how long an automatic update of the SpecWithCode service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour.":
-    "在“为更新暂停运行中的工作”开启后生效：SpecWithCode 服务自动更新时等待运行中工作的时长。之后运行中的轮次会暂停，服务更新，然后从中断处继续。侧边栏中的“稍后”会再等一小时。",
+  "Applies once “Pause running work for updates” is on: how long an automatic update of the Persi service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour.":
+    "在“为更新暂停运行中的工作”开启后生效：Persi 服务自动更新时等待运行中工作的时长。之后运行中的轮次会暂停，服务更新，然后从中断处继续。侧边栏中的“稍后”会再等一小时。",
   "Pause running work for updates": "为更新暂停运行中的工作",
   "After the wait set in “Pause running work after”, running turns pause, the update installs, and they continue where they left off.":
     "等待“多久后暂停运行中的工作”设定的时间后，运行中的轮次会暂停，更新完成安装，然后从中断处继续。",
@@ -3972,16 +3985,14 @@ export const zh: PhraseCatalog = {
     "更新最多等待 30 分钟，直到 {machine} 上没有运行中的工作。如果仍在忙，{machine} 会保持当前版本，直到下一次更新。“立即更新”仍会马上安装。",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "更新会等到 {machine} 上没有运行中的工作。Mac 会一直等下去；Linux 机器最多等待 30 分钟，如果仍在忙，会保持当前版本，直到下一次更新。“立即更新”仍会马上安装。",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "{machine} 上关闭了“重启后继续会话”时此设置无效：暂停的轮次不会继续，所以更新会等到没有工作时再进行。请在 设置 > 通用 中开启。",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "无法连接 {machine}，暂时不能更改此设置。",
   "This connection cannot change settings on {machine}.": "此连接不能更改 {machine} 上的设置。",
   "Could not save update settings": "无法保存更新设置",
   "The change could not be confirmed on {machine}. The switch shows what {machine} reports.":
     "无法确认 {machine} 上的更改。开关显示的是 {machine} 报告的状态。",
-  "{machine} runs a SpecWithCode version without this setting. Update {machine} first.":
-    "{machine} 上的 SpecWithCode 版本没有此设置。请先更新 {machine}。",
+  "{machine} runs a Persi version without this setting. Update {machine} first.":
+    "{machine} 上的 Persi 版本没有此设置。请先更新 {machine}。",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} 只能运行它有副本的项目。请先在这台电脑上打开一个项目，然后在这里把它添加到 {name}。",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -4006,11 +4017,11 @@ export const zh: PhraseCatalog = {
     "在下方选择它并按“允许”。无需复制或粘贴。",
   "If this is your first machine, there is nothing to choose: continue.":
     "如果这是你的第一台电脑，就没有可选的：请继续。",
-  "Your phone: get SpecWithCode at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.":
-    "手机：在 specwithcode.com/get 获取 SpecWithCode，并以 {account} 登录。这台{machine}会自动出现在那里。",
+  "Your phone: get Persi at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.":
+    "手机：在 specwithcode.com/get 获取 Persi，并以 {account} 登录。这台{machine}会自动出现在那里。",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "登录一次。这台{machine}随后会自动关联到你的账户，并列出你的其他电脑。",
-  "Turn on SpecWithCode Connect": "开启 SpecWithCode Connect",
+  "Turn on Persi Connect": "开启 Persi Connect",
   "Set up other computers too": "也设置其他电脑",
   "Use without an account": "不使用账户",
   "Link this {machine}": "关联这台{machine}",
@@ -4036,9 +4047,9 @@ export const zh: PhraseCatalog = {
   "This {machine} is linked": "这台{machine}已关联",
   "Your other machines and your phone can reach it.": "你的其他电脑和手机可以连接到它。",
   "This {machine} could not be linked": "无法关联这台{machine}",
-  "SpecWithCode Connect could not be read on this {machine}. Check its internet connection.":
-    "无法在这台{machine}上读取 SpecWithCode Connect。请检查它的网络连接。",
-  "SpecWithCode Connect is off on this {machine}": "这台{machine}上的 SpecWithCode Connect 已关闭",
+  "Persi Connect could not be read on this {machine}. Check its internet connection.":
+    "无法在这台{machine}上读取 Persi Connect。请检查它的网络连接。",
+  "Persi Connect is off on this {machine}": "这台{machine}上的 Persi Connect 已关闭",
   "Turn it on and your other machines can reach this one.":
     "开启后，你的其他电脑就能连接到这台电脑。",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4077,11 +4088,10 @@ export const zh: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "匹配的账户多于显示的数量，请缩小搜索范围。",
   "No account matches that search.": "没有账户匹配该搜索。",
-  "No one has signed in to SpecWithCode Connect yet.": "还没有人登录 SpecWithCode Connect。",
+  "No one has signed in to Persi Connect yet.": "还没有人登录 Persi Connect。",
   "Checking this account…": "正在检查此账户…",
   "Could not check whether this account is an owner.": "无法检查此账户是否为所有者。",
-  "This page is only for the owners of SpecWithCode Connect.":
-    "此页面仅供 SpecWithCode Connect 的所有者使用。",
+  "This page is only for the owners of Persi Connect.": "此页面仅供 Persi Connect 的所有者使用。",
   "No machine limit, set by an owner": "无电脑数量上限，由所有者设置",
   "No machine limit": "无电脑数量上限",
   "Machine limit: {count}, set by an owner": "电脑数量上限：{count}，由所有者设置",
@@ -4102,19 +4112,18 @@ export const zh: PhraseCatalog = {
   "Tunnel ready, live status not read": "隧道已就绪，未读取实时状态",
   "This page needs a Connect session in this window.": "此页面需要在此窗口中登录 Connect。",
   "This account is not a Connect owner": "此账户不是 Connect 的所有者",
-  "SpecWithCode Connect does not list this account as an owner.":
-    "SpecWithCode Connect 未将此账户列为所有者。",
+  "Persi Connect does not list this account as an owner.": "Persi Connect 未将此账户列为所有者。",
   "No Connect account has that id": "没有该 ID 的 Connect 账户",
   "It may have been deleted since the list was read.": "它可能在读取列表后已被删除。",
-  "SpecWithCode Connect could not read its data": "SpecWithCode Connect 无法读取其数据",
+  "Persi Connect could not read its data": "Persi Connect 无法读取其数据",
   "Nothing was changed. Try again in a moment.": "未做任何更改。请稍后重试。",
-  "SpecWithCode Connect did not answer in time": "SpecWithCode Connect 未及时响应",
-  "Could not reach SpecWithCode Connect": "无法连接 SpecWithCode Connect",
+  "Persi Connect did not answer in time": "Persi Connect 未及时响应",
+  "Could not reach Persi Connect": "无法连接 Persi Connect",
   "Could not read this window's Connect session": "无法读取此窗口的 Connect 会话",
   "Check this computer's connection, then try again.": "请检查这台电脑的网络连接，然后重试。",
-  "SpecWithCode Connect sent an answer this page could not read":
-    "SpecWithCode Connect 返回了此页面无法读取的响应",
-  "Get SpecWithCode on your phone": "在手机上获取 SpecWithCode",
+  "Persi Connect sent an answer this page could not read":
+    "Persi Connect 返回了此页面无法读取的响应",
+  "Get Persi on your phone": "在手机上获取 Persi",
   "It gets a private address that only your account can use.":
     "它会获得一个只有你的账户才能使用的私有地址。",
   "It links {machine} to your account in the same click. No VPN, open ports or terminal.":
@@ -4123,33 +4132,33 @@ export const zh: PhraseCatalog = {
     "已关联为 {account}。可从任何地方访问，但仅限你的账户。",
   "Pair over your own network instead.": "改为通过你自己的网络配对。",
   "Reachable from anywhere, by its account only.": "可从任何地方访问，仅限其所属账户。",
-  "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “SpecWithCode”.":
-    "用手机相机扫描此码。iPhone 上会打开 App Store，Android 上会打开 Google Play。也可以在应用商店中搜索“SpecWithCode”。",
+  "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “Persi”.":
+    "用手机相机扫描此码。iPhone 上会打开 App Store，Android 上会打开 Google Play。也可以在应用商店中搜索“Persi”。",
   "Sign in on the phone as {account}": "在手机上以 {account} 登录",
   "Sign in on the phone with the same account": "在手机上登录同一个账户",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "已登录为 {account}。它会获得一个只有你的账户才能使用的私有地址。",
-  "SpecWithCode Connect is not in this build": "此版本不包含 SpecWithCode Connect",
+  "Persi Connect is not in this build": "此版本不包含 Persi Connect",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "要添加另一部手机，请用它的相机扫描此码。iPhone 上会打开 App Store，Android 上会打开 Google Play。",
-  "Turn on SpecWithCode Connect for {machine}": "为 {machine} 开启 SpecWithCode Connect",
+  "Turn on Persi Connect for {machine}": "为 {machine} 开启 Persi Connect",
   "Your phone": "你的手机",
-  "iPhone or Android. The store code shows here once this machine is on SpecWithCode Connect.":
-    "iPhone 或 Android。这台电脑接入 SpecWithCode Connect 后，应用商店二维码会显示在这里。",
-  "{machine} is on SpecWithCode Connect": "{machine} 已接入 SpecWithCode Connect",
+  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
+    "iPhone 或 Android。这台电脑接入 Persi Connect 后，应用商店二维码会显示在这里。",
+  "{machine} is on Persi Connect": "{machine} 已接入 Persi Connect",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine} 会自动出现在手机上，手机也会自动出现在这里。无需扫描或输入。",
   "{machine} shows up there by itself.": "{machine} 会自动出现在那里。",
   "Next step": "下一步",
-  "Open SpecWithCode on {machine} to do this.": "请在 {machine} 上打开 SpecWithCode 来完成此操作。",
+  "Open Persi on {machine} to do this.": "请在 {machine} 上打开 Persi 来完成此操作。",
   "Waiting for your phone…": "正在等待你的手机…",
   "You are set": "一切就绪",
   "Agents run on this machine. Turn off and they run only on your other machines.":
     "智能体在这台电脑上运行。关闭后，它们只在你的其他电脑上运行。",
   "Run agents on this machine": "在这台电脑上运行智能体",
   "Run agents on this machine again?": "重新在这台电脑上运行智能体？",
-  "SpecWithCode will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history and other machines are unaffected.":
-    "SpecWithCode 将重启，且不再在这台电脑上运行服务器。在此运行的所有智能体和终端都会停止，其他设备也将无法再连接到这台电脑。你的项目、历史记录和其他电脑不受影响。",
+  "Persi will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history and other machines are unaffected.":
+    "Persi 将重启，且不再在这台电脑上运行服务器。在此运行的所有智能体和终端都会停止，其他设备也将无法再连接到这台电脑。你的项目、历史记录和其他电脑不受影响。",
   "Stop running agents on this machine?": "停止在这台电脑上运行智能体？",
   "Turned off. Agents run only on your other machines.": "已关闭。智能体只在你的其他电脑上运行。",
   "App Store · Google Play": "App Store · Google Play",
@@ -4158,26 +4167,26 @@ export const zh: PhraseCatalog = {
   "This machine’s ID: {code}": "这台电脑的 ID：{code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "复制下方的电脑地址，并在手机浏览器中打开。如果无法加载，请在生成代码之前检查两台设备上的 Tailscale。",
-  "For when you cannot use SpecWithCode Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "无法使用 SpecWithCode Connect 时的备用方式。你的手机必须能直接访问这台电脑，在同一网络中或通过 Tailscale。请先准备好连接，然后生成一次性代码。",
+  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "无法使用 Persi Connect 时的备用方式。你的手机必须能直接访问这台电脑，在同一网络中或通过 Tailscale。请先准备好连接，然后生成一次性代码。",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "如果扫描失败，请检查手机浏览器中的地址、VPN 连接和代码是否过期。地址在这台电脑上可用，并不代表你的手机能访问它。",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
     "在手机上安装 Tailscale。登录与这台电脑相同的 Tailscale 网络并开启 VPN。",
   "Network access, for a phone on the same Wi-Fi or network.":
     "网络访问，适用于处于同一 Wi-Fi 或网络的手机。",
-  "Open SpecWithCode on your phone, choose Pair a machine, then Scan QR code.":
-    "在手机上打开 SpecWithCode，选择“配对电脑”，然后选择“扫描二维码”。",
-  "Open the computer address in the phone's browser. Once it loads, open SpecWithCode and choose Pair a machine, then Scan QR code.":
-    "在手机浏览器中打开电脑地址。加载完成后，打开 SpecWithCode，选择“配对电脑”，然后选择“扫描二维码”。",
+  "Open Persi on your phone, choose Pair a machine, then Scan QR code.":
+    "在手机上打开 Persi，选择“配对电脑”，然后选择“扫描二维码”。",
+  "Open the computer address in the phone's browser. Once it loads, open Persi and choose Pair a machine, then Scan QR code.":
+    "在手机浏览器中打开电脑地址。加载完成后，打开 Persi，选择“配对电脑”，然后选择“扫描二维码”。",
   "Pair over your own network": "通过你自己的网络配对",
-  "Pairing code for the SpecWithCode phone app": "SpecWithCode 手机应用的配对码",
+  "Pairing code for the Persi phone app": "Persi 手机应用的配对码",
   "Scan with your phone": "用手机扫描",
   "Show Network access and Tailscale HTTPS": "显示“网络访问”和 Tailscale HTTPS",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS，适用于在你的 Tailscale 网络中的手机，随处可用。",
-  "This window cannot change how this computer is reached. Open SpecWithCode on this computer and turn on Network access or Tailscale HTTPS there, or sign in to SpecWithCode Connect, which needs neither.":
-    "此窗口无法更改这台电脑的访问方式。请在这台电脑上打开 SpecWithCode，在那里开启“网络访问”或 Tailscale HTTPS，或者登录 SpecWithCode Connect，两者都不需要。",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
+    "此窗口无法更改这台电脑的访问方式。请在这台电脑上打开 Persi，在那里开启“网络访问”或 Tailscale HTTPS，或者登录 Persi Connect，两者都不需要。",
   "Turn on Network access": "开启“网络访问”",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "你的手机需要这台电脑的地址。请先开启以下其中一项：",
@@ -4189,15 +4198,15 @@ export const zh: PhraseCatalog = {
   "Saved connections": "已保存的连接",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "高级：在这台电脑上运行智能体、网络访问、Tailscale、已登录的浏览器和应用、已保存的连接",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and SpecWithCode Connect only forwards requests and stores nothing.":
-    "这台电脑离线时，将 Webhook 请求保留最多 24 小时，之后再送达。关闭后，SpecWithCode Connect 只转发请求，不存储任何内容。",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
+    "这台电脑离线时，将 Webhook 请求保留最多 24 小时，之后再送达。关闭后，Persi Connect 只转发请求，不存储任何内容。",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "可选。登录后可从任何地方访问你的电脑，并更改下方的设置。",
   "Send activity for phone notifications": "发送手机通知活动",
-  "Send agent activity to your phone's notifications and Live Activities, even while SpecWithCode Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "将智能体活动发送到手机的通知和 Live Activities，即使这台电脑的 SpecWithCode Connect 已关闭。关闭后，你的手机不会显示这台电脑的任何活动。",
-  "Sign in to SpecWithCode Connect to change this. Notifications go to the phones signed in to your account.":
-    "登录 SpecWithCode Connect 以更改此项。通知会发送到登录了你账户的手机。",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "将智能体活动发送到手机的通知和 Live Activities，即使这台电脑的 Persi Connect 已关闭。关闭后，你的手机不会显示这台电脑的任何活动。",
+  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
+    "登录 Persi Connect 以更改此项。通知会发送到登录了你账户的手机。",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "开启后，可从手机和你的其他电脑随处访问这台电脑。",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4207,31 +4216,31 @@ export const zh: PhraseCatalog = {
     "要连接一台电脑，请打开此服务器所有者提供的、带有 {value} 的配对链接，或通过“添加连接”使用那台电脑自己的链接。",
   "Cannot use Connect? Pair over your own network": "无法使用 Connect？通过你自己的网络配对",
   "Cannot use Connect? Pair over your own network.": "无法使用 Connect？通过你自己的网络配对。",
-  "Scan a one-time code with the SpecWithCode app on your phone. It connects to {url}.":
-    "用手机上的 SpecWithCode 应用扫描一次性代码。它会连接到 {url}。",
-  "To pair over your own network, open these settings in the SpecWithCode desktop app on this computer and turn on Network access or Tailscale HTTPS.":
-    "要通过你自己的网络配对，请在这台电脑上的 SpecWithCode 桌面应用中打开这些设置，并开启“网络访问”或 Tailscale HTTPS。",
+  "Scan a one-time code with the Persi app on your phone. It connects to {url}.":
+    "用手机上的 Persi 应用扫描一次性代码。它会连接到 {url}。",
+  "To pair over your own network, open these settings in the Persi desktop app on this computer and turn on Network access or Tailscale HTTPS.":
+    "要通过你自己的网络配对，请在这台电脑上的 Persi 桌面应用中打开这些设置，并开启“网络访问”或 Tailscale HTTPS。",
   "To pair over your own network, your phone needs an address for this computer. Turn on Network access or Tailscale HTTPS first.":
     "要通过你自己的网络配对，你的手机需要这台电脑的地址。请先开启“网络访问”或 Tailscale HTTPS。",
   "Your phone must be able to open this address. Keep this computer awake and online.":
     "你的手机必须能打开此地址。请保持这台电脑唤醒并联网。",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "你的手机需要 Tailscale 应用，并登录与这台电脑相同的 Tailscale 网络。",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to SpecWithCode Connect instead.":
-    "你的手机需要与这台电脑处于同一 Wi-Fi。要从任何地方访问，请改为登录 SpecWithCode Connect。",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
+    "你的手机需要与这台电脑处于同一 Wi-Fi。要从任何地方访问，请改为登录 Persi Connect。",
   "Add a connection": "添加连接",
   "Add connection": "添加连接",
-  "Click “Add connection” to pair another machine, or connect one from SpecWithCode Connect.":
-    "点击“添加连接”配对另一台电脑，或通过 SpecWithCode Connect 连接。",
+  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
+    "点击“添加连接”配对另一台电脑，或通过 Persi Connect 连接。",
   "Click “Add connection” to pair another machine.": "点击“添加连接”配对另一台电脑。",
   "Connect a machine to see its settings and access.": "连接一台电脑以查看其设置和访问权限。",
   "No machine connected": "没有已连接的电脑",
   "No saved connections": "没有已保存的连接",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use SpecWithCode Connect or Tailscale HTTPS.":
-    "未加密：同一网络中的任何人都可能截获登录信息。关闭后，只有这台电脑能打开应用。如需远程访问，请使用 SpecWithCode Connect 或 Tailscale HTTPS。",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
+    "未加密：同一网络中的任何人都可能截获登录信息。关闭后，只有这台电脑能打开应用。如需远程访问，请使用 Persi Connect 或 Tailscale HTTPS。",
   "Pair another machine with this app.": "用此应用配对另一台电脑。",
-  "Run only the WSL backend. Turn off and the Windows backend runs beside it again. SpecWithCode restarts when this changes.":
-    "仅运行 WSL 后端。关闭后，Windows 后端会再次与它并行运行。更改后 SpecWithCode 会重启。",
+  "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
+    "仅运行 WSL 后端。关闭后，Windows 后端会再次与它并行运行。更改后 Persi 会重启。",
   "Turn on to reach this machine at an HTTPS address on your tailnet, through Tailscale Serve.":
     "开启后，可通过 Tailscale Serve 在你的 tailnet 上以 HTTPS 地址访问这台电脑。",
   "Add your phone": "添加你的手机",
@@ -4254,7 +4263,7 @@ export const zh: PhraseCatalog = {
   "Phone: none yet": "手机：暂无",
   "Phone: sign in to see": "手机：登录后查看",
   "Phones: {count} linked": "已关联手机：{count}",
-  "Turn on SpecWithCode Connect for this machine": "为这台电脑开启 SpecWithCode Connect",
+  "Turn on Persi Connect for this machine": "为这台电脑开启 Persi Connect",
   "{version}, up to date": "{version}，已是最新",
   "{version}, update to {next} available": "{version}，可更新到 {next}",
   "{url}. Turn off and this address stops answering.": "{url}。关闭后，此地址将不再响应。",
@@ -4279,15 +4288,15 @@ export const zh: PhraseCatalog = {
   "Unlink machine": "取消关联电脑",
   "Unlinking…": "正在取消关联…",
   "Remove “{phone}” from {account}?": "要从 {account} 移除“{phone}”吗？",
-  "The phone is signed out of SpecWithCode Connect, and the account's machines stop accepting its keys.":
-    "该手机将退出 SpecWithCode Connect，该账户的电脑不再接受它的密钥。",
+  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
+    "该手机将退出 Persi Connect，该账户的电脑不再接受它的密钥。",
   "That machine or phone is no longer on this account": "该电脑或手机已不在此账户中",
   "Refresh to see the account as it is now.": "刷新即可查看该账户的当前状态。",
-  "SpecWithCode Connect could not record the change": "SpecWithCode Connect 无法记录此更改",
+  "Persi Connect could not record the change": "Persi Connect 无法记录此更改",
   "The change stopped part way": "更改中途停止",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "已记录为失败。请查看该账户，必要时再次发送。",
-  "No clear answer from SpecWithCode Connect": "SpecWithCode Connect 未给出明确答复",
+  "No clear answer from Persi Connect": "Persi Connect 未给出明确答复",
   "The change may or may not have been made. Close this and check the account.":
     "更改可能已生效，也可能没有。请关闭此窗口并查看该账户。",
   "Recent changes": "最近的更改",
@@ -4397,15 +4406,15 @@ export const zh: PhraseCatalog = {
   "New accounts on Connect": "Connect 新账户",
   "Accounts seen by Connect": "Connect 见到的账户",
   "Machines linked": "已关联的机器",
-  "Sign-ups could not be read from Clerk. The numbers from SpecWithCode Connect are shown.":
-    "无法从 Clerk 读取注册数。此处显示 SpecWithCode Connect 的数据。",
+  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
+    "无法从 Clerk 读取注册数。此处显示 Persi Connect 的数据。",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk 只返回了这些时段内的部分用户。注册数至少为此数。",
   "Sign-ups per week": "每周注册数",
   "New accounts on Connect per week": "每周 Connect 新账户",
   "Week of {date}: {count}": "{date} 当周：{count}",
-  "These numbers count people signed in to SpecWithCode Connect. The app sends no usage data, so use without signing in is not counted.":
-    "这些数字统计的是已登录 SpecWithCode Connect 的用户。应用不发送使用数据，因此未登录的使用不计入。",
+  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
+    "这些数字统计的是已登录 Persi Connect 的用户。应用不发送使用数据，因此未登录的使用不计入。",
   "As of {time}": "截至 {time}",
   Downloads: "下载量",
   "Loading downloads…": "正在加载下载量…",
@@ -4422,10 +4431,10 @@ export const zh: PhraseCatalog = {
   "{machine} offline": "{machine} 离线",
   coordinator: "协调者",
   "Link them below to make one project.": "在下方关联即可合并为一个项目。",
-  "{value}Messages go to Percy. {value2}": "{value}消息会发送给 Percy。{value2}",
+  "{value}Messages go to Persi. {value2}": "{value}消息会发送给 Persi。{value2}",
   "Show only topics that need you in {project}": "只显示 {project} 中需要你处理的主题",
   "New topic in {title}": "在 {title} 中新建主题",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "再次询问",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "正在请求 macOS 安装其开发者工具，其中包含 Git。以下是日志。",
@@ -4458,26 +4467,24 @@ export const zh: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "想用其他智能体或自定义提供方（例如 Muse Code）？设置完成后可随时在 设置 > 提供方 中添加。",
   "Connect automatically is off.": "自动连接已关闭。",
-  "SpecWithCode Connect did not answer for it.": "SpecWithCode Connect 未就这台机器作出响应。",
+  "Persi Connect did not answer for it.": "Persi Connect 未就这台机器作出响应。",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "未列出：{names}。要在这里使用，请在那台机器上打开 设置 > 机器，并允许这台机器在那里运行工作。",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to SpecWithCode Connect here with the same account, or connect them in":
-    "未列出：{names}。此应用尚未连接到它们。请在这里用同一账号登录 SpecWithCode Connect，或在以下位置连接：",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
+    "未列出：{names}。此应用尚未连接到它们。请在这里用同一账号登录 Persi Connect，或在以下位置连接：",
   "Settings > Machines": "设置 > 机器",
-  "Connecting over SpecWithCode Connect…": "正在通过 SpecWithCode Connect 连接…",
+  "Connecting over Persi Connect…": "正在通过 Persi Connect 连接…",
   "Not connected to this app yet.": "尚未连接到此应用。",
   "Removed from this app.": "已从此应用中移除。",
-  "SpecWithCode Connect cannot be reached right now.": "目前无法访问 SpecWithCode Connect。",
-  "Could not connect over SpecWithCode Connect.": "无法通过 SpecWithCode Connect 连接。",
-  "SpecWithCode Connect took it, but it was not added here.":
-    "SpecWithCode Connect 已接受，但未添加到这里。",
+  "Persi Connect cannot be reached right now.": "目前无法访问 Persi Connect。",
+  "Could not connect over Persi Connect.": "无法通过 Persi Connect 连接。",
+  "Persi Connect took it, but it was not added here.": "Persi Connect 已接受，但未添加到这里。",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "未列出：{names}。要在这里使用，请在该机器上打开 设置 > 机器，并允许 {machine} 在那里运行工作。",
-  "This machine is reached over SpecWithCode Connect only, and this app's Connect account does not list it yet. Sign in to SpecWithCode Connect here with the same account, wait a moment, then press Connect again.":
-    "这台机器只能通过 SpecWithCode Connect 访问，而此应用的 Connect 账户还未列出它。请在这里用同一账户登录 SpecWithCode Connect，稍等片刻，然后再次点击“连接”。",
+  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
+    "这台机器只能通过 Persi Connect 访问，而此应用的 Connect 账户还未列出它。请在这里用同一账户登录 Persi Connect，稍等片刻，然后再次点击“连接”。",
   "1 chosen project (could not read this machine's projects)":
     "已选 1 个项目（无法读取这台电脑的项目）",
-  "1 more machine": "另外 1 台电脑",
   "1 running thread": "1 个运行中的会话",
   "1 running thread stops at {time}": "1 个运行中的会话将于 {time} 停止",
   "Active until {time}": "有效至 {time}",
@@ -4506,7 +4513,7 @@ export const zh: PhraseCatalog = {
   "Can manage routines": "可以管理例行任务",
   "Cannot manage routines": "无法管理例行任务",
   "Changing this needs Manage access on this machine.": "更改此项需要这台电脑上的管理访问权限。",
-  "Checking your SpecWithCode Connect sign-in…": "正在检查你的 SpecWithCode Connect 登录…",
+  "Checking your Persi Connect sign-in…": "正在检查你的 Persi Connect 登录…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "在上方它的卡片上，于“这里的智能体在它上面开始工作”那一行选择“允许”。",
   Chosen: "已选",
@@ -4514,8 +4521,8 @@ export const zh: PhraseCatalog = {
   "Connection details": "连接详情",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "将此应用连接到有响应的电脑，让它们的项目显示在这里。关闭时，需要你逐台自行连接。不会更改任何权限。仅限此设备。",
-  "Could not open {label} through SpecWithCode Connect. Check that it is online, then choose it again.":
-    "无法通过 SpecWithCode Connect 打开 {label}。请确认它在线，然后再次选择它。",
+  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
+    "无法通过 Persi Connect 打开 {label}。请确认它在线，然后再次选择它。",
   "Could not read this machine's projects. The grant keeps its choices.":
     "无法读取这台电脑的项目。授权会保留其已有的选择。",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4541,16 +4548,16 @@ export const zh: PhraseCatalog = {
   "My machine": "我的电脑",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "已不再响应。如果它被清空或重装，请在这里移除它；全新安装会作为一台新电脑加入。",
-  "No machine to choose yet. This build has no SpecWithCode Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "还没有可选的电脑。此版本没有 SpecWithCode Connect，因此电脑需通过代码或加入代码加入：请打开下方的“其他账户或无 Connect”。",
-  "No machine to choose yet. This build has no SpecWithCode Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "还没有可选的电脑。此版本没有 SpecWithCode Connect，因此电脑需通过代码或加入代码加入：请打开 设置 > 机器，然后打开“其他账户或无 Connect”。",
+  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "还没有可选的电脑。此版本没有 Persi Connect，因此电脑需通过代码或加入代码加入：请打开下方的“其他账户或无 Connect”。",
+  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "还没有可选的电脑。此版本没有 Persi Connect，因此电脑需通过代码或加入代码加入：请打开 设置 > 机器，然后打开“其他账户或无 Connect”。",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "没有其他电脑可以在这里开始工作。要允许某台电脑，请在上方它的卡片上，于“它的智能体可以在这台电脑上开始工作”那一行选择“允许”。",
-  "No other machine is on your SpecWithCode Connect account yet. On the other machine, install SpecWithCode and sign in to SpecWithCode Connect with this account. It is then listed here.":
-    "你的 SpecWithCode Connect 账户上还没有其他电脑。请在另一台电脑上安装 SpecWithCode，并用此账户登录 SpecWithCode Connect。之后它会列在这里。",
-  "No other machine is signed in to {account} yet. On the other machine, install SpecWithCode and sign in to SpecWithCode Connect with this account. It is then listed here.":
-    "还没有其他电脑登录 {account}。请在另一台电脑上安装 SpecWithCode，并用此账户登录 SpecWithCode Connect。之后它会列在这里。",
+  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
+    "你的 Persi Connect 账户上还没有其他电脑。请在另一台电脑上安装 Persi，并用此账户登录 Persi Connect。之后它会列在这里。",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
+    "还没有其他电脑登录 {account}。请在另一台电脑上安装 Persi，并用此账户登录 Persi Connect。之后它会列在这里。",
   "No project folder (chats)": "无项目文件夹（对话）",
   "No projects": "没有项目",
   "No projects allowed": "未允许任何项目",
@@ -4567,14 +4574,14 @@ export const zh: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "这台电脑上还没有可选的内容。",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "关闭时：{machine} 上的智能体可以在这里开始工作，但不能创建、更改、运行或删除这台电脑上的定时例行任务。如果 {machine} 需要在这里设置周期性工作，请开启。",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 SpecWithCode 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“撤销”。",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep Persi open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "现在 {coordinatorLabel} 上的智能体可以选择这台电脑。请在这里保持 Persi 打开；这台电脑睡眠或应用关闭时，它在那里会显示为无响应。要停止，请在 设置 > 机器 的“谁可以在这里运行工作”下选择“停止”。",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "开启时：{machine} 上的智能体可以在它可用的项目中，创建、更改、运行和删除这台电脑上的定时例行任务。关闭后，它们仍可在这里开始工作，但不会动定时任务。",
-  "Opening {label} through SpecWithCode Connect…": "正在通过 SpecWithCode Connect 打开 {label}…",
+  "Opening {label} through Persi Connect…": "正在通过 Persi Connect 打开 {label}…",
   "Pick the machine whose agents may start work here.": "选择其智能体可以在这里开始工作的电脑。",
-  "Pick the machine whose agents may start work here. Machines on your SpecWithCode Connect account show up by themselves.":
-    "选择其智能体可以在这里开始工作的电脑。你 SpecWithCode Connect 账户上的电脑会自动显示。",
+  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
+    "选择其智能体可以在这里开始工作的电脑。你 Persi Connect 账户上的电脑会自动显示。",
   "Projects linked to {machine} (could not read this machine's projects)":
     "与 {machine} 关联的项目（无法读取这台电脑的项目）",
   "Projects linked to {machine} (none yet)": "与 {machine} 关联的项目（暂无）",
@@ -4587,23 +4594,23 @@ export const zh: PhraseCatalog = {
   "Set when it first starts work": "在它首次开始工作时设置",
   Shared: "共享",
   "Show the switch": "显示开关",
-  "Sign in to SpecWithCode Connect on this machine. Your other machines on the same account are then listed here.":
-    "请在这台电脑上登录 SpecWithCode Connect。之后，同一账户上的其他电脑会列在这里。",
+  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
+    "请在这台电脑上登录 Persi Connect。之后，同一账户上的其他电脑会列在这里。",
   "Sign-ins": "登录",
   "Sign-ins {machine} may use": "{machine} 可以使用的登录",
   Skip: "跳过",
   "Someone else's machine": "别人的电脑",
-  "SpecWithCode Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "目前无法连接 SpecWithCode Connect，因此无法列出你的电脑。请检查这台电脑的网络连接，然后选择“重新检查”。",
-  "SpecWithCode Connect is off on this machine, so your other machines cannot reach it. Turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow.":
-    "这台电脑上的 SpecWithCode Connect 已关闭，因此你的其他电脑无法连接到它。请在 设置 > 机器 中打开 SpecWithCode Connect 开关，然后选择“允许”。",
+  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "目前无法连接 Persi Connect，因此无法列出你的电脑。请检查这台电脑的网络连接，然后选择“重新检查”。",
+  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
+    "这台电脑上的 Persi Connect 已关闭，因此你的其他电脑无法连接到它。请在 设置 > 机器 中打开 Persi Connect 开关，然后选择“允许”。",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "{machine} 在这里启动的会话无需询问即可做的最多事情。会话可以用更少的权限运行，但绝不会更多。此项在 {machine} 上这台电脑的卡片中选择；请在那里更改。",
   "The same choice as in a chat.": "与对话中的选择相同。",
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "这些电脑和这台一样登录了 {account}。请选择谁的智能体可以在这里开始工作。",
-  "This machine has no projects yet. Add a project folder here, or hand a project off to it, then tick it.":
-    "这台电脑还没有项目。请在这里添加一个项目文件夹，或将项目交接给它，然后勾选。",
+  "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
+    "这台电脑还没有项目。请在这里添加一个项目，或将项目交接给它，然后勾选。",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "直到你在这里或在 {coordinatorLabel} 上停止它。选择“允许”后，这张卡片会显示它是自动续期，还是在某个日期结束。",
   "Until you stop it here or on {coordinatorLabel}. It renews by itself.":
@@ -4617,12 +4624,10 @@ export const zh: PhraseCatalog = {
   "Who is it for": "给谁用",
   "Whose machine {machine} is": "{machine} 属于谁",
   "Work from {machine}": "来自 {machine} 的工作",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "{machine} 在这里启动的工作，自身最多还能在另外 1 台电脑上开始工作，不能更远。它绝不能绕回 {machine}。",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "{machine} 在这里启动的工作，自身最多还能在另外 {count} 台电脑上开始工作，不能更远。它绝不能绕回 {machine}。",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "{machine} 在这里启动的工作只留在这里：它不能从这台电脑在另一台电脑上开始工作。",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "只有在 {machine} 上启动的工作才能通过该设备到达这里。最多允许一跳。",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "来自 {machine} 的工作可以直接到达这里，也可以在此前经过一跳。返回原设备也计入两跳上限。",
   "archived, uncheck to remove": "已归档，取消勾选即可移除",
   "automated, uncheck to remove": "自动项目，取消勾选即可移除",
   "checking…": "正在检查…",
@@ -4636,7 +4641,6 @@ export const zh: PhraseCatalog = {
   "up to {access}": "最高 {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "已选 {count} 个项目（无法读取这台电脑的项目）",
-  "{count} more machines": "另外 {count} 台电脑",
   "{count} running threads": "{count} 个运行中的会话",
   "{count} running threads stop at {time}": "{count} 个运行中的会话将于 {time} 停止",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
@@ -4645,9 +4649,9 @@ export const zh: PhraseCatalog = {
   "{title} (automated)": "{title}（自动项目）",
   "This window is signed out": "此窗口已退出登录",
   "Quit and reopen the app to sign in again.": "退出并重新打开应用以重新登录。",
-  "SpecWithCode on this machine stopped answering": "此机器上的 SpecWithCode 已停止响应",
+  "Persi on this machine stopped answering": "此机器上的 Persi 已停止响应",
   "Quit and reopen the app to continue.": "退出并重新打开应用以继续。",
-  "SpecWithCode on this machine is busy": "此机器上的 SpecWithCode 正忙",
+  "Persi on this machine is busy": "此机器上的 Persi 正忙",
   "You can send once it catches up. Your draft stays here.":
     "它追上进度后即可发送。草稿会保留在这里。",
   "Catching up…": "正在追赶进度…",
@@ -4696,10 +4700,10 @@ export const zh: PhraseCatalog = {
     "未安装。请在终端中运行此命令，然后点击“重新检查”。",
   "Not installed. Install Git with your system's package manager, then press Check again.":
     "未安装。请用系统的包管理器安装 Git，然后点击“重新检查”。",
-  "Not installed. One click installs Node.js 22 in SpecWithCode's own folder, with no admin password. A Node.js you install yourself later still comes first.":
-    "未安装。点击一次即可将 Node.js 22 安装到 SpecWithCode 自己的文件夹中，无需管理员密码。之后你自己安装的 Node.js 仍会优先使用。",
-  "Not installed. One click installs it in SpecWithCode's own folder, with no admin password.":
-    "未安装。点击一次即可将它安装到 SpecWithCode 自己的文件夹中，无需管理员密码。",
+  "Not installed. One click installs Node.js 22 in Persi's own folder, with no admin password. A Node.js you install yourself later still comes first.":
+    "未安装。点击一次即可将 Node.js 22 安装到 Persi 自己的文件夹中，无需管理员密码。之后你自己安装的 Node.js 仍会优先使用。",
+  "Not installed. One click installs it in Persi's own folder, with no admin password.":
+    "未安装。点击一次即可将它安装到 Persi 自己的文件夹中，无需管理员密码。",
   "Not installed. Get it from its own site, then press Check again.":
     "未安装。请从其官网获取，然后点击“重新检查”。",
   "Install {tool}": "安装 {tool}",
@@ -4714,8 +4718,8 @@ export const zh: PhraseCatalog = {
   "A new project is a Git repository. Once Git is installed, create it again.":
     "新项目是一个 Git 仓库。安装 Git 后，请重新创建它。",
   "Publishing to GitHub uses the GitHub CLI.": "发布到 GitHub 需要使用 GitHub CLI。",
-  "This machine runs an older SpecWithCode that cannot install it. Update SpecWithCode there, or install it yourself.":
-    "这台电脑运行的是无法安装它的旧版 SpecWithCode。请在那台电脑上更新 SpecWithCode，或自行安装。",
+  "This machine runs an older Persi that cannot install it. Update Persi there, or install it yourself.":
+    "这台电脑运行的是无法安装它的旧版 Persi。请在那台电脑上更新 Persi，或自行安装。",
   "{tool} is already on this machine.": "{tool} 已在这台电脑上。",
   "Not installed. Run this command in a terminal on that Mac, then press Check again.":
     "未安装。在那台 Mac 的终端中运行此命令，然后点按“重新检查”。",
@@ -4762,19 +4766,19 @@ export const zh: PhraseCatalog = {
     "推荐。在 SpecWeave 项目中规划和跟踪工作。",
   "Version {version} is older than SpecWeave and Copilot need (Node.js 20 or newer). Update it where you installed it.":
     "版本 {version} 低于 SpecWeave 和 Copilot 的要求（Node.js 20 或更高）。请在安装它的地方更新。",
-  "Version {version} is older than SpecWithCode needs. Update it where you installed it.":
-    "版本 {version} 低于 SpecWithCode 的要求。请在安装它的地方更新。",
-  "SpecWithCode's copy is version {version}. One click replaces it with the version this release uses.":
-    "SpecWithCode 的副本是 {version} 版。点一下即可替换为此版本发布所用的版本。",
-  "Not installed. One click installs it in SpecWithCode's own folder with Node.js, with no admin password.":
-    "未安装。点一下即可连同 Node.js 安装到 SpecWithCode 自己的文件夹，无需管理员密码。",
+  "Version {version} is older than Persi needs. Update it where you installed it.":
+    "版本 {version} 低于 Persi 的要求。请在安装它的地方更新。",
+  "Persi's copy is version {version}. One click replaces it with the version this release uses.":
+    "Persi 的副本是 {version} 版。点一下即可替换为此版本发布所用的版本。",
+  "Not installed. One click installs it in Persi's own folder with Node.js, with no admin password.":
+    "未安装。点一下即可连同 Node.js 安装到 Persi 自己的文件夹，无需管理员密码。",
   "Update {tool}": "更新 {tool}",
-  "After the update to {version}, SpecWithCode checks these again once no work runs on this machine.":
-    "更新到 {version} 后，SpecWithCode 会在这台电脑没有运行中的工作时重新检查这些工具。",
+  "After the update to {version}, Persi checks these again once no work runs on this machine.":
+    "更新到 {version} 后，Persi 会在这台电脑没有运行中的工作时重新检查这些工具。",
   "After the update to {version}, an install did not finish: {detail}":
     "更新到 {version} 后，有一项安装未完成：{detail}",
-  "After the update to {version}, SpecWithCode installed {tools}.":
-    "更新到 {version} 后，SpecWithCode 已安装 {tools}。",
+  "After the update to {version}, Persi installed {tools}.":
+    "更新到 {version} 后，Persi 已安装 {tools}。",
   "Git, Node.js, SpecWeave and GitHub CLI are ready.":
     "Git、Node.js、SpecWeave 和 GitHub CLI 已就绪。",
   "Git, Node.js and SpecWeave are ready.": "Git、Node.js 和 SpecWeave 已就绪。",
@@ -4785,11 +4789,11 @@ export const zh: PhraseCatalog = {
   "GitHub CLI signed in as {account} on {host}": "GitHub CLI 已在 {host} 上以 {account} 登录",
   "Copilot CLI keeps its own sign-in. Sign in once with the same account; the code goes to {host}.":
     "Copilot CLI 使用独立登录。请用同一账号登录一次；代码会发送到 {host}。",
-  "Copilot CLI keeps its own sign-in, and SpecWithCode never copies another app's. Sign in once with the same account.":
-    "Copilot CLI 使用独立登录，SpecWithCode 从不复制其他应用的登录。请用同一账号登录一次。",
+  "Copilot CLI keeps its own sign-in, and Persi never copies another app's. Sign in once with the same account.":
+    "Copilot CLI 使用独立登录，Persi 从不复制其他应用的登录。请用同一账号登录一次。",
   "Machine basics": "电脑基础工具",
-  "SpecWithCode's copy is version {version}, older than this release uses.":
-    "SpecWithCode 的副本是 {version} 版，比此版本使用的旧。",
+  "Persi's copy is version {version}, older than this release uses.":
+    "Persi 的副本是 {version} 版，比此版本使用的旧。",
   "Tools stay on each machine and are not copied. {machineName} still needs some before agents can work on this project there.":
     "工具留在各自的电脑上，不会被复制。{machineName} 还需要一些工具，智能体才能在那里处理这个项目。",
   Other: "其他",
@@ -4857,8 +4861,8 @@ export const zh: PhraseCatalog = {
     "已安装，但它运行的是 {path} 处的另一个应用副本。",
   "The command points at a copy of the app that is gone ({path}). Repair points it at this app.":
     "该命令指向一个已不存在的应用副本（{path}）。修复会让它指向此应用。",
-  "{path} comes from the command-line install of SpecWithCode, which keeps it up to date. The app leaves it as it is.":
-    "{path} 来自 SpecWithCode 的命令行安装，由它保持最新。应用不会改动它。",
+  "{path} comes from the command-line install of Persi, which keeps it up to date. The app leaves it as it is.":
+    "{path} 来自 Persi 的命令行安装，由它保持最新。应用不会改动它。",
   "Something else is already at {path}. The app will not replace it; move it away to install the app's command there.":
     "{path} 已有其他文件。应用不会替换它；把它移走后才能在那里安装应用的命令。",
   "Not installed.": "未安装。",
@@ -4868,8 +4872,8 @@ export const zh: PhraseCatalog = {
   "The app could not read your terminal's PATH. If a new terminal says command not found, add this line.":
     "应用无法读取终端的 PATH。如果新终端提示 command not found，请添加这一行。",
   "Add it to {file}": "添加到 {file}",
-  "Adds only this line, marked as added by SpecWithCode. Remove takes it out again.":
-    "只添加这一行，并标记为 SpecWithCode 添加。移除会再删掉它。",
+  "Adds only this line, marked as added by Persi. Remove takes it out again.":
+    "只添加这一行，并标记为 Persi 添加。移除会再删掉它。",
   "Added to {file}. Open a new terminal window to use it.":
     "已添加到 {file}。打开新的终端窗口即可使用。",
   "The specwithcode command is this app driven from a terminal: the same version as the app, talking to the app that is already running. It is not a second copy and needs no separate sign-in. Use it over SSH, on a machine with no screen, or in scripts and agents.":
@@ -4885,8 +4889,8 @@ export const zh: PhraseCatalog = {
     "{path} 处另一个 specwithcode 在 PATH 中排在前面，终端会运行它。应用没有改动它。",
   "Command line": "命令行",
   "A development build has no command to install.": "开发版本没有可安装的命令。",
-  "This copy of the app runs from a disk image or a temporary folder. Move SpecWithCode to Applications and open it from there first.":
-    "此应用副本从磁盘映像或临时文件夹运行。请先把 SpecWithCode 移到“应用程序”并从那里打开。",
+  "This copy of the app runs from a disk image or a temporary folder. Move Persi to Applications and open it from there first.":
+    "此应用副本从磁盘映像或临时文件夹运行。请先把 Persi 移到“应用程序”并从那里打开。",
   "This copy of the app has no specwithcode command inside it. Reinstall the app.":
     "此应用副本中没有 specwithcode 命令。请重新安装应用。",
   "Add to PATH": "添加到 PATH",
@@ -5014,8 +5018,8 @@ export const zh: PhraseCatalog = {
   "The check could not finish.": "检查未能完成。",
   "This connection cannot change this machine's storage.": "此连接无法更改这台机器的存储。",
   "Delete worktrees of resolved chats": "删除已解决聊天的工作树",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "在 2 天无活动后，当已解决或已归档聊天的工作树中的所有内容都已提交并推送时，将其删除，包括经验证的 Git 忽略构建产物（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo）。当项目启用自动工作树清理时，保留的已完成工作树在 2 天无活动后仍会清理闲置的 Git 忽略 node_modules（重新打开时请重新安装依赖）。分支会保留，因此重新打开的聊天会找回其文件夹。",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "已解决或已归档聊天的工作树在所有内容都已提交并推送、且 2 天无活动后删除。未解决就结束的聊天，在其工作已推送、且 7 天无活动后删除工作树。生成的构建产物不会阻止删除（dist、dist-electron、.astro、.build、.generated、plugins/*/lib、*.tsbuildinfo、DerivedData、.gradle、*.xcodeproj、Generated，以及不含媒体的 build 文件夹）。截图、视频和测试结果仍会保留文件夹。闲置 3 天的工作树中安装的依赖（node_modules）会被删除，即使聊天仍处于打开状态。重新打开时请重新安装依赖。分支会保留，因此重新打开的聊天会找回其文件夹。",
   "Its pull request merged.": "其拉取请求已合并。",
   "Its pull request closed and every commit is on the remote.":
     "其拉取请求已关闭，且所有提交都在远程。",
@@ -5087,15 +5091,15 @@ export const zh: PhraseCatalog = {
   "Allowed {device}. It can now use {machine}.": "已允许 {device}。它现在可以使用 {machine}。",
   "ID {id}": "ID {id}",
   "Deny {device}": "拒绝 {device}",
-  "Signed in to SpecWithCode Connect as {account}": "已以 {account} 登录 SpecWithCode Connect",
-  "Signed in to your SpecWithCode Connect account": "已登录你的 SpecWithCode Connect 账户",
+  "Signed in to Persi Connect as {account}": "已以 {account} 登录 Persi Connect",
+  "Signed in to your Persi Connect account": "已登录你的 Persi Connect 账户",
   "Paired through {hub}": "通过 {hub} 配对",
   "Paired through another of your machines": "通过你的另一台电脑配对",
   "Waiting for approval": "等待批准",
   "This device's ID is {id}. The machine shows the same ID next to it.":
     "此设备的 ID 是 {id}。电脑会在它旁边显示相同的 ID。",
-  "Open SpecWithCode on each machine below and type its code:":
-    "在下面的每台电脑上打开 SpecWithCode，然后输入对应的代码：",
+  "Open Persi on each machine below and type its code:":
+    "在下面的每台电脑上打开 Persi，然后输入对应的代码：",
   "This device connects on its own once a machine allows it.":
     "任意一台电脑允许后，此设备会自动连接。",
   "A phone": "一部手机",
@@ -5131,26 +5135,25 @@ export const zh: PhraseCatalog = {
   "New device approved on {machine} by {approver}": "新设备已在 {machine} 上由{approver}批准",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "没有设备在用这个代码等待。请核对申请使用 {machine} 的设备上显示的代码。",
-  "No other devices yet. A phone or computer signed in to SpecWithCode Connect asks here first, with a code.":
-    "还没有其他设备。登录 SpecWithCode Connect 的手机或电脑会先在这里用代码申请。",
+  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
+    "还没有其他设备。登录 Persi Connect 的手机或电脑会先在这里用代码申请。",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "不会自动发送。每次传输机密都会先询问，该卡片显示在发起请求的电脑上，而不是这台电脑上。",
-  "Open SpecWithCode on {machine} and type this code:":
-    "在 {machine} 上打开 SpecWithCode，然后输入此代码：",
+  "Open Persi on {machine} and type this code:": "在 {machine} 上打开 Persi，然后输入此代码：",
   "Remove {device}?": "移除 {device}？",
-  "Sign in to SpecWithCode Connect again on this device to ask {machine} for approval.":
-    "请在此设备上重新登录 SpecWithCode Connect，以向 {machine} 申请批准。",
+  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
+    "请在此设备上重新登录 Persi Connect，以向 {machine} 申请批准。",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "{machine} 上的设备列表已损坏，修复前其他设备都会被拒绝。修复会新建一个空列表，之后设备需要重新用代码申请。",
-  "The device list on {machine} is damaged. Open SpecWithCode on {machine} to repair it.":
-    "{machine} 上的设备列表已损坏。请在 {machine} 上打开 SpecWithCode 进行修复。",
+  "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
+    "{machine} 上的设备列表已损坏。请在 {machine} 上打开 Persi 进行修复。",
   "The list is right": "列表没问题",
   "These devices were in use when {machine} updated, so they were kept. Remove any you do not know.":
     "{machine} 更新时这些设备正在使用，因此被保留。请移除你不认识的设备。",
   "This device connects on its own once {machine} allows it.":
     "{machine} 允许后，此设备会自动连接。",
-  "This machine cannot check new devices yet. Open SpecWithCode on it and update.":
-    "这台电脑还不能检查新设备。请在这台电脑上打开 SpecWithCode 并更新。",
+  "This machine cannot check new devices yet. Open Persi on it and update.":
+    "这台电脑还不能检查新设备。请在这台电脑上打开 Persi 并更新。",
   "This machine does not ask before new devices connect yet. Update it to choose which devices can use it.":
     "这台电脑在新设备连接前还不会询问。请更新它，以选择哪些设备可以使用它。",
   "Too many wrong codes. Type the code on {machine} itself, or wait 10 minutes.":
@@ -5165,16 +5168,16 @@ export const zh: PhraseCatalog = {
     "{coordinatorLabel} 会获得 {hereLabel} 的密钥，有效期一年：终端、文件、设置和登录，以及权限、更新和技能。它的工作上限为 {cap}。项目限制仍然有效。每次传输机密都会先在 {coordinatorLabel} 上询问。",
   "{count} devices waiting": "{count} 台设备在等待",
   "{device} can now use {machine}": "{device} 现在可以使用 {machine}",
-  "{device} is asking. It signed in to SpecWithCode Connect as {account}.":
-    "{device} 正在申请。它以 {account} 登录了 SpecWithCode Connect。",
-  "{device} is asking. It signed in to your SpecWithCode Connect account.":
-    "{device} 正在申请。它已登录你的 SpecWithCode Connect 账户。",
+  "{device} is asking. It signed in to Persi Connect as {account}.":
+    "{device} 正在申请。它以 {account} 登录了 Persi Connect。",
+  "{device} is asking. It signed in to your Persi Connect account.":
+    "{device} 正在申请。它已登录你的 Persi Connect 账户。",
   "{device} is waiting to use {machine}.": "{device} 正在等待使用 {machine}。",
   "{label} joined": "{label} 已加入",
-  "{machine} no longer lets this device in. Approve it again in SpecWithCode on {machine}.":
-    "{machine} 不再允许此设备连接。请在 {machine} 上的 SpecWithCode 中重新批准。",
-  "Allow lets that device's SpecWithCode app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.":
-    "允许后，该设备上的 SpecWithCode 应用可以打开 {machine}，使用其中的聊天及其启动的工作、终端、文件、设置和登录，并批准或移除其他设备。是否让另一台机器的智能体在这里工作，是另一项单独的选择。",
+  "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
+    "{machine} 不再允许此设备连接。请在 {machine} 上的 Persi 中重新批准。",
+  "Allow lets that device's Persi app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.":
+    "允许后，该设备上的 Persi 应用可以打开 {machine}，使用其中的聊天及其启动的工作、终端、文件、设置和登录，并批准或移除其他设备。是否让另一台机器的智能体在这里工作，是另一项单独的选择。",
   "Asked at {time}": "申请于 {time}",
   "The name is what the device calls itself. The code is what proves it is the device in front of you, so allow only a code you can read on it.":
     "名称是设备自己起的。只有代码能证明它就是你眼前的设备，所以只允许你能在它上面看到的代码。",
@@ -5183,13 +5186,13 @@ export const zh: PhraseCatalog = {
   "{device} is asking. It was paired through another of your machines.":
     "{device} 正在申请。它是通过你的另一台电脑配对的。",
   "{device} is asking. It was paired through {hub}.": "{device} 正在申请。它是通过 {hub} 配对的。",
-  "{machine} turned this device away. Ask again tomorrow, or approve it in SpecWithCode on {machine}.":
-    "{machine} 拒绝了此设备。请明天再申请，或在 {machine} 上的 SpecWithCode 中批准它。",
+  "{machine} turned this device away. Ask again tomorrow, or approve it in Persi on {machine}.":
+    "{machine} 拒绝了此设备。请明天再申请，或在 {machine} 上的 Persi 中批准它。",
   "Different machine at address": "该地址是另一台机器",
-  "{machine}'s address now answers as a different SpecWithCode":
-    "{machine} 的地址现在以另一个 SpecWithCode 的身份应答",
-  "This host's address now answers as a different SpecWithCode":
-    "此主机的地址现在以另一个 SpecWithCode 的身份应答",
+  "{machine}'s address now answers as a different Persi":
+    "{machine} 的地址现在以另一个 Persi 的身份应答",
+  "This host's address now answers as a different Persi":
+    "此主机的地址现在以另一个 Persi 的身份应答",
   "Open Settings > Machines to fix it.": "打开“设置 > 电脑”来修复。",
   "Resolved history from {machines} could not be loaded.": "无法加载 {machines} 的已解决历史。",
   "Resolved history from another machine could not be loaded.": "无法加载另一台机器的已解决历史。",
@@ -5288,8 +5291,8 @@ export const zh: PhraseCatalog = {
     "重新连接后会显示其设置。要设置另一台计算机，请在上方选择。",
   "Needs an app update": "需要更新应用",
   "No permission": "无权限",
-  "Agents use your signed-in Chrome through the SpecWithCode extension. It has its own settings page.":
-    "智能体通过 SpecWithCode 扩展使用你已登录的 Chrome。它有单独的设置页面。",
+  "Agents use your signed-in Chrome through the Persi extension. It has its own settings page.":
+    "智能体通过 Persi 扩展使用你已登录的 Chrome。它有单独的设置页面。",
   "Open Chrome settings": "打开 Chrome 设置",
   "Manage hosts": "管理主机",
   "Manage profiles": "管理配置文件",
@@ -5376,14 +5379,14 @@ export const zh: PhraseCatalog = {
   "Not reachable from here": "无法从此处访问",
   "Sign in to reach {machine}": "登录以访问 {machine}",
   "Can't reach {machine} from this window": "无法从此窗口访问 {machine}",
-  "Signed out of SpecWithCode Connect": "已退出 SpecWithCode Connect",
+  "Signed out of Persi Connect": "已退出 Persi Connect",
   "This machine is not affected.": "此电脑不受影响。",
-  "Needs sign-in. Sign in to SpecWithCode Connect to reach it from this window":
-    "需要登录。登录 SpecWithCode Connect 后即可从此窗口访问",
-  "Sign in to SpecWithCode Connect to reach it from this window.":
-    "登录 SpecWithCode Connect 后即可从此窗口访问。",
-  "This window reaches it through SpecWithCode Connect and is signed out. Sign in to reach it again.":
-    "此窗口通过 SpecWithCode Connect 访问它，但尚未登录。登录后即可重新访问。",
+  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
+    "需要登录。登录 Persi Connect 后即可从此窗口访问",
+  "Sign in to Persi Connect to reach it from this window.":
+    "登录 Persi Connect 后即可从此窗口访问。",
+  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
+    "此窗口通过 Persi Connect 访问它，但尚未登录。登录后即可重新访问。",
   "{machines} can't be reached from this window until you sign in.":
     "登录前无法从此窗口访问 {machines}。",
   "Still connected: {machines}.": "仍已连接：{machines}。",
@@ -5417,7 +5420,6 @@ export const zh: PhraseCatalog = {
   "New chats start with Full access.": "新聊天以完全访问开始。",
   "New chats stay Supervised.": "新聊天保持受监督。",
   "New chats keep their current access.": "新聊天保持当前权限。",
-  "Change it in Settings > General.": "可在 设置 > 通用 中更改。",
   "Files and commands": "文件和命令",
   "Not changed": "未更改",
   Change: "更改",
@@ -5427,8 +5429,8 @@ export const zh: PhraseCatalog = {
   "This window cannot pair a browser with {machine}.": "此窗口无法将浏览器与 {machine} 配对。",
   "Chrome is not installed on {machine}.": "{machine} 上未安装 Chrome。",
   "{asking} asks to use this Chrome for its threads.": "{asking} 请求在其会话中使用此 Chrome。",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking} 请求在其会话中使用此 Chrome。此窗口无法回应：请在可以更改权限的 设置 > Chrome 中回应。",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking} 请求在其会话中使用此 Chrome。此窗口无法回应：请在可以更改权限的 设置 > 电脑 > Chrome 中回应。",
   "Paired, not answering. Open Chrome, or reconnect.": "已配对，无响应。请打开 Chrome 或重新连接。",
   "{profiles}: an older extension.": "{profiles}：扩展程序版本较旧。",
   "Update the extension": "更新扩展程序",
@@ -5441,8 +5443,8 @@ export const zh: PhraseCatalog = {
   "That did not go through. Try again.": "操作未完成。请重试。",
   "Screen Recording and Accessibility are allowed.": "屏幕录制和辅助功能均已允许。",
   "Partly allowed: {missing} is still off.": "部分允许：{missing} 仍未开启。",
-  "Needs reopening: macOS applies Screen Recording after SpecWithCode reopens.":
-    "需要重新打开：macOS 会在 SpecWithCode 重新打开后应用屏幕录制权限。",
+  "Needs reopening: macOS applies Screen Recording after Persi reopens.":
+    "需要重新打开：macOS 会在 Persi 重新打开后应用屏幕录制权限。",
   "Could not check the Mac's permissions.": "无法检查 Mac 的权限。",
   "Agents see the screen and click and type in any app.":
     "智能体可以看到屏幕，并在任何应用中点击和输入。",
@@ -5451,8 +5453,8 @@ export const zh: PhraseCatalog = {
     "智能体只使用你配对的 Chrome 配置文件，且仅在配对期间使用。",
   "They work in the live browser, in a blue tab group you can pull a tab out of. They never read Chrome's files on disk, which Full Disk Access would open to every agent.":
     "它们在正在运行的浏览器中、一个蓝色标签页组里工作，你可以把标签页拖出该组。它们从不读取 Chrome 在磁盘上的文件，而完全磁盘访问权限会向所有智能体开放这些文件。",
-  "SpecWithCode reads Chrome's profile names to show this list.":
-    "SpecWithCode 读取 Chrome 的配置文件名称以显示此列表。",
+  "Persi reads Chrome's profile names to show this list.":
+    "Persi 读取 Chrome 的配置文件名称以显示此列表。",
   "Pick the profile where the accounts agents need are signed in.":
     "选择已登录智能体所需账户的配置文件。",
   "One profile is enough when everything agents need is signed in there. Pair a second one for a work account or another brand's accounts. The browser tools never reach a profile you did not pair.":
@@ -5473,8 +5475,8 @@ export const zh: PhraseCatalog = {
   "The code could not be copied. Press Show instead.": "无法复制代码。请改为点按“显示”。",
   "Developer: allow copies not from the Chrome Web Store":
     "开发者：允许并非来自 Chrome 应用商店的副本",
-  "Off, only the SpecWithCode Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "关闭时，只有来自 Chrome 应用商店的 SpecWithCode Browser 能连接到 {machine}。开启时，其他任何扩展程序 ID 也能连接，例如在 chrome://extensions 中手动加载的副本，但仍然需要配对码，并会标记为并非来自 Chrome 应用商店。关闭后这些副本会断开连接。",
+  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "关闭时，只有来自 Chrome 应用商店的 Persi Browser 能连接到 {machine}。开启时，其他任何扩展程序 ID 也能连接，例如在 chrome://extensions 中手动加载的副本，但仍然需要配对码，并会标记为并非来自 Chrome 应用商店。关闭后这些副本会断开连接。",
   "Give it a name agents can tell apart": "请为它起一个智能体能区分的名称",
   "What agents can use on this {machine}": "智能体可以在这台{machine}上使用什么",
   "What agents can use": "智能体可以使用什么",
@@ -5503,21 +5505,19 @@ export const zh: PhraseCatalog = {
     "上的智能体无法读取 Chrome 或 Safari 配置文件、邮件、信息、备忘录或其他应用的数据。",
   "What this allows": "这允许什么",
   "Open System Settings": "打开系统设置",
-  "Open SpecWithCode on": "在",
-  "to allow it there.": "上打开 SpecWithCode 并在那里允许。",
+  "Open Persi on": "在",
+  "to allow it there.": "上打开 Persi 并在那里允许。",
   "Full Disk Access for agents (optional)": "智能体的完全磁盘访问权限（可选）",
   "Already allowed on this Mac.": "此 Mac 上已允许。",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "可以跳过。它也在 设置 › 机器 中，任务需要时智能体会询问。",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "在终端中也可以使用 claude、codex 和 specweave。会在你的 shell 启动文件中添加一个带标记的块；随时可在 设置 > 通用 中关闭。",
   "Your Connect sign-in ends at {time}": "你的 Connect 登录将于 {time} 结束",
   "Sign in again to keep reaching {machines} from this window.":
     "请重新登录，以便继续从此窗口访问 {machines}。",
   "Sign in again now": "立即重新登录",
-  "SpecWithCode Connect did not accept this sign-in": "SpecWithCode Connect 未接受此次登录",
-  "Sign in again to reach your machines through SpecWithCode Connect.":
-    "请重新登录，以便通过 SpecWithCode Connect 访问你的机器。",
+  "Persi Connect did not accept this sign-in": "Persi Connect 未接受此次登录",
+  "Sign in again to reach your machines through Persi Connect.":
+    "请重新登录，以便通过 Persi Connect 访问你的机器。",
   "Sign in again": "重新登录",
   first: "优先",
   "None of the ready agents runs a model on this list.": "已就绪的智能体都没有使用此列表中的模型。",
@@ -5570,8 +5570,8 @@ export const zh: PhraseCatalog = {
   "On for all projects on this Mac. Each review uses the reviewer's plan.":
     "已为这台 Mac 上的所有项目开启。每次评审使用评审者的套餐。",
   "Remove the sample project": "移除示例项目",
-  "Remove {name} from SpecWithCode? Its folder and files stay on disk.":
-    "要从 SpecWithCode 中移除 {name} 吗？它的文件夹和文件会保留在磁盘上。",
+  "Remove {name} from Persi? Its folder and files stay on disk.":
+    "要从 Persi 中移除 {name} 吗？它的文件夹和文件会保留在磁盘上。",
   "Build a first feature": "构建第一个功能",
   "Your agents plan and build one small feature and another model reviews it, on your own plans.":
     "你的智能体规划并实现一个小功能，再由另一个模型评审，全部使用你自己的套餐。",
@@ -5615,8 +5615,7 @@ export const zh: PhraseCatalog = {
   "This copy's files could not be read on this machine.": "无法在这台机器上读取此副本的文件。",
   "Review stays here: no permitted reviewer on {machine}":
     "审查留在此处：{machine} 上没有允许的审查模型",
-  "Review stays here: update SpecWithCode on {machine}":
-    "审查留在此处：请更新 {machine} 上的 SpecWithCode",
+  "Review stays here: update Persi on {machine}": "审查留在此处：请更新 {machine} 上的 Persi",
   "Close. The code stays in Settings > Machines.": "关闭。代码仍在 设置 > 机器 中。",
   "Waiting for {machine}": "正在等待 {machine}",
   "Waiting for machines to allow this device": "正在等待机器允许此设备",
@@ -5739,8 +5738,8 @@ export const zh: PhraseCatalog = {
   Column: "柱形图",
   "Runs as administrator on {host}": "在 {host} 上以管理员身份运行",
   "Changes system settings: {items}": "更改系统设置：{items}",
-  "A local password dialog on {host} will authenticate sudo. SpecWithCode's app, server, and logs never see it.":
-    "{host} 上的本地密码对话框将用于 sudo 认证。SpecWithCode 的应用、服务器和日志永远看不到它。",
+  "A local password dialog on {host} will authenticate sudo. Persi's app, server, and logs never see it.":
+    "{host} 上的本地密码对话框将用于 sudo 认证。Persi 的应用、服务器和日志永远看不到它。",
   "Open in Terminal": "在终端中打开",
   "Waiting for your password on {host}": "正在等待你在 {host} 上输入密码",
   "Enter the password on {host}'s screen": "请在 {host} 的屏幕上输入密码",
@@ -5749,8 +5748,8 @@ export const zh: PhraseCatalog = {
   "Password not accepted. Nothing has run.": "密码未被接受。没有运行任何内容。",
   "This needs an administrator password. Run it in a terminal on {host}.":
     "这需要管理员密码。请在 {host} 的终端中运行。",
-  "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from SpecWithCode's.":
-    "已在 {host} 的终端中打开。输出留在那里。终端有自己的“完全磁盘访问权限”开关，与 SpecWithCode 的分开。",
+  "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from Persi's.":
+    "已在 {host} 的终端中打开。输出留在那里。终端有自己的“完全磁盘访问权限”开关，与 Persi 的分开。",
   "This command is asking for an administrator password.": "此命令正在询问管理员密码。",
   "Run again with the Mac's prompt": "用 Mac 的密码提示重新运行",
   "macOS blocked a protected file. {app} does not have Full Disk Access on {host}. Turning it on may not unlock this file.":
@@ -5773,7 +5772,7 @@ export const zh: PhraseCatalog = {
   Paired: "已配对",
   "Needs setup": "需要设置",
   "Mac only": "仅限 Mac",
-  "Built into SpecWithCode": "SpecWithCode 内置",
+  "Built into Persi": "Persi 内置",
   "These are part of the app. You never add them as MCP servers, so they are not in the list below.":
     "它们是应用的一部分。你无需把它们添加为 MCP 服务器，所以不在下面的列表中。",
   "Web address": "网址",
@@ -5801,24 +5800,24 @@ export const zh: PhraseCatalog = {
   Removed: "已移除",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "部分配置文件无法读取，因此列表可能不完整。“按 AI 工具比较”会显示是哪些。",
-  "SpecWithCode reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "SpecWithCode 会读取 {machine} 上各工具自己的配置文件。它无法判断服务器是否已登录或正在运行。",
+  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
+    "Persi 会读取 {machine} 上各工具自己的配置文件。它无法判断服务器是否已登录或正在运行。",
   "Scanned {when}.": "扫描时间：{when}。",
   "No MCP servers yet.": "还没有 MCP 服务器。",
   "Where is the code?": "代码在哪里？",
-  "Open SpecWithCode on {device}.": "在 {device} 上打开 SpecWithCode。",
+  "Open Persi on {device}.": "在 {device} 上打开 Persi。",
   "The code for {machine} is at the top of the screen, under “Allow this phone”.":
     "{machine} 的代码在屏幕顶部的“Allow this phone”下方。",
   "Check that it also shows ID {id}.": "确认那里也显示 ID {id}。",
-  "On {device}, open a chat on {machine} in SpecWithCode. The code is there.":
-    "在 {device} 的 SpecWithCode 中打开 {machine} 上的聊天，代码就在那里。",
-  "No code there? Update SpecWithCode on {device}, then open it again.":
-    "没有代码？请在 {device} 上更新 SpecWithCode，然后重新打开。",
-  "Open SpecWithCode on the device that is asking.": "在申请使用的设备上打开 SpecWithCode。",
-  "On the device that is asking, open a chat on {machine} in SpecWithCode. The code is there.":
-    "在申请使用的设备的 SpecWithCode 中打开 {machine} 上的聊天，代码就在那里。",
-  "No code there? Update SpecWithCode on that device, then open it again.":
-    "没有代码？请在该设备上更新 SpecWithCode，然后重新打开。",
+  "On {device}, open a chat on {machine} in Persi. The code is there.":
+    "在 {device} 的 Persi 中打开 {machine} 上的聊天，代码就在那里。",
+  "No code there? Update Persi on {device}, then open it again.":
+    "没有代码？请在 {device} 上更新 Persi，然后重新打开。",
+  "Open Persi on the device that is asking.": "在申请使用的设备上打开 Persi。",
+  "On the device that is asking, open a chat on {machine} in Persi. The code is there.":
+    "在申请使用的设备的 Persi 中打开 {machine} 上的聊天，代码就在那里。",
+  "No code there? Update Persi on that device, then open it again.":
+    "没有代码？请在该设备上更新 Persi，然后重新打开。",
   "The code for {machine} is on a card in the app, and in Settings > Machines under “Waiting to join”.":
     "{machine} 的代码在应用内的卡片上，也在 设置 > 机器 的“等待加入”中。",
   "The code is shown where it lists {machine} as waiting for approval.":
@@ -5857,4 +5856,9 @@ export const zh: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "在源设备上用 /away 打开交接。选择目标设备，核对线程后确认。在交接界面查看进度。",
   "Quick guides": "快速指南",
+  "Change it in Settings > Projects > Threads.": "可在 设置 > 项目 > 会话 中更改。",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "{machine} 上关闭了“重启后继续会话”时此设置无效：暂停的轮次不会继续，所以更新会等到没有工作时再进行。请在 设置 > 电脑 > 更新 中开启。",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "在终端中也可以使用 claude、codex 和 specweave。会在你的 shell 启动文件中添加一个带标记的块；随时可在 设置 > 电脑 > 更新 中关闭。",
 };

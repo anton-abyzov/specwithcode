@@ -30,7 +30,7 @@ export type ShareIdentityOf = (machineId: string) => ShareMachineIdentity;
 export const OUTSIDE_LABEL = "Outside your machines (estimate)";
 
 export const ORIGIN_TEXT: Record<ShareOrigin, string> = {
-  app: "in SpecWithCode",
+  app: "in Persi",
   native: "outside the app",
   unsplit: "not split",
 };
@@ -89,7 +89,7 @@ export function ShareSwatch({
 
 /**
  * One subscription as a whole split into parts: each machine's use in
- * SpecWithCode and outside it, then the estimate of use on no machine.
+ * Persi and outside it, then the estimate of use on no machine.
  */
 export function ShareBar({
   view,

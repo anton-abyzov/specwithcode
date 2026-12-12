@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as Electron from "electron";
-import { MacPermissionHelper, helperHtml, macAppBundlePath } from "./MacPermissionHelper.ts";
+import {
+  MacPermissionHelper,
+  helperHtml,
+  macAppBundleName,
+  macAppBundlePath,
+} from "./MacPermissionHelper.ts";
 import type { SettingsWindow } from "./MacSettingsWindow.ts";
 import { MAC_PERMISSION_HELPER_CHANNEL } from "../ipc/channels.ts";
 
@@ -124,11 +129,13 @@ function send(action: string, trusted = true) {
 
 describe("macAppBundlePath", () => {
   it("resolves bundles with spaces and refuses non-bundle executables", () => {
-    expect(macAppBundlePath("/Applications/SpecWeave Studio.app/Contents/MacOS/SpecWeave Studio")).toBe(
-      "/Applications/SpecWeave Studio.app",
-    );
+    expect(
+      macAppBundlePath("/Applications/SpecWeave Studio.app/Contents/MacOS/SpecWeave Studio"),
+    ).toBe("/Applications/SpecWeave Studio.app");
     expect(macAppBundlePath("/usr/local/bin/electron")).toBeUndefined();
-    expect(macAppBundlePath("/Applications/SpecWeave Studio.app/other/MacOS/SpecWeave Studio")).toBeUndefined();
+    expect(
+      macAppBundlePath("/Applications/SpecWeave Studio.app/other/MacOS/SpecWeave Studio"),
+    ).toBeUndefined();
   });
 });
 it("drags the running app bundle only for the helper's own renderer", async () => {
@@ -142,7 +149,9 @@ it("drags the running app bundle only for the helper's own renderer", async () =
     icon: mocks.createFromPath.mock.results[0]!.value.resize(),
   });
   send("finder");
-  expect(mocks.showItemInFolder).toHaveBeenCalledWith("/Applications/SpecWeave Studio (Nightly).app");
+  expect(mocks.showItemInFolder).toHaveBeenCalledWith(
+    "/Applications/SpecWeave Studio (Nightly).app",
+  );
 });
 it("rechecks permissions and releases resources when granted", async () => {
   await open();
@@ -168,7 +177,7 @@ it("does not open for a permission already granted", async () => {
 });
 it("does not show a helper with a missing packaged icon", async () => {
   mocks.createFromPath.mockReturnValueOnce({ isEmpty: () => true });
-  await expect(open()).rejects.toThrow("packaged SpecWithCode icon is missing");
+  await expect(open()).rejects.toThrow("packaged Persi icon is missing");
   expect(windows).toHaveLength(0);
 });
 it("cleans up when the helper page fails to load", async () => {
@@ -184,7 +193,9 @@ it("offers the Finder fallback when native dragging fails", async () => {
     throw new Error("drag failed");
   });
   send("drag");
-  expect(mocks.showItemInFolder).toHaveBeenCalledWith("/Applications/SpecWeave Studio (Nightly).app");
+  expect(mocks.showItemInFolder).toHaveBeenCalledWith(
+    "/Applications/SpecWeave Studio (Nightly).app",
+  );
   expect(windows[0]!.destroyed).toBe(false);
 });
 
@@ -314,16 +325,16 @@ it("does not reopen a superseded helper when its initial probe completes", async
 });
 
 describe("helperHtml", () => {
-  it("offers the named item to drag on panes that take a drop", () => {
-    const html = helperHtml("full-disk-access", "data:image/png;base64,AA", "node");
-    expect(html).toContain("Drag node into the list above");
-    expect(html).toContain('id="app"');
-  });
-
   it("shows an instruction instead of a drag row on Automation", () => {
     const html = helperHtml("automation", "data:image/png;base64,AA");
-    expect(html).toContain("Turn on SpecWithCode in the list above");
+    expect(html).toContain("Turn on Persi in the list above");
     expect(html).not.toContain('id="app"');
+  });
+
+  it("names the running app as its bundle is named, also before it renames itself", () => {
+    expect(macAppBundleName("/Applications/Persi.app")).toBe("Persi");
+    expect(macAppBundleName("/Applications/Persi (Nightly).app")).toBe("Persi (Nightly)");
+    expect(macAppBundleName("/Applications/SpecWithCode.app")).toBe("SpecWithCode");
   });
 
   it("escapes the item name", () => {

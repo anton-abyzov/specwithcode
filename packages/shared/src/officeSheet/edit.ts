@@ -99,7 +99,9 @@ export function parseCellInput(text: string): ParsedCellInput {
       };
     }
   }
-  return { input: text.length > SHEET_LIMITS.textChars ? text.slice(0, SHEET_LIMITS.textChars) : text };
+  return {
+    input: text.length > SHEET_LIMITS.textChars ? text.slice(0, SHEET_LIMITS.textChars) : text,
+  };
 }
 
 /**
@@ -130,11 +132,18 @@ export function updateTab(
   };
 }
 
-function withoutEmpty<K extends keyof SheetTab>(tab: SheetTab, key: K, value: SheetTab[K]): SheetTab {
+function withoutEmpty<K extends keyof SheetTab>(
+  tab: SheetTab,
+  key: K,
+  value: SheetTab[K],
+): SheetTab {
   const empty =
     value === undefined ||
     (Array.isArray(value) && value.length === 0) ||
-    (typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).length === 0);
+    (typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.keys(value).length === 0);
   if (empty) {
     const { [key]: _dropped, ...rest } = tab;
     return rest as SheetTab;
@@ -276,7 +285,8 @@ export function paintRangeMap<T>(
     const nextOpen: Run[] = [];
     for (const run of runs) {
       const above = open.find(
-        (entry) => entry.x1 === run.x1 && entry.x2 === run.x2 && entry.key === run.key && entry.y2 === y - 1,
+        (entry) =>
+          entry.x1 === run.x1 && entry.x2 === run.x2 && entry.key === run.key && entry.y2 === y - 1,
       );
       if (above) {
         above.y2 = y;
@@ -344,7 +354,9 @@ export function paintStyle(
 }
 
 /** Style keys a formatting control sets; `undefined` removes the key. */
-export type SheetStylePatch = { -readonly [K in keyof SheetCellStyle]?: SheetCellStyle[K] | undefined };
+export type SheetStylePatch = {
+  -readonly [K in keyof SheetCellStyle]?: SheetCellStyle[K] | undefined;
+};
 
 /** Set (or remove, with undefined) style keys on every cell in a range. */
 export function applyStyle(
@@ -353,7 +365,12 @@ export function applyStyle(
   range: CellRange,
   patch: SheetStylePatch,
 ): SheetDocument {
-  return paintStyle(document, tabIndex, range, (current) => ({ ...current, ...patch }) as SheetCellStyle);
+  return paintStyle(
+    document,
+    tabIndex,
+    range,
+    (current) => ({ ...current, ...patch }) as SheetCellStyle,
+  );
 }
 
 /** Toggle a flag the way a toolbar does: on for all unless every cell already has it. */
@@ -433,7 +450,11 @@ export function setFormat(
   format: SheetNumberFormat | null,
 ): SheetDocument {
   return updateTab(document, tabIndex, (tab) =>
-    withoutEmpty(tab, "formats", paintRangeMap(tab.formats, range, () => format ?? undefined)),
+    withoutEmpty(
+      tab,
+      "formats",
+      paintRangeMap(tab.formats, range, () => format ?? undefined),
+    ),
   );
 }
 
@@ -481,7 +502,10 @@ function shiftRangeKeys<T>(
   return out;
 }
 
-function shiftLetters(list: ReadonlyArray<string> | undefined, shift: AxisShift): string[] | undefined {
+function shiftLetters(
+  list: ReadonlyArray<string> | undefined,
+  shift: AxisShift,
+): string[] | undefined {
   if (!list || shift.axis !== "col") return list ? [...list] : undefined;
   const out: string[] = [];
   for (const letters of list) {
@@ -491,13 +515,20 @@ function shiftLetters(list: ReadonlyArray<string> | undefined, shift: AxisShift)
   return out;
 }
 
-function shiftChart(chart: SheetChart, ownTab: string, shiftedTab: string, shift: AxisShift): SheetChart | null {
+function shiftChart(
+  chart: SheetChart,
+  ownTab: string,
+  shiftedTab: string,
+  shift: AxisShift,
+): SheetChart | null {
   const labels = shiftRangeRef(chart.labels, ownTab, shiftedTab, shift);
   const values = shiftRangeRef(chart.values, ownTab, shiftedTab, shift);
   // A chart whose data was deleted has nothing to draw.
   if (labels === null || values === null) return null;
   const filterRange =
-    chart.filterRange === undefined ? undefined : shiftRangeRef(chart.filterRange, ownTab, shiftedTab, shift);
+    chart.filterRange === undefined
+      ? undefined
+      : shiftRangeRef(chart.filterRange, ownTab, shiftedTab, shift);
   let at = chart.at;
   if (at !== undefined && ownTab.toLowerCase() === shiftedTab.toLowerCase()) {
     const address = parseCellAddress(at);
@@ -506,7 +537,9 @@ function shiftChart(chart: SheetChart, ownTab: string, shiftedTab: string, shift
       at =
         index === null || index >= (shift.axis === "row" ? SHEET_LIMITS.rows : SHEET_LIMITS.columns)
           ? undefined
-          : cellName(shift.axis === "row" ? { ...address, row: index } : { ...address, col: index });
+          : cellName(
+              shift.axis === "row" ? { ...address, row: index } : { ...address, col: index },
+            );
     }
   }
   const { filterRange: _f, at: _a, ...rest } = chart;
@@ -519,13 +552,20 @@ function shiftChart(chart: SheetChart, ownTab: string, shiftedTab: string, shift
   };
 }
 
-function shiftRowGroups(groups: ReadonlyArray<SheetRowGroup> | undefined, shift: AxisShift): SheetRowGroup[] | undefined {
+function shiftRowGroups(
+  groups: ReadonlyArray<SheetRowGroup> | undefined,
+  shift: AxisShift,
+): SheetRowGroup[] | undefined {
   if (!groups || shift.axis !== "row") return groups ? [...groups] : undefined;
   const out: SheetRowGroup[] = [];
   for (const group of groups) {
     const span = shiftSpan(group.startRow - 1, group.endRow - 1, shift);
     if (span === null || span.first >= SHEET_LIMITS.rows) continue;
-    out.push({ ...group, startRow: span.first + 1, endRow: Math.min(span.last, SHEET_LIMITS.rows - 1) + 1 });
+    out.push({
+      ...group,
+      startRow: span.first + 1,
+      endRow: Math.min(span.last, SHEET_LIMITS.rows - 1) + 1,
+    });
   }
   return out;
 }
@@ -536,7 +576,11 @@ function shiftRowGroups(groups: ReadonlyArray<SheetRowGroup> | undefined, shift:
  * charts move with them, and every formula and chart in the workbook that
  * points at the tab is rewritten; a reference to a deleted cell becomes #REF!.
  */
-export function shiftAxis(document: SheetDocument, tabIndex: number, shift: AxisShift): SheetDocument {
+export function shiftAxis(
+  document: SheetDocument,
+  tabIndex: number,
+  shift: AxisShift,
+): SheetDocument {
   const target = document.tabs[tabIndex];
   if (!target || shift.count === 0) return document;
   if (shift.count > 0) {
@@ -558,7 +602,9 @@ export function shiftAxis(document: SheetDocument, tabIndex: number, shift: Axis
     const own = index === tabIndex;
     const cells: Record<string, SheetCellInput> = {};
     for (const [name, input] of Object.entries(tab.cells)) {
-      const rewritten = isFormulaInput(input) ? shiftFormulaRefs(input, tab.name, target.name, shift) : input;
+      const rewritten = isFormulaInput(input)
+        ? shiftFormulaRefs(input, tab.name, target.name, shift)
+        : input;
       if (!own) {
         cells[name] = rewritten;
         continue;
@@ -566,8 +612,14 @@ export function shiftAxis(document: SheetDocument, tabIndex: number, shift: Axis
       const address = parseCellAddress(name);
       if (!address) continue;
       const index = shiftIndex(shift.axis === "row" ? address.row : address.col, shift);
-      if (index === null || index >= (shift.axis === "row" ? SHEET_LIMITS.rows : SHEET_LIMITS.columns)) continue;
-      cells[cellName(shift.axis === "row" ? { ...address, row: index } : { ...address, col: index })] = rewritten;
+      if (
+        index === null ||
+        index >= (shift.axis === "row" ? SHEET_LIMITS.rows : SHEET_LIMITS.columns)
+      )
+        continue;
+      cells[
+        cellName(shift.axis === "row" ? { ...address, row: index } : { ...address, col: index })
+      ] = rewritten;
     }
     const charts = (tab.charts ?? [])
       .map((chart) => shiftChart(chart, tab.name, target.name, shift))
@@ -618,14 +670,19 @@ export const deleteColumns = (document: SheetDocument, tabIndex: number, at: num
 const TAB_NAME_FORBIDDEN = /[!:[\]*?/\\\u0000-\u001f]/;
 
 /** Why a tab name cannot be used, or null when it can. */
-export function tabNameProblem(document: SheetDocument, name: string, exceptIndex?: number): string | null {
+export function tabNameProblem(
+  document: SheetDocument,
+  name: string,
+  exceptIndex?: number,
+): string | null {
   const trimmed = name.trim();
   if (trimmed.length === 0) return "A tab needs a name.";
   if (trimmed.length > SHEET_LIMITS.tabNameChars) {
     return `A tab name has at most ${SHEET_LIMITS.tabNameChars} characters.`;
   }
   if (TAB_NAME_FORBIDDEN.test(trimmed)) return "A tab name cannot hold ! : [ ] * ? / \\.";
-  if (trimmed.startsWith("'") || trimmed.endsWith("'")) return "A tab name cannot start or end with '.";
+  if (trimmed.startsWith("'") || trimmed.endsWith("'"))
+    return "A tab name cannot start or end with '.";
   const taken = document.tabs.some(
     (tab, index) => index !== exceptIndex && tab.name.toLowerCase() === trimmed.toLowerCase(),
   );
@@ -674,7 +731,9 @@ export function renameTab(document: SheetDocument, tabIndex: number, name: strin
         ...chart,
         labels: renameRangeRefTab(chart.labels, from, next),
         values: renameRangeRefTab(chart.values, from, next),
-        ...(chart.filterRange ? { filterRange: renameRangeRefTab(chart.filterRange, from, next) } : {}),
+        ...(chart.filterRange
+          ? { filterRange: renameRangeRefTab(chart.filterRange, from, next) }
+          : {}),
       }));
       return {
         ...entry,
@@ -701,9 +760,7 @@ export function deleteTab(document: SheetDocument, tabIndex: number): SheetDocum
           cells[cell] = isFormulaInput(input) ? deleteFormulaTab(input, gone) : input;
         }
         const charts = entry.charts?.filter(
-          (chart) =>
-            !rangeRefNamesTab(chart.labels, gone) &&
-            !rangeRefNamesTab(chart.values, gone),
+          (chart) => !rangeRefNamesTab(chart.labels, gone) && !rangeRefNamesTab(chart.values, gone),
         );
         const cleaned = charts?.map((chart) =>
           chart.filterRange && rangeRefNamesTab(chart.filterRange, gone)

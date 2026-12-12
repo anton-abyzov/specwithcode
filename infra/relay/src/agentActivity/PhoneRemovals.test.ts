@@ -51,6 +51,7 @@ const register = (
     readonly key?: string;
     readonly sid?: string;
     readonly model?: string;
+    readonly phoneIdentity?: string;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -60,6 +61,7 @@ const register = (
       registration: registration(deviceId, options.model ? { model: options.model } : {}),
       proofKeyThumbprint: options.key,
       clerkSessionId: options.sid,
+      phoneIdentity: options.phoneIdentity,
     });
   });
 
@@ -273,6 +275,7 @@ describe("PhoneRemovals", () => {
           iosMajorVersion: 18,
           bundleId: null,
           lastSeenAt: "2026-10-31T12:00:00.000Z",
+          phoneGroup: null,
           current: false,
         },
         {
@@ -284,6 +287,7 @@ describe("PhoneRemovals", () => {
           iosMajorVersion: 18,
           bundleId: null,
           lastSeenAt: "2026-10-31T10:00:00.000Z",
+          phoneGroup: null,
           current: true,
         },
         {
@@ -295,6 +299,7 @@ describe("PhoneRemovals", () => {
           iosMajorVersion: null,
           bundleId: null,
           lastSeenAt: "2026-09-02T00:00:00.000Z",
+          phoneGroup: null,
           current: false,
         },
       ]);
@@ -401,6 +406,97 @@ describe("PhoneRemovals", () => {
       });
     }).pipe(Effect.provide(layer())),
   );
+
+  describe("installs grouped on one phone", () => {
+    const STORED = "797c63d774158d0662a7fed581b482b0d641ec85bf974c3b49c2d250fbf754cf";
+
+    it.effect("gives installs of one phone an equal group and legacy rows none", () =>
+      Effect.gen(function* () {
+        const removals = yield* PhoneRemovals.PhoneRemovals;
+        yield* register("store", { key: "key-store", phoneIdentity: STORED });
+        yield* register("dev", { key: "key-dev", phoneIdentity: STORED });
+        yield* register("other", { key: "key-other" });
+        yield* insertDevice("legacy");
+
+        const groups = Object.fromEntries(
+          (yield* removals.listPhones({ userId: USER })).map((phone) => [
+            phone.deviceId,
+            phone.phoneGroup,
+          ]),
+        );
+        expect(groups).toEqual({
+          store: "797c63d774158d06",
+          dev: "797c63d774158d06",
+          other: null,
+          legacy: null,
+        });
+      }).pipe(Effect.provide(layer())),
+    );
+
+    it.effect("removing one install leaves its sibling signed in", () =>
+      Effect.gen(function* () {
+        const removals = yield* PhoneRemovals.PhoneRemovals;
+        const db = yield* RelayDb.RelayDb;
+        yield* register("store", { key: "key-store", sid: "sess_store", phoneIdentity: STORED });
+        yield* register("dev", { key: "key-dev", sid: "sess_dev", phoneIdentity: STORED });
+        yield* insertLiveActivity("store");
+        yield* removals.recordClientKey({
+          userId: USER,
+          proofKeyThumbprint: "key-store",
+          clientId: "studio-mobile",
+          deviceId: "store",
+          clerkSessionId: "sess_store",
+        });
+        yield* removals.recordClientKey({
+          userId: USER,
+          proofKeyThumbprint: "key-dev",
+          clientId: "studio-mobile",
+          deviceId: "dev",
+          clerkSessionId: "sess_dev",
+        });
+
+        // Only the dev install's session and key are revoked.
+        expect(yield* removals.remove({ userId: USER, deviceId: "dev" })).toEqual({
+          removed: true,
+          clerkSessionIds: ["sess_dev"],
+          proofKeyThumbprints: ["key-dev"],
+        });
+        expect(yield* deviceIds()).toEqual({ devices: ["store"], liveActivities: ["store"] });
+        const keys = yield* db
+          .select({
+            key: relayClientKeys.proofKeyThumbprint,
+            deviceId: relayClientKeys.deviceId,
+            sid: relayClientKeys.clerkSessionId,
+          })
+          .from(relayClientKeys);
+        expect(keys).toEqual([{ key: "key-store", deviceId: "store", sid: "sess_store" }]);
+
+        // No tombstone matches the sibling by device id, key or session.
+        expect(yield* removals.findBlocking({ userId: USER, deviceId: "store" })).toBeNull();
+        expect(
+          yield* removals.findBlocking({ userId: USER, proofKeyThumbprint: "key-store" }),
+        ).toBeNull();
+        expect(
+          yield* removals.findBlocking({ userId: USER, clerkSessionId: "sess_store" }),
+        ).toBeNull();
+        expect(yield* removals.isKeyRemoved({ proofKeyThumbprint: "key-store" })).toBe(false);
+        expect(yield* removals.listRemovedThumbprints({ userId: USER })).toEqual(["key-dev"]);
+
+        // The sibling's token exchange and registration still go through.
+        yield* removals.recordClientKey({
+          userId: USER,
+          proofKeyThumbprint: "key-store",
+          clientId: "studio-mobile",
+          deviceId: "store",
+          clerkSessionId: "sess_store",
+        });
+        yield* register("store", { key: "key-store", sid: "sess_store", phoneIdentity: STORED });
+        expect(yield* removals.listPhones({ userId: USER })).toEqual([
+          expect.objectContaining({ deviceId: "store", phoneGroup: "797c63d774158d06" }),
+        ]);
+      }).pipe(Effect.provide(layer())),
+    );
+  });
 
   describe("key records from token exchange", () => {
     const record = (input: {

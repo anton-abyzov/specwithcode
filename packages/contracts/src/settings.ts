@@ -68,6 +68,12 @@ import {
   ProviderModelTiers,
 } from "./adversarialReview.ts";
 import { AdvisorSettings, AdvisorSettingsPatch } from "./advisor.ts";
+import {
+  DEFAULT_SHARED_MODEL_SETUP,
+  MachineSetupSnapshot,
+  SharedModelSetup,
+  SharedModelSetupPatch,
+} from "./sharedModelSetup.ts";
 import { ProjectScript } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { TeamRulesRefusal } from "./teamRules.ts";
@@ -279,6 +285,27 @@ export function snapShotModifierPairLabel(modifier: SnapShotModifier, apple: boo
 const DEFAULT_SNAP_SHOT_SHORTCUT: SnapShotShortcut = {
   kind: "both-shift-keys",
 };
+
+/** Quick ask: the pop-up a global shortcut opens over any app (1678). */
+export const DEFAULT_QUICK_ASK_SHORTCUT: SnapShotKeyChord = {
+  // A key is stored trimmed, so Space is spelled out.
+  key: "space",
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: true,
+  altKey: true,
+  modKey: false,
+};
+/** Where a pop-up message goes: the personal assistant, or a chat with no memory. */
+export const QuickAskTarget = Schema.Literals(["assistant", "chat"]);
+export type QuickAskTarget = typeof QuickAskTarget.Type;
+export const QuickAskPosition = Schema.Literals(["upper-third", "center", "last"]);
+export type QuickAskPosition = typeof QuickAskPosition.Type;
+export const QuickAskSize = Schema.Literals(["compact", "regular", "large"]);
+export type QuickAskSize = typeof QuickAskSize.Type;
+/** The pop-up's top-left corner where it was last dragged, in screen points. */
+export const QuickAskPoint = Schema.Struct({ x: Schema.Int, y: Schema.Int });
+export type QuickAskPoint = typeof QuickAskPoint.Type;
 
 export const NotificationMode = Schema.Literals([
   "off",
@@ -584,7 +611,7 @@ export const ClientSettingsSchema = Schema.Struct({
   dictationMode: DictationMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto" as const))),
   /** Pair this browser with reachable private machines from the server's fleet list on load. */
   autoConnectPrivateMachines: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Overview's "What you can do" checklist was dismissed. Settings > General brings it back. */
+  /** Overview's "What you can do" checklist was dismissed. Settings > App > General brings it back. */
   whatYouCanDoDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * The answer to the one-time Full access recommendation (first-run Access
@@ -595,7 +622,7 @@ export const ClientSettingsSchema = Schema.Struct({
   fullAccessRecommendation: Schema.NullOr(FullAccessRecommendationAnswer).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  /** The first-run screen's "Star on GitHub" link was dismissed. Settings > About keeps its own. */
+  /** The first-run screen's "Star on GitHub" link was dismissed. Settings > App > General keeps its own. */
   starOnGitHubDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * Settings > Machines: machines whose "Add your phone" step was put off with
@@ -696,6 +723,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   pendingModelReplacements: Schema.Array(PendingModelReplacement).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  machineSetupSnapshots: Schema.Array(MachineSetupSnapshot).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -849,6 +879,23 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  quickAskEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  quickAskShortcut: SnapShotKeyChord.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_QUICK_ASK_SHORTCUT)),
+  ),
+  quickAskTarget: QuickAskTarget.pipe(Schema.withDecodingDefault(Effect.succeed("assistant"))),
+  /** The environment id of the machine a pop-up conversation starts on; null is this machine. */
+  quickAskMachine: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  quickAskPosition: QuickAskPosition.pipe(
+    Schema.withDecodingDefault(Effect.succeed("upper-third")),
+  ),
+  quickAskLastPosition: Schema.NullOr(QuickAskPoint).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  quickAskSize: QuickAskSize.pipe(Schema.withDecodingDefault(Effect.succeed("regular"))),
+  quickAskGlass: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
@@ -1225,7 +1272,8 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Binary path",
-        description: "Custom ACP executable. Leave empty to select automatically.",
+        description:
+          "ACP executable, or agy for the Antigravity CLI. Leave empty to select automatically.",
         providerSettingsForm: { placeholder: "Automatic", clearWhenEmpty: "persist" },
       }),
     ),
@@ -1360,7 +1408,7 @@ export const OpenCodeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Server URL",
-        description: "Leave blank to let SpecWithCode spawn the server when needed.",
+        description: "Leave blank to let Persi spawn the server when needed.",
         providerSettingsForm: {
           placeholder: "http://127.0.0.1:4096",
           clearWhenEmpty: "omit",
@@ -1918,7 +1966,7 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
 export const PromptSuggestionsMode = Schema.Literals(["all", "native", "off"]);
 export type PromptSuggestionsMode = typeof PromptSuggestionsMode.Type;
 
-/** The most machines one machine's owner can confirm for the shared Percy. */
+/** The most machines one machine's owner can confirm for the shared Persi. */
 export const PERSONAL_ASSISTANT_SHARED_MAX_MACHINES = 32;
 
 /**
@@ -1955,7 +2003,7 @@ export const ServerSettings = Schema.Struct({
   /** Concise by default: agents lead with the result and keep reports short. */
   responseStyle: ResponseStyle.pipe(Schema.withDecodingDefault(Effect.succeed("concise" as const))),
   /**
-   * Automatic crash and error reports to the SpecWithCode relay. On by default;
+   * Automatic crash and error reports to the Persi relay. On by default;
    * `STUDIO_CRASH_REPORTS=false` turns them off regardless of this setting.
    */
   crashReportsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2125,13 +2173,13 @@ export const ServerSettings = Schema.Struct({
   enableAgentComputerAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
    * While a Chrome profile is paired with this machine through the
-   * SpecWithCode Browser extension, Claude threads start without Claude
+   * Persi Browser extension, Claude threads start without Claude
    * Code's built-in Claude in Chrome, so agents use the named profile instead
    * of asking the user to pick an unnamed browser. Off keeps Claude in Chrome.
    */
   preferSpecWithCodeBrowser: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * Developer switch: the Chrome relay also admits a copy of the SpecWithCode
+   * Developer switch: the Chrome relay also admits a copy of the Persi
    * Browser extension loaded by hand (any extension id). Off, only the Chrome
    * Web Store copy may connect. The pairing token is still required either way.
    */
@@ -2149,13 +2197,13 @@ export const ServerSettings = Schema.Struct({
    */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
-   * Whether the personal assistant (Percy) is shown. On by default. Off hides
+   * Whether the personal assistant (Persi) is shown. On by default. Off hides
    * every way into it on the desktop, web and iPhone, and stops new assistants
    * from being created. Existing assistants and their threads are kept.
    */
   aideEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * "Use my Percy on this machine" (1448 D-12). Off by default and never
+   * "Use my Persi on this machine" (1448 D-12). Off by default and never
    * turned on by an update. Deliberately absent from `ServerSettingsPatch`:
    * only `personalLink.setShared` and the local command line change it.
    */
@@ -2173,7 +2221,7 @@ export const ServerSettings = Schema.Struct({
   /** The Android SDK folder chosen for this machine in device setup; empty when none was chosen. */
   androidSdkPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /**
-   * Most simulators and emulators SpecWithCode keeps booted at once on each
+   * Most simulators and emulators Persi keeps booted at once on each
    * device host, so a small Mac does not run out of memory; `null` is no limit.
    */
   maxBootedDevices: Schema.NullOr(MaxBootedDevices).pipe(
@@ -2285,6 +2333,13 @@ export const ServerSettings = Schema.Struct({
    * `@specweave-studio/shared/advisor`). Off by default.
    */
   advisor: AdvisorSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /**
+   * The model setup shared with every paired machine (1711; see
+   * `@specweave-studio/shared/sharedModelSetup`). Off until a person turns it on.
+   */
+  sharedModelSetup: SharedModelSetup.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SHARED_MODEL_SETUP)),
+  ),
   /** What a project learned from its user about which model suits which work. */
   learnedModelPreferences: LearnedModelPreferences.pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -2761,6 +2816,8 @@ export const ServerSettingsPatch = Schema.Struct({
   adversarialReview: Schema.optionalKey(AdversarialReviewSettingsPatch),
   /** Changes only the fields it names. */
   advisor: Schema.optionalKey(AdvisorSettingsPatch),
+  // Merged per section by stamp (see `applySharedModelSetupPatch`).
+  sharedModelSetup: Schema.optionalKey(SharedModelSetupPatch),
   /** Replaces the whole list. */
   learnedModelPreferences: Schema.optionalKey(LearnedModelPreferences),
   backgroundActivity: Schema.optionalKey(
@@ -2929,6 +2986,7 @@ const setsProjectScripts = (patch: ServerSettingsPatch): boolean =>
 
 export const ClientSettingsPatch = Schema.Struct({
   pendingModelReplacements: Schema.optionalKey(Schema.Array(PendingModelReplacement)),
+  machineSetupSnapshots: Schema.optionalKey(Schema.Array(MachineSetupSnapshot)),
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   inputNeededAlertsEnabled: Schema.optionalKey(Schema.Boolean),
@@ -3036,6 +3094,14 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotSound: Schema.optionalKey(SnapShotSound),
   snapShotFlash: Schema.optionalKey(Schema.Boolean),
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
+  quickAskEnabled: Schema.optionalKey(Schema.Boolean),
+  quickAskShortcut: Schema.optionalKey(SnapShotKeyChord),
+  quickAskTarget: Schema.optionalKey(QuickAskTarget),
+  quickAskMachine: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  quickAskPosition: Schema.optionalKey(QuickAskPosition),
+  quickAskLastPosition: Schema.optionalKey(Schema.NullOr(QuickAskPoint)),
+  quickAskSize: Schema.optionalKey(QuickAskSize),
+  quickAskGlass: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

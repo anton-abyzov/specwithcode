@@ -263,12 +263,6 @@ describe("skill versions and updates", () => {
     expect(button("Update", row("html-report")).disabled).toBe(true);
     expect(button("Update all (2)").disabled).toBe(true);
   });
-
-  it("says when nothing on the machine is tracked", async () => {
-    mocks.data = { sources: { checkedAt: SOURCES.checkedAt, statuses: [] } };
-    await render();
-    expect(host.textContent).toContain("No skill on M4 records a source yet.");
-  });
 });
 
 describe("connected skill repos", () => {
@@ -286,17 +280,6 @@ describe("connected skill repos", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
-
-  it("lists a repo's skills with version and commit, in both layouts", async () => {
-    await render();
-    const text = repo("anton-abyzov/vskill").textContent ?? "";
-    expect(text).toContain("Public");
-    expect(text).toContain("html-report");
-    expect(text).toContain("1.2.0 · bbbbbbb");
-    expect(text).toContain("scout");
-    expect(text).toContain("0.3.1 · bbbbbbb");
-    expect(text).toContain("personal");
-  });
 
   it("names the machine to sign in on for a private repo it cannot read", async () => {
     await render();

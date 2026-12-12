@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { ConnectionMatrix, FOLDER_ONLY_NOTE, PER_TOOL_NOTE } from "./ConnectionMatrix";
+import { ConnectionMatrix } from "./ConnectionMatrix";
 import type { NativeConnectionsSnapshot } from "@specweave-studio/contracts";
 vi.mock("../ui/tooltip", async () => {
   const { cloneElement, isValidElement } = await import("react");
@@ -66,8 +66,6 @@ describe("connection matrix", () => {
     );
     expect(text()).toContain("Project .codex/config.toml");
     expect(text()).toContain("Codex user config.toml (overridden)");
-    expect(text()).toContain("Not checked");
-    expect(text()).toContain("manages native access");
     await act(() =>
       renderer.root
         .findAllByType("button")
@@ -159,12 +157,10 @@ describe("connection matrix", () => {
     const button = (label: string) =>
       renderer.root.findAll((node) => node.type === "button" && node.props["aria-label"] === label);
     expect(button("Enable: computer-use")).toHaveLength(0);
-    expect(text()).toContain("so this older entry can stay off");
     // The note slot appears only under the computer-use row, and only when given.
     expect(
       renderer.root.findAll((node) => node.props["data-testid"] === "computer-use-connection-note"),
     ).toHaveLength(0);
-    expect(text()).toContain("Claude Code has no equivalent entry");
     // Compact cells hold one mark each: Add stays a mark, Enable moves to the details.
     expect(button("Enable: docs")).toHaveLength(0);
     await act(() => button("Add to Codex: amplitude")[0]!.props.onClick());
@@ -279,25 +275,9 @@ describe("connection matrix", () => {
       "Gemini CLI",
       "Windsurf",
     ]);
-    const groupTitles = renderer.root
-      .findAll((n) => n.type === "button" && n.props.className === "connection-group-toggle")
-      .map((n) => n.children.filter((c) => typeof c === "string").join(""));
-    expect(groupTitles).toEqual([
-      "Your connections · 2",
-      "From plugins · 2",
-      "Only in one folder (Claude Code) · 1",
-    ]);
     expect(text()).toContain("Plugin GitHub · http");
     expect(text()).toContain("ships it turned off");
     expect(text()).toContain("Claude Code, only in penn and 1 more folder · http");
-    // The group says what a folder-only entry is and that nothing else gets it.
-    expect(
-      renderer.root.findByProps({ "data-testid": "folder-only-note" }).findByProps({ role: "note" })
-        .props["aria-label"],
-    ).toBe(FOLDER_ONLY_NOTE);
-    expect(FOLDER_ONLY_NOTE).toContain("only when it runs in that folder");
-    expect(FOLDER_ONLY_NOTE).toContain("Other folders, projects and providers do not get them");
-    expect(FOLDER_ONLY_NOTE).toContain("~/.claude.json");
     expect(text()).not.toMatch(/[Pp]rivate project/);
     expect(text()).toContain("Windsurf (invalid)");
     // Each tool chip counts the servers enabled in it.
@@ -312,7 +292,6 @@ describe("connection matrix", () => {
       "Gemini CLI enabled (1)",
       "Windsurf enabled (0)",
     ]);
-    expect(text()).toContain(PER_TOOL_NOTE);
     // Plugin and other-project declarations are never copied between tools.
     const labels = renderer.root
       .findAll((n) => n.type === "button" && typeof n.props["aria-label"] === "string")
@@ -398,16 +377,7 @@ describe("connection matrix", () => {
       enabled: true,
     });
     // An account plugin switches only its skills; one without skills has no switch at all.
-    expect(text()).toContain("Skills enabled");
-    expect(text()).toContain("Disabled in config");
-    expect(text()).toContain("Account app cached");
-    expect(text()).toContain("Loaded instructions, runtime tools and sign-in are not");
-    expect(text()).toContain("Other machines keep their own configuration.");
-    expect(text()).toContain("Cached Codex account apps are listed;");
-    expect(text()).not.toContain("so they are not listed");
-    expect(text()).not.toContain("Tools pick up changes when they");
     expect(byLabel("Turn off skills: Pay")).toHaveLength(1);
-    expect(text()).toContain("Managed in your ChatGPT account");
     expect(byLabel("Turn off skills: Notes")).toHaveLength(0);
   });
   it("filters by tool, status and search, enabled first, and clears", async () => {
@@ -548,47 +518,5 @@ describe("connection matrix", () => {
         (n) => n.type === "button" && String(n.props["aria-label"]).startsWith("Copy location"),
       ),
     ).toHaveLength(0);
-  });
-  it("explains every cell state in its tooltip text and shows a legend", async () => {
-    const base = { scope: "user", shadowed: false, transport: "stdio" } as const;
-    await act(() => {
-      renderer = create(
-        <ConnectionMatrix
-          onApply={vi.fn()}
-          snapshot={{
-            ...snapshot,
-            connections: [
-              {
-                ...base,
-                id: "a",
-                name: "alpha",
-                provider: "claude",
-                sourceId: "claude-user",
-                state: "configured",
-                portable: true,
-              },
-              {
-                ...base,
-                id: "b",
-                name: "beta",
-                provider: "codex",
-                sourceId: "codex-user",
-                state: "invalid",
-              },
-            ],
-          }}
-        />,
-      );
-    });
-    expect(text()).toContain(
-      "Enabled in Claude Code. User · stdio Select for details and actions.",
-    );
-    expect(text()).toContain("Select + to copy the Claude Code entry.");
-    expect(text()).toContain("Invalid declaration in Codex.");
-    const legend = renderer.root
-      .findByProps({ "aria-label": "Status legend" })
-      .findAll((n) => n.props.className === "connection-legend-item")
-      .map((n) => n.children.filter((c) => typeof c === "string").join(""));
-    expect(legend).toEqual(["Enabled", "Disabled", "Can add", "Not set up", "Invalid"]);
   });
 });

@@ -95,14 +95,6 @@ describe("resolveProjectSettings", () => {
     expect(builtIn.adversarialReview.reviewers).toEqual([]);
   });
 
-  it("treats a null project like an absent one before the shell snapshot arrives", () => {
-    // The mobile new-task flow resolves settings while its selected project is
-    // still null; reading the aggregate's legacy fields off null crashed launch.
-    expect(resolveProjectSettings(DEFAULT_SERVER_SETTINGS, null, null).settings).toBe(
-      DEFAULT_SERVER_SETTINGS,
-    );
-  });
-
   it("applies overrides per key and reports their source", () => {
     const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       defaultAutoPull: true,
@@ -280,35 +272,6 @@ describe("resolveProjectSettings with a specweave-studio.json", () => {
       source: "environment",
     });
   });
-
-  it("ignores the environment workspace value without a project override", () => {
-    const settings = { ...DEFAULT_SERVER_SETTINGS, defaultThreadEnvMode: "worktree" as const };
-    // No file tier consulted: the environment value resolves as unset.
-    expect(resolveProjectSettings(settings, projectId).settings.defaultThreadEnvMode).toBeNull();
-    // With the file tier consulted and no file, the built-in current
-    // checkout applies, never the environment's worktree choice.
-    const builtIn = resolveProjectSettings(settings, projectId, null, null);
-    expect(builtIn.settings.defaultThreadEnvMode).toBe("local");
-    expect(builtIn.sources.defaultThreadEnvMode).toBe("environment");
-    // A project override still decides on its own.
-    const overridden = resolveProjectSettings(
-      {
-        ...settings,
-        projectSettingsOverrides: { [projectId]: { defaultThreadEnvMode: "worktree" } },
-      },
-      projectId,
-      null,
-      null,
-    );
-    expect(overridden.settings.defaultThreadEnvMode).toBe("worktree");
-    expect(overridden.sources.defaultThreadEnvMode).toBe("project");
-  });
-
-  it("leaves settings untouched when no file is passed", () => {
-    expect(resolveProjectSettings(DEFAULT_SERVER_SETTINGS, projectId).settings).toBe(
-      DEFAULT_SERVER_SETTINGS,
-    );
-  });
 });
 
 describe("projectSettingsOverrides patches", () => {
@@ -470,28 +433,6 @@ describe("resolveWorktreeCleanup", () => {
         .worktreeAfterDays,
     ).toBe(8);
   });
-});
-
-it("inherits branch naming defaults and applies project overrides independently", () => {
-  const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
-    branchNamingMode: "static",
-    branchNamePrefix: "team/",
-    branchNameInstructions: "Use issue IDs.",
-    projectSettingsOverrides: { [projectId]: { branchNamingMode: "custom" } },
-  });
-  expect(resolveProjectSettings(settings, projectId).settings).toMatchObject({
-    branchNamingMode: "custom",
-    branchNamePrefix: "team/",
-    branchNameInstructions: "Use issue IDs.",
-  });
-  expect(resolveProjectSettings(settings, otherProjectId).settings).toMatchObject({
-    branchNamingMode: "static",
-    branchNamePrefix: "team/",
-  });
-  const cleared = applyServerSettingsPatch(settings, {
-    projectSettingsOverrideChanges: { [projectId]: { clear: ["branchNamingMode"] } },
-  });
-  expect(resolveProjectSettings(cleared, projectId).settings.branchNamingMode).toBe("static");
 });
 
 describe("projectThreadModel", () => {

@@ -32,7 +32,7 @@ import {
   makeAntigravityAdapterV2,
 } from "./AntigravityAdapterV2.ts";
 
-const flavor = makeAntigravityAcpAdapterFlavor({
+const flavorOptions = {
   instanceId: ProviderInstanceId.make("antigravity-test"),
   crypto: undefined as never,
   fileSystem: undefined as never,
@@ -43,7 +43,8 @@ const flavor = makeAntigravityAcpAdapterFlavor({
   makeRuntime: () => Effect.die("not spawned in this test"),
   withProcess: (_stop, task) => task,
   defaultModel: Effect.succeed(undefined),
-});
+} satisfies Parameters<typeof makeAntigravityAcpAdapterFlavor>[0];
+const flavor = makeAntigravityAcpAdapterFlavor(flavorOptions);
 
 function permissionRequest(
   toolCallId: string,
@@ -57,6 +58,29 @@ function permissionRequest(
 }
 
 describe("AntigravityAdapterV2 flavor", () => {
+  it("selects session modes the running launcher accepts", () => {
+    const policy = (runtimeMode: "approval-required" | "auto-accept-edits" | "full-access") =>
+      ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode,
+        interactionMode: "default",
+        cwd: "/workspace",
+      });
+    const modes = (target: ReturnType<typeof makeAntigravityAcpAdapterFlavor>) =>
+      (["approval-required", "auto-accept-edits", "full-access"] as const).map((mode) =>
+        target.sessionModeForPolicy?.(policy(mode)),
+      );
+    // The bundle's mode ids are unchanged.
+    assert.deepEqual(modes(flavor), ["default", "auto_edit", "yolo"]);
+    let launcher: "bundle" | "cli" = "cli";
+    const cliFlavor = makeAntigravityAcpAdapterFlavor({
+      ...flavorOptions,
+      launcher: () => launcher,
+    });
+    assert.deepEqual(modes(cliFlavor), ["default", "accept-edits", "auto"]);
+    launcher = "bundle";
+    assert.deepEqual(modes(cliFlavor), ["default", "auto_edit", "yolo"]);
+  });
+
   it("keeps a successful subagent launch running until the parent turn becomes idle", () => {
     const batch = flavor.extractSubagentUpdate?.({
       toolCallId: "trajectory:4",
@@ -69,47 +93,6 @@ describe("AntigravityAdapterV2 flavor", () => {
     assert.equal(batch?.prompt, "Started two agents.");
     assert.isNull(batch?.result);
     assert.isTrue(flavor.subagentsIdleOnTurnCompletion);
-  });
-
-  it("maps runtime modes to the agent's native permission modes", () => {
-    const mode = (runtimeMode: "approval-required" | "auto-accept-edits" | "full-access") =>
-      flavor.sessionModeForPolicy?.(
-        ProviderAdapterV2RuntimePolicy.make({
-          runtimeMode,
-          interactionMode: "default",
-          cwd: "/workspace",
-        }),
-      );
-    assert.equal(mode("approval-required"), "default");
-    assert.equal(mode("auto-accept-edits"), "auto_edit");
-    assert.equal(mode("full-access"), "yolo");
-  });
-
-  it("exposes Antigravity's /compact command through the v2 compaction path", () => {
-    assert.isTrue(flavor.supportsCompaction);
-  });
-
-  it("routes interaction_* permission requests to the question card", () => {
-    const question = flavor.extractPermissionQuestion?.(
-      permissionRequest("interaction_1", [
-        { optionId: "main", name: "main", kind: "allow_once" },
-        { optionId: "dev", name: "dev", kind: "allow_once" },
-      ]),
-    );
-    assert.isDefined(question);
-    assert.deepEqual(
-      question?.question.options.map((option) => option.label),
-      ["main", "dev"],
-    );
-    assert.deepEqual(question?.respond({ interaction_1: "dev" }), {
-      outcome: { outcome: "selected", optionId: "dev" },
-    });
-    assert.isUndefined(question?.respond({ interaction_1: "nope" }));
-    assert.isUndefined(
-      flavor.extractPermissionQuestion?.(
-        permissionRequest("tool_1", [{ optionId: "allow", name: "Allow", kind: "allow_once" }]),
-      ),
-    );
   });
 
   it("advertises only the approval decisions the request can honor", () => {

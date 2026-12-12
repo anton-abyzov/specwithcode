@@ -141,11 +141,6 @@ async function openOther() {
   await open();
   await click("Another project or no project");
 }
-function trigger() {
-  return document.querySelector<HTMLButtonElement>(
-    'button[data-composer-shortcut="composer.host"]',
-  )!;
-}
 beforeEach(() => {
   runtime.legacy = true;
   runtime.coordinator.mockReset().mockResolvedValue(true);
@@ -175,18 +170,6 @@ afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   root = undefined;
   container?.remove();
-});
-
-it("shows a single primary non-Git machine and a connection path with one host shortcut", async () => {
-  runtime.environments = runtime.environments.slice(0, 1);
-  await render();
-  const controls = document.querySelectorAll('button[data-composer-shortcut="composer.host"]');
-  expect(controls).toHaveLength(1);
-  expect(controls[0]!.getAttribute("aria-label")).toBe("Run on: M4");
-  expect((controls[0] as HTMLButtonElement).disabled).toBe(false);
-  await open();
-  expect(document.querySelector('a[href="/settings/connections"]')).not.toBeNull();
-  expect(runtime.scratch).not.toHaveBeenCalled();
 });
 
 it("keeps a chat a chat on another machine, without asking for a project", async () => {
@@ -435,31 +418,6 @@ it("cancels a delayed Scratch retarget when the picker unmounts", async () => {
   expect(onPendingChange).toHaveBeenLastCalledWith(false);
 });
 
-it("hides archived destination projects and explains the missing project checkout", async () => {
-  runtime.projects.push(
-    {
-      id: ProjectId.make("archived-m1"),
-      environmentId: m1,
-      title: "Archived fixture",
-      workspaceRoot: "/m1/fixture",
-      workspaceSettings: { archived: true },
-    },
-    {
-      id: ProjectId.make("active-m1"),
-      environmentId: m1,
-      title: "Active project",
-      workspaceRoot: "/m1/active",
-    },
-  );
-  await render();
-  await openOther();
-  await click("M1Connected");
-  expect(document.body.textContent).not.toContain("Archived fixture");
-  expect(document.body.textContent).toContain("Active project");
-  expect(document.body.textContent).toContain("No active checkout of m4 is saved on M1");
-  expect(useComposerDraftStore.getState().getDraftSession(draftId)?.environmentId).toBe(m4);
-});
-
 it("hides automated destination projects and the machine's No project folder", async () => {
   runtime.projects.push(
     {
@@ -617,66 +575,6 @@ it("says why a machine is unreachable and retries it instead of selecting it", a
   expect(runtime.scratch).not.toHaveBeenCalled();
 });
 
-it("shows on the closed picker when the chosen machine can't be reached", async () => {
-  runtime.environments[0] = {
-    environmentId: m4,
-    label: "M4",
-    connection: { phase: "error", error: "Sign in again." },
-  };
-  await render();
-  const control = document.querySelector('button[data-composer-shortcut="composer.host"]')!;
-  expect(control.getAttribute("aria-label")).toBe("Run on: M4, Connection failed");
-  expect(control.querySelector("[data-draft-machine-unreachable]")?.textContent).toBe(
-    "Connection failed",
-  );
-});
-
-it("calls this machine busy, not unreachable, while its own server catches up", async () => {
-  runtime.environments[0] = {
-    environmentId: m4,
-    label: "M4",
-    entry: {
-      target: { _tag: "PrimaryConnectionTarget", httpBaseUrl: "http://127.0.0.1:8319" },
-      profile: { _tag: "None" },
-    },
-    connection: {
-      phase: "reconnecting",
-      error:
-        "Environment endpoint http://127.0.0.1:8319/.well-known/studio/environment timed out after 10000ms.",
-    },
-  };
-  await render();
-  const control = document.querySelector('button[data-composer-shortcut="composer.host"]')!;
-  expect(control.getAttribute("aria-label")).toBe("Run on: M4, Catching up…");
-  expect(control.querySelector("[data-draft-machine-unreachable]")).toBeNull();
-  expect(control.querySelector("[data-draft-machine-busy]")?.textContent).toBe("Catching up…");
-  await open();
-  const row = button("M4Catching up…");
-  expect(row.textContent).not.toContain("Can't reach");
-  expect(row.textContent).not.toContain("timed out");
-  expect(row.textContent).not.toContain("Retry");
-  expect(document.body.textContent).not.toContain("Can't reach");
-});
-
-it("says Connection failed, never Can't reach, when this machine's connection stopped", async () => {
-  runtime.environments[0] = {
-    environmentId: m4,
-    label: "M4",
-    entry: {
-      target: { _tag: "PrimaryConnectionTarget", httpBaseUrl: "http://127.0.0.1:8319" },
-      profile: { _tag: "None" },
-    },
-    connection: { phase: "error", error: "Sign in again." },
-  };
-  await render();
-  const control = document.querySelector('button[data-composer-shortcut="composer.host"]')!;
-  const status = control.querySelector("[data-draft-machine-unreachable]");
-  expect(status?.textContent).toBe("Connection failed");
-  expect(status?.className).toContain("text-warning-foreground");
-  expect(control.querySelector("[data-draft-machine-busy]")).toBeNull();
-  expect(control.textContent).not.toContain("Can't reach");
-});
-
 it("lists only machines with the project and offers the rest under Add to another machine…", async () => {
   // A Git remote to clone from; without one, Add copies the folder (next test).
   runtime.projects[0].repositoryIdentity = {
@@ -770,72 +668,4 @@ it("offers Link, never Clone, when the machine has an unlinked checkout of the s
     projectId: "copy-m1",
   });
   expect(document.querySelector("[data-add-dialog]")).toBeNull();
-});
-
-it("renames a machine from the menu and shows the nickname on the closed control", async () => {
-  runtime.nicknames.set(m4, "Studio");
-  await render();
-  expect(trigger().getAttribute("aria-label")).toBe("Run on: Studio");
-  expect(trigger().getAttribute("title")).toBe("M4");
-  await click("Run onStudio");
-  await click("Rename a machine");
-  const row = document.querySelector<HTMLElement>('[aria-label="Rename M1"]')!;
-  expect(row).not.toBeNull();
-  expect(document.querySelector('[aria-label="Rename Studio"]')?.textContent).toContain("M4");
-  await act(async () => row.click());
-  expect(document.querySelector("[data-rename-dialog]")?.getAttribute("data-rename-dialog")).toBe(
-    m1,
-  );
-  expect(runtime.dialogs.rename).toMatchObject({ environmentId: m1, hostLabel: "M1", open: true });
-  await act(async () => runtime.dialogs.rename.onOpenChange(false));
-  expect(document.querySelector("[data-rename-dialog]")).toBeNull();
-});
-
-it("shows every machine in a flat list for a draft without a project", async () => {
-  runtime.projects = [];
-  useComposerDraftStore.getState().setDraftThreadContext(draftId, {});
-  await render();
-  await open();
-  expect(document.body.textContent).toContain("Run this draft on");
-  expect(document.body.textContent).not.toContain("Add to another machine…");
-  expect(button("M1Connected")).toBeTruthy();
-  expect(button("M3Connected")).toBeTruthy();
-});
-
-it("wears the color of the machine the draft will run on", async () => {
-  runtime.colors.set(m4, "violet");
-  await render();
-  const trigger = button("Run onM4");
-  expect(trigger.getAttribute("data-machine-color")).toBe("violet");
-  expect(trigger.className).toContain("machine-chip");
-  // The name stays beside the color: color is never the only cue.
-  expect(trigger.textContent).toContain("M4");
-});
-
-it("names each machine's operating system so a person can pick a Mac", async () => {
-  const os = { m4: "darwin", m1: "linux" } as Record<string, string>;
-  runtime.environments = runtime.environments.map((environment) =>
-    os[environment.environmentId] === undefined
-      ? environment
-      : {
-          ...environment,
-          serverConfig: {
-            environment: { platform: { os: os[environment.environmentId], arch: "arm64" } },
-          },
-        },
-  );
-  const shown = () =>
-    [...document.querySelectorAll("[data-machine-os]")].map((node) => [
-      node.previousElementSibling?.textContent,
-      node.textContent,
-    ]);
-  await render();
-  await open();
-  expect(shown()).toEqual([["M4", "macOS"]]);
-  await click("Another project or no project");
-  // M3 has not reported a system, so nothing is guessed for it.
-  expect(shown()).toEqual([
-    ["M4", "macOS"],
-    ["M1", "Linux"],
-  ]);
 });

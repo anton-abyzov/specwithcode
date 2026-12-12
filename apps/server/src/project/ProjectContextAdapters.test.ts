@@ -1294,99 +1294,101 @@ it.live("Codex leaves no compaction run for a late native turn after Stop cancel
 );
 
 // Live clock: the prompt waits for the restore while a late turn/started arrives.
-it.live("Codex starts a prompt waiting for a restore once, on its own native turn, not a late one", () =>
-  Effect.gen(function* () {
-    const nativeThreadId = "prompt-wait-native";
-    const { compacted, completed, inject, nextTurn } = restoreFixture(nativeThreadId);
-    const releaseRestore = yield* Deferred.make<void>();
-    const lateTurnHandled = yield* Deferred.make<void>();
-    let turnsStarted = 0;
-    let turnStarts = 0;
-    const harness = yield* openCodex(
-      makeCodexReplayTranscript({
-        scenario: "prompt-wait",
-        entries: [
-          ...codexReplayPreamble({ nativeThreadId, nativeTurnId: "first-turn", prompt: "work" }),
-          compacted("first-turn"),
-          completed("first-turn"),
-          // The late turn arrives while the restore waits for its injection's answer.
-          inject(4)[0]!,
-          {
-            type: "emit_inbound",
-            label: "late turn",
-            frame: {
-              method: "turn/started",
-              params: {
-                threadId: nativeThreadId,
-                turn: makeCodexReplayTurn({ id: "late-turn", status: "inProgress" }),
+it.live(
+  "Codex starts a prompt waiting for a restore once, on its own native turn, not a late one",
+  () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "prompt-wait-native";
+      const { compacted, completed, inject, nextTurn } = restoreFixture(nativeThreadId);
+      const releaseRestore = yield* Deferred.make<void>();
+      const lateTurnHandled = yield* Deferred.make<void>();
+      let turnsStarted = 0;
+      let turnStarts = 0;
+      const harness = yield* openCodex(
+        makeCodexReplayTranscript({
+          scenario: "prompt-wait",
+          entries: [
+            ...codexReplayPreamble({ nativeThreadId, nativeTurnId: "first-turn", prompt: "work" }),
+            compacted("first-turn"),
+            completed("first-turn"),
+            // The late turn arrives while the restore waits for its injection's answer.
+            inject(4)[0]!,
+            {
+              type: "emit_inbound",
+              label: "late turn",
+              frame: {
+                method: "turn/started",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: "late-turn", status: "inProgress" }),
+                },
               },
             },
-          },
-          inject(4)[1]!,
-          ...nextTurn("next", "second-turn", 5),
-        ],
-      }),
-      (method) => {
-        if (method === "turn/start") turnStarts++;
-      },
-      {
-        handled: (method) =>
-          method === "turn/started" && ++turnsStarted === 2
-            ? Deferred.succeed(lateTurnHandled, undefined).pipe(Effect.asVoid)
-            : Effect.void,
-      },
-    );
-    const events: Array<unknown> = [];
-    const terminals = yield* Queue.unbounded<void>();
-    yield* harness.runtime.events.pipe(
-      Stream.runForEach((event) =>
-        Effect.sync(() => events.push(event)).pipe(
-          Effect.andThen(
-            event.type === "turn.terminal" ? Queue.offer(terminals, undefined) : Effect.void,
+            inject(4)[1]!,
+            ...nextTurn("next", "second-turn", 5),
+          ],
+        }),
+        (method) => {
+          if (method === "turn/start") turnStarts++;
+        },
+        {
+          handled: (method) =>
+            method === "turn/started" && ++turnsStarted === 2
+              ? Deferred.succeed(lateTurnHandled, undefined).pipe(Effect.asVoid)
+              : Effect.void,
+        },
+      );
+      const events: Array<unknown> = [];
+      const terminals = yield* Queue.unbounded<void>();
+      yield* harness.runtime.events.pipe(
+        Stream.runForEach((event) =>
+          Effect.sync(() => events.push(event)).pipe(
+            Effect.andThen(
+              event.type === "turn.terminal" ? Queue.offer(terminals, undefined) : Effect.void,
+            ),
           ),
         ),
-      ),
-      Effect.forkScoped,
-    );
-    const turn = (attempt: string, text: string) => ({
-      ...makeCodexTestTurnInput({
-        ...harness,
-        now: DateTime.nowUnsafe(),
-        attemptId: RunAttemptId.make(attempt),
-        text,
-      }),
-      projectContext: {
-        accepted: Effect.void,
-        restore: Deferred.await(releaseRestore).pipe(Effect.as("restored memory")),
-      },
-    });
-    yield* harness.runtime.startTurn(turn("prompt-wait-1", "work"));
-    yield* Queue.take(terminals);
-    // The restore still reads its snapshot, so the prompt waits before turn/start.
-    const next = yield* harness.runtime
-      .startTurn(turn("prompt-wait-2", "next"))
-      .pipe(Effect.forkScoped);
-    yield* Effect.sleep("50 millis");
-    yield* Deferred.succeed(releaseRestore, undefined);
-    yield* Deferred.await(lateTurnHandled);
-    yield* Fiber.join(next);
-    // Let the event reader catch up with what the turns emitted.
-    yield* Effect.sleep("50 millis");
-    assert.equal(turnStarts, 2);
-    // A late turn adopted by the waiting prompt would carry its attempt id.
-    const promptTurns = events.flatMap((event) => {
-      const value = event as {
-        type: string;
-        providerTurn?: { runAttemptId: string; nativeTurnRef?: { nativeId: string } };
-      };
-      return value.type === "provider_turn.updated" &&
-        value.providerTurn?.runAttemptId === "prompt-wait-2"
-        ? [value.providerTurn.nativeTurnRef?.nativeId]
-        : [];
-    });
-    assert.isAbove(promptTurns.length, 0);
-    assert.deepEqual([...new Set(promptTurns)], ["second-turn"]);
-  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+        Effect.forkScoped,
+      );
+      const turn = (attempt: string, text: string) => ({
+        ...makeCodexTestTurnInput({
+          ...harness,
+          now: DateTime.nowUnsafe(),
+          attemptId: RunAttemptId.make(attempt),
+          text,
+        }),
+        projectContext: {
+          accepted: Effect.void,
+          restore: Deferred.await(releaseRestore).pipe(Effect.as("restored memory")),
+        },
+      });
+      yield* harness.runtime.startTurn(turn("prompt-wait-1", "work"));
+      yield* Queue.take(terminals);
+      // The restore still reads its snapshot, so the prompt waits before turn/start.
+      const next = yield* harness.runtime
+        .startTurn(turn("prompt-wait-2", "next"))
+        .pipe(Effect.forkScoped);
+      yield* Effect.sleep("50 millis");
+      yield* Deferred.succeed(releaseRestore, undefined);
+      yield* Deferred.await(lateTurnHandled);
+      yield* Fiber.join(next);
+      // Let the event reader catch up with what the turns emitted.
+      yield* Effect.sleep("50 millis");
+      assert.equal(turnStarts, 2);
+      // A late turn adopted by the waiting prompt would carry its attempt id.
+      const promptTurns = events.flatMap((event) => {
+        const value = event as {
+          type: string;
+          providerTurn?: { runAttemptId: string; nativeTurnRef?: { nativeId: string } };
+        };
+        return value.type === "provider_turn.updated" &&
+          value.providerTurn?.runAttemptId === "prompt-wait-2"
+          ? [value.providerTurn.nativeTurnRef?.nativeId]
+          : [];
+      });
+      assert.isAbove(promptTurns.length, 0);
+      assert.deepEqual([...new Set(promptTurns)], ["second-turn"]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
 const goalActive = (nativeThreadId: string): CodexReplay.CodexAppServerReplayEntry => ({

@@ -26,11 +26,7 @@ vi.mock("../chat/TimelineDetailMenu", () => ({
       ),
     )?.projectKey ?? null,
 }));
-import {
-  AttachFolderEmptyState,
-  FolderlessPane,
-  useAttachProjectFolder,
-} from "./AttachFolderEmptyState";
+import { AttachFolderEmptyState, useAttachProjectFolder } from "./AttachFolderEmptyState";
 
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
@@ -45,46 +41,6 @@ afterEach(() => {
 });
 
 describe("the empty state of a project with no folder (1646)", () => {
-  it("offers Attach folder or repository, which opens the folder setting", () => {
-    const onAttach = vi.fn();
-    act(() =>
-      root.render(
-        <FolderlessPane
-          tab="board"
-          bar={{} as never}
-          title="No folder yet"
-          body="The board shows the plan kept in the project's folder or repository."
-          onAttach={onAttach}
-          disabled={false}
-        />,
-      ),
-    );
-    // The pane keeps its tab bar, so the other tabs stay one click away.
-    expect(container.querySelector("[data-pane-bar]")).not.toBeNull();
-    const panel = container.querySelector('[role="tabpanel"]')!;
-    expect(panel.id).toBe("sws-pane-board");
-    expect(panel.textContent).toContain("No folder yet");
-    const attach = [...panel.querySelectorAll("button")].find(
-      (button) => button.textContent === "Attach folder or repository",
-    )!;
-    act(() => attach.click());
-    expect(onAttach).toHaveBeenCalledOnce();
-  });
-
-  it("says what is missing without a button where it cannot attach from here", () => {
-    act(() =>
-      root.render(
-        <AttachFolderEmptyState
-          title="No folder yet"
-          body="No changes to review."
-          onAttach={null}
-        />,
-      ),
-    );
-    expect(container.textContent).toContain("No changes to review.");
-    expect(container.querySelector("button")).toBeNull();
-  });
-
   it("opens Project settings at the project folder row from a thread view", () => {
     open.mockReset();
     function Panel({ projectId }: { projectId: string }) {
@@ -100,7 +56,7 @@ describe("the empty state of a project with no folder (1646)", () => {
     act(() => root.render(<Panel projectId="p1" />));
     act(() => container.querySelector("button")!.click());
     expect(open).toHaveBeenCalledExactlyOnceWith(null, "logical:research", {
-      tab: "general",
+      tab: "environment",
       row: "project-folder",
     });
     // A project the sidebar does not list yet: no button that would do nothing.

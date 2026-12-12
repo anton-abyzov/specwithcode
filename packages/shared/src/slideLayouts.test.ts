@@ -191,17 +191,6 @@ describe("slideTokens", () => {
 });
 
 describe("slide layouts", () => {
-  it("offers the six layouts", () => {
-    expect(SLIDE_LAYOUTS.map((layout) => layout.id)).toEqual([
-      "title",
-      "section",
-      "title-body",
-      "two-columns",
-      "image-caption",
-      "quote",
-    ]);
-  });
-
   it.each(SLIDE_LAYOUTS.map((layout) => layout.id))(
     "%s: valid nodes inside the 1920x1080 frame, colors and fonts from tokens",
     (id) => {

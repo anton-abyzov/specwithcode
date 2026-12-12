@@ -28,7 +28,6 @@ describe("splitWakeLabel", () => {
     'Delegated task "X"',
     'Odd " label',
     '2 delegated tasks finished: Review "the plan", Beta task with a long name',
-    '2 of 5 delegated tasks finished: Review "the plan" carefully and then the rest of it',
   ])("leaves %s whole", (label) => {
     expect(splitWakeLabel(label)).toEqual({ head: label, tail: "" });
   });

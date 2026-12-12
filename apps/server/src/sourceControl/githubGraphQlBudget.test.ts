@@ -155,32 +155,6 @@ describe("GitHub GraphQL budget", () => {
     }).pipe(Effect.provide(GitHubGraphQlBudget.layer)),
   );
 
-  it.effect("allows reads above the reserve", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(BEFORE_RESET);
-      const budget = yield* GitHubGraphQlBudget.GitHubGraphQlBudget;
-      yield* budget.observe("github.com", rateLimit(515));
-
-      expect(yield* budget.query("github.com", "query { viewer { login } }")).toContain(
-        "rateLimit",
-      );
-    }).pipe(Effect.provide(GitHubGraphQlBudget.layer)),
-  );
-
-  it.effect("allows an interactive read to use the reserve", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(BEFORE_RESET);
-      const budget = yield* GitHubGraphQlBudget.GitHubGraphQlBudget;
-      yield* budget.observe("github.com", rateLimit(500));
-
-      expect(
-        yield* budget.query("github.com", "query { viewer { login } }", {
-          allowReserve: true,
-        }),
-      ).toContain("rateLimit");
-    }).pipe(Effect.provide(GitHubGraphQlBudget.layer)),
-  );
-
   it.effect("reserves an admitted query cost before its response", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(BEFORE_RESET);

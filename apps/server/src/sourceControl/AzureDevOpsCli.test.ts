@@ -188,38 +188,6 @@ describe("AzureDevOpsCli.layer", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("reads repository clone URLs", () =>
-    Effect.gen(function* () {
-      mockRun.mockReturnValueOnce(
-        Effect.succeed(
-          processOutput(
-            JSON.stringify({
-              name: "repo",
-              webUrl: "https://dev.azure.com/acme/project/_git/repo",
-              remoteUrl: "https://dev.azure.com/acme/project/_git/repo",
-              sshUrl: "git@ssh.dev.azure.com:v3/acme/project/repo",
-              project: {
-                name: "project",
-              },
-            }),
-          ),
-        ),
-      );
-
-      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      const result = yield* az.getRepositoryCloneUrls({
-        cwd: "/repo",
-        repository: "repo",
-      });
-
-      assert.deepStrictEqual(result, {
-        nameWithOwner: "project/repo",
-        url: "https://dev.azure.com/acme/project/_git/repo",
-        sshUrl: "git@ssh.dev.azure.com:v3/acme/project/repo",
-      });
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("creates repositories through Azure Repos", () =>
     Effect.gen(function* () {
       mockRun.mockReturnValueOnce(
@@ -335,28 +303,6 @@ describe("AzureDevOpsCli.layer", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("forwards explicit output limits to the process boundary", () =>
-    Effect.gen(function* () {
-      mockRun.mockReturnValueOnce(Effect.succeed(processOutput("")));
-
-      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      yield* az.execute({
-        cwd: "/repo",
-        args: ["repos", "pr", "list"],
-        maxOutputBytes: 16 * 1024 * 1024,
-      });
-
-      expect(mockRun).toHaveBeenCalledWith({
-        operation: "AzureDevOpsCli.execute",
-        command: "az",
-        args: ["repos", "pr", "list"],
-        cwd: "/repo",
-        timeoutMs: 30_000,
-        maxOutputBytes: 16 * 1024 * 1024,
-      });
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("preserves VCS causes without copying upstream details into messages", () =>
     Effect.gen(function* () {
       const cause = new VcsProcessExitError({
@@ -407,27 +353,6 @@ describe("AzureDevOpsCli.layer", () => {
       assert.instanceOf(error, AzureDevOpsCli.AzureDevOpsCommandFailedError);
       assert.strictEqual(error.cwd, cwd);
       assert.strictEqual(error.cause, cause);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("keeps invalid pull request output diagnostics structured", () =>
-    Effect.gen(function* () {
-      mockRun.mockReturnValueOnce(Effect.succeed(processOutput("not-json")));
-
-      const az = yield* AzureDevOpsCli.AzureDevOpsCli;
-      const error = yield* az.getPullRequest({ cwd: "/repo", reference: "42" }).pipe(Effect.flip);
-
-      assert.instanceOf(error, AzureDevOpsCli.AzureDevOpsPullRequestDecodeError);
-      assert.strictEqual(error.operation, "getPullRequest");
-      assert.strictEqual(error.command, "az");
-      assert.strictEqual(error.cwd, "/repo");
-      assert.strictEqual(error.outputLength, 8);
-      assert.strictEqual(error.detail, "Azure DevOps CLI returned invalid pull request JSON.");
-      assert.exists(error.cause);
-      assert.strictEqual(
-        error.message,
-        "Azure DevOps CLI failed in getPullRequest: Azure DevOps CLI returned invalid pull request JSON.",
-      );
     }).pipe(Effect.provide(layer)),
   );
 

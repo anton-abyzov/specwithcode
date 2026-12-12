@@ -13,7 +13,7 @@ import { ProjectPaneBar, type ProjectPaneBarProps } from "./shell/ProjectPaneBar
 
 /**
  * A calm empty state for a view that reads the project's folder, in a project
- * with no folder (1646). Attach opens Project settings > General > Project folder,
+ * with no folder (1646). Attach opens Project settings > Environment > Where it runs,
  * which attaches one with the same check as a folder change.
  */
 export function AttachFolderEmptyState({
@@ -102,7 +102,7 @@ export function useAttachProjectFolder(
     : null;
   const attach = useCallback(() => {
     if (projectKey === null) return;
-    openProjectSettings(routeProjectKey, projectKey, { tab: "general", row: "project-folder" });
+    openProjectSettings(routeProjectKey, projectKey, { tab: "environment", row: "project-folder" });
   }, [projectKey, routeProjectKey]);
   return projectKey === null ? null : attach;
 }

@@ -15,12 +15,6 @@ export const guidedTourJa: PhraseCatalog = {
     "14 か所で、スキル、他のマシン、モデルトラック、設定の場所を案内し、見ている間は何も変わりません。",
   "Each project keeps its chats here, and a chat's menu holds Project settings for it.":
     "各プロジェクトのチャットはここにまとまり、チャットのメニューに Project settings があります。",
-  "Settings for one project": "プロジェクトごとの設定",
-  "Pages under {project} change one project at a time, never all of them.":
-    "{project} の下のページは一度に 1 つのプロジェクトだけを変更し、すべてを変えることはありません。",
-  "Global settings": "全体の設定",
-  "{app} and the groups below it apply to the whole app or one machine, and each section says This project, This machine or This device.":
-    "{app} とその下のグループはアプリ全体または 1 台のマシンに適用され、各セクションに このプロジェクト、このマシン、このデバイス のどれかが表示されます。",
   "{skills} lists what each agent loads on one machine, and Across machines compares them.":
     "{skills} では 1 台のマシンで各エージェントが読み込むものを確認でき、マシン間の比較 で比べられます。",
   "Find and install a skill": "スキルを探してインストール",
@@ -45,4 +39,7 @@ export const guidedTourJa: PhraseCatalog = {
   "Take it again": "もう一度見る",
   "Start this tour again here or from Quick guides on Overview.":
     "このツアーはここ、または 概要 の クイックガイド からもう一度始められます。",
+  "Settings for projects": "プロジェクトの設定",
+  "{projects} sets how project work behaves, and its Project tab changes one project at a time, never all of them.":
+    "{projects} でプロジェクト作業の動きを決め、その Project タブは一度に 1 つのプロジェクトだけを変え、すべてを変えることはありません。",
 };

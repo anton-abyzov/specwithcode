@@ -13,18 +13,18 @@ sealed class SyncError(message: String) : Exception(message) {
         SyncError("${label.ifEmpty { "That computer" }} is offline. Try again when it reconnects.")
 
     data object NoMachineConnected :
-        SyncError("No computer is connected. Open SpecWithCode on one of your computers and try again.")
+        SyncError("No computer is connected. Open Persi on one of your computers and try again.")
 
     /** A paired machine is offline or has not listed its projects yet. */
     data object MachinesNotLoaded :
-        SyncError("Percy may already be on a computer that hasn't connected yet. Reconnect your computers, then try again.")
+        SyncError("Persi may already be on a computer that hasn't connected yet. Reconnect your computers, then try again.")
 
-    /** Percy is turned off in the desktop's settings. */
-    data object AideDisabled : SyncError("Percy is turned off. Turn it on in SpecWithCode's settings on your computer.")
+    /** Persi is turned off in the desktop's settings. */
+    data object AideDisabled : SyncError("Persi is turned off. Turn it on in Settings on your computer.")
 
-    /** Percy is on elsewhere but turned off on the machine that would create it. */
+    /** Persi is on elsewhere but turned off on the machine that would create it. */
     data class AideDisabledOn(val label: String) :
-        SyncError("Percy is turned off on ${label.ifEmpty { "that computer" }}. Turn it on in SpecWithCode's settings there.")
+        SyncError("Persi is turned off on ${label.ifEmpty { "that computer" }}. Turn it on in Settings there.")
 
     data object ProjectNotFound : SyncError("This project no longer exists on that computer.")
     data object NothingRunning : SyncError("Nothing is running.")

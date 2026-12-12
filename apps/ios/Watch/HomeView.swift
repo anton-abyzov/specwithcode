@@ -2,12 +2,16 @@ import SwiftUI
 import SWCWatchCore
 
 struct HomeView: View {
+  @State private var finding = false
   let store: WatchStore
 
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
+        // Two equal buttons first (1742 AC-06): spoken turns, and live voice.
         talkButton
+        liveButton
+        quickQuestions
         if !store.isReachable {
           Label(PhoneLinkCopy.looking, systemImage: "iphone.slash")
             .font(.footnote)
@@ -22,15 +26,22 @@ struct HomeView: View {
             .padding(.horizontal, 4)
             .accessibilityIdentifier("home-empty-reason")
         }
+        Button { finding = true } label: { Label("Find a thread", systemImage: "magnifyingglass") }
         list("Needs you", rows: store.snapshot.needsYou)
         list("Recent", rows: store.snapshot.recent)
       }
       .padding(.horizontal, 2)
     }
+    .sheet(isPresented: $finding) {
+      WatchThreadFinder(store: store) { row in
+        finding = false
+        store.open(row)
+      }
+    }
     .toolbar {
       ToolbarItem(placement: .topBarLeading) {
         StateMark(phase: .ready, size: 26)
-          .accessibilityLabel("SpecWithCode")
+          .accessibilityLabel("Persi")
           .accessibilityHidden(false)
       }
       ToolbarItem(placement: .topBarTrailing) {
@@ -42,23 +53,55 @@ struct HomeView: View {
     }
   }
 
-  private var talkButton: some View {
-    Button { store.talk() } label: {
-      HStack(spacing: 6) {
-        Image(systemName: "waveform")
-        Text(store.coordinator.map { "Talk to \($0.title)" } ?? "Talk")
-          .lineLimit(1)
-          .minimumScaleFactor(0.75)
-      }
-      .font(.headline)
-      .foregroundStyle(.white)
-      .frame(maxWidth: .infinity, minHeight: 46)
-      .background(WatchTheme.tile, in: Capsule())
+  /// One tap: the conversation starts as the screen opens (1719).
+  private var liveButton: some View {
+    NavigationLink { WatchLiveView(startsAtOnce: true) } label: {
+      capsule("Live with Persi", symbol: "waveform.circle")
     }
     .buttonStyle(.plain)
-    .disabled(store.coordinator == nil)
-    .opacity(store.coordinator == nil ? 0.45 : 1)
+    .accessibilityIdentifier("watch-live")
+  }
+
+  private func capsule(_ title: String, symbol: String) -> some View {
+    HStack(spacing: 6) {
+      Image(systemName: symbol)
+      Text(title)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+    }
+    .font(.headline)
+    .foregroundStyle(.white)
+    .frame(maxWidth: .infinity, minHeight: 46)
+    .background(WatchTheme.tile, in: Capsule())
+  }
+
+  private var talkButton: some View {
+    let needsChoice = store.coordinator == nil && !store.snapshot.coordinators.isEmpty
+    return Button {
+      if needsChoice { store.showsSettings = true } else { store.talk() }
+    } label: {
+      capsule(store.coordinator.map { "Talk to \($0.title)" } ?? (needsChoice ? "Choose who to talk to" : "Talk to Persi"), symbol: "waveform")
+    }
+    .buttonStyle(.plain)
+    .disabled(store.coordinator == nil && !needsChoice)
+    .opacity(store.coordinator == nil && !needsChoice ? 0.45 : 1)
     .accessibilityIdentifier("talk")
+  }
+
+  /// One tap asks; the answer is short whether or not it is read aloud.
+  @ViewBuilder
+  private var quickQuestions: some View {
+    if store.coordinator != nil {
+      ForEach(WatchQuickQuestions.all) { question in
+        Button { store.ask(question) } label: {
+          Label(question.label, systemImage: question.symbol)
+            .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+        .accessibilityIdentifier("quick-\(question.symbol)")
+      }
+    }
   }
 
   @ViewBuilder
@@ -77,7 +120,7 @@ struct HomeView: View {
   }
 }
 
-private struct ThreadRow: View {
+struct ThreadRow: View {
   let row: WatchThread
 
   var body: some View {

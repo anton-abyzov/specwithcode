@@ -5,7 +5,7 @@
  * A Google or Apple sign-in for an identity with no account comes back from the
  * browser as `external_account_not_found`, with the attempt marked
  * `transferable`: clerk-js then creates the account from it. When that return
- * never reaches the app (the browser's "Open SpecWithCode?" prompt dismissed,
+ * never reaches the app (the browser's "Open Persi?" prompt dismissed,
  * the tab closed, the wait timed out), the attempt stays on the client, and the
  * modal reopens on it showing "Account not found. Please sign up or try
  * signing in to a different account." over an empty form: a dead end for a new

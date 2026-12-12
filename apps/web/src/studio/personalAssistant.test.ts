@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  assistantDisplayTitle,
   findMachineAssistant,
   isExtraAssistant,
   machineNeedsAssistantSetup,
@@ -9,7 +8,6 @@ import {
   visibleWithAide,
   visibleWithAideKeeping,
   machineOffersAssistant,
-  personalAssistantDisabledMessage,
   isPersonalAssistantDisabledError,
 } from "./personalAssistant";
 
@@ -121,12 +119,6 @@ describe("Set up", () => {
       }),
     ).toEqual({ kind: "choose-machine" });
   });
-
-  it("names each machine's assistant once more than one machine is connected", () => {
-    expect(assistantDisplayTitle("Percy", "Anna's MacBook", 2)).toBe("Percy · Anna's MacBook");
-    expect(assistantDisplayTitle("Percy", "Anna's MacBook", 1)).toBe("Percy");
-    expect(assistantDisplayTitle("Percy", null, 3)).toBe("Percy");
-  });
 });
 
 describe("hiding the personal assistant", () => {
@@ -166,13 +158,13 @@ describe("hiding the personal assistant from a picker with a saved choice", () =
   });
 });
 
-describe("machines that disagree on the Percy switch", () => {
+describe("machines that disagree on the Persi switch", () => {
   const aideOnM1 = { id: "a1", environmentId: "m1", workspaceSettings: { kind: "personal" } };
-  it("offers Set up only where the machine's own settings turn Percy on", () => {
+  it("offers Set up only where the machine's own settings turn Persi on", () => {
     expect(
       machineOffersAssistant({ environmentId: "m4", aideEnabledOnMachine: true, projects: [] }),
     ).toBe(true);
-    // This device shows Percy on, but M3 still has it off: no setup there.
+    // This device shows Persi on, but M3 still has it off: no setup there.
     expect(
       machineOffersAssistant({ environmentId: "m3", aideEnabledOnMachine: false, projects: [] }),
     ).toBe(false);
@@ -188,19 +180,12 @@ describe("machines that disagree on the Percy switch", () => {
     ).toBe(true);
   });
 
-  it("names the machine that refused", () => {
-    expect(personalAssistantDisabledMessage("M3")).toBe(
-      "The personal assistant is turned off on M3. Turn it on in Settings > General while M3 is connected.",
-    );
-    expect(personalAssistantDisabledMessage(undefined)).toContain("on this machine");
-  });
-
   it("recognizes the server's refusal by reason or by its words", () => {
     expect(isPersonalAssistantDisabledError({ reason: "project_assistant_disabled" })).toBe(true);
     expect(isPersonalAssistantDisabledError({ reason: "assistant_disabled" })).toBe(true);
     expect(
       isPersonalAssistantDisabledError(
-        new Error("The personal assistant is turned off. Turn it on in Settings > General."),
+        new Error("The personal assistant is turned off. Turn it on in Settings > Persi."),
       ),
     ).toBe(true);
     expect(isPersonalAssistantDisabledError(new Error("name taken"))).toBe(false);

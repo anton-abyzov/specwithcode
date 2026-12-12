@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
   DEFAULT_PROJECT_WORKSPACE_SETTINGS,
+  projectAssistantAccess,
   EnvironmentId,
   EventId,
   ThreadId,
@@ -56,7 +57,7 @@ const personalSettings = (
 const row = (settings: ProjectWorkspaceSettings, overrides: Partial<ProjectRow> = {}) =>
   ({
     projectId,
-    title: "Percy",
+    title: "Persi",
     workspaceRoot: "/tmp/percy",
     defaultModelSelection: null,
     defaultThreadEnvMode: null,
@@ -106,7 +107,7 @@ describe("personal shared-settings stamp (1448 AC-05)", () => {
   const assistant = row(personalSettings());
 
   it("stamps a rename with the command time", () => {
-    assert.equal(stampAfter(update({ title: "Percy Two" }), assistant), NOW);
+    assert.equal(stampAfter(update({ title: "Persi Two" }), assistant), NOW);
   });
 
   it("stamps a new icon", () => {
@@ -157,7 +158,7 @@ describe("personal shared-settings stamp (1448 AC-05)", () => {
     assert.equal(
       stampAfter(
         update({
-          title: "Percy",
+          title: "Persi",
           projectIcon: { kind: "lucide", name: "sparkles", color: "violet" } as never,
           workspaceSettings: patch({
             instructions: "Be brief.",
@@ -203,7 +204,7 @@ describe("personal shared-settings stamp (1448 AC-05)", () => {
     };
     const logicalProject = {
       id: "logical:percy",
-      title: "Percy",
+      title: "Persi",
       coordinatorId: "coordinator:percy",
       members: [self],
     };
@@ -229,7 +230,7 @@ describe("personal shared-settings stamp (1448 AC-05)", () => {
   it("uses the peer's stamp a linked copy carries instead of now", () => {
     const peerStamp = "2026-03-01T12:00:00.000Z";
     assert.equal(
-      stampAfter(update({ title: "Percy Two", sharedSettingsStamp: peerStamp }), assistant),
+      stampAfter(update({ title: "Persi Two", sharedSettingsStamp: peerStamp }), assistant),
       peerStamp,
     );
     assert.equal(
@@ -282,7 +283,7 @@ describe("the shared-settings stamp never moves back", () => {
   it("refuses a peer's older, equal or unreadable stamp and changes nothing", () => {
     for (const peerStamp of ["2026-03-01T00:00:00.000Z", LATER, "z"]) {
       for (const fields of [
-        { title: "Percy Two" },
+        { title: "Persi Two" },
         { workspaceSettings: patch({ instructions: "Older text." }) },
       ]) {
         const result = plan(update({ ...fields, sharedSettingsStamp: peerStamp }), ahead);
@@ -294,7 +295,7 @@ describe("the shared-settings stamp never moves back", () => {
   it("takes a peer's newer stamp", () => {
     assert.equal(
       stampAfter(
-        update({ title: "Percy Two", sharedSettingsStamp: "2026-03-11T00:00:00.000Z" }),
+        update({ title: "Persi Two", sharedSettingsStamp: "2026-03-11T00:00:00.000Z" }),
         ahead,
       ),
       "2026-03-11T00:00:00.000Z",
@@ -364,7 +365,7 @@ describe("personal link bindings pass the ownership rules", () => {
   const returning = member("env-c", "project-c");
   const pair = {
     id: "logical:pair",
-    title: "Percy",
+    title: "Persi",
     coordinatorId: self.coordinatorThreadId,
     members: [self, peer],
   };
@@ -417,7 +418,7 @@ describe("personal link bindings pass the ownership rules", () => {
         expectedRevision: 3,
         logicalProject: {
           id: "logical:fresh",
-          title: "Percy",
+          title: "Persi",
           coordinatorId: self.coordinatorThreadId,
           members: [self],
         },
@@ -435,7 +436,7 @@ describe("personal link bindings pass the ownership rules", () => {
     const previous = personalSettings({
       logicalProject: {
         id: "logical:own",
-        title: "Percy",
+        title: "Persi",
         coordinatorId: self.coordinatorThreadId,
         members: [self],
       },
@@ -461,5 +462,36 @@ describe("personal link bindings pass the ownership rules", () => {
         },
       }),
     );
+  });
+});
+
+describe("shared or work project (1687 AC-04)", () => {
+  const settingsAfter = (fields: Partial<ProjectWorkspacePatch>, before: object) => {
+    const result = plan(
+      update({ workspaceSettings: patch(fields) }),
+      row(personalSettings({ kind: "code", ...before })),
+    );
+    if (Result.isFailure(result)) assert.fail(`rejected: ${String(result.failure.message)}`);
+    return (Result.getOrThrow(result).payload as { workspaceSettings: ProjectWorkspaceSettings })
+      .workspaceSettings;
+  };
+
+  it("drops an earlier 'on' when the project is marked shared or work", () => {
+    const after = settingsAfter({ sharedOrWork: true }, { assistantAccess: true });
+    assert.equal(after.sharedOrWork, true);
+    assert.isFalse("assistantAccess" in after);
+    assert.isFalse(projectAssistantAccess(after));
+  });
+
+  it("keeps the person's own choice sent with the mark, and one made after it", () => {
+    assert.isTrue(
+      projectAssistantAccess(settingsAfter({ sharedOrWork: true, assistantAccess: true }, {})),
+    );
+    assert.isTrue(
+      projectAssistantAccess(
+        settingsAfter({ sharedOrWork: true }, { sharedOrWork: true, assistantAccess: true }),
+      ),
+    );
+    assert.isTrue(projectAssistantAccess(settingsAfter({ goal: "x" }, { assistantAccess: true })));
   });
 });

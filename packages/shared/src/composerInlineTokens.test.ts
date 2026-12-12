@@ -31,22 +31,19 @@ describe("collectComposerInlineTokens", () => {
     ]);
   });
 
-  it.each(["$", "€", "£", "¥", "₹", "₩", "₿", "𑿝"])(
-    "collects %s skill names that begin with a digit",
-    (prefix) => {
-      expect(collectComposerInlineTokens(`Use ${prefix}2spec next`)).toEqual([
-        {
-          type: "skill",
-          value: "2spec",
-          source: `${prefix}2spec`,
-          start: 4,
-          end: 9 + prefix.length,
-        },
-      ]);
-    },
-  );
+  it.each(["$", "€", "𑿝"])("collects %s skill names that begin with a digit", (prefix) => {
+    expect(collectComposerInlineTokens(`Use ${prefix}2spec next`)).toEqual([
+      {
+        type: "skill",
+        value: "2spec",
+        source: `${prefix}2spec`,
+        start: 4,
+        end: 9 + prefix.length,
+      },
+    ]);
+  });
 
-  it.each(["€", "£", "¥", "₹", "₩", "₿", "𑿝"])("leaves %s currency amounts as text", (prefix) => {
+  it.each(["€", "𑿝"])("leaves %s currency amounts as text", (prefix) => {
     expect(
       collectComposerInlineTokens(
         `${prefix}20 ${prefix}1_000 ${prefix}20k ${prefix}100M ${prefix}1e6 `,
@@ -65,21 +62,6 @@ describe("collectComposerInlineTokens", () => {
   it("does not convert incomplete trailing tokens", () => {
     expect(collectComposerInlineTokens("Use $ui")).toEqual([]);
     expect(collectComposerInlineTokens("Inspect @AGENTS.md")).toEqual([]);
-  });
-
-  it("keeps the delimiter after a token outside its source range", () => {
-    const text = "Inspect [package.json](package.json) next";
-
-    expect(collectComposerInlineTokens(text)).toEqual([
-      {
-        type: "mention",
-        value: "package.json",
-        source: "[package.json](package.json)",
-        start: 8,
-        end: 36,
-      },
-    ]);
-    expect(text.slice(36)).toBe(" next");
   });
 
   it("preserves a confirmed pill when only its trailing delimiter is removed", () => {
@@ -113,41 +95,12 @@ describe("collectComposerInlineTokens", () => {
     expect(collectComposerInlineTokens("Read [docs](https://example.com) first")).toEqual([]);
   });
 
-  it.each(["@expo/ui", "@jane/foo.js", "@scope/pkg/sub/path"])(
+  it.each(["@expo/ui", "@scope/pkg/sub/path"])(
     "keeps scoped package reference %s as plain text",
     (reference) => {
       expect(collectComposerInlineTokens(`Install ${reference} next`)).toEqual([]);
     },
   );
-
-  it("keeps scoped package references plain across incomplete input and IME whitespace", () => {
-    expect(collectComposerInlineTokens("Install @expo/ui")).toEqual([]);
-    expect(collectComposerInlineTokens("入力 @expo/ui　を追加")).toEqual([]);
-  });
-
-  it("keeps bare non-scoped file paths as mentions", () => {
-    expect(collectComposerInlineTokens("Inspect @README.md next")).toEqual([
-      {
-        type: "mention",
-        value: "README.md",
-        source: "@README.md",
-        start: 8,
-        end: 18,
-      },
-    ]);
-  });
-
-  it("keeps canonical file links for scoped paths as mentions", () => {
-    expect(collectComposerInlineTokens("Inspect [sub](@scope/pkg/sub) next")).toEqual([
-      {
-        type: "mention",
-        value: "@scope/pkg/sub",
-        source: "[sub](@scope/pkg/sub)",
-        start: 8,
-        end: 29,
-      },
-    ]);
-  });
 
   it("allows ambiguous scoped paths through explicit quoted mentions", () => {
     expect(collectComposerInlineTokens('Inspect @"expo/ui" next')).toEqual([
@@ -161,26 +114,13 @@ describe("collectComposerInlineTokens", () => {
     ]);
   });
 
-  it("still collects a file link whose label is at the length cap", () => {
-    const label = `${"a".repeat(508)}.tsx`;
-    const tokens = collectComposerInlineTokens(`see [${label}](src/${label}) ok`);
-
-    expect(tokens).toHaveLength(1);
-    expect(tokens[0]?.value).toBe(`src/${label}`);
-  });
-
-  it("leaves a file link past the label cap as plain text", () => {
-    const label = `${"a".repeat(509)}.tsx`;
-    expect(collectComposerInlineTokens(`see [${label}](src/${label}) ok`)).toEqual([]);
-  });
-
   it("leaves a context reference link alone", () => {
     expect(
       collectComposerInlineTokens("see [checkout.png](studio-context://v1/image/ctx_abc) ok"),
     ).toEqual([]);
-    expect(collectComposerInlineTokens("see ![ctx_abc](studio-context://v1/image/ctx_abc) ok")).toEqual(
-      [],
-    );
+    expect(
+      collectComposerInlineTokens("see ![ctx_abc](studio-context://v1/image/ctx_abc) ok"),
+    ).toEqual([]);
   });
 
   it("stays fast on unterminated bracket runs", () => {

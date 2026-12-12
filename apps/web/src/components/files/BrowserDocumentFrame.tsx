@@ -21,6 +21,11 @@ import {
 } from "@specweave-studio/shared/htmlRender";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import {
+  FRAME_ESCAPE_OWN_ATTRIBUTE,
+  FRAME_ESCAPE_SHELL_ATTRIBUTE,
+  isFrameEscapeReport,
+} from "~/components/frameEscape";
 import { toastManager } from "~/components/ui/toast";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
@@ -79,6 +84,8 @@ export function BrowserDocumentFrame(props: {
       key={props.src}
       src={`${props.src}${PDF_VIEWER_FRAGMENT}`}
       title={props.title}
+      // The PDF viewer keeps Escape from the page; the desktop window reports it.
+      {...{ [FRAME_ESCAPE_SHELL_ATTRIBUTE]: "" }}
       className={className}
     />
   ) : props.htmlRender ? (
@@ -433,8 +440,7 @@ export function HtmlRenderDocument(props: {
         document.activeElement !== frameRef.current
       )
         return;
-      if (event.data?.jsonrpc === "2.0" && event.data?.method === "ui/notifications/report-escape")
-        onEscape();
+      if (isFrameEscapeReport(event.data)) onEscape();
     };
     window.addEventListener("message", escape);
     return () => window.removeEventListener("message", escape);
@@ -458,6 +464,8 @@ export function HtmlRenderDocument(props: {
       ref={frameRef}
       src={src}
       title={props.title}
+      // This frame's own Escape closes it; the viewer around it leaves the report alone.
+      {...(onEscape ? { [FRAME_ESCAPE_OWN_ATTRIBUTE]: "" } : {})}
       // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
       sandbox="allow-scripts allow-forms"
       // Only a stage frame, shown full size after the reader asked for it, may play

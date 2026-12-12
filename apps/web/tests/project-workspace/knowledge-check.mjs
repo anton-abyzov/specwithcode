@@ -103,7 +103,7 @@ try {
   {
     const { page, card, errors } = await openCard("old", { width: 1440, height: 1000 });
     await card
-      .getByText("Update SpecWithCode on Development Mac to see this project's knowledge.", {
+      .getByText("Update Persi on Development Mac to see this project's knowledge.", {
         exact: true,
       })
       .waitFor();

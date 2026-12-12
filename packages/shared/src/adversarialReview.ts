@@ -24,6 +24,7 @@ import {
   providersForModel,
   trackAlternate,
   trackStartEffort,
+  withRunnableTrackOptions,
   withTrackEffort,
 } from "./modelTracks.ts";
 import { type ModelFamily, modelFamily } from "./fallbackOptions.ts";
@@ -203,9 +204,11 @@ export function reviewerOrderGroups(input: {
         input.providers,
       );
       if (listed.has(fallbackSelectionKey(alternate))) continue;
-      if (claim(alternate)) alternates.push(alternate);
+      if (claim(alternate)) alternates.push(withRunnableTrackOptions(alternate, input.providers));
     }
-    groups.push({ primary: entry, alternates });
+    // The row's Ultracode and speed go only where the model that runs offers them (1807).
+    // Alternates are taken from the saved entry, so another account keeps a speed it lists.
+    groups.push({ primary: withRunnableTrackOptions(entry, input.providers), alternates });
   }
   return groups;
 }
@@ -472,6 +475,37 @@ export const ADVERSARIAL_REVIEW_TITLE_PREFIX = "Adversarial review:";
 /** Whether a thread is an adversarial review thread, by its title. */
 export function isAdversarialReviewThreadTitle(title: string): boolean {
   return title.startsWith(ADVERSARIAL_REVIEW_TITLE_PREFIX);
+}
+
+/**
+ * Whether a thread is a review of other work. The stored marks come first and
+ * a rename changes none of them: `reviewOf` on a review the app started, the
+ * reviewer lock on a review handed out with `delegate_task`, and the review
+ * task class on such a child whose reviewer has no known family. The title
+ * prefix is read for review threads made before the marks existed.
+ */
+export function isReviewThread(thread: {
+  readonly title: string;
+  readonly reviewOf?: unknown;
+  readonly routing?:
+    | {
+        readonly taskClass?: string | null | undefined;
+        readonly reviewFamily?: unknown;
+        readonly reviewAuthorFamily?: unknown;
+      }
+    | null
+    | undefined;
+  readonly lineage?: { readonly relationshipToParent?: string | null | undefined } | undefined;
+}): boolean {
+  return (
+    thread.reviewOf !== undefined ||
+    thread.routing?.reviewFamily !== undefined ||
+    thread.routing?.reviewAuthorFamily !== undefined ||
+    // An Auto-routed thread a person started may be classed "review" too; only a child counts.
+    (thread.lineage?.relationshipToParent === "subagent" &&
+      thread.routing?.taskClass === "review") ||
+    isAdversarialReviewThreadTitle(thread.title)
+  );
 }
 
 export interface ThreadReviewState {

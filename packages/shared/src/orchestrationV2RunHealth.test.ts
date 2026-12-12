@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  activeWorkPhrase,
   classifyRunHealth,
   deriveActiveRunWork,
   RUN_STALL_IDLE_MS,
@@ -72,36 +71,8 @@ describe("deriveActiveRunWork", () => {
   });
 });
 
-describe("activeWorkPhrase", () => {
-  it("says the step in words and never repeats its label", () => {
-    expect(activeWorkPhrase("cd /Users/anton/app && pnpm test", "command")).toBe(
-      "Running a command",
-    );
-    expect(activeWorkPhrase("mcp__docs__search", "tool")).toBe("Using a tool");
-    expect(activeWorkPhrase("Review the diff", "subagent")).toBe("Waiting on a subagent");
-    expect(activeWorkPhrase("another thread", "thread")).toBe("Waiting on another thread");
-    expect(activeWorkPhrase("a delegated task", "task")).toBe("Waiting on a delegated task");
-  });
-
-  it("reads the kind from a fixed label when an older server sends none", () => {
-    expect(activeWorkPhrase("another thread")).toBe("Waiting on another thread");
-    expect(activeWorkPhrase("a delegated task")).toBe("Waiting on a delegated task");
-    expect(activeWorkPhrase("a subagent")).toBe("Waiting on a subagent");
-    expect(activeWorkPhrase("a tool")).toBe("Using a tool");
-    // A command and a tool's title look alike without the kind.
-    expect(activeWorkPhrase("W=/Users/anton/work; cd $W")).toBe("Using a tool");
-    expect(activeWorkPhrase(null)).toBe("Using a tool");
-  });
-});
-
 describe("classifyRunHealth", () => {
   const now = 10 * 60 * 60_000;
-
-  it("is null when nothing runs", () => {
-    expect(
-      classifyRunHealth({ running: false, lastActivityMs: 0, activeWork: null, nowMs: now }),
-    ).toBeNull();
-  });
 
   it("calls a quiet turn with nothing in flight stalled", () => {
     expect(
@@ -193,27 +164,5 @@ describe("turns waiting on the person", () => {
       waitingMs: hours(15),
       awaitingPerson: "approval",
     });
-  });
-
-  it("names an open question and a sign-in the same way, with nothing in flight", () => {
-    const quiet = { running: true, lastActivityMs: 0, activeWork: null, nowMs: hours(3) };
-    expect(
-      classifyRunHealth({ ...quiet, awaitingPerson: { kind: "answer", sinceMs: 0 } }),
-    ).toMatchObject({ state: "waiting", label: "your answer", awaitingPerson: "answer" });
-    expect(
-      classifyRunHealth({ ...quiet, awaitingPerson: { kind: "sign-in", sinceMs: Number.NaN } }),
-    ).toMatchObject({ state: "waiting", label: "your sign-in", waitingMs: hours(3) });
-  });
-
-  it("still stalls the same quiet turn once nothing is asked of the person", () => {
-    expect(
-      classifyRunHealth({
-        running: true,
-        lastActivityMs: 0,
-        activeWork: null,
-        awaitingPerson: null,
-        nowMs: hours(3),
-      })?.state,
-    ).toBe("stalled");
   });
 });

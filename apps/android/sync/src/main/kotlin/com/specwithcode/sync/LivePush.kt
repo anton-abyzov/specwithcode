@@ -27,6 +27,8 @@ data class ConnectDevice(
     val model: String? = null,
     /** False in builds without a Firebase configuration: they register without a token. */
     val canReceivePushes: Boolean = false,
+    /** Shared by every install on this phone; groups rows in "Your phones". Null when unknown. */
+    val phoneIdentity: String? = null,
 )
 
 /**
@@ -175,6 +177,7 @@ suspend fun LiveEngine.connectRegisterThisPhone() {
                 pushToken = token,
                 model = device.model,
                 bundleId = device.bundleId,
+                phoneIdentity = device.phoneIdentity,
             )
             // Counted as sent before it is: the relay may store it even if its answer is lost.
             if (token != null) runtime.push.tokenOnRelay = true

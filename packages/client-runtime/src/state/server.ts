@@ -48,12 +48,16 @@ import {
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createModsEnvironmentAtoms } from "./mods.ts";
+import { createOpenModelEnvironmentAtoms } from "./openModels.ts";
+import { createStorageCleanupCommands } from "./storageCleanup.ts";
+import { createSlackEnvironmentAtoms } from "./slack.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import {
   applyServerConfigProjection,
+  makeBoundedServerConfigChannel,
+  stripServerConfigForCache,
   withCopilotProviderIcons,
   type ServerConfigProjection,
-  withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
 
 // Exported server state includes this type in its inferred public return type.
@@ -365,48 +369,51 @@ export interface ServerConfigSubscriptionOptions {
   readonly usageLimitsCommand?: boolean;
 }
 
+const boundedServerConfigStreams = new WeakMap<
+  SubscriptionRef.SubscriptionRef<Option.Option<ServerConfigProjection>>,
+  Stream.Stream<ServerConfigProjection>
+>();
+
+export const boundedServerConfigChanges = (
+  state: SubscriptionRef.SubscriptionRef<Option.Option<ServerConfigProjection>>,
+): Stream.Stream<ServerConfigProjection> => boundedServerConfigStreams.get(state) ?? Stream.empty;
+
 export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConfigState.make")(
   function* (subscription: ServerConfigSubscriptionOptions) {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const cache = yield* Persistence.EnvironmentCacheStore;
     const environmentId = supervisor.target.environmentId;
-    const cachedConfig = yield* cache.loadServerConfig(environmentId).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not load cached server configuration.").pipe(
-          Effect.annotateLogs({
-            environmentId,
-            ...safeErrorLogAttributes(error),
-          }),
-          Effect.as(Option.none<ServerConfig>()),
+    const cachedConfig = yield* cache
+      .loadServerConfig(environmentId)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not load cached server configuration.").pipe(
+            Effect.annotateLogs({ environmentId, ...safeErrorLogAttributes(error) }),
+            Effect.as(Option.none<ServerConfig>()),
+          ),
         ),
-      ),
-    );
-    const state = yield* SubscriptionRef.make<Option.Option<ServerConfigProjection>>(
-      // Stripped on load as well as on save: a cache written by an earlier
-      // build can still carry published themes.
-      Option.map(cachedConfig, (cached) => {
-        const config = withCopilotProviderIcons(withoutEnvironmentThemes(cached));
-        return {
-          config,
-          latestEvent: cachedConfigSnapshotEvent(config),
-          source: "cache" as const,
-        };
-      }),
-    );
+      );
+    // Stripped on load as well as on save: caches written by earlier builds can
+    // still carry published themes or ephemeral workspace snapshots.
+    const initialProjection = Option.map(cachedConfig, (cached) => {
+      const config = withCopilotProviderIcons(stripServerConfigForCache(cached));
+      return { config, latestEvent: cachedConfigSnapshotEvent(config), source: "cache" as const };
+    });
+    const state =
+      yield* SubscriptionRef.make<Option.Option<ServerConfigProjection>>(initialProjection);
+    const channel = yield* makeBoundedServerConfigChannel(initialProjection);
+    boundedServerConfigStreams.set(state, channel.changes);
     const persistence = yield* Queue.sliding<ServerConfig>(1);
     const pendingPersistence = yield* Ref.make<Option.Option<ServerConfig>>(Option.none());
 
     const persist = Effect.fn("EnvironmentServerConfigState.persist")(function* (
       config: ServerConfig,
     ) {
-      return yield* cache.saveServerConfig(environmentId, withoutEnvironmentThemes(config)).pipe(
+      return yield* cache.saveServerConfig(environmentId, stripServerConfigForCache(config)).pipe(
         Effect.as(true),
         Effect.catch((error) =>
           Effect.logWarning("Could not persist cached server configuration.").pipe(
-            Effect.annotateLogs({
-              environmentId,
-              ...safeErrorLogAttributes(error),
-            }),
+            Effect.annotateLogs({ environmentId, ...safeErrorLogAttributes(error) }),
             Effect.as(false),
           ),
         ),
@@ -416,9 +423,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     const persistPending = Effect.fn("EnvironmentServerConfigState.persistPending")(function* (
       config: ServerConfig,
     ) {
-      if (!(yield* persist(config))) {
-        return;
-      }
+      if (!(yield* persist(config))) return;
       yield* Ref.update(pendingPersistence, (pending) =>
         Option.isSome(pending) && pending.value === config ? Option.none() : pending,
       );
@@ -445,12 +450,12 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       Stream.runForEach((event) =>
         Effect.gen(function* () {
           const next = applyServerConfigProjection(yield* SubscriptionRef.get(state), event);
-          if (Option.isNone(next)) {
-            return;
-          }
-          yield* Ref.set(pendingPersistence, Option.some(next.value.config));
+          if (Option.isNone(next)) return;
+          const cacheable = stripServerConfigForCache(next.value.config);
+          yield* Ref.set(pendingPersistence, Option.some(cacheable));
           yield* SubscriptionRef.set(state, next);
-          yield* Queue.offer(persistence, next.value.config);
+          yield* channel.publish(next.value);
+          yield* Queue.offer(persistence, cacheable);
         }),
       ),
       Effect.forkScoped,
@@ -467,18 +472,7 @@ function serverConfigStateChanges(
   return followStreamInEnvironment(
     environmentId,
     Stream.unwrap(
-      makeEnvironmentServerConfigState(subscription).pipe(
-        Effect.map((state) =>
-          SubscriptionRef.changes(state).pipe(
-            Stream.filterMap((projection) =>
-              Option.match(projection, {
-                onNone: () => Result.failVoid,
-                onSome: (value) => Result.succeed(value),
-              }),
-            ),
-          ),
-        ),
-      ),
+      makeEnvironmentServerConfigState(subscription).pipe(Effect.map(boundedServerConfigChanges)),
     ),
   );
 }
@@ -1217,6 +1211,8 @@ export function createServerEnvironmentAtoms<R, E>(
       },
     }),
     ...createModsEnvironmentAtoms(runtime),
+    ...createOpenModelEnvironmentAtoms(runtime),
+    ...createSlackEnvironmentAtoms(runtime),
     /** The Telegram channel on this host; the bot token never comes back. */
     telegramChannelStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:telegram-channel:status",
@@ -1266,6 +1262,10 @@ export function createServerEnvironmentAtoms<R, E>(
     setGoogleAccountLabel: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:google-account:set-label",
       tag: WS_METHODS.googleAccountSetLabel,
+    }),
+    openGoogleDrivePicker: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:google-account:drive-picker",
+      tag: WS_METHODS.googleAccountDrivePicker,
     }),
     updateProvider: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:update-provider",
@@ -1470,16 +1470,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverCleanOldAppVersions,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
-    getStorageCleanupPlan: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:get-storage-cleanup-plan",
-      tag: WS_METHODS.serverGetStorageCleanupPlan,
-      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
-    runStorageCleanup: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:run-storage-cleanup",
-      tag: WS_METHODS.serverRunStorageCleanup,
-      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
+    ...createStorageCleanupCommands(runtime),
     retryResourceTelemetry: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:retry-resource-telemetry",
       tag: WS_METHODS.serverRetryResourceTelemetry,

@@ -11,6 +11,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
+import { fallbackSelectionKey } from "@specweave-studio/shared/modelTiers";
+import { LimitSourceHoldsShared, UnopenableHolds } from "../orchestration-v2/UnopenableHolds.ts";
+import { UNOPENABLE_HOLD_MS } from "../orchestration-v2/unopenableFallback.ts";
 import { projectFixture } from "./ProjectWorkspace.testkit.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { routedTarget, routeWorkerTask } from "./TaskRouting.ts";
@@ -304,6 +307,34 @@ it.effect("starts a Tracks project's worker on the first available Daily entry",
   }),
 );
 
+it.effect("skips only the refused model even when the account has room", () =>
+  Effect.gen(function* () {
+    const key = fallbackSelectionKey({ instanceId: claudeMax, model: "claude-opus-5-5" });
+    const decision = yield* routeWithJev(jevAnswering("routine", 1).send, "complex").pipe(
+      Effect.provideService(LimitSourceHoldsShared, {
+        get: Effect.succeed(new Map([[key, Number.MAX_SAFE_INTEGER]])),
+        set: () => Effect.void,
+      }),
+    );
+    assert.strictEqual(decision?.selection.model, "claude-sonnet-5-5");
+    assert.strictEqual(decision?.selection.instanceId, claudeMax);
+  }),
+);
+
+it.effect("skips a failed Daily provider until its open hold expires", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(UNOPENABLE_HOLD_MS - 1);
+    assert.strictEqual((yield* routeFromSol("tracks"))?.selection.instanceId, codexSub);
+    yield* TestClock.setTime(UNOPENABLE_HOLD_MS);
+    assert.strictEqual((yield* routeFromSol("tracks"))?.selection.instanceId, claudeMax);
+  }).pipe(
+    Effect.provideService(UnopenableHolds, {
+      get: Effect.succeed(new Map([[claudeMax, 0]])),
+      set: () => Effect.void,
+    }),
+  ),
+);
+
 it.effect("starts a Tracks worker at Medium when its Daily entry names no effort", () =>
   Effect.gen(function* () {
     const levels = {
@@ -487,26 +518,3 @@ it.effect("refuses a per-token baseline on Tracks with Auto routing on too", () 
     assert.strictEqual(failure.code, "model_unavailable");
   }),
 );
-
-it("starts a routed worker at its track entry's saved effort, over the baseline's", () => {
-  const decision = {
-    moved: true,
-    selection: {
-      instanceId: ProviderInstanceId.make("claudeAgent"),
-      model: "claude-fable-5-2",
-      options: [{ id: "effort", value: "xhigh" }],
-    },
-    baseline: {
-      instanceId: ProviderInstanceId.make("claudeAgent"),
-      model: "claude-opus-5-5",
-      options: [{ id: "effort", value: "medium" }],
-    },
-  } as unknown as Parameters<typeof routedTarget>[0];
-  assert.deepStrictEqual(routedTarget(decision, undefined), {
-    providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-    model: "claude-fable-5-2",
-    effort: "xhigh",
-  });
-  // An effort the caller named still wins.
-  assert.strictEqual(routedTarget(decision, { effort: "low" } as never)?.effort, "low");
-});

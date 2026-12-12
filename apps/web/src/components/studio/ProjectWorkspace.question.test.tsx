@@ -55,18 +55,6 @@ const send = () =>
   act(async () => container.querySelector<HTMLButtonElement>("button.sws-send")!.click());
 
 describe("answering the coordinator's question from the message box", () => {
-  it("shows the question above the box, named as the coordinator's", async () => {
-    ask();
-    await render();
-    const card = container.querySelector("[data-coordinator-question]")!;
-    expect(card.getAttribute("aria-label")).toBe("Question from the coordinator");
-    expect(card.textContent).toContain("Coordinator asks");
-    expect(card.textContent).toContain("Which repository binding should the app use?");
-    expect(container.querySelector("label[for='project-prompt']")!.textContent).toBe(
-      "Your answer to the coordinator's question",
-    );
-  });
-
   it("sends what was typed and pasted as the answer, in chat", async () => {
     ask();
     await render();
@@ -232,15 +220,7 @@ it("removes an answered restored question on reconnect and preserves a different
   );
 });
 
-it("shows the actual coordinator question in attention instead of a circular instruction", async () => {
-  ask();
-  state.shells = state.shells.map((s) => ({ ...s, hasPendingUserInput: true }));
-  await render();
-  expect(container.textContent).not.toContain("The coordinator asked you a question.");
-  expect(container.textContent).toContain("Which repository binding should the app use?");
-});
-
-it.each(["live", "cached", "synchronizing"])(
+it.each(["live", "cached"])(
   "reconciles an obsolete question only from authoritative %s details",
   async (status) => {
     state.detailStatus = status;
@@ -251,6 +231,32 @@ it.each(["live", "cached", "synchronizing"])(
       expect(state.shellRefresh).toHaveBeenCalledOnce();
     } else {
       expect(state.shellRefresh).not.toHaveBeenCalled();
+      // Not yet known either way: it says so and offers nothing to open.
+      const notice = container.querySelector('[data-coordinator-attention="input"]');
+      expect(notice?.textContent).toContain("The coordinator asked you a question. Loading it…");
+      expect(notice?.querySelector("button")).toBeNull();
     }
   },
 );
+
+it("loads a question whose card current detail lacks, instead of opening an empty list", async () => {
+  // The request is pending on the host, but its card is not in this window (1676).
+  ask();
+  state.turnItems = [];
+  state.shells = state.shells.map((s) => ({ ...s, hasPendingUserInput: true }));
+  await render();
+  const notice = container.querySelector('[data-coordinator-attention="input"]');
+  expect(notice?.textContent).toContain("but it did not load here");
+  expect(container.textContent).not.toContain("Answer the coordinator");
+  expect(state.shellRefresh).not.toHaveBeenCalled();
+  await act(async () => notice!.querySelector("button")!.click());
+  expect(state.detailReload).toHaveBeenCalledOnce();
+  expect(container.querySelector("[data-coordinator-review]")).toBeNull();
+  // The card arrives: the page shows the question itself.
+  ask();
+  await render();
+  expect(container.querySelector('[data-coordinator-attention="input"]')).toBeNull();
+  expect(container.querySelector("[data-coordinator-question]")?.textContent).toContain(
+    "Which repository binding should the app use?",
+  );
+});

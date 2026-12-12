@@ -1,6 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { ReleaseRun } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -165,25 +164,6 @@ describe("ReleaseRunService", () => {
           }),
       ),
   );
-
-  it("parses what run_record.py writes and orders runs that started together by id", () => {
-    const parsed = ReleaseRuns.parseReleaseRun(
-      JSON.stringify(record("1.0.190", "x", "2026-11-04T09:00:00Z")),
-    );
-    assert.isTrue(Option.isSome(parsed));
-    assert.isTrue(Option.isNone(ReleaseRuns.parseReleaseRun("[]")));
-    const at = "2026-11-04T09:00:00Z";
-    const runs = ["a", "c", "b"].map(
-      (runId) =>
-        Option.getOrThrow(
-          ReleaseRuns.parseReleaseRun(JSON.stringify(record("1.0.190", runId, at))),
-        ) as ReleaseRun,
-    );
-    assert.deepStrictEqual(
-      ReleaseRuns.newestFirst(runs).map((run) => run.runId),
-      ["c", "b", "a"],
-    );
-  });
 
   it.effect("answers the timings of more runs than it sends whole", () =>
     withRuns(

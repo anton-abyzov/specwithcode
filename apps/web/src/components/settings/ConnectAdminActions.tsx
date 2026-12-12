@@ -131,7 +131,7 @@ function ChangeForm({
             "The machine loses its Connect link, its credentials and its tunnel. The account can link it again from that machine.",
           )
         : tx(
-            "The phone is signed out of SpecWithCode Connect, and the account's machines stop accepting its keys.",
+            "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.",
           );
   const confirm =
     change.kind === "limit"

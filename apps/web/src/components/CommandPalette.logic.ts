@@ -71,7 +71,7 @@ export type CommandPaletteUiAction =
       readonly linkedThreads?: CommandPaletteLinkedThreads;
     }
   | { readonly _tag: "OpenAddProject"; readonly environmentId?: EnvironmentId }
-  // `aideEnabled` false (Settings → General) leaves the palette as it is: no setup.
+  // `aideEnabled` false (Settings → Persi) leaves the palette as it is: no setup.
   | { readonly _tag: "OpenNewAssistant"; readonly aideEnabled: boolean }
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenChangeTheme" }
@@ -127,7 +127,7 @@ export function reduceCommandPaletteUiState(
 
 /**
  * Whether the palette offers to set up a personal assistant: only while it is on, a
- * machine can hold one and this machine has none yet. Once it has one, the Percy entry
+ * machine can hold one and this machine has none yet. Once it has one, the Persi entry
  * opens it instead.
  */
 export function personalAssistantActionOffered(input: {
@@ -160,7 +160,7 @@ interface PaletteAssistantCandidate {
 }
 
 /**
- * The palette's Percy entries: each machine's own assistant, this machine's first. An
+ * The palette's Persi entries: each machine's own assistant, this machine's first. An
  * archived assistant or a duplicate from before one assistant per machine is left out;
  * the sidebar still lists those.
  */
@@ -211,6 +211,12 @@ export interface CommandPaletteItem {
   readonly shortcutCommand?: KeybindingCommand;
   /** Sorts after every other match in its group; see `SettingsSearchItem.secondary`. */
   readonly secondary?: boolean;
+  /**
+   * Set when the current query reaches this item by meaning (a spoken
+   * sentence, a paraphrase, a server content match) rather than by its words:
+   * the item is listed even without every query word, below word matches.
+   */
+  readonly meaningRank?: number;
 }
 
 export interface CommandPaletteActionItem extends CommandPaletteItem {
@@ -520,6 +526,7 @@ export function filterCommandPaletteGroups(input: {
   isInSubmenu: boolean;
   projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
   settingsSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
+  settingsSearchPreFiltered?: boolean;
   threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
 }): CommandPaletteGroup[] {
   const isActionsFilter = input.query.startsWith(">");
@@ -570,10 +577,28 @@ export function filterCommandPaletteGroups(input: {
   }
 
   return searchableGroups.flatMap((group) => {
+    if (group.value === "settings-search" && input.settingsSearchPreFiltered) {
+      const items = group.items
+        .map((item, index) => ({ item, index }))
+        .toSorted(
+          (left, right) =>
+            Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
+            left.index - right.index,
+        )
+        .map((entry) => entry.item);
+
+      if (items.length === 0) {
+        return [];
+      }
+
+      return [{ value: group.value, label: group.label, items }];
+    }
+
     const items = Arr.filterMap(group.items, (item, index) => {
       const haystack = normalizeSearchText(item.searchTerms.join(" "));
       if (!queryTokens.every((token) => haystack.includes(token))) {
-        return Result.failVoid;
+        if (item.meaningRank === undefined) return Result.failVoid;
+        return Result.succeed({ item, index, rank: item.meaningRank });
       }
 
       return Result.succeed({
@@ -702,7 +727,7 @@ export function buildRootGroups(input: {
   projectItems: ReadonlyArray<CommandPaletteActionItem>;
   actionItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
   recentThreadItems: ReadonlyArray<CommandPaletteActionItem>;
-  /** Percy's own entry, apart from projects. */
+  /** Persi's own entry, apart from projects. */
   assistantItems?: ReadonlyArray<CommandPaletteActionItem> | undefined;
 }): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
@@ -717,7 +742,7 @@ export function buildRootGroups(input: {
     groups.push({ value: "actions", label: "Actions", items: input.actionItems });
   }
   if (input.assistantItems && input.assistantItems.length > 0) {
-    groups.push({ value: "assistant", label: "Percy", items: input.assistantItems });
+    groups.push({ value: "assistant", label: "Persi", items: input.assistantItems });
   }
   if (input.recentThreadItems.length > 0) {
     groups.push({

@@ -154,13 +154,14 @@ public struct MachineHTTP: Sendable {
 
   /// Posts bytes to a signed URL the machine issued. The token in the path is the
   /// credential, so this works on any route: LAN, Tailscale or a Connect tunnel.
-  public func uploadSigned(_ body: Data, contentType: String, relativeURL: String, at httpBase: URL, timeout: Duration = .seconds(120)) async throws {
+  @discardableResult
+  public func uploadSigned(_ body: Data, contentType: String, relativeURL: String, at httpBase: URL, timeout: Duration = .seconds(120)) async throws -> Data {
     guard relativeURL.hasPrefix("/"), !relativeURL.hasPrefix("//") else { throw TransportError.invalidAddress(relativeURL) }
     var request = try makeRequest(httpBase, relativeURL, timeout: timeout)
     request.httpMethod = "POST"
     request.setValue(contentType, forHTTPHeaderField: "Content-Type")
     request.httpBody = body
-    _ = try await perform(request, timeout: timeout, authenticated: false)
+    return try await perform(request, timeout: timeout, authenticated: false)
   }
 
   public func websocketTicket(token: String, at httpBase: URL) async throws -> WebSocketTicket {
@@ -172,7 +173,7 @@ public struct MachineHTTP: Sendable {
     return WebSocketTicket(ticket: body.ticket, expiresAt: body.expiresAt.flatMap(WireCoding.parseDate))
   }
 
-  /// Spends a one-time SpecWithCode Connect credential. The machine accepts
+  /// Spends a one-time Persi Connect credential. The machine accepts
   /// it only with a DPoP proof from the key the relay bound it to, and the
   /// token it returns is bound to the same key.
   public func redeemConnectCredential(_ credential: String, at httpBase: URL, clientLabel: String, key: any DpopKey) async throws -> TokenGrant {
@@ -284,7 +285,7 @@ public struct MachineHTTP: Sendable {
         let code = body?.approvalCode ?? ""
         throw TransportError.awaitingApproval(
           code: code,
-          message: body?.teamRulesMessage ?? "Open SpecWithCode on the computer and type this code: \(code)"
+          message: body?.teamRulesMessage ?? "Open Persi on the computer and type this code: \(code)"
         )
       }
       // Team rules said no: the credential is fine, so this is never "pair again".

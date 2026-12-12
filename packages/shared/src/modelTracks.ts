@@ -487,6 +487,20 @@ export function withRunnableTrackUltracode<S extends ModelSelection>(
 }
 
 /**
+ * A selection as it runs on its own model and account: Ultracode and Codex
+ * speed stay only where that model offers them. A reviewer picked from the
+ * Review order, a review continued after a limit, and a fallback onto another
+ * account of the same harness all carry options chosen for another account
+ * (1807); the other options are left as they are.
+ */
+export function withRunnableTrackOptions<S extends ModelSelection>(
+  selection: S,
+  providers: ReadonlyArray<ServerProvider>,
+): S {
+  return withRunnableTrackUltracode(fitCodexSpeed(selection, providers), providers);
+}
+
+/**
  * A launch selection without an Ultracode it took from a track row: an entry's
  * option on a model that cannot run it, or a launch the rows do not apply to
  * (a routine's own thread). An explicit `false` is kept.

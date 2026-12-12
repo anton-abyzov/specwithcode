@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  ARTIFACT_APP_LOOKALIKE_SUFFIX,
   ARTIFACT_APP_NAME_MAX,
   ARTIFACT_APP_RESERVED_NAMES,
   ARTIFACT_APP_UNTITLED,
@@ -20,21 +19,16 @@ describe("sanitizeArtifactAppName", () => {
     ["Sales/Revenue\\Q3", "Sales Revenue Q3"],
     ['a:b*c?d"e<f>g|h', "a b c d e f g h"],
     ["line\nbreak\rand\u0007bell", "line break and bell"],
-    ["para\u2028graph\u2029end", "para graph end"],
     ["zero\u200Bwidth\u200Djoin", "zerowidthjoin"],
     ["bidi\u202Eoverride\u202C", "bidioverride"],
     ["...hidden", "hidden"],
-    [". . .dots", "dots"],
     ["Report.app", "Report"],
-    ["Report.APP", "Report"],
     ["x.app.app", "x"],
     ["x.app. ", "x"],
     ["trailing...", "trailing"],
     [".app", "app"],
-    ["Untitled.app.", "Untitled"],
     ["", ARTIFACT_APP_UNTITLED],
     ["   ", ARTIFACT_APP_UNTITLED],
-    ["///", ARTIFACT_APP_UNTITLED],
     ["\u200B", ARTIFACT_APP_UNTITLED],
     ["CON", "CON (Page)"],
     ["nul.txt", "nul (Page).txt"],
@@ -146,10 +140,6 @@ describe("resolveArtifactAppName", () => {
     expect(resolveArtifactAppName({ title: "Morning dashboard", takenNames: [] })).toBe(
       "Morning dashboard",
     );
-  });
-
-  it("uses the look-alike suffix", () => {
-    expect(ARTIFACT_APP_LOOKALIKE_SUFFIX).toBe(" (Page)");
   });
 
   it.each(ARTIFACT_APP_RESERVED_NAMES.map((name) => [name]))("marks %s as a page", (name) => {

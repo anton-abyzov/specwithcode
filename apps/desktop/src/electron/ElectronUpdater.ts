@@ -13,6 +13,7 @@ import {
   readRunningExecutableLink,
   relaunchIntoReplacedInstall,
 } from "../updates/replacedInstall.ts";
+import { startUpdateRelaunchGuard } from "../updates/macUpdateRelaunchGuard.ts";
 import {
   type DebUpdaterInstall,
   isDebInstall,
@@ -170,6 +171,24 @@ export function silentDebInstallReady(
   return typeof file === "string" && readiness(file) === "ready";
 }
 
+// Squirrel.Mac cannot relaunch an update that renamed the bundle; a guard
+// opens the installed app if it is not back after a grace period. The install
+// goes ahead whatever happens to the guard.
+const startRelaunchGuard = (isForceRunAfter: boolean): void => {
+  try {
+    startUpdateRelaunchGuard({
+      platform: HostProcessPlatform.defaultValue(),
+      isPackaged: electronApp.isPackaged,
+      execPath: process.execPath,
+      isForceRunAfter,
+      pid: process.pid,
+      workDir: electronApp.getPath("userData"),
+    });
+  } catch {
+    // Without the guard the install still runs; only a broken relaunch stays unrepaired.
+  }
+};
+
 const makeService = (
   trackStaging: () => void,
   installReady: () => boolean,
@@ -256,7 +275,11 @@ const makeService = (
                 electronApp.quit();
               },
             });
-            if (!relaunched) autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+            if (!relaunched) {
+              autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
+              // Only once the install was handed over; it throws before quitting otherwise.
+              startRelaunchGuard(isForceRunAfter);
+            }
           },
           catch: (cause) =>
             new ElectronUpdaterQuitAndInstallError({

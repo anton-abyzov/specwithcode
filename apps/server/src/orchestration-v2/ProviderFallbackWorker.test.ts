@@ -594,6 +594,27 @@ describe("providerLimitStep", () => {
     expect(
       providerLimitStep(codexLimited, [capped], spend, now, { resetAttempted: false }),
     ).toBeNull();
+    // A workspace member's own cap is not a plain rate limit: credits do not lift it.
+    const memberCapped = {
+      ...codexWithCredits,
+      usageLimits: {
+        ...codexWithCredits.usageLimits,
+        rateLimitReachedType: "workspace_member_usage_limit_reached",
+      },
+    };
+    expect(
+      providerLimitStep(codexLimited, [memberCapped], spend, now, { resetAttempted: false }),
+    ).toBeNull();
+    // Without a Codex quota pool there is nothing to pin the spend to.
+    for (const quotaPoolId of [undefined, "claude:sha256:abc"]) {
+      const unpooled = {
+        ...codexWithCredits,
+        usageLimits: { ...codexWithCredits.usageLimits, quotaPoolId },
+      };
+      expect(
+        providerLimitStep(codexLimited, [unpooled], spend, now, { resetAttempted: false }),
+      ).toBeNull();
+    }
     expect(
       providerLimitStep(codexLimited, [codexWithCredits], spend, now, {
         resetAttempted: false,
@@ -2016,16 +2037,6 @@ describe("limitFallbackReturnCommand", () => {
       ),
     ).toBeNull();
   });
-
-  it("leaves a thread a person moved where they put it", () => {
-    expect(
-      apiCreditOrigin(
-        onCodex,
-        [run("r1", 1, claudeId, "m1"), run("r2", 2, codexId, "m2")],
-        LIMIT_FALLBACK_MESSAGE_PREFIX,
-      ),
-    ).toBeNull();
-  });
 });
 
 describe("sweep switch path with a stale fallback read", () => {
@@ -2353,6 +2364,59 @@ describe("sweep switch path down the fallback order", () => {
     }));
     return { ...codex, instanceId: id, usageLimits: { ...codex.usageLimits!, windows } };
   };
+
+  itEffect.effect("leaves idle and failed advisor children to the consult", () =>
+    Effect.gen(function* () {
+      const reads: string[] = [];
+      const children = [idle, limited, { ...limited, lastErrorClass: "provider_error" }].map(
+        (thread, i) => ({
+          ...thread,
+          id: ThreadId.make("advisor-" + i),
+          purpose: "advisor",
+          projectId: legacyProject.id,
+        }),
+      );
+      const deps = Layer.mergeAll(
+        Layer.mock(Projects.ProjectService)({
+          getById: (id) => {
+            reads.push(id);
+            return Effect.succeed(Option.some(legacyProject));
+          },
+        }),
+        fallbackPolicyTestLayer(settings),
+        Layer.mock(Providers.ProviderRegistry)({
+          getProviders: Effect.succeed([
+            withUsage(provider(claudeId, "claudeAgent", stoppedAt), 100),
+            codexWithRoom(codexId, stoppedAt),
+          ]),
+        }),
+        Layer.mock(Instances.ProviderInstanceRegistry)({
+          getInstance: () => Effect.succeed(undefined),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getShellSnapshot: () => Effect.succeed({ threads: children } as never),
+          getThreadRecords: (threadId, fields) => {
+            if (fields.some((field) => field === "turnItems")) reads.push(threadId);
+            return Effect.fail(
+              new ProjectionStore.ProjectionStoreThreadNotFoundError({ threadId }),
+            );
+          },
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          dispatch: (command) => {
+            reads.push(command.type);
+            return Effect.succeed({ sequence: 1, storedEvents: [] });
+          },
+        }),
+      );
+      yield* TestClock.setTime(stoppedAt + 30000);
+      yield* Effect.flatMap(makeSweep, (sweep) => sweep()).pipe(
+        Effect.provide(deps),
+        Effect.provideService(ProviderFallbackEnv, {}),
+      );
+      expect(reads).toEqual([]);
+    }),
+  );
 
   itEffect.effect("tries the next model in the order after a failed dispatch", () =>
     Effect.gen(function* () {

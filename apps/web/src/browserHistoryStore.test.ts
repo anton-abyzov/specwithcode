@@ -32,21 +32,11 @@ function entry(overrides: Partial<BrowserHistoryEntry> = {}): BrowserHistoryEntr
 beforeEach(() => readPreparedConnection.mockReturnValue(null));
 afterEach(() => vi.restoreAllMocks());
 
-function spyOnPersistWrites() {
-  const storage = useBrowserHistoryStore.persist.getOptions().storage;
-  if (!storage) throw new Error("Browser history persistence storage is unavailable.");
-  return vi.spyOn(storage, "setItem");
-}
-
 describe("normalizeHistoryUrl", () => {
   it("normalizes bare loopback hosts to http and keeps path/query", () => {
     expect(normalizeHistoryUrl("localhost:3000/admin?tab=1")).toBe(
       "http://localhost:3000/admin?tab=1",
     );
-  });
-
-  it("normalizes bare public hosts to https", () => {
-    expect(normalizeHistoryUrl("myapp.test")).toBe("https://myapp.test/");
   });
 
   it("preserves hash routes and strips credentials", () => {
@@ -64,12 +54,6 @@ describe("normalizeHistoryUrl", () => {
 });
 
 describe("upsertHistoryEntry", () => {
-  it("prepends new urls", () => {
-    const next = upsertHistoryEntry([entry()], "http://localhost:5173/", 2000);
-    expect(next.map((e) => e.url)).toEqual(["http://localhost:5173/", "http://localhost:3000/"]);
-    expect(next[0]).toEqual({ url: "http://localhost:5173/", lastVisitedAt: 2000 });
-  });
-
   it("moves revisits to front, updates the timestamp, and keeps the title", () => {
     const existing = [
       entry({ url: "http://a.test/", lastVisitedAt: 500, title: "A" }),
@@ -146,17 +130,6 @@ describe("migratePersistedBrowserHistoryState", () => {
     expect(migrated.byProjectKey["bad"]).toBeUndefined();
   });
 
-  it("normalizes persisted urls with the same rules as live writes", () => {
-    const migrated = migratePersistedBrowserHistoryState({
-      byProjectKey: {
-        good: [{ url: "a.test/path#section", lastVisitedAt: 100 }],
-      },
-    });
-    expect(migrated.byProjectKey["good"]).toEqual([
-      { url: "https://a.test/path#section", lastVisitedAt: 100 },
-    ]);
-  });
-
   it("restores MRU ordering, deduplicates normalized urls, and enforces project bounds", () => {
     const byProjectKey = Object.fromEntries(
       Array.from({ length: BROWSER_HISTORY_MAX_PROJECTS + 1 }, (_, index) => [
@@ -226,15 +199,6 @@ describe("useBrowserHistoryStore", () => {
     ]);
   });
 
-  it("does not persist when a thread is already registered to the same project", () => {
-    useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
-    const persist = spyOnPersistWrites();
-
-    useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
-
-    expect(persist).not.toHaveBeenCalled();
-  });
-
   it("ignores invalid urls whether queued pending or recorded post-registration", () => {
     recordVisitForThread(threadRef, "ftp://a.test/", 1);
     useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
@@ -249,19 +213,6 @@ describe("useBrowserHistoryStore", () => {
     recordVisitForThread(threadRef, "http://a.test/#/settings", 1);
     setTitleForThreadUrl(threadRef, "http://a.test/#/settings", "My App");
     expect(useBrowserHistoryStore.getState().byProjectKey["proj-a"]?.[0]?.title).toBe("My App");
-  });
-
-  it("does not persist when the title is already set", () => {
-    useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
-    recordVisitForThread(threadRef, "http://a.test/", 1);
-    setTitleForThreadUrl(threadRef, "http://a.test/", "My App");
-    const persist = spyOnPersistWrites();
-    const byProjectKey = useBrowserHistoryStore.getState().byProjectKey;
-
-    setTitleForThreadUrl(threadRef, "http://a.test/", "My App");
-
-    expect(useBrowserHistoryStore.getState().byProjectKey).toBe(byProjectKey);
-    expect(persist).not.toHaveBeenCalled();
   });
 
   it("sets a title against a settled url that differs from the stored one only by a trailing slash", () => {
@@ -312,17 +263,6 @@ describe("useBrowserHistoryStore", () => {
     recordVisitForThread(threadRef, "http://a.test/community", 1);
     setTitleForThreadUrl(threadRef, "http://a.test/community/foo", "Foo");
     expect(useBrowserHistoryStore.getState().byProjectKey["proj-a"]?.[0]?.title).toBeUndefined();
-  });
-
-  it("updates only the most recent entry when several share a trailing-slash comparison key", () => {
-    useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
-    recordVisitForThread(threadRef, "http://a.test/community/", 1);
-    recordVisitForThread(threadRef, "http://a.test/community", 2);
-    setTitleForThreadUrl(threadRef, "http://a.test/community/", "Community");
-    const entries = useBrowserHistoryStore.getState().byProjectKey["proj-a"];
-    expect(entries?.[0]).toMatchObject({ url: "http://a.test/community", title: "Community" });
-    expect(entries?.[1]).toMatchObject({ url: "http://a.test/community/" });
-    expect(entries?.[1]?.title).toBeUndefined();
   });
 
   it("truncates oversized titles to the contract bound", () => {

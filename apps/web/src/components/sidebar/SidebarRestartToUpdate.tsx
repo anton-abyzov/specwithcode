@@ -336,8 +336,8 @@ function SidebarRestartToUpdateButton({ machine }: { machine: string | null }) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "SpecWithCode did not restart",
-          description: "Quit and reopen SpecWithCode to finish the update.",
+          title: "Persi did not restart",
+          description: "Quit and reopen Persi to finish the update.",
         }),
       );
     }, RESTART_WATCHDOG_MS);
@@ -462,7 +462,7 @@ function SidebarRestartToUpdateButton({ machine }: { machine: string | null }) {
               type: "info",
               title: "The service update is finishing",
               description:
-                "The SpecWithCode service is on its new version and this window reloads in a moment. Choose Restart to update again after that.",
+                "The Persi service is on its new version and this window reloads in a moment. Choose Restart to update again after that.",
             }),
           );
         }
@@ -792,7 +792,7 @@ function SidebarRestartToUpdateButton({ machine }: { machine: string | null }) {
                     : named(shown?.label ?? "Restart to update");
   const description =
     idleSince !== null && hasUpdate
-      ? `SpecWithCode restarts to install ${view?.appVersion ?? view?.serviceVersion ?? "the update"} once running work finishes, or after ${forceInstallAfterLabel(holdMinutes)}: then the work is stopped for the update and continues after the restart. Click to restart now.`
+      ? `Persi restarts to install ${view?.appVersion ?? view?.serviceVersion ?? "the update"} once running work finishes, or after ${forceInstallAfterLabel(holdMinutes)}: then the work is stopped for the update and continues after the restart. Click to restart now.`
       : (shown?.description ?? serviceUpdateNowDescription(machine));
 
   const releaseUrl = view?.app ? getDesktopUpdateReleaseUrl(view.appVersion) : null;

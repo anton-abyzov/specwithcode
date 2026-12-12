@@ -365,6 +365,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             ? probedSnapshot.usageLimits
             : resolveUsageLimitsAfterProbe({
                 driver: probedSnapshot.driver,
+                openModelPreset: probedSnapshot.openModelPreset,
                 published: state.snapshot.usageLimits,
                 probed: probedSnapshot.usageLimits,
               }),

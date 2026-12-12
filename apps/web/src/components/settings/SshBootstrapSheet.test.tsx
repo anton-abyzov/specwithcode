@@ -55,7 +55,7 @@ const PLAN: SshBootstrapPlan = {
   steps: [
     { title: "Sign in with your own SSH key", command: "ssh root@vps.example.com" },
     {
-      title: "Install SpecWithCode, checked against the release's SHA256SUMS",
+      title: "Install Persi, checked against the release's SHA256SUMS",
       command: "install.sh --standalone --version 1.1.43 (as the user swc)",
     },
   ],

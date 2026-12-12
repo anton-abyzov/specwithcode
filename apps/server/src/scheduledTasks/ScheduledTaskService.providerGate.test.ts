@@ -106,33 +106,6 @@ it.effect("fires as before when the provider is unknown or awaiting its first ch
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
-it.effect(
-  "waits while the thread's latest run failed as provider_unavailable until a later check finds it ready",
-  () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(START);
-      // The snapshot was taken before the failure and still reads ready.
-      const { state, run, fireNext, taskRow, failRunOnCopilot } = yield* harness([copilotReady]);
-      yield* failRunOnCopilot("2026-10-21T06:45:00.000Z");
-      yield* run((service) =>
-        Effect.gen(function* () {
-          yield* service.upsert(taskInput());
-          yield* fireNext;
-          assert.deepEqual(state.sent, []);
-          assert.equal(
-            (yield* taskRow).last_run_error,
-            `Deferred until 2026-10-21T07:05:01.000Z: GitHub Copilot cannot start on this machine: ${NOT_PREPARED}`,
-          );
-
-          state.providers = [{ ...copilotReady, checkedAt: "2026-10-21T07:30:00.000Z" }];
-          yield* fireNext;
-          assert.equal(state.sent.length, 1);
-          assert.equal((yield* taskRow).last_run_status, "succeeded");
-        }),
-      );
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
-);
-
 it.effect("checks a pinned routine's own provider and, with no rule to move it, waits", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(START);

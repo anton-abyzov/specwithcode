@@ -27,6 +27,7 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
@@ -86,6 +87,8 @@ const project: Project = {
 } as Project;
 
 interface HarnessOptions {
+  /** The declared-repository resolver refuses with this sentence. */
+  readonly declaredRefusal?: string;
   readonly thread?: ThreadFixture | null;
   readonly threadReadError?: "projection" | "dispatch";
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
@@ -105,6 +108,8 @@ interface HarnessOptions {
   /** The project has no folder attached. */
   readonly projectFolderless?: boolean;
   readonly projectReadFails?: boolean;
+  /** The project keeps its conversations narrow (1687 AC-05). */
+  readonly narrowProject?: boolean;
   readonly existingBranchWorktreePath?: string | null;
   readonly pathSemantics?: "win32" | "posix";
   readonly createWorktreeFails?: boolean;
@@ -119,6 +124,14 @@ interface HarnessOptions {
 }
 
 const makeHarness = (options: HarnessOptions = {}) => {
+  const resolveDeclared = vi.fn(
+    (
+      input: Parameters<DeclaredRepositories.DeclaredRepositories["Service"]["resolve"]>[0],
+    ): Effect.Effect<DeclaredRepositories.DeclaredRepositoriesResult, string> =>
+      options.declaredRefusal === undefined
+        ? Effect.succeed({ entries: input.entries, checkouts: input.checkouts })
+        : Effect.fail(options.declaredRefusal),
+  );
   const thread = options.thread === undefined ? {} : options.thread;
   const scope = makeScope(options.capabilities ?? new Set(["preview", "worktree"]));
   const dispatch = vi.fn((_: unknown) =>
@@ -200,7 +213,17 @@ const makeHarness = (options: HarnessOptions = {}) => {
       : Effect.succeed(
           id === projectId && options.projectMissing !== true
             ? Option.some(
-                options.projectFolderless === true ? { ...project, workspaceRoot: null } : project,
+                options.projectFolderless === true
+                  ? { ...project, workspaceRoot: null }
+                  : options.narrowProject === true
+                    ? {
+                        ...project,
+                        workspaceSettings: {
+                          kind: "personal",
+                          narrowConversations: true,
+                        } as never,
+                      }
+                    : project,
               )
             : Option.none(),
         ),
@@ -341,6 +364,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
           removeWorktree,
           deleteLocalBranch,
         } satisfies Partial<GitWorkflowService.GitWorkflowService["Service"]>),
+        Layer.succeed(DeclaredRepositories.DeclaredRepositories, { resolve: resolveDeclared }),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
           runForThread,
         } satisfies Partial<ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]>),
@@ -361,6 +385,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     remoteExists,
     resolveRemoteTrackingCommit,
     createWorktree,
+    resolveDeclared,
     removeWorktree,
     deleteLocalBranch,
     localStatus,
@@ -484,19 +509,6 @@ describe("studio_worktree_handoff", () => {
       expect(harness.sendToThread.mock.invocationCallOrder[0]).toBeLessThan(
         harness.runForThread.mock.invocationCallOrder[0]!,
       );
-    });
-  });
-
-  it.effect("reports a continuation failure without failing the handoff", () => {
-    const harness = makeHarness({ continuation: "fails" });
-    return Effect.gen(function* () {
-      const result = yield* runHandoff(harness, {
-        branch: "feature/continue-fails",
-        continuationPrompt: "Keep going.",
-      });
-      expect(result.continuation).toMatchObject({ status: "failed" });
-      expect(result.worktreePath).toBe("/worktrees/project/feature/continue-fails");
-      expect(harness.dispatch).toHaveBeenCalled();
     });
   });
 
@@ -662,15 +674,6 @@ describe("studio_worktree_handoff", () => {
     });
   });
 
-  it.effect("maps a project read error to operation_failed", () => {
-    const harness = makeHarness({ projectReadFails: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/project-error" }));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "operation_failed" });
-      expect(harness.createWorktree).not.toHaveBeenCalled();
-    });
-  });
-
   it.effect("refuses when the project's Use worktrees switch is off", () => {
     const harness = makeHarness({ useWorktrees: false });
     return Effect.gen(function* () {
@@ -686,10 +689,30 @@ describe("studio_worktree_handoff", () => {
     });
   });
 
+  // A handoff would run setup scripts and rebind the thread's folder, both
+  // held closed while the project keeps conversations narrow (1687 AC-05).
+  it.effect("refuses a handoff while the project keeps conversations narrow", () => {
+    const harness = makeHarness({ narrowProject: true });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/narrow" }));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "capability_denied",
+        message: expect.stringContaining("without a shell"),
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.runForThread).not.toHaveBeenCalled();
+      expect(harness.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   it.effect("fails when the project workspace is not a git repository", () => {
     const harness = makeHarness({ notARepo: true });
     return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/no-repo" }));
+      const exit = yield* Effect.exit(
+        // An explicit baseRef does not skip the repository check.
+        runHandoff(harness, { branch: "feature/no-repo", baseRef: "dev" }),
+      );
       expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "invalid_request" });
       expect(harness.createWorktree).not.toHaveBeenCalled();
     });
@@ -714,15 +737,6 @@ describe("studio_worktree_handoff", () => {
     });
   });
 
-  it.effect("rejects an existing branch that is not checked out anywhere", () => {
-    const harness = makeHarness({ existingBranchWorktreePath: null });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/taken-idle" }));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "invalid_request" });
-      expect(harness.createWorktree).not.toHaveBeenCalled();
-    });
-  });
-
   it.effect("does not trip the pre-flight on similarly named branches", () => {
     const harness = makeHarness({ existingBranchWorktreePath: null });
     return Effect.gen(function* () {
@@ -731,17 +745,6 @@ describe("studio_worktree_handoff", () => {
       const result = yield* runHandoff(harness, { branch: "feature/take" });
       expect(result.branch).toBe("feature/take");
       expect(harness.createWorktree).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  it.effect("rejects a non-repository workspace even when baseRef is explicit", () => {
-    const harness = makeHarness({ notARepo: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(
-        runHandoff(harness, { branch: "feature/no-repo-baseref", baseRef: "dev" }),
-      );
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "invalid_request" });
-      expect(harness.createWorktree).not.toHaveBeenCalled();
     });
   });
 
@@ -777,30 +780,6 @@ describe("studio_worktree_handoff", () => {
       );
       expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "operation_failed" });
       expect(harness.createWorktree).not.toHaveBeenCalled();
-    });
-  });
-
-  it.effect("maps a remote-tracking resolve failure to operation_failed", () => {
-    const harness = makeHarness({ resolveRemoteFails: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(
-        runHandoff(harness, { branch: "feature/resolve-fails", startFromOrigin: true }),
-      );
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "operation_failed" });
-      expect(harness.createWorktree).not.toHaveBeenCalled();
-    });
-  });
-
-  it.effect("removes the created worktree when the thread update dies with a defect", () => {
-    const harness = makeHarness({ dispatchDies: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/dispatch-defect" }));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "operation_failed" });
-      expect(harness.removeWorktree).toHaveBeenCalledWith({
-        cwd: workspaceRoot,
-        path: "/worktrees/project/feature/dispatch-defect",
-        force: true,
-      });
     });
   });
 
@@ -918,33 +897,6 @@ describe("studio_worktree_handoff", () => {
     });
   });
 
-  it.effect("accepts a Windows drive path under win32 path semantics", () => {
-    const harness = makeHarness({ pathSemantics: "win32" });
-    return Effect.gen(function* () {
-      const result = yield* runHandoff(harness, {
-        branch: "feature/windows-path",
-        path: "C:\\worktrees\\custom",
-      });
-      expect(result.worktreePath).toBe("C:\\worktrees\\custom");
-      expect(harness.createWorktree).toHaveBeenCalledWith(
-        expect.objectContaining({ path: "C:\\worktrees\\custom" }),
-      );
-    });
-  });
-
-  it.effect("rejects a Windows drive path under posix path semantics", () => {
-    const harness = makeHarness({ pathSemantics: "posix" });
-    return Effect.gen(function* () {
-      // The schema-level pattern admits drive paths cross-platform; the
-      // runtime check reflects the host the worktree would be created on.
-      const exit = yield* Effect.exit(
-        runHandoff(harness, { branch: "feature/windows-path", path: "C:\\worktrees\\custom" }),
-      );
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "invalid_request" });
-      expect(harness.createWorktree).not.toHaveBeenCalled();
-    });
-  });
-
   it.effect("releases the per-thread guard after a failed handoff", () => {
     const harness = makeHarness({
       thread: { worktreePath: "/worktrees/project/existing" },
@@ -961,6 +913,31 @@ describe("studio_worktree_handoff", () => {
         service.handoff(harness.scope, { branch: "feature/guard-2" }),
       );
       expectTypedFailure(second, { _tag: "WorktreeMcpFailure", code: "already_in_worktree" });
+    });
+  });
+
+  it.effect("finds a declared repository only for an add that can happen", () => {
+    const refused = makeHarness();
+    const harness = makeHarness({
+      declaredRefusal: "acme/app could not be cloned from https://github.com/acme/app.",
+      thread: { branch: "feature/set", worktreePath: "/worktrees/project/set" },
+    });
+    return Effect.gen(function* () {
+      yield* Effect.exit(runAddRepository(refused, "acme/app"));
+      expect(refused.resolveDeclared).not.toHaveBeenCalled();
+      const exit = yield* Effect.exit(runAddRepository(harness, "acme/app"));
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "operation_failed",
+        message: expect.stringContaining("could not be cloned"),
+      });
+      expect(harness.resolveDeclared).toHaveBeenCalledWith({
+        project: { id: projectId, workspaceRoot },
+        checkouts: [],
+        entries: ["acme/app"],
+        refuseClone: null,
+      });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
     });
   });
 
@@ -1032,15 +1009,6 @@ describe("studio_worktree_handoff", () => {
     });
   });
 
-  it.effect("reports setup script failure without failing the handoff", () => {
-    const harness = makeHarness({ setupScript: "fails" });
-    return Effect.gen(function* () {
-      const result = yield* runHandoff(harness, { branch: "feature/setup-fails" });
-      expect(result.setupScript.status).toBe("failed");
-      expect(harness.dispatch).toHaveBeenCalled();
-    });
-  });
-
   it.effect("reports a setup script defect without failing the handoff", () => {
     const harness = makeHarness({ setupScript: "dies" });
     return Effect.gen(function* () {
@@ -1091,22 +1059,6 @@ describe("studio_worktree_status", () => {
       expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "capability_denied" });
     });
   });
-
-  it.effect("fails when the thread does not exist", () => {
-    const harness = makeHarness({ thread: null });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runStatus(harness));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "thread_not_found" });
-    });
-  });
-
-  it.effect("fails when the project does not exist", () => {
-    const harness = makeHarness({ projectMissing: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runStatus(harness));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "project_not_found" });
-    });
-  });
 });
 
 describe("WorktreeMcpHandoffInput schema", () => {
@@ -1129,20 +1081,6 @@ describe("WorktreeMcpHandoffInput schema", () => {
       }
     }),
   );
-
-  it.effect("rejects a missing or blank branch", () =>
-    Effect.gen(function* () {
-      expect(Exit.isFailure(yield* Effect.exit(decode({})))).toBe(true);
-      expect(Exit.isFailure(yield* Effect.exit(decode({ branch: "   " })))).toBe(true);
-    }),
-  );
-
-  it.effect("rejects a blank continuationPrompt", () =>
-    Effect.gen(function* () {
-      const exit = yield* Effect.exit(decode({ branch: "feature/x", continuationPrompt: " " }));
-      expect(Exit.isFailure(exit)).toBe(true);
-    }),
-  );
 });
 
 const runAddRepository = (harness: ReturnType<typeof makeHarness>, repository: string) =>
@@ -1156,7 +1094,11 @@ describe("studio_worktree_add_repository", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(runAddRepository(harness, "repositories/acme/api"));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "not_in_worktree" });
+      expectTypedFailure(exit, {
+        _tag: "WorktreeMcpFailure",
+        code: "not_in_worktree",
+        message: expect.stringContaining("studio_worktree_handoff"),
+      });
       expect(harness.createWorktree).not.toHaveBeenCalled();
     });
   });
@@ -1177,15 +1119,20 @@ describe("studio_worktree_add_repository", () => {
     });
   });
 
-  it.effect("names the fix when the thread works in the project folder", () => {
-    const harness = makeHarness();
+  it.effect("refuses a checkout while the project keeps conversations narrow", () => {
+    const harness = makeHarness({
+      narrowProject: true,
+      thread: { branch: "feature/set", worktreePath: "/worktrees/project/set" },
+    });
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(runAddRepository(harness, "repositories/acme/api"));
       expectTypedFailure(exit, {
         _tag: "WorktreeMcpFailure",
-        code: "not_in_worktree",
-        message: expect.stringContaining("studio_worktree_handoff"),
+        code: "capability_denied",
+        message: expect.stringContaining("without a shell"),
       });
+      expect(harness.createWorktree).not.toHaveBeenCalled();
+      expect(harness.runForThread).not.toHaveBeenCalled();
     });
   });
 

@@ -162,6 +162,9 @@ export const readSkillFileFacts = Effect.fn("projectSkills.readSkillFileFacts")(
           ),
           frontmatterName: frontmatter.name,
           fileVersion: frontmatter.version,
+          ...(frontmatter.declaredVersions.length > 1
+            ? { declaredVersions: frontmatter.declaredVersions }
+            : {}),
           pluginVersion,
           modifiedAtMs,
         };

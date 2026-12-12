@@ -21,6 +21,7 @@ import {
   TrimmedString,
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
+import { logicalProjectTitle, type LogicalProject } from "./logicalProject.ts";
 import { decodeProjectFolderWire, encodeProjectFolderWire } from "./projectFolderWire.ts";
 
 const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
@@ -121,7 +122,31 @@ export const PERSONAL_ASSISTANT_LABEL = "Personal assistant";
 export const PERSONAL_ASSISTANT_DESCRIPTION =
   "Your own agent with memory, routines and tools. No Git required.";
 /** The name a new assistant starts with. It is a display name the owner can change. */
-export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Percy";
+export const DEFAULT_PERSONAL_ASSISTANT_NAME = "Persi";
+
+/** Read-only display alias for the former defaults. Stored titles keep their original values. */
+export function personalAssistantDisplayName(title: string): string {
+  return title === "Percy" || title === "Persy" ? DEFAULT_PERSONAL_ASSISTANT_NAME : title;
+}
+
+/** Show a project title with the display alias limited to personal projects. */
+export function projectDisplayTitle(
+  project: {
+    readonly title: string;
+    readonly workspaceSettings?:
+      | {
+          readonly kind?: string | undefined;
+          readonly logicalProject?: Pick<LogicalProject, "title"> | null | undefined;
+        }
+      | null
+      | undefined;
+  },
+  title = logicalProjectTitle(project),
+): string {
+  return project.workspaceSettings?.kind === "personal"
+    ? personalAssistantDisplayName(title)
+    : title;
+}
 /**
  * Default names earlier releases gave a new assistant. A personal project whose
  * title is still exactly one of these never had a name chosen for it, so it is
@@ -266,7 +291,7 @@ export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
 /**
  * What the agent tool studio_project_create takes beyond a plain create, as
  * the New project dialog does: the machine, the parent folder and GitHub.
- * All optional; a machine on an older SpecWithCode ignores them, so the
+ * All optional; a machine on an older Persi ignores them, so the
  * caller checks its `projectCreateOptions` feature first.
  */
 export const ProjectCreateToolOptions = Schema.Struct({
@@ -875,6 +900,148 @@ export class ProjectListEntriesError extends Schema.TaggedError<ProjectListEntri
   }
 }
 
+/** The longest host path a resolve request may carry. */
+const PROJECT_RESOLVE_PATH_MAX_LENGTH = 4096;
+
+/** An absolute path on the server's machine whose owning project is wanted (1728). */
+export const ProjectResolvePathInput = Schema.Struct({
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_RESOLVE_PATH_MAX_LENGTH)),
+});
+export type ProjectResolvePathInput = typeof ProjectResolvePathInput.Type;
+
+export const ProjectPathRootKind = Schema.Literals(["folder", "managed", "additional", "worktree"]);
+export type ProjectPathRootKind = typeof ProjectPathRootKind.Type;
+
+/** One project that holds the path, through the folder of it that holds the path most closely. */
+export const ProjectPathMatch = Schema.Struct({
+  projectId: ProjectId,
+  rootKind: ProjectPathRootKind,
+  /** The folder to pass back as `cwd` when reading or saving the file. */
+  rootPath: TrimmedNonEmptyString,
+  /** The path inside `rootPath`, with forward slashes; empty for the folder itself. */
+  relativePath: Schema.String,
+  /** The thread whose worktree `rootPath` is. */
+  threadId: Schema.optional(ThreadId),
+});
+export type ProjectPathMatch = typeof ProjectPathMatch.Type;
+
+export const ProjectResolvePathResult = Schema.Struct({
+  /** The owner first; empty when no project on this machine holds the path. */
+  matches: Schema.Array(ProjectPathMatch),
+});
+export type ProjectResolvePathResult = typeof ProjectResolvePathResult.Type;
+
+export const ProjectResolvePathFailure = Schema.Literals(["protected", "not_absolute", "failed"]);
+export type ProjectResolvePathFailure = typeof ProjectResolvePathFailure.Type;
+
+export class ProjectResolvePathError extends Schema.TaggedError<ProjectResolvePathError>()(
+  "ProjectResolvePathError",
+  {
+    failure: ProjectResolvePathFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
+/** A file open in a viewer, named as its read named it (1728). */
+export const ProjectWatchFileInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePath: TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_READ_FILE_PATH_MAX_LENGTH)),
+});
+export type ProjectWatchFileInput = typeof ProjectWatchFileInput.Type;
+
+/** The file was written by something else; the viewer reads it again. */
+export const ProjectFileChange = Schema.Struct({
+  /** Counts the changes seen by this watch, from 1. */
+  sequence: PositiveInt,
+});
+export type ProjectFileChange = typeof ProjectFileChange.Type;
+
+export const ProjectWatchFileFailure = Schema.Literals([
+  "invalid",
+  "protected",
+  "not_read",
+  "too_many",
+  "missing",
+]);
+export type ProjectWatchFileFailure = typeof ProjectWatchFileFailure.Type;
+
+export class ProjectWatchFileError extends Schema.TaggedError<ProjectWatchFileError>()(
+  "ProjectWatchFileError",
+  {
+    failure: ProjectWatchFileFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
+/**
+ * A board no project owns, opened from Finder (1728 D-03): read and saved only
+ * by the grant the desktop app's own process got for it, never by a path.
+ */
+export const LOOSE_FILE_GRANT_PATH = "/api/loose-files/grant";
+/** The longest grant id worth looking up; a real one is 43 characters. */
+const LOOSE_FILE_GRANT_ID_MAX_LENGTH = 128;
+/** What every refused grant use answers, whatever the reason: it says nothing about the id. */
+export const LOOSE_FILE_REFUSAL =
+  "This file is no longer open for editing here. Open it again from Finder.";
+
+export const LooseFileGrantId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(LOOSE_FILE_GRANT_ID_MAX_LENGTH),
+);
+
+/** The longest path the desktop process may post to `LOOSE_FILE_GRANT_PATH`, as JSON `{ path }`. */
+export const LOOSE_FILE_GRANT_MAX_PATH_LENGTH = PROJECT_RESOLVE_PATH_MAX_LENGTH;
+
+/** A file a live project owns gets no grant: it opens in its project. */
+export const LooseFileGrantResponse = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("granted"), grantId: LooseFileGrantId }),
+  Schema.Struct({ kind: Schema.Literal("owned") }),
+]);
+export type LooseFileGrantResponse = typeof LooseFileGrantResponse.Type;
+
+export const ProjectReadLooseFileInput = Schema.Struct({ grantId: LooseFileGrantId });
+export type ProjectReadLooseFileInput = typeof ProjectReadLooseFileInput.Type;
+
+export const ProjectReadLooseFileResult = Schema.Struct({
+  contents: Schema.String,
+  byteLength: NonNegativeInt,
+  /** The file's real path, which the viewer names when it asks to follow changes. */
+  path: TrimmedNonEmptyString,
+});
+export type ProjectReadLooseFileResult = typeof ProjectReadLooseFileResult.Type;
+
+export const ProjectWriteLooseFileInput = Schema.Struct({
+  grantId: LooseFileGrantId,
+  contents: Schema.String,
+  /** The revision the edit builds on; a loose save only ever replaces the file that is there. */
+  expectedRevision: TrimmedNonEmptyString,
+});
+export type ProjectWriteLooseFileInput = typeof ProjectWriteLooseFileInput.Type;
+
+export const ProjectWriteLooseFileResult = Schema.Struct({});
+export type ProjectWriteLooseFileResult = typeof ProjectWriteLooseFileResult.Type;
+
+/**
+ * `refused` is the one answer for any grant that is not this window's to use;
+ * `changed` means the file is no longer the one granted (replaced by a link, a
+ * second name, moved); `invalid` is a save that is not a board within limits.
+ */
+export const ProjectLooseFileFailure = Schema.Literals([
+  "refused",
+  "conflict",
+  "changed",
+  "invalid",
+  "failed",
+]);
+export type ProjectLooseFileFailure = typeof ProjectLooseFileFailure.Type;
+
+export class ProjectLooseFileError extends Schema.TaggedError<ProjectLooseFileError>()(
+  "ProjectLooseFileError",
+  {
+    failure: ProjectLooseFileFailure,
+    message: TrimmedNonEmptyString,
+  },
+) {}
+
 export const ProjectReadFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   // Workspace-relative, or an absolute host path for a file outside the
@@ -1068,7 +1235,7 @@ export const ProjectCreateFailureReason = Schema.Literals([
   "git_init_failed",
   /** Every numbered folder name for the project was taken. */
   "name_exhausted",
-  /** The parent is one of the folders SpecWithCode never makes folders in. */
+  /** The parent is one of the folders Persi never makes folders in. */
   "refused",
 ]);
 export type ProjectCreateFailureReason = typeof ProjectCreateFailureReason.Type;

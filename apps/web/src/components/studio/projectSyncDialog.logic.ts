@@ -124,7 +124,7 @@ export function syncFailure(cause: unknown, machine: string): SyncFailure {
     return {
       kind: "needs-update",
       line: {
-        text: 'Update SpecWithCode on {machine} to sync with Git. "Compare all files…" works now.',
+        text: 'Update Persi on {machine} to sync with Git. "Compare all files…" works now.',
         values: { machine },
       },
     };
@@ -134,7 +134,7 @@ export function syncFailure(cause: unknown, machine: string): SyncFailure {
     return {
       kind: "unreadable",
       line: {
-        text: "{machine} answered in a way this version does not read. Update SpecWithCode on this machine, then check again.",
+        text: "{machine} answered in a way this version does not read. Update Persi on this machine, then check again.",
         values: { machine },
       },
     };
@@ -150,7 +150,7 @@ export function syncFailure(cause: unknown, machine: string): SyncFailure {
     return {
       kind: "read-only",
       line: {
-        text: "This window can only read {machine}, so it cannot sync it. Open SpecWithCode on {machine}, or connect to it with full access.",
+        text: "This window can only read {machine}, so it cannot sync it. Open Persi on {machine}, or connect to it with full access.",
         values: { machine },
       },
     };
@@ -1306,7 +1306,7 @@ export function extraResultLine(
           })
         : stays('Stays on {source}: it is over a size limit. "Compare all files…" can bring it.');
     case "needs-update":
-      return stays("Stays on {source}: update SpecWithCode on {target} first.", {}, true);
+      return stays("Stays on {source}: update Persi on {target} first.", {}, true);
     case "unreachable": {
       // The source lost its link to the target, perhaps after the target wrote the branch:
       // nobody knows whether it arrived. What the source said goes under it, once.

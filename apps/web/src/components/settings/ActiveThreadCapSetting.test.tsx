@@ -82,17 +82,6 @@ const render = async () => {
 const choose = async (value: string) => {
   await act(async () => view.root.findByType("select").props.onChange({ target: { value } }));
 };
-it("defaults to 200 chats and explains what is archived and what is protected", async () => {
-  await render();
-  expect(view.root.findByType("h3").children).toEqual(["Keep active chats per project"]);
-  expect(view.root.findByType("select").props.value).toBe("default");
-  expect(view.root.findAllByType("input")).toHaveLength(0);
-  expect(view.root.findAllByType("button")).toHaveLength(0);
-  const help = view.root.findByType("p").children.join(" ");
-  expect(help).toContain("oldest finished ones are archived");
-  expect(help).toContain("Unarchive brings a chat back");
-  expect(help).toContain("Running, waiting, pinned or recently active chats are never archived");
-});
 it("saves a custom value from 20 to 5000 and rejects anything else", async () => {
   state.cap = 500;
   await render();

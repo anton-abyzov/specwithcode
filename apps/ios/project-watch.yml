@@ -1,6 +1,6 @@
 # The iPhone app with its Apple Watch app and complication.
-# `make project WATCH=1` generates from this file; plain `make project` and the
-# release build use project.yml alone, so the watch app ships only when asked.
+# TestFlight and `make project WATCH=1` use this spec. Plain `make project`
+# uses project.yml for iPhone-only development.
 include:
   - project.yml
 targets:
@@ -18,10 +18,24 @@ targets:
     sources:
       - path: Watch
       - path: App/AppIcon.icon
+      - path: App/PrivacyInfo.xcprivacy
     dependencies:
       - package: SWCKit
         product: SWCWatchCore
+      - package: SWCKit
+        product: SWCLiveAudio
       - target: SpecWithCodeWatchWidgets
+    # A live conversation keeps running with the wrist down (1742 AC-05).
+    # Apple's key for background audio on watchOS is UIBackgroundModes with
+    # `audio` (WKBackgroundModes has no audio value). It has to be a real
+    # Info.plist entry: Xcode ignores INFOPLIST_KEY_UIBackgroundModes on a
+    # watch app, and the built app then has no background mode at all.
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [audio]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.watchkitapp
@@ -29,16 +43,16 @@ targets:
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode
+        INFOPLIST_KEY_CFBundleDisplayName: Persi
         INFOPLIST_KEY_WKApplication: YES
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Records what you say so your iPhone can turn it into a message. The recording goes only to your iPhone and is not kept.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages through your iPhone or talk live with Persi using OpenAI through your computer. Send a memo to your iPhone for optional analysis by OpenAI through your Mac.
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         CODE_SIGN_ENTITLEMENTS: ""
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.specwithcode.ios.dev.watchkitapp
-          INFOPLIST_KEY_CFBundleDisplayName: SpecWithCode Dev
+          INFOPLIST_KEY_CFBundleDisplayName: Persi Dev
           INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.specwithcode.ios.dev
   SpecWithCodeWatchWidgets:
     type: app-extension
@@ -46,10 +60,14 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: WatchWidgets
+      # The Persi mark's outlines, shared with the watch app's state mark.
+      - path: Watch/PersiMarkOutlines.swift
     info:
       path: WatchWidgets/Info.plist
       properties:
-        CFBundleDisplayName: SpecWithCode
+        CFBundleDisplayName: Persi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

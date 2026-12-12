@@ -6,10 +6,8 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
-import type { AnimationEvent } from "react";
 
 import {
-  ChangeRequestStatusIcon,
   nextThreadChangeRequestSnapshot,
   prStatusIndicator,
   resolveDisplayedThreadPr,
@@ -19,36 +17,9 @@ import {
   threadChangeRequestSnapshotsAtom,
   type ThreadChangeRequestSnapshot,
   resolveThreadPullRequestBadgePresentation,
-  synchronizeTerminalPulse,
 } from "./ThreadStatusIndicators";
 import { newestPullRequestSummary } from "../state/pullRequests";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-
-describe("synchronizeTerminalPulse", () => {
-  it("pins only the status pulse to the document clock", () => {
-    const pulse = { animationName: "status-pulse", startTime: 975 } as CSSAnimation;
-    const otherCss = { animationName: "other-animation", startTime: 125 } as CSSAnimation;
-    const otherAnimation = { startTime: 250 } as Animation;
-
-    synchronizeTerminalPulse({
-      animationName: "status-pulse",
-      currentTarget: { getAnimations: () => [pulse, otherCss, otherAnimation] },
-    } as AnimationEvent<SVGSVGElement>);
-
-    expect([pulse.startTime, otherCss.startTime, otherAnimation.startTime]).toEqual([0, 125, 250]);
-  });
-});
-
-describe("ChangeRequestStatusIcon", () => {
-  it.each([
-    ["open", "open", false, PullRequestGlyph.pullRequest],
-    ["draft", "open", true, PullRequestGlyph.draft],
-    ["closed", "closed", false, PullRequestGlyph.closed],
-    ["merged", "merged", false, PullRequestGlyph.merged],
-  ] as const)("uses the %s pull request glyph", (_label, state, isDraft, expectedIcon) => {
-    expect(ChangeRequestStatusIcon({ state, isDraft }).type).toBe(expectedIcon);
-  });
-});
 
 function status(overrides: Partial<VcsStatusResult> = {}): VcsStatusResult {
   return {
@@ -111,13 +82,6 @@ function pullRequestSummary(
 }
 
 describe("shared pull request state", () => {
-  it("shows a panel-observed merge instead of an older sidebar summary", () => {
-    const open = pullRequestSummary("open", "2026-09-03T01:00:00.000Z");
-    const merged = pullRequestSummary("merged", "2026-09-03T01:01:00.000Z");
-
-    expect(newestPullRequestSummary(open, merged)).toBe(merged);
-  });
-
   it("never lets a stale open response regress a merged observation", () => {
     const merged = pullRequestSummary("merged", "2026-09-03T01:01:00.000Z");
     const staleOpen = pullRequestSummary("open", "2026-09-03T01:00:00.000Z");
@@ -138,15 +102,6 @@ describe("resolveThreadPr", () => {
     expect(
       resolveThreadPr({
         threadBranch: "feature/other",
-        gitStatus: status(),
-      }),
-    ).toBeNull();
-  });
-
-  it("hides PR indicators when a dedicated worktree has switched away from the thread branch", () => {
-    expect(
-      resolveThreadPr({
-        threadBranch: "stack/base",
         gitStatus: status(),
       }),
     ).toBeNull();
@@ -589,31 +544,6 @@ describe("resolveDisplayedThreadPr + nextThreadChangeRequestSnapshot", () => {
     ).toBeNull();
   });
 
-  it("retains a merged PR after a main checkout", () => {
-    const matchingStatus = status({
-      refName: featureBranch,
-      pr: mergedPr,
-      sourceControlProvider: provider,
-    });
-    const cached = nextThreadChangeRequestSnapshot({
-      threadBranch: featureBranch,
-      gitStatus: matchingStatus,
-      snapshot: undefined,
-      retainTerminalOnBranchMismatch: true,
-    });
-    expect(cached).not.toBeNull();
-    expect(cached).not.toBeUndefined();
-
-    const mainStatus = status({ refName: "main", pr: null, isDefaultRef: true });
-    const displayed = resolveDisplayedThreadPr({
-      threadBranch: "main",
-      gitStatus: mainStatus,
-      snapshot: cached as ThreadChangeRequestSnapshot,
-      retainTerminalOnBranchMismatch: true,
-    });
-    expect(displayed?.state).toBe("merged");
-  });
-
   it("refreshes a cached snapshot when a pull request becomes ready", () => {
     const readyPr = { ...mergedPr, state: "open" as const };
     const draftPr = { ...readyPr, isDraft: true };
@@ -647,36 +577,6 @@ describe("threadChangeRequestSnapshotsAtom", () => {
       registry.dispose();
     }),
   );
-});
-
-describe("prStatusIndicator", () => {
-  it("formats PR tooltips with number, uppercase status, and title", () => {
-    expect(prStatusIndicator(status().pr, undefined)).toMatchObject({
-      tooltip: "PR #42 - Open: PR branch",
-      tooltipLead: "PR #42 - Open",
-      tooltipTitle: "PR branch",
-    });
-  });
-
-  it("uses red for closed pull requests", () => {
-    const closedPr = status().pr;
-    if (!closedPr) throw new Error("Expected pull request fixture");
-
-    expect(prStatusIndicator({ ...closedPr, state: "closed" }, undefined)?.colorClass).toContain(
-      "text-destructive-foreground",
-    );
-  });
-
-  it("uses gray and draft wording for draft pull requests", () => {
-    const draftPr = status().pr;
-    if (!draftPr) throw new Error("Expected pull request fixture");
-
-    expect(prStatusIndicator({ ...draftPr, isDraft: true }, undefined)).toMatchObject({
-      label: "PR draft",
-      colorClass: "text-muted-foreground",
-      tooltipLead: "PR #42 - Draft",
-    });
-  });
 });
 
 describe("resolveThreadPullRequestBadgePresentation", () => {

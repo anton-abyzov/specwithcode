@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- The probe is a plain Node child; this deadline kills it if it hangs.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 const cursorSdkUrl = new URL("./cursorSdk.ts", import.meta.url).href;
@@ -124,7 +127,12 @@ if (mode === "cursor-shell") {
 }
 `;
 
-function runProbe(mode: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+// Every probe gets a home of its own: a rejection that ends the process writes
+// a fatal record, and that must never land in a real data folder.
+function runProbe(
+  mode: string,
+  home: string = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cursor-sdk-probe-home-")),
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = NodeChildProcess.spawn(
       process.execPath,
@@ -136,7 +144,10 @@ function runProbe(mode: string): Promise<{ code: number | null; stdout: string; 
         probeProgram,
         mode,
       ],
-      { stdio: ["ignore", "pipe", "pipe"] },
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, STUDIO_HOME: home, STUDIO_CRASH_REPORTS: "false" },
+      },
     );
     let stdout = "";
     let stderr = "";
@@ -204,10 +215,27 @@ describe("Cursor shell spawn guard", () => {
     expect(result.stderr).not.toContain("The server will keep running.");
   });
 
-  it("still exits on unrelated unhandled rejections", async () => {
-    const result = await runProbe("other-rejection");
+  it("records the rejection that ended the process", async () => {
+    // Node raises no uncaughtExceptionMonitor while this listener exists, so
+    // without its own record nothing would say which error ended the server.
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cursor-sdk-fatal-home-"));
+    const result = await runProbe("other-rejection", home);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("boom");
+    const lines = NodeFS.readFileSync(
+      NodePath.join(home, "userdata", "logs", "server-lifecycle.ndjson"),
+      "utf8",
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.filter((line) => line.kind === "fatal")).toEqual([
+      expect.objectContaining({ kind: "fatal", errorName: "Error", message: "boom" }),
+    ]);
+
+    // A rejection the guard survives is not a fatal error.
+    const quietHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "cursor-sdk-quiet-home-"));
+    expect((await runProbe("cursor-shell", quietHome)).code).toBe(0);
+    expect(NodeFS.existsSync(NodePath.join(quietHome, "userdata", "logs"))).toBe(false);
   });
 
   it("leaves a spawn with no error listener fatal", async () => {

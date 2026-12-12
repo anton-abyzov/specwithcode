@@ -26,6 +26,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import sharp from "sharp";
 
+import { exitIfBrandGeneratorLocked } from "./lib/brand-generator-lock.ts";
+
 type IconVariant = "dev" | "nightly" | "prod";
 
 // 108dp at xxxhdpi. Expo's prebuild derives every launcher density bucket from this.
@@ -343,5 +345,6 @@ const exportAndroidIcons = Effect.gen(function* () {
 });
 
 if (import.meta.main) {
+  exitIfBrandGeneratorLocked("scripts/export-android-icons.ts");
   exportAndroidIcons.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
 }

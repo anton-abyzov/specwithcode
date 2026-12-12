@@ -110,7 +110,7 @@ const sectioned = (count: number, size: number, marker: (index: number) => strin
   ).join("\n");
 
 const indexFile = (stateDir: string, projectId: ProjectId) =>
-  NodePath.join(stateDir, "knowledge", "v1", `${sha256([projectId], "hex")}.sqlite`);
+  NodePath.join(stateDir, "knowledge", "v2", `${sha256([projectId], "hex")}.sqlite`);
 
 /** A project hub listing file artifacts, as `specweave` writes it. */
 const writeHub = (root: string, artifacts: ReadonlyArray<{ title: string; location: string }>) =>
@@ -256,6 +256,68 @@ it.layer(layer)("Project knowledge", (it) => {
       }),
   );
 
+  it.effect(
+    "hides replaced and expired memory from search and inline context, and ranks by reads",
+    () =>
+      Effect.gen(function* () {
+        const projectId = yield* seed("knowledge-status", workspace({}), {
+          "CORE.md": "- Releases follow the pelican channel rule.\n",
+          "decision_one_channel.md":
+            "---\nkind: decision\nsupersedes: decision_two_channels.md\n---\n# One channel\n\nThe pelican release channel is Stable only.\n",
+          "decision_two_channels.md":
+            "---\nstatus: superseded\nsuperseded_by: decision_one_channel.md\n---\n# Two channels\n\nThe pelican release channel is Stable and Insiders.\n",
+          "decision_trial_credits.md":
+            "---\nexpires_at: 1969-06-01\n---\n# Trial\n\nThe pelican release channel trial ends soon.\n",
+          "reference_channel_notes.md":
+            "# Notes\n\nThe pelican release channel is built by one workflow.\n",
+        });
+        const knowledge = yield* ProjectKnowledge.ProjectKnowledge;
+        const find = (status?: "active" | "all") =>
+          knowledge
+            .search({ projectId, query: "pelican release channel", ...(status ? { status } : {}) })
+            .pipe(Effect.map((found) => found.results));
+
+        const shown = yield* find();
+        assert.sameMembers(
+          shown.map((hit) => hit.location),
+          ["decision_one_channel.md", "reference_channel_notes.md"],
+          "CORE.md is already in every thread's context and hidden notes are left out",
+        );
+        const current = shown.find((hit) => hit.location === "decision_one_channel.md")!;
+        assert.equal(current.status, "active");
+        assert.deepEqual(current.supersedes, ["decision_two_channels.md"]);
+        assert.isUndefined(current.supersededBy);
+
+        const all = yield* find("all");
+        const byName = new Map(all.map((hit) => [hit.location, hit]));
+        assert.equal(byName.size, 4);
+        assert.equal(byName.get("decision_two_channels.md")?.status, "superseded");
+        assert.equal(
+          byName.get("decision_two_channels.md")?.supersededBy,
+          "decision_one_channel.md",
+        );
+        assert.equal(byName.get("decision_trial_credits.md")?.status, "expired");
+        // A hidden note is still read in full by its id.
+        assert.include(
+          (yield* knowledge.read({ projectId, documentId: "memory:decision_two_channels.md" }))
+            .content,
+          "Stable and Insiders",
+        );
+
+        const view = yield* knowledge.view(projectId);
+        assert.sameMembers(
+          view?.mode === "inline" ? view.documents.map((document) => document.location) : [],
+          ["decision_one_channel.md", "reference_channel_notes.md"],
+        );
+
+        // Read often on this machine, the reference note now leads the decision.
+        const before = (yield* find()).map((hit) => hit.location);
+        assert.equal(before[0], "decision_one_channel.md");
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO project_memory_stats (project_id, name, read_count, last_read_at) VALUES (${projectId}, 'reference_channel_notes.md', 400, '2026-12-06T00:00:00.000Z')`;
+        assert.equal((yield* find())[0]?.location, "reference_channel_notes.md");
+      }),
+  );
   it.effect("re-reads only what changed and keeps the index for a restarted service", () =>
     Effect.gen(function* () {
       const root = workspace({

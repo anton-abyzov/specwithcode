@@ -67,8 +67,17 @@ val firebaseConfig: Map<String, String> = run {
     values
 }
 
-/** -PswcVersionCode=N overrides the version code, for example from a CI run number. */
-val swcVersionCode: Int = providers.gradleProperty("swcVersionCode").orNull?.toIntOrNull() ?: 4
+/**
+ * The release's version. -PswcVersionName=1.0.0 -PswcVersionCode=5 (or SWC_VERSION_NAME and
+ * SWC_VERSION_CODE in the environment) set them; without them a build keeps the current values.
+ * Google Play refuses a version code it has seen, so each upload needs a higher one.
+ */
+val swcVersionName: String = (providers.gradleProperty("swcVersionName").orNull ?: providers.environmentVariable("SWC_VERSION_NAME").orNull)
+    ?.trim()?.takeIf { it.isNotEmpty() } ?: "0.2.2"
+val swcVersionCode: Int = (providers.gradleProperty("swcVersionCode").orNull ?: providers.environmentVariable("SWC_VERSION_CODE").orNull)
+    ?.trim()?.takeIf { it.isNotEmpty() }
+    ?.let { raw -> raw.toIntOrNull()?.takeIf { it > 0 } ?: throw GradleException("swcVersionCode must be a positive whole number, not '$raw'.") }
+    ?: 4
 
 android {
     namespace = "com.specwithcode.android"
@@ -80,11 +89,11 @@ android {
         targetSdk = 36
         // The Expo app shipped as versionCode 1; this native app replaces it.
         versionCode = swcVersionCode
-        versionName = "0.2.2"
+        versionName = swcVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
 
-        // SpecWithCode Connect. Empty values use the hosted service (ConnectConfig.hosted);
+        // Persi Connect. Empty values use the hosted service (ConnectConfig.hosted);
         // override with -PconnectPublishableKey=pk_... -PconnectRelayUrl=https://... for staging.
         buildConfigField("String", "CONNECT_PUBLISHABLE_KEY", "\"${providers.gradleProperty("connectPublishableKey").getOrElse("")}\"")
         buildConfigField("String", "CONNECT_RELAY_URL", "\"${providers.gradleProperty("connectRelayUrl").getOrElse("")}\"")
@@ -224,6 +233,8 @@ dependencies {
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)
+    // Espresso 3.5 (from compose ui-test) calls InputManager.getInstance, removed in Android 16.
+    androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestUtil(libs.androidx.test.orchestrator)

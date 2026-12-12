@@ -29,6 +29,7 @@ import {
   unknownCheckPath,
 } from "../handoff/handoffPlan.ts";
 import {
+  HANDOFF_BUNDLE_PARTS_CAPABILITY,
   HANDOFF_CAPABILITIES,
   HANDOFF_PROTOCOL_VERSION,
   HANDOFF_WORKTREE_SET_CAPABILITY,
@@ -586,6 +587,7 @@ describe(`the automatic track start with a machine on ${PREVIOUS_RELEASE}, and w
       HANDOFF_PLAN_CAPABILITY,
       HANDOFF_TRACK_START_CAPABILITY,
       HANDOFF_WORKTREE_SET_CAPABILITY,
+      HANDOFF_BUNDLE_PARTS_CAPABILITY,
       HANDOFF_BATCH_CAPABILITY,
     ]);
   });

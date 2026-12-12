@@ -1,4 +1,13 @@
 import * as HandoffMode from "../handoff/HandoffMode.ts";
+import { isProviderContinuationMessage, noteTurnPolicy } from "../project/narrowTurns.ts";
+import {
+  canCarryOpenDecisionNote,
+  linkedTopicsOf,
+  openDecisionOf,
+  sentFromPersonsPhone,
+  topicShowsNothingOpen,
+  withOpenDecisionNote,
+} from "./openDecisionNote.ts";
 import {
   childContinuationContext,
   childContinuationPointer,
@@ -13,6 +22,7 @@ import { makeEnvironmentSkipNotice } from "../project/ProjectEnvironmentNotice.t
 import * as ServerConfig from "../config.ts";
 import { makeRepositorySyncRuntime } from "../project/ProjectRepositorySync.ts";
 import { makeEnvironmentRuntime } from "../project/ProjectEnvironmentRuntime.ts";
+import { linkProjectSkillsBeforeSession } from "../project/worktreeProjectSkills.ts";
 import * as ProjectContextDelivery from "../project/ProjectContextDelivery.ts";
 import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
 import { withProjectContext } from "../project/ProjectContextRuntime.ts";
@@ -30,6 +40,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
+  type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItem,
   type ProviderTurnId,
   RunId,
@@ -97,7 +108,7 @@ import {
   messageSentByPerson,
   withMessageSenderNote,
 } from "./messageSenderNote.ts";
-import { withAskedQuestions } from "./questionAnswerText.ts";
+import { questionAnswerRequestId, withAskedQuestions } from "./questionAnswerText.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { missedBeforeRun } from "./startOnlyDispatch.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -150,8 +161,8 @@ export function missingWorktreeBranchMessage(input: {
   readonly branch: string;
 }): string {
   return (
-    `This thread's folder ${input.worktreePath} was deleted outside SpecWithCode, ` +
-    `and its branch ${input.branch} no longer exists, so SpecWithCode can't restore it. ` +
+    `This thread's folder ${input.worktreePath} was deleted outside Persi, ` +
+    `and its branch ${input.branch} no longer exists, so Persi can't restore it. ` +
     "Sending again or switching models will fail the same way. " +
     `To continue here, recreate the branch at the commit it was on (git branch ${input.branch} <commit>) ` +
     "and send again. Otherwise continue the work in a new thread."
@@ -247,6 +258,43 @@ export function nativeSessionHasAcceptedTurn(
       acceptedAttemptIds.has(attempt.id),
   );
 }
+
+/**
+ * Wraps a session so a turn the provider accepted is recorded as narrow or
+ * not (1687 AC-06). Built outside the layer's run scope and given only ids,
+ * so the run worker that keeps this session never holds the startup thread
+ * history alive.
+ */
+const markNarrowTurns = (
+  session: ProviderAdapterV2SessionRuntime,
+  threadId: string,
+  runId: string,
+  noShell: boolean,
+): ProviderAdapterV2SessionRuntime => {
+  const noteStarted = <A, E, R>(
+    turnInput: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+    started: Effect.Effect<A, E, R>,
+  ) =>
+    started.pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          noteTurnPolicy(
+            threadId,
+            runId,
+            noShell && !isProviderContinuationMessage(turnInput.message),
+          ),
+        ),
+      ),
+    );
+  const compactThread = session.compactThread;
+  return {
+    ...session,
+    startTurn: (turnInput) => noteStarted(turnInput, session.startTurn(turnInput)),
+    ...(compactThread === undefined
+      ? {}
+      : { compactThread: (turnInput) => noteStarted(turnInput, compactThread(turnInput)) }),
+  };
+};
 
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
@@ -740,6 +788,10 @@ export const layer: Layer.Layer<
         thread: projection.thread,
         modelSelection: run.modelSelection,
       });
+      // All-projects reach trusts only a turn the provider started without a
+      // shell (1687 AC-06). Until the start succeeds the run counts as not
+      // narrow: a process from the previous turn can still be alive and call.
+      noteTurnPolicy(projection.thread.id, run.id, false);
       // Synchronize with any in-flight board move on this project or checkout
       // before opening the provider session or reading SpecWeave state. Because
       // this run is already persisted as `starting` in SQLite, any board move
@@ -753,6 +805,8 @@ export const layer: Layer.Layer<
             )
           : Effect.void,
       );
+      // Before the session opens: a provider reads its skills when it starts.
+      yield* linkProjectSkillsBeforeSession(projects.getById, projection.thread.projectId, turnCwd);
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );
@@ -1295,6 +1349,7 @@ export const layer: Layer.Layer<
           (source) =>
             source.ordinal < run.ordinal &&
             source.startedAt !== null &&
+            source.status !== "rolled_back" &&
             source.providerThreadId === providerThread.id,
         )?.modelSelection;
       const sameSelection =
@@ -1457,19 +1512,64 @@ export const layer: Layer.Layer<
       const routableSubagents = projection.subagents.filter((subagent) =>
         RunExecutionService.canRouteRelatedSubagent(subagent.status),
       );
+      // A decision the thread still shows the person outlives this turn unless
+      // its report says otherwise, so the agent is told what is open. An
+      // unreadable shell costs only the note.
+      const providerText = projectComposerContextForProvider({
+        text: message.text,
+        records: message.context?.records ?? [],
+      });
+      // The shell is read only when a note could be added: not for a thread
+      // whose report an agent reads, and not in front of a command.
+      const openDecision = canCarryOpenDecisionNote(projection.thread, providerText)
+        ? openDecisionOf(
+            yield* projectionStore
+              .getThreadShell(projection.thread.id)
+              .pipe(Effect.orElseSucceed(() => null)),
+          )
+        : null;
+      // A decision that passes on another topic's question is only as open as
+      // that topic: the agent is told which linked topics show nothing now,
+      // so it stops asking a question that was answered there (1772).
+      const settledTopics: string[] = [];
+      if (openDecision !== null)
+        for (const topic of linkedTopicsOf(openDecision).slice(0, 8)) {
+          let shell: OrchestrationV2ThreadShell | null = null;
+          for (const candidate of topic.candidates) {
+            shell = yield* projectionStore
+              .getThreadShell(ThreadId.make(candidate))
+              .pipe(Effect.orElseSucceed(() => null));
+            if (shell !== null) break;
+          }
+          if (topicShowsNothingOpen(shell)) settledTopics.push(topic.label);
+        }
+      // Whose words start the turn. A card answer is stored as a server
+      // message: the card records who answered it. A reply from the person's
+      // phone is a server message too. Any other server message is an
+      // automatic continuation, stored as the person's but not their word.
+      const typedByPerson =
+        openDecision !== null &&
+        messageSentByPerson(message) &&
+        (questionAnswerRequestId(message.id) !== null
+          ? yield* answeredCardByPerson(projectionStore, message)
+          : message.creationSource !== "server" || sentFromPersonsPhone(message.id));
       // An agent's, a routine's or a tool's message names its sender to the model.
       const composedUserText = withMessageSenderNote(
         message,
-        projectComposerContextForProvider({
-          text: message.text,
-          records: message.context?.records ?? [],
-        }),
+        providerText,
         messageSentByPerson(message)
           ? undefined
           : yield* knownProviderCommands(run.providerInstanceId),
       );
-      // An answer to a question reads, for the agent, with the questions it answers.
-      const userText = yield* withAskedQuestions(projectionStore, message, composedUserText);
+      // An answer to a question reads, for the agent, with the questions it
+      // answers. The open decision goes in front of all of it, never between
+      // "Their answer:" and the answer.
+      const userText = withOpenDecisionNote({
+        text: yield* withAskedQuestions(projectionStore, message, composedUserText),
+        openDecision,
+        sentByPerson: typedByPerson,
+        settledTopics,
+      });
       // Inside the environment runtime: a fenced project or a moved folder is refused before
       // anything here touches a repository.
       const environmentSession = environmentRuntime(
@@ -1935,11 +2035,23 @@ export const layer: Layer.Layer<
         !noteContinuation
           ? contextSession
           : makeDeliverySession(contextSession, startWithHandoffs);
+      // Marked narrow only once the provider accepted the turn under the
+      // no-shell policy: a Claude process from before is then replaced, or the
+      // start was refused while its background work runs (1687 AC-06).
+      // A provider continuation (a background result waking the live query)
+      // keeps the process it drains, whatever policy it started with, so it
+      // never counts as narrow.
+      const markedSession = markNarrowTurns(
+        deliverySession,
+        projection.thread.id,
+        run.id,
+        resolvedRuntimePolicy.noShell !== undefined,
+      );
       yield* runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
         providerSessionId,
-        session: deliverySession,
+        session: markedSession,
         run: runningRun,
         rootNode: runningRootNode,
         checkpointScope,

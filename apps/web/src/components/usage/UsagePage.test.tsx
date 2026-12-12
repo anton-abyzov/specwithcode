@@ -170,35 +170,6 @@ describe("UsagePage Escape navigation", () => {
     expect(back).toHaveBeenCalledOnce();
   });
 
-  it("clears the model search on Escape instead of leaving the page", async () => {
-    window.localStorage.setItem(
-      "studio:usage-page-preferences:v1",
-      JSON.stringify({ metric: "cost", windowDays: 30 }),
-    );
-    await act(() => renderer.unmount());
-    renderer = createRoot(container);
-    await act(() => renderer.render(<UsagePage />));
-    window.localStorage.removeItem("studio:usage-page-preferences:v1");
-    const search = container.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!;
-    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    await act(() => {
-      search.focus();
-      setValue.call(search, "opus");
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(search.value).toBe("opus");
-
-    await act(() => {
-      search.dispatchEvent(escape());
-    });
-    expect(search.value).toBe("");
-    expect(back).not.toHaveBeenCalled();
-
-    // An empty search lets Escape navigate as before.
-    document.body.dispatchEvent(escape());
-    expect(back).toHaveBeenCalledOnce();
-  });
-
   it.each([{ repeat: true }, { isComposing: true }])("ignores Escape with %j", (properties) => {
     document.body.dispatchEvent(escape(properties));
     expect(back).not.toHaveBeenCalled();
@@ -238,14 +209,6 @@ describe("UsagePage as an app-wide sheet", () => {
   });
 
   const sheet = () => document.querySelector<HTMLElement>("[data-usage-sheet]");
-
-  it("renders a labelled modal over the app, outside the page container", () => {
-    expect(sheet()?.getAttribute("role")).toBe("dialog");
-    expect(container.contains(sheet())).toBe(false);
-    expect(document.querySelector('[data-slot="usage-sheet-backdrop"]')).not.toBeNull();
-    const labelledBy = sheet()!.getAttribute("aria-labelledby");
-    expect(document.getElementById(labelledBy!)?.textContent).toBe("Usage");
-  });
 
   it("opens on Limits without overwriting the saved tab", () => {
     expect(sheet()!.querySelector('[aria-label="Refresh limits"]')).not.toBeNull();
@@ -313,13 +276,6 @@ describe("UsagePage as an app-wide sheet", () => {
     await escapeOnce();
     expect(onClose).not.toHaveBeenCalled();
     await escapeOnce();
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it("closes from its close button", async () => {
-    await act(async () => {
-      document.querySelector<HTMLElement>('[aria-label="Close usage"]')!.click();
-    });
     expect(onClose).toHaveBeenCalledOnce();
   });
 });

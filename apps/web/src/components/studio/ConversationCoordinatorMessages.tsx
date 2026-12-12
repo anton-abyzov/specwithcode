@@ -52,11 +52,12 @@ export function useConversationCoordinatorMessages(
     [members],
   );
   const renderText = useCallback(
-    (text: string) => (
+    (text: string, sourceEnvironmentId?: EnvironmentId) => (
       <ChatMarkdown
         text={text}
         cwd={project.workspaceRoot ?? undefined}
         environmentId={project.environmentId}
+        systemSettingsEnvironmentId={sourceEnvironmentId ?? project.environmentId}
         isStreaming={false}
       />
     ),
@@ -66,19 +67,42 @@ export function useConversationCoordinatorMessages(
     (epochMs: number) => formatShortTimestamp(new Date(epochMs).toISOString(), timestampFormat),
     [timestampFormat],
   );
-  // Keyed by text so the cards rebuild only when a status they could show changes.
-  const statusKey = threads
-    .map((thread) => `${thread.environmentId}:${thread.id}=${thread.runtime?.status ?? ""}`)
-    .join("\n");
+  // Collect only threads actually referenced by coordinator message chips so large
+  // projects never serialize thousands of unrelated thread statuses on every render.
+  const referencedThreadKeys = useMemo(() => {
+    if (list.length === 0) return null;
+    const keys = new Set<string>();
+    for (const message of list) {
+      for (const ref of message.refs) {
+        if (ref.kind === "thread") {
+          keys.add(`${ref.environmentId}:${ref.threadId}`);
+        }
+      }
+    }
+    return keys.size > 0 ? keys : null;
+  }, [list]);
+  const statusKey =
+    referencedThreadKeys === null
+      ? ""
+      : (() => {
+          const lines: string[] = [];
+          for (const thread of threads) {
+            const key = `${thread.environmentId}:${thread.id}`;
+            if (referencedThreadKeys.has(key)) {
+              lines.push(`${key}=${thread.runtime?.status ?? ""}`);
+            }
+          }
+          return lines.join("\n");
+        })();
   const threadStatus = useMemo(() => {
+    if (statusKey === "") {
+      return () => null;
+    }
     const statuses = new Map(
-      statusKey
-        .split("\n")
-        .filter((line) => line !== "")
-        .map((line) => {
-          const at = line.lastIndexOf("=");
-          return [line.slice(0, at), line.slice(at + 1)] as const;
-        }),
+      statusKey.split("\n").map((line) => {
+        const at = line.lastIndexOf("=");
+        return [line.slice(0, at), line.slice(at + 1)] as const;
+      }),
     );
     return (threadId: string, environmentId: string) => {
       const status = statuses.get(`${environmentId}:${threadId}`);

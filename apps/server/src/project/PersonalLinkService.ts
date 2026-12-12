@@ -408,7 +408,7 @@ const make = Effect.gen(function* () {
           input.peerProtocolVersion === undefined
             ? `Missing peer protocol version (requires >= ${PERSONAL_LINK_PROTOCOL_VERSION}).`
             : `Peer protocol ${input.peerProtocolVersion} is older than ${PERSONAL_LINK_PROTOCOL_VERSION}.`;
-        return yield* fail("version_skew", `Update ${machine} to link Percy.`, detail);
+        return yield* fail("version_skew", `Update ${machine} to link Persi.`, detail);
       }
 
       const project = yield* loadPersonal(input.projectId);

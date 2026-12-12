@@ -1,11 +1,12 @@
 /**
- * The check Google tools make before reading the owner's mail, calendar or
- * files for work another machine started here.
+ * The check Google and Slack tools make before reading the owner's mail,
+ * calendar, files or Slack for work another machine started here.
  *
  * @module personalDataGate
  */
 import {
   OrchestratorMcpFailure,
+  PERSONAL_DATA_SOURCE_SETTINGS,
   type PersonalDataSource,
   personalDataRefusalMessage,
 } from "@specweave-studio/contracts";
@@ -19,15 +20,32 @@ export function personalDataSourceOfTool(tool: string): PersonalDataSource | und
   if (tool.startsWith("studio_google_gmail_")) return "gmail";
   if (tool.startsWith("studio_google_calendar_")) return "calendar";
   if (tool.startsWith("studio_google_drive_")) return "drive";
+  // Like `studio_google_status`, Slack's status reads no messages: it reports the
+  // missing machine grant itself (`SlackAccountService.projectAccess`).
+  if (tool.startsWith("studio_slack_") && tool !== "studio_slack_status") return "slack";
   return undefined;
 }
 
 /**
- * The owner's own machines act as the owner: a grant that is `own`, or kept
- * from before grants existed. Any other machine needs the source allowed.
+ * Tools that write as the owner (Gmail drafts and sends, Slack messages);
+ * restricted to this machine and own machines.
+ */
+export const PERSONAL_DATA_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  "studio_google_gmail_create_draft",
+  "studio_google_gmail_compose",
+  "studio_google_gmail_propose_send",
+  "studio_google_gmail_send_draft",
+  "studio_slack_propose_send",
+  "studio_slack_send_message",
+]);
+
+/**
+ * Only the owner's own machines with a non-legacy grant act as the owner
+ * (`kind === "own" && !legacy`). Legacy or non-own grants fail closed and
+ * require explicit per-source permission.
  */
 export const actsAsOwner = (grant: Pick<EffectiveWorkGrant, "kind" | "legacy">) =>
-  grant.kind === "own" || grant.legacy === true;
+  grant.kind === "own" && !grant.legacy;
 
 export interface PersonalDataCaller {
   readonly grant: Pick<EffectiveWorkGrant, "coordinatorEnvironmentId" | "kind" | "legacy">;
@@ -35,9 +53,22 @@ export interface PersonalDataCaller {
 }
 
 /**
+ * Returns the personal-data sources a caller may inspect, or `undefined` when
+ * the caller runs locally or on one of the owner's own machines (unrestricted).
+ */
+export const allowedPersonalDataSources = Effect.fn("personalData.allowedSources")(function* (
+  work: PersonalDataCaller | undefined,
+) {
+  if (work === undefined || actsAsOwner(work.grant)) return undefined;
+  const access = yield* PersonalDataAccess.PersonalDataAccess;
+  return yield* access.allowedSources(work.grant.coordinatorEnvironmentId);
+});
+
+/**
  * Passes for the owner's own threads (no work grant) and the owner's own
- * machines; otherwise the calling machine must hold the source. A refusal is
- * left as a request in the owner's Settings.
+ * machines; otherwise the calling machine must hold the source (read-only;
+ * draft and send tools are never granted to non-own machines). A refusal
+ * is left as a request in the owner's Settings.
  */
 export const requirePersonalData = Effect.fn("personalData.require")(function* (
   work: PersonalDataCaller | undefined,
@@ -53,6 +84,12 @@ export const requirePersonalData = Effect.fn("personalData.require")(function* (
     tool,
   };
   if (actsAsOwner(work.grant)) return yield* access.noteUse(machine);
+  if (PERSONAL_DATA_WRITE_TOOLS.has(tool)) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: `Drafts, approved sends and messages written as the owner are only allowed on this machine or the owner's own machines. Other machines can only be granted read-only access, under ${PERSONAL_DATA_SOURCE_SETTINGS[source]}.`,
+    });
+  }
   if (yield* access.check(machine)) return;
   return yield* new OrchestratorMcpFailure({
     code: "capability_denied",

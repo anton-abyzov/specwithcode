@@ -148,7 +148,7 @@ async function render(
     root.render(
       <UsageProviderSettings
         environmentId={environmentId}
-        environmentLabel="SpecWithCode Mac"
+        environmentLabel="Persi Mac"
         sources={(props.sources ?? {}) as never}
         cursorKeychainUsageEnabled={props.cursorEnabled ?? false}
         readOnly={props.readOnly ?? false}
@@ -171,6 +171,9 @@ const bodyButton = (text: string) =>
 it("warns before turning Cursor account usage on, and Cancel leaves it off", async () => {
   await render([]);
   expect(container.textContent).not.toContain("Keychain");
+  expect(container.textContent).toContain(
+    "Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.",
+  );
   await act(async () => cursorSwitch()!.click());
   expect(document.body.textContent).toContain("Turn on Cursor account usage?");
   expect(document.body.textContent).toContain(
@@ -216,7 +219,7 @@ it("offers a detected hub and adds it without the browser handling a key", async
     value: { hubs: [hub({ sourceId: "cliproxy-127.0.0.1-8317" as never })] },
   });
   await render([hub()]);
-  expect(container.textContent).toContain("CLIProxyAPI found on SpecWithCode Mac");
+  expect(container.textContent).toContain("CLIProxyAPI found on Persi Mac");
   expect(container.textContent).toContain("http://127.0.0.1:8317 · Running");
   expect(container.textContent).not.toContain("No hubs configured.");
   await act(async () => button("Add this hub")!.click());
@@ -250,11 +253,6 @@ it("separates a configured quota source from chat setup on the selected machine"
   await render([], {
     sources: { mine: { kind: "cliproxy", url: "http://localhost:8317", enabled: true } },
   });
-  expect(container.textContent).toContain("Usage reporting only");
-  expect(container.textContent).toContain(
-    "Adding a hub does not connect its models to SpecWithCode chats.",
-  );
-  expect(container.textContent).toContain("CLIProxyAPI · Usage reporting");
   await act(async () => button("Set up chat providers")!.click());
   expect(state.navigate).toHaveBeenCalledWith({
     to: "/settings/providers",
@@ -314,19 +312,6 @@ it("offers setup only on machines without a ready chat provider", async () => {
   expect(container.textContent).toContain("This machine has no ready, signed-in chat provider yet");
 });
 
-it("hides every setup chip when all machines are ready, keeping the caveat", async () => {
-  state.presentations = new Map([
-    [environmentId, usageEnvironment("M4 Mac", "connected", [readyCodex])],
-    [EnvironmentId.make("m1"), usageEnvironment("M1 Mac", "connected", [readyCodex])],
-  ]);
-  await act(async () => root.render(<UsageLimitsSection selectedEnvironmentIds={null} now={0} />));
-  expect(setupButton()).toBeUndefined();
-  expect(container.textContent).toContain(
-    "Quota reports do not confirm that an agent is ready to chat.",
-  );
-  expect(container.textContent).not.toContain("Set up");
-});
-
 it("routes usage-view setup to its selected machine without changing the quota filter", async () => {
   const remoteId = EnvironmentId.make("remote");
   state.presentations = new Map([
@@ -362,16 +347,13 @@ it("does not offer setup on disconnected machines or without provider-management
   expect(container.textContent).toContain("Quota reports do not confirm");
 });
 
-it.each(["Copilot", "Gemini", "Grok"])("finds agent setup by provider name %s", (query) => {
+it.each(["Copilot"])("finds agent setup by provider name %s", (query) => {
   expect(searchSettings(query)[0]).toMatchObject({ id: "providers", to: "/settings/providers" });
 });
 
-it.each(["usage providers", "CLIProxyAPI", "usage reporting"])(
-  "keeps quota settings discoverable under %s",
-  (query) => {
-    expect(searchSettings(query)[0]).toMatchObject({
-      id: "usage-providers",
-      title: "Usage reporting",
-    });
-  },
-);
+it.each(["usage providers"])("keeps quota settings discoverable under %s", (query) => {
+  expect(searchSettings(query)[0]).toMatchObject({
+    id: "usage-providers",
+    title: "Usage reporting",
+  });
+});

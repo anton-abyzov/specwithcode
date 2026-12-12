@@ -15,8 +15,12 @@ export interface ModelPickerEffort {
   /** Why the effort can't change here, as when the prompt asks for ultrathink. */
   readonly locked: string | null;
   readonly select: (id: string) => void;
-  /** The model's Fast mode, when it has one. */
-  readonly fast: { readonly on: boolean; readonly toggle: () => void } | null;
+  /** The model's Fast mode, when it has one; `description` names its cost. */
+  readonly fast: {
+    readonly on: boolean;
+    readonly toggle: () => void;
+    readonly description?: string;
+  } | null;
 }
 
 /** The effort next to `value` in the strip's order, or null at an end. */
@@ -101,6 +105,8 @@ export const ModelPickerEffortStrip = memo(function ModelPickerEffortStrip(props
           role="switch"
           aria-checked={effort.fast.on}
           data-model-picker-fast=""
+          title={effort.fast.description}
+          aria-description={effort.fast.description}
           onMouseDown={(event) => event.preventDefault()}
           onClick={effort.fast.toggle}
           className="sws-picker-segment inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 text-xs"

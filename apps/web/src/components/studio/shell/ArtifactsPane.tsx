@@ -15,6 +15,8 @@ import { ShapesIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { useLocalStorage } from "../../../hooks/useLocalStorage";
+import { useTx } from "../../../i18n";
+import { installProjectFileMenuItem } from "../../artifactApps/InstallProjectFileItem";
 import { problemKey } from "../../design/gallery/boardOwner";
 import type { ProjectDesigns } from "../../design/useProjectDesigns";
 import { usePrimaryEnvironmentId } from "../../../state/environments";
@@ -74,7 +76,13 @@ export function ArtifactsPane(props: {
   readonly designs?: Pick<ProjectDesigns, "problems" | "error" | "count"> | undefined;
 }): ReactNode {
   const workspaceRoot = props.artifacts.library?.workspaceRoot ?? props.workspaceRoot;
-  const opener = useArtifactOpener(props.environmentId, workspaceRoot, "Artifacts");
+  const opener = useArtifactOpener(
+    props.environmentId,
+    workspaceRoot,
+    "Artifacts",
+    props.projectId,
+    props.onOpenThread,
+  );
   const [query, setQuery] = useState("");
   const [type, setType] = useState<ArtifactTypeFilter>("all");
   const [recent, setRecent] = useState(false);
@@ -92,9 +100,17 @@ export function ArtifactsPane(props: {
   });
   // A design's own actions, kept from the retired Designs tab.
   const designActions = useProjectDesignActions(props.environmentId, props.projectId);
+  const tx = useTx();
   const canWrite = useEnvironmentScope(props.environmentId, AuthFilesystemWriteScope);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [designShown, setDesignShown] = useState<LibraryViewerFile | null>(null);
+  const extraItems = (artifact: ProjectArtifact): ReactNode =>
+    installProjectFileMenuItem(
+      artifact,
+      { environmentId: props.environmentId, projectId: props.projectId },
+      tx,
+    ) ?? designItems(artifact);
+
   const designItems = (artifact: ProjectArtifact): ReactNode => {
     const summary = artifact.design;
     if (!summary) return null;
@@ -148,6 +164,12 @@ export function ArtifactsPane(props: {
             {props.artifacts.library.hubProblem}
           </p>
         ) : null}
+        {props.artifacts.library?.outputsTruncated ? (
+          <p className="project-notice" role="status">
+            This project has more boards, sheets and forms than the list reads at once. It shows the
+            first ones found; the rest stay in their folders and still open from there.
+          </p>
+        ) : null}
         <ProjectArtifactsLibrary
           environmentId={props.environmentId}
           workspaceRoot={workspaceRoot}
@@ -165,7 +187,7 @@ export function ArtifactsPane(props: {
           onPin={props.artifacts.setPinned}
           open={opener.open}
           onOpenThread={props.onOpenThread}
-          extraItems={designItems}
+          extraItems={extraItems}
           newMenu={
             <ArtifactNewMenu
               entries={newEntries}

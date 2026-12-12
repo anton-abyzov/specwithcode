@@ -107,7 +107,7 @@ public final class LiveEngine: AppEngine {
   var lastResync: ContinuousClock.Instant?
   var started = false
   var loadingDeadlinePassed = false
-  /// SpecWithCode Connect, when the build is configured for it.
+  /// Persi Connect, when the build is configured for it.
   let connect: ConnectRuntime?
   /// Thread lists and last-seen times kept for unreachable machines.
   let fleetCache: FleetCache?
@@ -129,6 +129,8 @@ public final class LiveEngine: AppEngine {
   }
   var fleetLinking = false
   var connectionChanges: Set<String> = []
+  /// Voice-only connections for a locked phone, by machine (1690 AC-02).
+  var voiceConnections: [String: MachineConnection] = [:]
   private var publishTask: Task<Void, Never>?
   /// Publishes again when the earliest connecting grace runs out.
   private var graceTask: Task<Void, Never>?
@@ -161,7 +163,7 @@ public final class LiveEngine: AppEngine {
   }
 
   /// Like `init(clientLabel:)`, asking for the device name at each pairing.
-  /// With `account`, the person can sign in to SpecWithCode Connect.
+  /// With `account`, the person can sign in to Persi Connect.
   public convenience init(clientLabel: @escaping @Sendable @MainActor () -> String, account: (any ConnectAccount)? = nil) {
     let url = (try? MachineRegistry.defaultFileURL()) ?? FileManager.default.temporaryDirectory.appendingPathComponent("machines.json")
     let credentials = KeychainCredentialStore()
@@ -479,6 +481,7 @@ public final class LiveEngine: AppEngine {
     entry.snapshot = update.snapshot
     if update.snapshot != nil { entry.cachedSnapshot = nil }
     entry.isSynchronized = update.isSynchronized
+    if update.caughtUp { entry.caughtUpAt = Date() }
     if update.isSynchronized { saveShellIfDue(entry) }
     if update.snapshot != nil || update.isSynchronized { entry.answered = true }
     if first { pumpSessions(on: entry.environmentId) }
@@ -553,7 +556,7 @@ public final class LiveEngine: AppEngine {
     // The name machines list for this phone: Connect's, frozen when it started.
     assign(model, \.thisPhoneName, connect?.clientLabel ?? options.clientLabel())
     assign(model, \.thisPhoneShortID, connect?.shortID)
-    // Percy is a switch in the desktop's settings; any machine saying so shows it.
+    // Persi is a switch in the desktop's settings; any machine saying so shows it.
     let aideEnabled = AideSetting.visible(entries.map { aideMachine($0, nicknames: nicknames) }, previous: model.aideEnabled)
     assign(model, \.aideEnabled, aideEnabled)
     assign(model, \.replyStyles, entries.reduce(into: [:]) { styles, entry in
@@ -640,6 +643,7 @@ public final class LiveEngine: AppEngine {
     )
     result.isDisconnected = !entry.record.enabled
     result.isSettling = settling
+    result.caughtUpAt = entry.isOnline ? entry.caughtUpAt : nil
     if case .http(status: 429, code: _)? = entry.status.lastError { result.isRefusingSignIns = true }
     if case let .teamRules(message)? = entry.status.lastError { result.teamRulesRefusal = message }
     result.deviceApprovalCode = entry.approvalCode
@@ -715,6 +719,9 @@ final class MachineEntry {
   var lastSeenAt: Date?
   var shellSavedAt: ContinuousClock.Instant?
   var isSynchronized = false
+  /// When a shell subscription last finished catching up (a foreground resync
+  /// included), so the phone knows its thread list is current since then.
+  var caughtUpAt: Date?
   /// The machine answered once, or failed; `isLoading` waits for this.
   var answered = false
   /// Until then the machine, not connected yet, reads "Connecting" while its

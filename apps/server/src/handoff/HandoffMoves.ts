@@ -12,13 +12,12 @@
  * refused definitely changed nothing, so the source takes its lease back; one
  * that never answered may have continued, so the source stays paused until a
  * heartbeat settles it. A copy that cannot reach any replica for longer than
- * a stale lease fences itself only when it also cannot reach SpecWithCode
+ * a stale lease fences itself only when it also cannot reach Persi
  * Connect (its own network is down): a sleeping replica machine is silent
  * too, and must not stop the work here (1128).
  */
 import { teamRulesOutgoingCarried } from "@specweave-studio/shared/teamRules";
 import { teamRulesForFolder } from "../teamRules/TeamRules.ts";
-import * as NodeFSP from "node:fs/promises";
 
 /** What a set thread's check said before a worktree set could travel; the Away plan still reads it. */
 export const WORKTREE_SET_HANDOFF_MESSAGE =
@@ -48,6 +47,8 @@ import {
   type ProjectId,
   type RunId,
   type ThreadId,
+  HANDOFF_MAX_BUNDLE_BYTES,
+  HANDOFF_MAX_PARTS_BUNDLE_BYTES,
 } from "@specweave-studio/contracts";
 import * as KeyedLock from "@specweave-studio/shared/KeyedLock";
 import {
@@ -68,7 +69,14 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { queuedRunsInDeliveryOrder } from "../orchestration-v2/QueuedRunOrder.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as Drain from "./HandoffAutoContinue.ts";
-import { createBundle, negotiationCandidates, repositoryPathFor } from "./bundleGit.ts";
+import { bundlePartsHint, replicateBundle } from "./bundleParts.ts";
+import {
+  adoptNegotiation,
+  createBundle,
+  negotiationCandidates,
+  originOf,
+  repositoryPathFor,
+} from "./bundleGit.ts";
 import { keepFencedChanges } from "./checkpointGit.ts";
 import { HandoffConnectivity, layer as HandoffConnectivityLayer } from "./handoffConnectivity.ts";
 import { makeFenceSource, makeFollowRepair } from "./handoffFence.ts";
@@ -78,6 +86,7 @@ import { HandoffPeerError, HandoffPeers, layer as HandoffPeersLayer } from "./ha
 import { NO_FOLDER_HERE, shouldResume } from "./handoffPreflight.ts";
 import { outgoingReviewLock } from "./handoffReviewLock.ts";
 import * as Resume from "./handoffResume.ts";
+import { exceededDispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
 import { HandoffReceiver, type HandoffRefusal, type ReceiverCaller } from "./HandoffReceiver.ts";
 import { readSourceSet, SET_COPY_ON_HANDOFF, shipSetTo } from "./HandoffSetMoves.ts";
 import {
@@ -110,6 +119,7 @@ import {
   type TakeoverResponse,
   type TransferStatusRequest,
   transcriptTail,
+  hasBundleParts,
 } from "./handoffWire.ts";
 import {
   capabilityFailure,
@@ -372,6 +382,7 @@ export const make = Effect.gen(function* () {
       };
       const now = yield* nowIso;
       const label = yield* peerLabel(destination);
+      const sourceMeta = meta;
       const shipped: Effect.Effect<ReplicateResponse, HandoffPeerError | HandoffRefusal> =
         destination === self
           ? receiver.replicate(selfCaller, meta, null)
@@ -380,17 +391,34 @@ export const make = Effect.gen(function* () {
               const candidates = yield* Effect.promise(() =>
                 negotiationCandidates(root, checkpoint.baseCommit),
               );
-              const { known } = yield* peers.negotiate(destination, {
+              const origin = yield* Effect.promise(() => originOf(root));
+              const answer = yield* peers.negotiate(destination, {
                 sourceEnvironmentId: self,
                 sourceProjectId: shell.projectId,
                 sourceThreadId: shell.id,
                 repositoryPath,
                 candidates,
+                origin,
               });
+              // The destination may hold this repository at another path of its project.
+              const target = yield* Effect.try({
+                try: () =>
+                  adoptNegotiation({ destinationLabel: label, repositoryPath, origin, answer }),
+                catch: (cause) =>
+                  new HandoffPeerError({
+                    code: "invalid",
+                    message: cause instanceof Error ? cause.message : String(cause),
+                    uncertain: false,
+                  }),
+              });
+              const known = target.known;
+              const meta = { ...sourceMeta, repositoryPath: target.repositoryPath };
               if (known.includes(checkpoint.commit)) {
                 return yield* peers.replicate(destination, meta, null);
               }
-              const bundle = yield* Effect.acquireUseRelease(
+              // Over one frame it travels in parts, to a machine that takes them.
+              const parts = hasBundleParts(answer.capabilities);
+              return yield* Effect.acquireUseRelease(
                 Effect.tryPromise({
                   try: () =>
                     createBundle({
@@ -398,6 +426,8 @@ export const make = Effect.gen(function* () {
                       ref: checkpoint.ref,
                       commit: checkpoint.commit,
                       exclude: known,
+                      maxBytes: parts ? HANDOFF_MAX_PARTS_BUNDLE_BYTES : HANDOFF_MAX_BUNDLE_BYTES,
+                      ...(parts ? {} : { overLimitHint: bundlePartsHint(label) }),
                     }),
                   catch: (cause) =>
                     new HandoffPeerError({
@@ -409,10 +439,17 @@ export const make = Effect.gen(function* () {
                       uncertain: false,
                     }),
                 }),
-                (file) => Effect.promise(() => NodeFSP.readFile(file.path)),
+                (file) =>
+                  replicateBundle<ReplicateResponse, HandoffPeerError | HandoffRefusal>({
+                    file,
+                    meta,
+                    replicate: (frame, bytes) => peers.replicate(destination, frame, bytes),
+                    part: (part, bytes) => peers.bundlePart(destination, part, bytes),
+                    failed: (message) =>
+                      new HandoffPeerError({ code: "failed", message, uncertain: false }),
+                  }),
                 (file) => Effect.promise(() => file.dispose()),
               );
-              return yield* peers.replicate(destination, meta, new Uint8Array(bundle));
             });
       const whole =
         set === null
@@ -849,8 +886,36 @@ export const make = Effect.gen(function* () {
           sourceThreadId: input.shell.id,
           repositoryPath: input.repositoryPath,
           candidates: [...input.candidates],
+          ...(input.origin === undefined ? {} : { origin: input.origin }),
         })
-        .pipe(Effect.map((answer) => answer.known)),
+        .pipe(
+          // A refusal the handoff itself would meet is a refusal of the check.
+          Effect.mapError((error) => ({
+            message: error.message,
+            refused: error.code === "invalid" && !error.uncertain && error.local !== true,
+          })),
+          Effect.flatMap((answer) =>
+            peerLabel(destination).pipe(
+              Effect.flatMap((label) =>
+                Effect.try({
+                  try: () => ({
+                    known: adoptNegotiation({
+                      destinationLabel: label,
+                      repositoryPath: input.repositoryPath,
+                      origin: input.origin ?? null,
+                      answer,
+                    }).known,
+                    parts: hasBundleParts(answer.capabilities),
+                  }),
+                  catch: (cause) => ({
+                    message: cause instanceof Error ? cause.message : String(cause),
+                    refused: true,
+                  }),
+                }),
+              ),
+            ),
+          ),
+        ),
     providers: Option.isNone(providerRegistry)
       ? Effect.succeed([])
       : providerRegistry.value.getProviders.pipe(Effect.orElseSucceed(() => [])),
@@ -1008,10 +1073,36 @@ export const make = Effect.gen(function* () {
           notice: "Already continued here.",
         } satisfies HandOffResult;
       }
+      const detail = (document.incomingDetails ?? {})[
+        incomingKey(input.sourceEnvironmentId, input.sourceThreadId)
+      ];
+      const callerLimits = options?.callerLimits;
+      if (callerLimits !== undefined) {
+        if (detail === undefined) {
+          return yield* failed(
+            "invalid",
+            "This machine is missing the checkpoint's permission details; ask the user to continue it in the app.",
+          );
+        }
+        if (
+          exceededDispatchModeLimit(callerLimits, {
+            runtimeMode: detail.runtimeMode,
+            interactionMode: detail.interactionMode,
+          }) !== undefined
+        ) {
+          return yield* failed(
+            "invalid",
+            `Thread ${input.sourceThreadId} runs at ${detail.runtimeMode}/${detail.interactionMode}, which exceeds this caller's ${callerLimits.runtimeMode}/${callerLimits.interactionMode} limits.`,
+          );
+        }
+      }
       // Asked by hand, the machine that runs the thread hands it over: this
       // machine takes nothing on a stale lease or an unanswered probe.
       if (reason === "continue-here" && input.sourceEnvironmentId !== self) {
-        return yield* transfers.pull(input, replica.sourceLabel);
+        const pulled = transfers.pull(input, replica.sourceLabel);
+        return yield* callerLimits !== undefined && receiver.withPullLimits !== undefined
+          ? receiver.withPullLimits(input, callerLimits, pulled)
+          : pulled;
       }
       const now = yield* Clock.currentTimeMillis;
       if (!isLeaseStale(replica.lease, now)) {
@@ -1036,9 +1127,6 @@ export const make = Effect.gen(function* () {
           )} seconds, once it has checked whether ${replica.sourceLabel} still runs this thread.`,
         );
       }
-      const detail = (document.incomingDetails ?? {})[
-        incomingKey(input.sourceEnvironmentId, input.sourceThreadId)
-      ];
       const mismatch = versionFailure({
         peerLabel: replica.sourceLabel,
         peerProtocolVersion: detail?.sourceProtocolVersion,
@@ -1058,7 +1146,7 @@ export const make = Effect.gen(function* () {
       if (byAgent && network !== "online") {
         return yield* failed(
           "busy",
-          `This machine cannot show that its network works (no SpecWithCode Connect link), so ${replica.sourceLabel}'s silence proves nothing; ask the user whether to continue it here (Continue here in the app).`,
+          `This machine cannot show that its network works (no Persi Connect link), so ${replica.sourceLabel}'s silence proves nothing; ask the user whether to continue it here (Continue here in the app).`,
         );
       }
       const source = yield* probeSource(replica, input.sourceThreadId, detail);
@@ -1079,8 +1167,12 @@ export const make = Effect.gen(function* () {
       if (out !== null) return yield* failed("unreachable", out);
       const response = yield* receiver
         .takeover(
-          // Continuing here runs on this machine's own sign-ins: no access ceiling applies.
-          { sourceEnvironmentId: input.sourceEnvironmentId, grant: null, runtimeCeiling: null },
+          // Continuing here runs on this machine's own sign-ins; an agent call still caps at its own mode.
+          {
+            sourceEnvironmentId: input.sourceEnvironmentId,
+            grant: null,
+            runtimeCeiling: callerLimits?.runtimeMode ?? null,
+          },
           {
             sourceEnvironmentId: input.sourceEnvironmentId,
             sourceThreadId: input.sourceThreadId,
@@ -1138,7 +1230,7 @@ export const make = Effect.gen(function* () {
    * Every lease tick: heartbeat the machines holding replicas (they answer
    * which threads they continued, which fences the copy here). A running copy
    * whose replica machines all went silent past a stale lease fences itself
-   * only when this machine also cannot reach SpecWithCode Connect: silence
+   * only when this machine also cannot reach Persi Connect: silence
    * alone may be a sleeping laptop, and that must never stop the work here.
    * It never ships a checkpoint, so a slow replication cannot delay it.
    */
@@ -1246,7 +1338,7 @@ export const make = Effect.gen(function* () {
     if (network === "offline") {
       for (const shell of silentRunning) {
         yield* Effect.logWarning(
-          "Handoff mode fenced a thread: its replicas and SpecWithCode Connect stopped answering",
+          "Handoff mode fenced a thread: its replicas and Persi Connect stopped answering",
           { threadId: shell.id },
         );
         yield* updateRecord(shell.id, (current) => ({ ...current, fencedBy: "sleep" })).pipe(

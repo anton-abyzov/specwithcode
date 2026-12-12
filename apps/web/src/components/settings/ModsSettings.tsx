@@ -179,7 +179,7 @@ export function ModsSettingsPanel() {
           <p className="px-3 py-3 text-muted-foreground text-sm sm:px-4">
             {renderRich(
               tx(
-                "The SpecWithCode service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.",
+                "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.",
               ),
               { value: serverVersion ? ` (version ${serverVersion})` : "" },
             )}

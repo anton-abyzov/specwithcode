@@ -27,6 +27,12 @@ const state = vi.hoisted(() => ({
   getToken: vi.fn(async () => "clerk-token"),
 }));
 
+// 1724: the sign-in opens the VM; its own test covers it.
+vi.mock("./CloudMachineSignIn", () => ({
+  CloudMachineSignIn: (props: { environmentId: string }) => (
+    <span data-cloud-sign-in-stub={props.environmentId} />
+  ),
+}));
 vi.mock("@clerk/react", () => ({
   useAuth: () => ({ isSignedIn: true, getToken: state.getToken }),
 }));
@@ -146,9 +152,13 @@ afterEach(() => {
 describe("CloudEnvironmentsSection", () => {
   it("guides to a dedicated Hetzner project and a write-only token field", async () => {
     await render({ ...SNAPSHOT, tokenStored: false, environments: [] });
+    // One line until asked (1710).
+    expect(queryData("data-cloud-token-form")).toHaveLength(0);
+    expect(text(byData("data-cloud-token-closed"))).toMatch(/No Hetzner token/);
+    await act(async () => byData("data-cloud-set-up").props.onClick());
     const form = byData("data-cloud-token-form");
-    expect(text(form)).toMatch(/project only for SpecWithCode/);
-    expect(text(form)).toMatch(/never sent to SpecWithCode servers/);
+    expect(text(form)).toMatch(/project only for Persi/);
+    expect(text(form)).toMatch(/never sent to Persi servers/);
     expect(form.findByType("input").props.type).toBe("password");
     expect(queryData("data-cloud-create")).toHaveLength(0);
   });
@@ -167,6 +177,16 @@ describe("CloudEnvironmentsSection", () => {
     const costs = queryData("data-cloud-cost").map(text).join(" ");
     expect(costs).toMatch(/IPv4 €0.50/);
     expect(costs).toMatch(/snapshot 3.2 GB/);
+  });
+
+  it("offers a Claude Code sign-in on a running machine that joined the fleet (1724)", async () => {
+    await render(SNAPSHOT);
+    expect(byData("data-cloud-sign-in-stub").props["data-cloud-sign-in-stub"]).toBe("vm-env");
+  });
+
+  it("offers no sign-in before the machine joined the fleet", async () => {
+    await render({ ...SNAPSHOT, environments: [{ ...ENV, fleetMachineId: null }] });
+    expect(queryData("data-cloud-sign-in-stub")).toHaveLength(0);
   });
 
   it("turns Create off at the link limit and offers the user's own route", async () => {

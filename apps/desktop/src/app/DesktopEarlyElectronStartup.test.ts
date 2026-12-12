@@ -51,20 +51,6 @@ describe("DesktopEarlyElectronStartup", () => {
     assert.equal(preference, "auto");
   });
 
-  it("preserves absolute root paths when resolving early settings", () => {
-    const preference = resolveEarlyLinuxPasswordStorePreference({
-      env: { STUDIO_HOME: "/" },
-      homeDirectory: "/home/user",
-      joinPath,
-      readFileString: (path) => {
-        assert.equal(path, "/userdata/desktop-settings.json");
-        return JSON.stringify({ linuxPasswordStore: "kwallet6" });
-      },
-    });
-
-    assert.equal(preference, "kwallet6");
-  });
-
   it("resolves the early linux Electron switches", () => {
     const options = resolveEarlyLinuxElectronOptions({
       env: {
@@ -102,22 +88,5 @@ describe("DesktopEarlyElectronStartup", () => {
     });
 
     assert.equal(preference, "kwallet");
-  });
-
-  it("treats whitespace-only STUDIO_HOME as unconfigured in development", () => {
-    const preference = resolveEarlyLinuxPasswordStorePreference({
-      env: {
-        STUDIO_HOME: "   ",
-        VITE_DEV_SERVER_URL: "http://127.0.0.1:5173",
-      },
-      homeDirectory: "/home/user",
-      joinPath,
-      readFileString: (path) => {
-        assert.equal(path, "/home/user/.specwithcode/dev/desktop-settings.json");
-        return JSON.stringify({ linuxPasswordStore: "gnome-libsecret" });
-      },
-    });
-
-    assert.equal(preference, "gnome-libsecret");
   });
 });

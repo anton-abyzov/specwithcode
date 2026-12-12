@@ -1,4 +1,4 @@
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 import { AuthProvidersManageScope } from "@specweave-studio/contracts";
@@ -605,15 +605,15 @@ function ManagedCodexSetup({
         : installation?.phase === "verifying"
           ? "Checking Codex."
           : installed
-            ? `${installation?.source === "local" ? "Using your installed Codex" : "Managed by SpecWithCode"}${installation?.installedVersion ? ` · v${installation.installedVersion}` : ""}.`
-            : (installation?.message ?? "SpecWithCode downloads and manages Codex for you.");
+            ? `${installation?.source === "local" ? "Using your installed Codex" : "Managed by Persi"}${installation?.installedVersion ? ` · v${installation.installedVersion}` : ""}.`
+            : (installation?.message ?? "Persi downloads and manages Codex for you.");
   const accountDescription = finishingSignIn ? (
     "Finishing sign-in..."
   ) : installActive ? (
     runtimeDescription
   ) : authActive || auth?.phase === "failed" || auth?.phase === "cancelled" ? (
     auth?.phase === "waiting" && requestedAccountEmail ? (
-      `Continue as ${maskEmail(requestedAccountEmail) ?? requestedAccountEmail} on OpenAI.`
+      `Continue as ${maskedAccountText(requestedAccountEmail) ?? "that account"} on OpenAI.`
     ) : (
       (auth?.message ?? "Finish signing in in your browser.")
     )
@@ -686,9 +686,7 @@ function ManagedCodexSetup({
     !handoff && auth?.phase === "waiting" && url ? (
       <div className="flex w-full flex-col gap-3 text-xs leading-relaxed text-muted-foreground">
         <p>
-          {tx(
-            "If sign-in doesn't return to SpecWithCode, paste the URL from the final localhost page.",
-          )}
+          {tx("If sign-in doesn't return to Persi, paste the URL from the final localhost page.")}
         </p>
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-center"
@@ -745,7 +743,7 @@ function ManagedCodexSetup({
           <details>
             <summary className="cursor-pointer">{tx("Other ways to connect")}</summary>
             <Button className="mt-2" size="sm" variant="outline" render={<a href={handoffUrl} />}>
-              {tx("Use SpecWithCode desktop for automatic return")}
+              {tx("Use Persi desktop for automatic return")}
             </Button>
           </details>
         ) : null}
@@ -1079,7 +1077,7 @@ export function CodexManagedRuntimeFields({
     <>
       <SettingsRow
         title="Binary path"
-        description="Selected by SpecWithCode."
+        description="Selected by Persi."
         control={
           <div className="w-full sm:w-80">
             <Input

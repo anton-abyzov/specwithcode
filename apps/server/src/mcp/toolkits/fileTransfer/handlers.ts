@@ -36,6 +36,8 @@ import {
 import { FileOffers, type OfferCaller } from "../../../fleet/fileTransfer/offers.ts";
 import { newReceivingKey, seal, unseal } from "../../../fleet/fileTransfer/seal.ts";
 import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
+import { threadIsConversation } from "../../../project/assistantNarrowMode.ts";
+import { refuseNarrowProjectFileTransfer } from "../../../project/assistantAccess.ts";
 import { mayReturnToOrigin, projectInGrant } from "../../../fleet/workGrantPolicy.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -102,7 +104,7 @@ const offerCaller = Effect.gen(function* () {
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message:
-        "This tool runs between SpecWithCode machines under a worker grant. Use studio_file_transfer.",
+        "This tool runs between Persi machines under a worker grant. Use studio_file_transfer.",
     });
   yield* refuseRevoked(work);
   const config = yield* ServerConfig.ServerConfig;
@@ -178,7 +180,7 @@ const describeProxyFailure = (machineLabel: string) => (error: OrchestratorMcpFa
   error.code === "machine_unsupported"
     ? new OrchestratorMcpFailure({
         code: error.code,
-        message: `${machineLabel} runs an older SpecWithCode without file transfer. Update it, then try again.`,
+        message: `${machineLabel} runs an older Persi without file transfer. Update it, then try again.`,
       })
     : error.code === "machine_not_authorized"
       ? new OrchestratorMcpFailure({
@@ -442,7 +444,7 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       yield* fleetPrincipalOf(context, "act");
       const thread = context.caller;
       if (thread === undefined)
-        return yield* invalid("Only an agent in a SpecWithCode thread can move a file this way.");
+        return yield* invalid("Only an agent in a Persi thread can move a file this way.");
       if (input.transferId !== undefined) {
         const running = jobs.get(input.transferId);
         if (running === undefined || running.threadId !== thread.id)
@@ -454,6 +456,10 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
       if (input.machine === undefined || input.direction === undefined || input.path === undefined)
         return yield* invalid("Pass machine, direction and path, or transferId alone.");
       const { machine: machineName, direction, path } = input;
+      yield* refuseNarrowProjectFileTransfer(
+        thread.projectId,
+        threadIsConversation(thread) && direction === "get" && input.destinationPath === undefined,
+      );
       const remote = yield* RemoteWorkers.RemoteWorkers;
       const work = yield* workGrantOf(context);
       // Work another machine started here moves files only with that machine, and only

@@ -87,7 +87,7 @@ export type ServerInstallation = typeof ServerInstallation.Type;
 
 /** What update path a client should offer for a server: one of the RPC
     self-update methods above, or "desktop-managed" when the backend's
-    version belongs to the SpecWithCode desktop app supervising it — updating the
+    version belongs to the Persi desktop app supervising it — updating the
     app on that machine is the only way to update the server. */
 export const ServerSelfUpdateCapability = Schema.Literals([
   "boot-service",
@@ -130,6 +130,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cleanOldAppVersions: Schema.optionalKey(Schema.Boolean),
   /** Server answers `server.getStorageCleanupPlan` and `server.runStorageCleanup`. */
   storageCleanupPlan: Schema.optionalKey(Schema.Boolean),
+  /** Server answers `server.getStorageReclaim` and `server.runStorageReclaim` (Settings > Machines > Storage > Reclaim). */
+  storageReclaim: Schema.optionalKey(Schema.Boolean),
   /** Server answers `cloudEnvironments.*` (Settings > Machines > Cloud environments). */
   cloudEnvironments: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
@@ -216,12 +218,14 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   designCommentReplies: Schema.optionalKey(Schema.Boolean),
   /** Enforces a ceiling carried with work from another machine; older servers omit it. */
   teamRulesCarried: Schema.optionalKey(Schema.Boolean),
+  /** Keeps a single-hop worker from starting work on a further machine; older servers omit it. */
+  singleHopWorkers: Schema.optionalKey(Schema.Boolean),
   /** Keeps a review thread's reviewer lock when one is handed to it (the
       `reviewLock` of a handoff checkpoint). Older servers omit it and are
       never sent a review thread. */
   handoffReviewLock: Schema.optionalKey(Schema.Boolean),
   /** Knows the local-network path of a folder copy (1390 T-17): the code, never the
-      setting. Older servers omit it and their copies run on SpecWithCode Connect. */
+      setting. Older servers omit it and their copies run on Persi Connect. */
   folderCopyLan: Schema.optionalKey(Schema.Boolean),
   /** Answers `usage.machineReport`: recorded usage per subscription account (1357).
       Older servers omit it and are read through their usage summary instead. */
@@ -262,7 +266,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       coordinator asks the owner to add it there by hand. */
   fleetSelfAllowWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server adds a machine and allows its workers for a sign-in through this
-      account's SpecWithCode Connect at `/api/studio/fleet/workers/account-join`.
+      account's Persi Connect at `/api/studio/fleet/workers/account-join`.
       Absent on older servers: the other machine's owner uses a join line. */
   fleetAccountJoinWorkers: Schema.optionalKey(Schema.Boolean),
   /** Server reports its disk room for a release at `/api/studio/fleet/disk-room`.
@@ -375,6 +379,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server connects a Google account for read-only Gmail, Calendar and Drive
       (`googleAccount.*`). Absent on older servers. */
   googleAccount: Schema.optionalKey(Schema.Boolean),
+  /** Server connects a Slack workspace for agents to search, read and, after a
+      person approves each message, send (`slack.*`). Absent on older servers. */
+  slack: Schema.optionalKey(Schema.Boolean),
   /** Server links a project with its copy on another machine (`projectLink.*`,
       `projects.fingerprint`). Absent on older servers, which reject those calls,
       so clients ask to update that machine first. */

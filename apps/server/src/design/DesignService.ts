@@ -269,7 +269,7 @@ const FOLDER_CALLS = new Set(["mkdir", "rmdir", "scandir", "opendir"]);
 
 /**
  * A file failure in plain words, naming the cause and the folder:
- * "The design could not be saved: SpecWithCode may not write to /work/app/.specweave/design."
+ * "The design could not be saved: Persi may not write to /work/app/.specweave/design."
  */
 export function fileFailureDetail(cause: unknown, operation?: FileOperation): string {
   const error = cause as NodeJS.ErrnoException | undefined;
@@ -284,7 +284,7 @@ export function fileFailureDetail(cause: unknown, operation?: FileOperation): st
   switch (code) {
     case "EACCES":
     case "EPERM":
-      return `${failed}: SpecWithCode may not ${reading ? "read" : "write to"} ${folder}.`;
+      return `${failed}: Persi may not ${reading ? "read" : "write to"} ${folder}.`;
     case "EROFS":
       return `${failed}: ${folder} is on a read-only disk.`;
     case "ENOSPC":

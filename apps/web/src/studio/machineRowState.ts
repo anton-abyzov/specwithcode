@@ -211,13 +211,13 @@ export const MACHINE_ROW_REASONS = {
   connecting: "Connecting to {machine}…",
   failed: "Could not connect to {machine}. Choose Connect… to try again.",
   approval: "Waiting for approval: type {code} on {machine} or on a device it allows",
-  relayOffline: "{machine} is offline on SpecWithCode Connect",
+  relayOffline: "{machine} is offline on Persi Connect",
   pressConnect: "Choose Connect… to open {machine}",
-  signIn: "Sign in to SpecWithCode Connect on this device to open {machine}",
+  signIn: "Sign in to Persi Connect on this device to open {machine}",
 } as const;
 
 /**
- * What SpecWithCode Connect says of the machine for this device: `online` or `offline` when
+ * What Persi Connect says of the machine for this device: `online` or `offline` when
  * its account lists the machine, `signed-out` when this device lists no machine there,
  * `unknown` while it looks or when the account does not list the machine.
  */

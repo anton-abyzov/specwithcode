@@ -12,6 +12,8 @@ import { afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 vi.mock("../../state/queries", () => ({
   useTurnItemDetail: () => ({ data: undefined, isPending: false, error: null }),
+  // The threads pane's find asks for message matches; these tests list titles only.
+  useThreadSearch: () => ({ matches: [], query: "", isPending: false }),
 }));
 
 // Keep exported fixture mock signatures portable in composite TypeScript declarations.
@@ -84,6 +86,7 @@ const state = vi.hoisted(() => ({
   runtimeRequests: [] as unknown[],
   detailStatus: "live",
   shellRefresh: vi.fn<FixtureProcedure>(),
+  detailReload: vi.fn<FixtureProcedure>(),
   coordinatorId: "coord" as string | null,
   coordinatorModel: { instanceId: "claude-native", model: "coordinator-model" } as {
     instanceId: string;
@@ -349,7 +352,7 @@ vi.mock("../../state/environments", () => ({
   usePrimaryEnvironmentId: () => (state.primaryRegistered ? "primary" : null),
   useUnreachableEnvironmentIds: () =>
     new Set([...noUnreachableEnvironments, ...state.offlineHosts]),
-  // This window is not signed in to SpecWithCode Connect in these tests.
+  // This window is not signed in to Persi Connect in these tests.
   useRelayEnvironmentDiscovery: () => noRelayDiscovery,
   useEnvironment: (environmentId: string) => ({
     label: environmentId === "host" || environmentId === undefined ? "Test host" : environmentId,
@@ -543,6 +546,7 @@ vi.mock("../../state/use-atom-query-runner", () => ({
 }));
 vi.mock("../../state/threads", () => ({
   threadEnvironment: { loadEarlierHistory: {}, updateMetadata: {}, startTurn: {} },
+  useReloadEnvironmentThread: () => state.detailReload,
 }));
 /** The failure unsettleThread answers with, in the shape this file's squash mock reads. */
 function settlementUnsupportedFailure() {
@@ -573,6 +577,7 @@ vi.mock("../../studio/projectWorkspace", () => ({
     threadReports: () => ({ reports: true }),
     threadReportSave: {},
     threadIncrementProgress: () => null,
+    threadSkillUses: () => null,
     library: () => ({ library: true }),
     coordinatorMessages: () => null,
   },
@@ -582,7 +587,11 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", async (importOriginal)
   squashAtomCommandFailure: (r: { error: Error }) => r.error,
 }));
 vi.mock("../../hooks/useThreadActionMenu", () => ({
-  useThreadActionMenu: () => ({ openMenu: state.openMenu }),
+  useThreadActionMenu: () => ({
+    openMenu: state.openMenu,
+    openMenuFor: () => false,
+    canUnpin: () => true,
+  }),
 }));
 vi.mock("../../browser/useOpenLink", () => ({ useOpenLink: () => state.openLink }));
 vi.mock("../../env", () => ({ isElectron: false }));
@@ -981,6 +990,7 @@ beforeEach(() => {
   state.runtimeRequests = [];
   state.detailStatus = "live";
   state.shellRefresh.mockReset();
+  state.detailReload.mockReset();
   state.send.mockReset();
   state.navigate.mockReset();
   state.relatedThreadId = "worker";

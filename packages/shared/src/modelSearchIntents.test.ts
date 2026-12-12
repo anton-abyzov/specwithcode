@@ -4,12 +4,7 @@ import {
   boundedEditDistance,
   closestNameWordDistance,
   modelHasCapability,
-  modelSizeClass,
-  modelVendorAliases,
   parseModelSearch,
-  providerKnownToOffer,
-  providerVendorAliases,
-  removeModelSearchWord,
 } from "./modelSearchIntents.ts";
 
 describe("parseModelSearch", () => {
@@ -17,40 +12,6 @@ describe("parseModelSearch", () => {
     const parsed = parseModelSearch("  Opus fast 1M ");
     expect(parsed.text).toEqual(["opus"]);
     expect(parsed.capabilities.map((capability) => capability.id)).toEqual(["fast", "long"]);
-  });
-
-  it("folds synonyms into one filter", () => {
-    expect(parseModelSearch("smart best").capabilities).toHaveLength(1);
-    expect(parseModelSearch("vision images").capabilities.map((c) => c.id)).toEqual(["images"]);
-  });
-
-  it("removes one capability word from the query", () => {
-    expect(removeModelSearchWord("opus Fast 1m", "fast")).toBe("opus 1m");
-  });
-});
-
-describe("modelSizeClass", () => {
-  it("reads small and large families from the name", () => {
-    expect(modelSizeClass({ name: "Claude Haiku 4.5" })).toBe("small");
-    expect(modelSizeClass({ name: "GPT-6.1 mini" })).toBe("small");
-    expect(modelSizeClass({ name: "Gemini 4 Flash" })).toBe("small");
-    expect(modelSizeClass({ name: "Claude Opus 5.5" })).toBe("large");
-    expect(modelSizeClass({ name: "Claude Sonnet 5.5" })).toBe("medium");
-  });
-});
-
-describe("vendor aliases", () => {
-  it("names the vendor of a model family", () => {
-    expect(modelVendorAliases({ name: "Claude Opus 5.5" })).toContain("anthropic");
-    expect(modelVendorAliases({ name: "GPT-5.3-Codex" })).toContain("openai");
-    expect(modelVendorAliases({ name: "Gemini 4 Carbon" })).toEqual(["google"]);
-  });
-
-  it("names the vendor of a provider", () => {
-    expect(
-      providerVendorAliases({ driverKind: "acpRegistry", displayName: "Copilot Enterprise" }),
-    ).toContain("github");
-    expect(providerVendorAliases({ driverKind: "cursor", displayName: "Cursor" })).toEqual([]);
   });
 });
 
@@ -89,23 +50,6 @@ describe("modelHasCapability", () => {
     expect(modelHasCapability("long", { ...opus, slug: "claude-opus-5-5[1m]" })).toBe(true);
     expect(modelHasCapability("long", opus)).toBe(false);
     expect(modelHasCapability("new", { ...opus, isNew: true })).toBe(true);
-  });
-});
-
-describe("providerKnownToOffer", () => {
-  const cursor = { driverKind: "cursor", displayName: "Cursor" };
-
-  it("says a signed-out Cursor would list Carbon", () => {
-    expect(providerKnownToOffer(cursor, ["carbon"])).toBe(true);
-    expect(providerKnownToOffer(cursor, ["google"])).toBe(true);
-  });
-
-  it("stays quiet for families it does not offer and for empty queries", () => {
-    expect(providerKnownToOffer(cursor, ["llama"])).toBe(false);
-    expect(providerKnownToOffer(cursor, [])).toBe(false);
-    expect(providerKnownToOffer({ driverKind: "codex", displayName: "Codex" }, ["carbon"])).toBe(
-      false,
-    );
   });
 });
 

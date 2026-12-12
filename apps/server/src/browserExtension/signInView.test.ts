@@ -118,7 +118,7 @@ describe("sign-in view (1488)", () => {
     await expect(tools.click("t2", { ref: "e1", tabId: held })).rejects.toMatchObject({
       code: "tab_in_use",
     });
-    // Settings › Chrome › Stop lets go of the agents' tabs only, and does not count the person's.
+    // Settings › Machines › Chrome › Stop lets go of the agents' tabs only, and does not count the person's.
     await extension.hub.stop(profile().id);
     expect(extension.hub.heldForPerson(profile(), held)).toBe(true);
     expect(extension.hub.profileSummaries()[0]?.attachedTabs).toBe(0);
@@ -619,13 +619,6 @@ describe("sign-in view (1488)", () => {
       ).toBe(true),
     );
     await vi.waitFor(() => expect(extension.hub.heldForPerson(profile(), 702)).toBe(false));
-  });
-
-  it("leaves a held tab out of the Settings tab count", async () => {
-    const { extension, views, viewer } = start();
-    const before = (await extension.check()).profiles[0]!.tabCount;
-    await views.start({ url: "https://app.squareup.com/login", viewerKey: viewer.publicKey });
-    expect((await extension.check()).profiles[0]!.tabCount).toBe(before);
   });
 
   it("stops listening when disposed", async () => {

@@ -1,6 +1,6 @@
 # Provider logos
 
-SpecWithCode draws every provider mark through one component, `ProviderLogo`
+Persi draws every provider mark through one component, `ProviderLogo`
 (`apps/web/src/components/ProviderLogo.tsx`). `ProviderInstanceIcon`, the model
 picker, thread headers, settings, usage views, the ACP Registry cards and the
 Skills page all resolve a provider to a brand with `providerBrandFor` and render
@@ -15,7 +15,7 @@ it from `ProviderLogoMarks.tsx`, so a provider looks the same everywhere.
 - Multicolour marks keep their brand colours; monochrome marks follow the
   surrounding text colour, so they read in light and dark themes.
 
-The marks were checked in October 2026; Z.ai, OpenRouter and LM Studio on November 28, 2026. Each is a trademark of its owner and is
+The marks were checked in October 2026; Z.ai, OpenRouter and LM Studio on November 28, 2026; Qwen on December 11, 2026. Each is a trademark of its owner and is
 used only to identify that provider.
 
 | Brand                                      | Source                                                                             |
@@ -31,7 +31,7 @@ used only to identify that provider.
 | Pi                                         | 4x4 pixel mark from `pi-coding-agent` 1.3.0                                        |
 | Meta                                       | Meta infinity mark for Muse Code, which has no mark of its own                     |
 | Ollama                                     | Llama head (lobehub `ollama`, same as simple-icons)                                |
-| Qwen                                       | Qwen mark (lobehub `qwen-color`, same shape as Qwen Code's ACP icon)               |
+| Qwen                                       | Qwen mark, #082DFF light and white dark (QwenLM/qwen-code `qwen-code-logo.svg`)    |
 | Kimi                                       | "K only" mark from MoonshotAI/Branding-Guide                                       |
 | Mistral                                    | Mistral pixel M (lobehub `mistral-color`)                                          |
 | Kiro                                       | Kiro tile (lobehub `kiro-color`, tile colour from Kiro's own icon)                 |
@@ -44,9 +44,16 @@ used only to identify that provider.
 
 To add a provider, add its SVG as a component in `ProviderLogoMarks.tsx`
 (prefix gradient ids with `useId()`), add the brand to `ProviderLogo.tsx` and
-map its driver kind or registry id. The headless fixture in
-`apps/web/tests/skills-and-logos` renders every mark in light and dark.
+map its driver kind or registry id.
 
 The Android app draws the iPhone's marks (`apps/ios/.../ProviderMarks.xcassets`)
 as 96 px PNG copies in `apps/android/app/src/main/res/drawable-nodpi/provider_<brand>.png`,
 through `ProviderMark.kt`; see `apps/android/README.md` for adding a brand there.
+
+## Integration marks
+
+Integrations other than providers draw their own mark from `apps/web/src/components/Icons.tsx`.
+
+| Brand | Source                                                                                                                      |
+| ----- | --------------------------------------------------------------------------------------------------------------------------- |
+| Slack | Four-colour hash mark, #36C5F0 #2EB67D #ECB22E #E01E5A (Wikimedia Commons `Slack_icon_2019.svg`), checked December 11, 2026 |

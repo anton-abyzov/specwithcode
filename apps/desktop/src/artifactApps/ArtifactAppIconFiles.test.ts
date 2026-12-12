@@ -76,7 +76,7 @@ const withService = <A, E>(
         Layer.mergeAll(
           Layer.mock(ArtifactAppInstallerHost)({
             platform: setup.platform,
-            displayName: "SpecWithCode",
+            appsFolderName: "SpecWithCode Apps",
             scheme: "studio",
             bundleIdPrefix: "com.specweave.studio",
             appUserModelId: "com.specweave.studio",
@@ -140,15 +140,6 @@ describe("ArtifactAppIconFiles", () => {
             input.path.join(input.stateDir, ARTIFACT_APP_ICONS_FOLDER),
           ),
         );
-      }),
-    ),
-  );
-
-  it.effect("draws a full square the system masks on macOS 26 and later", () =>
-    withService({ platform: "darwin", release: "25.1.0" }, (input) =>
-      Effect.gen(function* () {
-        yield* input.service.prepare(page);
-        assert.equal(input.drawings[0]?.shape, "full");
       }),
     ),
   );

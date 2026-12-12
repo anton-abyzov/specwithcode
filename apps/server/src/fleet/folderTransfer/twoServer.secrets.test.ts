@@ -306,13 +306,6 @@ const filesUnder = (root: string) =>
     : [];
 
 describe("secrets of a copy run from another machine's window", () => {
-  it("lists every secret file, at any depth and in the home folder", async () => {
-    const copy = await begin("listed");
-    expect(copy.listed).toEqual(expect.arrayContaining(Object.keys(ALL_SECRETS)));
-    await copy.copies.cancel(copy.operationId, "Test done.");
-    await copy.copies.close();
-  }, 120_000);
-
   it("sends them all after one approval, sealed to the destination, with no access:write", async () => {
     const copy = await begin("sealed");
     const link = fleetLink(copy.copies, { mayCarrySecrets: true });

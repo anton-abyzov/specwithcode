@@ -118,6 +118,8 @@ export const TEAM_RULES_KNOWN_PROVIDERS: ReadonlyArray<string> = [
   "openrouter",
   "typesafe",
   "elevenLabs",
+  // GPT-Live voice for Persi (1690), on the owner's own OpenAI key.
+  "openaiLive",
 ];
 
 const CREDENTIAL_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE/i;
@@ -816,11 +818,11 @@ export function teamRulesThreadModeAllowed(
 }
 
 export type TeamRulesReachPath = "phones" | "connect" | "webhooks";
-export type TeamRulesTool = "chrome" | "computerUse" | "google" | "telegram";
+export type TeamRulesTool = "chrome" | "computerUse" | "google" | "telegram" | "slack";
 
 const REACH_LABELS: Record<TeamRulesReachPath, string> = {
   phones: "phones",
-  connect: "SpecWithCode Connect",
+  connect: "Persi Connect",
   webhooks: "webhooks",
 };
 
@@ -829,6 +831,7 @@ const TOOL_LABELS: Record<TeamRulesTool, string> = {
   computerUse: "agent use of this computer",
   google: "Google accounts",
   telegram: "Telegram",
+  slack: "Slack",
 };
 
 /** Whether valid rules turn this path off. A hold says nothing, so what exists keeps working. */

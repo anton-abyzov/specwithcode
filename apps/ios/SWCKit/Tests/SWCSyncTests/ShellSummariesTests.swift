@@ -557,7 +557,7 @@ import SWCWire
   }
 
   @Test func aideComesFromTheLowestEnvironmentId() throws {
-    var personal = try TestData.project(id: "aide", title: "Percy")
+    var personal = try TestData.project(id: "aide", title: "Persi")
     personal.workspaceSettings?.kind = .personal
     let output = ShellSummaries.build([
       machine("env_b", threads: [], projects: [personal, try TestData.project()]),
@@ -569,7 +569,7 @@ import SWCWire
   }
 
   @Test func activeAideBeatsAnArchivedOneOnALowerEnvironment() throws {
-    var personal = try TestData.project(id: "aide", title: "Percy")
+    var personal = try TestData.project(id: "aide", title: "Persi")
     personal.workspaceSettings?.kind = .personal
     var archived = personal
     archived.workspaceSettings?.archived = true
@@ -580,14 +580,14 @@ import SWCWire
     #expect(output.aide?.ref.environmentId == "b")
     #expect(output.aide?.archived == false)
 
-    // With no active one anywhere, the archived Percy is still returned.
+    // With no active one anywhere, the archived Persi is still returned.
     let only = ShellSummaries.build([machine("a", threads: [], projects: [archived])])
     #expect(only.aide?.ref == ProjectRef(environmentId: "a", projectId: "aide"))
     #expect(only.aide?.archived == true)
   }
 
   @Test func aideTurnedOffHidesAideAndItsChats() throws {
-    var personal = try TestData.project(id: "aide", title: "Percy", root: "/aide")
+    var personal = try TestData.project(id: "aide", title: "Persi", root: "/aide")
     personal.workspaceSettings?.kind = .personal
     let code = try TestData.project(id: "proj_1", title: "Web", root: "/web")
     let machines = [machine("m4", threads: [
@@ -608,8 +608,8 @@ import SWCWire
   }
 
   @Test func everyListedMachinesPercyIsASeat() throws {
-    // Anton, November 17, 2026: the phone showed only m1's Percy, with no way to open m4's.
-    var personal = try TestData.project(id: "aide", title: "Percy", root: "/aide")
+    // Anton, November 17, 2026: the phone showed only m1's Persi, with no way to open m4's.
+    var personal = try TestData.project(id: "aide", title: "Persi", root: "/aide")
     personal.workspaceSettings?.kind = .personal
     let m1 = machine("m1", threads: [try TestData.thread(id: "m1-ask", projectId: "aide")], projects: [personal])
     let m4 = machine("m4", threads: [try TestData.thread(id: "m4-ask", projectId: "aide")], projects: [personal])
@@ -621,15 +621,15 @@ import SWCWire
     #expect(output.aide?.ref == m1Ref)
     #expect(output.aideSeats.map(\.ref) == [m1Ref, m4Ref])
     #expect(output.threadsByProject[m4Ref]?.map(\.ref.threadId) == ["m4-ask"])
-    // A machine the phone does not list never offers its Percy.
+    // A machine the phone does not list never offers its Persi.
     #expect(!output.aideSeats.contains { $0.ref.environmentId == "other" })
     #expect(!output.recentThreads.contains { $0.ref.threadId == "their-ask" })
   }
 
   @Test func aideOnAMachineTheDesktopDoesNotListIsStillFound() throws {
-    // The #1123 regression: the phone's home is the M4, and Percy lives on the
+    // The #1123 regression: the phone's home is the M4, and Persi lives on the
     // M1, which no listed project links to. M1's own projects stay out.
-    var personal = try TestData.project(id: "aide", title: "Percy", root: "/aide")
+    var personal = try TestData.project(id: "aide", title: "Persi", root: "/aide")
     personal.workspaceSettings?.kind = .personal
     let m4 = machine("m4", threads: [try TestData.thread(id: "work", projectId: "web")], projects: [try TestData.project(id: "web", title: "Web", root: "/web")])
     let m1 = machine("m1", threads: [
@@ -644,18 +644,18 @@ import SWCWire
     #expect(output.threadsByProject[aideRef]?.map(\.ref.threadId) == ["ask"])
     #expect(Set(output.recentThreads.map(\.ref.threadId)) == ["work", "ask"])
 
-    // A listed machine's Percy wins over another machine's.
+    // A listed machine's Persi wins over another machine's.
     var homeAide = personal
     homeAide.id = "home-aide"
     let m4WithAide = machine("m4", threads: [], projects: [homeAide])
     #expect(ShellSummaries.build([m4WithAide, m1], home: ["m4"]).aide?.ref == ProjectRef(environmentId: "m4", projectId: "home-aide"))
 
-    // An active Percy elsewhere beats an archived one at home.
+    // An active Persi elsewhere beats an archived one at home.
     homeAide.workspaceSettings?.archived = true
     let archivedHome = machine("m4", threads: [], projects: [homeAide])
     #expect(ShellSummaries.build([archivedHome, m1], home: ["m4"]).aide?.ref == aideRef)
 
-    // Turned off, no machine's Percy is found.
+    // Turned off, no machine's Persi is found.
     let off = ShellSummaries.build([m4, m1], home: ["m4"], includeAide: false)
     #expect(off.aide == nil)
     #expect(off.recentThreads.map(\.ref.threadId) == ["work"])
@@ -858,12 +858,12 @@ import SWCWire
     #expect(AideSetting.visible([M(environmentId: "a", displayName: "A", aideEnabled: false), M(environmentId: "b", displayName: "B", aideEnabled: true)], previous: false))
     #expect(!AideSetting.visible([M(environmentId: "a", displayName: "A", aideEnabled: false)], previous: true))
     #expect(!AideSetting.visible([], previous: true))
-    // A switched-off pairing has no say, even with Percy saved as on.
+    // A switched-off pairing has no say, even with Persi saved as on.
     #expect(!AideSetting.visible([M(environmentId: "a", displayName: "A", aideEnabled: false), M(environmentId: "b", displayName: "B", enabled: false, aideEnabled: nil, cachedAideEnabled: true)], previous: true))
   }
 
   @Test func coldStartUsesTheSavedSettingThenKeepsThePreviousAnswer() {
-    // Saved on the phone, no live settings yet: Percy shows at once.
+    // Saved on the phone, no live settings yet: Persi shows at once.
     #expect(AideSetting.visible([M(environmentId: "a", displayName: "A", aideEnabled: nil, cachedAideEnabled: true)], previous: false))
     // A live answer replaces the saved one.
     #expect(!AideSetting.visible([M(environmentId: "a", displayName: "A", aideEnabled: false, cachedAideEnabled: true)], previous: true))
@@ -891,7 +891,7 @@ import SWCWire
   @Test func targetNamesTheMachineThatRefuses() {
     let machines = [M(environmentId: "b", displayName: "Mac mini", aideEnabled: false), M(environmentId: "a", displayName: "M4", aideEnabled: false)]
     #expect(throws: SyncError.aideDisabledOn(label: "M4")) { try AideSetting.target(machines, readOnlyReason: "ro") }
-    #expect(SyncError.aideDisabledOn(label: "M4").localizedDescription == "Percy is turned off on M4. Turn it on in SpecWithCode's settings there.")
+    #expect(SyncError.aideDisabledOn(label: "M4").localizedDescription == "Persi is turned off on M4. Turn it on in Settings there.")
     #expect(throws: SyncError.aideDisabled) { try AideSetting.target([], readOnlyReason: "ro") }
   }
 
@@ -903,7 +903,7 @@ import SWCWire
   }
 }
 
-/// One Percy for linked machines (1448 AC-14): two linked seats, on Studio
+/// One Persi for linked machines (1448 AC-14): two linked seats, on Studio
 /// and Laptop, and an assistant on Desktop that never joined.
 @Suite struct OnePercyTests {
   static let link = "percy-link"
@@ -912,7 +912,7 @@ import SWCWire
   let desktop = ProjectRef(environmentId: "env-c-desktop", projectId: "assistant")
 
   /// A machine's assistant. `members` names the link's seats; fewer than two is no link.
-  func assistant(_ ref: ProjectRef, members: [ProjectRef] = [], routineOwner: Bool? = nil, title: String = "Percy") throws -> ProjectShell {
+  func assistant(_ ref: ProjectRef, members: [ProjectRef] = [], routineOwner: Bool? = nil, title: String = "Persi") throws -> ProjectShell {
     var project = try TestData.project(id: ref.projectId, title: "Assistant", root: "/assistant")
     project.workspaceSettings?.kind = .personal
     if !members.isEmpty {
@@ -946,7 +946,7 @@ import SWCWire
 
   @Test func linkedSeatsAreOneRowNamedByTheLink() throws {
     var machines = try fleet(runner: studio)
-    machines[0].snapshot?.projects[0].workspaceSettings?.logicalProject?.title = "Our Percy"
+    machines[0].snapshot?.projects[0].workspaceSettings?.logicalProject?.title = "Our Persi"
     let output = ShellSummaries.build(machines)
     #expect(output.aideSeats.count == 2)
     let row = try #require(output.aideSeats.first)
@@ -956,9 +956,25 @@ import SWCWire
     #expect(row.members.map(\.ref) == [studio, laptop])
     #expect(row.contains(laptop))
     // The link's name, and no machine name.
-    #expect(row.aideRowTitle == "Our Percy")
+    #expect(row.aideRowTitle == "Our Persi")
     #expect(row.aideRowSubtitle == nil)
     #expect(row.aideOfflineLines.isEmpty)
+  }
+
+  @Test func legacyPersonalTitlesUseTheCurrentDefaultName() throws {
+    var machines = try fleet(runner: studio)
+    machines[0].snapshot?.projects[0].workspaceSettings?.logicalProject?.title = "Percy"
+    let row = try #require(ShellSummaries.build(machines).aide)
+    #expect(row.title == "Persi")
+    #expect(row.aideRowTitle == "Persi")
+
+    var personal = try assistant(desktop)
+    personal.title = "Percy"
+    #expect(personal.displayTitle == "Persi")
+    personal.title = "Percy Notes"
+    #expect(personal.displayTitle == "Percy Notes")
+    let code = try TestData.project(id: "code", title: "Percy", root: "/code")
+    #expect(code.displayTitle == "Percy")
   }
 
   @Test func theLinkedRowSumsItsSeatsCounts() throws {
@@ -982,10 +998,10 @@ import SWCWire
     #expect(own.ref == desktop)
     #expect(!own.isLinkedAide)
     #expect(own.aideNotJoined)
-    #expect(own.aideRowTitle == "Percy on Desktop")
+    #expect(own.aideRowTitle == "Persi on Desktop")
     #expect(own.aideRowSubtitle == "not joined")
     #expect(output.threadsByProject[desktop]?.map(\.ref.threadId) == ["d-own"])
-    // Its chats stay out of the linked Percy's list.
+    // Its chats stay out of the linked Persi's list.
     #expect(output.threadsByProject[studio]?.contains { $0.ref.threadId == "d-own" } == false)
   }
 
@@ -1157,7 +1173,7 @@ import SWCWire
     let before = ShellSummaries.build(plain(try fleet()))
     #expect(before.aide?.ref == studio)
     #expect(before.aideSeats.map(\.ref) == [studio, desktop, laptop])
-    #expect(before.aideSeats.map(\.aideRowTitle) == ["Percy", "Percy", "Percy"])
+    #expect(before.aideSeats.map(\.aideRowTitle) == ["Persi", "Persi", "Persi"])
     #expect(before.aideSeats.map(\.aideRowSubtitle) == ["Studio", "Desktop", "Laptop"])
     #expect(before.aideSeats.allSatisfy { !$0.isLinkedAide && !$0.aideNotJoined && $0.members.isEmpty && $0.logicalProjectId == nil && $0.aideOfflineLines.isEmpty })
     #expect(before.threadsByProject[studio]?.map(\.ref.threadId) == ["s-new", "s-old"])
@@ -1166,7 +1182,7 @@ import SWCWire
     // A logical project that lists one member, or none, is not a link either.
     var alone = plain(try fleet())
     alone[0].snapshot?.projects[0] = try assistant(studio, members: [studio], routineOwner: true)
-    alone[1].snapshot?.projects[0].workspaceSettings?.logicalProject = LogicalProject(id: Self.link, title: "Percy", coordinatorId: "c")
+    alone[1].snapshot?.projects[0].workspaceSettings?.logicalProject = LogicalProject(id: Self.link, title: "Persi", coordinatorId: "c")
     let single = ShellSummaries.build(alone)
     #expect(single.aideSeats.map(\.ref) == before.aideSeats.map(\.ref))
     #expect(single.aideSeats.map(\.aideRowSubtitle) == ["Studio", "Desktop", "Laptop"])
@@ -1201,7 +1217,7 @@ import SWCWire
   }
 
   @Test func wordingSaysWhatAChatDoes() {
-    #expect(AideLink.sameOnEachMachine == "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.")
-    #expect(AideLink.chatStaysOnItsMachine == "A chat with Percy stays on the machine it was started on, so it cannot be handed off.")
+    #expect(AideLink.sameOnEachMachine == "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.")
+    #expect(AideLink.chatStaysOnItsMachine == "A chat with Persi stays on the machine it was started on, so it cannot be handed off.")
   }
 }

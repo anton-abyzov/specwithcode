@@ -26,6 +26,10 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import {
+  ANTIGRAVITY_CLI_SIGN_IN_MESSAGE,
+  ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE,
+} from "../AntigravityAuth.ts";
+import {
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
   resolveAntigravityInstanceDirectories,
 } from "../antigravityAuthSupport.ts";
@@ -51,12 +55,75 @@ const blockedCredentialKeys = new Set([
   "GOOGLE_GENAI_USE_VERTEXAI",
 ]);
 
+// The shape of a real `agy usage --json` answer, with the mock agent's models.
+const cliUsageJson = JSON.stringify({
+  conversation_id: "",
+  status: "SUCCESS",
+  num_turns: 0,
+  command: {
+    name: "usage",
+    data: {
+      groups: [
+        {
+          name: "Gemini Models",
+          description: "Models within this group: Gemini Test Low, Gemini Test High",
+          buckets: [
+            {
+              id: "gemini-weekly",
+              name: "Weekly Limit Remaining",
+              window: "weekly",
+              remaining_fraction: 0.8726955056190491,
+              reset_time: "2031-03-07T10:45:00Z",
+            },
+            {
+              id: "gemini-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remaining_fraction: 0.922714114189148,
+              reset_time: "2031-03-03T02:15:00Z",
+            },
+          ],
+        },
+        {
+          name: "Claude and GPT models",
+          description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+          buckets: [
+            {
+              id: "3p-weekly",
+              name: "Weekly Limit Remaining",
+              window: "weekly",
+              remaining_fraction: 1,
+            },
+            {
+              id: "3p-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remaining_fraction: 0,
+              reset_time: "2031-03-03T01:30:00Z",
+            },
+          ],
+        },
+      ],
+    },
+  },
+});
+
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
 const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
-  options: { readonly config?: Partial<AntigravitySettings>; readonly enabled?: boolean } = {},
+  options: {
+    readonly config?: Partial<AntigravitySettings>;
+    readonly enabled?: boolean;
+    readonly usageFixture?: boolean;
+    /** Run the Antigravity CLI launcher, named `agy`, instead of the bundle. */
+    readonly cli?: {
+      readonly signedOut?: boolean;
+      /** What `agy usage --json` prints and its exit code. */
+      readonly usage?: { readonly output: string; readonly exitCode?: number };
+    };
+  } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -67,7 +134,10 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-antigravity-driver-" });
   const instanceId = ProviderInstanceId.make(path.basename(root));
   const mockAgentPath = yield* path.fromFileUrl(
-    new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+    new URL(
+      options.usageFixture ? "./AntigravityUsageFixture.mjs" : "../../../scripts/acp-mock-agent.ts",
+      import.meta.url,
+    ),
   );
   const requestLog = path.join(root, "requests.jsonl");
   const directories = yield* resolveAntigravityInstanceDirectories(config.stateDir, instanceId);
@@ -99,18 +169,59 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     yield* fs.chmod(executablePath, 0o755);
     yield* fs.chmod(harnessPath, 0o755);
     return {
+      launcher: "bundle",
       executablePath,
       harnessPath,
       source: "managed",
       version: name,
       managedVersionDirectory: directory,
-    } satisfies AntigravityInstallation.AntigravityExecutable;
+    } satisfies AntigravityInstallation.AntigravityBundleExecutable;
   });
 
   const first = yield* makeExecutable("runtime 'one");
   const second = yield* makeExecutable("runtime two");
   const signedOut = yield* makeExecutable("runtime signed-out", true);
-  const controls = { selected: first, failResolution: false, beforeAcquire: Effect.void };
+  // The CLI prints no sign-in link. Signed out, it answers session/new with
+  // "Authentication required" until something authenticates.
+  const makeCliExecutable = Effect.fn("AntigravityDriverTest.makeCliExecutable")(function* (
+    signedOutCli: boolean,
+    usage: { readonly output: string; readonly exitCode?: number },
+  ) {
+    const directory = path.join(root, "cli");
+    const executablePath = path.join(directory, "agy");
+    const usagePath = path.join(directory, "usage.json");
+    yield* fs.makeDirectory(directory, { recursive: true });
+    yield* fs.writeFileString(usagePath, usage.output);
+    yield* fs.writeFileString(
+      executablePath,
+      [
+        "#!/bin/sh",
+        `if [ "$3" = usage ]; then cat ${shellQuote(usagePath)}; exit ${usage.exitCode ?? 0}; fi`,
+        ...(signedOutCli ? ["export STUDIO_ACP_REQUIRE_AUTH=1"] : []),
+        `exec ${shellQuote(nodePath)} ${shellQuote(mockAgentPath)} "$@"`,
+        "",
+      ].join("\n"),
+    );
+    yield* fs.chmod(executablePath, 0o755);
+    return {
+      launcher: "cli",
+      executablePath,
+      source: "override",
+      version: "1.5.29",
+      managedVersionDirectory: null,
+    } satisfies AntigravityInstallation.AntigravityCliExecutable;
+  });
+  const cli = options.cli
+    ? yield* makeCliExecutable(
+        options.cli.signedOut === true,
+        options.cli.usage ?? { output: cliUsageJson },
+      )
+    : undefined;
+  const controls: {
+    selected: AntigravityInstallation.AntigravityExecutable;
+    failResolution: boolean;
+    beforeAcquire: Effect.Effect<void>;
+  } = { selected: cli ?? first, failResolution: false, beforeAcquire: Effect.void };
   const acquisitions: Array<{ binaryPath: string | undefined; path: string | undefined }> = [];
   const releases: Array<string | null> = [];
   const launches: Array<{
@@ -118,6 +229,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     args: ReadonlyArray<string>;
     cwd: string | undefined;
     extendEnv: boolean | undefined;
+    stdin: unknown;
+    forceKillAfter: unknown;
     profileDirectory: string | undefined;
     harnessPath: string | undefined;
     forceFileStorage: string | undefined;
@@ -169,6 +282,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
         args: command.args,
         cwd: command.options.cwd,
         extendEnv: command.options.extendEnv,
+        stdin: command.options.stdin,
+        forceKillAfter: command.options.forceKillAfter,
         profileDirectory: environment.GEMINI_HOME,
         harnessPath: environment.ANTIGRAVITY_HARNESS_PATH,
         forceFileStorage: environment.AGY_ACP_FORCE_FILE_STORAGE,
@@ -189,7 +304,11 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     instanceId,
     displayName: "Google test account",
     enabled: options.enabled ?? false,
-    config: { ...AntigravityDriver.defaultConfig(), ...options.config },
+    config: {
+      ...AntigravityDriver.defaultConfig(),
+      ...(cli ? { binaryPath: cli.executablePath } : {}),
+      ...options.config,
+    },
     environment: [
       { name: "PATH", value: instancePath },
       { name: "STUDIO_ACP_ANTIGRAVITY", value: "1" },
@@ -265,6 +384,51 @@ const layerTest = ServerConfig.layerTest(process.cwd(), {
 );
 
 it.layer(layerTest)("AntigravityDriver", (it) => {
+  it.effect.skipIf(windowsHost)(
+    "explicit refresh reads native usage for a signed-in instance",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ enabled: true, usageFixture: true });
+        yield* h.refresh();
+        expect((yield* h.instance.snapshot.getSnapshot).auth.status).toBe("authenticated");
+        yield* h.refresh();
+        const snapshot = yield* h.instance.snapshot.refresh;
+        expect(snapshot.usageLimits).toMatchObject({
+          planLabel: "Example Plan",
+          windows: [
+            { modelScope: "Sample Group", usedPercent: 27, resetsAt: "2031-03-07T10:45:00.000Z" },
+          ],
+        });
+        expect(
+          (yield* h.readRequests).filter((request) => request.method === "session/prompt"),
+        ).toHaveLength(2);
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a demand for fresh usage reuses a recent reading and reads a stale one again",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ enabled: true, usageFixture: true });
+        const prompts = h.readRequests.pipe(
+          Effect.map(
+            (requests) => requests.filter((request) => request.method === "session/prompt").length,
+          ),
+        );
+        const refreshUsage = h.instance.refreshUsage!;
+        yield* h.refresh();
+        yield* h.refresh();
+        const read = yield* prompts;
+        yield* refreshUsage;
+        expect(yield* prompts).toBe(read);
+        yield* TestClock.adjust("6 minutes");
+        yield* Effect.all([refreshUsage, refreshUsage], { concurrency: "unbounded" });
+        expect(yield* prompts).toBe(read + 1);
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
   it.effect.skipIf(windowsHost)(
     "preserves the Node install message when starting a standalone provider",
     () =>
@@ -531,6 +695,166 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(yield* fs.exists(directories.runtimeTemp)).toBe(false);
         expect(yield* fs.exists(legacyRoot)).toBe(false);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a signed-in CLI is ready without any sign-in request and offers no in-app sign-out",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ cli: {} });
+        yield* h.refresh();
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.auth).toMatchObject({
+          status: "authenticated",
+          type: "oauth-personal",
+          label: "Google account (Antigravity CLI)",
+          signOut: "external",
+        });
+        expect(snapshot.auth.freshSignIn).toBeUndefined();
+        expect(snapshot.setup).toEqual({ canAuthenticate: false, canInstall: false });
+        expect(snapshot.models.length).toBeGreaterThan(0);
+        const requests = (yield* h.readRequests).map((request) => request.method);
+        expect(requests).toEqual(["initialize", "session/new"]);
+        const launch = h.launches.find((entry) => entry.command.endsWith("agy"));
+        expect(launch?.args).toEqual(["acp", "--gemini-dir", h.profileDirectory]);
+        expect(launch?.harnessPath).toBeUndefined();
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a CLI refresh reads quota from `agy usage --json` without a prompt",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ enabled: true, cli: {} });
+        yield* h.refresh();
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.usageLimits?.unavailable).toBeUndefined();
+        const windows = snapshot.usageLimits?.windows ?? [];
+        expect(windows).toHaveLength(4);
+        // Each group binds only to its own members; the Gemini names gain the
+        // session's slugs.
+        expect(windows.find((window) => window.id === "Gemini%20Models/gemini-5h")).toMatchObject({
+          kind: "session",
+          usedPercent: 8,
+          resetsAt: "2031-03-03T02:15:00.000Z",
+          modelIds: expect.arrayContaining([
+            "Gemini Test Low",
+            "gemini-test-low",
+            "gemini-test-high",
+          ]),
+        });
+        expect(
+          windows.find((window) => window.id === "Claude%20and%20GPT%20models/3p-5h"),
+        ).toMatchObject({
+          usedPercent: 100,
+          modelIds: ["Claude Opus 5.5", "Claude Sonnet 5.5"],
+        });
+        const requests = (yield* h.readRequests).map((request) => request.method);
+        expect(requests).not.toContain("session/prompt");
+        const usage = h.launches.filter((entry) => entry.args.includes("usage"));
+        expect(usage.map((entry) => entry.args.slice(2))).toEqual([["usage", "--json"]]);
+        expect(usage[0]?.args[0]).toBe("--log-file");
+        expect(usage[0]?.args[1]).toMatch(/antigravity-cli[\\/]log[\\/]usage\.log$/);
+        // agy must not have to create the log folder itself.
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        expect(yield* fs.exists(path.dirname(usage[0]?.args[1] ?? ""))).toBe(true);
+        expect(usage[0]?.extendEnv).toBe(false);
+        expect(usage[0]?.credentialKeys).toEqual([]);
+        // The read's timeout waits for the kill, so a child that ignores SIGTERM is killed hard.
+        expect(usage[0]).toMatchObject({ stdin: "ignore", forceKillAfter: "1 second" });
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a failed or unreadable CLI usage read leaves quota unknown and the provider ready",
+    () =>
+      Effect.gen(function* () {
+        for (const usage of [{ output: cliUsageJson, exitCode: 1 }, { output: "not json" }]) {
+          const h = yield* makeHarness({ enabled: true, cli: { usage } });
+          yield* h.refresh();
+          const snapshot = yield* h.instance.snapshot.getSnapshot;
+          expect(snapshot.status).toBe("ready");
+          expect(snapshot.auth.status).toBe("authenticated");
+          expect(snapshot.usageLimits?.windows).toEqual([]);
+          // A read that failed is "check failed", never "not reported for this sign-in".
+          expect(snapshot.usageLimits?.unavailable?.reason).toBe("probeFailed");
+          expect(
+            (yield* h.readRequests).filter((request) => request.method === "session/prompt"),
+          ).toEqual([]);
+        }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a CLI instance ignores API-key and Google Cloud settings left from a bundle setup",
+    () =>
+      Effect.gen(function* () {
+        for (const config of [
+          { authMethod: "gemini-api-key", apiKey: "lingering-api-key" },
+          { authMethod: "agent-platform", apiKey: "lingering-api-key" },
+          { authMethod: "oauth-business" },
+        ] as const) {
+          const h = yield* makeHarness({ enabled: true, cli: {}, config });
+          // No configuration issue: GCP fields are not required for the CLI.
+          expect((yield* h.instance.snapshot.refresh).message).toBe(
+            "The Antigravity CLI is installed. Its sign-in is checked when a session opens.",
+          );
+          yield* h.refresh();
+          const snapshot = yield* h.instance.snapshot.getSnapshot;
+          expect(snapshot.auth).toMatchObject({
+            status: "authenticated",
+            type: "oauth-personal",
+            label: "Google account (Antigravity CLI)",
+          });
+          expect(snapshot.usageLimits?.windows).toHaveLength(4);
+          const agy = h.launches.filter((entry) => entry.command.endsWith("agy"));
+          expect(agy.map((entry) => entry.args.includes("usage"))).toEqual([false, true]);
+          for (const launch of agy) {
+            expect(launch.credentialKeys).toEqual([]);
+            expect(launch.geminiApiKey).toBeUndefined();
+          }
+          yield* h.assertClosed;
+        }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a signed-out CLI shows the terminal instruction and never authenticates",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ cli: { signedOut: true } });
+        const error = yield* h.refresh().pipe(Effect.flip);
+        expect(error.detail).toBe(ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.auth.status).toBe("unauthenticated");
+        expect(snapshot.auth.signOut).toBe("external");
+        expect(snapshot.message).toBe(ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        const requests = (yield* h.readRequests).map((request) => request.method);
+        expect(requests).toEqual(["initialize", "session/new"]);
+        // Persi never signs the CLI in or out.
+        const signIn = yield* h.instance.auth!.start("owner").pipe(Effect.flip);
+        expect(signIn.detail).toBe(ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        const signOut = yield* h.instance.auth!.logout(Effect.void).pipe(Effect.flip);
+        expect(signOut.detail).toBe(ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE);
+        expect((yield* h.readRequests).map((request) => request.method)).toEqual(requests);
+        yield* h.assertClosed;
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("probes the CLI as the Antigravity ACP Server without launching it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ enabled: true, cli: {} });
+      const snapshot = yield* h.instance.snapshot.refresh;
+      expect(snapshot.installed).toBe(true);
+      expect(snapshot.version).toBe("1.5.29");
+      expect(snapshot.message).toBe(
+        "The Antigravity CLI is installed. Its sign-in is checked when a session opens.",
+      );
+      expect(h.launches).toEqual([]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("probes through installation resolution without launching a process", () =>

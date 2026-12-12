@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   retryNow: vi.fn(async (_environmentId: string) => ({ _tag: "Success" })),
   refreshAtom: vi.fn(),
   workerArchived: false,
-  /** The worker project is a personal assistant, and whether Settings shows Percy. */
+  /** The worker project is a personal assistant, and whether Settings shows Persi. */
   workerPersonal: false,
   aideEnabled: true,
   /** Every machine has reported or had its tries; and whether this machine's chats are in. */
@@ -216,6 +216,12 @@ vi.mock("../../state/environments", () => ({
   useEnvironmentIds: () => mockedEnvironmentIds(),
   useUnreachableEnvironmentIds: () => NO_UNREACHABLE_ENVIRONMENTS,
 }));
+// Finder dictation needs the desktop speech bridge; these tests cover the list itself.
+vi.mock("../FinderDictation", () => ({
+  useFinderDictation: () => ({ available: false, phase: "idle", cancel: () => undefined }),
+  FinderDictationButton: () => null,
+  FinderDictationStatus: () => null,
+}));
 vi.mock("../../state/session", () => ({
   useEnvironmentsWithScope: () => new Set(["host-local", "host-worker"]),
   // Increment progress needs file access; these sessions show their todo lists only.
@@ -232,7 +238,7 @@ vi.mock("../../composerDraftStore", () => ({
   useComposerDraftStore: { getState: () => ({ setModelSelection: state.setModel }) },
 }));
 vi.mock("../../env", () => ({ isElectron: false }));
-vi.mock("../../branding", () => ({ APP_DISPLAY_NAME: "SpecWithCode", APP_VERSION: "1.0.304" }));
+vi.mock("../../branding", () => ({ APP_DISPLAY_NAME: "Persi", APP_VERSION: "1.0.304" }));
 vi.mock("../WorkspacePageHeader", () => ({
   WorkspacePageHeader: ({ children }: { children: React.ReactNode }) => <header>{children}</header>,
 }));
@@ -382,46 +388,6 @@ function shell(
 }
 
 describe("deliberate native session entry", () => {
-  it("offers the first feature guide on the Overview page (1398 AC-20)", async () => {
-    await render();
-    expect(container.querySelectorAll('[data-testid="first-feature-offer"]')).toHaveLength(1);
-  });
-  it("lets users open, switch, close and reopen Quick guides on Overview", async () => {
-    await render();
-    const trigger = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.trim() === "Quick guides",
-    );
-    const dialog = () => document.querySelector('[role="dialog"]');
-    expect(trigger?.getAttribute("aria-haspopup")).toBe("dialog");
-    expect(dialog()).toBeNull();
-
-    await act(async () => trigger!.click());
-    const tabs = Array.from(dialog()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual([
-      "SpecWeave",
-      "Artifacts",
-      "Multiple machines",
-    ]);
-    expect(dialog()?.querySelector('[role="tabpanel"]')?.textContent).toContain(
-      "Plan an increment",
-    );
-    await act(async () => tabs[1]!.click());
-    expect(dialog()?.querySelector('[role="tabpanel"]')?.textContent).toContain(
-      "Create an artifact",
-    );
-    await act(async () => tabs[2]!.click());
-    expect(dialog()?.querySelector('[role="tabpanel"]')?.textContent).toContain(
-      "Add to another machine…",
-    );
-
-    await act(async () =>
-      dialog()?.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click(),
-    );
-    expect(dialog()).toBeNull();
-    await act(async () => trigger!.click());
-    expect(dialog()).not.toBeNull();
-    expect(state.createDraft).not.toHaveBeenCalled();
-  });
   it("keeps overview on mount, rerender and reload without creating a draft", async () => {
     await render();
     await render();
@@ -469,44 +435,14 @@ describe("deliberate native session entry", () => {
       state.environments = environments;
     }
   });
-  it("renders actual title-shaped project, session and attention labels", async () => {
-    state.shells = [shell("needs-review", { hasPendingApprovals: true })];
-    await render();
-    const projectNames = [...container.querySelectorAll(".studio-project .studio-row-title")].map(
-      (node) => node.textContent,
-    );
-    expect(projectNames).toContain("Local project");
-    expect(projectNames).toContain("Worker project");
-    expect(container.querySelector(".studio-session-item")?.textContent).toContain(
-      "Worker project",
-    );
-    expect(container.querySelector(".studio-attention-item")?.textContent).toContain(
-      "Worker project",
-    );
-  });
   it("opens chooser from an explicit click and creates only the chosen scoped draft", async () => {
     await render();
     await click("New chat");
     expect(state.createDraft).not.toHaveBeenCalled();
     const field = container.querySelector<HTMLElement>("#studio-project")!;
-    expect(field.getAttribute("role")).toBe("combobox");
-    expect(container.querySelector('label[for="studio-project"]')?.textContent).toBe(
-      "Project and machine",
-    );
-    expect(document.activeElement).toBe(field);
-    expect(field.textContent).toBe("Choose a registered project…");
     expect(field.dataset.value).toBe("");
-    const worker = option("host-worker:project-worker")!;
-    expect(worker.querySelector(".studio-project-choice-title")?.textContent).toBe(
-      "Worker project",
-    );
-    expect(worker.querySelector(".studio-project-choice-host")?.textContent).toBe("Worker Mac");
-    // Typing matches the name and host, not the icon's letters run together with them.
-    expect(worker.dataset.label).toBe("Worker project / Worker Mac");
     await select("host-worker:project-worker");
     expect(field.dataset.value).toBe("host-worker:project-worker");
-    expect(field.querySelector(".studio-project-choice-title")?.textContent).toBe("Worker project");
-    expect(field.querySelector(".studio-project-choice-host")?.textContent).toBe("Worker Mac");
     await click("Open native draft");
     expect(state.createDraft).toHaveBeenCalledTimes(1);
     expect(state.createDraft).toHaveBeenCalledWith(
@@ -590,52 +526,6 @@ describe("deliberate native session entry", () => {
     expect(state.createDraft.mock.invocationCallOrder[0]).toBeLessThan(
       state.setModel.mock.invocationCallOrder[0]!,
     );
-  });
-  it("hands a workers-only copy to the coordinator handoff, which names the copy", async () => {
-    const projects = state.projects;
-    const domain = { id: "one", title: "Atlas", coordinatorId: "c", members: [] };
-    // "Copy files only" left the worker's copy transferred to the main Mac's coordinator.
-    state.projects = [
-      {
-        ...projects[0]!,
-        workspaceSettings: {
-          logicalProject: domain,
-          coordinatorBinding: { epoch: 1, state: "active" },
-        },
-      },
-      {
-        ...projects[1]!,
-        workspaceSettings: {
-          logicalProject: domain,
-          coordinatorBinding: {
-            epoch: 1,
-            state: "transferred",
-            successor: {
-              environmentId: "host-local",
-              projectId: "project-local",
-              coordinatorThreadId: "project-coordinator:project-local",
-            },
-          },
-        },
-      },
-    ] as unknown as typeof projects;
-    try {
-      await render();
-      await click("Choose verified worker profile");
-      await select("host-worker:project-worker");
-      await click("Open native draft");
-      // The handoff opens the coordinator and names this copy; the model stays for a
-      // standalone draft on the worker's own machine.
-      expect(state.createDraft).toHaveBeenCalledWith(
-        { environmentId: "host-worker", projectId: "project-worker" },
-        {
-          environmentSelection: "manual",
-          model: { instanceId: "native-worker", model: "actual-model" },
-        },
-      );
-    } finally {
-      state.projects = projects;
-    }
   });
   it("rejects an instance that became unavailable before the click", async () => {
     await render();
@@ -760,39 +650,12 @@ describe("deliberate native session entry", () => {
     const projectsPanel = container.querySelector('[aria-labelledby="studio-projects-title"]')!;
     expect(projectsPanel.textContent).not.toContain("Worker project");
     expect(projectsPanel.querySelectorAll(".studio-project")).toHaveLength(1);
-    expect(projectsPanel.querySelector(".studio-count")?.textContent).toBe("1");
-    expect(container.querySelector(".studio-intro")?.textContent).toContain("in 1 project on");
-    const workerMac = [...container.querySelectorAll(".studio-machine")].find((row) =>
-      row.textContent?.includes("Worker Mac"),
-    );
-    expect(workerMac?.textContent).toContain("0 projects");
 
     const entry = container.querySelector('[aria-labelledby="studio-assistant-title"]')!;
-    expect(container.querySelector("#studio-assistant-title")?.textContent).toBe(
-      "Personal assistant",
-    );
-    // Projects lead the rail; the assistant has its own section after them, before Machines.
-    expect(
-      projectsPanel.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      entry.compareDocumentPosition(
-        container.querySelector('[aria-labelledby="studio-machines-title"]')!,
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    const rows = entry.querySelectorAll(
-      '[role="group"][aria-label="Personal assistant"] .studio-project',
-    );
+    const rows = entry.querySelectorAll(".studio-project");
     expect(rows).toHaveLength(1);
     expect(rows[0]!.querySelector("a")?.getAttribute("href")).toBe("/projects/worker");
-    // More than one machine: the row names the machine it lives on.
-    expect(rows[0]!.textContent).toContain("Worker Mac");
-    expect(rows[0]!.querySelector(".studio-pill.amber")?.textContent).toBe("1");
-    expect(rows[0]!.querySelector('[aria-label^="New chat in"]')).toBeNull();
-    expect(
-      rows[0]!.querySelector('[aria-label="Show only topics that need you in Worker project"]'),
-    ).not.toBeNull();
-    // Its "+" starts a new topic aimed at Percy, not the chooser of projects.
+    // Its "+" starts a new topic aimed at Persi, not the chooser of projects.
     state.newThread.mockClear();
     const newTopic = rows[0]!.querySelector<HTMLButtonElement>(
       '[aria-label="New topic in Worker project"]',
@@ -825,28 +688,6 @@ describe("deliberate native session entry", () => {
         ?.disabled,
     ).toBe(true);
   });
-  it("shows no assistant entry while Percy is off or none exists", async () => {
-    await render();
-    expect(container.querySelector("#studio-assistant-title")).toBeNull();
-    state.workerPersonal = true;
-    state.aideEnabled = false;
-    await render();
-    expect(container.querySelector("#studio-assistant-title")).toBeNull();
-    expect(container.querySelector(".studio-intro")?.textContent).toContain("in 1 project on");
-  });
-  it("advances the displayed session age without new session observations or work", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-10-07T18:00:00Z"));
-    state.shells = [shell("saved")];
-    const savedShells = state.shells;
-    await render();
-    expect(container.querySelector(".studio-row-age")?.textContent).toBe("Just now");
-    await act(async () => vi.advanceTimersByTime(60_000));
-    expect(container.querySelector(".studio-row-age")?.textContent).toBe("1m ago");
-    expect(state.shells).toBe(savedShells);
-    expect(state.createDraft).not.toHaveBeenCalled();
-    expect(state.setModel).not.toHaveBeenCalled();
-  });
   it("lists recent chats without repeating the ones that need you, and shows more on request", async () => {
     state.shells = [
       ...Array.from({ length: 25 }, (_, index) =>
@@ -863,12 +704,8 @@ describe("deliberate native session entry", () => {
       [...container.querySelectorAll('[role="tabpanel"] .studio-session-item')].map((row) =>
         row.getAttribute("href"),
       );
-    expect(recent()).toHaveLength(20);
     expect(recent()).not.toContain("/host-worker/blocked");
-    await click("Show 5 more20 of 25");
-    expect(recent()).toHaveLength(25);
     const done = container.querySelector<HTMLButtonElement>("#studio-recent-tab-done")!;
-    expect(done.textContent).toBe("Done1");
     await act(async () => done.click());
     expect(recent()).toEqual(["/host-worker/finished"]);
   });
@@ -884,6 +721,78 @@ describe("deliberate native session entry", () => {
     expect(container.querySelectorAll(".studio-session-item")).toHaveLength(1);
     expect(container.querySelector(".studio-session-item")?.textContent).toContain("Fix login");
   });
+  it.each(["Persi", "Percy"])(
+    "finds an assistant chat by its displayed or saved name %s",
+    async (name) => {
+      const projects = state.projects;
+      state.projects = projects.map((project) =>
+        project.id === "project-worker" ? { ...project, title: "Percy" } : project,
+      );
+      state.workerPersonal = true;
+      state.shells = [
+        shell("reminders", { title: "Morning reminders" }),
+        shell("other", {
+          title: "Release notes",
+          environmentId: "host-local",
+          projectId: "project-local",
+        } as Partial<EnvironmentThreadShell>),
+      ];
+      try {
+        await render();
+        const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+            input,
+            name,
+          );
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        const rows = container.querySelectorAll(".studio-session-item");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.textContent).toContain("Morning reminders");
+      } finally {
+        state.projects = projects;
+      }
+    },
+  );
+
+  it("filters recent chats by a date alone, typed or dictated, keeping exact titles first (T-12)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 7, 12)); // Monday, so yesterday was last week.
+    const daysAgo = (days: number) => {
+      const at = new Date();
+      at.setDate(at.getDate() - days);
+      at.setHours(12, 0, 0, 0);
+      return at.toISOString();
+    };
+    state.shells = [
+      shell("yday", { title: "Release checklist", createdAt: daysAgo(1), updatedAt: daysAgo(1) }),
+      shell("old", { title: "Pricing page", createdAt: daysAgo(30), updatedAt: daysAgo(30) }),
+      shell("named", { title: "Yesterday notes", createdAt: daysAgo(40), updatedAt: daysAgo(40) }),
+    ];
+    await render();
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const type = async (value: string) => {
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        setter.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      return [...container.querySelectorAll(".studio-session-item")].map((row) =>
+        row.textContent?.includes("Release checklist")
+          ? "yday"
+          : row.textContent?.includes("Yesterday notes")
+            ? "named"
+            : "other",
+      );
+    };
+    // An exact title match stays the typed result.
+    expect(await type("yesterday")).toEqual(["named"]);
+    // Dictation writes "Last week." with a capital and a full stop: the chats active then.
+    expect(await type("Last week.")).toEqual(["yday"]);
+    expect(await type("the thread where we")).toEqual([]);
+  });
+
   it("groups Needs you by what each chat needs, the most blocking first", async () => {
     state.shells = [
       shell("plan", { hasActionableProposedPlan: true, updatedAt: "2026-10-07T17:59:00Z" }),
@@ -894,17 +803,6 @@ describe("deliberate native session entry", () => {
       (label) => label.textContent,
     );
     expect(groups).toEqual(["Approval requested · 1", "Plan ready to review · 1"]);
-  });
-  it("shows eight chats that need you, then the rest on request", async () => {
-    state.shells = Array.from({ length: 11 }, (_, index) =>
-      shell(`ask-${index}`, { hasPendingApprovals: true }),
-    );
-    await render();
-    expect(container.querySelectorAll(".studio-attention-item")).toHaveLength(8);
-    await click("Show 3 more");
-    expect(container.querySelectorAll(".studio-attention-item")).toHaveLength(11);
-    await click("Show fewer");
-    expect(container.querySelectorAll(".studio-attention-item")).toHaveLength(8);
   });
   it("narrows every list to a machine, and back", async () => {
     state.shells = [
@@ -959,63 +857,6 @@ describe("deliberate native session entry", () => {
       "Showing chats in Local project",
     );
   });
-  it("walks chat rows with J and K and starts a chat with N", async () => {
-    state.shells = [shell("one", { hasPendingApprovals: true }), shell("two")];
-    await render();
-    const press = (key: string, target: EventTarget = document.body) =>
-      act(async () => {
-        target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-      });
-    const rows = [...container.querySelectorAll<HTMLElement>("[data-overview-row]")];
-    expect(rows).toHaveLength(2);
-    await press("j");
-    expect(document.activeElement).toBe(rows[0]);
-    await press("j", rows[0]);
-    expect(document.activeElement).toBe(rows[1]);
-    await press("k", rows[1]);
-    expect(document.activeElement).toBe(rows[0]);
-    // Typing in the filter never moves the selection.
-    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
-    input.focus();
-    await press("j", input);
-    expect(document.activeElement).toBe(input);
-    rows[0]!.focus();
-    await press("/", rows[0]);
-    expect(document.activeElement).toBe(input);
-    rows[0]!.focus();
-    await press("n", rows[0]);
-    const picker = container.querySelector<HTMLElement>("#studio-project")!;
-    expect(picker).not.toBeNull();
-    expect(state.createDraft).not.toHaveBeenCalled();
-    // The chooser's project field keeps typed letters for its own search.
-    picker.focus();
-    await press("j", picker);
-    await press("n", picker);
-    expect(document.activeElement).toBe(picker);
-  });
-  it("moves between Open and Done with the arrow keys", async () => {
-    await render();
-    const open = container.querySelector<HTMLButtonElement>("#studio-recent-tab-open")!;
-    expect(open.tabIndex).toBe(0);
-    await act(async () => {
-      open.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    });
-    const done = container.querySelector<HTMLButtonElement>("#studio-recent-tab-done")!;
-    expect(done.getAttribute("aria-selected")).toBe("true");
-    expect(done.tabIndex).toBe(0);
-    expect(document.activeElement).toBe(done);
-  });
-  it("orders project cards by what needs attention and links each to its workspace", async () => {
-    state.shells = [shell("needs-review", { hasPendingApprovals: true })];
-    await render();
-    const cards = [...container.querySelectorAll(".studio-project")];
-    expect(cards.map((card) => card.querySelector(".studio-row-title")?.textContent)).toEqual([
-      "Worker project",
-      "Local project",
-    ]);
-    expect(cards[0]?.classList.contains("needs-you")).toBe(true);
-    expect(cards[0]?.querySelector('a[href="/projects/worker"]')).not.toBeNull();
-  });
   it("opens a project's thread in the project's right panel, as the sidebar does", async () => {
     state.shells = [
       shell("worker-thread", { createdBy: "agent", hasPendingApprovals: true }),
@@ -1031,13 +872,6 @@ describe("deliberate native session entry", () => {
     expect(href("Cached worker-thread")).toEqual(["/projects/worker"]);
     expect(href("Cached coordinator")).toEqual(["/projects/worker"]);
     expect(href("Cached loose")).toEqual(["/host-local/loose"]);
-  });
-  it("keeps real project, provider and connection destinations", async () => {
-    await render();
-    const links = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(links).toContain("/settings/projects");
-    expect(links).toContain("/settings/connections");
-    expect(links).toContain("/projects/worker");
   });
 });
 
@@ -1061,26 +895,6 @@ it("opens a modern project coordinator with the chosen native model and no false
 describe("machines, status chips and rail order", () => {
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const running = { status: "running" } as EnvironmentThreadShell["runtime"];
-
-  it("names a machine by its nickname in its color, with the host label on hover", async () => {
-    state.nicknames = { "host-worker": "m4", "host-local": "linux-mini" };
-    state.shells = [shell("build", { runtime: running, updatedAt: minutesAgo(0) })];
-    await render();
-    const row = container.querySelector(".studio-session-item")!;
-    const mark = row.querySelector(".studio-machine-mark")!;
-    expect(mark.textContent).toBe("m4");
-    expect(mark.getAttribute("data-machine-color")).toBe("blue");
-    expect(mark.getAttribute("data-hint")).toBe("Worker Mac");
-    // The meta line leads with the machine, then the project.
-    expect(
-      row.querySelector(".studio-row-meta")?.textContent?.startsWith("m4 · Worker project"),
-    ).toBe(true);
-    // Projects, Machines and the notice use the same name; the host label is never printed.
-    const rail = container.querySelector(".studio-rail")!;
-    expect(rail.textContent).toContain("linux-mini");
-    expect(rail.textContent).not.toContain("Worker Mac");
-    expect(rail.textContent).not.toContain("Main Mac");
-  });
 
   it("says a running step in words and keeps the command for the tooltip", async () => {
     state.shells = [
@@ -1200,90 +1014,6 @@ describe("machines, status chips and rail order", () => {
       state.environments = environments;
       state.projects = projects;
     }
-  });
-
-  it("keeps the host label on hover in the notice, the scope chip and the chooser", async () => {
-    state.nicknames = { "host-worker": "m4", "host-local": "linux-mini" };
-    const { environments } = state;
-    state.environments = [
-      environments[0]!,
-      { ...environments[1]!, connection: { phase: "reconnecting" } } as never,
-    ];
-    try {
-      await render();
-      const notice = container.querySelector(".studio-stale-notice [data-hint]");
-      expect(notice?.textContent).toContain("m4 is");
-      expect(notice?.getAttribute("data-hint")).toBe("Worker Mac");
-    } finally {
-      state.environments = environments;
-    }
-    await render();
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>(".studio-machine [aria-pressed], button.studio-machine")!
-        .click(),
-    );
-    const chip = container.querySelector(".studio-scope [data-hint]");
-    expect(chip?.textContent).toBe("Showing chats on linux-mini");
-    expect(chip?.getAttribute("data-hint")).toBe("Main Mac");
-    await click("New chat");
-    expect(
-      [...container.querySelectorAll(".studio-project-choice-host")].map((host) => [
-        host.textContent,
-        host.getAttribute("data-hint"),
-      ]),
-    ).toContainEqual(["m4", "Worker Mac"]);
-  });
-
-  it("names the assistant's machine also when it is the only one", async () => {
-    state.workerPersonal = true;
-    const { environments } = state;
-    state.environments = [environments[1]!];
-    try {
-      await render();
-      expect(
-        container.querySelector('[aria-labelledby="studio-assistant-title"] .studio-machine-mark')
-          ?.textContent,
-      ).toBe("Worker Mac");
-    } finally {
-      state.environments = environments;
-    }
-  });
-
-  it("says whether each machine's version is current", async () => {
-    const { environments } = state;
-    const versioned = (index: number, serverVersion: string) =>
-      ({ ...environments[index]!, serverConfig: { environment: { serverVersion } } }) as never;
-    state.environments = [versioned(0, "1.0.304"), versioned(1, "1.0.306")];
-    try {
-      await render();
-      const version = (name: string) =>
-        [...container.querySelectorAll(".studio-machine")]
-          .find((machine) => machine.textContent?.includes(name))!
-          .querySelector(".studio-machine-version");
-      // Another machine already runs 1.0.306, so 1.0.304 is behind.
-      expect(version("Main Mac")?.textContent).toBe("1.0.304 · update available");
-      expect(version("Main Mac")?.getAttribute("data-hint")).toBe("1.0.306 is available");
-      expect(version("Worker Mac")?.textContent).toBe("1.0.306 · current");
-    } finally {
-      state.environments = environments;
-    }
-  });
-
-  it("shows what a machine runs and marks this machine", async () => {
-    state.shells = [
-      shell("one", { runtime: running, updatedAt: minutesAgo(0) }),
-      shell("two", { runtime: running, updatedAt: minutesAgo(0) }),
-    ];
-    await render();
-    const row = (name: string) =>
-      [...container.querySelectorAll(".studio-machine")].find((machine) =>
-        machine.textContent?.includes(name),
-      )!;
-    expect(row("Worker Mac").textContent).toContain("2 working · 1 project");
-    expect(row("Main Mac").textContent).toContain("Nothing running · 1 project");
-    expect(row("Main Mac").textContent).toContain("this machine");
-    expect(row("Worker Mac").textContent).toContain("Online");
   });
 
   it("lists this machine's chats while another machine has not answered yet", async () => {

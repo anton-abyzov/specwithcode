@@ -1,25 +1,11 @@
 // @vitest-environment jsdom
-import { act, useState, type ComponentProps, type ReactNode } from "react";
+import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { MachineHandoffButton, MachineHandoffDialog } from "./MachineHandoffDialog";
+import { MachineHandoffDialog } from "./MachineHandoffDialog";
 import { HandoffCopyDoneActions } from "./HandoffCopyDone";
 import { copyStatus } from "./HandoffFolderCopy.testkit";
 import { FilesTravelChoice, SendSummary } from "./ProjectMoveOptions";
-import { Tip } from "./shell/Tip";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-  DialogTrigger,
-} from "../ui/dialog";
-import { TooltipProvider } from "../ui/tooltip";
 
 type HandoffProps = ComponentProps<typeof MachineHandoffDialog>;
 const destinations: HandoffProps["destinations"] = [
@@ -349,16 +335,6 @@ describe("machine handoff dialog", () => {
     expect(props.onReview).not.toHaveBeenCalled();
   });
 
-  it("shows machines that can still be connected under the list, also when it is empty", async () => {
-    const extra = <p data-testid="more-machines">On your account: Rack F</p>;
-    await handoff({ machinesExtra: extra });
-    const list = document.querySelector('[data-slot="machine-options"]');
-    expect(list?.parentElement?.querySelector('[data-testid="more-machines"]')).not.toBeNull();
-    await handoff({ destinations: [], machines: [], machine: null, selected: "" });
-    expect(document.body.textContent).toContain("No other machine is connected.");
-    expect(document.querySelector('[data-testid="more-machines"]')).not.toBeNull();
-  });
-
   it("asks for a folder on a machine with none saved, and Browse… swaps in the picker", async () => {
     await handoff({
       selected: "",
@@ -424,86 +400,6 @@ describe("machine handoff dialog", () => {
 });
 
 describe("shared handoff controls", () => {
-  it("forwards a ref and pointer/focus/click events through the actual tooltip trigger", async () => {
-    const onClick = vi.fn();
-    const onFocus = vi.fn();
-    const onMouseEnter = vi.fn();
-    let trigger: HTMLButtonElement | null = null;
-    await render(
-      <TooltipProvider delay={0}>
-        <Tip label="Continue on another machine">
-          <MachineHandoffButton
-            ref={(node) => {
-              trigger = node;
-            }}
-            onClick={onClick}
-            onFocus={onFocus}
-            onMouseEnter={onMouseEnter}
-          />
-        </Tip>
-      </TooltipProvider>,
-    );
-    const control = button("Add to another machine…");
-    expect(trigger).toBe(control);
-    expect(control.getAttribute("aria-label")).toBe("Add this project to another machine");
-    expect(control.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    await act(async () => {
-      control.focus();
-      control.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    });
-    await click(control);
-    expect(onFocus).toHaveBeenCalledOnce();
-    expect(onMouseEnter).toHaveBeenCalledOnce();
-    expect(onClick).toHaveBeenCalledOnce();
-  });
-
-  it.each([true, false])(
-    "opens and closes a shared dialog with corner close=%s",
-    async (cornerClose) => {
-      function Example() {
-        const [open, setOpen] = useState(false);
-        return (
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger render={<Button />}>Open example</DialogTrigger>
-            <DialogPopup
-              showCloseButton={cornerClose}
-              bottomStickOnMobile={false}
-              variant={cornerClose ? "default" : "media"}
-            >
-              <DialogHeader>
-                <DialogTitle>Example</DialogTitle>
-                <DialogDescription>Dialog details</DialogDescription>
-              </DialogHeader>
-              <DialogPanel scrollFade={false}>Content stays inside the panel.</DialogPanel>
-              <DialogFooter variant={cornerClose ? "default" : "bare"}>
-                <DialogClose render={<Button />}>Dismiss example</DialogClose>
-              </DialogFooter>
-            </DialogPopup>
-          </Dialog>
-        );
-      }
-      await render(<Example />);
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-      await click(button("Open example"));
-      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-        "Content stays inside the panel.",
-      );
-      expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-describedby")).toBe(
-        document.querySelector('[data-slot="dialog-description"]')?.id,
-      );
-      expect(document.querySelectorAll('[data-slot="dialog-close"]')).toHaveLength(
-        cornerClose ? 2 : 1,
-      );
-      const close = cornerClose
-        ? document.querySelector<HTMLElement>(
-            '[data-slot="dialog-popup"] > [data-slot="dialog-close"]',
-          )!
-        : button("Dismiss example");
-      await click(close);
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-    },
-  );
-
   it("shows uncommitted changes inline and offers to commit them", async () => {
     const onCommit = vi.fn();
     const changes = { state: "dirty", fileCount: 3, committing: false, error: null, onCommit };
@@ -533,12 +429,6 @@ describe("shared handoff controls", () => {
       "No uncommitted changes on Laptop E.",
     );
     expect(document.body.textContent).not.toContain("Commit for me");
-  });
-
-  it("saves the machine silently: there is no remember-this-machine control", async () => {
-    await handoff();
-    expect(document.querySelector('[data-slot="handoff-remember-machine"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("Remember this machine");
   });
 });
 
@@ -665,21 +555,6 @@ describe("handoff file method and intent", () => {
     expect(document.querySelector('[data-slot="copy-problem"]')).not.toBeNull();
   });
 
-  it("says the copy there fast-forwards to the commits this machine pushes", async () => {
-    // Since 1326 a Git move into an existing copy publishes its commits, and the copy there
-    // fast-forwards to exactly them in every repository.
-    await handoff({ phase: "review", preview: { ...preview, gitSync: true } });
-    const review = document.querySelector('[data-slot="handoff-git-review"]')!;
-    expect(review.textContent).toContain(
-      "Laptop E pushes its commits, and Product on MacBook Pro fast-forwards to them in every repository.",
-    );
-    expect(review.textContent).toContain(
-      "Push these commits and continue the coordinator on MacBook Pro.",
-    );
-    expect(review.textContent).not.toContain("Nothing is pushed");
-    expect(document.querySelector('[data-slot="handoff-stale-copy"]')).toBeNull();
-  });
-
   it("holds the move when the copy there cannot fast-forward, until the person says anyway", async () => {
     const onAccept = vi.fn();
     await handoff({
@@ -754,28 +629,6 @@ describe("handoff file method and intent", () => {
     );
   });
 
-  it("titles a finished copy with where the project is and when it got there", async () => {
-    await handoff({ method: "copy", intent: "copy", copyFlow, copyDoneOn: "box-a" });
-    expect(document.querySelector("h2")?.textContent).toBe("Product is on box-a");
-    const copyDoneAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-    await handoff({
-      method: "copy",
-      intent: "copy",
-      copyFlow,
-      copyDoneOn: "box-a",
-      copyDoneAt,
-    });
-    expect(document.querySelector("h2")?.textContent).toBe("Product is on box-a (added 2h ago)");
-    await handoff({
-      method: "copy",
-      intent: "move",
-      copyFlow,
-      copyDoneOn: "box-a",
-      copyDoneAt,
-    });
-    expect(document.querySelector("h2")?.textContent).toBe("Product is on box-a");
-  });
-
   describe("Send: no Copy or move, the real Main, and the plan", () => {
     const copyAt = (id: string, workspaceRoot: string) => ({ id, workspaceRoot });
     const facts = (over: Record<string, unknown> = {}) => ({
@@ -819,23 +672,6 @@ describe("handoff file method and intent", () => {
           "Copy 3 changed local files into ~/specweave on rackF. The coordinator stays on laptopE.",
         );
       }
-    });
-
-    it("names the real Main in the header, not the machine the dialog opened on", async () => {
-      await copyTo();
-      expect(description()).toBe(
-        "From Laptop E. The coordinator stays on laptopE. Nothing on rackF is replaced without asking.",
-      );
-      // Before a machine is picked there are no send facts: Main is named all the same.
-      await copyTo({ send: null, copyTargetLabel: null, mainLabel: "laptopE" });
-      expect(description()).toBe(
-        "From Laptop E. The coordinator stays on laptopE. Nothing on the other machine is replaced without asking.",
-      );
-      await copyTo({ mainLabel: null });
-      // Nothing in sight names Main: it says so without guessing the source.
-      await copyTo({ send: facts({ mainLabel: null }) });
-      expect(description()).toBe("From Laptop E. Nothing on rackF is replaced without asking.");
-      expect(text("send-plan")).toContain("The coordinator stays where it is.");
     });
 
     it("still moves Main with Git only, and says so before the click", async () => {

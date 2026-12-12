@@ -1,10 +1,10 @@
 # Storage and retained history
 
-SpecWithCode keeps its application bundle, private data home, project folders and task worktrees separately. The private home contains runtime versions, settings, history, attachments, caches and update recovery. A worktree folder contains source checkouts and their local dependencies and build outputs; it is not the application installation.
+Persi keeps its application bundle, private data home, project folders and task worktrees separately. The private home contains runtime versions, settings, history, attachments, caches and update recovery. A worktree folder contains source checkouts and their local dependencies and build outputs; it is not the application installation.
 
 ## Folder settings
 
-Project folder selects the logical workspace and default repository context. Worktree location, under Settings > Storage, selects where newly created checkouts are stored on that machine. An empty location uses `<app home>/worktrees`. Existing worktrees stay in place when that setting changes. Each code worktree belongs to a selected Git repository, even when the project encompasses several repositories.
+Project folder selects the logical workspace and default repository context. Worktree location, under Settings > Machines > Storage, selects where newly created checkouts are stored on that machine. An empty location uses `<app home>/worktrees`. Existing worktrees stay in place when that setting changes. Each code worktree belongs to a selected Git repository, even when the project encompasses several repositories.
 
 Git worktrees share repository objects and history but have separate checked-out files and indexes. Dependency installations and build outputs can be repeated in each checkout. A linked worktree's `.git` file refers back to repository metadata; moving or copying the folder alone does not make it portable.
 

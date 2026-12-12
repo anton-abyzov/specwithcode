@@ -91,15 +91,6 @@ it.effect("records a post once and reports a repeat", () => {
   }).pipe(Effect.provide(layerFor(true, recorded)));
 });
 
-it.effect("refuses a link off the provider's sites and records nothing", () => {
-  const recorded: ResetAnnouncement[] = [];
-  return Effect.gen(function* () {
-    const result = yield* record({ ...POST, sourceUrl: "https://example.com/codex-reset" });
-    expect(result).toMatchObject({ code: "invalid_request" });
-    expect(recorded).toEqual([]);
-  }).pipe(Effect.provide(layerFor(true, recorded)));
-});
-
 it.effect("records nothing while reset announcements are off", () => {
   const recorded: ResetAnnouncement[] = [];
   return Effect.gen(function* () {

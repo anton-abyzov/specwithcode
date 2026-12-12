@@ -295,30 +295,6 @@ describe("artifactAppShimCodeRequirement", () => {
   });
 });
 
-describe("artifactAppShimMenuTemplate", () => {
-  it("names the app menu after the page and wires its own actions", () => {
-    const calls: Array<string> = [];
-    const template = ArtifactAppShims.artifactAppShimMenuTemplate("Board", {
-      showInFinder: () => calls.push("finder"),
-      uninstall: () => calls.push("uninstall"),
-    });
-    assert.deepEqual(
-      template.map((menu) => menu.label),
-      ["Board", "Edit", "View", "Window"],
-    );
-    const appMenu = template[0]!.submenu as Array<Electron.MenuItemConstructorOptions>;
-    assert.deepEqual(
-      appMenu.filter((item) => item.role !== undefined).map((item) => item.role),
-      ["about", "hide", "hideOthers", "unhide", "quit"],
-    );
-    assert.equal(appMenu.find((item) => item.role === "quit")?.label, "Quit Board");
-    for (const item of appMenu) {
-      (item.click as (() => void) | undefined)?.();
-    }
-    assert.deepEqual(calls, ["finder", "uninstall"]);
-  });
-});
-
 describe("ArtifactAppShims", () => {
   it.effect("does nothing off macOS or without a shim loader", () =>
     Effect.gen(function* () {
@@ -559,7 +535,7 @@ describe("ArtifactAppShims", () => {
       fixture.mismatch("/tmp/Evil.app");
       yield* settle;
       assert.deepEqual(fixture.state.messages, [
-        "Board could not open because SpecWithCode was updated. Quit and reopen SpecWithCode, then open Board again.",
+        "Board could not open because Persi was updated. Quit and reopen Persi, then open Board again.",
       ]);
     }).pipe(Effect.scoped);
   });
@@ -581,7 +557,7 @@ describe("ArtifactAppShims", () => {
     return Effect.gen(function* () {
       yield* Layer.build(fixture.layer);
       yield* settle;
-      // The shim that started SpecWithCode after it moved runs the old bundle.
+      // The shim that started Persi after it moved runs the old bundle.
       const running = fakeShim({ bundlePath: BUNDLE, cdHash: OLD });
       fixture.connect(running);
       yield* settle;

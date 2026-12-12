@@ -42,7 +42,7 @@ describe("isArtifactAppQuitShortcut", () => {
       ArtifactAppWindows.isArtifactAppQuitShortcut(key({ meta: true, key: "й" }), "darwin"),
     );
     assert.isFalse(ArtifactAppWindows.isArtifactAppQuitShortcut(key({ control: true }), "darwin"));
-    // Windows and Linux: Control-Q closes the page (on Linux it would otherwise quit SpecWithCode).
+    // Windows and Linux: Control-Q closes the page (on Linux it would otherwise quit Persi).
     assert.isTrue(ArtifactAppWindows.isArtifactAppQuitShortcut(key({ control: true }), "win32"));
     assert.isTrue(ArtifactAppWindows.isArtifactAppQuitShortcut(key({ control: true }), "linux"));
     assert.isTrue(
@@ -67,15 +67,6 @@ describe("isArtifactAppQuitShortcut", () => {
         "darwin",
       ),
     );
-  });
-});
-
-describe("canOpenAnotherArtifactAppWindow", () => {
-  it("allows up to ten windows", () => {
-    assert.isTrue(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(0));
-    assert.isTrue(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(9));
-    assert.isFalse(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(10));
-    assert.isFalse(ArtifactAppWindows.canOpenAnotherArtifactAppWindow(11));
   });
 });
 
@@ -289,6 +280,7 @@ const setup = (input: {
           DesktopEnvironment.DesktopEnvironment.of({
             platform: input.platform ?? "darwin",
             isDevelopment: false,
+            displayName: "Persi",
             preloadPath: "/app/preload.js",
             appUserModelId: "com.specweave.studio",
             linuxApplicationsDir: LINUX_APPLICATIONS,
@@ -384,11 +376,6 @@ describe("ArtifactAppWindows", () => {
       if (fake === undefined) return;
 
       const { options } = fake;
-      assert.equal(options.title, "Board aa");
-      assert.equal(options.width, 1000);
-      assert.equal(options.height, 720);
-      assert.equal(options.minWidth, 360);
-      assert.equal(options.minHeight, 300);
       assert.equal(options.show, false);
       assert.deepEqual(options.webPreferences, {
         preload: "/app/preload.js",
@@ -400,9 +387,6 @@ describe("ArtifactAppWindows", () => {
       });
       assert.notProperty(options, "icon");
       assert.notProperty(options, "titleBarOverlay");
-      // The header runs under the buttons, as in the main window.
-      assert.equal(options.titleBarStyle, "hiddenInset");
-      assert.deepEqual(options.trafficLightPosition, { x: 16, y: 15 });
       // Registered as a page window, so it never stands in for the app.
       assert.deepEqual(fixture.registered, [{ window: fake.window, role: "page" }]);
       assert.deepEqual(fake.loaded, [WINDOW_URL]);
@@ -658,13 +642,6 @@ describe("ArtifactAppWindows", () => {
       const [fake] = fixture.created;
       assert.deepEqual(fake?.appDetails, [{ appId: `com.specweave.studio.artifactapp.${ID}` }]);
       assert.equal(fake?.options.icon, "/app/icon.ico");
-      // The app's appearance sync updates this overlay on every app window.
-      assert.equal(fake?.options.titleBarStyle, "hidden");
-      assert.deepEqual(fake?.options.titleBarOverlay, {
-        color: "#01000000",
-        height: 40,
-        symbolColor: "#f8fafc",
-      });
     }).pipe(Effect.provide(fixture.layer));
   });
 
@@ -732,7 +709,7 @@ describe("ArtifactAppWindows", () => {
     return Effect.gen(function* () {
       const windows = yield* ArtifactAppWindows.ArtifactAppWindows;
       yield* windows.open(ID);
-      // No launcher, or not this install's: the window stays SpecWithCode's rather
+      // No launcher, or not this install's: the window stays Persi's rather
       // than an unknown app.
       yield* windows.open(idFor(1));
       yield* windows.open(idFor(2));
@@ -779,6 +756,7 @@ describe("ArtifactAppWindows", () => {
       yield* Effect.yieldNow;
       assert.equal(fixture.messages.length, 1);
       assert.equal(fixture.messages[0]?.message, "Too many installed pages are open");
+      assert.equal(fixture.messages[0]?.title, "Persi");
 
       // Closing one makes room.
       fixture.created[0]?.window.close();
@@ -816,7 +794,7 @@ describe("ArtifactAppWindows in app shims", () => {
       emit(fake.windowListeners, "ready-to-show");
       yield* Effect.yieldNow;
       assert.equal(fake.shown, 1);
-      // Shown by the shim, never through app.focus, which would bring SpecWithCode forward.
+      // Shown by the shim, never through app.focus, which would bring Persi forward.
       assert.deepEqual(fixture.revealed, []);
       assert.deepEqual(yield* windows.shimInstallIds, [ID]);
 

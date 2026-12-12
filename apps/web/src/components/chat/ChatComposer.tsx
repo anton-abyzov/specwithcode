@@ -11,6 +11,7 @@ import {
 import { routesViaCoordinator, useProjectMessageRouting } from "../../studio/projectMessageRouting";
 import { questionAskerLabel } from "../../studio/coordinatorQuestionAnswers";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
+import { isThisMachineCatchingUp } from "../../lib/machineStatus";
 import { runtimeModeConfig, runtimeModeOptions as runtimeModes } from "./runtimeModeConfig";
 import {
   AccessRecommendationAnchor,
@@ -60,6 +61,7 @@ import type {
 } from "@specweave-studio/contracts";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   ProviderDriverKind,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -1208,7 +1210,8 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { usePhoneKeyboard } from "../../hooks/usePhoneKeyboard";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { AddOpenModelDialog } from "../settings/AddOpenModelDialog";
 import { serverEnvironment } from "../../state/server";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { isAppSheetOpen } from "../ui/appSheetState";
@@ -1683,6 +1686,8 @@ export interface ChatComposerProps {
   environmentUnavailable: {
     readonly label: string;
     readonly connection: EnvironmentConnectionPresentation;
+    /** The app's own machine: it catches up by itself, and a send meanwhile is held. */
+    readonly isThisMachine?: boolean;
   } | null;
 
   // Pending approvals / inputs
@@ -2371,6 +2376,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Same rule as the coordinator picker: only a machine known to be down is offline;
   // one still reconnecting keeps its last read, judged by its age.
   const environmentPhase = environmentUnavailable?.connection.phase;
+  // Send stays available while this machine catches up: the thread view holds
+  // the message and sends it once the connection is back.
+  const sendHeldWhileBusy =
+    environmentUnavailable?.isThisMachine === true &&
+    isThisMachineCatchingUp(environmentUnavailable.connection.phase);
   const environmentConnected = environmentPhase !== "offline" && environmentPhase !== "error";
   const selectedProviderStatus = useMemo(
     () => selectedProviderEntry?.snapshot ?? null,
@@ -2777,6 +2787,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFooterCompact, setIsComposerFooterCompact] = useState(false);
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
+  // The picker's "Add open model" action opens this dialog for the thread's machine (1775).
+  const [addingOpenModel, setAddingOpenModel] = useState(false);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const isMobileViewport = useMediaQuery("max-sm");
   // Layout follows the width; whether Enter sends follows the keyboard.
   const isPhoneKeyboard = usePhoneKeyboard();
@@ -6084,6 +6097,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onProviderModelSelect(instanceId, model, { saveToThread: true });
         }}
         onOpenProviderSetup={onOpenProviderSetup}
+        {...(canManageProviders ? { onAddOpenModel: () => setAddingOpenModel(true) } : {})}
         {...(props.onEditFallbackOrder && !routesProjectMessage
           ? { onEditFallbackOrder: props.onEditFallbackOrder }
           : {})}
@@ -7310,6 +7324,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         </div>
       ) : null}
       <VoiceDictationBar dictation={dictation} />
+      {addingOpenModel ? (
+        <AddOpenModelDialog open environmentId={environmentId} onOpenChange={setAddingOpenModel} />
+      ) : null}
       {/* Outside the resting toolbar: the shortcut can ask for consent while it rests. */}
       {dictation.available ? (
         <VoiceConsentDialog
@@ -8327,11 +8344,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     sendDisabledReason={sendDisabledReason}
                     isConnecting={isConnecting}
                     isEnvironmentUnavailable={
-                      environmentUnavailable !== null ||
+                      (environmentUnavailable !== null && !sendHeldWhileBusy) ||
                       noProviderAvailable ||
                       projectSelectionRequired
                     }
-                    waitingFor={environmentUnavailable?.label ?? null}
+                    waitingFor={sendHeldWhileBusy ? null : (environmentUnavailable?.label ?? null)}
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={composerSendState.hasSendableContent}
                     canResume={showResumeAction}

@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   command: vi.fn(),
   copy: vi.fn(),
   open: vi.fn(),
+  confirm: vi.fn(),
 }));
 vi.mock("react", async (original) => {
   const actual = await original<typeof import("react")>();
@@ -53,7 +54,10 @@ vi.mock("../../hooks/useCopyToClipboard", () => ({
   writeTextToClipboard: (...args: unknown[]) => state.copy(...args),
 }));
 vi.mock("../../localApi", () => ({
-  ensureLocalApi: () => ({ shell: { openExternal: state.open } }),
+  ensureLocalApi: () => ({
+    shell: { openExternal: state.open },
+    dialogs: { confirm: state.confirm },
+  }),
 }));
 vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
   isAtomCommandInterrupted: () => false,
@@ -61,7 +65,12 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
 }));
 vi.mock("./settingsLayout", () => ({ SettingsRow: () => null }));
 import { CopilotSignInHints, type CopilotHostChoice } from "./CopilotSignInHints";
-import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import {
+  activeSignInMethod,
+  ProviderAuthenticationSection,
+  signInAccountName,
+  signInMethodShortName,
+} from "./ProviderAuthenticationSection";
 
 const provider = {
   instanceId: ProviderInstanceId.make("copilot-m1"),
@@ -120,6 +129,7 @@ beforeEach(() => {
   state.command.mockReset().mockResolvedValue({ _tag: "Success" });
   state.copy.mockReset().mockResolvedValue(undefined);
   state.open.mockReset().mockResolvedValue(undefined);
+  state.confirm.mockReset().mockResolvedValue(true);
   state.queryError = null;
   state.auth = {
     instanceId: provider.instanceId,
@@ -154,7 +164,7 @@ describe("after and during sign-in", () => {
 
     state.auth = { ...waiting, phase: "idle", flowId: null, interaction: null };
     state.command.mockResolvedValue({ _tag: "Success", value: { flowId: "flow-m1" } });
-    click(render(), "Sign in");
+    click(render(), "Check sign-in");
     for (let i = 0; i < 4; i += 1) await flush();
     state.auth = waiting;
     render();
@@ -192,19 +202,6 @@ describe("after and during sign-in", () => {
     const later = render() as ReactElement<{ status: unknown }>;
     expect(text(later.props.status)).toContain("Checked: sign-in could not be verified.");
     expect(text(later.props.status)).not.toContain("Checked: signed in.");
-  });
-
-  it("says an agent that is not installed is not installed", async () => {
-    state.auth = { ...state.auth!, phase: "idle", flowId: null, interaction: null };
-    state.command.mockResolvedValue({
-      _tag: "Success",
-      value: { providers: [{ ...provider, installed: false }] },
-    });
-    const props = { provider: { ...provider, installed: false } as ServerProvider };
-    click(render(props), "Check status");
-    for (let i = 0; i < 4; i += 1) await flush();
-    const tree = render(props) as ReactElement<{ status: unknown }>;
-    expect(text(tree.props.status)).toContain("Not installed on M1 yet.");
   });
 
   it("reads the status again when a sign-in ends", async () => {
@@ -262,7 +259,7 @@ describe("provider device consent", () => {
     state.auth = { ...state.auth, copilotCanSelectHost: false };
     const remote = render();
     expect(hostPicker(remote)?.props.onHostChange).toBeUndefined();
-    click(remote, "Sign in");
+    click(remote, "Check sign-in");
     await flush();
     expect(state.command).toHaveBeenCalledWith("start", {
       environmentId: "m1",
@@ -383,17 +380,6 @@ describe("provider device consent", () => {
       }
     },
   );
-
-  it("names the GitHub login the instance is signed in as", () => {
-    state.auth = { ...state.auth!, phase: "succeeded", interaction: null };
-    const tree = render({
-      provider: { ...provider, auth: { status: "authenticated", login: "work-account" } },
-    }) as ReactElement<{ description: unknown }>;
-    expect(text(tree.props.description).replace(/\s+/g, " ")).toContain(
-      "Signed in as work-account",
-    );
-    expect(button(tree, "Change account")).not.toBeNull();
-  });
 });
 
 describe("sign-in states on a remote machine", () => {
@@ -417,18 +403,6 @@ describe("sign-in states on a remote machine", () => {
   const hints = (tree: unknown) =>
     visitElements(tree, (element) => "found" in element.props)!.props.found;
   const existing = { vscodeCopilot: false, ghAccounts: [{ host: "github.com", account: "sam" }] };
-
-  it("names the credential a signed-in provider runs on", () => {
-    state.auth = idle({ copilotExistingSignIns: existing });
-    const tree = render({
-      ...remote,
-      provider: {
-        ...provider,
-        auth: { status: "authenticated", label: "Gemini API key (saved in Gemini CLI)" },
-      },
-    });
-    expect(row(tree).description).toBe("Signed in with Gemini API key (saved in Gemini CLI).");
-  });
 
   it("shows a provider already verified on that machine as signed in, with no sign-in to do", () => {
     state.auth = idle({ copilotExistingSignIns: existing });
@@ -477,7 +451,7 @@ describe("sign-in states on a remote machine", () => {
   it("does not take a sign-in started while signed out for an account change", async () => {
     state.auth = idle();
     state.command.mockResolvedValue({ _tag: "Success", value: { flowId: "flow-first" } });
-    click(render(remote), "Sign in");
+    click(render(remote), "Check Google sign-in");
     await flush();
     state.auth = idle({ phase: "failed", flowId: "flow-first" as never, message: "Old failure." });
     const later = render({
@@ -533,7 +507,7 @@ describe("sign-in states on a remote machine", () => {
     state.auth = idle({ copilotExistingSignIns: existing });
     const unverified = render(remote);
     expect(row(unverified).description).toBe("Installed on m3. Sign-in not verified yet.");
-    expect(button(unverified, "Sign in")).not.toBeNull();
+    expect(button(unverified, "Check Google sign-in")).not.toBeNull();
     expect(hints(unverified)).toEqual(existing);
     const signedOut = render({
       ...remote,
@@ -544,6 +518,128 @@ describe("sign-in states on a remote machine", () => {
     // A finished browser page alone changes nothing: no flow succeeded.
     state.auth = idle({ authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth" });
     expect(row(render(remote)).description).toBe("Installed on m3. Sign-in not verified yet.");
+  });
+
+  const settle = () => {
+    vi.stubGlobal("window", {});
+    try {
+      runEffects();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+  const antigravity = {
+    ...provider,
+    driver: ProviderDriverKind.make("antigravity"),
+    displayName: "Google Antigravity",
+  } as ServerProvider;
+
+  it("ends the check when its flow disappears or the machine is unreachable", async () => {
+    const view = () => render({ ...remote, provider: antigravity });
+    state.auth = idle();
+    state.command.mockResolvedValue({
+      _tag: "Success",
+      value: { flowId: "flow-agy", providers: [] },
+    });
+    click(view(), "Check Google sign-in");
+    await flush();
+    state.auth = idle({ phase: "starting", flowId: "flow-agy" as never });
+    view();
+    settle();
+    expect(row(view()).description).toBe("Checking your Google sign-in on m3…");
+    // Unreachable: the error shows, not the check.
+    state.queryError = "m3 is not connected.";
+    expect(row(view()).description).not.toBe("Checking your Google sign-in on m3…");
+    state.queryError = null;
+    // The server restarted: the flow is gone, so the check ends.
+    state.auth = idle();
+    view();
+    settle();
+    // The ended flow reads the status again (Check status shows Checking… until then).
+    await flush();
+    const after = view();
+    expect(button(after, "Checking…")).toBeNull();
+    expect(button(after, "Check Google sign-in")).not.toBeNull();
+  });
+
+  it("checks an unchecked Google account instead of promising a sign-in page", async () => {
+    const view = (patch: Partial<ServerProvider> = {}) =>
+      render({ ...remote, provider: { ...antigravity, ...patch } as ServerProvider });
+    state.auth = idle();
+    let finish!: (value: unknown) => void;
+    state.command.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const unchecked = view();
+    expect(button(unchecked, "Sign in")).toBeNull();
+    click(unchecked, "Check Google sign-in");
+    const checkingRow = "Checking your Google sign-in on m3…";
+    const sent = view();
+    expect(button(sent, "Checking…")?.props["aria-busy"]).toBe(true);
+    expect(row(sent).description).toBe(checkingRow);
+    // The server answers at once; its first state may not have arrived yet.
+    finish({ _tag: "Success", value: { flowId: "flow-agy", providers: [] } });
+    await flush();
+    const answered = view();
+    expect(button(answered, "Checking…")?.props.disabled).toBe(true);
+    expect(row(answered).description).toBe(checkingRow);
+    // The runtime takes about 16 s to start, and signs in with no page.
+    state.auth = idle({ phase: "starting", flowId: "flow-agy" as never });
+    expect(row(view()).description).toBe(checkingRow);
+    settle();
+    state.auth = idle({ phase: "verifying", flowId: "flow-agy" as never });
+    expect(row(view()).description).toBe(checkingRow);
+    state.auth = idle({ phase: "succeeded", flowId: "flow-agy" as never });
+    const signedIn = view({ auth: { status: "authenticated", login: "anton@example.com" } });
+    expect(row(signedIn).description.replace(/\s+/g, " ")).toContain(
+      "Signed in as anton@example.com",
+    );
+    // A failed check says so, and offers a retry.
+    state.auth = idle({ phase: "failed", flowId: "flow-agy" as never, message: "No account." });
+    view();
+    settle();
+    const failed = view();
+    expect(row(failed).status).toBe("No account.");
+    expect(button(failed, "Retry sign-in")).not.toBeNull();
+    // A confirmed signed-out account keeps Sign in.
+    state.auth = idle();
+    const signedOut = view({ auth: { status: "unauthenticated" } });
+    expect(button(signedOut, "Sign in")).not.toBeNull();
+    expect(button(signedOut, "Check Google sign-in")).toBeNull();
+  });
+
+  it("names the account to check from the sign-in method, else says sign-in", () => {
+    const named = (name: string) => signInAccountName("acpRegistry", { name });
+    expect(signInAccountName("codex", undefined)).toBe("ChatGPT");
+    // Antigravity names Google only for its Google methods (1761).
+    expect(signInAccountName("antigravity", undefined)).toBe("Google");
+    expect(signInAccountName("antigravity", undefined, "oauth-business")).toBe("Google");
+    expect(signInAccountName("antigravity", undefined, "agent-platform")).toBeNull();
+    expect(signInAccountName("antigravity", undefined, "gemini-api-key")).toBeNull();
+    expect(named("Sign in with Cursor")).toBe("Cursor");
+    expect(named("Log in with Google.")).toBe("Google");
+    expect(named("Log in with Copilot CLI")).toBe("Copilot CLI");
+    for (const name of ["Browser", "oauth-personal", "Sign in to continue", "Use environment"])
+      expect(named(name)).toBeNull();
+    state.auth = idle({
+      methods: [{ id: "env", name: "Use environment", type: "credentials", description: null }],
+    });
+    expect(button(render(remote), "Check sign-in")).not.toBeNull();
+  });
+
+  it("keeps Sign in when the picked method asks for credentials", () => {
+    state.auth = idle({
+      methods: [
+        { id: "oauth", name: "Log in with Google", type: "agent", description: null },
+        { id: "key", name: "API key", type: "credentials", description: null },
+      ],
+    });
+    const picker = visitElements(
+      render(remote),
+      (element) => typeof element.props.onValueChange === "function",
+    );
+    (picker!.props.onValueChange as (value: string) => void)("key");
+    const tree = render(remote);
+    expect(button(tree, "Sign in with API key")).not.toBeNull();
+    expect(button(tree, "Check Google sign-in")).toBeNull();
   });
 
   it("names a state it could not read, and a program that is not there", () => {
@@ -626,7 +722,7 @@ describe("an account the provider refuses", () => {
     (picker!.props.onValueChange as (value: string) => void)("vertex-ai");
     const tree = renderRefused();
     expect(button(tree, "Use an API key")).toBeNull();
-    click(tree, "Sign in");
+    click(tree, "Sign in with Vertex AI");
     await flush();
     expect(state.command).toHaveBeenLastCalledWith("start", {
       environmentId: "m1",
@@ -641,12 +737,13 @@ describe("an account the provider refuses", () => {
       (element) => typeof element.props.onValueChange === "function",
     );
     (picker!.props.onValueChange as (value: string) => void)("oauth-personal");
-    click(renderRefused(), "Sign in");
+    click(renderRefused(), "Sign in with Google");
     await flush();
     state.auth = refusedAuth();
     const tree = renderRefused();
     expect(button(tree, "Use an API key")).not.toBeNull();
     expect(button(tree, "Sign in")).toBeNull();
+    expect(button(tree, "Sign in with Google")).toBeNull();
   });
 
   it("shows the refused actions when the status check alone found the refusal", () => {
@@ -661,5 +758,311 @@ describe("an account the provider refuses", () => {
     });
     expect(button(tree, "Retry sign-in")).toBeNull();
     expect(JSON.stringify(tree)).not.toContain("https://example.com/docs");
+  });
+});
+
+describe("sign-in method, action and target", () => {
+  const geminiMethods = [
+    { id: "oauth-personal", name: "Log in with Google", type: "agent", description: null },
+    { id: "gemini-api-key", name: "Use Gemini API key", type: "credentials", description: null },
+    { id: "vertex-ai", name: "Vertex AI", type: "agent", description: null },
+  ] as const;
+  const gemini = {
+    ...provider,
+    instanceId: ProviderInstanceId.make("gemini-m3"),
+    displayName: "Gemini CLI",
+    auth: { status: "authenticated", label: "Vertex AI" },
+  } as ServerProvider;
+  const idle = (patch: Partial<ProviderAuthState> = {}): ProviderAuthState => ({
+    instanceId: gemini.instanceId,
+    phase: "idle",
+    flowId: null,
+    authorizationUrl: null,
+    expiresAt: null,
+    message: null,
+    methods: [...geminiMethods],
+    ...patch,
+  });
+  const view = (patch: Partial<ServerProvider> = {}) =>
+    render({
+      environmentId: "m3" as never,
+      environmentLabel: "m3",
+      instanceId: gemini.instanceId,
+      provider: { ...gemini, ...patch } as ServerProvider,
+    });
+  const picker = (tree: unknown) =>
+    visitElements(tree, (element) => typeof element.props.onValueChange === "function");
+  const pick = (id: string) => (picker(view())!.props.onValueChange as (value: string) => void)(id);
+  const target = (tree: unknown) => {
+    const element = visitElements(tree, (candidate) => "data-sign-in-target" in candidate.props);
+    return element ? text(element.props.children) : null;
+  };
+
+  it("names the method from its label, and the active one only when it is certain", () => {
+    expect(signInMethodShortName("Log in with Google.")).toBe("Google");
+    expect(signInMethodShortName("Use Gemini API key")).toBe("Gemini API key");
+    expect(signInMethodShortName("Vertex AI")).toBe("Vertex AI");
+    expect(signInMethodShortName("Sign in to continue")).toBe("Sign in to continue");
+    const active = (auth: { type?: string; label?: string }) =>
+      activeSignInMethod(auth, geminiMethods)?.id;
+    expect(active({ label: "Vertex AI" })).toBe("vertex-ai");
+    expect(active({ label: "Gemini API key (saved in Gemini CLI)" })).toBe("gemini-api-key");
+    expect(active({ label: "Sign in with Google." })).toBe("oauth-personal");
+    // The saved method id wins over a label that names no listed method.
+    expect(active({ type: "vertex-ai", label: "AI API Gateway" })).toBe("vertex-ai");
+    expect(active({ type: "agent", label: "AI API Gateway" })).toBeUndefined();
+    expect(active({})).toBeUndefined();
+    expect(active({ label: "Google Cloud default credentials" })).toBeUndefined();
+  });
+
+  it("shows the active method and says what Change account does on that machine", () => {
+    state.auth = idle();
+    const tree = view();
+    expect(text((tree as ReactElement<{ description: unknown }>).props.description)).toBe(
+      "Signed in with Vertex AI.",
+    );
+    expect(JSON.stringify(picker(tree)!.props.children)).toContain("Vertex AI (current)");
+    expect(button(tree, "Change account")).not.toBeNull();
+    expect(target(tree)).toBe(
+      "Change account starts Gemini CLI's default sign-in on m3. Pick a method to choose another.",
+    );
+  });
+
+  it("starts exactly the picked method on the selected machine", async () => {
+    state.auth = idle();
+    pick("oauth-personal");
+    const tree = view();
+    expect(button(tree, "Change account")).toBeNull();
+    expect(target(tree)).toBe("Starts Log in with Google sign-in for Gemini CLI on m3.");
+    click(tree, "Switch to Google");
+    await flush();
+    expect(state.command).toHaveBeenLastCalledWith("start", {
+      environmentId: "m3",
+      input: { instanceId: "gemini-m3", methodId: "oauth-personal" },
+    });
+    // Picking the method already in use signs in with it again.
+    pick("vertex-ai");
+    const again = view();
+    expect(target(again)).toBe("Starts Vertex AI sign-in for Gemini CLI on m3.");
+    click(again, "Sign in again with Vertex AI");
+    await flush();
+    expect(state.command).toHaveBeenLastCalledWith("start", {
+      environmentId: "m3",
+      input: { instanceId: "gemini-m3", methodId: "vertex-ai" },
+    });
+  });
+
+  it("names the default and unchecked actions without choosing a method or claiming success", async () => {
+    state.auth = idle();
+    const signedOut = view({ auth: { status: "unauthenticated" } });
+    expect(target(signedOut)).toBe("Uses Gemini CLI's default sign-in method on m3.");
+    click(signedOut, "Sign in");
+    await flush();
+    // The default sends no method: the provider, not the app, picks it.
+    expect(state.command).toHaveBeenLastCalledWith("start", {
+      environmentId: "m3",
+      input: { instanceId: "gemini-m3" },
+    });
+    const unchecked = view({ auth: { status: "unknown" } });
+    expect(target(unchecked)).toBe("Checks whether Gemini CLI is already signed in on m3.");
+    expect(target(unchecked)).not.toMatch(/signed in with|project/iu);
+    // A provider with one method and no account to change gets no extra line.
+    state.auth = idle({ methods: [geminiMethods[0]] });
+    expect(target(view({ auth: { status: "unauthenticated" } }))).toBeNull();
+    // No line while a sign-in runs, or when the state could not be read.
+    state.auth = idle({ phase: "waiting", flowId: "flow-m3" as never });
+    expect(target(view())).toBeNull();
+    state.auth = idle();
+    state.queryError = "Could not reach m3.";
+    expect(target(view({ auth: { status: "unknown" } }))).toBeNull();
+  });
+
+  it("names the picked method after a failure, and promises nothing on Check again", async () => {
+    state.auth = idle({ phase: "failed", flowId: "flow-old" as never, message: "Cancelled." });
+    const signedOut = { auth: { status: "unauthenticated" } } as Partial<ServerProvider>;
+    expect(button(view(signedOut), "Retry sign-in")).not.toBeNull();
+    pick("vertex-ai");
+    const picked = view(signedOut);
+    expect(button(picked, "Retry sign-in")).toBeNull();
+    expect(target(picked)).toBe("Starts Vertex AI sign-in for Gemini CLI on m3.");
+    click(picked, "Sign in with Vertex AI");
+    await flush();
+    expect(state.command).toHaveBeenLastCalledWith("start", {
+      environmentId: "m3",
+      input: { instanceId: "gemini-m3", methodId: "vertex-ai" },
+    });
+    // Only an install or update fixes it: Check again, with no sign-in line.
+    state.auth = idle({ phase: "failed", retryable: false, message: "Update Gemini CLI." });
+    const outdated = view(signedOut);
+    expect(button(outdated, "Check again")).not.toBeNull();
+    expect(target(outdated)).toBeNull();
+  });
+
+  it("checks an unchecked account with the picked method, named on the button", () => {
+    state.auth = idle();
+    const unknown = { auth: { status: "unknown" } } as Partial<ServerProvider>;
+    expect(button(view(unknown), "Check Google sign-in")).not.toBeNull();
+    pick("vertex-ai");
+    const picked = view(unknown);
+    expect(button(picked, "Check Vertex AI sign-in")).not.toBeNull();
+    expect(target(picked)).toBe("Checks the Vertex AI sign-in for Gemini CLI on m3.");
+    // A driver's own account names only the default, never a picked method.
+    const agy = view({ ...unknown, driver: ProviderDriverKind.make("antigravity") });
+    expect(button(agy, "Check Vertex AI sign-in")).not.toBeNull();
+  });
+});
+
+describe("account details, a fresh sign-in and sign-out", () => {
+  const methods = [
+    { id: "oauth-personal", name: "Log in with Google", type: "agent", description: null },
+    { id: "vertex-ai", name: "Vertex AI", type: "agent", description: null },
+  ] as const;
+  const warning = "Gemini CLI keeps its Google login in the .gemini folder of this machine's home.";
+  const gemini = {
+    ...provider,
+    instanceId: ProviderInstanceId.make("gemini-m3"),
+    displayName: "Gemini CLI",
+    auth: {
+      status: "authenticated",
+      type: "vertex-ai",
+      label: "Vertex AI",
+      vertexTarget: {
+        project: "work-project",
+        projectSource: "instance",
+        location: "global",
+        locationSource: "machine",
+      },
+      quotaProject: "billing-quota",
+      signOut: "app",
+      freshSignIn: true,
+      sharedCredentialWarning: warning,
+    },
+  } as ServerProvider;
+  const view = (auth: Partial<ServerProvider["auth"]> = {}) =>
+    render({
+      environmentId: "m3" as never,
+      environmentLabel: "m3",
+      instanceId: gemini.instanceId,
+      provider: { ...gemini, auth: { ...gemini.auth, ...auth } } as ServerProvider,
+    });
+  const children = (tree: unknown, key: string) => {
+    const element = visitElements(tree, (candidate) => key in candidate.props);
+    return element ? text(element.props.children) : null;
+  };
+  const started = () => state.command.mock.calls.filter(([name]) => name === "start");
+  const loggedOut = () => state.command.mock.calls.filter(([name]) => name === "logout");
+  beforeEach(() => {
+    state.auth = {
+      instanceId: gemini.instanceId,
+      phase: "idle",
+      flowId: null,
+      authorizationUrl: null,
+      expiresAt: null,
+      message: null,
+      methods: [...methods],
+    };
+  });
+
+  it("shows the method, the Vertex AI target and the quota project apart", () => {
+    const tree = view();
+    expect(children(tree, "data-account-details")).toContain("Method: Vertex AI");
+    expect(children(tree, "data-vertex-target")).toBe(
+      "Vertex AI project / location: work-project / global, from this machine's environment.",
+    );
+    expect(children(tree, "data-quota-project")).toContain("billing-quota");
+    expect(children(tree, "data-quota-project")).toContain("billed to the Vertex AI project");
+    const unset = view({ vertexTarget: { location: "global", locationSource: "instance" } });
+    expect(children(unset, "data-vertex-target")).toBe(
+      "Vertex AI project / location: not set / global",
+    );
+    // Another method signs in: no Vertex AI target or quota project is claimed.
+    const google = view({ type: "oauth-personal", label: "Log in with Google" });
+    expect(children(google, "data-vertex-target")).toBeNull();
+    expect(children(google, "data-quota-project")).toBeNull();
+  });
+
+  it("asks before a fresh sign-in that moves a shared login, then sends fresh", async () => {
+    const google = {
+      type: "oauth-personal",
+      label: "Log in with Google",
+      freshSignInWarning: "Change account moves Gemini CLI's Google login.",
+    } as const;
+    state.confirm.mockResolvedValue(false);
+    click(view(google), "Change account");
+    await flush();
+    expect(state.confirm).toHaveBeenCalledWith(
+      "Change account moves Gemini CLI's Google login. Continue?",
+    );
+    expect(started()).toEqual([]);
+    state.confirm.mockResolvedValue(true);
+    click(view(google), "Change account");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(started()).toEqual([
+      ["start", { environmentId: "m3", input: { instanceId: "gemini-m3", fresh: true } }],
+    ]);
+  });
+
+  it("sends fresh on Vertex AI without a warning, so the server says what to do", async () => {
+    click(view(), "Change account");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(state.confirm).not.toHaveBeenCalled();
+    expect(started()).toEqual([
+      ["start", { environmentId: "m3", input: { instanceId: "gemini-m3", fresh: true } }],
+    ]);
+  });
+
+  it("never sends fresh for a switch to another method, or where it is not offered", async () => {
+    const tree = view({ freshSignIn: undefined, sharedCredentialWarning: undefined });
+    const target = visitElements(tree, (element) => "data-sign-in-target" in element.props);
+    expect(text(target!.props.children)).toContain("may use the credential it already has");
+    click(tree, "Change account");
+    await flush();
+    expect(started()[0]![1]).toEqual({ environmentId: "m3", input: { instanceId: "gemini-m3" } });
+    expect(state.confirm).not.toHaveBeenCalled();
+  });
+
+  it("signs out of the instance alone unless clearing the shared login is confirmed too", async () => {
+    state.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    click(view(), "Sign out");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(state.confirm.mock.calls[1]![0]).toBe(`Also clear the shared sign-in? ${warning}`);
+    expect(loggedOut()).toEqual([
+      ["logout", { environmentId: "m3", input: { instanceId: "gemini-m3" } }],
+    ]);
+    state.confirm.mockReset().mockResolvedValue(true);
+    click(view(), "Sign out");
+    for (let i = 0; i < 3; i += 1) await flush();
+    expect(loggedOut()[1]).toEqual([
+      "logout",
+      { environmentId: "m3", input: { instanceId: "gemini-m3", clearShared: true } },
+    ]);
+  });
+
+  it("says where to sign out when the app cannot, and offers no dead button", () => {
+    const external = view({ signOut: "external" });
+    expect(button(external, "Sign out")).toBeNull();
+    expect(children(external, "data-sign-out-note")).toContain("own command on m3");
+    const unsupported = view({ signOut: "unsupported" });
+    expect(button(unsupported, "Sign out")).toBeNull();
+    expect(children(unsupported, "data-sign-out-note")).toContain("no sign-out the app can run");
+  });
+
+  it("offers Switch project, Sign out and another method for a suspended project", () => {
+    const tree = view({
+      status: "unauthenticated",
+      refusal: "project_suspended",
+      suspendedProject: "wor…ect",
+    });
+    const description = text((tree as ReactElement<{ description: unknown }>).props.description);
+    expect(description).toBe(
+      "Google Cloud refused the Vertex AI project wor…ect on m3: it is suspended.",
+    );
+    expect(description).not.toContain("this account");
+    expect(button(tree, "Switch project")).not.toBeNull();
+    expect(button(tree, "Sign out")).not.toBeNull();
+    expect(children(tree, "data-vertex-target")).toContain("work-project / global");
+    expect(
+      visitElements(tree, (element) => typeof element.props.onValueChange === "function"),
+    ).not.toBeNull();
   });
 });

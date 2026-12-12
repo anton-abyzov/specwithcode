@@ -330,7 +330,7 @@ export function useProviderQuickSetup(input: {
           return failureMessage(prepared, "Installation did not finish. Retry.");
         const executablePath = prepared.value.executablePath;
         if (!executablePath)
-          return `${provider.displayName} installed, but this machine's SpecWithCode is too old to report where. Update it and retry.`;
+          return `${provider.displayName} installed, but this machine's Persi is too old to report where. Update it and retry.`;
         step("saving");
         const pointed = await save(withInstalledBinary(plan.instance, executablePath));
         if (pointed._tag === "Failure")

@@ -29,6 +29,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { CloudMachineSignIn } from "./CloudMachineSignIn";
 import { LinuxApiKeyStep } from "./LinuxApiKeyStep";
 import { SshBootstrapSheet } from "./SshBootstrapSheet";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -218,6 +219,8 @@ function TokenPanel({
   const clearToken = useAtomCommand(cloudEnvironments.clearToken, { reportFailure: false });
   const [token, setTokenText] = useState("");
   const [busy, setBusy] = useState(false);
+  // The guide and field open on request, so an unused Hetzner card stays one line (1710).
+  const [settingUp, setSettingUp] = useState(false);
   if (snapshot.tokenStored) {
     return (
       <div className="flex items-center justify-between gap-3">
@@ -239,6 +242,21 @@ function TokenPanel({
       </div>
     );
   }
+  if (!settingUp)
+    return (
+      <div className="flex items-center justify-between gap-3" data-cloud-token-closed="">
+        <p className="text-muted-foreground">{tx("No Hetzner token on this machine yet.")}</p>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!canWrite}
+          data-cloud-set-up=""
+          onClick={() => setSettingUp(true)}
+        >
+          {tx("Set up")}
+        </Button>
+      </div>
+    );
   return (
     <div className="space-y-2" data-cloud-token-form="">
       <p className="text-muted-foreground">{tx(HETZNER_TOKEN_GUIDE)}</p>
@@ -460,6 +478,15 @@ function CloudEnvironmentCard({
       </p>
       {environment.state === "running" && environment.fleetMachineId !== null ? (
         <LinuxApiKeyStep machineLabel={environment.label} destination={null} />
+      ) : null}
+      {/* 1724: a subscription sign-in, under the datacenter warning just above. */}
+      {environment.state === "running" &&
+      environment.fleetMachineId !== null &&
+      environment.environmentId !== null ? (
+        <CloudMachineSignIn
+          environmentId={environment.environmentId as EnvironmentId}
+          label={environment.label}
+        />
       ) : null}
       {cloudCostLines(environment).map((line) => (
         <p key={line} className="text-muted-foreground" data-cloud-cost="">

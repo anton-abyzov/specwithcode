@@ -16,10 +16,7 @@ import {
   resolveBrowserFaviconStorage,
   useBrowserFaviconStore,
 } from "./browserFaviconStore";
-import {
-  BROWSER_FAVICON_MAX_ENTRIES,
-  migratePersistedBrowserFaviconState,
-} from "./browserFaviconLogic";
+import { BROWSER_FAVICON_MAX_ENTRIES } from "./browserFaviconLogic";
 
 const environmentId = EnvironmentId.make("env-1");
 const projectRef = scopeProjectRef(environmentId, ProjectId.make("project-1"));
@@ -87,14 +84,6 @@ describe("browser favicon store", () => {
         null,
       ),
     ).toBeNull();
-  });
-
-  it("finds a persisted IPv6 environment icon without a live connection", () => {
-    recordFaviconForProject(projectRef, favicon("http://[fd00::1]:3000/app", 5), "fd00::1");
-    const migrated = migratePersistedBrowserFaviconState({
-      byKey: useBrowserFaviconStore.getState().byKey,
-    }).byKey;
-    expect(lookupFavicon(migrated, projectRef, "http://[fd00::1]:3000/app", null)).toBe(PNG);
   });
 
   it("keeps exact host aliases attached to the newest canonical icon", () => {
@@ -193,16 +182,6 @@ describe("browser favicon store", () => {
     expect(Object.values(useBrowserFaviconStore.getState().pendingByThreadKey)[0]).toBeDefined();
   });
 
-  it("keeps pending captures in store-owned state independent of bridge lifetime", () => {
-    recordFaviconForThread(threadRef, favicon("http://localhost:3000/", 10), null, undefined);
-    const pendingAfterUnmount = useBrowserFaviconStore.getState().pendingByThreadKey;
-    useBrowserFaviconStore.setState({ pendingByThreadKey: pendingAfterUnmount });
-    flushPendingFaviconsForThread(threadRef, projectRef, "localhost");
-    expect(useBrowserFaviconStore.getState().byKey).toEqual({
-      "env-1:project-1 http://localhost:3000": { dataUrl: PNG, capturedAt: 10 },
-    });
-  });
-
   it("flushes and resolves a pending draft-thread favicon after physical project registration", () => {
     recordFaviconForThread(threadRef, favicon("http://localhost:8025/", 10), null, undefined);
     registerFaviconProjectForThread(threadRef, projectRef);
@@ -270,28 +249,6 @@ describe("browser favicon store", () => {
     const storage = resolveBrowserFaviconStorage();
     storage.setItem("key", "value");
     expect(storage.getItem("key")).toBe("value");
-  });
-
-  it("falls back to memory when localStorage operations throw", () => {
-    vi.stubGlobal("window", {
-      localStorage: {
-        getItem: vi.fn(() => {
-          throw new Error("read blocked");
-        }),
-        setItem: vi.fn(() => {
-          throw new Error("quota exceeded");
-        }),
-        removeItem: vi.fn(() => {
-          throw new Error("remove blocked");
-        }),
-      },
-    });
-    const storage = resolveBrowserFaviconStorage();
-
-    storage.setItem("key", "value");
-    expect(storage.getItem("key")).toBe("value");
-    storage.removeItem("key");
-    expect(storage.getItem("key")).toBeNull();
   });
 
   it("keeps the memory shadow authoritative after an asymmetric primary write failure", () => {

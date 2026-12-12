@@ -9,18 +9,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   bindingWindowId,
   collectHostLimitBlocks,
-  formatAgo,
   groupLimitsByAccount,
   hostReachStatus,
-  hostStatus,
   savableReadings,
-  windowDisplayLabel,
   type HostLimitBlock,
   type HostLimitPresentations,
   type HostProviderRow,
   type SavedHostReading,
 } from "./hostLimitsModel";
-import { providerDisplayLabel } from "../components/usage/subscriptions/providerGroups";
 
 const now = Date.parse("2026-10-10T12:00:00.000Z");
 const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
@@ -166,21 +162,6 @@ describe("host limit blocks", () => {
     expect(m4Block?.readAt).toBe(now);
   });
 
-  it("names hosts and shared accounts with the machine name the caller resolves", () => {
-    const blocks = collectHostLimitBlocks(presentations, {
-      projectEnvironmentId: m4,
-      saved: new Map(),
-      driverLabel: label,
-      machineName: (environmentId) => (environmentId === m4 ? "m4" : "m3"),
-      now,
-    });
-    const [m4Block, m3Block] = blocks;
-    expect(m4Block?.label).toBe("m4");
-    expect(m3Block?.label).toBe("m3");
-    expect(m4Block?.providers[0]?.sharedWith).toEqual(["m3"]);
-    expect(m3Block?.providers[0]?.sharedWith).toEqual(["m4"]);
-  });
-
   it("never shows a failed probe's status message as the plan", () => {
     const [block] = collectHostLimitBlocks(
       new Map([
@@ -198,25 +179,6 @@ describe("host limit blocks", () => {
       { projectEnvironmentId: null, saved: new Map(), driverLabel: label, now },
     );
     expect(block?.providers[0]?.plan).toBeNull();
-  });
-
-  it("says why a subscription agent without limits shows none, as the account view does", () => {
-    const [block] = collectHostLimitBlocks(
-      new Map([
-        [
-          m4,
-          host("m4", "connected", [
-            provider({ driver: "claudeAgent", auth: { status: "unauthenticated" } }),
-            provider({ driver: "codex", auth: { status: "unknown" } }),
-          ]),
-        ],
-      ]),
-      { projectEnvironmentId: null, saved: new Map(), driverLabel: label, now },
-    );
-    expect(block?.providers.map((row) => row.notice)).toEqual([
-      "Not signed in, so no limits to show.",
-      "Could not check the sign-in, so no limits to show.",
-    ]);
   });
 
   it("shows an offline host's saved reading with stale windows marked", () => {
@@ -311,16 +273,6 @@ describe("host limit blocks", () => {
     });
   });
 
-  it("maps connection phases and formats ages", () => {
-    expect(hostStatus("connected")).toBe("online");
-    expect(hostStatus("reconnecting")).toBe("connecting");
-    expect(hostStatus("error")).toBe("offline");
-    expect(formatAgo(now - 30_000, now)).toBe("just now");
-    expect(formatAgo(now - 5 * 60_000, now)).toBe("5m ago");
-    expect(formatAgo(now - 3 * 3_600_000, now)).toBe("3h ago");
-    expect(formatAgo(now - 72 * 3_600_000, now)).toBe("3d ago");
-  });
-
   it("grays a window a spent one caps and keeps the peak to account-wide windows", () => {
     const windows = (weeklyUsed: number, fableUsed: number) => ({
       checkedAt: at(0),
@@ -376,24 +328,6 @@ describe("host limit blocks", () => {
       null,
     ]);
     expect(fableSpent.peak).toBe(40);
-  });
-
-  it("names a session by its reported length, never Session, and keeps other labels", () => {
-    const base = { id: "w", usedPercent: 0, resetsAt: null, stale: false } as const;
-    expect(
-      windowDisplayLabel({ ...base, label: "Session", kind: "session", durationMins: 300 }),
-    ).toBe("5-hour");
-    expect(
-      windowDisplayLabel({ ...base, label: "team: Session", kind: "session", durationMins: 60 }),
-    ).toBe("team: 1-hour");
-    expect(windowDisplayLabel({ ...base, label: "Session", kind: "session" })).toBe("Short-term");
-    // A reading saved before lengths were kept still names Claude's 5-hour.
-    expect(
-      windowDisplayLabel({ ...base, id: "five_hour", label: "Session", kind: "session" }),
-    ).toBe("5-hour");
-    expect(
-      windowDisplayLabel({ ...base, label: "Weekly", kind: "weekly", durationMins: 10_080 }),
-    ).toBe("Weekly");
   });
 
   it("picks the fullest current account-wide window as binding, never a model one", () => {
@@ -543,31 +477,5 @@ describe("a Claude account without a 5-hour limit", () => {
     expect(row!.windows.map((window) => [window.id, window.usedPercent])).toEqual([
       ["seven_day", 36],
     ]);
-  });
-});
-
-describe("registry agents in host limits (1571)", () => {
-  it("names an unnamed registry instance by its agent, not ACP Registry", () => {
-    const [block] = collectHostLimitBlocks(
-      new Map([
-        [
-          m4,
-          host("m4", "connected", [
-            provider({
-              driver: "acpRegistry",
-              iconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/gemini.svg",
-            }),
-          ]),
-        ],
-      ]) as unknown as HostLimitPresentations,
-      {
-        projectEnvironmentId: m4,
-        saved: new Map(),
-        driverLabel: (driver, source) =>
-          providerDisplayLabel({ driver, iconUrl: source?.iconUrl ?? null }),
-        now,
-      },
-    );
-    expect(block?.providers.map((row) => row.label)).toEqual(["Gemini CLI"]);
   });
 });

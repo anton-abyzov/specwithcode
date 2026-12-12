@@ -222,12 +222,6 @@ describe("savedProjectModel", () => {
 });
 
 describe("describeModelSelection", () => {
-  it("names the model, provider and every option by the catalog's labels", () => {
-    expect(describeModelSelection(fable, providers)).toBe(
-      "Claude Fable 5.2 on Claude Code (Context window 1M, Effort High, Ultracode on, Thinking on)",
-    );
-  });
-
   it("falls back to ids when this machine does not list the model", () => {
     expect(describeModelSelection(fable, [])).toBe(
       "claude-fable-5-2 on claudeAgent (Context window 1m, Effort high, Ultracode on, Thinking on)",

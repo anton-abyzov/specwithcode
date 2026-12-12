@@ -239,6 +239,10 @@ export class PairingGrantStore extends Context.Service<
     readonly revokeByCreatorDevice: (
       key: string,
     ) => Effect.Effect<number, BootstrapCredentialInternalError>;
+    /** Revokes the unredeemed credentials bound to one DPoP key; answers how many. */
+    readonly revokeByProofKey: (
+      thumbprint: string,
+    ) => Effect.Effect<number, BootstrapCredentialInternalError>;
     /** What a usable credential would grant, without spending it. */
     readonly peek: (credential: string) => Effect.Effect<
       | {
@@ -431,6 +435,21 @@ export const make = Effect.gen(function* () {
     const ids = yield* pairingLinks
       .revokeByCreatorDeviceKey({ creatorDeviceKey: key, revokedAt })
       .pipe(Effect.mapError((cause) => new PairingLinkRevokeError({ pairingLinkId: key, cause })));
+    yield* Effect.forEach(ids, emitRemoved, { discard: true });
+    return ids.length;
+  });
+
+  const revokeByProofKey: PairingGrantStore["Service"]["revokeByProofKey"] = Effect.fn(
+    "PairingGrantStore.revokeByProofKey",
+  )(function* (thumbprint) {
+    const revokedAt = yield* DateTime.now;
+    const ids = yield* pairingLinks
+      .revokeByProofKeyThumbprint({ proofKeyThumbprint: thumbprint, revokedAt })
+      .pipe(
+        Effect.mapError(
+          (cause) => new PairingLinkRevokeError({ pairingLinkId: thumbprint, cause }),
+        ),
+      );
     yield* Effect.forEach(ids, emitRemoved, { discard: true });
     return ids.length;
   });
@@ -734,6 +753,7 @@ export const make = Effect.gen(function* () {
     },
     revoke,
     revokeByCreatorDevice,
+    revokeByProofKey,
     peek,
     consume,
   });

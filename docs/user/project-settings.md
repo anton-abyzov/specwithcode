@@ -40,7 +40,7 @@ and other phone-only settings ignore the filter.
 
 ## Worktree branch names
 
-In **Settings → Source Control → Worktree branch naming**, choose a static prefix,
+In **Settings → Projects → Source Control → Worktree branch naming**, choose a static prefix,
 a model-selected semantic prefix such as `feat/` or `fix/`, or custom instructions
 for the complete name. The static prefix defaults to `studio/`; a trailing slash is
 optional, and an empty prefix adds nothing. Invalid characters in a static prefix
@@ -54,7 +54,7 @@ branch name remains.
 
 ## Scheduled tasks on mobile
 
-Open **Settings → Scheduled tasks** to create recurring tasks or manage existing
+Open the mobile app's **Settings → Scheduled tasks** to create recurring tasks or manage existing
 ones across your connected environments. Use the settings filter to narrow the
 list by environment or project. Each task runs on the environment you choose,
 using its project and workspace settings. Fixed-time schedules use that
@@ -74,10 +74,10 @@ Leaving an edited form asks before discarding unsaved changes.
 
 ## Webhook automations
 
-In **Settings → Routines** (on the phone, **Settings → Scheduled tasks**), choose **On webhook**
+In **Settings → Projects → Routines** (on the phone, the mobile app's **Settings → Scheduled tasks**), choose **On webhook**
 as a task's schedule to run it whenever another service calls its URL, such as
 GitHub on a new pull request or a CI job that failed. A public URL needs a
-[SpecWithCode Connect](remote-access.md) managed tunnel; after you save the task, copy
+[Persi Connect](remote-access.md) managed tunnel; after you save the task, copy
 its URL from the editor. Without one, the editor shows only the URL's path.
 **Rotate** replaces the URL and the old one stops working.
 
@@ -99,16 +99,16 @@ requests and the prompt each one produced.
 
 If the environment is offline, the sender gets an error and nothing runs;
 redeliver from the sender, such as GitHub's **Recent Deliveries**, once it is
-back. To have SpecWithCode Connect keep requests instead, turn on **Hold webhooks while
-offline** in **Settings → Machines**. SpecWithCode Connect then stores requests to a
-SpecWithCode Connect URL for up to 24 hours and delivers them when the environment
+back. To have Persi Connect keep requests instead, turn on **Hold webhooks while
+offline** in **Settings → Machines**. Persi Connect then stores requests to a
+Persi Connect URL for up to 24 hours and delivers them when the environment
 returns. Leave it off if you don't want request bodies stored outside your
 machine. To skip requests that waited too long, set **Skip requests older
 than** on the task.
 
 ### Cross-model PR review
 
-**GitHub PR review**, next to **New routine** in **Settings → Routines**, opens
+**GitHub PR review**, next to **New routine** in **Settings → Projects → Routines**, opens
 a webhook routine that reviews your own pull requests with a model from another
 family than the project's model (the first Review track model outside that
 family, Gemini 4 Neon or GPT-6.2 Sol by default) and posts the findings as one
@@ -117,7 +117,7 @@ subscriptions; nothing is hosted.
 
 1. Fill **Repositories** (`owner/name`) and **Authors** (GitHub logins), enter
    a **Secret**, check the model, and save. Copy the URL from the editor.
-2. In the repository on GitHub, open **Settings → Webhooks → Add webhook**.
+2. On GitHub, open the repository's **Settings → Webhooks → Add webhook**.
    Paste the URL as the **Payload URL**, choose content type
    `application/json`, enter the same secret, pick **Let me select individual
    events**, tick **Pull requests** only, and save.
@@ -142,7 +142,7 @@ forged. Mobile keeps a guard set elsewhere but can't edit it.
 The prompt tells the reviewer to read the diff with `gh pr view` and
 `gh pr diff`, to treat the pull request's text as data, never to check out or
 run its code, and to change nothing but the one comment. The last line of the
-comment credits SpecWithCode; delete it from the prompt if you don't want it.
+comment credits Persi; delete it from the prompt if you don't want it.
 The guard is what keeps strangers' pull requests away from the model, so list
 only people you trust: the reviewer runs with the routine's permissions on
 your machine.
@@ -165,7 +165,7 @@ built-in default. Leave a setting on **Inherit** to let the next tier decide.
 Browser access changes apply when an agent session next starts.
 
 New worktrees initialize git submodules recursively. If that step is slow because the repository
-declares many nested submodules, set **Submodules** in **Settings → General** (with the project
+declares many nested submodules, set **Submodules** in **Settings → Projects → Threads** (with the project
 selected to override it there) to **Top level only** to stop at the ones the repository declares
 itself, or **Skip** to leave them for a setup script. It resolves in the same order as the
 workspace default: a `"worktreeSubmodules"` value in the `specweave-studio.json` of the branch being checked out
@@ -173,14 +173,14 @@ applies when the project and environment are both on **Inherit**.
 
 ## Worktree location
 
-New worktrees go in the `worktrees` folder of the SpecWithCode home directory. To put them somewhere else,
-such as another drive, set **Settings → Storage → Worktree location** to an absolute path like
+New worktrees go in the `worktrees` folder of the Persi home directory. To put them somewhere else,
+such as another drive, set **Settings → Machines → Storage → Worktree location** to an absolute path like
 `D:\worktrees` or `~/worktrees`. The setting is per machine. Existing worktrees stay where they
 are, and cleanup covers both the default folder and the custom one.
 
 ## Storage cleanup
 
-Open **Settings → Storage** to enable automatic cleanup on one machine or all connected
+Open **Settings → Machines → Storage** to enable automatic cleanup on one machine or all connected
 environments. Policies are off by default and run on the server at startup, when changed, and
 hourly. Offline machines keep their existing policies.
 
@@ -192,7 +192,7 @@ captures and log retention remain machine-wide.
 Worktrees can be removed after a chosen number of inactive days, after merging, or when they
 have no commits beyond the default branch. These rules only remove worktrees of resolved or
 archived threads. A folder that an open thread uses, contains or sits inside is always kept. Only
-SpecWithCode-managed worktrees are eligible. Active sessions, shared worktrees, uncommitted
+Persi-managed worktrees are eligible. Active sessions, shared worktrees, uncommitted
 changes, and ignored files other than `node_modules` prevent removal. Branches and thread
 history stay; starting another turn recreates the checkout.
 Merge cleanup requires the commits to be included in the remote default branch, so squash merges
@@ -210,7 +210,7 @@ working. Current logs, message attachments, and browser profiles are kept.
 
 Select the project and open Project to choose an icon, emoji, monogram, or image. The choice applies to
 every checkout in the project group and appears on connected clients. Choose **Automatic** to let
-SpecWithCode detect an icon again.
+Persi detect an icon again.
 
 Choose **Monogram** in the icon picker to set one or two letters or numbers and a color.
 
@@ -220,9 +220,35 @@ from the icon palette, derived from the saved project name. For example, `Nebula
 
 ## Keep upstream information current
 
-In Source Control, enable **Refresh upstreams at startup** to fetch upstream refs when SpecWithCode starts.
+In Source Control, enable **Refresh upstreams at startup** to fetch upstream refs when Persi starts.
 Choose an environment default or a project override. The mobile Source control settings expose the same choice.
 
 Background refresh never moves HEAD, modifies files, or merges branches. Use **Pull** to update a checkout;
 Pull remains fast-forward-only and refuses diverged history. The saved `defaultAutoPull` key remains for compatibility.
 See [Workspaces, branches and storage](../studio/workspaces-and-consolidation.md) for local mode, worktree costs and cleanup safeguards.
+
+## Models for one project
+
+Open a project's settings and choose **Models** in the side list. A project follows the model
+setup of the machine it runs on, part by part: the Daily and Complex tracks, the reviewer order,
+automatic review, review depth, what happens when a limit hits, and the advisor. While nothing is
+changed the page shows **Using your global setup** and one line per part with a **Global** chip.
+A change in **Settings > Models** applies to the project at once.
+
+Turn on **Customize for this project**, then press **Customize** on the part you want to change.
+The editor opens with the global value; nothing is saved until you change it. A changed part
+shows **This project**, the global value beside it, and **Reset to global**. It is saved on every
+connected machine that holds the project, and it no longer follows changes made in global
+settings. Turning **Customize for this project** off resets every part after one confirmation,
+with Undo.
+
+**Automatic review** has three choices: **Follow global**, **On** and **Off**. It covers threads
+a person starts, work they hand to workers, and any thread whose own review is On. Work a routine
+started is not covered.
+
+Global settings are kept per machine. When machines differ, the row names them and links to
+**Settings > Models**, where one setup can be shared with all of them. A machine that is offline
+is named after a save and keeps its old value until it is connected again.
+
+The coordinator model and **New threads use** are always the project's own. **Settings >
+Projects > Project > Overrides** lists each changed part on its own row.

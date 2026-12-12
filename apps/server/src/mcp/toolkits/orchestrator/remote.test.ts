@@ -67,9 +67,39 @@ const remoteThread = {
   updatedAt: "2026-10-12T00:00:00.000Z",
 };
 
+const machineLoad = (busyReasons: ReadonlyArray<string>) => ({
+  observedAt: "2026-12-11T05:40:00.000Z",
+  activeRuns: 0,
+  busy: busyReasons.length > 0,
+  busyReasons: [...busyReasons],
+});
+
+/** A started child, as the service returns it. */
+const delegated = {
+  taskId: "node-1",
+  childThreadId: "child",
+  threadLink: "[Child](studio://thread/child)",
+  childRunId: null,
+  childNodeId: "node-1",
+  status: "running",
+  workState: "working",
+  hasPendingChildRuns: false,
+  latestTerminalRunId: null,
+  latestTerminalStatus: null,
+  latestTerminalSummary: null,
+  latestTerminalResultContextTransferId: null,
+  providerInstanceId: "codex",
+  model: null,
+  summary: null,
+  resultContextTransferId: null,
+  waitTimedOut: false,
+} as never;
+
 const setup = (
   options: {
     readonly workerMachine?: boolean;
+    /** This machine reports itself busy, and M1 allows workers and is free. */
+    readonly busyHere?: boolean;
     readonly callerMode?: string;
     /** An outside MCP client approved here (read-only), not a Studio thread. */
     readonly outside?: boolean;
@@ -89,6 +119,8 @@ const setup = (
     readonly launched?: ReadonlyArray<string>;
     /** That work's grant was kept from before grants were scoped (the owner's own machine). */
     readonly legacy?: boolean;
+    /** The caller is a single-hop worker (a personal assistant's, started from another machine). */
+    readonly singleHop?: boolean;
     /** Whose machine sent that work (default the owner's own). */
     readonly owner?: "self" | "other";
   } = {},
@@ -110,6 +142,27 @@ const setup = (
   const remote: RemoteWorkers.RemoteWorkersShape = {
     ...RemoteWorkers.RemoteWorkers.defaultValue(),
     enabled: true,
+    ...(options.busyHere === true
+      ? {
+          localMachineFacts: Effect.succeed({ load: machineLoad(["high CPU load (1.20/core)"]) }),
+          cachedMachineFacts: Effect.succeed(
+            new Map([[M1.environmentId as string, { load: machineLoad([]) }]]),
+          ),
+          listMachines: () =>
+            Effect.succeed({
+              local: { id: "local", label: "M5", environmentId: EnvironmentId.make("env-here") },
+              machines: [
+                {
+                  ...M1,
+                  status: "ready" as const,
+                  access: "full-access" as const,
+                  grantExpiresAt: null,
+                },
+              ],
+              projectWorkerMachine: null,
+            }),
+        }
+      : {}),
     resolveMachine: (target) =>
       target === undefined || target === "local"
         ? Effect.succeed({ kind: "local" })
@@ -212,7 +265,12 @@ const setup = (
     originOf: (thread) =>
       Effect.succeed(
         grantPath !== undefined && thread.id === callerId
-          ? { coordinatorEnvironmentId: grantPath[0]!, path: grantPath, hops: grantPath.length }
+          ? {
+              coordinatorEnvironmentId: grantPath[0]!,
+              path: grantPath,
+              hops: grantPath.length,
+              ...(options.singleHop === true ? { singleHop: true as const } : {}),
+            }
           : undefined,
       ),
     forCoordinator: (environmentId) =>
@@ -287,7 +345,7 @@ const setup = (
       delegateTask: (_scope, input) =>
         Effect.suspend(() => {
           local.push(`delegate:${"machine" in input}`);
-          return Effect.fail(localOnly);
+          return options.busyHere === true ? Effect.succeed(delegated) : Effect.fail(localOnly);
         }),
     }),
     Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({}),
@@ -296,8 +354,14 @@ const setup = (
         Effect.succeed(
           Option.some({
             id,
-            title: options.personal ? "Percy" : "App",
-            workspaceSettings: { kind: options.personal ? "personal" : "code" },
+            title: options.personal ? "Persi" : "App",
+            workspaceSettings: {
+              kind: options.personal ? "personal" : "code",
+              // M1 holds a copy of the project.
+              ...(options.busyHere === true
+                ? { logicalProject: { members: [{ environmentId: M1.environmentId }] } }
+                : {}),
+            },
           } as never),
         ),
     }),
@@ -428,6 +492,23 @@ it.effect("keeps delegate_task on this machine and asks a routed coordinator to 
   });
 });
 
+it.effect("delegate_task says when this machine is busy and which machine is free", () => {
+  const busy = setup({ busyHere: true });
+  return Effect.gen(function* () {
+    const started = yield* busy.call("delegate_task", { task: "x" });
+    expect(started).toMatchObject({ taskId: "node-1" });
+    expect(String(started.loadNote)).toContain("M5 is busy (high CPU load (1.20/core)).");
+    expect(String(started.loadNote)).toContain(
+      "Free now, with this project and allowing workers from here: M1.",
+    );
+    // A personal assistant's work stays on its machine: it is told nothing.
+    const personal = setup({ busyHere: true, personal: true });
+    const kept = yield* personal.call("delegate_task", { task: "x" });
+    expect(kept).toMatchObject({ taskId: "node-1" });
+    expect(kept.loadNote).toBeUndefined();
+  });
+});
+
 it.effect("lets a read-only outside client read, wait on and list threads elsewhere", () => {
   const { call, proxied, finished } = setup({ outside: true });
   return Effect.gen(function* () {
@@ -534,32 +615,6 @@ it.effect("checks the thread a link names before sending to it here", () => {
   });
 });
 
-it.effect(
-  "names the thread an agent meant when it drops the thread: prefix or decodes the ID",
-  () => {
-    const { call, local } = setup({ realResolve: true });
-    return Effect.gen(function* () {
-      // The three forms the DCFC dues worker tried on October 23, 2026.
-      const tried = [
-        AUDIT.slice("thread:".length),
-        decodeURIComponent(AUDIT).slice("thread:".length),
-        "mcp:d25698a7-ed07-4574-a0b9-f1d8a6122b58",
-      ];
-      const answers = [];
-      for (const threadId of tried)
-        answers.push(yield* call("studio_thread_send", { threadId, message: "Hold renewed" }));
-      expect(answers[0]).toMatchObject({ code: "thread_not_found" });
-      expect(String(answers[0]!.message)).toContain(`Did you mean ${AUDIT}?`);
-      expect(String(answers[1]!.message)).toContain(`Did you mean ${AUDIT}?`);
-      // A bare command ID cannot be rebuilt into the thread's ID: point to the search tools.
-      expect(String(answers[2]!.message)).not.toContain("Did you mean");
-      expect(String(answers[2]!.message)).toContain("studio_thread_search");
-      // Nothing is sent to a guessed thread: each call acted only on the ID it was given.
-      expect(local).toEqual(tried.map((threadId) => `send:${threadId}`));
-    });
-  },
-);
-
 // Review round 3: a thread here running machine A's work under A's grant
 // reaches threads on M1 only along the path its own launches may take, and
 // only threads it launched there. M1 sees this machine's coordinator, not A.
@@ -660,6 +715,19 @@ it.effect("lets a legacy grant's work reach and steer threads as before", () => 
       yield* elsewhere.call("studio_thread_read", { machine: "m1", threadId: "other-thread" }),
     ).not.toMatchObject({ code: "outside_grant_scope" });
     expect(elsewhere.proxied.map((entry) => entry.tool)).toEqual(["studio_thread_read"]);
+  });
+});
+
+it.effect("keeps a single-hop worker from reading threads on a further machine", () => {
+  const { call, proxied } = setup({ grantPath: ["env-a"], legacy: true, singleHop: true });
+  return Effect.gen(function* () {
+    for (const [tool, params] of [
+      ["studio_thread_read", { machine: "m1", threadId: "other-thread" }],
+      ["studio_thread_wait", { machine: "m1", threadId: "other-thread" }],
+      ["studio_thread_send", { machine: "m1", threadId: "other-thread", message: "x" }],
+    ] as const)
+      expect(yield* call(tool, params), tool).toMatchObject({ code: "delegation_limit" });
+    expect(proxied).toEqual([]);
   });
 });
 

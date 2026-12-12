@@ -39,6 +39,7 @@ import {
   COORDINATOR_REPLICA_MAX_BYTES,
   CoordinatorLeaseRequest,
   CoordinatorReplicaRequest,
+  BundlePartMeta,
   decodeFrame,
   ExtrasNegotiateRequest,
   ExtrasReplicateMeta,
@@ -74,6 +75,7 @@ import {
   LinkedSupersedeRequest,
 } from "./linkedSyncWire.ts";
 import {
+  HANDOFF_BUNDLE_PART_BYTES,
   HANDOFF_MAX_BUNDLE_BYTES,
   LinkedMemoryExportInput,
   LinkedMemoryMergeInput,
@@ -82,6 +84,8 @@ import {
 const decodeMeta = Schema.decodeUnknownOption(ReplicateMeta);
 const decodeExtrasMeta = Schema.decodeUnknownOption(ExtrasReplicateMeta);
 const MAX_BODY_BYTES = HANDOFF_MAX_BUNDLE_BYTES + HANDOFF_FRAME_META_MAX_BYTES + 4;
+const decodePartMeta = Schema.decodeUnknownOption(BundlePartMeta);
+const MAX_PART_BODY_BYTES = HANDOFF_BUNDLE_PART_BYTES + HANDOFF_FRAME_META_MAX_BYTES + 4;
 
 const refusal = (status: number, error: string, extra: Record<string, unknown> = {}) =>
   HttpServerResponse.jsonUnsafe(
@@ -256,16 +260,18 @@ export const layer = HttpRouter.add(
     const limit =
       path === "replicate" || path === "review-replicate" || path === "extras-replicate"
         ? MAX_BODY_BYTES
-        : path === "coordinator-replica"
-          ? COORDINATOR_REPLICA_MAX_BYTES
-          : path === "memory-merge"
-            ? LINKED_MEMORY_PEER_MAX_BYTES
-            : path === "linked-replica" ||
-                path === "plan-merge" ||
-                path === "linked-members" ||
-                path === "personal-share"
-              ? LINKED_SYNC_PEER_MAX_BYTES
-              : HANDOFF_JSON_MAX_BYTES;
+        : path === "bundle-part"
+          ? MAX_PART_BODY_BYTES
+          : path === "coordinator-replica"
+            ? COORDINATOR_REPLICA_MAX_BYTES
+            : path === "memory-merge"
+              ? LINKED_MEMORY_PEER_MAX_BYTES
+              : path === "linked-replica" ||
+                  path === "plan-merge" ||
+                  path === "linked-members" ||
+                  path === "personal-share"
+                ? LINKED_SYNC_PEER_MAX_BYTES
+                : HANDOFF_JSON_MAX_BYTES;
     const contentLength = Number(request.headers["content-length"] ?? "0");
     if (!Number.isFinite(contentLength) || contentLength > limit) {
       return refusal(413, "The request is too large.", { code: "too_large" });
@@ -477,6 +483,18 @@ export const layer = HttpRouter.add(
         return Option.isNone(meta)
           ? invalid
           : yield* answer((yield* ExtrasReceiver).replicate(caller, meta.value, frame.bundle));
+      }
+      case "bundle-part": {
+        let frame: { meta: unknown; bundle: Uint8Array };
+        try {
+          frame = decodeFrame(body.value);
+        } catch {
+          return invalid;
+        }
+        const meta = decodePartMeta(frame.meta);
+        return Option.isNone(meta)
+          ? invalid
+          : yield* answer(receiver.bundlePart(caller, meta.value, frame.bundle));
       }
       case "replicate":
       case "review-replicate": {

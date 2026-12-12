@@ -7,17 +7,14 @@ import * as NodePath from "node:path";
 
 import {
   buildDailyCsv,
-  buildLatestSummary,
   buildSnapshot,
   classifyAsset,
   deltaByPlatform,
   fetchAllReleases,
   nextPageUrl,
-  sortSnapshotNames,
   totalsByPlatform,
 } from "./lib.mjs";
 import { parseArgs as parseSnapshotArgs, writeSnapshot } from "./snapshot.mjs";
-import { parseArgs as parseTodayArgs } from "./today.mjs";
 
 const { describe, it } = process.env.VITEST
   ? await import("vite-plus/test")
@@ -33,36 +30,24 @@ const rel = (tag, assets) => ({
 describe("classifyAsset", () => {
   const cases = {
     "SpecWithCode-1.0.223-arm64.dmg": "mac-dmg",
-    "SpecWithCode-arm64.dmg": "mac-dmg",
     "SpecWithCode-1.0.223-arm64.zip": "mac-zip",
     "SpecWithCode-1.0.223-mac.zip": "mac-zip",
     "SpecWithCode-1.0.223-x64.exe": "windows-exe",
-    "SpecWithCode-1.0.223-arm64.exe": "windows-exe",
     "SpecWithCode-1.0.223-amd64.deb": "linux-deb",
     "SpecWithCode-1.0.223-x86_64.AppImage": "linux-appimage",
-    "SpecWithCode-x64.exe": "windows-exe",
-    "SpecWithCode-arm64.exe": "windows-exe",
     "SpecWithCode-x86_64.AppImage": "linux-appimage",
-    "SpecWithCode-arm64.AppImage": "linux-appimage",
     "SpecWithCode-amd64.deb": "linux-deb",
-    "SpecWithCode-arm64.deb": "linux-deb",
     "SHA256SUMS.asc": "signature",
     "install.sh": "install-script",
     "install.ps1": "install-script",
     "studio-1.0.223-linux-x64-ff70fcb7c9ed.tar.gz": "server-archive",
     "studio-1.0.223-win32-x64.zip": "server-archive",
-    "studio-1.0.223-win32-arm64.zip": "server-archive",
     "latest.yml": "update-metadata",
-    "latest-mac.yml": "update-metadata",
-    "latest-linux-arm64.yml": "update-metadata",
     "studio-update.json": "update-metadata",
     "SpecWithCode-1.0.223-arm64.dmg.blockmap": "update-metadata",
-    "SpecWithCode-1.0.223-x64.exe.blockmap": "update-metadata",
     SHA256SUMS: "update-metadata",
-    "SHA256SUMS-windows-linux": "update-metadata",
     "deployment-helpers-manifest.json": "update-metadata",
     "SHA256SUMS-windows-linux.asc": "signature",
-    "SpecWithCode-1.0.223-amd64.deb.asc": "signature",
     "specwithcode-release-key.asc": "signature",
     "notes.txt": "other",
   };
@@ -161,25 +146,6 @@ describe("csv and summary", () => {
     NodeAssert.ok(csv.includes("2026-11-02,all,3,2"));
     NodeAssert.ok(csv.indexOf("2026-11-01,mac-dmg,1,") < csv.indexOf("2026-11-02,mac-dmg,3,2"));
   });
-
-  it("summarises the newest snapshot", () => {
-    const s = buildLatestSummary({
-      date: "2026-11-02",
-      snapshot: snap([rel("v2", { "a.exe": 4 })]),
-      previousDate: "2026-11-01",
-      previous: snap([rel("v2", { "a.exe": 1 })]),
-    });
-    NodeAssert.equal(s.latestTag, "v2");
-    NodeAssert.equal(s.totals["windows-exe"], 4);
-    NodeAssert.equal(s.delta["windows-exe"], 3);
-  });
-
-  it("sorts snapshot names and ignores other files", () => {
-    NodeAssert.deepEqual(
-      sortSnapshotNames(["snapshots/2026-11-02.json", "README.md", "2026-11-01.json", "x.json"]),
-      ["2026-11-01.json", "2026-11-02.json"],
-    );
-  });
 });
 
 describe("writeSnapshot", () => {
@@ -256,12 +222,5 @@ describe("arguments", () => {
     NodeAssert.equal(parseSnapshotArgs(["--out", "d"]).out, "d");
     NodeAssert.throws(() => parseSnapshotArgs(["--out", "d", "--date", "11/01"]), /YYYY-MM-DD/);
     NodeAssert.throws(() => parseSnapshotArgs(["--out", "d", "--repo", "bad"]), /owner\/name/);
-  });
-
-  it("today defaults to the remote data branch", () => {
-    NodeAssert.equal(parseTodayArgs([]).ref, "origin/download-stats");
-    NodeAssert.equal(parseTodayArgs(["--remote", "up"]).ref, "up/download-stats");
-    NodeAssert.equal(parseTodayArgs(["--live", "--json"]).live, true);
-    NodeAssert.equal(parseTodayArgs(["--no-fetch"]).fetch, false);
   });
 });

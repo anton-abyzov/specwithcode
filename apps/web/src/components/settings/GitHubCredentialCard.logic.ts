@@ -10,10 +10,10 @@ export interface GitHubCredentialPlan {
   readonly copy: GitHubOfferRank;
   /** Signing that machine's gh in with a one-time code. */
   readonly deviceCode: GitHubOfferRank;
-  /** The login SpecWithCode already uses there is the one a copy would bring. */
+  /** The login Persi already uses there is the one a copy would bring. */
   readonly sameAccount: boolean;
   /**
-   * gh's own active login there when SpecWithCode uses a different, copied one and
+   * gh's own active login there when Persi uses a different, copied one and
    * removing the copy would hand over to gh (no token variable in between).
    */
   readonly otherGhLogin: string | null;

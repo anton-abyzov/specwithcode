@@ -1,6 +1,12 @@
 // The advisor's orchestration: a thread's own advisor choice, and the
 // read-only child an `advisor` consult starts.
+// @effect-diagnostics-next-line nodeBuiltinImport:off - exercise the actual HTTP status and raw headers.
+import { createServer, get, type IncomingMessage } from "node:http";
+import { once } from "node:events";
+import { layerTest as acpLayer, runTurn } from "./Adapters/AcpReply.testkit.ts";
 import { fixtureProjectDatabase } from "../project/ProjectWorkspace.testkit.ts";
+import { vi } from "vite-plus/test";
+import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -11,6 +17,8 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  TurnItemId,
+  type OrchestrationV2ProviderFailure,
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@specweave-studio/contracts";
@@ -19,6 +27,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { AdvisorLimits, advisorHolds } from "./AdvisorFallback.ts";
+
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -110,6 +121,7 @@ const delegate = (
   parent: { threadId: ThreadId; run: { id: RunId; rootNodeId: unknown } },
   key: string,
   purpose?: "advisor",
+  selection = advisorSelection,
 ) =>
   Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
     orchestrator.dispatch({
@@ -119,7 +131,7 @@ const delegate = (
       parentRunId: parent.run.id,
       parentNodeId: parent.run.rootNodeId as never,
       task: "Review the work so far",
-      modelSelection: purpose === "advisor" ? advisorSelection : modelSelection,
+      modelSelection: purpose === "advisor" ? selection : modelSelection,
       runtimeMode: "full-access",
       interactionMode: "plan",
       completionWake: "settled_only",
@@ -128,6 +140,204 @@ const delegate = (
       creationSource: "mcp",
     }),
   );
+
+const grokSelection = { instanceId: ProviderInstanceId.make("grok"), model: "grok-4.6" };
+const nextSelection = { instanceId: ProviderInstanceId.make("muse"), model: "muse-wonder-1.0" };
+const gatewaySelection = {
+  instanceId: ProviderInstanceId.make("antigravity"),
+  model: "gemini-4-neon",
+};
+const fallbackLayer = (first = grokSelection, available = true, middle: (typeof first)[] = []) =>
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "advisor-limit" },
+    ProviderAdapterRegistry.layerFromAdapters([
+      adapter,
+      {
+        ...adapter,
+        instanceId: first.instanceId,
+        driver: ProviderDriverKind.make(first.instanceId),
+      },
+      ...middle.map(({ instanceId }) => ({
+        ...adapter,
+        instanceId,
+        driver: ProviderDriverKind.make(instanceId),
+      })),
+      { ...adapter, instanceId: nextSelection.instanceId, driver: ProviderDriverKind.make("muse") },
+    ]),
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      projectSettingsOverrides: {
+        [projectId]: {
+          advisor: { model: first },
+          modelLanes: { complex: [first, ...middle, nextSelection] },
+        },
+      },
+    },
+  ).pipe(
+    Layer.provide(
+      Layer.mock(ProviderRegistry)({
+        getProviders: Effect.succeed(
+          [first, ...middle, nextSelection].map(({ instanceId, model }) => ({
+            instanceId,
+            driver: ProviderDriverKind.make(instanceId),
+            enabled: available || instanceId === first.instanceId,
+            installed: true,
+            status: "ready" as const,
+            auth: { status: "authenticated" as const },
+            checkedAt: "2026-01-01T00:00:00.000Z",
+            version: null,
+            models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+            slashCommands: [],
+            skills: [],
+          })),
+        ),
+      }),
+    ),
+  );
+
+const failAttempt = (
+  threadId: ThreadId,
+  taskId: string,
+  name: string,
+  failure?: OrchestrationV2ProviderFailure,
+  streamed?: string,
+) =>
+  Effect.gen(function* () {
+    const events = yield* EventSink.EventSinkV2;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+    const now = yield* DateTime.now;
+    const afterSequence = yield* events.latestSequence();
+    yield* events.write({
+      commandId: CommandId.make(`advisor-limit:failure:${name}`),
+      events: [
+        {
+          id: EventId.make(`advisor-limit:run:${name}`),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...run,
+            status: "failed",
+            startedAt: now,
+            completedAt: now,
+          },
+        },
+        ...(streamed === undefined
+          ? []
+          : [
+              {
+                id: EventId.make(`advisor-limit:stream:${name}`),
+                type: "turn-item.updated" as const,
+                threadId,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`advisor-limit:stream:${name}`),
+                  type: "assistant_message" as const,
+                  messageId: MessageId.make(`stream:${name}`),
+                  text: streamed,
+                  streaming: false,
+                  threadId,
+                  runId: run.id,
+                  nodeId: run.rootNodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 1,
+                  status: "completed" as const,
+                  title: "Assistant",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+            ]),
+        {
+          id: EventId.make(`advisor-limit:error:${name}`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`advisor-limit:error:${name}`),
+            type: "error",
+            threadId,
+            runId: run.id,
+            nodeId: run.rootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "failed",
+            title: "Usage limit reached",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            failure: failure ?? {
+              class: "usage_limit",
+              message: "Grok usage limit reached. Try again later.",
+              code: "-32003",
+              retryable: null,
+              resetAt:
+                name === "first"
+                  ? DateTime.formatIso(DateTime.subtract(now, { seconds: 1 }))
+                  : null,
+            },
+          },
+        },
+      ],
+    });
+
+    yield* events.stream({ afterSequence }).pipe(
+      Stream.filter(
+        ({ event }) =>
+          (event.type === "run.created" &&
+            event.threadId === threadId &&
+            event.payload.id !== run.id) ||
+          (event.type === "subagent.updated" &&
+            event.payload.id === taskId &&
+            event.payload.status === "failed"),
+      ),
+      Stream.runHead,
+    );
+  });
+const withFallback = Layer.merge(
+  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  fallbackLayer(),
+);
+it.effect("continues a limited advisor in one child and settles once when the order is spent", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+
+    const parent = yield* threadWithRun("limit");
+    yield* delegate(parent, "limit", "advisor", grokSelection);
+    const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+    const threadId = task.childThreadId!;
+    const now = yield* DateTime.now;
+    for (const name of ["first", "last"]) {
+      yield* failAttempt(threadId, task.id, name);
+      const child = yield* orchestrator.getThreadProjection(threadId);
+      const tasks = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents;
+      assert.equal(tasks.length, 1);
+      assert.equal(child.runs.length, 2);
+      assert.equal(child.runs[1]!.providerInstanceId, nextSelection.instanceId);
+      assert.equal(child.thread.runtimeMode, "approval-required");
+      if (name === "first") {
+        assert.isNull(tasks[0]!.result);
+        const ms = DateTime.toEpochMillis(now);
+        assert.isTrue((yield* advisorHolds(ms)).limitedInstanceIds.has(grokSelection.instanceId));
+        assert.isFalse(
+          (yield* advisorHolds(ms + 3600001)).limitedInstanceIds.has(grokSelection.instanceId),
+        );
+      } else {
+        assert.equal(tasks[0]!.status, "failed");
+        assert.equal(tasks[0]!.providerInstanceId, nextSelection.instanceId);
+      }
+    }
+  }).pipe(Effect.provide(withFallback), Effect.provideService(AdvisorLimits, new Map())),
+);
 
 it.effect("stores a thread's advisor choice in its projection and shell", () =>
   Effect.gen(function* () {
@@ -342,13 +552,22 @@ it.effect("ends a stuck advisor child the way a consult does: no wake-up, stoppe
  * says nothing), and the wake-up goes out as the caller's queued message, the
  * way the continuation service sends it.
  */
-const consultToWakeUp = (name: string, advice: string | null) =>
+const consultToWakeUp = (
+  name: string,
+  advice: string | null,
+  limited: boolean | OrchestrationV2ProviderFailure = false,
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const parent = yield* threadWithRun(name);
-    yield* delegate(parent, `${name}-advisor`, "advisor");
+    yield* delegate(
+      parent,
+      `${name}-advisor`,
+      "advisor",
+      typeof limited === "object" ? gatewaySelection : limited ? grokSelection : advisorSelection,
+    );
     const task = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
     const childThreadId = task.childThreadId!;
     // The call that gave up waiting armed the wake-up, as `wait` does.
@@ -360,8 +579,15 @@ const consultToWakeUp = (name: string, advice: string | null) =>
       completionWake: "always",
     });
 
+    if (limited)
+      yield* failAttempt(
+        childThreadId,
+        task.id,
+        name,
+        typeof limited === "object" ? limited : undefined,
+      );
     // The advisor's run ends, with or without an answer.
-    const childRun = (yield* projections.getThreadProjection(childThreadId)).runs[0]!;
+    const childRun = (yield* projections.getThreadProjection(childThreadId)).runs.at(-1)!;
     const now = yield* DateTime.now;
     const afterAnswer = yield* eventSink.latestSequence();
     yield* eventSink.write({
@@ -531,4 +757,180 @@ it.effect(
         observedByRunId: wakeRun.id,
       });
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a slow consult wakes once with the second provider's answer after Grok refuses", () =>
+  Effect.gen(function* () {
+    const { parent, message, childThreadId } = yield* consultToWakeUp(
+      "fallback",
+      "Check the first frame.",
+      true,
+    );
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const result = yield* store.getThreadProjection(parent.threadId);
+    const child = yield* store.getThreadProjection(childThreadId);
+    assert.equal(child.runs.length, 2);
+    assert.equal(result.subagents.length, 1);
+    assert.equal(result.subagents[0]!.providerInstanceId, nextSelection.instanceId);
+    assert.equal(result.contextTransfers.filter((t) => t.type === "subagent_result").length, 1);
+    assert.include(message.text, "Check the first frame.");
+    assert.notInclude(message.text, "Grok usage limit");
+  }).pipe(Effect.provide(withFallback), Effect.provideService(AdvisorLimits, new Map())),
+);
+
+// Exercise a real HTTP error locally. Reproduce the two copies that the
+// Antigravity launcher wrapped around the failed response on its ACP stream.
+async function gatewayReply() {
+  const server = createServer((_request, response) => {
+    response.writeHead(502, { "Content-Type": "text/plain", "Content-Length": "0" });
+    response.end();
+  });
+  server.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Expected TCP listener");
+    const request = get({ host: "127.0.0.1", port: address.port, agent: false });
+    const [response] = (await once(request, "response")) as [IncomingMessage];
+    response.resume();
+    const lines = [
+      "HTTP/" + response.httpVersion + " " + response.statusCode + " " + response.statusMessage,
+    ];
+    for (let i = 0; i < response.rawHeaders.length; i += 2)
+      lines.push(response.rawHeaders[i] + ": " + response.rawHeaders[i + 1]);
+    const diagnostic = "iterateResponseStream: invalid stream chunk: " + lines.join("\r\n");
+    return "Agent execution error: " + diagnostic + ": " + diagnostic;
+  } finally {
+    server.close();
+  }
+}
+
+for (const available of [true, false]) {
+  it.live(
+    available
+      ? "an HTTP 502 through ACP yields one fallback answer"
+      : "an exhausted gateway consult fails without advice or a quota hold",
+    () =>
+      Effect.gen(function* () {
+        const reply = yield* Effect.promise(gatewayReply);
+        const { terminal } = yield* runTurn("gateway", reply, "antigravity", {}, true).pipe(
+          Effect.provide(acpLayer),
+          Effect.scoped,
+        );
+        assert.equal(terminal.status, "failed");
+        assert.equal(terminal.failure?.code, "advisor_gateway_502");
+        const failure = terminal.failure!;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        if (available) {
+          const { parent, message, childThreadId } = yield* consultToWakeUp(
+            "gateway",
+            "Check the first frame.",
+            failure,
+          );
+          const result = yield* store.getThreadProjection(parent.threadId);
+          const child = yield* store.getThreadProjection(childThreadId);
+          assert.equal(child.runs.length, 2);
+          assert.isFalse(child.contextTransfers.some((t) => t.type === "provider_handoff"));
+          assert.equal(result.subagents.length, 1);
+          assert.equal(result.subagents[0]!.providerInstanceId, nextSelection.instanceId);
+          assert.equal(
+            result.contextTransfers.filter((t) => t.type === "subagent_result").length,
+            1,
+          );
+          assert.include(message.text, "Check the first frame.");
+          assert.notInclude(message.text, "invalid stream chunk");
+        } else {
+          const parent = yield* threadWithRun("exhausted");
+          yield* delegate(parent, "exhausted", "advisor", gatewaySelection);
+          const task = (yield* store.getThreadProjection(parent.threadId)).subagents[0]!;
+          yield* failAttempt(task.childThreadId!, task.id, "exhausted", failure, reply);
+          const result = yield* store.getThreadProjection(parent.threadId);
+          assert.equal(result.subagents[0]!.status, "failed");
+          assert.equal(result.subagents[0]!.result, failure.message);
+          assert.equal((yield* store.getThreadProjection(task.childThreadId!)).runs.length, 1);
+        }
+        assert.equal((yield* AdvisorLimits).size, 0);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+            fallbackLayer(gatewaySelection, available),
+          ),
+        ),
+        Effect.provideService(AdvisorLimits, new Map()),
+      ),
+  );
+}
+
+it.effect("continues to the fourth eligible Advisor after two limits and a gateway failure", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parent = yield* threadWithRun("mixed");
+    yield* delegate(parent, "mixed", "advisor", grokSelection);
+    const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+    const threadId = task.childThreadId!;
+    for (const expected of [advisorSelection, gatewaySelection, nextSelection]) {
+      yield* failAttempt(
+        threadId,
+        task.id,
+        expected.instanceId,
+        expected === nextSelection
+          ? {
+              class: "provider_error",
+              code: "advisor_gateway_502",
+              message: "Gateway failure",
+              retryable: null,
+            }
+          : undefined,
+      );
+      const child = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(child.runs.at(-1)?.providerInstanceId, expected.instanceId);
+    }
+    assert.equal((yield* AdvisorLimits).size, 2);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+        fallbackLayer(grokSelection, true, [advisorSelection, gatewaySelection]),
+      ),
+    ),
+    Effect.provideService(AdvisorLimits, new Map()),
+  ),
+);
+
+it.effect("skips a pending subscription after a gateway failure in the same consult", () =>
+  Effect.gen(function* () {
+    const sessions = yield* ProviderSessionManagerV2;
+    const pending = vi
+      .spyOn(sessions, "replacementPending")
+      .mockImplementation((id) => Effect.succeed(id === advisorSelection.instanceId));
+    try {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parent = yield* threadWithRun("pending");
+      yield* delegate(parent, "pending", "advisor", gatewaySelection);
+      const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+      yield* failAttempt(task.childThreadId!, task.id, "pending", {
+        class: "provider_error",
+        code: "advisor_gateway_502",
+        message: "Gateway failure",
+        retryable: null,
+      });
+      const child = yield* orchestrator.getThreadProjection(task.childThreadId!);
+      assert.deepEqual(
+        child.runs.map((run) => run.providerInstanceId),
+        [gatewaySelection.instanceId, nextSelection.instanceId],
+      );
+      assert.isTrue(pending.mock.calls.some(([id]) => id === advisorSelection.instanceId));
+    } finally {
+      pending.mockRestore();
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+        fallbackLayer(gatewaySelection, true, [advisorSelection]),
+      ),
+    ),
+    Effect.provideService(AdvisorLimits, new Map()),
+  ),
 );

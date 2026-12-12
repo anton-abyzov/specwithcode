@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 
 import { pinnedRuntimeVersionsDir } from "../cloud/pinnedRuntime.ts";
 import { STUDIO_CLI_NAMES } from "./cliName.ts";
+import { createPersiBeside } from "./persiLauncher.ts";
 import { parseShellLauncher, readRegularFile, replaceRegularFile } from "./shellLauncher.ts";
 
 /**
@@ -17,6 +18,10 @@ import { parseShellLauncher, readRegularFile, replaceRegularFile } from "./shell
  * entry is `<versionsDir>/<version>/bin.mjs`, or, for the fleet installer, a release in its own
  * HOME's release store while its STUDIO_HOME is this home: the store is shared by every identity.
  * Whole decoded operands are compared, never raw text.
+ *
+ * Beside each such launcher that runs the new version, a `persi` command with the same bytes is
+ * created when nothing holds that name yet, so an install from before persi gains it on update.
+ * The returned list names only the launchers repointed.
  */
 export const repointShellLaunchers = Effect.fn("cli.update.repoint_shell_launchers")(
   function* (input: {
@@ -74,8 +79,12 @@ export const repointShellLaunchers = Effect.fn("cli.update.repoint_shell_launche
             ]
           : [];
       if ((yield* real(store)) !== versionsDir && !fleetStores.includes(store)) continue;
-      if (entry === target) continue;
       if (!(yield* fs.exists(target).pipe(Effect.orElseSucceed(() => false)))) continue;
+      if (entry === target) {
+        // Already current (the service may have repointed it first): only persi may be missing.
+        yield* addPersiBeside(launcher, file.text, file.mode);
+        continue;
+      }
       const next = parsed.render([...parsed.prefix.slice(0, -1), target]);
       // Best effort: a launcher this user cannot rewrite (a root-owned /usr/local/bin) must not
       // stop the update before the service switch.
@@ -87,11 +96,22 @@ export const repointShellLaunchers = Effect.fn("cli.update.repoint_shell_launche
           ).pipe(Effect.as(false)),
         ),
       );
-      if (written) repointed.push(launcher);
+      if (written) {
+        repointed.push(launcher);
+        yield* addPersiBeside(launcher, next, file.mode);
+      }
     }
     return repointed;
   },
 );
+
+/** Best effort: a persi that cannot be created, or one already there, changes nothing else. */
+const addPersiBeside = (launcher: string, text: string, mode: number) =>
+  Effect.promise(() => createPersiBeside(launcher, text, mode).catch(() => undefined)).pipe(
+    Effect.flatMap((created) =>
+      created === undefined ? Effect.void : Console.log(`  Added the persi command at ${created}.`),
+    ),
+  );
 
 /** The first file named `command` in a directory on this shell's PATH. */
 export const findCommandOnPath = Effect.fn("cli.update.find_command_on_path")(function* (
@@ -114,7 +134,7 @@ export const findCommandOnPath = Effect.fn("cli.update.find_command_on_path")(fu
 
 /**
  * The service launcher switches activeVersion on its own for an update it was asked for (Update
- * now, `fleet update`, SpecWithCode Connect): the CLI's `update`, which repoints the shell
+ * now, `fleet update`, Persi Connect): the CLI's `update`, which repoints the shell
  * launchers itself, never runs. The server the launcher committed does it instead, once the
  * switch is durable, and again on every later start while service-state.json still records that
  * committed update, so a crash in between heals on the next start. Best effort: it only logs, and

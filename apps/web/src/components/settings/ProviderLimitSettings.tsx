@@ -37,6 +37,7 @@ import {
 import { useEnvironments } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { type Translate, useT, useTx } from "../../i18n";
+import { useMixedSwitch } from "./useMixedSwitch";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import {
   AlertDialog,
@@ -148,6 +149,7 @@ export function ProviderLimitSettings({
   const policy = part !== "advanced";
   const advanced = part !== "policy";
   const tx = useTx();
+  const listOnlyWords = useMixedSwitch((candidate) => candidate.providerLimitFallbackListOnly);
   const t = useT();
   const { scope, search, target } = useSettingsScope();
   const settings = useScopedSettings();
@@ -292,6 +294,10 @@ export function ProviderLimitSettings({
   const mixedSubscriptionChange = useScopedSettingsMixed(["autoApproveSubscriptionChange"]);
   const mixedSpend = useScopedSettingsMixed(["providerLimitSpendCredits"]);
   const mixedApiCredits = useScopedSettingsMixed(["providerLimitUseApiCredits"]);
+  const subscriptionChangeWords = useMixedSwitch((c) => c.autoApproveSubscriptionChange !== false);
+  const redeemWords = useMixedSwitch((c) => c.providerLimitRedeemResets);
+  const spendWords = useMixedSwitch((c) => c.providerLimitSpendCredits);
+  const apiCreditsWords = useMixedSwitch((c) => c.providerLimitUseApiCredits);
   // The server takes the first ready one that lists the thread's model.
   const apiKeyInstances = providers.filter(
     (provider) => provider.enabled && isDirectClaudeApiKeyProvider(provider),
@@ -580,7 +586,9 @@ export function ProviderLimitSettings({
               }
               control={
                 <Switch
-                  checked={settings.providerLimitFallbackListOnly}
+                  mixed={listOnlyWords !== null}
+                  mixedWords={listOnlyWords}
+                  checked={listOnlyWords !== null ? false : settings.providerLimitFallbackListOnly}
                   onCheckedChange={(checked) =>
                     updateSettings({ providerLimitFallbackListOnly: Boolean(checked) })
                   }
@@ -816,6 +824,7 @@ export function ProviderLimitSettings({
               <Switch
                 aria-label={t("limitSettings.subscription.title")}
                 mixed={mixedSubscriptionChange}
+                mixedWords={subscriptionChangeWords}
                 checked={
                   mixedSubscriptionChange ? false : settings.autoApproveSubscriptionChange !== false
                 }
@@ -845,6 +854,7 @@ export function ProviderLimitSettings({
               <Switch
                 aria-label={t("limitSettings.redeem.title")}
                 mixed={mixedRedeem}
+                mixedWords={redeemWords}
                 checked={mixedRedeem ? false : settings.providerLimitRedeemResets}
                 onCheckedChange={(enabled) => {
                   if (enabled) setConfirmingRedeem(true);
@@ -873,6 +883,7 @@ export function ProviderLimitSettings({
               <Switch
                 aria-label={t("limitSettings.spend.title")}
                 mixed={mixedSpend}
+                mixedWords={spendWords}
                 checked={mixedSpend ? false : settings.providerLimitSpendCredits}
                 onCheckedChange={(enabled) => {
                   if (enabled) setConfirmingSpend(true);
@@ -925,6 +936,7 @@ export function ProviderLimitSettings({
                 <Switch
                   aria-label={t("limitSettings.api.title")}
                   mixed={mixedApiCredits}
+                  mixedWords={apiCreditsWords}
                   checked={mixedApiCredits ? false : settings.providerLimitUseApiCredits}
                   onCheckedChange={(enabled) => {
                     if (enabled) setConfirmingApiCredits(true);

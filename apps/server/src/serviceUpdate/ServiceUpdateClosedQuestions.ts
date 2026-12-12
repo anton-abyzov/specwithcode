@@ -205,7 +205,7 @@ export function closedQuestionNote(entry: ClosedQuestion, by: ReopenedBy): strin
         ? "The agent continues and asks for it again when it needs it."
         : "The agent continues and asks it again."
       : "It is asked again below.";
-  return `The SpecWithCode update closed ${what}:\n\n${quote(entry.text)}\n\n${then}`;
+  return `The Persi update closed ${what}:\n\n${quote(entry.text)}\n\n${then}`;
 }
 
 /**
@@ -307,7 +307,7 @@ export function closedQuestionsPrompt(entries: ReadonlyArray<ClosedQuestion>): s
   const parts: Array<string> = [];
   if (questions.length > 0) {
     parts.push(
-      `While you waited for an answer, the SpecWithCode update closed your ${questions.length === 1 ? "question" : "questions"} before the person answered:\n\n${questions.map((entry) => quote(entry.text)).join("\n\n")}\n\nAsk ${questions.length === 1 ? "it" : "them"} again the way you asked before, and wait for the answer.`,
+      `While you waited for an answer, the Persi update closed your ${questions.length === 1 ? "question" : "questions"} before the person answered:\n\n${questions.map((entry) => quote(entry.text)).join("\n\n")}\n\nAsk ${questions.length === 1 ? "it" : "them"} again the way you asked before, and wait for the answer.`,
     );
   }
   if (approvals.length > 0) {
@@ -350,6 +350,22 @@ export interface ServiceUpdateClosedQuestionsShape {
   readonly record: (entries: ReadonlyArray<ClosedQuestion>) => Effect.Effect<boolean>;
   /** Entries not reopened yet. */
   readonly pending: Effect.Effect<ReadonlyArray<ClosedQuestion>>;
+  /**
+   * Entries not reopened yet, or `Option.none()` when the record file exists
+   * but could not be read or decoded. A missing file is `Option.some([])`.
+   */
+  readonly pendingIfReadable?: Effect.Effect<Option.Option<ReadonlyArray<ClosedQuestion>>>;
+  /**
+   * Pending entries together with a stability fingerprint that changes on every
+   * `record` or `markReopened` write (and any external file change), or
+   * `Option.none()` when the record file exists but could not be read or decoded.
+   */
+  readonly snapshotIfReadable?: Effect.Effect<
+    Option.Option<{
+      readonly pending: ReadonlyArray<ClosedQuestion>;
+      readonly fingerprint: string;
+    }>
+  >;
   /** Every entry recorded for one run of a thread, reopened or not. */
   readonly forRun: (
     threadId: string,
@@ -441,6 +457,7 @@ export const makeWithPath = (recordPath: string) =>
     const lock = yield* Semaphore.make(1);
     const passes = yield* Semaphore.make(1);
     const drains = yield* Ref.make(0);
+    const mutations = yield* Ref.make(0);
     stores += 1;
     const bootId = `${process.pid}:${DateTime.toEpochMillis(yield* DateTime.now)}:${stores}:${yield* Random.nextIntBetween(0, 1_000_000_000)}`;
 
@@ -453,12 +470,12 @@ export const makeWithPath = (recordPath: string) =>
     const readFile = fileSystem.readFileString(recordPath).pipe(
       Effect.map((text) =>
         Option.match(parseClosedQuestionsFile(text), {
-          onNone: () => ({ file: EMPTY, unreadable: true }),
-          onSome: (file) => ({ file, unreadable: false }),
+          onNone: () => ({ file: EMPTY, unreadable: true, raw: text }),
+          onSome: (file) => ({ file, unreadable: false, raw: text }),
         }),
       ),
       Effect.catchReason("PlatformError", "NotFound", () =>
-        Effect.succeed({ file: EMPTY, unreadable: false }),
+        Effect.succeed({ file: EMPTY, unreadable: false, raw: "" }),
       ),
       Effect.mapError((cause) => new RecordUnreadable({ cause })),
     );
@@ -503,6 +520,7 @@ export const makeWithPath = (recordPath: string) =>
             });
           }
           yield* write(file, pruneClosedQuestions(next, now));
+          yield* Ref.update(mutations, (count) => count + 1);
           return true;
         }).pipe(
           Effect.catchCause((cause) =>
@@ -543,10 +561,37 @@ export const makeWithPath = (recordPath: string) =>
             return changed ? next : entries;
           });
 
+    const pendingIfReadable: NonNullable<ServiceUpdateClosedQuestionsShape["pendingIfReadable"]> =
+      readFile.pipe(
+        Effect.map(({ file, unreadable }) =>
+          unreadable
+            ? Option.none<ReadonlyArray<ClosedQuestion>>()
+            : Option.some<ReadonlyArray<ClosedQuestion>>(
+                file.entries.filter((entry) => entry.reopenedAt === null),
+              ),
+        ),
+        Effect.orElseSucceed(() => Option.none<ReadonlyArray<ClosedQuestion>>()),
+      );
+
+    const snapshotIfReadable: NonNullable<ServiceUpdateClosedQuestionsShape["snapshotIfReadable"]> =
+      lock.withPermits(1)(
+        Effect.gen(function* () {
+          const { file, unreadable, raw } = yield* readFile;
+          if (unreadable) return Option.none();
+          const mutationCount = yield* Ref.get(mutations);
+          return Option.some({
+            pending: file.entries.filter((entry) => entry.reopenedAt === null),
+            fingerprint: `${mutationCount}:${raw}`,
+          });
+        }).pipe(Effect.orElseSucceed(() => Option.none())),
+      );
+
     return ServiceUpdateClosedQuestions.of({
       bootId,
       record,
       pending: Effect.map(read, (entries) => entries.filter((entry) => entry.reopenedAt === null)),
+      pendingIfReadable,
+      snapshotIfReadable,
       forRun: (threadId, runId) =>
         Effect.map(read, (entries) =>
           entries.filter((entry) => entry.threadId === threadId && entry.runId === runId),

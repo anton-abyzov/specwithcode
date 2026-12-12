@@ -14,11 +14,14 @@ import {
 import {
   effectiveReviewRounds,
   isReviewDelegation,
+  messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
   reviewDeltaLines,
   reviewRoundRefusal,
+  reviewsStartedInRun,
 } from "./reviewRounds.ts";
+import { REVIEW_ROUND_CAPS } from "./reviewRisk.ts";
 
 let folder: string;
 
@@ -44,10 +47,6 @@ afterEach(() => NodeFS.rmSync(folder, { recursive: true, force: true }));
 const spec = () => NodePath.join(folder, "spec.md");
 
 describe("readIncrementReviewRounds", () => {
-  it("is empty for an increment without reviews", async () => {
-    expect(await readIncrementReviewRounds(spec())).toEqual({ rounds: 0, latest: null });
-  });
-
   it("counts distinct reviewed commits and names the newest, whatever the copies", async () => {
     record("reviews/review-gpt-6.2-sol-1.md", HEAD(1), "2026-11-20T10:00:00Z");
     // The same round kept twice (a round file and the recorded copy) counts once.
@@ -110,16 +109,6 @@ describe("reviewDeltaLines", () => {
     expect(reviewDeltaLines(ROUNDS(0))).toEqual([]);
   });
 
-  it("holds a later round to the delta and to findings that break something", () => {
-    const standard = reviewDeltaLines(ROUNDS(1), "standard").join("\n");
-    expect(standard).toContain("review round 2 of this branch");
-    expect(standard).toContain("Mark a finding critical or high only when it breaks");
-    expect(standard).not.toContain("documentation and copy");
-    expect(reviewDeltaLines(ROUNDS(1), "docs").join("\n")).toContain(
-      "a wording or style preference is never critical or high",
-    );
-  });
-
   it("names the last reviewed commit and limits the review to the change since it", () => {
     const text = reviewDeltaLines(ROUNDS(2)).join("\n");
     expect(text).toContain("review round 3");
@@ -149,124 +138,175 @@ describe("reviewDeltaLines", () => {
     expect(step1).toMatch(/Only when that commit is no longer reachable, review the whole change/);
     expect(step1.indexOf(HEAD(2))).toBeLessThan(step1.indexOf("origin/main...feature"));
   });
-
-  it("reaches the automatic review prompt", () => {
-    const prompt = adversarialReviewPrompt({
-      sourceTitle: "Work",
-      authorLabel: "Claude · Opus 5.5",
-      authorFamily: "claude",
-      branch: "feature",
-      incrementId: "1577",
-      specPath: null,
-      pullRequestUrl: null,
-      trigger: "manual",
-      earlierRounds: reviewDeltaLines(ROUNDS(1)),
-    });
-    expect(prompt).toContain(`git diff ${HEAD(1)}..`);
-    expect(
-      adversarialReviewPrompt({
-        sourceTitle: "Work",
-        authorLabel: "Claude · Opus 5.5",
-        authorFamily: "claude",
-        branch: null,
-        incrementId: null,
-        specPath: null,
-        pullRequestUrl: null,
-        trigger: "manual",
-      }),
-    ).not.toContain("review round");
-  });
 });
 
 describe("reviewRoundRefusal", () => {
-  const agent = { startedByPerson: false, reviewsThisRun: 0 };
-  const SHIPPED = (rounds: number): IncrementReviewRounds => ({
-    rounds,
-    latest: { ...ROUNDS(rounds).latest!, verdict: "ship" },
+  const agent = { unlocked: false, reviewsThisRun: 0 };
+  const TIERS = ["docs", "standard", "high"] as const;
+  const headReviewed = {
+    head: HEAD(1),
+    repo: "repositories/app",
+    verdict: "fix first" as const,
+    reportPath: "/reports/reviews/review-1.md",
+    family: "google",
+    model: null,
+    author: null,
+  };
+
+  it("starts every round below the ceiling with no person involved", () => {
+    for (const tier of TIERS)
+      for (let rounds = 0; rounds < REVIEW_ROUND_CAPS[tier].ceiling; rounds += 1)
+        expect(reviewRoundRefusal({ rounds: ROUNDS(rounds), tier, ...agent })).toBeNull();
+    // The rounds the owner was asked to approve on December 5, 2026.
+    expect(reviewRoundRefusal({ rounds: ROUNDS(3), ...agent })).toBeNull();
+    expect(reviewRoundRefusal({ rounds: ROUNDS(2), tier: "docs", ...agent })).toBeNull();
+    expect(reviewRoundRefusal({ rounds: { rounds: 3, latest: null }, ...agent })).toBeNull();
   });
 
-  it("gives a standard change two rounds, and a third only for a critical or high finding", () => {
-    expect(reviewRoundRefusal({ rounds: ROUNDS(0), ...agent })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: ROUNDS(1), ...agent, reviewsThisRun: 2 })).toBeNull();
-    const refusal = reviewRoundRefusal({ rounds: ROUNDS(2), ...agent });
-    expect(refusal).toContain("already ran 2 rounds on a standard change");
-    expect(refusal).toContain("round 3 runs only when the last report has a critical or high");
-    expect(refusal).toContain("Fix what that report found and ship");
-    expect(
-      reviewRoundRefusal({ rounds: ROUNDS(2), latestHasHighFinding: true, ...agent }),
-    ).toBeNull();
-    // A shipped round needs no third one, whatever its report holds.
-    expect(
-      reviewRoundRefusal({ rounds: SHIPPED(2), latestHasHighFinding: true, ...agent }),
-    ).not.toBeNull();
-  });
-
-  it("sends round 4 of a standard change to the owner unless a person started this run", () => {
-    const refusal = reviewRoundRefusal({
-      rounds: ROUNDS(3),
-      latestHasHighFinding: true,
-      ...agent,
-    });
-    expect(refusal).toContain("round 4 is the owner's call");
-    expect(refusal).toContain("ask_user");
-    expect(
-      reviewRoundRefusal({ rounds: ROUNDS(3), startedByPerson: true, reviewsThisRun: 0 }),
-    ).toBeNull();
-  });
-
-  it("gives documentation one round, a second only after fix first, never a third", () => {
-    const docs = { tier: "docs" as const, ...agent };
-    expect(reviewRoundRefusal({ rounds: ROUNDS(0), ...docs })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: ROUNDS(1), ...docs })).toBeNull();
-    const shipped = reviewRoundRefusal({ rounds: SHIPPED(1), ...docs });
-    expect(shipped).toContain("documentation and copy");
-    expect(shipped).toContain(`a second round runs only after a "fix first" verdict`);
-    expect(
-      reviewRoundRefusal({ rounds: ROUNDS(2), latestHasHighFinding: true, ...docs }),
-    ).toContain("round 3 is the owner's call");
-  });
-
-  it("gives high-risk work four rounds with no condition", () => {
-    const high = { tier: "high" as const, ...agent };
-    for (let rounds = 0; rounds < 4; rounds += 1)
-      expect(reviewRoundRefusal({ rounds: ROUNDS(rounds), ...high })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: ROUNDS(4), ...high })).toContain(
-      "round 5 is the owner's call",
+  it("stops by itself at the ceiling", () => {
+    const refusal = reviewRoundRefusal({ rounds: ROUNDS(6), ...agent });
+    expect(refusal).toContain("already ran 6 rounds on a standard change");
+    expect(refusal).toContain("Decide it yourself");
+    expect(refusal).toContain("end your turn with the open findings in your result");
+    expect(reviewRoundRefusal({ rounds: ROUNDS(4), tier: "docs", ...agent })).toContain(
+      "documentation and copy",
+    );
+    expect(reviewRoundRefusal({ rounds: ROUNDS(8), tier: "high", ...agent })).toContain(
+      "8 rounds on high-risk work",
     );
   });
 
   it("does not review a commit twice", () => {
-    const headReviewed = {
-      head: HEAD(1),
-      repo: "repositories/app",
-      verdict: "fix first" as const,
-      reportPath: "/reports/reviews/review-1.md",
-    };
     const refusal = reviewRoundRefusal({ rounds: ROUNDS(1), headReviewed, ...agent });
     expect(refusal).toContain(`Commit \`${HEAD(1)}\` was already reviewed (verdict "fix first")`);
     expect(refusal).toContain("/reports/reviews/review-1.md");
     expect(refusal).toContain("Nothing was started");
-    // The owner may still ask for it.
+    expect(refusal).toContain("commit the fixes");
+  });
+
+  it("lets the lead's word cover one round past a stop, not a loop", () => {
+    const unlocked = { unlocked: true, reviewsThisRun: 0 };
+    expect(reviewRoundRefusal({ rounds: ROUNDS(6), ...unlocked })).toBeNull();
+    expect(reviewRoundRefusal({ rounds: ROUNDS(1), headReviewed, ...unlocked })).toBeNull();
     expect(
+      reviewRoundRefusal({ rounds: ROUNDS(6), unlocked: true, reviewsThisRun: 1 }),
+    ).not.toBeNull();
+  });
+
+  it("lets the project coordinator's own delegation pass the ceiling once per run (1677)", () => {
+    const lead = { unlocked: false, lead: true };
+    // m1, December 5, 2026: high-risk work, 7 rounds done, the coordinator
+    // woken by its worker. Round 8 and then round 9 start.
+    expect(
+      reviewRoundRefusal({ rounds: ROUNDS(7), tier: "high", ...lead, reviewsThisRun: 0 }),
+    ).toBeNull();
+    expect(
+      reviewRoundRefusal({ rounds: ROUNDS(8), tier: "high", ...lead, reviewsThisRun: 0 }),
+    ).toBeNull();
+    for (const tier of TIERS)
+      expect(
+        reviewRoundRefusal({
+          rounds: ROUNDS(REVIEW_ROUND_CAPS[tier].ceiling + 3),
+          tier,
+          ...lead,
+          reviewsThisRun: 0,
+        }),
+      ).toBeNull();
+    // One per run: the loop guard still holds inside a run.
+    const second = reviewRoundRefusal({
+      rounds: ROUNDS(9),
+      tier: "high",
+      ...lead,
+      reviewsThisRun: 1,
+    });
+    expect(second).toContain("already ran 9 rounds on high-risk work");
+    expect(second).toContain("You lead this work");
+    expect(second).not.toContain("the project coordinator reads it");
+  });
+
+  it("does not let the coordinator review a commit twice, and tells it what to do", () => {
+    const refusal = reviewRoundRefusal({
+      rounds: ROUNDS(1),
+      headReviewed,
+      unlocked: false,
+      lead: true,
+      reviewsThisRun: 0,
+    });
+    expect(refusal).toContain("Nothing was started");
+    expect(refusal).toContain("send its open findings to the worker");
+    expect(refusal).not.toContain("Act on that report yourself");
+  });
+
+  it("never sends a review round to a person (1672)", () => {
+    const refusals = [
+      ...TIERS.map((tier) =>
+        reviewRoundRefusal({ rounds: ROUNDS(REVIEW_ROUND_CAPS[tier].ceiling), tier, ...agent }),
+      ),
+      reviewRoundRefusal({ rounds: { rounds: 9, latest: null }, ...agent }),
+      reviewRoundRefusal({ rounds: ROUNDS(1), headReviewed, ...agent }),
+      // The coordinator's forms (1677).
+      ...TIERS.map((tier) =>
+        reviewRoundRefusal({
+          rounds: ROUNDS(REVIEW_ROUND_CAPS[tier].ceiling),
+          tier,
+          unlocked: false,
+          lead: true,
+          reviewsThisRun: 1,
+        }),
+      ),
       reviewRoundRefusal({
         rounds: ROUNDS(1),
         headReviewed,
-        startedByPerson: true,
+        unlocked: false,
+        lead: true,
         reviewsThisRun: 0,
       }),
-    ).toBeNull();
+    ];
+    for (const refusal of refusals) {
+      expect(refusal).not.toBeNull();
+      expect(refusal).not.toMatch(/owner|ask_user|approv|the user|a card/iu);
+    }
   });
+});
 
-  it("lets a person's go-ahead cover one round, not a loop", () => {
+describe("reviewsStartedInRun", () => {
+  const review = (runId: string, title: string, status = "completed") =>
+    ({
+      origin: "app_owned",
+      title,
+      routing: { taskClass: "review" },
+      runId,
+      status,
+    }) as unknown as Parameters<typeof reviewsStartedInRun>[0][number];
+
+  it("counts this run's reviews of the same subject only (1677)", () => {
+    const tasks = [
+      review("run:1", "PR A review"),
+      review("run:1", "pr a review "),
+      review("run:1", "PR B review"),
+      review("run:0", "PR A review"),
+      review("run:1", "PR A review", "failed"),
+      review("run:1", "PR A review", "cancelled"),
+    ];
+    expect(reviewsStartedInRun(tasks, "run:1", "PR A review")).toBe(2);
+    // Another pull request's review in the same run leaves this one its round.
+    expect(reviewsStartedInRun(tasks, "run:1", "PR C review")).toBe(0);
+    // No title: every review of the run that read something.
+    expect(reviewsStartedInRun(tasks, "run:1", undefined)).toBe(3);
+  });
+});
+
+describe("messageFromCoordinator", () => {
+  const coordinator = ThreadId.make("project-coordinator:p1");
+  const is = (id: string) => id === coordinator;
+  it("accepts only a message the project coordinator's thread sent", () => {
+    expect(messageFromCoordinator({ role: "user", senderThreadId: coordinator }, is)).toBe(true);
     expect(
-      reviewRoundRefusal({ rounds: ROUNDS(4), startedByPerson: true, reviewsThisRun: 1 }),
-    ).toContain("round 5");
-  });
-
-  it("lets a round with no record of the last one run up to the hard cap", () => {
-    expect(reviewRoundRefusal({ rounds: { rounds: 2, latest: null }, ...agent })).toBeNull();
-    expect(reviewRoundRefusal({ rounds: { rounds: 3, latest: null }, ...agent })).toContain(
-      "round 4 is the owner's call",
+      messageFromCoordinator({ role: "user", senderThreadId: ThreadId.make("thread:other") }, is),
+    ).toBe(false);
+    expect(messageFromCoordinator({ role: "user" }, is)).toBe(false);
+    expect(messageFromCoordinator({ role: "assistant", senderThreadId: coordinator }, is)).toBe(
+      false,
     );
   });
 });
@@ -327,12 +367,17 @@ describe("rounds of a pull request review without an increment", () => {
     expect(priorReviewRoundsByTitle(tasks, undefined)).toBe(0);
   });
 
-  it("refuses the fourth round of #1099 the way the recorded cap does", () => {
+  it("counts toward the ceiling the way recorded rounds do", () => {
     const rounds = effectiveReviewRounds(null, 3);
     expect(rounds).toEqual({ rounds: 3, latest: null });
-    expect(reviewRoundRefusal({ rounds, startedByPerson: false, reviewsThisRun: 0 })).toContain(
-      "round 4 is the owner's call",
-    );
+    expect(reviewRoundRefusal({ rounds, unlocked: false, reviewsThisRun: 0 })).toBeNull();
+    expect(
+      reviewRoundRefusal({
+        rounds: effectiveReviewRounds(null, 6),
+        unlocked: false,
+        reviewsThisRun: 0,
+      }),
+    ).toContain("already ran 6 rounds");
     // Recorded rounds still win when there are more of them.
     expect(effectiveReviewRounds(ROUNDS(5), 2).rounds).toBe(5);
     expect(effectiveReviewRounds(ROUNDS(1), 3)).toEqual({ ...ROUNDS(1), rounds: 3 });

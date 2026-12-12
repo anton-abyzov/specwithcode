@@ -791,7 +791,7 @@ export class ServerSettingsService extends Context.Service<
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /**
-     * Stores the owner's "Use my Percy on this machine" switch (1448 D-12).
+     * Stores the owner's "Use my Persi on this machine" switch (1448 D-12).
      * The only write path for it: no settings patch carries the key, so the
      * settings RPC, a peer's settings and every MCP tool leave it alone.
      * Absent from test doubles built by hand; `layerTest` has it.

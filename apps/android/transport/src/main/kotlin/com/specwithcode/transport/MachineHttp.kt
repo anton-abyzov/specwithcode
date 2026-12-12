@@ -191,7 +191,7 @@ class MachineHttp(
     }
 
     /**
-     * Spends a one-time SpecWithCode Connect credential. The machine accepts it only with a DPoP
+     * Spends a one-time Persi Connect credential. The machine accepts it only with a DPoP
      * proof from the key the relay bound it to, and the token it returns is bound to the same key.
      */
     suspend fun redeemConnectCredential(credential: String, httpBase: String, clientLabel: String, key: DpopKey): TokenGrant {
@@ -387,7 +387,7 @@ class MachineHttp(
             val code = field("approvalCode").orEmpty()
             return TransportException.AwaitingApproval(
                 code,
-                teamRules?.takeIf { it.isNotEmpty() } ?: "Open SpecWithCode on the computer and type this code: $code",
+                teamRules?.takeIf { it.isNotEmpty() } ?: "Open Persi on the computer and type this code: $code",
             )
         }
         // Team rules said no: the credential is fine, so this is never "pair again".

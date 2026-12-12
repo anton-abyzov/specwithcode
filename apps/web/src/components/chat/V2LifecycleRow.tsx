@@ -6,7 +6,7 @@ import { projectedSubagentsToRuntime } from "@specweave-studio/client-runtime/st
 import type { ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomValueWhileShown } from "../../state/shownPage";
 import { scopeThreadRef, scopeProjectRef } from "@specweave-studio/client-runtime/environment";
 import { environmentThreadDetails } from "../../state/threads";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -54,7 +54,7 @@ import { ProviderInstanceIcon, providerTextColorClassName } from "./ProviderInst
 import { cn } from "~/lib/utils";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { Button, InlineButton } from "../ui/button";
-import { StudioWordmark } from "../StudioWordmark";
+import { PersiGlyph } from "../PersiGlyph";
 
 const LIFECYCLE_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "run_interrupt_request",
@@ -216,7 +216,7 @@ export function V2LifecycleRow(props: {
     return (
       <WorkLogRow
         data-v2-item-type={item.type}
-        icon={<StudioWordmark className="size-4 text-icon-muted" aria-hidden />}
+        icon={<PersiGlyph tone="mono" className="size-4 text-icon-muted" />}
         label={
           <>
             {renderRich(tx("Created thread{value}"), {
@@ -390,8 +390,9 @@ export function SubagentNotificationLink(props: {
   readonly onOpenThread: (threadId: ThreadId) => void;
   readonly fallback: ReactNode;
 }) {
-  const agent = useAtomValue(
+  const agent = useAtomValueWhileShown(
     environmentThreadDetails.threadAtom(props.parentRef),
+    null,
     (thread) =>
       thread?.projection.subagents.find((agent) => agent.childThreadId === props.childThreadId) ??
       null,
@@ -448,8 +449,9 @@ function SubagentTimelineLink(props: {
     readonly timestamp: string;
   };
 }) {
-  const agent = useAtomValue(
+  const agent = useAtomValueWhileShown(
     environmentThreadDetails.threadAtom(props.parentRef),
+    null,
     (thread) => thread?.projection.subagents.find((agent) => agent.id === props.subagentId) ?? null,
   );
   const tx = useTx();

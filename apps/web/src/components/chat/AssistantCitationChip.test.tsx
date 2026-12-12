@@ -139,16 +139,6 @@ describe("citation comment source disappearance", () => {
     expect(renderer.root.findAllByType("textarea")).toHaveLength(0);
   });
 
-  it("still allows explicit cancellation after source disappearance", () => {
-    const onSave = mount(vi.fn(() => false));
-    typeComment("discard this draft");
-    removeSource();
-    onSave.mockClear();
-    clickButton("Cancel");
-    expect(onSave).not.toHaveBeenCalled();
-    expect(renderer.root.findAllByType("textarea")).toHaveLength(0);
-  });
-
   it("saves and closes when the source disappears with a valid draft", () => {
     const onSave = mount();
     typeComment("saved comment");

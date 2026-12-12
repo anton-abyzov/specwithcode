@@ -174,8 +174,20 @@ describe("outgoingLine", () => {
       facts: ["Not set up"],
       action: "set-up",
     });
-    expect(line(workers("not-allowed"), false)).toMatchObject({
+    expect(line(workers("not-allowed", { status: "not_allowed" }), false)).toMatchObject({
+      note: "m4 has not allowed it yet.",
+      action: null,
+    });
+    expect(line(workers("not-allowed", { status: "revoked" }), false)).toMatchObject({
       note: "m4 stopped it.",
+      action: null,
+    });
+    expect(line(workers("not-allowed", { status: "allowed" }), false)).toMatchObject({
+      note: "The grant state could not be confirmed. Refresh the machines or allow it again.",
+      action: null,
+    });
+    expect(line(workers("not-allowed", { status: "expiring" }), false)).toMatchObject({
+      note: "The grant state could not be confirmed. Refresh the machines or allow it again.",
       action: null,
     });
   });
@@ -190,19 +202,4 @@ describe("outgoingLine", () => {
     });
   });
 
-  it('never calls either machine "this machine" or "main"', () => {
-    const sentences = [
-      line(null, true),
-      line(null, false),
-      line(workers("allowed"), true),
-      incomingLine({
-        there: "m4",
-        here: "linux-mini",
-        workHere: null,
-        durations: true,
-        canSetUp: true,
-      }),
-    ].flatMap((entry) => [entry.sentence, ...entry.facts]);
-    for (const text of sentences) expect(text).not.toMatch(/this machine|main/iu);
-  });
 });

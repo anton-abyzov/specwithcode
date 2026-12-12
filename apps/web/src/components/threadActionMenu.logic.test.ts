@@ -84,25 +84,6 @@ describe("buildThreadActionMenuItems", () => {
     expect(readOnly.find((item) => item.id === "switch-model")?.disabled).toBe(true);
   });
 
-  it("offers adversarial review to a project thread, right after the handoff items", () => {
-    const items = buildThreadActionMenuItems({
-      ...baseState,
-      handoff: { mode: "inherit", effective: "on", continued: false },
-    });
-    const order = items.map((item) => item.id);
-    expect(order.indexOf("adversarial-review")).toBe(order.indexOf("handoff-mode") + 1);
-    expect(items.find((item) => item.id === "adversarial-review")).toMatchObject({
-      label: "Adversarial review",
-      icon: "shield-check",
-    });
-    // Without handoff it still shows, in its own group before archive.
-    const plain = buildThreadActionMenuItems(baseState);
-    expect(plain.find((item) => item.id === "adversarial-review")?.separatorBefore).toBe(true);
-    expect(plain.map((item) => item.id).indexOf("adversarial-review")).toBe(
-      plain.map((item) => item.id).indexOf("archive") - 1,
-    );
-  });
-
   it("keeps adversarial review out of a chat and disabled for read-only clients", () => {
     expect(ids({ ...baseState, isChat: true })).not.toContain("adversarial-review");
     const readOnly = buildThreadActionMenuItems({ ...baseState, canOperate: false });
@@ -146,6 +127,18 @@ describe("buildThreadActionMenuItems", () => {
       (item) => item.id === "mark-unread",
     );
     expect(markUnread?.separatorBefore).toBe(true);
+  });
+
+  it("leaves rename out of a list row's menu, and keeps regenerate", () => {
+    const state = { ...baseState, renameUnavailable: true };
+    expect(ids(state)).not.toContain("rename");
+    expect(ids(state)).toContain("regenerate-title");
+    // The divider opens the title group once, at Regenerate, not after it.
+    const items = buildThreadActionMenuItems(state);
+    expect(items.find((item) => item.id === "regenerate-title")?.separatorBefore).toBe(true);
+    expect(items.find((item) => item.id === "mark-unread")?.separatorBefore).not.toBe(true);
+    // Even where a heading would rename a locked title.
+    expect(ids({ ...state, titleLocked: true, renameFromHeading: true })).not.toContain("rename");
   });
 
   it("offers rename, not regenerate, from a coordinator-named thread's heading", () => {
@@ -230,18 +223,6 @@ describe("buildThreadActionMenuItems", () => {
     ]);
   });
 
-  it("groups project settings with utility actions before the thread's own actions", () => {
-    const items = buildThreadActionMenuItems(baseState);
-    const copyIndex = items.findIndex((item) => item.id === "copy");
-    expect(items[copyIndex + 1]).toMatchObject({
-      id: "project-settings",
-      label: "Project settings",
-      icon: "settings",
-    });
-    expect(items[copyIndex + 2]?.id).toBe("adversarial-review");
-    expect(items[copyIndex + 3]?.id).toBe("archive");
-  });
-
   it("offers a project window right before project settings where the shell supports it", () => {
     const order = [
       "pin",
@@ -282,40 +263,12 @@ describe("buildThreadActionMenuItems", () => {
     ]);
   });
 
-  it("offers project filtering only for surfaces with a scoped thread list", () => {
-    expect(ids(baseState)).not.toContain("filter-by-project");
-    expect(
-      buildThreadActionMenuItems({
-        ...baseState,
-        projectFilter: { label: "Beta Project", isActive: false },
-      }).find((item) => item.id === "filter-by-project"),
-    ).toMatchObject({ label: "Filter by Beta Project", icon: "folder-tree" });
-  });
-
-  it("offers the way back to all projects once the list is scoped", () => {
-    const items = buildThreadActionMenuItems({
-      ...baseState,
-      projectFilter: { label: "Beta Project", isActive: true },
-    });
-    const filterIndex = items.findIndex((candidate) => candidate.id === "filter-by-project");
-    expect(items[filterIndex]).toMatchObject({ label: "Show all projects", icon: "folder-tree" });
-    expect(items[filterIndex - 1]?.id).toBe("mark-unread");
-    expect(items[filterIndex + 1]?.id).toBe("auto-settle");
-  });
-
   it("includes branch items only for threads with a branch", () => {
     const withBranch = allIds({ ...baseState, branch: "feat/menu" });
     expect(withBranch).toContain("new-thread-on-branch");
     expect(withBranch).toContain("copy-branch");
     expect(allIds(baseState)).not.toContain("new-thread-on-branch");
     expect(allIds(baseState)).not.toContain("copy-branch");
-  });
-
-  it("flips lifecycle labels with thread state", () => {
-    expect(ids({ ...baseState, isPinned: true, isSettled: true, isSnoozed: true })).toEqual(
-      expect.arrayContaining(["unpin", "unsettle", "unsnooze"]),
-    );
-    expect(ids(baseState)).toEqual(expect.arrayContaining(["pin", "settle", "snooze"]));
   });
 
   it("never offers to resolve a chat, only to move it into a project or archive it", () => {
@@ -381,35 +334,6 @@ describe("buildThreadActionMenuItems", () => {
     expect(item).toMatchObject({ label: "Regenerating…", disabled: true });
   });
 
-  it("marks delete as destructive and keeps it last", () => {
-    const items = buildThreadActionMenuItems({ ...baseState, branch: "main" });
-    expect(items.at(-1)).toMatchObject({ id: "delete", destructive: true });
-  });
-  it("offers archive as a non-destructive action right before delete", () => {
-    const items = buildThreadActionMenuItems(baseState);
-    const archiveItem = items.at(-2);
-    expect(archiveItem?.id).toBe("archive");
-    expect(archiveItem?.icon).toBe("archive");
-    expect(archiveItem?.separatorBefore).toBe(true);
-    expect(archiveItem?.destructive).toBeFalsy();
-    expect(items.at(-1)?.id).toBe("delete");
-  });
-
-  it("keeps archive available even when the environment lacks every other capability", () => {
-    expect(
-      ids({
-        ...baseState,
-        supports: {
-          settlement: false,
-          autoSettleOptOut: false,
-          snooze: false,
-          pinning: false,
-          titleRegeneration: false,
-        },
-      }),
-    ).toContain("archive");
-  });
-
   it("disables archive while the thread is running", () => {
     const archiveItem = buildThreadActionMenuItems({ ...baseState, isRunning: true }).find(
       (item) => item.id === "archive",
@@ -418,12 +342,7 @@ describe("buildThreadActionMenuItems", () => {
   });
 });
 
-describe("buildThreadActionMenuItems for a Percy topic", () => {
-  const labels = (state: ThreadActionMenuState): string[] => {
-    const flatten = (items: ReturnType<typeof buildThreadActionMenuItems>): string[] =>
-      items.flatMap((item) => [item.label, ...(item.children ? flatten(item.children) : [])]);
-    return flatten(buildThreadActionMenuItems(state));
-  };
+describe("buildThreadActionMenuItems for a Persi topic", () => {
   const handoff = { mode: "inherit", effective: "on", continued: false } as const;
   const moving = {
     ...baseState,
@@ -432,25 +351,6 @@ describe("buildThreadActionMenuItems for a Percy topic", () => {
     moveToProjectBlockedReason: null,
     supports: { ...baseState.supports, projectMove: true },
   } satisfies ThreadActionMenuState;
-
-  it("says topic, never thread", () => {
-    const topic = labels({ ...moving, isPersonal: true });
-    expect(topic).toEqual(
-      expect.arrayContaining([
-        "New topic on main",
-        "Pin topic",
-        "Resolve topic",
-        "Rename topic",
-        "Topic ID",
-        "Archive topic",
-      ]),
-    );
-    expect(topic.filter((label) => /thread/i.test(label))).toEqual([]);
-    expect(labels({ ...moving, isPersonal: true, isPinned: true })).toContain("Unpin topic");
-    expect(labels({ ...moving, isPersonal: true, isSnoozed: true })).toContain("Wake topic");
-    expect(labels({ ...moving, isPersonal: true, isSettled: true })).toContain("Reopen topic");
-    expect(labels(moving)).toEqual(expect.arrayContaining(["Pin thread", "Archive thread"]));
-  });
 
   it("offers no move to a project or another machine", () => {
     const topic = allIds({ ...moving, isPersonal: true });

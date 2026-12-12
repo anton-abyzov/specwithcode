@@ -27,8 +27,11 @@ import { projectRepositoryCheckouts } from "../orchestration-v2/ThreadLaunchServ
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { NARROW_PROJECT_WORKTREE_MESSAGE } from "../project/assistantAccess.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
 import { addRepositoryToThread } from "../project/ThreadRepositories.ts";
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { projectUsesWorktrees } from "./toolkits/project/launchWorkspace.ts";
@@ -76,6 +79,7 @@ const make = Effect.gen(function* () {
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
   const setupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+  const declared = yield* DeclaredRepositories.DeclaredRepositories;
   const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
   const diskSpace = yield* Effect.serviceOption(DiskSpaceMonitor.DiskSpaceMonitor);
 
@@ -90,7 +94,7 @@ const make = Effect.gen(function* () {
       ? Effect.fail(
           failure(
             "thread_credential_required",
-            "Worktree handoff and status act as the calling SpecWithCode thread, so they need an agent running inside SpecWithCode.",
+            "Worktree handoff and status act as the calling Persi thread, so they need an agent running inside Persi.",
           ),
         )
       : Effect.succeed(scope as McpThreadInvocationScope);
@@ -189,6 +193,10 @@ const make = Effect.gen(function* () {
     }
 
     const project = yield* loadProject(scope, projection.thread.projectId);
+    // A handoff runs setup scripts on this machine's shell and rebinds the
+    // thread's folder, the narrow mode's writable root (1687 AC-05).
+    if (projectKeepsConversationsNarrow(project))
+      return yield* failure("capability_denied", NARROW_PROJECT_WORKTREE_MESSAGE);
     const projectCwd = project.workspaceRoot;
 
     // The project's Use worktrees switch is the user's say on new checkouts;
@@ -199,7 +207,7 @@ const make = Effect.gen(function* () {
     if (!projectUsesWorktrees(resolveProjectSettings(settings, project.id, project))) {
       return yield* failure(
         "invalid_request",
-        "Use worktrees is off for this project, so this thread cannot move into a new worktree. Keep working in the project folder and create or switch to your branch there; for a separate worktree the user can turn on Use worktrees in the project's settings (in SpecWithCode, with the one-click button the thread shows), then call this again.",
+        "Use worktrees is off for this project, so this thread cannot move into a new worktree. Keep working in the project folder and create or switch to your branch there; for a separate worktree the user can turn on Use worktrees in the project's settings (in Persi, with the one-click button the thread shows), then call this again.",
       );
     }
 
@@ -551,6 +559,10 @@ const make = Effect.gen(function* () {
     const projection = yield* loadThread(scope);
     const { worktreePath, branch } = projection.thread;
     const project = yield* loadProject(scope, projection.thread.projectId);
+    // Adding a checkout changes what the thread's folder holds and runs git on
+    // this machine, outside the narrow mode's writable root (1687 AC-05).
+    if (projectKeepsConversationsNarrow(project))
+      return yield* failure("capability_denied", NARROW_PROJECT_WORKTREE_MESSAGE);
     const settings = yield* serverSettings.getSettings.pipe(
       asOperationFailed("Unable to read server settings"),
     );
@@ -572,6 +584,8 @@ const make = Effect.gen(function* () {
       submodules: resolved.settings.worktreeSubmodules,
       storage,
       addedBy: "agent",
+      declared,
+      projectId: project.id,
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem.value),
       Effect.provideService(Path.Path, path),
@@ -614,6 +628,7 @@ export const layer: Layer.Layer<
   WorktreeMcpService,
   never,
   | Crypto.Crypto
+  | DeclaredRepositories.DeclaredRepositories
   | Path.Path
   | ThreadManagementService.ThreadManagementService
   | ProjectService.ProjectService

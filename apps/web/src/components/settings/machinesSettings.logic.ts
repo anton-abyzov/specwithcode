@@ -1,5 +1,5 @@
 import {
-  logicalProjectTitle,
+  projectDisplayTitle,
   repositoryGroupingKeyOf,
   repositoryRelativePathOf,
   type EnvironmentId,
@@ -360,7 +360,7 @@ export function unopenedFleetMachineSeen(
   if (machine.status !== "reachable") return { state: "not-connected", text: "Unreachable" };
   const via =
     machine.transport === "connect"
-      ? " via SpecWithCode Connect"
+      ? " via Persi Connect"
       : machine.transport === "tailnet"
         ? " via Tailscale"
         : "";
@@ -369,7 +369,7 @@ export function unopenedFleetMachineSeen(
 
 /**
  * A row for a Connect-only machine of this account that allowed this one:
- * it is saved over SpecWithCode Connect on its own, so the row says how that
+ * it is saved over Persi Connect on its own, so the row says how that
  * stands instead of asking for a Tailscale pairing. Other rows are unchanged.
  */
 export function withAccountConnectState(
@@ -517,7 +517,7 @@ function projectsOn(
           }));
       lists[projectListOf(project)].push({
         key: project.workspaceSettings?.logicalProject?.id ?? project.id,
-        title: logicalProjectTitle(project),
+        title: projectDisplayTitle(project),
         ...words,
         alsoOn: elsewhere.map((copy) => copy.name),
         elsewhere,
@@ -545,7 +545,7 @@ function projectsOn(
           : "own";
       lists[list].push({
         key: logical.id,
-        title: logicalProjectTitle(project),
+        title: projectDisplayTitle(project),
         role: null,
         roleLabel: "Connect to see its state",
         roleHelp:

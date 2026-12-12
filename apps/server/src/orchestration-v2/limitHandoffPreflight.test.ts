@@ -276,6 +276,7 @@ const scenario = (options: { readonly modeOn: boolean }) =>
         Effect.succeed({ machineId: "towerH", environmentId: towerH, label: "Tower H" }),
       targets: Effect.succeed([{ machineId: "towerH", environmentId: towerH, label: "Tower H" }]),
       negotiate: (_, request) => viaNetwork(destinationReceiver.negotiate(asSource, request)),
+      bundlePart: () => Effect.die("This fixture sends no bundle in parts."),
       replicate: (_, meta, bundle) =>
         viaNetwork(destinationReceiver.replicate(asSource, meta, bundle)),
       preflight: (_, request) => viaNetwork(destinationReceiver.preflight(asSource, request)),

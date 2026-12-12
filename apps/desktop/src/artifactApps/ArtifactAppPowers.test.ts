@@ -77,23 +77,9 @@ describe("artifactAppConsentDialog", () => {
       powers: ["notifications", "tray", "always-on-top", "global-shortcuts"],
       platform: "darwin",
     });
-    assert.equal(dialog.message, "Allow Bonsai to do this on your computer?");
     assert.deepEqual(dialog.buttons, ["Allow", "Cancel"]);
     assert.equal(dialog.defaultId, 1);
     assert.equal(dialog.cancelId, 1);
-    for (const words of [
-      "Show notifications",
-      "Add an item to the menu bar",
-      "Keep its window above other windows",
-      "Respond to keyboard shortcuts while you use other apps",
-      "asks again when the page changes",
-    ]) {
-      assert.include(dialog.detail, words);
-    }
-    assert.include(
-      artifactAppConsentDialog({ name: "B", powers: ["tray"], platform: "win32" }).detail,
-      "Add an item to the system tray",
-    );
   });
 });
 

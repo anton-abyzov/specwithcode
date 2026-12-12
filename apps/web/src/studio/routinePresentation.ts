@@ -1,7 +1,7 @@
 /**
  * How a routine reads in a list: one state word, a short local date for its
  * next and last run, and where its runs land. Shared by the project's
- * Routines pane and Settings > Routines so both say the same thing.
+ * Routines pane and Settings > Projects > Routines so both say the same thing.
  */
 import type { ScheduledTask } from "@specweave-studio/contracts";
 

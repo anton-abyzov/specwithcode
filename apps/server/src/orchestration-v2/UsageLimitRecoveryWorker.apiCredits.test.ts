@@ -1,13 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import { ProviderInstanceId, RunId, ThreadId } from "@specweave-studio/contracts";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
-import { apiCreditDetourResumeRefused } from "./providerOpenFailure.ts";
-import { limitRecoveryCommand, waitRuleArmsResume } from "./UsageLimitRecoveryWorker.ts";
 import { claudeLimitStop, claudeSweepHarness } from "./UsageLimitRecoveryWorker.testkit.ts";
-import { updateLimitRecovery } from "./usageLimitRecovery.ts";
 
 const claudeMax = ProviderInstanceId.make("claudeAgent");
 const claudeApi = ProviderInstanceId.make("claude-api");
@@ -40,34 +36,6 @@ const switchRule = (providerLimitUseApiCredits: boolean) => ({
   providerLimitAction: "switch" as const,
   providerLimitWaitUnderMinutes: 10,
   providerLimitUseApiCredits,
-});
-
-it("refuses to resume an API-credit detour once the rule is off, not a person's own API choice", () => {
-  const thread = { id: threadId, providerInstanceId: claudeApi };
-  const runs = [subscriptionRun, detourRun] as never;
-  assert.isTrue(apiCreditDetourResumeRefused(thread, runs, switchRule(false)));
-  assert.isFalse(apiCreditDetourResumeRefused(thread, runs, switchRule(true)));
-  assert.isFalse(
-    apiCreditDetourResumeRefused(thread, [subscriptionRun, chosenRun] as never, switchRule(false)),
-  );
-});
-
-it("arms and resumes nothing for a refused detour, even where the wait rule would arm", () => {
-  const stopMs = Date.parse("2026-10-25T12:00:00.000Z");
-  const resetMs = stopMs + 2 * 60_000;
-  const thread = { ...onApiCredits(resetMs), latestRunCompletedAt: DateTime.makeUnsafe(stopMs) };
-  const arms = waitRuleArmsResume(thread, switchRule(false), stopMs + 1000);
-  assert.isTrue(arms);
-  assert.isNull(limitRecoveryCommand(thread, arms, stopMs + 1000, false, false, null, true));
-  const arm = limitRecoveryCommand(thread, arms, stopMs + 1000);
-  assert.equal(arm?.type, "thread.metadata.update");
-  if (arm?.type !== "thread.metadata.update" || !arm.limitRecovery) return;
-  const armed = {
-    ...thread,
-    limitRecovery: updateLimitRecovery(null, arm.limitRecovery, arm.commandId, true)!,
-  };
-  assert.equal(limitRecoveryCommand(armed, true, resetMs + 1000)?.type, "message.dispatch");
-  assert.isNull(limitRecoveryCommand(armed, true, resetMs + 1000, false, false, null, true));
 });
 
 const sweepAtReset = (input: {

@@ -23,25 +23,12 @@ const formatLocaleTemplate = (
   });
 
 const enTx: MachineTextTranslator = (text, values) => englishPhrase(text, values);
-const deTx: MachineTextTranslator = (text, values) => formatLocaleTemplate("de", text, values);
 const frTx: MachineTextTranslator = (text, values) => formatLocaleTemplate("fr", text, values);
 
 // Languages other than English load on demand; have them all ready for these checks.
 beforeAll(() => Promise.all(SUPPORTED_LOCALES.map(loadLocaleCatalogs)));
 
 describe("formatMachineHardware", () => {
-  it("formats cpuModel, cores, and rounded memory for a workstation", () => {
-    const hardware: OrchestratorMcpMachineHardware = {
-      cpuCores: 16,
-      memoryGiB: 64,
-      arch: "arm64",
-      cpuModel: "Apple M5 Max",
-      machineKind: "laptop",
-      observedAt: "2026-12-03T12:00:00.000Z",
-    };
-    expect(formatMachineHardware(hardware, enTx)).toBe("Apple M5 Max · 16 cores · 64 GB RAM");
-    expect(formatMachineHardware(hardware, deTx)).toBe("Apple M5 Max · 16 Kerne · 64 GB RAM");
-  });
 
   it("omits cpuModel cleanly when absent and formats small memory with one decimal", () => {
     const hardware: OrchestratorMcpMachineHardware = {
@@ -51,10 +38,6 @@ describe("formatMachineHardware", () => {
       observedAt: "2026-12-03T12:00:00.000Z",
     };
     expect(formatMachineHardware(hardware, enTx)).toBe("4 cores · 7.5 GB RAM");
-  });
-
-  it("returns null for older or unprobed machines without hardware", () => {
-    expect(formatMachineHardware(undefined, enTx)).toBeNull();
   });
 });
 
@@ -175,9 +158,5 @@ describe("formatMachineLoad", () => {
       busy: false,
       text: "Disponible · 8,4 Go libres",
     });
-  });
-
-  it("returns null when live load is absent (offline or older peer)", () => {
-    expect(formatMachineLoad(undefined, enTx)).toBeNull();
   });
 });

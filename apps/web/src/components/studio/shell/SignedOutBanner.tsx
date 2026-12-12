@@ -6,7 +6,7 @@ import { RenderErrorBoundary } from "../../RenderErrorBoundary";
 // Clerk's hooks need its provider, which only builds with Connect mount.
 const ConnectSignedOutBanner = lazy(() => import("../../clerk/ConnectSignedOutBanner"));
 
-/** The signed-out banner (1417); nothing in a build without SpecWithCode Connect. */
+/** The signed-out banner (1417); nothing in a build without Persi Connect. */
 export function SignedOutBanner() {
   if (!hasCloudPublicConfig()) return null;
   return (

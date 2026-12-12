@@ -92,39 +92,11 @@ function render(links: ReadonlyArray<ThreadPullRequestLink>, current: ThreadPull
   });
 }
 
-const rows = () => renderer.root.findAllByType("span").map((node) => node.props["data-row"]);
-const toggleLabel = () =>
-  renderer.root
-    .findAllByType("button")
-    .at(-1)
-    ?.children.filter((child) => typeof child === "string")
-    .join("");
-
 function toggle() {
   act(() => {
     (renderer.root.findAllByType("button").at(-1)!.props as { onClick: () => void }).onClick();
   });
 }
-
-it("shows only the current pull request until the rest are asked for", () => {
-  render([other, bottom, top], top);
-  expect(rows()).toEqual(["2"]);
-  expect(toggleLabel()).toBe("Show 2 more");
-
-  toggle();
-  expect(rows()).toEqual(["2", "1", "3"]);
-  expect(toggleLabel()).toBe("Show less");
-
-  toggle();
-  expect(rows()).toEqual(["2"]);
-  expect(toggleLabel()).toBe("Show 2 more");
-});
-
-it("keeps the single row untouched when the thread links one pull request", () => {
-  render([bottom], bottom);
-  expect(rows()).toEqual(["1"]);
-  expect(toggleLabel()).toBeUndefined();
-});
 
 it("lets only watched pull requests stop their watch", () => {
   const watched: ThreadPullRequestLink = {

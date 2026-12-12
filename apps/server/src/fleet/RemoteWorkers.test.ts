@@ -90,23 +90,10 @@ describe("RemoteWorkers", () => {
         remote.toolCalls.find((call) => call.name === "studio_thread_launch")?.args.delegation,
       ).toEqual({ path: ["env-m4"], hops: 1 });
       // A worker from before grants had scopes neither refuses loops nor limits projects.
-      expect(older.machineNotice).toContain("older SpecWithCode");
+      expect(older.machineNotice).toContain("older Persi");
       answer = { ...launchAnswer, threadId: "b-thread-2", delegationChecked: true };
       const current = yield* workers.launch(launchInput({ commandId: "command-2" }));
       expect(current.machineNotice).toBeUndefined();
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.live("sends who asked here as the originHint, only when there is one", () => {
-    const { remote, layer } = setup({ studio_thread_launch: () => ({ result: launchAnswer }) });
-    return Effect.gen(function* () {
-      yield* allow();
-      const workers = yield* RemoteWorkers.RemoteWorkers;
-      yield* workers.launch(launchInput({ originHint: { clientLabel: "Grok" } }));
-      yield* workers.launch(launchInput({ commandId: "command-2" }));
-      const sent = remote.toolCalls.filter((call) => call.name === "studio_thread_launch");
-      expect(sent[0]?.args.originHint).toEqual({ clientLabel: "Grok" });
-      expect(sent[1]?.args).not.toHaveProperty("originHint");
     }).pipe(Effect.provide(layer));
   });
 
@@ -986,10 +973,15 @@ describe("RemoteWorkers", () => {
         .pipe(Effect.flip);
       expect(missing.code).toBe("machine_not_authorized");
       // A relayed error keeps the step on the machine it is done on: this one, not the target.
-      expect(missing.message).toContain(
-        'Workers are not allowed on Machine B yet. On Machine A (not on Machine B), the user opens Settings > Machines and chooses Allow on Machine B\'s card, on the line "Agents on … can start work on Machine B".',
-      );
+      const step =
+        "On Machine A, open Settings > Machines, expand Machine B’s card and choose Set up… for work from Machine A to Machine B. In Connection details, choose Allow under “Most access for agents from Machine A”. This requires Manage access.";
+      expect(missing.message).toContain(`Workers are not allowed on Machine B yet. ${step}`);
       expect(missing.message).not.toContain("this machine");
+      const personal = launchInput({ machine: { ...M1, label: "Machine B" } });
+      const denied = yield* workers
+        .launch({ ...personal, delegation: { ...personal.delegation, singleHop: true } })
+        .pipe(Effect.flip);
+      expect(denied.message).toBe(`I don’t have access to Machine B. ${step}`);
     }).pipe(Effect.provide(layer.pipe(Layer.provide(named))));
   });
 

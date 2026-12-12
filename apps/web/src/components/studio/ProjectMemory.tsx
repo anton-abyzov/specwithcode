@@ -16,7 +16,7 @@ type MemorySummary = ProjectWorkspaceReadResult["memory"];
 /** Rows drawn at once; an imported memory can hold thousands of files. */
 export const MEMORY_LIST_PAGE = 50;
 
-/** MEMORY.md is the index every agent reads, so it leads; the rest follow the chosen order. */
+/** CORE.md, then MEMORY.md, lead: they are what every agent receives. The rest follow the chosen order. */
 export function memoryFileRows(
   files: MemorySummary["files"],
   query: string,
@@ -34,8 +34,12 @@ export function memoryFileRows(
     matched = [...matched].sort(
       (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name),
     );
-  const index = matched.find((f) => f.name === "MEMORY.md");
-  return index ? [index, ...matched.filter((f) => f !== index)] : matched;
+  const leading = ["CORE.md", "MEMORY.md"]
+    .map((name) => matched.find((f) => f.name === name))
+    .filter((f) => f !== undefined);
+  return leading.length > 0
+    ? [...leading, ...matched.filter((f) => !leading.includes(f))]
+    : matched;
 }
 
 export function memorySize(bytes: number): string {
@@ -384,8 +388,8 @@ export function ProjectMemory({
       <h2>{personal ? "About you" : "Project memory"}</h2>
       <p className="project-muted">
         {personal
-          ? "What Percy knows about you: who you are, the people and accounts in your life, and how you like things done. It stays on this machine. Open a file to read or correct it."
-          : "Agents save what they learn here, one topic per file, and every thread receives MEMORY.md as the index. Open a file to read it; edits are checked against its latest version so concurrent work is never overwritten."}
+          ? "What Persi knows about you: who you are, the people and accounts in your life, and how you like things done. It stays on this machine. Open a file to read or correct it."
+          : "Agents save what they learn here, one topic per file, and find it again by search. Every thread receives CORE.md, the standing rules (up to 4,500 characters); a project without one receives the start of MEMORY.md. Open a file to read it; edits are checked against its latest version so concurrent work is never overwritten."}
       </p>
       {(memory.files.length > 8 || filter !== "" || group !== null) && (
         <>

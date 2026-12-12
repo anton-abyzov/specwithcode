@@ -1,4 +1,6 @@
 import type { EnvironmentProject } from "@specweave-studio/client-runtime/state/shell";
+import { assistantMarkBody } from "@specweave-studio/shared/assistantIcon";
+import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import {
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
@@ -16,6 +18,7 @@ import { Atom } from "effect/reactivity";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { deriveProjectIdentity } from "../projectIdentity";
 import { projectIconColorClassName } from "../projectIconColors";
+import { PersiGlyph } from "./PersiGlyph";
 import { ProjectMonogram } from "./ProjectMonogram";
 import { cn } from "~/lib/utils";
 
@@ -70,6 +73,19 @@ export function ProjectFavicon(input: {
         icon={FolderCodeIcon}
         emoji={projectEmojiForDisplay(project.projectIcon.emoji)}
       />
+    );
+  }
+  const markBody = isPersonalAssistantProject(project)
+    ? assistantMarkBody(project.projectIcon)
+    : null;
+  if (markBody) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn("inline-flex size-3.5 shrink-0 items-center justify-center", input.className)}
+      >
+        <PersiGlyph tone={markBody} className="size-full" />
+      </span>
     );
   }
   if (project.projectIcon?.kind === "lucide") {

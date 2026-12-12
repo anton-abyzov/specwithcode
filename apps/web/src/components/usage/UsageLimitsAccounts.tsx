@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type { RecentLimitAccount } from "@specweave-studio/shared/usageLimitForecast";
 import {
   formatDuration,
@@ -238,7 +239,8 @@ function AccountCard({
         <div className="min-w-0 flex-1 select-text">
           <AccountHeader
             driver={account.driver}
-            label={instanceLabel(account)}
+            label={account.displayName ?? instanceLabel(account)}
+            maskNumber={account.maskNumber}
             plan={account.plan}
             email={account.email}
             subscription={account.plan !== undefined || account.email !== undefined}
@@ -308,7 +310,7 @@ function UnreportedCard({ entry }: { readonly entry: UnreportedLimitAccount }) {
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-sm font-medium text-foreground">{copy.title}</span>
           <span className="truncate text-xs text-muted-foreground">
-            {[entry.email, entry.plan].filter(Boolean).join(" · ")}
+            {[maskedAccountText(entry.email), entry.plan].filter(Boolean).join(" · ")}
           </span>
         </div>
       </header>
@@ -340,7 +342,7 @@ function RecentCard({ entry, now }: { readonly entry: RecentLimitAccount; readon
   );
   return (
     <article
-      aria-label={`${entry.email}: not reported now`}
+      aria-label={`${maskedAccountText(entry.email) ?? "An account"}: not reported now`}
       data-limit-recent=""
       className="flex min-w-0 flex-col gap-3 rounded-xl border border-dashed border-border p-4 opacity-90 motion-safe:animate-[usage-card-in_420ms_ease-out_both]"
     >
@@ -348,7 +350,7 @@ function RecentCard({ entry, now }: { readonly entry: RecentLimitAccount; readon
         <AccountChip email={entry.email} className="mt-0.5 size-6 text-2xs opacity-70" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-sm font-medium text-foreground select-text">
-            {entry.email}
+            {maskedAccountText(entry.email)}
           </span>
           <span className="inline-flex min-w-0 items-start gap-1 text-xs text-muted-foreground">
             <HistoryIcon className="mt-0.5 size-3 shrink-0" aria-hidden />

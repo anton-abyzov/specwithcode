@@ -43,8 +43,8 @@ export const mcpSignInDe: PhraseCatalog = {
     "Das Tool sendet einen Schlüssel aus seiner Konfiguration, statt sich anzumelden.",
   "This address may imitate another site. Check {host} before you sign in.":
     "Diese Adresse könnte eine andere Website nachahmen. Prüfe {host}, bevor du dich anmeldest.",
-  "Update SpecWithCode on {machine} to check sign-in from here.":
-    "Aktualisiere SpecWithCode auf {machine}, um die Anmeldung von hier zu prüfen.",
+  "Update Persi on {machine} to check sign-in from here.":
+    "Aktualisiere Persi auf {machine}, um die Anmeldung von hier zu prüfen.",
   "Uses a key": "Nutzt einen Schlüssel",
   "{tool} on {machine} is signed in to {name}.": "{tool} auf {machine} ist bei {name} angemeldet.",
   "{tool} sign-in to {name}": "Anmeldung von {tool} bei {name}",

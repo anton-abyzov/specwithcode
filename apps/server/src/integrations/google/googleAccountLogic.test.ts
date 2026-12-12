@@ -3,7 +3,11 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   accountForSignIn,
   buildAuthorizationUrl,
+  buildGmailMessage,
   buildGmailReplyDraft,
+  drivePickerPage,
+  parseRecipientList,
+  projectNumberOfClient,
   driveQuery,
   emailFromIdToken,
   EMPTY_GOOGLE_ACCOUNT_STATE,
@@ -45,14 +49,6 @@ describe("sign-in", () => {
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("access_type")).toBe("offline");
     expect(url.searchParams.get("prompt")).toBe("select_account consent");
-  });
-
-  it("points every endpoint at one test server when overridden", () => {
-    expect(googleEndpoints("http://127.0.0.1:9/")).toMatchObject({
-      authorize: "http://127.0.0.1:9/o/oauth2/v2/auth",
-      token: "http://127.0.0.1:9/token",
-      gmail: "http://127.0.0.1:9/gmail/v1",
-    });
   });
 
   it("reads codes and errors from a pasted address or a bare query", () => {
@@ -332,5 +328,79 @@ describe("reply drafts", () => {
 
   it("refuses a message that names nobody to reply to", () => {
     expect(buildGmailReplyDraft({ message: message({}), body: "Hi", selfEmail: null })).toBeNull();
+  });
+});
+
+describe("shared client scopes", () => {
+  it("keeps send without read only on the shared scopes", () => {
+    const state = {
+      ...EMPTY_GOOGLE_ACCOUNT_STATE,
+      accounts: [
+        {
+          id: PRIMARY_ACCOUNT_ID,
+          email: "me@example.com",
+          services: ["calendar", "gmailDrafts"] as const,
+          scopeSet: "shared" as const,
+        },
+      ],
+    };
+    const next = withProjectAccess(state, "p1", PRIMARY_ACCOUNT_ID, ["gmailDrafts"]);
+    expect(projectServices(next, "p1", PRIMARY_ACCOUNT_ID)).toEqual(["gmailDrafts"]);
+    const full = withProjectAccess(
+      { ...state, accounts: [{ ...state.accounts[0]!, scopeSet: "full" as const }] },
+      "p1",
+      PRIMARY_ACCOUNT_ID,
+      ["gmailDrafts"],
+    );
+    expect(full.projects).toEqual([]);
+  });
+});
+
+describe("messages drafted in Persi", () => {
+  it("accepts bare addresses only", () => {
+    expect(parseRecipientList("a@example.com, b@example.org")).toEqual([
+      "a@example.com",
+      "b@example.org",
+    ]);
+    expect(parseRecipientList("")).toEqual([]);
+    expect(parseRecipientList("Ann <a@example.com>")).toBeNull();
+    expect(parseRecipientList("a@example.com\r\nBcc: x@example.com")).toBeNull();
+  });
+
+  it("builds a plain-text message with no header injection", () => {
+    const message = buildGmailMessage({
+      to: ["a@example.com"],
+      cc: ["c@example.com"],
+      subject: "Hi\r\nBcc: evil@example.com",
+      body: "Line one\nLine two",
+    });
+    const mime = Buffer.from(message.raw, "base64url").toString("utf8");
+    const headers = mime.slice(0, mime.indexOf("\r\n\r\n")).split("\r\n");
+    expect(headers).toEqual([
+      "To: a@example.com",
+      "Cc: c@example.com",
+      "Subject: Hi Bcc: evil@example.com",
+      "MIME-Version: 1.0",
+      'Content-Type: text/plain; charset="UTF-8"',
+      "Content-Transfer-Encoding: base64",
+    ]);
+  });
+});
+
+describe("Drive picker", () => {
+  it("takes the project number from the client id", () => {
+    expect(projectNumberOfClient("729056206-abc.apps.googleusercontent.com")).toBe("729056206");
+    expect(projectNumberOfClient("nope")).toBeNull();
+  });
+
+  it("escapes everything it embeds", () => {
+    const page = drivePickerPage({
+      accessToken: "</script><script>alert(1)</script>",
+      apiKey: "AIza",
+      appId: "1",
+      email: "<b>me</b>@example.com",
+    });
+    expect(page).not.toContain("</script><script>alert");
+    expect(page).toContain("&lt;b&gt;me&lt;/b&gt;@example.com");
   });
 });

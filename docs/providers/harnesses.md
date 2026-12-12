@@ -1,4 +1,4 @@
-# Coding harnesses in SpecWithCode
+# Coding harnesses in Persi
 
 A harness runs the agent loop, executes tools and owns native conversation state. A model supplies responses. A vendor supplies that model. The configured account or endpoint determines billing. An adapter translates the harness protocol into the app's sessions, events, approvals and continuation operations.
 
@@ -20,7 +20,7 @@ An ACP registry entry advertises an integration candidate. It does not prove ins
 
 ## OpenCode
 
-OpenCode is both a standalone alternative workbench and an integration runtime. SpecWithCode adds its cross-harness project/session orchestration around the existing OpenCode agent. This is a difference in scope, not a claim that one is universally better.
+OpenCode is both a standalone alternative workbench and an integration runtime. Persi adds its cross-harness project/session orchestration around the existing OpenCode agent. This is a difference in scope, not a claim that one is universally better.
 
 The driver probes the configured server when a server URL is set, otherwise the configured executable. It selects the matching HTTP adapter for 1.x or 2.x. The existing 1.x integration requires at least `1.14.19`. Do not force an upgrade between major versions: their protocols and storage differ. Keep native session IDs for continuation.
 

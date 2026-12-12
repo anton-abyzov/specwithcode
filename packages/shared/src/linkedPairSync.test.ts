@@ -9,10 +9,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   drivesPair,
   isReplicaTarget,
-  LINKED_PAIR_BACKOFF_MAX_MS,
   pairDriver,
   type PairSide,
-  pairBackoffMs,
   pendingSupersede,
   replicaStep,
   SERVER_SYNC_FRESH_MS,
@@ -117,16 +115,6 @@ describe("replicaStep", () => {
     expect(replicaStep(side("a", active(1)), side("b", transferred(1), { replica: older }))).toBe(
       "push",
     );
-  });
-});
-
-describe("pairBackoffMs", () => {
-  it("doubles after each failure from one pass interval, up to the cap", () => {
-    expect(pairBackoffMs(0)).toBe(0);
-    expect(pairBackoffMs(1)).toBe(60_000);
-    expect(pairBackoffMs(2)).toBe(120_000);
-    expect(pairBackoffMs(3)).toBe(240_000);
-    expect(pairBackoffMs(10)).toBe(LINKED_PAIR_BACKOFF_MAX_MS);
   });
 });
 

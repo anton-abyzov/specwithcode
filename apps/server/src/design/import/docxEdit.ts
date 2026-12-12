@@ -30,7 +30,8 @@ const LOSS_WORDING: Readonly<Record<string, string>> = {
   "Footnotes/endnotes": "Footnote and endnote marks",
   "Images inside tables": "Pictures inside tables",
   "Nested tables (flattened into cell text)": "Tables inside tables (kept as text)",
-  "Links to places the preview does not show (shown as text)": "Links to places the editor does not show",
+  "Links to places the preview does not show (shown as text)":
+    "Links to places the editor does not show",
 };
 
 function run(source: DocxPreviewRun): DocumentRun {
@@ -115,7 +116,8 @@ export function previewToDocument(preview: DesignPreviewDocumentResult): {
         break;
       case "image": {
         const src = preview.images[block.asset];
-        const match = src === undefined ? null : /^data:image\/(png|jpeg|gif|webp);base64,/.exec(src);
+        const match =
+          src === undefined ? null : /^data:image\/(png|jpeg|gif|webp);base64,/.exec(src);
         if (src === undefined || match === null) {
           missingImages += 1;
           break;
@@ -160,7 +162,10 @@ export async function openDocxForEditing(bytes: Uint8Array): Promise<EditableDoc
   const raw = archive.entries.get("word/document.xml");
   const xml = raw === undefined ? "" : new TextDecoder("utf-8").decode(raw);
   if (bodySectionXml(xml) !== null) kept.add("Page size and margins");
-  if ((xml.match(/<w:sectPr\b/g)?.length ?? 0) > 1 + (xml.match(/<w:sectPrChange\b/g)?.length ?? 0)) {
+  if (
+    (xml.match(/<w:sectPr\b/g)?.length ?? 0) >
+    1 + (xml.match(/<w:sectPrChange\b/g)?.length ?? 0)
+  ) {
     loss.add("Section breaks");
   }
   if (/<w:(fldChar|fldSimple)\b/.test(xml)) {
@@ -232,7 +237,8 @@ export async function openDocxForEditing(bytes: Uint8Array): Promise<EditableDoc
     const body = styleBody(id) ?? "";
     const name = /<w:name\b[^>]*\bw:val\s*=\s*["']([^"']+)["']/.exec(body)?.[1] ?? id;
     const mapped = MAPPED_PARAGRAPH_STYLE.test(name) || MAPPED_PARAGRAPH_STYLE.test(id);
-    const plain = (PLAIN_PARAGRAPH_STYLE.test(name) || PLAIN_PARAGRAPH_STYLE.test(id)) && addsNoLook(id);
+    const plain =
+      (PLAIN_PARAGRAPH_STYLE.test(name) || PLAIN_PARAGRAPH_STYLE.test(id)) && addsNoLook(id);
     if (!mapped && !plain) {
       loss.add("Paragraph styles from the file's template (become plain paragraphs)");
       break;
@@ -257,7 +263,9 @@ function listsStartPastOne(documentXml: string, numberingRaw: Uint8Array | undef
   if (numberingRaw === undefined) return false;
   const numbering = new TextDecoder("utf-8").decode(numberingRaw);
   const used = new Set(
-    [...documentXml.matchAll(/<w:numId\b[^>]*\bw:val\s*=\s*["'](\d+)["']/g)].map((match) => match[1]!),
+    [...documentXml.matchAll(/<w:numId\b[^>]*\bw:val\s*=\s*["'](\d+)["']/g)].map(
+      (match) => match[1]!,
+    ),
   );
   used.delete("0");
   const pastOne = (value: string | undefined) => value !== undefined && Number(value) > 1;
@@ -266,7 +274,9 @@ function listsStartPastOne(documentXml: string, numberingRaw: Uint8Array | undef
     if (id === undefined || !used.has(id)) continue;
     const body = num[2]!;
     // A start override, or a whole replacement level with its own start.
-    for (const override of body.matchAll(/<w:(?:startOverride|start)\b[^>]*\bw:val\s*=\s*["'](\d+)["']/g)) {
+    for (const override of body.matchAll(
+      /<w:(?:startOverride|start)\b[^>]*\bw:val\s*=\s*["'](\d+)["']/g,
+    )) {
       if (pastOne(override[1])) return true;
     }
     const abstractId = /<w:abstractNumId\b[^>]*\bw:val\s*=\s*["'](\d+)["']/.exec(body)?.[1];

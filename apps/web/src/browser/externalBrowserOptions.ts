@@ -59,7 +59,7 @@ export interface LinkTargetOption {
 }
 
 export const SYSTEM_LINK_TARGET_LABEL = "Your default browser";
-export const APP_LINK_TARGET_LABEL = "SpecWithCode";
+export const APP_LINK_TARGET_LABEL = "Persi";
 
 /**
  * The label for a saved target that no installed profile matches exactly:

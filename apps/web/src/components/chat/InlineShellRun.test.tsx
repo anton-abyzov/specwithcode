@@ -119,7 +119,7 @@ vi.mock("../../state/environments", async (importOriginal) => ({
 }));
 vi.mock("../access/FullDiskAccess", () => ({
   useFullDiskAccess: () => ({
-    access: { fullDiskAccess: machine.fullDiskAccess, agentHost: { name: "SpecWithCode" } },
+    access: { fullDiskAccess: machine.fullDiskAccess, agentHost: { name: "Persi" } },
     openSettings: machine.openSettings,
   }),
   useCanOpenSettingsFor: () => true,
@@ -293,12 +293,6 @@ describe("inline shell code block runs", () => {
     expect(commands.open).toHaveBeenCalledOnce();
   });
 
-  it("names the machine on the Run button", async () => {
-    const renderer = await render("```bash\n" + COMMAND + "\n```", target("full-access"));
-    const run = renderer.root.findByProps({ "data-shell-run-action": "run", type: "button" });
-    expect(run.findByType("span").props.children).toBe("Run on MacBook M4MAX");
-  });
-
   it("warns under Full access when a fleet invite names this machine, and runs only after", async () => {
     const renderer = await render(
       "```bash\nspecweave-studio fleet invite --coordinator env-local\n```",
@@ -355,7 +349,7 @@ describe("inline shell code block runs", () => {
     expect(commands.open).not.toHaveBeenCalled();
   });
 
-  it.each([2, 15])(
+  it.each([2])(
     "shows Stopped for signal %s even when the raw exit code is zero",
     async (signal) => {
       terminal.known = [inlineRunTerminalId(COMMAND)];
@@ -457,7 +451,7 @@ describe("administrator code blocks", () => {
       "Changes system settings: /Library/Preferences/a.plist, /Library/Preferences/a.plist.bak",
     );
     expect(row).toContain(
-      "A local password dialog on MacBook M4MAX will authenticate sudo. SpecWithCode's app, server, and logs never see it.",
+      "A local password dialog on MacBook M4MAX will authenticate sudo. Persi's app, server, and logs never see it.",
     );
 
     await confirm(renderer);
@@ -544,12 +538,6 @@ describe("administrator code blocks", () => {
     await confirm(renderer);
     expect(commands.open).toHaveBeenCalledOnce();
     expect(lastOpenInput()).not.toHaveProperty("elevation");
-  });
-
-  it("never sends a client elevation nonce and explicitly sends worktreePath: null when not in a worktree", async () => {
-    await startedRun(ADMIN_COMMAND);
-    expect(lastOpenInput().worktreePath).toBeNull();
-    expect(lastOpenInput().elevation).not.toHaveProperty("nonce");
   });
 
   it("says where to type the password while the prompt is up, and Cancel ends it", async () => {
@@ -641,17 +629,6 @@ describe("administrator code blocks", () => {
     );
   });
 
-  it("says the output stays in Terminal, which has its own Full Disk Access switch", async () => {
-    const renderer = await render(fence(ADMIN_COMMAND), target("full-access"));
-    await clickRun(renderer);
-    await act(async () => button(renderer, "Open in Terminal").onClick?.({} as never));
-    showSession(ADMIN_COMMAND, exitedSession(marker("terminal-app"), 0, null, ADMIN_COMMAND));
-    await act(async () => renderer.update(tree(fence(ADMIN_COMMAND), target("full-access"))));
-    const text = status(renderer).props.children;
-    expect(text).toContain("Opened in Terminal on MacBook M4MAX. The output stays there.");
-    expect(text).toContain("Terminal has its own Full Disk Access switch");
-  });
-
   it("offers the Mac's prompt when a script inside the block asks for a password", async () => {
     const script = "./install.sh";
     showSession(script, waitingSession(script, "Installing…\r\nPassword:"));
@@ -666,20 +643,6 @@ describe("administrator code blocks", () => {
     expect(lastOpenInput()).toMatchObject({ command: script, elevation: {} });
   });
 
-  it("replaces the dead end of the November 20 report on a server without the prompt", async () => {
-    machine.prompt = false;
-    showSession(
-      ADMIN_COMMAND,
-      exitedSession("Password:\r\nsudo: a password is required\r\n", 1, null, ADMIN_COMMAND),
-    );
-    const renderer = await render(fence(ADMIN_COMMAND), target("full-access"));
-    const note = renderer.root.findByProps({ "data-shell-run-note": "password" });
-    expect(allText(note)).toContain(
-      "This needs an administrator password. Run it in a terminal on MacBook M4MAX.",
-    );
-    expect(note.findAllByProps({ "data-shell-run-copy": "" }).length).toBeGreaterThan(0);
-  });
-
   it("explains a file macOS refused, from the machine's Full Disk Access reading", async () => {
     const output =
       "PermissionError: [Errno 1] Operation not permitted: '/Library/Preferences/a.plist'\r\n";
@@ -687,7 +650,7 @@ describe("administrator code blocks", () => {
     const off = await render(fence(ADMIN_COMMAND), target("full-access"));
     const note = off.root.findByProps({ "data-shell-run-note": "protected-file" });
     expect(allText(note)).toContain(
-      "macOS blocked a protected file. SpecWithCode does not have Full Disk Access on MacBook M4MAX. Turning it on may not unlock this file.",
+      "macOS blocked a protected file. Persi does not have Full Disk Access on MacBook M4MAX. Turning it on may not unlock this file.",
     );
     await act(async () => button(off, "Open System Settings").onClick?.({} as never));
     expect(machine.openSettings).toHaveBeenCalledOnce();

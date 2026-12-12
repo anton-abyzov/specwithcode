@@ -5,7 +5,8 @@
  * The rule the worker resolves with excludes what the lock forbids, and every
  * step it then returns is checked again: the selection it would dispatch must
  * be a model the lock permits on a sign-in this machine has, else the review
- * waits. The same model through the same driver keeps the review's effort.
+ * waits. The same model through the same driver keeps the review's effort,
+ * and its Ultracode and speed where that account offers them.
  */
 import type {
   ModelSelection,
@@ -13,6 +14,7 @@ import type {
   TaskRoutingDecision,
 } from "@specweave-studio/contracts";
 import { selectionFamily } from "@specweave-studio/shared/adversarialReview";
+import { withRunnableTrackOptions } from "@specweave-studio/shared/modelTracks";
 import type { ProviderFallbackRule } from "@specweave-studio/shared/providerFallback";
 import {
   reviewConstrainedRule,
@@ -21,10 +23,10 @@ import {
   reviewerLockPermits,
 } from "@specweave-studio/shared/reviewPolicy";
 
-type Routing = Pick<
-  TaskRoutingDecision,
-  "reviewFamily" | "reviewModel" | "reviewAuthorFamily"
-> | null | undefined;
+type Routing =
+  | Pick<TaskRoutingDecision, "reviewFamily" | "reviewModel" | "reviewAuthorFamily">
+  | null
+  | undefined;
 type LockedThread = {
   readonly providerInstanceId: string;
   readonly modelSelection: ModelSelection;
@@ -91,9 +93,10 @@ export function lockedProven(
 ) {
   if (proven == null) return null;
   const lock = lockOf(routing);
-  const permitted = lock === null
-    ? selectionFamily(providers, proven) !== routing?.reviewAuthorFamily
-    : reviewerLockPermits(lock, proven.model);
+  const permitted =
+    lock === null
+      ? selectionFamily(providers, proven) !== routing?.reviewAuthorFamily
+      : reviewerLockPermits(lock, proven.model);
   return permitted ? proven : null;
 }
 
@@ -117,7 +120,11 @@ export function lockedSelection(
     target.model !== thread.modelSelection.model ||
     from !== provider.driver
     ? target
-    : { ...target, options: reviewEffortOver(target.options, effort) };
+    : // The review's own Ultracode and speed only where this account offers them (1807).
+      withRunnableTrackOptions(
+        { ...target, options: reviewEffortOver(target.options, effort) },
+        providers,
+      );
 }
 
 /**
@@ -132,7 +139,8 @@ export function lockedStep<S extends object>(
   if (
     step === null ||
     (lockOf(thread.routing) === null && thread.routing?.reviewAuthorFamily === undefined)
-  ) return step;
+  )
+    return step;
   const key = "command" in step ? "command" : "continuation" in step ? "continuation" : null;
   if (key === null) return step;
   const command = (step as Record<string, unknown>)[key] as {

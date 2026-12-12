@@ -97,7 +97,7 @@ const TASK_CLASS_CRITERIA: Record<TaskClass, string> = {
 };
 
 /** The task as the model reads it: title and brief, cut to the state limit. */
-export function decisionTaskState(task: {
+function decisionTaskState(task: {
   readonly text: string;
   readonly title?: string | undefined;
 }): string {

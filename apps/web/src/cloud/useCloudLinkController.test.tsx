@@ -234,7 +234,7 @@ describe("useCloudLinkController", () => {
       expectNoMutations();
       expect(testState.toast).toHaveBeenCalledWith(
         expect.objectContaining({
-          description: expect.stringContaining("linked to another SpecWithCode Connect account"),
+          description: expect.stringContaining("linked to another Persi Connect account"),
         }),
       );
     },

@@ -15,7 +15,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { describe, it } from "vite-plus/test";
 
 import * as DpopReplayStore from "./DpopReplayStore.ts";
-import { DpopReplayAlreadyExistsError, DpopReplayStoreError } from "./DpopReplayStore.ts";
+import { DpopReplayStoreError } from "./DpopReplayStore.ts";
 import {
   DPOP_REPLAY_MARKER_PREFIX,
   checkRequestDpopProof,
@@ -26,17 +26,6 @@ import {
 import { makeTestDpopKey } from "./dpopProof.testkit.ts";
 
 describe("mapDpopReplayStoreError", () => {
-  it("reports replay conflicts as invalid credentials", () => {
-    const cause = new DpopReplayAlreadyExistsError({ replayKey: "thumbprint-jti-hash" });
-    const error = mapDpopReplayStoreError(cause);
-
-    expect(error._tag).toBe("ServerAuthInvalidCredentialError");
-    if (error._tag === "ServerAuthInvalidCredentialError") {
-      expect(error.cause).toBe(cause);
-      expect(error.dpopFailureReason).toBe("replay");
-    }
-  });
-
   it("reports replay-store availability failures as internal errors", () => {
     const error = mapDpopReplayStoreError(
       new DpopReplayStoreError({

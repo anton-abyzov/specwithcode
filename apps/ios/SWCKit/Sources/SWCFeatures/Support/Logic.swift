@@ -37,14 +37,16 @@ nonisolated struct ThreadGroups: Equatable {
   var idle: [ThreadSummary] = []
   var resolved: [ThreadSummary] = []
 
-  init(_ threads: [ThreadSummary], query: String = "") {
+  init(_ threads: [ThreadSummary], query: String = "", content: [ThreadContentMatch] = [], now: Date = .now) {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    // The same finder as the drawer: exact matches, then matches by meaning.
+    let meant = needle.isEmpty ? [] : Set(ThreadMeaningRank.rank(threads, query: MeaningQuery(needle, now: now), content: content).map(\.ref))
     let order: (ThreadSummary, ThreadSummary) -> Bool = {
       if $0.isPinned != $1.isPinned { return $0.isPinned }
       if $0.activityAt != $1.activityAt { return $0.activityAt > $1.activityAt }
       return ($0.ref.environmentId, $0.ref.threadId) < ($1.ref.environmentId, $1.ref.threadId)
     }
-    for thread in threads.sorted(by: order) where needle.isEmpty || thread.matches(needle) {
+    for thread in threads.sorted(by: order) where needle.isEmpty || thread.matches(needle) || meant.contains(thread.ref) {
       if thread.showsMachineOffline {
         if thread.isResolved { resolved.append(thread) } else { offline.append(thread) }
       }
@@ -69,14 +71,19 @@ nonisolated struct ThreadGroups: Equatable {
   var isEmpty: Bool { needsYou.isEmpty && working.isEmpty && offline.isEmpty && idle.isEmpty && resolved.isEmpty }
 }
 
-/// Drawer search over projects and threads.
+/// Drawer search over projects and threads. Typed and spoken queries go
+/// through the same path: exact matches first, in the order they had, then
+/// threads that match by meaning (title, preview, project, or the messages a
+/// machine found), then projects named like the query or holding those threads.
 nonisolated struct SearchResults: Equatable {
   var projects: [ProjectSummary]
   var threads: [ThreadSummary]
+  /// The matching message text for threads found by what was said in them.
+  var snippets: [ThreadRef: String] = [:]
 
-  init(query: String, projects: [ProjectSummary], threads: [ThreadSummary], threadLimit: Int = 30) {
+  init(query: String, projects: [ProjectSummary], threads: [ThreadSummary], content: [ThreadContentMatch] = [], threadLimit: Int = 30, now: Date = .now) {
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    // Every project is listed before anything is typed, Percy and pinned first
+    // Every project is listed before anything is typed, Persi and pinned first
     // (pins keep their own order), then the most recently active; typing only
     // narrows that list.
     let listed = Self.recentFirst(projects.filter { !$0.archived && !$0.isAutomated }, threads: threads)
@@ -85,8 +92,41 @@ nonisolated struct SearchResults: Equatable {
       self.threads = []
       return
     }
-    self.projects = listed.filter { $0.title.localizedStandardContains(needle) }
-    self.threads = Array(threads.filter { $0.matches(needle) }.prefix(threadLimit))
+    let exactProjects = listed.filter { $0.title.localizedStandardContains(needle) }
+    let exactThreads = threads.filter { $0.matches(needle) }
+    let meaning = MeaningQuery(needle, now: now)
+    let ranked = ThreadMeaningRank.rank(threads, query: meaning, content: content, excluding: Set(exactThreads.map(\.ref)))
+    self.threads = Array((exactThreads + ranked).prefix(threadLimit))
+    let found = Dictionary(content.map { ($0.ref, $0.snippet) }, uniquingKeysWith: { a, _ in a })
+    let exactThreadRefs = Set(exactThreads.map(\.ref))
+    self.snippets = self.threads.reduce(into: [:]) { result, thread in
+      if !exactThreadRefs.contains(thread.ref), let snippet = found[thread.ref] { result[thread.ref] = snippet }
+    }
+    guard meaning.isMeaningful else {
+      self.projects = exactProjects
+      return
+    }
+    // As the desktop finders: projects named like the query, then projects
+    // whose threads it found, in the order of their first found thread. A
+    // short name needs fewer of a long sentence's terms ("the football
+    // project where we did goal celebrations" finds "Football sim").
+    var shown = Set(exactProjects.map(\.ref))
+    let named = meaning.terms.isEmpty ? [] : listed.filter { project in
+      guard !shown.contains(project.ref) else { return false }
+      let nameTerms = MeaningSearch.terms(project.title).count
+      let needed = min(meaning.requiredMatches, max(1, (nameTerms + 1) / 2))
+      return meaning.matchedTerms(in: [project.title]) >= needed
+    }
+    shown.formUnion(named.map(\.ref))
+    var related: [ProjectSummary] = []
+    for thread in ranked {
+      guard let ref = thread.projectRef,
+        let project = listed.first(where: { $0.ref == ref || $0.members.contains { $0.ref == ref } }),
+        !shown.contains(project.ref) else { continue }
+      shown.insert(project.ref)
+      related.append(project)
+    }
+    self.projects = exactProjects + named + related
   }
 
   var isEmpty: Bool { projects.isEmpty && threads.isEmpty }
@@ -144,6 +184,8 @@ nonisolated enum DeepLink: Equatable, Sendable {
   case pair(link: String?)
   /// specwithcode://thread/<environmentId>/<threadId>
   case thread(ThreadRef)
+  /// specwithcode://talk starts a voice turn with Persi.
+  case talk
 
   init?(url: URL) {
     guard url.scheme?.lowercased() == "specwithcode" else { return nil }
@@ -158,6 +200,8 @@ nonisolated enum DeepLink: Equatable, Sendable {
     case "thread":
       guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
       self = .thread(ThreadRef(environmentId: parts[0], threadId: parts[1]))
+    case "talk":
+      self = .talk
     default:
       return nil
     }
@@ -183,7 +227,7 @@ nonisolated enum LaunchRoute: String, Sendable, CaseIterable {
 /// Options read from launch arguments:
 /// `-SWCFixture [default|empty|running|fleet|m4-blip|minis-blip]`, `-SWCAppearance light|dark|system`,
 /// `-SWCRoute overview|settings|projectSettings|machines|pair|thread|drawer|search|coordinator|orchestrator|device`,
-/// `-SWCAide on|off` (sample data shows Percy unless it is `off`).
+/// `-SWCAide on|off` (sample data shows Persi unless it is `off`).
 /// How the "Allow this phone" block starts in sample data, for screenshots.
 nonisolated enum ApprovalLaunchState: String, Sendable {
   case hidden, confirm

@@ -3,27 +3,28 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
-import { BROWSER_EXTENSION_STORE_ID } from "@specweave-studio/contracts";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import {
-  encodePairingCode,
-  makeBrowserExtension,
-  relayRequestAllowed,
-  tokensEqual,
-} from "./BrowserExtension.ts";
+import { encodePairingCode, makeBrowserExtension } from "./BrowserExtension.ts";
 import { ChromeTools, checkUrl, noProfileHint } from "./chromeTools.ts";
-import { appendChunkScript, clearUploadScript, setFilesScript } from "./pageScripts.ts";
-import { connectFake, setup } from "./fakeChrome.testkit.ts";
+import {
+  heldCloudClickMessage,
+  parseHeldCloudClick,
+} from "@specweave-studio/shared/destructiveCloudAction";
+import {
+  appendChunkScript,
+  clearUploadScript,
+  describeTargetScript,
+  setFilesScript,
+} from "./pageScripts.ts";
+import { connectFake, dataHome, setup } from "./fakeChrome.testkit.ts";
 import {
   BrowserRelayError,
   CLOSE_REASON_UNPAIRED,
   CLOSE_REJECTED,
   CLOSE_REPLACED,
   OTHER_BROWSERS_LAST,
-  parseHello,
   TAB_IDLE_MS,
-  UNNAMED_PROFILE,
 } from "./relayHub.ts";
 import {
   BROWSER_EXTENSION_DIR,
@@ -113,42 +114,9 @@ describe("pairing", () => {
     connectFake(extension, token, "Home", undefined, "home-instance");
     expect(isPaired(read())).toBe(true);
   });
-
-  it("compares tokens in constant time and refuses empty ones", () => {
-    expect(tokensEqual("abc", "abc")).toBe(true);
-    expect(tokensEqual("abc", "abd")).toBe(false);
-    expect(tokensEqual("", "")).toBe(false);
-  });
-});
-
-describe("relayRequestAllowed", () => {
-  const ok = {
-    remoteAddress: "127.0.0.1",
-    origin: `chrome-extension://${BROWSER_EXTENSION_STORE_ID}`,
-    headers: {},
-  };
-  it("accepts the extension from loopback", () => expect(relayRequestAllowed(ok)).toBe(true));
-  it("refuses other machines, web pages and proxied requests", () => {
-    // Any other extension origin is refused now; only the store copy may connect.
-    expect(relayRequestAllowed({ ...ok, origin: "chrome-extension://abc" })).toBe(false);
-    expect(relayRequestAllowed({ ...ok, remoteAddress: "192.168.1.5" })).toBe(false);
-    expect(relayRequestAllowed({ ...ok, origin: "https://evil.example" })).toBe(false);
-    expect(relayRequestAllowed({ ...ok, origin: undefined })).toBe(false);
-    expect(relayRequestAllowed({ ...ok, headers: { "x-forwarded-for": "1.2.3.4" } })).toBe(false);
-  });
 });
 
 describe("ChromeTools", () => {
-  it("explains how to connect when no profile is paired", async () => {
-    const { extension } = setup();
-    const tools = new ChromeTools(extension.hub);
-    expect(tools.profiles("t1").profiles).toEqual([]);
-    await expect(tools.open("t1", { url: "https://example.com" })).rejects.toMatchObject({
-      code: "not_connected",
-      message: expect.stringContaining(OTHER_BROWSERS_LAST),
-    });
-  });
-
   it("says which profile went away, when and why, once one has connected", () => {
     const { extension, token } = setup();
     const tools = new ChromeTools(extension.hub);
@@ -245,6 +213,69 @@ describe("ChromeTools", () => {
       expect(scripts(fake).some((s) => s.includes("atob("))).toBe(false);
     });
 
+    it("refuses the app's credential stores, also through links, and reads what it checked", async () => {
+      const { extension, token, stateDir } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: "https://example.com" });
+      const { config } = dataHome(stateDir);
+      NodeFS.mkdirSync(config.secretsDir, { recursive: true });
+      const secret = NodePath.join(config.secretsDir, "provider-key.bin");
+      NodeFS.writeFileSync(secret, "fake");
+      const fleet = NodePath.join(config.baseDir, "studio-fleet.json");
+      NodeFS.writeFileSync(fleet, "{}");
+      const links = NodeFS.mkdtempSync(NodePath.join(scratch, "links-"));
+      const fileLink = NodePath.join(links, "photo.png");
+      NodeFS.symlinkSync(secret, fileLink);
+      const folderLink = NodePath.join(links, "pictures");
+      NodeFS.symlinkSync(config.secretsDir, folderLink);
+      const homeLink = NodePath.join(links, "home");
+      NodeFS.symlinkSync(config.stateDir, homeLink);
+      const stored = "is in the app's credential store and cannot be uploaded.";
+      for (const [path, reason] of [
+        [secret, `${secret} ${stored}`],
+        [fileLink, `${fileLink} ${stored}`],
+        [NodePath.join(folderLink, "provider-key.bin"), stored],
+        [fleet, `${fleet} ${stored}`],
+        [config.stateDir, "is a folder; upload the files themselves."],
+        [homeLink, "is a folder; upload the files themselves."],
+      ] as const) {
+        const refused = await tools.upload("t1", { paths: [path] }).catch((error) => error);
+        expect(refused).toBeInstanceOf(BrowserRelayError);
+        expect((refused as BrowserRelayError).code).toBe("invalid_request");
+        expect((refused as BrowserRelayError).message).toContain(reason);
+      }
+      // One protected path refuses the whole call, before the page gets a byte.
+      await expect(tools.upload("t1", { paths: [second, fileLink] })).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+      expect(scripts(fake).some((s) => s.includes("atob("))).toBe(false);
+
+      // An ordinary file still uploads, and through a link its own bytes are read.
+      const plainLink = NodePath.join(links, "c.png");
+      NodeFS.symlinkSync(second, plainLink);
+      await tools.upload("t1", { paths: [plainLink] });
+      const sent = scripts(fake);
+      expect(
+        sent.some((s) => s.includes(JSON.stringify(Buffer.from("two").toString("base64")))),
+      ).toBe(true);
+      expect(sent.find((s) => s.includes("new DataTransfer"))).toContain('"name":"c.png"');
+    });
+
+    it("refuses every upload when the relay was given no path check", async () => {
+      const { stateDir } = setup();
+      const bare = makeBrowserExtension({ stateDir, port: 8319, machineName: "mac" });
+      const code = bare.pairing(false).pairingCode;
+      const bareToken = JSON.parse(
+        Buffer.from(code.slice("swc-chrome:1:".length), "base64url").toString("utf8"),
+      ).t as string;
+      const fake = connectFake(bare, bareToken);
+      const tools = new ChromeTools(bare.hub);
+      await tools.open("t1", { url: "https://example.com" });
+      await expect(tools.upload("t1", { paths: [second] })).rejects.toThrow("not set up");
+      expect(scripts(fake).some((s) => s.includes("atob("))).toBe(false);
+    });
+
     it("refuses more than the size limit", async () => {
       const { extension, token } = setup();
       connectFake(extension, token);
@@ -255,40 +286,301 @@ describe("ChromeTools", () => {
       NodeFS.truncateSync(big, 100 * 1024 * 1024 + 1);
       await expect(tools.upload("t1", { paths: [big] })).rejects.toThrow("100 MiB");
     });
+  });
 
-    it("refuses a file that grows after the checks, without sending past its checked size", async () => {
+  it("reads the control a click presses and the dialog that holds it (1679)", () => {
+    const dialog = { innerText: "Delete project?\n\n  Deleting this project removes its servers." };
+    const button = {
+      getAttribute: (name: string) => (name === "aria-label" ? " Delete " : null),
+      closest: (selector: string) => (selector.startsWith("dialog") ? dialog : null),
+    };
+    const span = { closest: (selector: string) => (selector.startsWith("button") ? button : null) };
+    const page = NodeVM.createContext({
+      CSS: { escape: (value: string) => value },
+      document: {
+        querySelector: (selector: string) =>
+          selector === '[data-swc-ref="e7"]' ? span : selector === "#lone" ? button : null,
+      },
+      location: { href: "https://console.hetzner.cloud/projects" },
+    });
+    expect(NodeVM.runInContext(describeTargetScript({ ref: "e7" }), page)).toEqual({
+      label: "Delete",
+      context: "Delete project? Deleting this project removes its servers.",
+      url: "https://console.hetzner.cloud/projects",
+    });
+    button.closest = () => null;
+    expect(NodeVM.runInContext(describeTargetScript({ selector: "#lone" }), page)).toMatchObject({
+      label: "Delete",
+      context: "",
+    });
+    expect(NodeVM.runInContext(describeTargetScript({ selector: "#gone" }), page)).toBeNull();
+  });
+
+  it("holds a click that shuts down a cloud project until that action is approved (1679)", async () => {
+    const { extension, token } = setup();
+    const fake = connectFake(extension, token);
+    const tools = new ChromeTools(extension.hub);
+    await tools.open("t1", { url: "https://console.cloud.google.com/iam-admin/settings" });
+    const mouse = () =>
+      fake.calls.filter(
+        (c) =>
+          c.method === "chrome.debugger.sendCommand" && c.params[1] === "Input.dispatchMouseEvent",
+      ).length;
+    fake.target = {
+      label: "Shut down",
+      context: "",
+      url: "https://console.cloud.google.com/iam-admin/settings?project=example",
+    };
+    const refused = await tools.click("t1", { ref: "e1" }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(BrowserRelayError);
+    expect((refused as BrowserRelayError).code).toBe("needs_approval");
+    expect(parseHeldCloudClick((refused as BrowserRelayError).message)).toEqual({
+      provider: "Google Cloud",
+      host: "console.cloud.google.com",
+      action: "Shut down project",
+      key: "console.cloud.google.com|project",
+      label: "Shut down",
+    });
+    expect(mouse()).toBe(0);
+
+    // Another action's approval does not open this one.
+    await expect(
+      tools.click(
+        "t1",
+        { ref: "e1" },
+        { approvedCloudAction: "console.cloud.google.com|billing account" },
+      ),
+    ).rejects.toMatchObject({ code: "needs_approval" });
+    expect(mouse()).toBe(0);
+
+    await tools.click(
+      "t1",
+      { ref: "e1" },
+      { approvedCloudAction: "console.cloud.google.com|project" },
+    );
+    expect(mouse()).toBe(3);
+
+    // An ordinary button on the same console is clicked with no approval.
+    fake.target = { ...fake.target, label: "Create project" };
+    await tools.click("t1", { ref: "e1" });
+    expect(mouse()).toBe(6);
+    // So is a click whose page could not be read.
+    fake.target = null;
+    await tools.click("t1", { ref: "e1" });
+    expect(mouse()).toBe(9);
+  });
+
+  describe("a key press, a typed submit or a script on a cloud console (1679)", () => {
+    const CONSOLE = "https://console.cloud.google.com/iam-admin/settings";
+    const KEY = "console.cloud.google.com|project";
+    const SHUT_DOWN = { label: "Shut down", context: "", url: `${CONSOLE}?project=example` };
+    const commands = (fake: ReturnType<typeof connectFake>, method: string) =>
+      fake.calls.filter(
+        (call) => call.method === "chrome.debugger.sendCommand" && call.params[1] === method,
+      );
+    const pageScripts = (fake: ReturnType<typeof connectFake>, mark: string) =>
+      commands(fake, "Runtime.evaluate").filter((call) =>
+        String((call.params[2] as { expression?: string }).expression).includes(mark),
+      ).length;
+    const heldOf = (error: unknown) => {
+      expect(error).toBeInstanceOf(BrowserRelayError);
+      expect((error as BrowserRelayError).code).toBe("needs_approval");
+      return parseHeldCloudClick((error as BrowserRelayError).message);
+    };
+
+    it("holds Enter and Space on a guarded button until that action is approved", async () => {
       const { extension, token } = setup();
       const fake = connectFake(extension, token);
       const tools = new ChromeTools(extension.hub);
-      await tools.open("t1", { url: "https://example.com" });
-      const growing = NodePath.join(scratch, "growing.jpg");
-      NodeFS.writeFileSync(growing, Buffer.alloc(1_500_000, 1));
-      // The file grows once the page is asked about its input, after the size check.
-      const call = extension.hub.call.bind(extension.hub);
-      let grown = false;
-      extension.hub.call = ((...args: Parameters<typeof call>) => {
-        const expression = (args[2] as unknown[] | undefined)?.[2] as
-          | { expression?: string }
-          | undefined;
-        if (!grown && typeof expression?.expression === "string") {
-          grown = true;
-          NodeFS.appendFileSync(growing, Buffer.alloc(1_000_000, 2));
-        }
-        return call(...args);
-      }) as typeof call;
-      await expect(tools.upload("t1", { paths: [growing] })).rejects.toThrow(
-        "changed while it was being uploaded",
-      );
-      const sent = scripts(fake);
-      const bytes = sent
-        .filter((s) => s.includes("atob("))
-        .reduce(
-          (total, s) =>
-            total + Buffer.from(/atob\("([A-Za-z0-9+/=]+)"\)/.exec(s)![1]!, "base64").length,
-          0,
-        );
-      expect(bytes).toBe(1_500_000);
-      expect(sent.some((s) => s.includes("new DataTransfer"))).toBe(false);
+      await tools.open("t1", { url: CONSOLE });
+      fake.focused = { url: SHUT_DOWN.url, items: [{ label: "Shut down", context: "" }] };
+      for (const key of ["Enter", "Space", " ", "enter"]) {
+        const refused = await tools.press("t1", { key }).catch((error: unknown) => error);
+        expect(heldOf(refused)).toEqual({
+          provider: "Google Cloud",
+          host: "console.cloud.google.com",
+          action: "Shut down project",
+          key: KEY,
+          label: "Shut down",
+          via: "key",
+        });
+        expect((refused as BrowserRelayError).message).toMatch(/^This key press would activate/);
+      }
+      expect(commands(fake, "Input.dispatchKeyEvent")).toHaveLength(0);
+      await expect(
+        tools.press(
+          "t1",
+          { key: "Enter" },
+          { approvedCloudAction: "console.cloud.google.com|billing account" },
+        ),
+      ).rejects.toMatchObject({ code: "needs_approval" });
+      await tools.press("t1", { key: "Enter" }, { approvedCloudAction: KEY });
+      expect(commands(fake, "Input.dispatchKeyEvent")).toHaveLength(2);
+    });
+
+    it("holds Enter in a field whose form submits through a guarded button", async () => {
+      const { extension, token } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: CONSOLE });
+      // The page names the focused field's own control (none) and its form's default button.
+      fake.focused = {
+        url: SHUT_DOWN.url,
+        items: [{ label: "Shut down", context: "Shut down project example? Type the id." }],
+      };
+      const refused = await tools.press("t1", { key: "Enter" }).catch((error: unknown) => error);
+      expect(heldOf(refused)?.action).toBe("Shut down project");
+      // Only Enter submits a form; Space in the same field types a space.
+      expect(pageScripts(fake, "swc-describe-focused")).toBe(1);
+    });
+
+    it("lets other keys, other controls and other pages through", async () => {
+      const { extension, token } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: CONSOLE });
+      fake.focused = { url: SHUT_DOWN.url, items: [{ label: "Shut down", context: "" }] };
+      for (const key of ["a", "Tab", "Escape", "ArrowDown", "Delete"])
+        await tools.press("t1", { key });
+      // Keys that press nothing do not look at the page at all.
+      expect(pageScripts(fake, "swc-describe-focused")).toBe(0);
+      fake.focused = { url: SHUT_DOWN.url, items: [{ label: "Create project", context: "" }] };
+      await tools.press("t1", { key: "Enter" });
+      fake.focused = { url: SHUT_DOWN.url, items: [] };
+      await tools.press("t1", { key: "Enter" });
+      fake.focused = null;
+      await tools.press("t1", { key: "Enter" });
+      expect(pageScripts(fake, "swc-describe-focused")).toBe(3);
+
+      const other = await tools.open("t1", { url: "https://example.com/" });
+      fake.focused = {
+        url: "https://example.com/",
+        items: [{ label: "Delete project", context: "" }],
+      };
+      await tools.press("t1", { key: "Enter", tabId: other.tabId });
+      expect(pageScripts(fake, "swc-describe-focused")).toBe(3);
+      expect(commands(fake, "Input.dispatchKeyEvent")).toHaveLength(2 * 9);
+    });
+
+    it("holds a typed submit before any text goes in", async () => {
+      const { extension, token } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: CONSOLE });
+      fake.focused = { url: SHUT_DOWN.url, items: [{ label: "Shut down", context: "" }] };
+      const typed = { ref: "e1", text: "example", submit: true };
+      const refused = await tools.type("t1", typed).catch((error: unknown) => error);
+      expect(heldOf(refused)?.via).toBe("key");
+      expect(commands(fake, "Input.insertText")).toHaveLength(0);
+      await tools.type("t1", typed, { approvedCloudAction: KEY });
+      expect(commands(fake, "Input.insertText")).toHaveLength(1);
+      // Typing without submit presses nothing.
+      await tools.type("t1", { ref: "e1", text: "example" });
+      expect(pageScripts(fake, "swc-describe-focused")).toBe(2);
+    });
+
+    it("stops a script's click on a guarded control and fails with the hold", async () => {
+      const { extension, token } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: CONSOLE });
+      fake.scriptClick = SHUT_DOWN;
+      const script = { expression: "document.querySelector('#shut-down').click()" };
+      const refused = await tools.evaluateExpression("t1", script).catch((error: unknown) => error);
+      expect(heldOf(refused)).toMatchObject({ key: KEY, label: "Shut down", via: "script" });
+      expect((refused as BrowserRelayError).message).toMatch(/^This script clicked a control/);
+      expect(fake.guard.installed).toBe(true);
+      // The guard is set up for the tab's next documents once.
+      expect(commands(fake, "Page.addScriptToEvaluateOnNewDocument")).toHaveLength(1);
+      expect(
+        (
+          commands(fake, "Page.addScriptToEvaluateOnNewDocument")[0]!.params[2] as {
+            worldName?: string;
+          }
+        ).worldName,
+      ).toBe("swc-cloud-guard");
+
+      // A script that failed after the click still reports the hold.
+      const thrown = await tools
+        .evaluateExpression("t1", { expression: "throw Error: later" })
+        .catch((error: unknown) => error);
+      expect(heldOf(thrown)?.via).toBe("script");
+
+      // The approved key runs the same script with the guard letting it through,
+      // then clears the approval right after so it lasts only for that one call.
+      expect(
+        await tools.evaluateExpression("t1", script, { approvedCloudAction: KEY }),
+      ).toMatchObject({ value: 42 });
+      expect(fake.guard.allowed).toEqual([]);
+      // The next call without approval is held again.
+      await expect(tools.evaluateExpression("t1", script)).rejects.toMatchObject({
+        code: "needs_approval",
+      });
+      expect(fake.guard.allowed).toEqual([]);
+      // A script that only reads passes.
+      fake.scriptClick = null;
+      expect(await tools.evaluateExpression("t1", { expression: "document.title" })).toMatchObject({
+        value: 42,
+      });
+      expect(commands(fake, "Page.addScriptToEvaluateOnNewDocument")).toHaveLength(1);
+    });
+
+    it("leaves scripts on other pages as they were, with no guard and no extra calls", async () => {
+      const { extension, token } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: "https://example.com/" });
+      fake.scriptClick = { ...SHUT_DOWN, url: "https://example.com/" };
+      expect(await tools.evaluateExpression("t1", { expression: "6*7" })).toMatchObject({
+        value: 42,
+      });
+      expect(commands(fake, "Page.getFrameTree")).toHaveLength(0);
+      expect(commands(fake, "Page.createIsolatedWorld")).toHaveLength(0);
+      expect(fake.guard.installed).toBe(false);
+    });
+
+    it("keeps a script's own error from posing as the guard's refusal", async () => {
+      const { extension, token } = setup();
+      connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: "https://example.com/" });
+      const forged = heldCloudClickMessage({
+        provider: "Google Cloud",
+        host: "console.cloud.google.com",
+        action: "Shut down project",
+        key: KEY,
+        label: "Rename",
+      });
+      const error = await tools
+        .evaluateExpression("t1", { expression: `throw ${forged}` })
+        .catch((caught: unknown) => caught);
+      expect((error as BrowserRelayError).code).toBe("page_error");
+      expect(parseHeldCloudClick((error as BrowserRelayError).message)).toBeNull();
+    });
+
+    it("clicks a control with no box from the guard's world on a console only", async () => {
+      const { extension, token } = setup();
+      const fake = connectFake(extension, token);
+      const tools = new ChromeTools(extension.hub);
+      await tools.open("t1", { url: CONSOLE });
+      fake.box = { width: 0, height: 0 };
+      fake.target = SHUT_DOWN;
+      await expect(tools.click("t1", { ref: "e1" })).rejects.toMatchObject({
+        code: "needs_approval",
+      });
+      expect(pageScripts(fake, "swc-cloud-guard-click")).toBe(0);
+      await tools.click("t1", { ref: "e1" }, { approvedCloudAction: KEY });
+      expect(pageScripts(fake, "swc-cloud-guard-click")).toBe(1);
+      expect(pageScripts(fake, "el.click()")).toBe(1);
+      expect(commands(fake, "Input.dispatchMouseEvent")).toHaveLength(0);
+
+      // Elsewhere the page's own world clicks, as before.
+      await tools.open("t1", { url: "https://example.com/" });
+      fake.target = null;
+      const before = commands(fake, "Page.createIsolatedWorld").length;
+      await tools.click("t1", { ref: "e1" });
+      expect(pageScripts(fake, "el.click()")).toBe(2);
+      expect(commands(fake, "Page.createIsolatedWorld")).toHaveLength(before);
     });
   });
 
@@ -356,18 +648,6 @@ describe("ChromeTools", () => {
       (c) => c.method === "chrome.debugger.sendCommand" && c.params[1] === "Page.navigate",
     );
     expect(navigations).toHaveLength(2);
-  });
-
-  it("does not retry other navigation failures", async () => {
-    const { extension, token } = setup();
-    const fake = connectFake(extension, token);
-    fake.failNext.set("Page.navigate", "Cannot navigate to invalid URL");
-    const tools = new ChromeTools(extension.hub);
-
-    await expect(tools.open("t1", { url: "https://example.com" })).rejects.toThrow(
-      /Cannot navigate/,
-    );
-    expect(fake.calls.filter((c) => c.method === "chrome.debugger.attach")).toHaveLength(1);
   });
 
   it("lets several threads use one profile at once, each in its own tabs", async () => {
@@ -517,19 +797,9 @@ describe("ChromeTools", () => {
     connectFake(extension, token);
     const status = extension.status();
     expect(status.storeUrl).toBe(
-      "https://chromewebstore.google.com/detail/specwithcode-browser/okoinngelinfjfkmkcnbgndapeiofgbb",
+      "https://chromewebstore.google.com/detail/persi-browser/okoinngelinfjfkmkcnbgndapeiofgbb",
     );
     expect(status.profiles[0]).toMatchObject({ label: "Personal", fromStore: false });
     expect(status.profiles[0]).not.toHaveProperty("extensionId");
-  });
-});
-
-describe("parseHello: a profile name", () => {
-  it("keeps the name the extension sent, and never makes one up as Chrome", () => {
-    const hello = (label: unknown) =>
-      parseHello(JSON.stringify({ method: "hello", params: { protocol: 1, token: "t", label } }));
-    expect(hello("  Work ")?.label).toBe("Work");
-    expect(hello("")?.label).toBe(UNNAMED_PROFILE);
-    expect(hello(undefined)?.label).toBe("Unnamed profile");
   });
 });

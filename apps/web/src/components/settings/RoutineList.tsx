@@ -1,7 +1,7 @@
 import { renderRich } from "../../i18n/rich";
 import { useTx } from "../../i18n";
 /**
- * The list in Settings > Routines: every routine across the machines in scope,
+ * The list in Settings > Projects > Routines: every routine across the machines in scope,
  * with search, filters for machine, project, provider and state, and a choice
  * of grouping. Paused and finished routines fold into a collapsed tail.
  */
@@ -14,6 +14,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskId,
   resolveEnvironmentMachineKind,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   isAtomCommandInterrupted,
@@ -321,7 +322,7 @@ export function RoutineList({
           environmentId: environment.environmentId,
           machineLabel: environment.label,
           task,
-          projectLabel: project?.title ?? "Unknown project",
+          projectLabel: project ? projectDisplayTitle(project, project.title) : "Unknown project",
           providerKey: instanceId,
           providerLabel: source.providerLabels.get(instanceId)?.label ?? instanceId,
           providerIdentity: source.providerLabels.get(instanceId),

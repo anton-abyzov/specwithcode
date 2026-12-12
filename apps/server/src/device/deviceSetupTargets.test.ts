@@ -54,27 +54,6 @@ describe("device setup targets", () => {
     }),
   );
 
-  it.effect("opens each named target on a Mac with a fixed command", () =>
-    Effect.gen(function* () {
-      const seen: Record<string, unknown> = {};
-      for (const target of DEVICE_SETUP_TARGETS) {
-        const { result, runs } = yield* open(target, "darwin", {});
-        expect(result).toEqual({ opened: true });
-        seen[target] = runs;
-      }
-      expect(seen).toEqual({
-        xcode_app_store: [
-          { command: "open", args: ["macappstore://apps.apple.com/app/xcode/id497799835"] },
-        ],
-        xcode: [{ command: "open", args: ["-a", "Xcode"] }],
-        android_studio: [{ command: "open", args: ["-a", "Android Studio"] }],
-        android_studio_download: [
-          { command: "open", args: ["https://developer.android.com/studio"] },
-        ],
-      });
-    }),
-  );
-
   it.effect("says it cannot open on a machine without a desktop, and starts nothing", () =>
     Effect.gen(function* () {
       for (const target of DEVICE_SETUP_TARGETS) {

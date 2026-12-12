@@ -32,7 +32,9 @@ import {
   macArtifactAppBundle,
   windowsArtifactAppShortcut,
   type LauncherFile,
+  artifactAppsFolderName,
 } from "./ArtifactAppLaunchers.ts";
+import { isSameArtifactAppInstall } from "./ArtifactAppSource.ts";
 import {
   foldArtifactAppName,
   resolveArtifactAppName,
@@ -193,11 +195,11 @@ export function artifactAppAlreadyInstalledChoice(name: string): Electron.Messag
 }
 
 const UNCONFIRMED_LAUNCHER_FAILURE =
-  "This page's app could not be confirmed as the one SpecWithCode installed, so it was not opened. Try again; if it keeps failing, uninstall it and install it again.";
+  "This page's app could not be confirmed as the one Persi installed, so it was not opened. Try again; if it keeps failing, uninstall it and install it again.";
 
 /** The app another page installed under this name could not be confirmed, so it was not opened. */
 export function artifactAppOtherUnconfirmedFailure(name: string): string {
-  return `${name} could not be confirmed as the app SpecWithCode installed, so it was not opened. Install this page again and choose Install another copy, or uninstall ${name} from its own window.`;
+  return `${name} could not be confirmed as the app Persi installed, so it was not opened. Install this page again and choose Install another copy, or uninstall ${name} from its own window.`;
 }
 
 /** The app is installed and recorded, but the system or Electron did not open it. */
@@ -219,7 +221,7 @@ const SHORTCUT_HEADER = [
 const WINDOW_CHECK_INTERVAL = "100 millis";
 const WINDOW_CHECKS = 200;
 
-const GENERIC_FAILURE = "SpecWithCode could not install this page as an app. Try again.";
+const GENERIC_FAILURE = "Persi could not install this page as an app. Try again.";
 
 const installedTime = (app: DesktopArtifactApp) => {
   const time = Date.parse(app.installedAt);
@@ -274,7 +276,13 @@ function pathRules(platform: NodeJS.Platform): NodePath.PlatformPath {
 function withoutVolatileLines(entry: string): string {
   return entry
     .split("\n")
-    .filter((line) => !line.startsWith("Icon=") && !line.startsWith("StartupWMClass="))
+    .filter(
+      (line) =>
+        !line.startsWith("Icon=") &&
+        !line.startsWith("StartupWMClass=") &&
+        // Names the app, which entries written before the Persi name call otherwise.
+        !line.startsWith("Comment="),
+    )
     .join("\n");
 }
 
@@ -304,7 +312,7 @@ const make = Effect.gen(function* () {
       homeDir: context.folders.home,
       appDataDir: context.folders.appData,
       desktopDir: context.folders.desktop,
-      displayName: host.displayName,
+      appsFolderName: host.appsFolderName,
     });
 
   // What a new macOS launcher is built for now: the running app's shim, when it has one.
@@ -597,7 +605,7 @@ const make = Effect.gen(function* () {
 
   // A private staging folder beside the apps folder, so Finder never shows a half-written app.
   const stagingFolder = (location: { readonly folder: string }, installId: string) =>
-    rules.join(rules.dirname(location.folder), `.${host.displayName} Apps staging ${installId}`);
+    rules.join(rules.dirname(location.folder), `.${host.appsFolderName} staging ${installId}`);
 
   /**
    * Builds the bundle in `staging` and signs it. A shim bundle must be signed, and
@@ -668,7 +676,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(writeError("set-mode", directory)));
     }
     if (Option.isSome(location.shim)) {
-      // The hash covers the plist and the loader; SpecWithCode trusts only a process with it.
+      // The hash covers the plist and the loader; Persi trusts only a process with it.
       yield* host.codesign(stagedBundle);
       return { stagedBundle, cdHash: Option.some(yield* host.readCdHash(stagedBundle)) };
     }
@@ -884,7 +892,7 @@ const make = Effect.gen(function* () {
     });
 
   // A shim install opens by starting its app, so its window is the app's; a window
-  // opened here instead would stay SpecWithCode's.
+  // opened here instead would stay Persi's.
   const openInstall = Effect.fn("desktop.artifactApps.openInstall")(function* (
     installId: string,
     location: LauncherLocation,
@@ -941,9 +949,7 @@ const make = Effect.gen(function* () {
   });
 
   const sameInstall = (app: DesktopArtifactApp, input: DesktopArtifactAppInstallInput) =>
-    app.environmentId === input.environmentId &&
-    app.threadId === input.threadId &&
-    app.title === input.title;
+    isSameArtifactAppInstall(app, input);
 
   // Titles compare as their app names do: sanitized, then folded for case and look-alikes.
   const titleKey = (title: string) => foldArtifactAppName(sanitizeArtifactAppName(title));
@@ -1095,6 +1101,7 @@ const make = Effect.gen(function* () {
         attachmentId: input.attachmentId,
         title: input.title,
         installedAt: DateTime.formatIso(yield* DateTime.now),
+        ...(input.source === undefined ? {} : { source: input.source }),
       };
       // A launcher without a record opens nothing, so it is taken back when the record fails.
       yield* records
@@ -1155,7 +1162,7 @@ const make = Effect.gen(function* () {
             }).pipe(
               Effect.as(
                 failed(
-                  `The ${host.displayName} Apps folder is a link or a file, so the page was not installed.`,
+                  `The ${host.appsFolderName} folder is a link or a file, so the page was not installed.`,
                 ),
               ),
             ),

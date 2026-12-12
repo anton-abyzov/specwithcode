@@ -9,7 +9,7 @@ import { ConnectDevicesSectionView } from "../devices/ConnectDeviceViews";
 
 /**
  * Settings > Machines: who besides this app may use this machine over
- * SpecWithCode Connect, with any device waiting for a code (1327).
+ * Persi Connect, with any device waiting for a code (1327).
  */
 export function ConnectDevicesSection({ environmentId }: { environmentId: EnvironmentId }) {
   const supported = useDeviceApprovalSupported(environmentId);

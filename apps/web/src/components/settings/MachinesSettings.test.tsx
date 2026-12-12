@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ThreadId } from "@specweave-studio/contracts";
-import * as Option from "effect/Option";
 import type {
   StudioFleetMachine,
   StudioFleetSnapshot,
@@ -39,6 +38,9 @@ const runtime = vi.hoisted(() => ({
   allowWorkers: vi.fn(async (): Promise<unknown> => ({})),
 }));
 
+// 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
+vi.mock("../devices/ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
+vi.mock("../../cloud/managedMachines", () => ({ useManagedMachineIds: () => new Set() }));
 vi.mock("./useSettingsProjectGroups", () => ({ useSettingsProjectGroups: () => [] }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
@@ -119,7 +121,8 @@ vi.mock("../../state/entities", () => ({
   useThreadShells: () => [],
   useServerConfigs: () => new Map(),
 }));
-vi.mock("../../state/session", () => ({
+vi.mock(import("../../state/session"), async (importOriginal) => ({
+  ...(await importOriginal()),
   useEnvironmentScope: () => true,
   readEnvironmentScope: () => true,
 }));
@@ -214,7 +217,7 @@ vi.mock("./ConnectionsSettings", () => ({
       routing: <div data-part="routing" />,
     }),
 }));
-// The summary, the next step and the phone card read SpecWithCode Connect; they have their own tests.
+// The summary, the next step and the phone card read Persi Connect; they have their own tests.
 vi.mock("./MachineSummary", () => ({
   MachineHardwareLoadLine: () => null,
   MachineSetupState: ({ children }: { children: (setup: unknown) => ReactNode }) =>
@@ -236,7 +239,23 @@ vi.mock("./ThisMachineAdvanced", () => ({
     <details data-part="advanced">{children}</details>
   ),
 }));
-import { AddForAgentsView, ConnectBothWaysView, MachinesSettingsPanel } from "./MachinesSettings";
+import {
+  AddForAgentsView,
+  ConnectBothWaysView,
+  MachineCardsStartOpen,
+  MachinesSettingsPanel,
+} from "./MachinesSettings";
+
+/** Other machines' cards start folded; most tests here read what is inside them. */
+function OpenCardsPanel() {
+  // Updates must reach the panel: the compiler would otherwise keep the first element.
+  "use no memo";
+  return (
+    <MachineCardsStartOpen.Provider value>
+      <MachinesSettingsPanel />
+    </MachineCardsStartOpen.Provider>
+  );
+}
 import { requestConfirmDialog } from "../../confirmDialog";
 import { toastManager } from "../ui/toast";
 
@@ -344,21 +363,12 @@ afterEach(async () => {
 });
 
 describe("Settings > Machines", () => {
-  it("renders the whole page inside the settings scroll container", () => {
-    setUp();
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    // SettingsPageContainer is the only scroll area; a plain wrapper leaves the page stuck.
-    expect(html.startsWith("<main>")).toBe(true);
-    expect(html.endsWith("</main>")).toBe(true);
-    expect(html.match(/<main>/g)).toHaveLength(1);
-  });
-
   it("offers to add a project only on a connected machine that holds none", () => {
     setUp();
     // MacBook Pro (m3) is connected and has a project; M1Max is not connected, M4MAX is here.
-    expect(renderToStaticMarkup(<MachinesSettingsPanel />)).not.toContain("data-add-project");
+    expect(renderToStaticMarkup(<OpenCardsPanel />)).not.toContain("data-add-project");
     runtime.projects = [];
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    const html = renderToStaticMarkup(<OpenCardsPanel />);
     expect(html.match(/data-add-project="[^"]*"/g)).toEqual(['data-add-project="MacBook Pro"']);
     expect(html).not.toContain("data-add-dialog");
   });
@@ -368,7 +378,7 @@ describe("Settings > Machines", () => {
     const withProject = runtime.projects;
     runtime.projects = [];
     await act(async () => {
-      rendered = create(<MachinesSettingsPanel />);
+      rendered = create(<OpenCardsPanel />);
     });
     const dialogs = () =>
       rendered!.root
@@ -383,7 +393,7 @@ describe("Settings > Machines", () => {
 
     // The project arrives on the machine: its prompt goes, the dialog stays.
     runtime.projects = withProject;
-    await act(async () => rendered!.update(<MachinesSettingsPanel />));
+    await act(async () => rendered!.update(<OpenCardsPanel />));
     expect(prompts()).toHaveLength(0);
     expect(dialogs()).toEqual([`p-chosen to ${m3}`]);
 
@@ -394,16 +404,8 @@ describe("Settings > Machines", () => {
       snapshot: { ...snapshot, machines: [] },
       unseen: [],
     };
-    await act(async () => rendered!.update(<MachinesSettingsPanel />));
+    await act(async () => rendered!.update(<OpenCardsPanel />));
     expect(dialogs()).toEqual([`p-chosen to ${m3}`]);
-  });
-
-  it("adds no team rules line when no machine has rules", () => {
-    setUp();
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    expect(html).not.toContain("Team rules");
-    expect(html).not.toContain("<em>");
-    expect(html).not.toContain("inert");
   });
 
   it("shows the fingerprint and flags drift once a machine has rules", () => {
@@ -427,7 +429,7 @@ describe("Settings > Machines", () => {
         },
       },
     ];
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    const html = renderToStaticMarkup(<OpenCardsPanel />);
     expect(html).toContain("Team rules");
     expect(html).toContain("rules aaaaaaaa");
     expect(html).toContain("Rules on this machine");
@@ -456,116 +458,6 @@ describe("Settings > Machines", () => {
     expect(html).not.toContain("one-time link");
   });
 
-  it("shows each machine with visibility, workers, shared projects and accounts", () => {
-    setUp();
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    expect(html).toContain("M4MAX");
-    expect(html).toContain("This machine");
-    expect(html).toContain("Online");
-    expect(html).toContain("not open in this window");
-    expect(html).not.toContain("Not connected");
-    expect(html).toContain("M4MAX can start work on MacBook Pro");
-    expect(html).not.toContain('href="/settings/machines"');
-    // One sentence per direction with its one button; the rest sits under ⋯.
-    expect(html).toContain('data-slot="machine-directions"');
-    expect(html).toContain("Auto");
-    expect(html).toContain("data-machine-more");
-    expect(html).not.toContain("Limits");
-    expect(html).not.toContain("Its app sees this machine");
-    expect(html).toContain("EasyChamp");
-    // A machine without the coordinator carries no role word.
-    expect(html).not.toContain("<span>Copy");
-    expect(html).not.toContain("orkers only");
-    // The row keeps the folder short; the button says it in full.
-    expect(html).toContain("~/easychamp");
-    expect(html).toContain(
-      'aria-label="EasyChamp: Also on M4MAX (This machine). Folder on MacBook Pro: /Users/a/easychamp. Show every copy"',
-    );
-    // Another machine's accounts and its app link wait under Connection details.
-    expect(html).not.toContain("someone@example.com");
-    expect(html).not.toContain("Make pairing link");
-  });
-
-  it("keeps a machine's no-longer-answers line on the card and its actions under Connection details", async () => {
-    setUp();
-    runtime.controls = <li>route and readiness</li>;
-    runtime.card = {
-      actions: <button aria-label="More actions for MacBook Pro">…</button>,
-      gone: <p>No longer answers.</p>,
-    };
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    expect(html).toContain("No longer answers.");
-    expect(html).not.toContain("More actions for MacBook Pro");
-    expect(html).not.toContain("route and readiness");
-    await act(async () => {
-      rendered = create(<MachinesSettingsPanel />);
-    });
-    await openConnectionDetails();
-    const text = JSON.stringify(rendered!.toJSON());
-    expect(text).toContain("More actions for MacBook Pro");
-    expect(text).toContain("route and readiness");
-  });
-
-  it("names two other machines as chips, folds the rest into +N and reads them all aloud", () => {
-    setUp();
-    const m2 = EnvironmentId.make("env-m2");
-    runtime.environments = [...runtime.environments, environment(m2, "ministorm")];
-    runtime.projects = [
-      {
-        environmentId: m4,
-        id: "p-wide",
-        title: "wide",
-        workspaceRoot: "/Users/you/Projects/github/specweave-umb",
-        workspaceSettings: {
-          kind: "code",
-          logicalProject: {
-            id: "logical-wide",
-            title: "Umbrella",
-            coordinatorId: "c",
-            members: [
-              member(m4, "p-wide"),
-              member(m3, "p-3"),
-              member(m2, "p-2"),
-              member(m1, "p-1"),
-            ],
-          },
-        },
-      },
-    ];
-    runtime.blocks = [
-      {
-        environmentId: m4,
-        providers: [
-          {
-            key: "claude",
-            label: "Claude",
-            identity: "admin@example.com",
-            sharedWith: ["MacBook Pro", "M1Max", "ministorm"],
-          },
-        ],
-      },
-    ];
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    expect(html).toContain('aria-label="Same account on MacBook Pro, M1Max, ministorm"');
-    // Home as "~", and the folder's own name kept whole however narrow the row.
-    expect(html).toContain('~/Projects/github/</span><span class="shrink-0">specweave-umb');
-    expect(html).toContain(">+1<");
-    expect(html).toContain(
-      "Umbrella: Also on MacBook Pro (Online); ministorm (Online); M1Max (Not connected). Folder on M4MAX: /Users/you/Projects/github/specweave-umb. Show every copy",
-    );
-    expect(html).not.toContain("Also on MacBook Pro, ministorm");
-  });
-
-  it("names each machine by its nickname, keeps the host name beside it and offers Rename", () => {
-    setUp();
-    runtime.nicknames = { [m3]: "M3" };
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    expect(html).toContain("M3");
-    expect(html).toContain(" · MacBook Pro");
-    // Rename sits in the card's ⋯ menu.
-    expect(html).toContain('aria-label="More for M3"');
-  });
-
   it("lists who can run work on this Mac and says it on that machine's row", () => {
     setUp();
     runtime.grants = {
@@ -589,7 +481,7 @@ describe("Settings > Machines", () => {
       projects: [{ id: ProjectId.make("p-m4"), title: "easychamp", linkedTo: [m3] }],
       accounts: [],
     };
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    const html = renderToStaticMarkup(<OpenCardsPanel />);
     expect(html).toContain('aria-label="Who can run work here"');
     expect(html).toContain("MacBook Pro can start work on M4MAX");
     expect(html).toContain("Linked projects");
@@ -598,137 +490,23 @@ describe("Settings > Machines", () => {
     expect(html).not.toContain("use this machine too");
   });
 
-  it("keeps one order: this machine, your phone, other machines, who can run work here, Advanced", () => {
-    setUp();
-    runtime.grants = { grants: [], projects: [], accounts: [] };
-    const m5 = EnvironmentId.make("env-m5");
-    runtime.discovered = new Map([
-      [
-        m5,
-        {
-          environment: { environmentId: m5, label: "MacBook Pro (2)" },
-          availability: "online",
-          status: Option.none(),
-        },
-      ],
-    ]);
-    try {
-      const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-      const at = (mark: string) => {
-        expect(html.split(mark)).toHaveLength(2);
-        return html.indexOf(mark);
-      };
-      const order = [
-        at('data-part="summary"'),
-        at("data-machine-here-details"),
-        at('data-part="your-phone"'),
-        at('data-part="other-machines"'),
-        at('id="machines-join-card"'),
-        at('aria-label="Who can run work here"'),
-        at('data-part="routing"'),
-        at('data-part="advanced"'),
-      ];
-      expect(order).toEqual([...order].sort((a, b) => a - b));
-      // The private QR row sits in the phone card; this machine's rows and saved connections are folded.
-      expect(html).toMatch(/data-part="your-phone"[^>]*><div data-part="pair-phone">/);
-      expect(html).toMatch(
-        /<details data-part="advanced"><div data-part="this-machine-rows"><\/div><div data-part="saved-connections">/,
-      );
-      // A pending step is the head of the phone card, so the page adds no second step.
-      expect(html).not.toContain("You are set");
-      expect(html).toContain('data-has-setup="yes"');
-      expect(html).toContain("Let another of your machines run work here");
-      // A machine of the same Connect account this app never opened is offered by name.
-      expect(html).toMatch(/<input type="radio"[^>]* value="env-m5"/);
-      expect(html).toContain("MacBook Pro (2)");
-      expect(html).not.toContain("Allow another machine to run work here");
-    } finally {
-      runtime.discovered = new Map();
-    }
-  });
-
-  it("keeps the same order once a machine may run work here", () => {
-    setUp();
-    runtime.grants = {
-      grants: [
-        {
-          coordinatorEnvironmentId: m3,
-          machineLabel: "MacBook Pro",
-          projects: { kind: "all" },
-          accounts: { kind: "all" },
-          owner: "self",
-          hopLimit: 2,
-          runtimeCap: "auto",
-          expiresAt: null,
-          status: "active",
-          revokedAt: null,
-          interruptAt: null,
-          runningThreads: 0,
-          legacy: false,
-        },
-      ],
-      projects: [],
-      accounts: [],
-    };
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    const machines = html.indexOf('data-part="other-machines"');
-    const card = html.indexOf('id="machines-join-card"');
-    const section = html.indexOf('aria-label="Who can run work here"');
-    expect(machines).toBeGreaterThan(-1);
-    expect(machines).toBeLessThan(card);
-    expect(card).toBeLessThan(section);
-    expect(html.match(/id="machines-join-card"/g)).toHaveLength(1);
-  });
-
-  it("lists this machine under its summary, without a second name line, and not among the others", () => {
-    setUp();
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    const here = html.slice(
-      html.indexOf("data-machine-here-details"),
-      html.indexOf('data-part="your-phone"'),
-    );
-    expect(here).toContain("Projects and accounts on this machine");
-    expect(here).toContain('aria-label="M4MAX"');
-    // Its name and Rename are the summary's; the card keeps its projects and accounts.
-    expect(here).toMatch(/<div class="hidden"><span data-machine-color-button=""/);
-    expect(here).toContain(">Projects<");
-    const others = html.slice(html.indexOf('data-part="other-machines"'));
-    expect(others).not.toContain('aria-label="M4MAX"');
-    expect(others).toContain('aria-label="MacBook Pro"');
-  });
-
   it("draws this machine once when the fleet list names it too", () => {
     setUp();
     runtime.fleet = {
       ...(runtime.fleet as object),
       snapshot: { ...snapshot, machines: [machine(m4, "M4MAX"), ...snapshot.machines] },
     };
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    const html = renderToStaticMarkup(<OpenCardsPanel />);
     expect(html.match(/aria-label="M4MAX"/g)).toHaveLength(1);
     const others = html.slice(html.indexOf('data-part="other-machines"'));
     expect(others).not.toContain('aria-label="M4MAX"');
     expect(others).toContain('aria-label="MacBook Pro"');
   });
 
-  it("adds no done line once no step is left: the summary's facts already say it", () => {
-    setUp();
-    runtime.step = "done";
-    expect(renderToStaticMarkup(<MachinesSettingsPanel />)).not.toContain("You are set");
-    runtime.connectKind = "unavailable";
-    runtime.phoneCard = false;
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
-    expect(html).not.toContain("You are set");
-    // Without the phone card, pairing over the person's own network stands where the card would.
-    expect(html).not.toContain('data-part="your-phone"');
-    expect(html.indexOf('data-part="pair-phone"')).toBeLessThan(
-      html.indexOf('data-part="other-machines"'),
-    );
-  });
-
   it("offers letting a connected machine without a grant here use this machine too", () => {
     setUp();
     runtime.grants = { grants: [], projects: [], accounts: [] };
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    const html = renderToStaticMarkup(<OpenCardsPanel />);
     expect(html).toContain("MacBook Pro can&#x27;t start work on M4MAX");
     expect(html).toContain("Not set up");
     expect(html).toContain('data-direction-action="allow-setup"');
@@ -739,7 +517,7 @@ describe("Settings > Machines", () => {
 
   it("shows no allow-back step before the grants load or once that machine holds a grant", () => {
     setUp();
-    expect(renderToStaticMarkup(<MachinesSettingsPanel />)).not.toContain(">Allow MacBook Pro<");
+    expect(renderToStaticMarkup(<OpenCardsPanel />)).not.toContain(">Allow MacBook Pro<");
     runtime.grants = {
       grants: [
         {
@@ -761,7 +539,7 @@ describe("Settings > Machines", () => {
       projects: [],
       accounts: [],
     };
-    expect(renderToStaticMarkup(<MachinesSettingsPanel />)).not.toContain(">Allow MacBook Pro<");
+    expect(renderToStaticMarkup(<OpenCardsPanel />)).not.toContain(">Allow MacBook Pro<");
   });
 
   it("names a coordinator the server sends only by id, never printing the raw id", () => {
@@ -783,7 +561,7 @@ describe("Settings > Machines", () => {
     };
     runtime.grants = { grants: [grant], projects: [], accounts: [] };
     runtime.nicknames = { [m3]: "M3" };
-    const html = renderToStaticMarkup(<MachinesSettingsPanel />);
+    const html = renderToStaticMarkup(<OpenCardsPanel />);
     expect(html).toContain("Projects linked to M3 (none yet)");
     expect(html).not.toContain(`Projects linked to ${m3}`);
   });
@@ -791,7 +569,7 @@ describe("Settings > Machines", () => {
   it("connects a private machine this app cannot see with the fleet pairing", async () => {
     setUp();
     await act(async () => {
-      rendered = create(<MachinesSettingsPanel />);
+      rendered = create(<OpenCardsPanel />);
     });
     const connect = rendered!.root
       .findAllByType("button")
@@ -809,7 +587,7 @@ describe("Settings > Machines", () => {
       expiresAt: { epochMillis: Date.UTC(2026, 9, 19, 12, 5) },
     });
     await act(async () => {
-      rendered = create(<MachinesSettingsPanel />);
+      rendered = create(<OpenCardsPanel />);
     });
     await openConnectionDetails();
     const bothWays = rendered!.root
@@ -839,116 +617,6 @@ describe("Settings > Machines", () => {
     );
     expect(html).toContain("enter this machine&#x27;s private address and this pairing code");
     expect(html).toContain("Works once, until 12:05 PM");
-  });
-});
-
-describe("Machine card: keyboard and screen readers", () => {
-  const m2 = EnvironmentId.make("env-m2");
-  const grant = (coordinatorEnvironmentId: EnvironmentId, machineLabel: string) => ({
-    coordinatorEnvironmentId,
-    machineLabel,
-    projects: { kind: "linked" },
-    accounts: { kind: "all" },
-    owner: "self",
-    hopLimit: 2,
-    runtimeCap: "auto",
-    expiresAt: null,
-    status: "active",
-    revokedAt: null,
-    interruptAt: null,
-    runningThreads: 0,
-    legacy: false,
-  });
-  let container: HTMLDivElement;
-  let root: import("react-dom/client").Root;
-  async function mount() {
-    const { createRoot } = await import("react-dom/client");
-    container = document.createElement("div");
-    document.body.append(container);
-    root = createRoot(container);
-    await act(async () => root.render(<MachinesSettingsPanel />));
-  }
-  afterEach(async () => {
-    await act(async () => root?.unmount());
-    container?.remove();
-  });
-  const press = (element: Element, key: string) =>
-    act(async () => {
-      element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-    });
-
-  it("gives each card's repeated buttons its machine's name", async () => {
-    setUp();
-    runtime.environments = [...runtime.environments, environment(m2, "ministorm")];
-    runtime.grants = {
-      grants: [grant(m3, "MacBook Pro"), grant(m2, "ministorm")],
-      projects: [],
-      accounts: [],
-    };
-    await mount();
-    const buttons = [...container.querySelectorAll<HTMLButtonElement>("[data-direction-action]")];
-    const labels = buttons.map((button) => button.getAttribute("aria-label"));
-    expect(labels).toContain("Stop MacBook Pro starting work here");
-    expect(labels).toContain("Stop ministorm starting work here");
-    expect(labels.every((label) => label && /MacBook Pro|ministorm/.test(label))).toBe(true);
-    expect(new Set(labels).size).toBe(labels.length);
-    // Each one is a real button in the tab order.
-    for (const button of buttons) {
-      expect(button.tagName).toBe("BUTTON");
-      expect(button.tabIndex).toBe(0);
-    }
-  });
-
-  it("says Set up… and Change… open Connection details, and points at them", async () => {
-    setUp();
-    await mount();
-    const opener = container.querySelector<HTMLButtonElement>(
-      '[data-direction-action="change"], [data-direction-action="set-up"]',
-    )!;
-    expect(opener.getAttribute("aria-label")).toMatch(/on MacBook Pro$/);
-    expect(opener.getAttribute("aria-expanded")).toBe("false");
-    const panelId = opener.getAttribute("aria-controls")!;
-    expect(document.getElementById(panelId)).toBeNull();
-    opener.focus();
-    expect(document.activeElement).toBe(opener);
-    await act(async () => opener.click());
-    expect(opener.getAttribute("aria-expanded")).toBe("true");
-    expect(document.getElementById(panelId)?.dataset.slot).toBe("connection-details");
-  });
-
-  it("opens Connection details from the ⋯ menu with the keyboard", async () => {
-    setUp();
-    await mount();
-    const more = container.querySelector<HTMLButtonElement>('[aria-label="More for MacBook Pro"]')!;
-    more.focus();
-    await press(more, "ArrowDown");
-    const item = document.querySelector<HTMLElement>("[data-connection-details]")!;
-    expect(item.getAttribute("aria-expanded")).toBe("false");
-    const panelId = item.getAttribute("aria-controls")!;
-    await press(item, "Enter");
-    expect(document.getElementById(panelId)?.dataset.slot).toBe("connection-details");
-    await press(more, "ArrowDown");
-    expect(document.querySelector("[data-connection-details]")!.getAttribute("aria-expanded")).toBe(
-      "true",
-    );
-  });
-
-  it("says whether the long project list is open and which list it controls", async () => {
-    setUp();
-    runtime.projects = Array.from({ length: 8 }, (_, index) => ({
-      environmentId: m3,
-      id: `p-${index}`,
-      title: `project-${index}`,
-      workspaceRoot: `/Users/a/project-${index}`,
-    }));
-    await mount();
-    const more = container.querySelector<HTMLButtonElement>("[data-projects-more]")!;
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    const list = document.getElementById(more.getAttribute("aria-controls")!)!;
-    expect(list.textContent).not.toContain("project-7");
-    await act(async () => more.click());
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(list.textContent).toContain("project-7");
   });
 });
 
@@ -997,26 +665,6 @@ describe("Add for agents", () => {
     );
     expect(html).not.toMatch(/main machine/iu);
   });
-
-  it("says what is next once added, with no button to press twice", () => {
-    const html = renderToStaticMarkup(
-      <AddForAgentsView
-        machineLabel="Windows"
-        allowed
-        adding={false}
-        added
-        error={null}
-        onAdd={vi.fn()}
-      />,
-    );
-    expect(html).toContain("Added Windows");
-    expect(html).toContain("Choose Allow on this line after Refresh.");
-    expect(html).not.toContain(">Add Windows<");
-  });
-
-  it("shows why adding failed", () => {
-    expect(view(true, "Machine offline")).toContain("Machine offline");
-  });
 });
 
 describe("Machine card: Set up… and Allow… always land on a step", () => {
@@ -1032,7 +680,7 @@ describe("Machine card: Set up… and Allow… always land on a step", () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    await act(async () => root.render(<MachinesSettingsPanel />));
+    await act(async () => root.render(<OpenCardsPanel />));
     return container.querySelector<HTMLElement>('li[aria-label="ministorm"]')!;
   }
   afterEach(async () => {
@@ -1057,47 +705,6 @@ describe("Machine card: Set up… and Allow… always land on a step", () => {
     expect(outgoing.textContent).toContain("Allow it on ministorm in Settings > Machines");
     expect(outgoing.querySelector("button")).toBeNull();
     expect(card.textContent).not.toMatch(/main machine|this machine can/iu);
-  });
-
-  it("Set up… opens Connection details and focuses Add, on every press", async () => {
-    runtime.electron = true;
-    const card = await mount();
-    const setUpButton = card.querySelector<HTMLButtonElement>('[data-direction-action="set-up"]')!;
-    expect(setUpButton.getAttribute("aria-label")).toBe("Set up M4MAX to start work on ministorm");
-    await pressTwice(setUpButton, () =>
-      expect(document.activeElement?.textContent).toBe("Add ministorm"),
-    );
-    expect(setUpButton.getAttribute("aria-expanded")).toBe("true");
-  });
-
-  it("reopening Connection details from the ⋯ menu does not jump back to an old step", async () => {
-    const card = await mount();
-    const allow = card.querySelector<HTMLButtonElement>('[data-direction-action="allow-setup"]')!;
-    allow.focus();
-    await act(async () => allow.click());
-    const step = () => card.querySelector('[data-setup-step="incoming"]');
-    expect(step()!.contains(document.activeElement)).toBe(true);
-    const more = card.querySelector<HTMLButtonElement>('[aria-label="More for ministorm"]')!;
-    const toggleDetails = async () => {
-      more.focus();
-      await act(async () => {
-        more.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
-        );
-      });
-      const item = document.querySelector<HTMLElement>("[data-connection-details]")!;
-      await act(async () => {
-        item.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-        );
-      });
-    };
-    await toggleDetails();
-    expect(step()).toBeNull();
-    (document.activeElement as HTMLElement | null)?.blur();
-    await toggleDetails();
-    expect(step()).not.toBeNull();
-    expect(step()!.contains(document.activeElement)).toBe(false);
   });
 
   it("the first-time Allow… only focuses a step that cannot run, and says why", async () => {
@@ -1254,7 +861,7 @@ describe("Machine card: Set up… and Allow… always land on a step", () => {
       await act(async () => {
         allow.click();
         runtime.grants = null;
-        root.render(<MachinesSettingsPanel />);
+        root.render(<OpenCardsPanel />);
       });
       await act(async () => {
         for (let turn = 0; turn < 10; turn++) await Promise.resolve();

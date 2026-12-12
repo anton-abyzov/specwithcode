@@ -1,7 +1,7 @@
 /**
  * Synthetic design-system data for component tests and the headless fixture
- * in apps/web/tests/design-systems; only tests import it. Weave is modelled
- * on SpecWithCode's own tokens; "Acme UI" is an invented React kit. Nothing
+ * in a removed fixture; only tests import it. Weave is modelled
+ * on Persi's own tokens; "Acme UI" is an invented React kit. Nothing
  * here is read from any real project.
  */
 import type {

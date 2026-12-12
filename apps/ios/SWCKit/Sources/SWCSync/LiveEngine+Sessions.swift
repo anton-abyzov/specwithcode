@@ -65,7 +65,7 @@ final class SessionController {
 
   var environmentId: String { target.environmentId }
 
-  /// Percy or a project: the session shows a coordinator thread.
+  /// Persi or a project: the session shows a coordinator thread.
   var isCoordinator: Bool {
     if case .thread = target { return false }
     return true
@@ -619,6 +619,24 @@ extension LiveEngine {
     }
   }
 
+  public func analyzeRecording(_ data: Data, mime: String, on target: ChatTarget, consent: Bool) async throws -> (answer: String, request: String) {
+    guard consent, let entry = machines[target.environmentId] else { throw TransportError.closed }
+    let video = mime.hasPrefix("video/")
+    let payload: JSONValue = .object([
+      "type": .string(video ? "video" : "audio"), "consent": .bool(consent),
+      "name": .string(video ? "memo.mov" : "memo.m4a"),
+      "mimeType": .string(mime), "sizeBytes": .number(Double(data.count)),
+    ])
+    let ticket = try await withRetry(entry.environmentId) { socket in
+      try await Self.decode(AttachmentUploadTicket.self, from: socket.call(tag: RpcMethod.attachmentsCreateUploadUrl.rawValue, payload: payload))
+    }
+    try Task.checkCancellation()
+    let response = try await entry.connection.uploadSigned(data, contentType: mime, relativeURL: ticket.relativeUrl)
+    struct MemoResult: Decodable { let answer: String; let request: String }
+    let result = try JSONDecoder().decode(MemoResult.self, from: response)
+    return (result.answer, result.request)
+  }
+
   /// Stages each image on the machine. A send claims the pending IDs into its thread;
   /// abandoned uploads expire on the machine.
   func upload(_ images: [OutgoingImage], to entry: MachineEntry) async throws -> [ChatAttachment] {
@@ -726,6 +744,13 @@ extension LiveEngine {
     guard let runId else { throw SyncError.nothingRunning }
     let command = OrchestrationCommand.runInterrupt(RunInterruptCommand(commandId: Self.newId(), threadId: threadId, runId: runId, holdQueue: true))
     try await dispatch(command, on: target.environmentId)
+  }
+
+  public func answerQuestions(_ answers: [String: UserInputAnswer], requestId: String, in target: ChatTarget) async throws {
+    guard let entry = machines[target.environmentId], let threadId = threadId(for: target, entry: entry) else { throw SyncError.requestGone }
+    guard entry.canOperate else { throw SyncError.sendBlocked(Self.readOnlyReason) }
+    let response = RuntimeRequestRespondCommand(commandId: Self.newId(), threadId: threadId, requestId: requestId, answers: answers)
+    try await dispatch(.runtimeRequestRespond(response), on: target.environmentId)
   }
 
   public func respond(to requestId: String, in target: ChatTarget, decision: ApprovalDecision) async throws {

@@ -12,7 +12,12 @@ const ManagedRelayAccessTokenCacheEntrySchema = Schema.Struct({
   relayUrl: Schema.String,
   thumbprint: Schema.String,
   scopes: Schema.Array(
-    Schema.Literals(["environment:connect", "environment:status", "mobile:registration"]),
+    Schema.Literals([
+      "environment:connect",
+      "environment:status",
+      "mobile:registration",
+      "voice:converse",
+    ]),
   ),
   accessToken: Schema.String,
   expiresAtMillis: Schema.Number,

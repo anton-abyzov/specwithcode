@@ -1,7 +1,12 @@
+import { checkPayment, PAYMENT_PROBE } from "../paymentApproval.ts";
+import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import { normalizePreviewUrl } from "@specweave-studio/shared/preview";
+import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import {
+  OrchestratorMcpFailure,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PREVIEW_RECORDING_STOP_TIMEOUT_MS,
   PreviewAutomationRecordingTransferError,
@@ -59,12 +64,57 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   tabId?: PreviewTabId,
 ): Effect.fn.Return<
   { result: A; toolIcon?: ToolActivityIcon },
-  import("@specweave-studio/contracts").PreviewAutomationError,
-  McpInvocationContext.McpInvocationContext | PreviewAutomationBroker.PreviewAutomationBroker
+  import("@specweave-studio/contracts").PreviewAutomationError | OrchestratorMcpFailure,
+  | McpInvocationContext.McpInvocationContext
+  | PreviewAutomationBroker.PreviewAutomationBroker
+  | ThreadManagement.ThreadManagementService
 > {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   let targetTabId = tabId;
+  if (["click", "press", "type", "evaluate"].includes(operation)) {
+    if (targetTabId === undefined) {
+      const status = yield* broker.invoke<PreviewAutomationStatus>({
+        scope,
+        operation: "status",
+        input: {},
+        updateCurrentTab: false,
+      });
+      // Pinning the latest tab would turn an implicit choice into an explicit
+      // one and defeat the browser's multi-tab ownership guard.
+      if ((status?.tabs?.length ?? 0) > 1)
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "Multiple tabs belong to this agent session. Pass a tabId from preview_open or preview_status tabs.",
+        });
+      targetTabId = status?.tabId ?? undefined;
+    }
+    if (targetTabId === undefined)
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "No active preview tab was found. Call preview_open first.",
+      });
+    const page = yield* broker
+      .invoke<unknown>({
+        scope,
+        operation: "evaluate",
+        input: { expression: PAYMENT_PROBE },
+        tabId: targetTabId,
+        updateCurrentTab: false,
+      })
+      .pipe(
+        Effect.catch((error) =>
+          error._tag === "PreviewAutomationExecutionError" ||
+          error._tag === "PreviewAutomationTimeoutError" ||
+          error._tag === "PreviewAutomationMalformedResponseError" ||
+          error._tag === "PreviewAutomationResultTooLargeError"
+            ? Effect.succeed(null)
+            : Effect.fail(error),
+        ),
+      );
+    yield* checkPayment(scope, page, "preview_" + operation, String(targetTabId), input);
+  }
   const result = yield* broker.invoke<A>({
     onTargetTab: (resolvedTabId) => {
       targetTabId = resolvedTabId;
@@ -73,7 +123,7 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
     operation,
     input,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    ...(tabId === undefined ? {} : { tabId }),
+    ...(targetTabId === undefined ? {} : { tabId: targetTabId }),
   });
   if (["status", "open", "navigate", "snapshot"].includes(operation)) return { result };
   const statusTabId =
@@ -98,6 +148,32 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   };
 });
 
+export function previewLinkCheck(
+  operation: PreviewAutomationOperation,
+  input: Record<string, unknown>,
+) {
+  if (operation !== "open" && operation !== "navigate") return {};
+  const target = input.target;
+  const raw =
+    input.url ??
+    (target &&
+    typeof target === "object" &&
+    "kind" in target &&
+    target.kind === "url" &&
+    "url" in target
+      ? target.url
+      : undefined);
+  if (typeof raw !== "string") return {};
+  let url: string;
+  try {
+    url = normalizePreviewUrl(raw);
+  } catch {
+    // Leave invalid input to the browser's existing validation.
+    return namedLinkCheck(raw);
+  }
+  return namedLinkCheck(url);
+}
+
 const invokeTargeted = <A extends object>(
   operation: PreviewAutomationOperation,
   input: {
@@ -106,10 +182,12 @@ const invokeTargeted = <A extends object>(
   },
   timeoutMs?: number,
 ) => {
+  const check = previewLinkCheck(operation, input);
   const { tabId, ...operationInput } = input;
   return invoke<A>(operation, operationInput, timeoutMs, tabId).pipe(
     Effect.map(({ result, toolIcon }) => ({
       ...result,
+      ...check,
       ...(toolIcon ? { toolIcon } : {}),
     })),
   );
@@ -270,3 +348,5 @@ export const layerStandard = McpToolAccess.toWorkerLayer(PreviewStandardToolkit,
 export const layerSnapshot = McpToolAccess.toWorkerLayer(PreviewSnapshotToolkit, {
   preview_snapshot,
 });
+
+export { invoke as invokePreview };

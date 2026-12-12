@@ -7,12 +7,10 @@ import {
   compactThreadPlan,
   deriveThreadPlanView,
   describeThreadPlan,
-  displayFolder,
   incrementNumber,
   incrementPlanSteps,
   isDocumentPath,
   isExternalStepLink,
-  BINDING_LABELS,
 } from "./threadPlanProgress";
 
 function increment(overrides: Partial<ThreadIncrementProgress> = {}): ThreadIncrementProgress {
@@ -104,10 +102,6 @@ describe("deriveThreadPlanView", () => {
     const view = deriveThreadPlanView({ increment: unreadable, todoSteps: todo })!;
     expect(view).toMatchObject({ source: "todo", completed: 1, total: 3, current: "Write" });
     expect(view.increment).toBe(unreadable);
-  });
-
-  it("is null with neither", () => {
-    expect(deriveThreadPlanView({ increment: null, todoSteps: [] })).toBeNull();
   });
 
   it("shows a card for a thread that changed code without a plan, flagged unplanned", () => {
@@ -246,14 +240,6 @@ describe("acceptance criteria on the compact plan", () => {
   });
 });
 
-describe("displayFolder", () => {
-  it("abbreviates home folders", () => {
-    expect(displayFolder("/Users/anton/Projects/x")).toBe("~/Projects/x");
-    expect(displayFolder("/home/dev")).toBe("~");
-    expect(displayFolder("/srv/repo")).toBe("/srv/repo");
-  });
-});
-
 describe("card lines and links", () => {
   const carded = increment({
     tasks: [
@@ -319,11 +305,6 @@ describe("card lines and links", () => {
   it("tells browser links from host paths", () => {
     expect(isExternalStepLink("https://claude.ai/artifact/abc")).toBe(true);
     expect(isExternalStepLink("/repo/.specweave/increments/x/reports/a.txt")).toBe(false);
-  });
-
-  it("labels branch and claim binding", () => {
-    expect(BINDING_LABELS.branch).toBe("bound by its increment branch");
-    expect(BINDING_LABELS.claim).toBe("bound by SpecWeave for this thread");
   });
 
   it("sends files to the viewer and folders to the editor", () => {

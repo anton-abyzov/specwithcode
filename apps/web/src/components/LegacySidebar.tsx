@@ -2967,7 +2967,7 @@ interface SidebarProjectsContentProps {
   suppressProjectClickForContextMenuRef: React.RefObject<boolean>;
   attachProjectListAutoAnimateRef: (node: HTMLElement | null) => void;
   projectsLength: number;
-  /** Percy's own links above the Projects list. */
+  /** Persi's own links above the Projects list. */
   assistantLinks: readonly LegacySidebarAssistantLink[];
 }
 
@@ -3229,7 +3229,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
 
 export default function LegacySidebar() {
   const allProjects = useSidebarProjects(useProjects());
-  // A hidden personal assistant (Settings → General) is left out of the list.
+  // A hidden personal assistant (Settings → Persi) is left out of the list.
   const aideEnabled = useAideEnabled();
   const projects = useMemo(
     () => visibleWithAide(allProjects, aideEnabled),

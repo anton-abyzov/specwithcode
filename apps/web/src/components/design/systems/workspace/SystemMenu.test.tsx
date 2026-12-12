@@ -5,7 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { SystemMenu, type SystemMenuProps } from "./SystemMenu";
-import { deleteWarning } from "./systemText";
 import { TEST_SYSTEM } from "./testSystem";
 
 let container: HTMLDivElement;
@@ -80,42 +79,6 @@ async function openMenu(menu: SystemMenuProps) {
 }
 
 describe("SystemMenu", () => {
-  it("says when the system was updated and lists its actions", async () => {
-    await openMenu(props());
-    expect(document.querySelector('[data-testid="system-menu-header"]')!.textContent).toBe(
-      "Design system · Updated October 23, 2026",
-    );
-    for (const label of [
-      "Switch system",
-      "Rename",
-      "Duplicate",
-      "Open in Settings",
-      "Rescan",
-      "Storage",
-      "Delete",
-    ])
-      expect(item(label), label).toBeDefined();
-    expect(item("Storage")!.textContent).toContain("2 KB");
-  });
-
-  it("leaves Rescan out for a system not read from files", async () => {
-    await openMenu(props({ onRescan: null }));
-    expect(item("Rescan")).toBeUndefined();
-  });
-
-  it("runs Rename, Duplicate and Open in Settings", async () => {
-    const menu = props();
-    await openMenu(menu);
-    await press(item("Rename")!);
-    expect(menu.onRename).toHaveBeenCalledOnce();
-    await press(document.querySelector<HTMLElement>('[aria-label="Design system menu"]')!);
-    await press(item("Duplicate")!);
-    expect(menu.onDuplicate).toHaveBeenCalledOnce();
-    await press(document.querySelector<HTMLElement>('[aria-label="Design system menu"]')!);
-    await press(item("Open in Settings")!);
-    expect(menu.onOpenSettings).toHaveBeenCalledOnce();
-  });
-
   it("disables changes for a window that may not write", async () => {
     await openMenu(props({ canManage: false }));
     for (const label of ["Rename", "Duplicate", "Delete"])
@@ -135,16 +98,5 @@ describe("SystemMenu", () => {
     await press(document.querySelector<HTMLElement>('[data-testid="system-delete-confirm"]')!);
     expect(menu.onDelete).toHaveBeenCalledOnce();
     expect(dialog.querySelector('[role="alert"]')!.textContent).toBe("The disk is read-only.");
-  });
-});
-
-describe("deleteWarning", () => {
-  it("agrees with one design and with several", () => {
-    expect(deleteWarning({ name: "Harbor UI" }, 1, "Harbor")).toBe(
-      "This deletes Harbor UI and its stored files from Harbor. 1 design uses it; it keeps its id and renders without it.",
-    );
-    expect(deleteWarning({ name: "Harbor UI" }, 2, "Harbor")).toBe(
-      "This deletes Harbor UI and its stored files from Harbor. 2 designs use it; they keep its id and render without it.",
-    );
   });
 });

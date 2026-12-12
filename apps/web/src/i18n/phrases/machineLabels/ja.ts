@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsJa: PhraseCatalog = {
   "Window on {machine}": "ウィンドウ: {machine}",
+  "This window runs on {machine}": "このウィンドウは {machine} で動作しています",
   "{machine}'s coordinator": "{machine} のコーディネーター",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "{machine} のコーディネーターを表示中です。このウィンドウは {window} で動いています。",
@@ -32,15 +33,14 @@ export const machineLabelsJa: PhraseCatalog = {
     "{machine} に接続できませんでした。「接続…」を選んでもう一度お試しください。",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "承認待ち: {machine}、または {machine} が許可しているデバイスで {code} を入力してください",
-  "{machine} is offline on SpecWithCode Connect":
-    "{machine} は SpecWithCode Connect でオフラインです",
+  "{machine} is offline on Persi Connect": "{machine} は Persi Connect でオフラインです",
   "Choose Connect… to open {machine}": "「接続…」を選んで {machine} を開きます",
-  "Sign in to SpecWithCode Connect on this device to open {machine}":
-    "{machine} を開くには、このデバイスで SpecWithCode Connect にサインインしてください",
-  "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.":
-    "{machine} の近くにいませんか？{machine} がすでに許可している電話やコンピューターの SpecWithCode でコードを入力してください。",
-  "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
-    "マシンの近くにいませんか？そのマシンがすでに許可している電話やコンピューターの SpecWithCode でコードを入力してください。",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "{machine} を開くには、このデバイスで Persi Connect にサインインしてください",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "{machine} の近くにいませんか？{machine} がすでに許可している電話やコンピューターの Persi でコードを入力してください。",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "マシンの近くにいませんか？そのマシンがすでに許可している電話やコンピューターの Persi でコードを入力してください。",
   // Machine hardware specs and live load summary (1610).
   "{cores} cores": "{cores} コア",
   "{memory} GB RAM": "{memory} GB RAM",

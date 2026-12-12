@@ -1,3 +1,4 @@
+import { accountMaskNumbers } from "./maskEmail.ts";
 /**
  * Selection and pace maths for the provider limits view, shared by web and
  * mobile so both agree on which providers show, what "ahead of pace" means,
@@ -127,7 +128,7 @@ export function collectExternalUsageLinks(presentations: LimitPresentations) {
   return [...links.values()];
 }
 
-/** Prefer the reported email; use an identical credential when no email is available. */
+/** Use the Copilot login and plan digest when reported. Otherwise prefer email, then credential. */
 export function limitAccountKey(
   driver: ServerProvider["driver"],
   email: string | undefined,
@@ -141,6 +142,9 @@ function accountKey(
   email: string | undefined,
   limits?: ServerProviderUsageLimits,
 ): string | null {
+  // Copilot supplies the login + plan digest even for an external CLI sign-in.
+  if (limits?.subscriptionKey?.startsWith("copilot:sha256:"))
+    return `${driver}:subscription:${limits.subscriptionKey}`;
   const normalizedEmail = email?.trim().toLowerCase();
   if (normalizedEmail) return `${driver}:${normalizedEmail}`;
   return limits?.credentialFingerprint
@@ -165,6 +169,9 @@ export interface LimitAccount {
    */
   readonly iconUrl?: string | undefined;
   readonly email: string | undefined;
+  readonly maskNumber?: number | undefined;
+  /** The account name the provider's CLI reports (a GitHub login), for naming it without an email. */
+  readonly login?: string | undefined;
   readonly plan: string | undefined;
   readonly accentColor: string | undefined;
   /** Environments the account is signed in on; empty when only a hub reports it. */
@@ -258,6 +265,7 @@ export function collectLimitAccounts(
       displayName: previous.displayName ?? next.displayName,
       iconUrl: previous.iconUrl ?? next.iconUrl,
       plan: previous.plan ?? next.plan,
+      login: previous.login ?? next.login,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
       offline: previous.offline && next.offline,
@@ -291,6 +299,7 @@ export function collectLimitAccounts(
           displayName: provider.displayName?.trim() || null,
           iconUrl: provider.iconUrl,
           email: provider.auth.email,
+          login: provider.auth.login,
           plan: provider.auth.label,
           accentColor: provider.accentColor,
           environments: [{ environmentId, label }],
@@ -342,7 +351,12 @@ export function collectLimitAccounts(
       }
     }
   }
-  return [...accounts.values()];
+  const pooled = [...accounts.values()];
+  const numbers = accountMaskNumbers(pooled.map((account) => account.email));
+  return pooled.map((account) => {
+    const number = numbers.get(account.email?.trim().toLowerCase() ?? "");
+    return number === undefined ? account : { ...account, maskNumber: number };
+  });
 }
 
 function isConnected(presentation: {
@@ -831,6 +845,19 @@ export function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   }
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? "Could not read limits.";
+  }
+  const balance = limits.deepSeekBalance;
+  if (limits.windows.length === 0 && balance) {
+    const amounts = balance.balances
+      .map(({ currency, total }) => `${total} ${currency}`)
+      .join(", ");
+    return [
+      balance.isAvailable ? null : "DeepSeek reports this balance is unavailable for use.",
+      amounts ? `Balance ${amounts}.` : null,
+      "DeepSeek bills per token and reports no token limit.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   return limits.windows.length === 0 ? "No limits reported." : null;
 }

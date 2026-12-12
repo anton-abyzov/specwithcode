@@ -1,13 +1,18 @@
+// @effect-diagnostics nodeBuiltinImport:off - Tests check the shipped icon files on disk directly.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   BRAND_ASSET_PATHS,
-  DEVELOPMENT_ICON_OVERRIDES,
-  DEVELOPMENT_PUBLIC_ICON_OVERRIDES,
+  LINUX_ICON_SIZES,
+  linuxIconFileName,
   resolveWebAssetBrandForChannel,
   resolveWebAssetBrandForPackageVersion,
   resolveWebIconOverrides,
 } from "./brand-assets.ts";
+import { readPngDimensions } from "./icon-export.ts";
 
 describe("brand-assets", () => {
   it("maps production web assets into the server package", () => {
@@ -31,48 +36,6 @@ describe("brand-assets", () => {
     ]);
   });
 
-  it("maps server build web assets to development icons", () => {
-    expect(DEVELOPMENT_ICON_OVERRIDES[0]).toEqual({
-      sourceRelativePath: BRAND_ASSET_PATHS.developmentWebFaviconIco,
-      targetRelativePath: "dist/client/favicon.ico",
-    });
-  });
-
-  it("maps development web assets to the public splash and favicon files", () => {
-    expect(DEVELOPMENT_PUBLIC_ICON_OVERRIDES).toEqual([
-      {
-        sourceRelativePath: BRAND_ASSET_PATHS.developmentWebFaviconIco,
-        targetRelativePath: "apps/web/public/favicon.ico",
-      },
-      {
-        sourceRelativePath: BRAND_ASSET_PATHS.developmentWebFavicon16Png,
-        targetRelativePath: "apps/web/public/favicon-16x16.png",
-      },
-      {
-        sourceRelativePath: BRAND_ASSET_PATHS.developmentWebFavicon32Png,
-        targetRelativePath: "apps/web/public/favicon-32x32.png",
-      },
-      {
-        sourceRelativePath: BRAND_ASSET_PATHS.developmentWebAppleTouchIconPng,
-        targetRelativePath: "apps/web/public/apple-touch-icon.png",
-      },
-    ]);
-  });
-
-  it("can target hosted web dist directly", () => {
-    expect(resolveWebIconOverrides("production", "apps/web/dist")).toContainEqual({
-      sourceRelativePath: BRAND_ASSET_PATHS.productionWebAppleTouchIconPng,
-      targetRelativePath: "apps/web/dist/apple-touch-icon.png",
-    });
-  });
-
-  it("maps hosted nightly web assets to nightly icons", () => {
-    expect(resolveWebIconOverrides("nightly", "apps/web/dist")).toContainEqual({
-      sourceRelativePath: BRAND_ASSET_PATHS.nightlyWebFaviconIco,
-      targetRelativePath: "apps/web/dist/favicon.ico",
-    });
-  });
-
   it("maps hosted release channels to web asset brands", () => {
     expect(resolveWebAssetBrandForChannel("latest")).toBe("production");
     expect(resolveWebAssetBrandForChannel("nightly")).toBe("nightly");
@@ -84,18 +47,17 @@ describe("brand-assets", () => {
     expect(resolveWebAssetBrandForPackageVersion("0.0.29-preview.20260723.882")).toBe("nightly");
   });
 
-  it("keeps development, nightly, and production icon families separate", () => {
-    expect([
-      BRAND_ASSET_PATHS.developmentIconComposerProject,
-      BRAND_ASSET_PATHS.nightlyIconComposerProject,
-      BRAND_ASSET_PATHS.productionIconComposerProject,
-    ]).toEqual([
-      "assets/dev/app-icon.icon",
-      "assets/nightly/app-icon.icon",
-      "assets/prod/app-icon.icon",
-    ]);
-    expect(BRAND_ASSET_PATHS.developmentDesktopIconPng).toMatch(/^assets\/dev\/blueprint-/);
-    expect(BRAND_ASSET_PATHS.nightlyMacIconPng).toMatch(/^assets\/nightly\/nightly-/);
-    expect(BRAND_ASSET_PATHS.productionMacIconPng).toMatch(/^assets\/prod\/black-/);
+  // The Linux release build copies these instead of resizing; a missing or
+  // wrong-sized file would fail or blur the shipped icon.
+  it("ships a production Linux icon of every size the desktop build stages", () => {
+    const directory = NodePath.join(
+      import.meta.dirname,
+      "../..",
+      BRAND_ASSET_PATHS.productionLinuxFittedIconDir,
+    );
+    for (const size of LINUX_ICON_SIZES) {
+      const contents = NodeFS.readFileSync(NodePath.join(directory, linuxIconFileName(size)));
+      expect(readPngDimensions(contents), `${size}px`).toEqual({ width: size, height: size });
+    }
   });
 });

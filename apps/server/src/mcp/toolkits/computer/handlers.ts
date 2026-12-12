@@ -22,7 +22,7 @@ const requireComputerAccess = McpInvocationContext.requireThreadMcpCapability("c
     () =>
       new ComputerUseToolError({
         reason:
-          "Computer use is turned off for this project. Ask the user to turn on Agent computer access in SpecWithCode Settings, then send another message.",
+          "Computer use is turned off for this project. Ask the user to turn on Agent computer access in Settings > Integrations > Agent access, then send another message.",
       }),
   ),
 );
@@ -213,8 +213,8 @@ const targetApps = (action: ComputerUseAction, broker: Broker, threadId: string)
 /**
  * Asks the user before an agent first opens or controls an app, with the
  * access request card. An Allow lasts for the thread or the machine. Input
- * never reaches SpecWithCode itself, where the cards are answered, and after
- * a card the target is read again: the user answered in SpecWithCode, so the
+ * never reaches Persi itself, where the cards are answered, and after
+ * a card the target is read again: the user answered in Persi, so the
  * app in front may have changed.
  */
 const requireAppAccess = (
@@ -240,7 +240,7 @@ const requireAppAccess = (
     ) {
       return yield* new ComputerUseToolError({ reason: AccessGate.SELF_CONTROL_REFUSAL });
     }
-    // Bringing SpecWithCode forward changes nothing in it; input there is refused above.
+    // Bringing Persi forward changes nothing in it; input there is refused above.
     if (action.kind === "open" && names.every(AccessGate.isSpecWithCodeApp)) return names;
     const access = yield* AccessRequests.AccessRequests;
     const isAllowed = (name: string) =>
@@ -279,13 +279,13 @@ const requireAppAccess = (
     }
     if (!input || !result.asked || explicitApp !== undefined) return names;
 
-    // The user answered in SpecWithCode: never act on an app they did not allow.
+    // The user answered in Persi: never act on an app they did not allow.
     const grantedKeys = new Set(subjects.map((subject) => subject.key));
     const now = yield* targetApps(action, broker, threadId);
     for (const name of now) {
       if (AccessGate.isSpecWithCodeApp(name)) {
         return yield* new ComputerUseToolError({
-          reason: `The app in front changed while the user was answering: SpecWithCode is there now. ${AccessGate.SELF_CONTROL_REFUSAL} Bring ${labels} forward with computer_open, then try again.`,
+          reason: `The app in front changed while the user was answering: Persi is there now. ${AccessGate.SELF_CONTROL_REFUSAL} Bring ${labels} forward with computer_open, then try again.`,
         });
       }
       if (grantedKeys.has(AccessGate.appGrantKey(name)) || (yield* isAllowed(name))) continue;

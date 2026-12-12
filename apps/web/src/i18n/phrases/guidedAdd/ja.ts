@@ -21,8 +21,7 @@ export const guidedAddJa: PhraseCatalog = {
   "This is a program. It will run on each machine you tick, with your account's rights.":
     "これはプログラムです。チェックした各マシンで、あなたのアカウントの権限で実行されます。",
   "Which AI tools get it": "追加先の AI ツール",
-  "SpecWithCode cannot add web addresses to {tool}":
-    "SpecWithCode は {tool} にウェブアドレスを追加できません",
+  "Persi cannot add web addresses to {tool}": "Persi は {tool} にウェブアドレスを追加できません",
   "Each tool keeps its own list. A thread sees this server when the tool it runs on is ticked. Grok Build threads read Claude Code's list.":
     "ツールごとに独自のリストがあります。スレッドを実行するツールにチェックが入っていれば、そのスレッドからこのサーバーが見えます。Grok Build のスレッドは Claude Code のリストを読みます。",
   "Other AI tools, such as Cursor or Gemini CLI, appear here once they are installed on {machine}.":
@@ -40,14 +39,14 @@ export const guidedAddJa: PhraseCatalog = {
   "Where it was added": "追加した場所",
   "One step left: sign in once in each tool":
     "あと 1 ステップ: 各ツールで一度サインインしてください",
-  "If {server} asks for sign-in, do it once in each tool. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server} がサインインを求めたら、各ツールで一度だけ行ってください。SpecWithCode はサインイン済みかどうかを確認できないため、推測しません。",
+  "If {server} asks for sign-in, do it once in each tool. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server} がサインインを求めたら、各ツールで一度だけ行ってください。Persi はサインイン済みかどうかを確認できないため、推測しません。",
   "In a terminal on {machine}, run": "{machine} のターミナルで次を実行",
   "Tools pick the change up when they next start.": "ツールは次回の起動時に変更を読み込みます。",
   "This sign-in cannot change files on {machine}":
     "このサインインでは {machine} のファイルを変更できません",
-  "Update SpecWithCode on {machine} to add servers from here.":
-    "ここからサーバーを追加するには、{machine} の SpecWithCode を更新してください。",
+  "Update Persi on {machine} to add servers from here.":
+    "ここからサーバーを追加するには、{machine} の Persi を更新してください。",
   "None of the ticked AI tools is installed on {machine}.":
     "チェックした AI ツールはどれも {machine} にインストールされていません。",
   "A tool on {machine} already has a server named {name}. {machine} will be skipped. Rename this one or remove that one to include it.":
@@ -72,18 +71,18 @@ export const guidedAddJa: PhraseCatalog = {
   "Save on {machines}": "{machines} に保存",
   "This is not a web address, a command or a settings block.":
     "これはウェブアドレスでも、コマンドでも、設定ブロックでもありません。",
-  "This is an SSE server. SpecWithCode adds web addresses that use streamable HTTP; ask the vendor for that address.":
-    "これは SSE サーバーです。SpecWithCode が追加できるのは streamable HTTP を使うウェブアドレスです。そのアドレスを提供元に問い合わせてください。",
+  "This is an SSE server. Persi adds web addresses that use streamable HTTP; ask the vendor for that address.":
+    "これは SSE サーバーです。Persi が追加できるのは streamable HTTP を使うウェブアドレスです。そのアドレスを提供元に問い合わせてください。",
   "The program path {command} is relative, so it would not be the same file for every tool. Use the full path.":
     "プログラムのパス {command} は相対パスのため、ツールによって同じファイルを指すとは限りません。フルパスを使ってください。",
-  "SpecWithCode cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
-    "SpecWithCode は {cli} のオプション {flag} を他のツールに引き継げません。削除するか、「詳細を手入力」を使ってください。",
+  "Persi cannot carry the {cli} option {flag} over to other tools. Remove it, or use “Enter details by hand”.":
+    "Persi は {cli} のオプション {flag} を他のツールに引き継げません。削除するか、「詳細を手入力」を使ってください。",
   "This command uses {feature}, which a settings file cannot hold. Paste the plain command that starts the server.":
     "このコマンドは {feature} を使っていますが、これは設定ファイルに保存できません。サーバーを起動する素のコマンドを貼り付けてください。",
-  "SpecWithCode reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
-    "SpecWithCode が読めるのは「{cli} mcp add …」の行です。これは「{cli} mcp {verb}」です。",
-  "The setting “{key}” only works in the tool this block was written for, so SpecWithCode cannot add it to the others. Remove it, or use “Enter details by hand”.":
-    "設定「{key}」は、このブロックが書かれたツールでしか機能しないため、SpecWithCode は他のツールに追加できません。削除するか、「詳細を手入力」を使ってください。",
+  "Persi reads “{cli} mcp add …” lines. This one is “{cli} mcp {verb}”.":
+    "Persi が読めるのは「{cli} mcp add …」の行です。これは「{cli} mcp {verb}」です。",
+  "The setting “{key}” only works in the tool this block was written for, so Persi cannot add it to the others. Remove it, or use “Enter details by hand”.":
+    "設定「{key}」は、このブロックが書かれたツールでしか機能しないため、Persi は他のツールに追加できません。削除するか、「詳細を手入力」を使ってください。",
   "This block has {count} servers. Paste one at a time.":
     "このブロックには {count} 個のサーバーがあります。1 つずつ貼り付けてください。",
   "Images and video. Browser sign-in, uses your Higgsfield credits.":
@@ -116,8 +115,8 @@ export const guidedAddJa: PhraseCatalog = {
     "{machine} は、書き込む前に変更を表示できないバージョンを実行しています。更新すると、このページに追加ボックスが表示されます。",
   "Pick one below, or paste what the server's setup page gives you.":
     "下から 1 つ選ぶか、サーバーのセットアップページにあるものを貼り付けてください。",
-  "{server} opens a browser window to sign in. SpecWithCode cannot see whether you are signed in, so it does not guess.":
-    "{server} はサインイン用にブラウザウィンドウを開きます。SpecWithCode はサインイン済みかどうかを確認できないため、推測しません。",
+  "{server} opens a browser window to sign in. Persi cannot see whether you are signed in, so it does not guess.":
+    "{server} はサインイン用にブラウザウィンドウを開きます。Persi はサインイン済みかどうかを確認できないため、推測しません。",
   "{machine} did not answer": "{machine} から応答がありません",
   "{machine}: {message}": "{machine}: {message}",
   "Sign-in": "サインイン",

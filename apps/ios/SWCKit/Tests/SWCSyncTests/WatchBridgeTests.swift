@@ -24,7 +24,7 @@ import SWCWatchCore
     let snapshot = bridge.snapshot()
     #expect(snapshot.machinesTotal == model.machines.count)
     #expect(snapshot.machinesOnline > 0)
-    #expect(snapshot.coordinators.first?.title == "Percy")
+    #expect(snapshot.coordinators.first?.title == "Persi")
     #expect(snapshot.coordinators.first?.target.kind == .aide)
     #expect(snapshot.coordinators.count > 1)
     #expect(!snapshot.needsYou.isEmpty)
@@ -35,9 +35,76 @@ import SWCWatchCore
     #expect(snapshot.emptyReason == nil)
   }
 
+  @Test func oneCurrentRowPerThreadAndSearchBeyondTheHomeLimit() async throws {
+    let (model, bridge, _) = await make()
+    let now = Date()
+    func row(_ id: String, _ machine: String, _ age: Double) -> ThreadSummary {
+      ThreadSummary(ref: ThreadRef(environmentId: machine, threadId: id), title: "ElevenLabs CLI",
+                    activity: .idle, updatedAt: now.addingTimeInterval(-age), machineLabel: machine, machineOnline: true)
+    }
+    var stale = row("cli", "old", 500)
+    stale.waitsOnUser = true
+    let fresh = row("cli", "new", 100)
+    let separate = row("another", "new", 110)
+    let filler = (0..<WatchLimits.listRows).map { i in
+      var thread = row("filler-\(i)", "new", Double(i))
+      thread.title = "Recent thread"
+      return thread
+    }
+    model.recentThreads = [stale, stale] + filler
+    model.threadsByProject = [ProjectRef(environmentId: "new", projectId: "p"): [fresh, separate]]
+    let snapshot = bridge.snapshot()
+    #expect(snapshot.needsYou.isEmpty)
+    #expect(snapshot.recent.count == WatchLimits.listRows)
+    let found = await bridge.handle(.findThreads("elevenlabs"))
+    #expect(found.matches?.map(\.target.itemId) == ["cli", "another"])
+    #expect(found.matches?.first?.target.environmentId == "new")
+  }
+
+  /// Persi's live voice (1705 AC-05): listed from the iPhone, changed from the watch.
+  @Test func theWatchListsAndChoosesTheLiveVoice() async {
+    let (_, bridge, _) = await make()
+    #expect(bridge.snapshot().voices == nil, "No voices before the app wires them")
+    #expect(await bridge.handle(.chooseVoice("gpt:cedar")).ok == false)
+
+    let choices = [
+      WatchVoice(id: "elevenlabs:sarah", name: "Sarah", provider: "ElevenLabs", detail: "American, female"),
+      WatchVoice(id: "gpt:marin", name: "Marin", provider: "GPT-Live"),
+    ]
+    var chosen: String? = "gpt:marin"
+    bridge.voices = { (choices, chosen) }
+    bridge.chooseVoice = { chosen = $0 }
+
+    #expect(bridge.snapshot().voices == choices)
+    #expect(bridge.snapshot().voiceId == "gpt:marin")
+    let picked = await bridge.handle(.chooseVoice("elevenlabs:sarah"))
+    #expect(picked.ok)
+    #expect(chosen == "elevenlabs:sarah")
+    #expect(picked.snapshot?.voiceId == "elevenlabs:sarah")
+    // A voice the computer no longer offers is refused and changes nothing.
+    let gone = await bridge.handle(.chooseVoice("elevenlabs:gone"))
+    #expect(!gone.ok)
+    #expect(chosen == "elevenlabs:sarah")
+    // Nil goes back to the computer's default.
+    #expect(await bridge.handle(.chooseVoice(nil)).ok)
+    #expect(chosen == nil)
+  }
+
+  @Test func aSnapshotAsksTheComputerForVoicesAndPushesNewOnes() async {
+    let (_, bridge, _) = await make()
+    var choices: [WatchVoice] = []
+    bridge.voices = { (choices, nil) }
+    bridge.refreshVoices = { choices = [WatchVoice(id: "gpt:cedar", name: "Cedar", provider: "GPT-Live")] }
+    var pushed: [WatchSnapshot] = []
+    bridge.onPush = { if case let .snapshot(snapshot) = $0 { pushed.append(snapshot) } }
+    _ = await bridge.handle(.snapshot)
+    await wait { pushed.contains { $0.voices?.first?.id == "gpt:cedar" } }
+    #expect(pushed.contains { $0.voices?.first?.id == "gpt:cedar" })
+  }
+
   @Test func emptyPhoneSaysToAddAComputer() async {
     let (_, bridge, _) = await make(.empty)
-    #expect(bridge.snapshot().emptyReason == "Add a computer in SpecWithCode on your iPhone.")
+    #expect(bridge.snapshot().emptyReason == "Add a computer in Persi on your iPhone.")
   }
 
   @Test func unknownTargetsAreRefused() async {
@@ -78,6 +145,54 @@ import SWCWatchCore
     await wait { pushed.last?.replyId == chat?.replyId && pushed.last?.isRunning == false }
     #expect(pushed.contains { $0.isRunning })
     #expect(pushed.last?.reply == chat?.reply)
+  }
+
+  @Test func replyAudioRequiresTheCurrentUnlockedReplyAndFitsInMessages() async throws {
+    let (model, bridge, _) = await make()
+    let utterance = UUID().uuidString
+    let target = bridge.snapshot().coordinators[0].target
+    let before = await bridge.handle(.open(target)).conversation?.replyId
+    _ = await bridge.handle(.say(text: "What's running?", to: target, spoken: true, id: utterance))
+    await wait { bridge.conversation().map { !$0.isRunning && $0.replyId != before } ?? false }
+    let chat = try #require(bridge.conversation())
+    let id = try #require(chat.replyId)
+    let reply = try #require(chat.reply)
+    // The fixture assigns random timeline IDs. Supply the two runs' originating
+    // message IDs as a live projection would, including the coordinator prefix.
+    bridge.replyUserMessage = { _, replyId in
+      replyId == id ? "coordinator-send:\(target.itemId):utterance-\(utterance.lowercased())" : "desktop-message"
+    }
+    #expect(bridge.conversation()?.replyUtteranceId == utterance)
+    let mp3 = Data(repeating: 17, count: WatchReplyAudioRequest.chunkBytes + 75)
+    var calls = 0
+    bridge.synthesizeReply = { machine, text in
+      calls += 1
+      #expect(machine == target.environmentId)
+      #expect(text == SpokenText.forListening(reply))
+      return mp3
+    }
+    var request = WatchReplyAudioRequest(target: target, replyId: id, utteranceId: utterance, question: nil)
+    #expect(await bridge.replyAudio(request, unlocked: { false }).isEmpty)
+    #expect(await bridge.replyAudio(.init(target: target, replyId: "stale", utteranceId: utterance, question: nil), unlocked: { true }).isEmpty)
+    #expect(calls == 0)
+    let first = await bridge.replyAudio(request, unlocked: { true })
+    #expect(first.first == 0)
+    #expect(first.count == WatchReplyAudioRequest.chunkBytes + 1)
+    request.offset = WatchReplyAudioRequest.chunkBytes
+    #expect(await bridge.replyAudio(request, unlocked: { false }).isEmpty)
+    let last = await bridge.replyAudio(request, unlocked: { true })
+    #expect(last.first == 1)
+    #expect(first.dropFirst() + last.dropFirst() == mp3)
+    #expect(calls == 1)
+    #expect(await bridge.replyAudio(request, unlocked: { true }).isEmpty)
+
+    let session = model.session(for: try #require(bridge.chatTarget(target)))
+    session.rows += [TranscriptRow(id: "desktop-user", kind: .user(text: "Private desktop question")),
+                     TranscriptRow(id: "desktop-answer", kind: .assistant(markdown: "Private desktop answer", streaming: false))]
+    #expect(bridge.conversation()?.replyUtteranceId == nil)
+    let unrelated = WatchReplyAudioRequest(target: target, replyId: "desktop-answer", utteranceId: utterance, question: nil)
+    #expect(await bridge.replyAudio(unrelated, unlocked: { true }).isEmpty)
+    #expect(calls == 1)
   }
 
   @Test func emptyWordsAreRefused() async {
@@ -187,7 +302,7 @@ import SWCWatchCore
     let reply = await bridge.handle(.transcribe(audio: Data([1, 2, 3]), language: "ru-RU"))
     #expect(reply.ok && reply.heard == "what is running")
     #expect(got?.1 == "ru-RU")
-    #expect(got?.2.contains("SpecWeave") == true && got?.2.contains("Percy") == true)
+    #expect(got?.2.contains("SpecWeave") == true && got?.2.contains("Persi") == true)
     let tooLong = await bridge.handle(.transcribe(audio: Data(count: WatchLimits.audioBytes + 1), language: nil))
     #expect(!tooLong.ok)
     let empty = await bridge.handle(.transcribe(audio: Data(), language: nil))

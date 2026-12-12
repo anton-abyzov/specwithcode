@@ -17,7 +17,7 @@ describe("DesktopUpdates on one channel", () => {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
         assert.isAbove(harness.allowDowngradeValues.length, 0);
-        // What Settings > Update track > Insiders used to send.
+        // What the old Update track setting's Insiders choice used to send.
         const state = yield* updates.setChannel("nightly");
         assert.equal(state.channel, "latest");
         assert.equal(

@@ -52,7 +52,7 @@ const fetcher = (id = "environment-m1") =>
         })
       : Response.json(descriptor(id)),
   );
-describe("SpecWithCode Connect addresses", () => {
+describe("Persi Connect addresses", () => {
   const connect = "https://prod-0123456789abcdef.spec-weave.com";
   const withMachine = (fields: Record<string, unknown>) => {
     const raw = source();
@@ -209,7 +209,7 @@ describe("SpecWithCode Connect addresses", () => {
         new Set([AuthAccessWriteScope, AuthOrchestrationReadScope]),
         connectOnly,
       ),
-    ).rejects.toThrow("only through SpecWithCode Connect");
+    ).rejects.toThrow("only through Persi Connect");
     for (const [, init] of connectOnly.mock.calls)
       expect(new Headers(init?.headers).get("authorization")).toBeNull();
   });
@@ -509,7 +509,7 @@ describe("private fleet boundary", () => {
           ? Response.json({
               authenticated: false,
               reapprovalRequired: true,
-              message: "Approve this device again in SpecWithCode.",
+              message: "Approve this device again in Persi.",
             })
           : Response.json(descriptor("environment-m1")),
     );

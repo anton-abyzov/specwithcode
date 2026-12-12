@@ -1,3 +1,4 @@
+import { isAdvisorGatewayFailure } from "./AdvisorGateway.ts";
 import type {
   MessageId,
   ModelSelection,
@@ -237,7 +238,10 @@ export function subagentResultForRun(
   // A run can fail after its last assistant message, for example on a
   // connection or limit error once the report is written; keep that report.
   const reportBeforeFailure =
-    failure !== undefined && turnItem !== null && turnItem.ordinal < failure.ordinal
+    failure?.type === "error" &&
+    !isAdvisorGatewayFailure(failure.failure) &&
+    turnItem !== null &&
+    turnItem.ordinal < failure.ordinal
       ? (message?.text ?? turnItem.text)
       : undefined;
   const text =

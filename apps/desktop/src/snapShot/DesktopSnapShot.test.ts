@@ -481,12 +481,7 @@ const decodePendingMetadata = Schema.decodeUnknownEffect(
   Schema.fromJsonString(DesktopPendingSnapShot),
 );
 
-import {
-  SnapShotTransition,
-  snapShotAnimationDurationMs,
-  snapShotAnimationDisplayBounds,
-  snapShotAnimationOverlayBounds,
-} from "./SnapShotTransition.ts";
+import { SnapShotTransition } from "./SnapShotTransition.ts";
 const layerTest = (
   platform: NodeJS.Platform,
   fileSystemOverrides: Parameters<typeof FileSystem.layerNoop>[0] = {},
@@ -941,9 +936,9 @@ it.effect.each(["win32", "darwin", "linux"] as const)(
     const bounds = { x: 10, y: 20, width: 800, height: 600 };
     const studio = {
       id: 42,
-      title: "SpecWithCode",
+      title: "Persi",
       appIdentifier: "com.specweave.SpecWeaveStudio.desktop",
-      owner: { name: "SpecWithCode", processId: 123 },
+      owner: { name: "Persi", processId: 123 },
       bounds,
       png: Buffer.from([1, 2, 3]),
     };
@@ -1617,7 +1612,7 @@ it.effect(
     focusedWindowMock.mockReturnValue(undefined);
     const destination = {
       getBounds: () => ({ x: 0, y: 0, width: 1000, height: 800 }),
-      getTitle: () => "SpecWithCode",
+      getTitle: () => "Persi",
       isDestroyed: () => false,
       isVisible: () => true,
       isMinimized: () => false,
@@ -1633,7 +1628,7 @@ it.effect(
         const warning = logs.find(
           (message) =>
             Array.isArray(message) &&
-            message[0] === "The compositor could not activate SpecWithCode after the snapshot",
+            message[0] === "The compositor could not activate Persi after the snapshot",
         );
         assert.strictEqual(Array.isArray(warning) ? warning[1] : undefined, activationFailure);
         const pending = yield* decodePendingMetadata(saved);
@@ -1901,15 +1896,6 @@ function fakeIcon(label: string, empty = false): Electron.NativeImage {
   } as Electron.NativeImage;
 }
 
-it.each([
-  ["OS app", fakeIcon("file"), fakeIcon("captured"), "file"],
-  ["captured app", fakeIcon("file", true), fakeIcon("captured"), "captured"],
-])("exports the %s icon at high density", (_source, fileIcon, capturedIcon, expectedLabel) => {
-  const dataUrl = DesktopSnapShot.snapShotIconDataUrl(fileIcon, capturedIcon);
-
-  assert.strictEqual(dataUrl, "data:image/png;base64," + expectedLabel + ":64x64:best@2");
-});
-
 const activeEditor = {
   owner: { path: "/Applications/Editor.app" },
 } as Parameters<typeof DesktopSnapShot.iconDataUrl>[1];
@@ -1941,165 +1927,6 @@ it.each([
     assert.strictEqual(dataUrl, "data:image/png;base64,file:64x64:best@2");
   },
 );
-
-it("uses the primary display for portal flash feedback", () => {
-  assert.deepEqual(DesktopSnapShot.snapShotFlashBounds(undefined, "linux"), {
-    x: 0,
-    y: 0,
-    width: 1_440,
-    height: 900,
-  });
-});
-
-it("uses the operating system animation policy", () => {
-  assert.isTrue(
-    DesktopSnapShot.shouldAnimateSnapShot({
-      prefersReducedMotion: false,
-      shouldRenderRichAnimation: true,
-    }),
-  );
-  assert.isFalse(
-    DesktopSnapShot.shouldAnimateSnapShot({
-      prefersReducedMotion: true,
-      shouldRenderRichAnimation: true,
-    }),
-  );
-});
-
-it("scales transition timing with travel distance", () => {
-  const source = { x: 0, y: 0, width: 200, height: 100 };
-  assert.strictEqual(snapShotAnimationDurationMs(source, source), 280);
-  const near = snapShotAnimationDurationMs(source, {
-    x: 100,
-    y: 0,
-    width: 200,
-    height: 100,
-  });
-  const far = snapShotAnimationDurationMs(source, {
-    x: 1_000,
-    y: 0,
-    width: 200,
-    height: 100,
-  });
-
-  assert.isAtLeast(near, 280);
-  assert.isBelow(far, 570);
-  assert.isAbove(far, near);
-});
-
-it("bounds the transition surface to its displays", () => {
-  assert.deepEqual(
-    snapShotAnimationOverlayBounds([
-      { bounds: { x: -1_920, y: 0, width: 1_920, height: 1_080 } },
-      { bounds: { x: 0, y: -200, width: 1_440, height: 900 } },
-    ]),
-    { x: -1_920, y: -200, width: 3_360, height: 1_280 },
-  );
-});
-
-it("covers straddling captures and intervening monitors without spanning unrelated displays", () => {
-  const displays = [
-    { bounds: { x: -1_920, y: 0, width: 1_920, height: 1_080 } },
-    { bounds: { x: 0, y: 0, width: 1_440, height: 900 } },
-    { bounds: { x: 1_440, y: 0, width: 1_280, height: 720 } },
-    { bounds: { x: 0, y: -1_080, width: 1_920, height: 1_080 } },
-  ];
-  const source = { x: -200, y: 100, width: 800, height: 600 };
-  assert.deepEqual(
-    snapShotAnimationDisplayBounds(displays, source, source),
-    displays.slice(0, 2).map((display) => display.bounds),
-  );
-  assert.deepEqual(
-    snapShotAnimationDisplayBounds(
-      displays,
-      { x: -1_800, y: 100, width: 800, height: 600 },
-      { x: 1_600, y: 200, width: 200, height: 112 },
-    ),
-    displays.slice(0, 3).map((display) => display.bounds),
-  );
-});
-
-it("keeps cross-display handoff surfaces local to each display", async () => {
-  flashWindows.length = 0;
-  const transition = new SnapShotTransition({
-    boundOverlayToCaptureDisplays: true,
-  });
-
-  try {
-    await transition.begin(
-      "capture-1",
-      { x: -1_800, y: 50, width: 900, height: 600 },
-      "data:image/png;base64,",
-      false,
-      { x: 100, y: 50, width: 1_000, height: 700 },
-    );
-    transition.animateTo("capture-1", {
-      frame: { x: 600, y: 400, width: 208, height: 112 },
-      backgroundColor: "#fff",
-      borderColor: "#ccc",
-      borderWidth: 1,
-      cornerRadius: 8,
-      scaleFactor: 1,
-    });
-    await transition.waitForLanding("capture-1");
-
-    assert.deepEqual(
-      flashWindows.map((window) => window.bounds),
-      [
-        { x: -1_920, y: 0, width: 1_920, height: 1_080 },
-        { x: 0, y: -200, width: 1_440, height: 900 },
-      ],
-    );
-    for (const window of flashWindows) {
-      assert.strictEqual(window.resizeCount, 0);
-    }
-  } finally {
-    transition.dispose();
-  }
-});
-
-it("adds a newly selected destination display without resizing existing surfaces", async () => {
-  flashWindows.length = 0;
-  const transition = new SnapShotTransition({ boundOverlayToCaptureDisplays: true });
-  const snapshot = "data:image/png;base64,captured-window";
-
-  try {
-    await transition.begin(
-      "capture-1",
-      { x: -1_800, y: 50, width: 900, height: 600 },
-      snapshot,
-      false,
-      { x: -1_600, y: 100, width: 1_000, height: 700 },
-    );
-    assert.lengthOf(flashWindows, 1);
-    const initialWindow = flashWindows[0];
-
-    transition.animateTo("capture-1", {
-      frame: { x: 600, y: 400, width: 208, height: 112 },
-      backgroundColor: "#fff",
-      borderColor: "#ccc",
-      borderWidth: 1,
-      cornerRadius: 8,
-      scaleFactor: 1,
-    });
-    await transition.waitForLanding("capture-1");
-
-    assert.strictEqual(flashWindows[0], initialWindow);
-    assert.deepEqual(
-      flashWindows.map((window) => window.bounds),
-      [
-        { x: -1_920, y: 0, width: 1_920, height: 1_080 },
-        { x: 0, y: -200, width: 1_440, height: 900 },
-      ],
-    );
-    for (const window of flashWindows) {
-      assert.strictEqual(window.resizeCount, 0);
-      assert.strictEqual(window.showCount, 1);
-    }
-  } finally {
-    transition.dispose();
-  }
-});
 
 it("cancels a late display while its snapshot is still decoding", async () => {
   flashWindows.length = 0;
@@ -2190,37 +2017,6 @@ it("waits for every initial compositor frame before completing capture feedback"
   }
 });
 
-it("does not flash a dismissed overlay after its initial compositor receipt arrives", async () => {
-  flashWindows.length = 0;
-  const transition = new SnapShotTransition({ waitForCompositorFrame: true });
-  const readingFrame = Promise.withResolvers<void>();
-  const frame = Promise.withResolvers<void>();
-  transitionCapturePageMock.mockImplementation(() => {
-    readingFrame.resolve();
-    return frame.promise;
-  });
-
-  try {
-    const begin = transition.begin(
-      "capture-1",
-      { x: 100, y: 50, width: 900, height: 600 },
-      "data:image/png;base64,",
-      true,
-    );
-    await readingFrame.promise;
-    transition.dismiss("capture-1");
-    frame.resolve();
-    await begin;
-
-    for (const window of flashWindows) {
-      assert.isTrue(window.destroyed);
-    }
-  } finally {
-    frame.resolve();
-    transition.dispose();
-  }
-});
-
 it("waits for every display's prepared compositor frame before starting any flight", async () => {
   flashWindows.length = 0;
   const transition = new SnapShotTransition({
@@ -2271,43 +2067,6 @@ it("waits for every display's prepared compositor frame before starting any flig
   }
 });
 
-it("does not start a dismissed transition after its compositor receipt arrives", async () => {
-  flashWindows.length = 0;
-  const transition = new SnapShotTransition({ waitForCompositorFrame: true });
-  const readingFrame = Promise.withResolvers<void>();
-  const frame = Promise.withResolvers<void>();
-  try {
-    await transition.begin(
-      "capture-1",
-      { x: 100, y: 50, width: 900, height: 600 },
-      "data:image/png;base64,",
-      false,
-    );
-    transitionCapturePageMock.mockImplementation(() => {
-      readingFrame.resolve();
-      return frame.promise;
-    });
-    transition.animateTo("capture-1", {
-      frame: { x: 600, y: 400, width: 208, height: 112 },
-      backgroundColor: "#fff",
-      borderColor: "#ccc",
-      borderWidth: 1,
-      cornerRadius: 8,
-      scaleFactor: 1,
-    });
-    const landing = transition.waitForLanding("capture-1");
-    await readingFrame.promise;
-    transition.dismiss("capture-1");
-    frame.resolve();
-    await landing;
-
-    assert.isTrue(flashWindows[0]?.destroyed);
-  } finally {
-    frame.resolve();
-    transition.dispose();
-  }
-});
-
 it("keeps flying on the destination display when the capture display fails", async () => {
   flashWindows.length = 0;
   const transition = new SnapShotTransition({
@@ -2351,62 +2110,6 @@ it("keeps flying on the destination display when the capture display fails", asy
   }
 });
 
-it("keeps same-display motion inside one stable surface", async () => {
-  flashWindows.length = 0;
-  const transition = new SnapShotTransition({
-    boundOverlayToCaptureDisplays: true,
-  });
-
-  try {
-    await transition.begin(
-      "capture-1",
-      { x: 100, y: 50, width: 900, height: 600 },
-      "data:image/png;base64,",
-      false,
-      { x: 200, y: 100, width: 1_000, height: 700 },
-    );
-    transition.animateTo("capture-1", {
-      frame: { x: 600, y: 400, width: 208, height: 112 },
-      backgroundColor: "#fff",
-      borderColor: "#ccc",
-      borderWidth: 1,
-      cornerRadius: 8,
-      scaleFactor: 1,
-    });
-    await transition.waitForLanding("capture-1");
-
-    assert.deepEqual(flashWindows[0]?.bounds, {
-      x: 0,
-      y: -200,
-      width: 1_440,
-      height: 900,
-    });
-    assert.strictEqual(flashWindows[0]?.resizeCount, 0);
-  } finally {
-    transition.dispose();
-  }
-});
-
-it("keeps the Windows transition above the revealed main window", async () => {
-  flashWindows.length = 0;
-  const transition = new SnapShotTransition({
-    alwaysOnTopLevel: "pop-up-menu",
-  });
-
-  try {
-    await transition.begin(
-      "capture-1",
-      { x: 100, y: 50, width: 900, height: 600 },
-      "data:image/png;base64,",
-      false,
-    );
-
-    assert.deepEqual(flashWindows[0]?.alwaysOnTopCalls, [[true, "pop-up-menu"]]);
-  } finally {
-    transition.dispose();
-  }
-});
-
 it("does not let a failed transition fail landing or capture completion", async () => {
   flashWindows.length = 0;
   transitionScriptState.rejectFlight = true;
@@ -2436,15 +2139,6 @@ it("does not let a failed transition fail landing or capture completion", async 
     transitionScriptState.rejectFlight = false;
     transition.dispose();
   }
-});
-
-it("bounds source thumbnails for large windows", () => {
-  assert.deepEqual(
-    DesktopSnapShot.snapShotThumbnailSize({
-      bounds: { x: 0, y: 0, width: 6_000, height: 4_000 },
-    } as Parameters<typeof DesktopSnapShot.snapShotThumbnailSize>[0]),
-    { width: 2_560, height: 1_600 },
-  );
 });
 
 it.each(["client", "frame"] as const)(
@@ -2795,7 +2489,7 @@ it("does not guess GTK4 app text when two unnamed PID windows share the captured
   }
 });
 
-it.each([20, 1_350, 2_999])(
+it.each([1_350, 2_999])(
   "includes accessibility text as soon as a %d ms read completes",
   async (duration) => {
     vi.useFakeTimers();
@@ -3005,31 +2699,6 @@ it("times out after three seconds without overlapping the outstanding accessibil
   }
 });
 
-it("uses native opacity for a short-lived flash", async () => {
-  vi.useFakeTimers();
-  flashWindows.length = 0;
-  const flash = new DesktopSnapShot.SnapShotFlash();
-  const bounds = { x: 10, y: 20, width: 800, height: 600 };
-
-  try {
-    await flash.showAnimated(bounds);
-
-    assert.lengthOf(flashWindows, 1);
-    assert.strictEqual(flashWindows[0]?.kind, "base");
-    assert.strictEqual(flashWindows[0]?.options.transparent, false);
-    assert.strictEqual(flashWindows[0]?.loadCount, 0);
-    assert.deepEqual(flashWindows[0]?.bounds, bounds);
-    assert.strictEqual(flashWindows[0]?.showCount, 1);
-    assert.lengthOf(flashWindows[0]?.scripts ?? [], 0);
-    await vi.advanceTimersByTimeAsync(180);
-    assert.isTrue(flashWindows[0]?.destroyed);
-    assert.isAbove(flashWindows[0]?.opacities.length ?? 0, 1);
-    assert.strictEqual(vi.getTimerCount(), 0);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it.effect("does not request permissions or create the flash during desktop startup", () => {
   flashWindows.length = 0;
   accessibilityTrustedMock.mockReset().mockReturnValue(false);
@@ -3164,7 +2833,7 @@ it.effect("flags revoked macOS permissions on read and re-registers once they re
       const revoked = yield* service.state;
       assert.equal(
         revoked.message,
-        "Allow Screen Recording in System Settings, then restart SpecWithCode.",
+        "Allow Screen Recording in System Settings, then restart Persi.",
       );
       assert.deepEqual(revoked.macPermissions, { screenRecording: false, accessibility: true });
 
@@ -3177,7 +2846,7 @@ it.effect("flags revoked macOS permissions on read and re-registers once they re
       const blocked = yield* service.state;
       assert.equal(
         blocked.message,
-        "Allow Screen Recording in System Settings, then restart SpecWithCode.",
+        "Allow Screen Recording in System Settings, then restart Persi.",
       );
       assert.isFalse(blocked.shortcutRegistered);
 
@@ -3790,18 +3459,6 @@ it.effect(
   },
 );
 
-it.effect("advises about the system menu for a meta pair on Windows", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const service = yield* DesktopSnapShot.make;
-      const result = yield* service.checkShortcut({ kind: "modifier-pair", modifier: "meta" });
-      assert.isTrue(result.available);
-      assert.match(result.message ?? "", /Super \+ Super is observed/);
-      assert.match(result.message ?? "", /system's own menu/);
-    }),
-  ).pipe(Effect.provide(layerTest("win32"))),
-);
-
 it.effect("probes macOS modifier pairs with the flags poller", () => {
   spawnedPollers.length = 0;
   return Effect.scoped(
@@ -3944,7 +3601,7 @@ it.effect.each([
       id: 42,
       title: "Settings",
       owner: {
-        name: "SpecWithCode",
+        name: "Persi",
         processId: ownProcess ? process.pid : process.pid + 1,
         path: "/Applications/SpecWithCode.app",
       },

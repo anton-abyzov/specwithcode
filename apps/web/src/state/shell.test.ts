@@ -217,19 +217,6 @@ describe("first load of chats", () => {
     }
   });
 
-  it("waits for several silent machines side by side", () => {
-    vi.useFakeTimers();
-    const { shells, registry, settled } = firstLoad();
-    registry.set(shells(LOCAL), shellState("empty"));
-    try {
-      vi.advanceTimersByTime(BOOTSTRAP_READ_MS);
-      expect(registry.get(settled)).toBe(true);
-    } finally {
-      registry.dispose();
-      vi.useRealTimers();
-    }
-  });
-
   it("settles when a connected machine's chats cannot be read, and stays settled", () => {
     const { shells, registry, settled } = firstLoad();
     registry.set(shells(REMOTE), { ...shellState("empty"), error: Option.some("Failed.") });

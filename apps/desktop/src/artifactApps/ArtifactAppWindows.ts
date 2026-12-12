@@ -273,14 +273,16 @@ const make = Effect.gen(function* () {
   const showLimitMessage = electronDialog
     .showMessageBox({
       type: "info",
+      // Untitled, Windows and Linux would title the box with Electron's legacy app name.
+      title: environment.displayName,
       message: "Too many installed pages are open",
-      detail: `SpecWithCode opens up to ${ARTIFACT_APP_WINDOW_LIMIT} installed pages at once. Close one of them, then open this page again.`,
+      detail: `Persi opens up to ${ARTIFACT_APP_WINDOW_LIMIT} installed pages at once. Close one of them, then open this page again.`,
       buttons: ["OK"],
       defaultId: 0,
     })
     .pipe(Effect.ignoreCause({ log: true }));
 
-  // A window in a shim is brought forward by the shim; app.focus would bring SpecWithCode.
+  // A window in a shim is brought forward by the shim; app.focus would bring Persi.
   const revealWindow = (window: Electron.BrowserWindow, inShim: boolean) =>
     inShim
       ? Effect.sync(() => {
@@ -294,7 +296,7 @@ const make = Effect.gen(function* () {
   // WM_CLASS, so the dock shows it under its launcher with the page's name and icon,
   // as the taskbar id does on Windows. Only while that launcher is there and still
   // reads as this install's entry: an id no entry names would show as an unknown
-  // app, so otherwise (missing, a folder, unreadable, rewritten) it stays SpecWithCode's.
+  // app, so otherwise (missing, a folder, unreadable, rewritten) it stays Persi's.
   // Only a regular file is read: a pipe or device there would never finish reading,
   // and every page's open waits behind this one.
   const linuxIdentity = (installId: string) => {
@@ -393,9 +395,9 @@ const make = Effect.gen(function* () {
     }
     // The window keeps the app's name; the client's document title would replace it.
     window.on("page-title-updated", (event) => event.preventDefault());
-    // A window outside a shim belongs to SpecWithCode, so the menu's quit shortcut would end
-    // SpecWithCode and every window with it. There it closes the page only, as quitting a
-    // separate app would; Quit in the menu bar still quits SpecWithCode. In a shim, the
+    // A window outside a shim belongs to Persi, so the menu's quit shortcut would end
+    // Persi and every window with it. There it closes the page only, as quitting a
+    // separate app would; Quit in the menu bar still quits Persi. In a shim, the
     // shim's own menu owns Command-Q and quits only the page.
     if (appShim === undefined) {
       window.webContents.on("before-input-event", (event, input) => {
@@ -601,7 +603,7 @@ export function isArtifactAppQuitShortcut(
 ): boolean {
   if (input.type !== "keyDown") return false;
   if (input.key.toLowerCase() !== "q" && input.code !== "KeyQ") return false;
-  // Command-Q on macOS, Control-Q elsewhere: it closes this page, never SpecWithCode.
+  // Command-Q on macOS, Control-Q elsewhere: it closes this page, never Persi.
   if (input.alt || input.shift) return false;
   return platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
 }

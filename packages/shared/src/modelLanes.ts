@@ -288,6 +288,7 @@ export interface ResolveLaneRoutingInput {
   readonly policy: Pick<TaskRoutingSettings, "excludedProviders" | "escalate"> &
     Partial<Pick<TaskRoutingSettings, "minimumTier" | "paidApi" | "mode" | "spendExpiringQuota">>;
   readonly switchAtPercent?: number | null | undefined;
+  readonly heldSelections?: ReadonlySet<string> | undefined;
   readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   readonly runnableInstanceIds?: ReadonlySet<string> | undefined;
 }
@@ -308,6 +309,26 @@ export function laneEntryLabel(
   return `${providerLabel(provider, selection.instanceId)} · ${findModel(provider, selection.model)?.name ?? selection.model}`;
 }
 
+/**
+ * Why a configured lane model is absent from `provider.models`: when the local
+ * CLI is behind latest, say so instead of blaming account entitlements.
+ */
+export function unlistedModelReason(
+  provider: Pick<ServerProvider, "version" | "versionAdvisory">,
+): string {
+  if (provider.versionAdvisory?.status === "behind_latest") {
+    const current = (provider.version ?? provider.versionAdvisory.currentVersion)
+      ?.replace(/^v/i, "")
+      .trim();
+    const latest = provider.versionAdvisory.latestVersion?.replace(/^v/i, "").trim();
+    if (current && latest) {
+      return `not listed by installed CLI v${current} (update to v${latest})`;
+    }
+    return "not listed by installed CLI (update available)";
+  }
+  return "not offered by this account";
+}
+
 /** Why a lane entry cannot take a new worker now, or null when it can. */
 export function laneEntryUnavailable(
   selection: ModelSelection,
@@ -317,6 +338,7 @@ export function laneEntryUnavailable(
     | "nowMs"
     | "policy"
     | "switchAtPercent"
+    | "heldSelections"
     | "limitedInstanceIds"
     | "runnableInstanceIds"
   >,
@@ -324,7 +346,7 @@ export function laneEntryUnavailable(
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   if (provider === undefined) return "not on this machine";
   const model = findModel(provider, selection.model);
-  if (model === undefined) return "not offered by this account";
+  if (model === undefined) return unlistedModelReason(provider);
   const floor = input.policy.minimumTier;
   const tier = modelTier(model);
   if (floor != null && (tier === null || tierRank(tier) < tierRank(floor)))
@@ -333,6 +355,11 @@ export function laneEntryUnavailable(
   if (input.runnableInstanceIds && !input.runnableInstanceIds.has(provider.instanceId))
     return "cannot run workers here";
   if (isGeminiSpendProvider(provider)) return "Gemini and Vertex are never picked automatically";
+  if (
+    input.heldSelections?.has(selectionKey(selection)) ||
+    input.heldSelections?.has(selectionKey({ instanceId: provider.instanceId, model: model.slug }))
+  )
+    return "model at its usage limit";
   if (input.limitedInstanceIds?.has(provider.instanceId)) return "at its usage limit";
   if (!canTakeTurn(provider))
     return provider.auth.status === "unauthenticated" ? "signed out" : "not ready";
@@ -608,20 +635,6 @@ export function resolveLaneRouting(input: ResolveLaneRoutingInput): LaneRoutingR
 }
 
 // ── Recording preferences ────────────────────────────────────────────
-
-/** Short topic words from a task title, for a preference's keywords. */
-export function suggestPreferenceKeywords(title: string, max = 3): ReadonlyArray<string> {
-  const STOP = new Set(
-    "a an the and or of for to in on with from into at by is are be this that these those it its my our your new add make fix update run use".split(
-      " ",
-    ),
-  );
-  const words = title
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}-]+/u)
-    .filter((word) => word.length >= 4 && !STOP.has(word));
-  return [...new Set(words)].slice(0, max);
-}
 
 /**
  * The project's preference list with `next` added: a rule for the same

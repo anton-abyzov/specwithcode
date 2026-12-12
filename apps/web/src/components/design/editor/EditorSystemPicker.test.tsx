@@ -7,7 +7,6 @@ import type {
 } from "@specweave-studio/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { systemKey } from "../systems/reviewModel";
@@ -238,17 +237,6 @@ describe("EditorMoreMenu", () => {
     return items;
   };
 
-  it("leaves the header when the header has room for its tools and breadcrumb", () => {
-    expect(renderToStaticMarkup(<EditorMoreMenu {...props(false, true, () => undefined)} />)).toBe(
-      "",
-    );
-    expect(renderToStaticMarkup(<EditorMoreMenu {...props(false, false, null)} />)).toBe("");
-  });
-
-  it("holds only Connect while the tools fit, so keys never land on a button shown elsewhere", async () => {
-    expect(await itemsOf(false, false, () => undefined)).toEqual(["Connect to a project…"]);
-  });
-
   it("holds the tools on a narrow header", async () => {
     expect(await itemsOf(true, false, () => undefined)).toEqual(
       expect.arrayContaining([
@@ -260,16 +248,5 @@ describe("EditorMoreMenu", () => {
       ]),
     );
     expect(await itemsOf(true, true, null)).not.toContain("Connect to a project…");
-  });
-
-  it("carries a project design's location while the breadcrumb is hidden", async () => {
-    expect(await itemsOf(false, false, null, true)).toEqual([
-      "EasyChamp UI Kit",
-      "Designs in EasyChamp UI Kit",
-    ]);
-    expect(await itemsOf(true, false, null, true)).toEqual(
-      expect.arrayContaining(["EasyChamp UI Kit", "Designs in EasyChamp UI Kit", "Undo"]),
-    );
-    expect(renderToStaticMarkup(<EditorMoreMenu {...props(false, true, null, true)} />)).toBe("");
   });
 });

@@ -1402,7 +1402,7 @@ export default function DiffPanel({
         <ProjectAttachFolderEmptyState
           project={activeProject}
           className="flex-1"
-          title="No folder yet"
+          title="No folder on this machine"
           body="This project has no folder or repository, so there are no changes to review. Attach one to see Git changes and turn diffs here."
         />
       ) : !isGitRepo ? (

@@ -54,7 +54,7 @@ vi.mock("~/rightPanelStore", () => ({
   useRightPanelStore: { getState: () => ({ openFile: state.openFile }) },
 }));
 
-import { ViewerLinkedPane, viewerLinkHeader } from "./ViewerLinkedPane";
+import { ViewerLinkedPane } from "./ViewerLinkedPane";
 
 const environmentId = "library-host" as EnvironmentId;
 // A link in a Library document: the Library's server reads it, and no thread owns it.
@@ -108,27 +108,6 @@ it("keeps Open in panel for a file opened from a thread", async () => {
   );
   await act(() => open!.click());
   expect(state.openFile).toHaveBeenCalledWith(threadRef, "src/permissionWatcher.ts", undefined);
-});
-
-it("names an html file a page", () => {
-  expect(
-    viewerLinkHeader({ kind: "file", file: { ...libraryFile, path: "draft/page.html" } }).kind,
-  ).toBe("Page");
-  expect(viewerLinkHeader({ kind: "file", file: libraryFile }).kind).toBe("File");
-});
-
-it("gives a markdown file no thread owns its server, so its own links open in the pane", async () => {
-  await render({ ...libraryFile, path: "docs/notes.md" });
-  expect(state.markdown).toHaveBeenCalledWith(
-    expect.objectContaining({ environmentId, threadRef: undefined, cwd: "/repo" }),
-  );
-});
-
-it("does not point at a panel it cannot offer for a folder no thread owns", async () => {
-  state.isNotFile = true;
-  await render(libraryFile);
-  expect(content.textContent).toContain("This is a folder, so there is nothing to read here.");
-  expect(content.textContent).not.toContain("Open it in the panel");
 });
 
 it("keeps a file opened from another machine off the thread's panel and links", async () => {

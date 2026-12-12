@@ -151,12 +151,12 @@ it("copies without secrets, and says where to send them from, in a window that m
     const along = container.querySelector('[data-slot="copy-along-secrets"]')!;
     expect(along.textContent).toContain("Secrets (.env, keys): left on Laptop E");
     expect(along.textContent).toContain(
-      "Only SpecWithCode on Laptop E can send secrets. To include them, start this copy in the SpecWithCode window on Laptop E.",
+      "Only Persi on Laptop E can send secrets. To include them, start this copy in the Persi window on Laptop E.",
     );
     expect(along.querySelector('[data-slot="checkbox"]')!.hasAttribute("data-disabled")).toBe(true);
     // A warning, not helper text: it changes what the copy carries, before it starts.
     const locked = () => container.querySelector('[data-slot="copy-secrets-locked"]')!;
-    expect(locked().textContent).toContain("Only SpecWithCode on Laptop E can send secrets.");
+    expect(locked().textContent).toContain("Only Persi on Laptop E can send secrets.");
     expect(locked().className).toContain("text-warning-foreground");
     await click("Copy to Kiosk D");
     expect(container.textContent).toContain("Secrets (.env, keys): 1 file, left on Laptop E");
@@ -197,7 +197,7 @@ it("stops before approval when staged secrets cannot be taken off", async () => 
   await click("Copy to Kiosk D");
   expect(names()).not.toContain("copyApprove");
   expect(container.textContent).toContain(
-    "Secrets are still set to go from Laptop E, and this window can't take them off. Untick Secrets in the SpecWithCode window on Laptop E, or update SpecWithCode on Laptop E, then copy again.",
+    "Secrets are still set to go from Laptop E, and this window can't take them off. Untick Secrets in the Persi window on Laptop E, or update Persi on Laptop E, then copy again.",
   );
 });
 
@@ -347,7 +347,7 @@ it("says on Done that only the source's own window can send the secrets that sta
   await click("Copy to Kiosk D");
   await click("Copy to Kiosk D");
   expect(left()!.textContent).toBe(
-    "1 secret-like file (.env and similar) stayed on Laptop E. This window can't send them: only SpecWithCode on Laptop E can. Start the copy again there with Secrets ticked.",
+    "1 secret-like file (.env and similar) stayed on Laptop E. This window can't send them: only Persi on Laptop E can. Start the copy again there with Secrets ticked.",
   );
   // No action here: copying again from this window would leave them behind again.
   expect(left()!.querySelector("button")).toBeNull();
@@ -401,7 +401,7 @@ it("names the source's window on Done while this window's access is unconfirmed"
   await click("Copy to Kiosk D");
   await click("Copy to Kiosk D");
   expect(left()!.textContent).toBe(
-    "1 secret-like file (.env and similar) stayed on Laptop E. To send them, start the copy again in SpecWithCode on Laptop E with Secrets ticked.",
+    "1 secret-like file (.env and similar) stayed on Laptop E. To send them, start the copy again in Persi on Laptop E with Secrets ticked.",
   );
   expect(left()!.querySelector("button")).toBeNull();
 });
@@ -442,7 +442,7 @@ it("shows the warning at a review whose secret list could not be read, before ap
   expect(names()).not.toContain("copyApprove");
   const warning = unread()!.querySelector('[data-slot="copy-secrets-locked"]')!;
   expect(warning.textContent).toBe(
-    "Only SpecWithCode on Laptop E can send secrets. To include them, start this copy in the SpecWithCode window on Laptop E.",
+    "Only Persi on Laptop E can send secrets. To include them, start this copy in the Persi window on Laptop E.",
   );
   expect(unread()!.textContent).toContain("Secrets (.env, keys): left on Laptop E");
   expect(unread()!.querySelector('[data-slot="checkbox"]')!.hasAttribute("data-disabled")).toBe(
@@ -530,7 +530,7 @@ it("stops a Replace all left running at the review when this window turned out u
   await mount();
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   expect(names()).not.toContain("copyApprove");
-  expect(container.textContent).toContain("Only SpecWithCode on Laptop E can send secrets.");
+  expect(container.textContent).toContain("Only Persi on Laptop E can send secrets.");
   expect(JSON.parse(localStorage.getItem(KEY)!).replaceAll).toBeUndefined();
   // The review shows the warning; approving there is the person's decision.
   await click("Copy to Kiosk D");
@@ -621,7 +621,7 @@ it("says why when the destination does not take the source's secrets", async () 
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   const locked = container.querySelector('[data-slot="copy-secrets-locked"]')!;
   expect(locked.textContent).toContain(
-    "Kiosk D takes secrets from Laptop E only while Laptop E has full access there as your own machine. Allow that on Kiosk D, or start this copy in the SpecWithCode window on Laptop E.",
+    "Kiosk D takes secrets from Laptop E only while Laptop E has full access there as your own machine. Allow that on Kiosk D, or start this copy in the Persi window on Laptop E.",
   );
   expect(container.querySelector('[data-slot="copy-along-secrets"]')!.textContent).toContain(
     "Secrets (.env, keys): left on Laptop E",

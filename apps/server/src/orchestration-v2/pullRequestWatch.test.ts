@@ -154,6 +154,65 @@ describe("evaluatePullRequestWatch", () => {
     assert.deepEqual(saved.next.passedChecks, ["test"]);
   });
 
+  it("does not report passed for a gate of skipped checks", () => {
+    const reportOnly = ["Platform tests", "Chaos rigs", "Plan", "Load", "Summary"].map((name) =>
+      check(name, "skipped"),
+    );
+    const skipped = evaluatePullRequestWatch(watch(), detail({ checks: reportOnly }), noRemarks);
+    assert.deepEqual(skipped.changes, []);
+    assert.isFalse(skipped.next.passed);
+    // A quiet pull request where every check skips records nothing new on the next pass.
+    const again = evaluatePullRequestWatch(skipped.next, detail({ checks: reportOnly }), noRemarks);
+    assert.deepEqual(again.changes, []);
+    assert.deepEqual(again.next, skipped.next);
+    const neutral = detail({ checks: [check("bot", "neutral"), check("docs", "skipped")] });
+    assert.deepEqual(evaluatePullRequestWatch(watch(), neutral, noRemarks).changes, []);
+  });
+
+  it("waits for a queued workflow behind skipped checks, then wakes once", () => {
+    const reportOnly = [check("Chaos rigs", "skipped"), check("Load", "skipped")];
+    const queued = detail({ checks: [...reportOnly, check("Checks", "pending")] });
+    const waiting = evaluatePullRequestWatch(watch(), queued, noRemarks);
+    assert.deepEqual(waiting.changes, []);
+    const done = detail({
+      checks: [...reportOnly, check("PR Gate", "success"), check("Lint", "success")],
+    });
+    const passed = evaluatePullRequestWatch(waiting.next, done, noRemarks);
+    assert.deepEqual(passed.changes, [
+      { kind: "checks-passed", count: 2, required: false, skipped: 2 },
+    ]);
+    assert.deepEqual(evaluatePullRequestWatch(passed.next, done, noRemarks).changes, []);
+    const text = pullRequestWatchMessage({
+      number: 1,
+      url: "https://github.com/o/r/pull/1",
+      baseBranch: "main",
+      headSha: "aaaaaaaaaa",
+      report: passed,
+    }).text;
+    assert.include(text, "- All 2 checks passed on aaaaaaa (2 skipped).");
+  });
+
+  it("holds a required gate while a queued workflow has not reported", () => {
+    // The provider marks the queued workflow's row required once the head has required checks.
+    const tests = { ...check("Tests", "success"), required: true };
+    const queued = detail({
+      checks: [tests, { ...check("Checks", "pending"), required: true }],
+    });
+    const waiting = evaluatePullRequestWatch(watch(), queued, noRemarks);
+    assert.deepEqual(waiting.changes, []);
+    assert.isFalse(waiting.next.passed);
+    const done = detail({ checks: [tests, { ...check("PR Gate", "success"), required: true }] });
+    const passed = evaluatePullRequestWatch(waiting.next, done, noRemarks);
+    assert.deepEqual(passed.changes, [{ kind: "checks-passed", count: 2, required: true }]);
+  });
+
+  it("does not report passed while a running workflow has jobs still to report", () => {
+    const between = detail({
+      checks: [check("Changed paths", "success"), check("Checks", "pending")],
+    });
+    assert.deepEqual(evaluatePullRequestWatch(watch(), between, noRemarks).changes, []);
+  });
+
   it("keeps remarks for a later pass when the conversation was not read whole", () => {
     const comments = [remark("reviewer", "2026-10-02T12:06:00Z")];
     const partial = evaluatePullRequestWatch(watch(), detail(), null);

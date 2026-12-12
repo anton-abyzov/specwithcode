@@ -15,7 +15,7 @@ extension EnvironmentValues {
   }
 }
 
-/// A conversation with Percy, a project coordinator or a thread.
+/// A conversation with Persi, a project coordinator or a thread.
 struct ChatView: View {
   let target: ChatTarget
   var isPushed = false
@@ -71,6 +71,7 @@ private struct ChatScreen: View {
   @State private var composerSelection: TextSelection?
   @AppStorage(AppDefaults.dictationLanguage) private var dictationLanguage = ""
   @State private var choosingAttachment = false
+  @State private var showingMemo = false
   /// Turn folds the person opened, by fold row id.
   @State private var expandedFolds: Set<String> = []
 
@@ -186,7 +187,7 @@ private struct ChatScreen: View {
         Button("Archive thread") { if let thread = target.threadRef { perform(.archive, on: thread) } }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("It leaves your lists. You can find it again in SpecWithCode on \(session.machineLabel).")
+        Text("It leaves your lists. You can find it again in Persi on \(session.machineLabel).")
       }
       .alert("Delete this thread?", isPresented: $confirmDelete) {
         Button("Delete thread", role: .destructive) { if let thread = target.threadRef { perform(.delete, on: thread) } }
@@ -391,7 +392,7 @@ private struct ChatScreen: View {
         transcriptPlaceholder(
           title: machine.recoveryTitle,
           message: target.projectRef != nil && machine.canRetryConnection && !machine.needsSignIn && machine.teamRulesRefusal == nil && !machine.isRefusingSignIns ? asleepMessage : machine.recoveryMessage,
-          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "SpecWithCode Connect" : machine.canRetryConnection ? "Reconnect" : nil,
+          actionTitle: model.connect != nil && (!machine.viaConnect || machine.needsSignIn) ? "Persi Connect" : machine.canRetryConnection ? "Reconnect" : nil,
           action: model.connect != nil && (!machine.viaConnect || machine.needsSignIn)
             ? { router.sheet = .globalSettings }
             : machine.canRetryConnection ? { model.engine.reconnect(machineId: machineId) } : nil
@@ -488,7 +489,7 @@ private struct ChatScreen: View {
     .padding(.top, WeaveSpacing.s2)
   }
 
-  /// "Open SpecWithCode on m1 and type this code:" over the code, which copies on tap.
+  /// "Open Persi on m1 and type this code:" over the code, which copies on tap.
   private func approvalRow(_ machine: MachineSummary, code: String) -> some View {
     VStack(spacing: WeaveSpacing.s1) {
       Text(machine.approvalInstruction)
@@ -572,7 +573,7 @@ private struct ChatScreen: View {
 
   private var emptyMessage: String {
     switch target {
-    case .aide: "Ask a question or tell Percy what to start on your machines."
+    case .aide: "Ask a question or tell Persi what to start on your machines."
     case .project: "Tell the coordinator what to work on. It plans the work and starts threads."
     case .thread: "Messages you send here go to this thread on \(session.machineLabel)."
     }
@@ -742,7 +743,7 @@ private struct ChatScreen: View {
     return false
   }
 
-  /// The list beside this coordinator already holds its threads. Percy's
+  /// The list beside this coordinator already holds its threads. Persi's
   /// threads are in every level of the list, so it counts once the list shows.
   private func threadsOnScreen(_ project: ProjectRef) -> Bool {
     guard sidebarVisible, !router.showsColumnOnly(in: model) else { return false }
@@ -761,7 +762,7 @@ private struct ChatScreen: View {
       if router.showsColumnOnly(in: model) { router.choosePanes(.both, in: model) }
       router.sidebarShowsAllProjects = false
       if isAide {
-        // Kept beside the column, Percy's threads come up next to it;
+        // Kept beside the column, Persi's threads come up next to it;
         // otherwise they open in its place.
         if !router.showsThreadsBeside(in: model) { nav.push(.overview(project)) }
       } else if let row = model.project(project)?.ref {
@@ -977,7 +978,7 @@ private struct ChatScreen: View {
         .accessibilityIdentifier("chat.agents")
       }
       // Only a worker thread with a bound SpecWeave increment shows it; a
-      // coordinator or Percy chat never does.
+      // coordinator or Persi chat never does.
       if !(isShort && composerFocused), increment != nil || session.plan != nil || showsModelOptions {
         HStack {
           if let increment {
@@ -1052,15 +1053,24 @@ private struct ChatScreen: View {
         onMic: { dictation.toggle(language: dictationLanguage, draft: draft, cursor: DictationText.cursor(composerSelection, in: draft.wrappedValue)) },
         isDictating: dictation.isActive,
         onAcceptSuggestion: { draft.wrappedValue = $0 }
-      )
+      ).talkControl(isTalking: VoiceTalk.shared.isRunning, action: model.aideEnabled ? { dictation.stop(); Task { await VoiceTalk.shared.talk(model: model) } } : nil)
       .attachmentControl {
         WeaveIconButton("plus", label: "Attach", style: .sunken, size: WeaveSize.innerControl) {
           choosingAttachment = true
         }
-        .attachmentPickers(isChoosing: $choosingAttachment, onLoading: { loading in
+        .attachmentPickers(isChoosing: $choosingAttachment, memo: memoAction, onLoading: { loading in
           if loading { router.beginPhotoBatch(for: target) }
           else { router.finishPhotoBatch(for: target) }
         }) { addPhotos($0, failed: $1) }
+        #if os(iOS)
+        .sheet(isPresented: $showingMemo) {
+          if let engine = model.engine as? LiveEngine {
+            RecordedMemo(engine: engine, target: target) { words in
+              draft.wrappedValue += (draft.wrappedValue.isEmpty ? "" : "\n") + words
+            }
+          }
+        }
+        #endif
       }
     }
     .frame(maxWidth: WeaveSize.readableColumn)
@@ -1093,7 +1103,7 @@ private struct ChatScreen: View {
 
   private var placeholder: String {
     switch target {
-    case .aide: "Ask Percy anything…"
+    case .aide: "Ask Persi anything…"
     case let .project(project):
       // With a thread from another machine beside it, say whose coordinator this is.
       if isBesideCoordinator, OrchestratorSwitcher.choices(model.project(project)?.members ?? [], current: project).count > 1, !session.machineLabel.isEmpty {
@@ -1147,6 +1157,15 @@ private struct ChatScreen: View {
       return ConnectionNotice(message: "Showing saved messages. Live updates resume when \(label) reconnects.", kind: .info, action: nil)
     }
     return nil
+  }
+
+  private var memoAction: (() -> Void)? {
+    #if os(iOS)
+    guard model.engine is LiveEngine else { return nil }
+    return { dictation.stop(); showingMemo = true }
+    #else
+    return nil
+    #endif
   }
 
   private var draft: Binding<String> {
@@ -1440,6 +1459,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.respond(to: requestId, in: target, decision: decision)
+        model.clearDeliveredNotifications(for: target)
       } catch {
         router.showError(error)
       }
@@ -1454,6 +1474,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.answerAccess(request, in: target, answer: answer)
+        model.clearDeliveredNotifications(for: target)
       } catch {
         router.showError(error)
       }
@@ -1465,6 +1486,7 @@ private struct ChatScreen: View {
     Task {
       do {
         try await model.engine.perform(action, on: thread)
+        if action == .resolve { model.clearDeliveredNotifications(for: .thread(thread)) }
         switch action {
         case .archive, .delete: leave()
         case .markUnread: router.toast = WeaveToastMessage("Marked unread", kind: .info, systemImage: "envelope.badge")

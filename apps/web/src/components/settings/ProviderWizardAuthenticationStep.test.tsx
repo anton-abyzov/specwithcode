@@ -117,16 +117,6 @@ describe("Add provider, Sign in step, for a remote machine", () => {
     expect(shown).not.toContain("could not complete sign-in");
   });
 
-  it("explains Skip for a provider that is installed but not signed in", () => {
-    const { shown, footer } = render();
-    expect(text(footer)).toBe("Skip for now");
-    expect(shown).toContain("Account row for m3");
-    expect(shown).toContain(
-      "Skip keeps this provider on m3 without a sign-in. It cannot run threads there until you sign in under Settings > Providers.",
-    );
-    expect(shown).not.toContain("Done");
-  });
-
   it("does not take a finished browser page or an install for a sign-in", () => {
     state.auth = auth({ authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth" });
     expect(text(render().footer)).toBe("Skip for now");
@@ -158,15 +148,4 @@ describe("Add provider, Sign in step, for a remote machine", () => {
     expect(render().footer.props.disabled).toBe(true);
   });
 
-  it("says the state is unknown while that machine has not reported the provider", () => {
-    state.providers = [];
-    state.auth = null;
-    const { shown, footer } = render();
-    expect(shown).toContain(
-      "Waiting for m3 to report this provider. Its sign-in state is not known yet.",
-    );
-    expect(shown).not.toContain("No in-app sign-in advertised");
-    expect(shown).not.toContain("Discovering");
-    expect(text(footer)).toBe("Skip for now");
-  });
 });

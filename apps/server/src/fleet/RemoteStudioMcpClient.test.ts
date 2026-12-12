@@ -411,7 +411,7 @@ describe("RemoteStudioMcpClient", () => {
   });
 });
 
-describe("RemoteStudioMcpClient over SpecWithCode Connect", () => {
+describe("RemoteStudioMcpClient over Persi Connect", () => {
   it.effect("calls the Connect /mcp with DPoP on every request when the tailnet is down", () =>
     Effect.gen(function* () {
       const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "studio-mcp-connect-"));

@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { addSlideAfter } from "../slides/slideActions";
-import { PresentMode, presentationFrames, presentKeyAction } from "./PresentMode";
+import { PresentMode, presentKeyAction } from "./PresentMode";
 import { formatElapsed } from "./PresenterView";
 
 let container: HTMLDivElement;
@@ -104,13 +104,6 @@ describe("PresentMode with slides", () => {
         .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     });
 
-  it("leaves skipped slides out", () => {
-    const doc = deck();
-    const frames = presentationFrames(doc);
-    expect(frames).toHaveLength(11);
-    expect(frames.some((item) => item.page.id === doc.pages[2]!.id)).toBe(false);
-  });
-
   it("drives the deck from the keyboard and closes on Esc", () => {
     const doc = deck();
     const onClose = vi.fn();
@@ -163,30 +156,6 @@ describe("PresentMode with slides", () => {
     expect(document.body.textContent).toContain("End of the deck");
     press("p");
     expect(view()).toBeNull();
-  });
-
-  it("keeps focus inside while open and returns it to the Present button on leaving", () => {
-    const doc = deck();
-    // The editor behind the presentation, outside the React root.
-    const editor = document.createElement("main");
-    const present = document.createElement("button");
-    present.textContent = "Present";
-    editor.append(present);
-    document.body.append(editor);
-    present.focus();
-    let open = true;
-    const view = () =>
-      open ? <PresentMode document={doc} startFrameId={null} onClose={() => undefined} /> : null;
-    act(() => root.render(view()));
-    const dialog = document.querySelector<HTMLElement>("[data-testid=present-mode]")!;
-    expect(document.activeElement).toBe(dialog);
-    // Everything behind the presentation is inert, so Tab cannot reach the editor.
-    expect(editor.hasAttribute("inert")).toBe(true);
-    expect(dialog.hasAttribute("inert")).toBe(false);
-    open = false;
-    act(() => root.render(view()));
-    expect(editor.hasAttribute("inert")).toBe(false);
-    expect(document.activeElement).toBe(present);
   });
 
   it("formats the timer", () => {

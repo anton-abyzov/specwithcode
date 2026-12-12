@@ -26,6 +26,24 @@ function sameRoot(left: string, right: string): boolean {
   return trim(left) === trim(right);
 }
 
+/**
+ * Whether this mutation touches a workspace setting only a person may change,
+ * so the caller must resolve its temporary agent session before applying it.
+ * Must name every field the temporary-session strip below removes: a caller
+ * that skips the lookup for one of them skips the strip with it.
+ */
+export const touchesPersonOnlySettings = (mutation: ProjectMutation): boolean =>
+  mutation.type === "project.create" ||
+  (mutation.type === "project.update" &&
+    mutation.workspaceSettings !== undefined &&
+    (mutation.workspaceSettings.origin !== undefined ||
+      mutation.workspaceSettings.notifications !== undefined ||
+      mutation.workspaceSettings.secretFiles !== undefined ||
+      mutation.workspaceSettings.assistantAccess !== undefined ||
+      mutation.workspaceSettings.sharedOrWork !== undefined ||
+      mutation.workspaceSettings.narrowConversations !== undefined ||
+      mutation.workspaceSettings.reach !== undefined));
+
 export const projectMutationOperation = Effect.fn("projectMutationOperation")(function* (
   projects: ProjectMutations,
   mutation: ProjectMutation,
@@ -52,8 +70,8 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
       });
 
     case "project.update": {
-      // Which list a project sits in, how loudly it alerts and which files a copy
-      // treats as secrets are the person's choices; a temporary agent token cannot
+      // Which list a project sits in, how loudly it alerts, which files a copy treats
+      // as secrets and whether the personal assistant reaches it are the person's choices; a temporary agent token cannot
       // change them.
       const workspaceSettings =
         temporarySessionId === undefined || mutation.workspaceSettings === undefined
@@ -62,6 +80,10 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
               origin: _origin,
               notifications: _notifications,
               secretFiles: _secretFiles,
+              assistantAccess: _assistantAccess,
+              sharedOrWork: _sharedOrWork,
+              narrowConversations: _narrowConversations,
+              reach: _reach,
               ...rest
             }) => rest)(mutation.workspaceSettings);
       // Moving the folder keeps threads in place, confirms a different repository or
@@ -117,7 +139,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         return yield* new ProjectFolderChangeError({
           projectId: mutation.projectId,
           reason: "folder_missing",
-          detail: "Start SpecWithCode to change a project's folder.",
+          detail: "Start Persi to change a project's folder.",
         });
       const changed = yield* projects.changeFolder({
         commandId: mutation.commandId,
@@ -138,7 +160,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         return yield* new ProjectFolderChangeError({
           projectId: mutation.projectId,
           reason: "folder_missing",
-          detail: "Start SpecWithCode to detach a project's folder.",
+          detail: "Start Persi to detach a project's folder.",
         });
       return yield* projects.detachFolder({
         commandId: mutation.commandId,

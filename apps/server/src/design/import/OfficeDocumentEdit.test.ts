@@ -32,9 +32,11 @@ describe("document editor RPCs", () => {
       const file = path.join(root, ".specweave", "artifacts", "notes.docx");
 
       const created = yield* documentSave({ path: file, document: doc("First"), mode: "create" });
-      const again = yield* documentSave({ path: file, document: doc("Other"), mode: "create" }).pipe(
-        Effect.flip,
-      );
+      const again = yield* documentSave({
+        path: file,
+        document: doc("Other"),
+        mode: "create",
+      }).pipe(Effect.flip);
       expect(again.code).toBe("conflict");
 
       const opened = yield* documentOpen({ path: file });
@@ -75,9 +77,11 @@ describe("document editor RPCs", () => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-docx-guard-" });
       const text = path.join(root, "notes.txt");
-      const wrongKind = yield* documentSave({ path: text, document: doc("x"), mode: "create" }).pipe(
-        Effect.flip,
-      );
+      const wrongKind = yield* documentSave({
+        path: text,
+        document: doc("x"),
+        mode: "create",
+      }).pipe(Effect.flip);
       expect(wrongKind.code).toBe("invalid");
       const relative = yield* documentSave({
         path: "notes.docx",
@@ -88,9 +92,11 @@ describe("document editor RPCs", () => {
 
       const real = path.join(root, "real.docx");
       yield* documentSave({ path: real, document: doc("Real"), mode: "create" });
-      const blind = yield* documentSave({ path: real, document: doc("Blind"), mode: "replace" }).pipe(
-        Effect.flip,
-      );
+      const blind = yield* documentSave({
+        path: real,
+        document: doc("Blind"),
+        mode: "replace",
+      }).pipe(Effect.flip);
       expect(blind.code).toBe("invalid");
       // Windows needs a privilege to make links; the guard is the same there.
       if (process.platform === "win32") return;
@@ -115,29 +121,31 @@ describe("document editor RPCs", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("lets only one of two saves through two names of one file pass the revision check", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-docx-edit-" });
-      const file = path.join(root, "one.docx");
-      const alias = path.join(root, "other-name.docx");
-      const created = yield* documentSave({ path: file, document: doc("Start"), mode: "create" });
-      NodeFS.linkSync(file, alias);
-      const results = yield* Effect.all(
-        [file, alias].map((target, index) =>
-          documentSave({
-            path: target,
-            document: doc(`Edit ${index}`),
-            mode: "replace",
-            expectedRevision: created.revision,
-          }).pipe(Effect.result),
-        ),
-        { concurrency: "unbounded" },
-      );
-      expect(results.filter((result) => result._tag === "Success")).toHaveLength(1);
-      const failure = results.find((result) => result._tag === "Failure");
-      expect(failure?._tag === "Failure" ? failure.failure.code : null).toBe("conflict");
-    }).pipe(Effect.provide(layerTest)),
+  it.effect(
+    "lets only one of two saves through two names of one file pass the revision check",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "studio-docx-edit-" });
+        const file = path.join(root, "one.docx");
+        const alias = path.join(root, "other-name.docx");
+        const created = yield* documentSave({ path: file, document: doc("Start"), mode: "create" });
+        NodeFS.linkSync(file, alias);
+        const results = yield* Effect.all(
+          [file, alias].map((target, index) =>
+            documentSave({
+              path: target,
+              document: doc(`Edit ${index}`),
+              mode: "replace",
+              expectedRevision: created.revision,
+            }).pipe(Effect.result),
+          ),
+          { concurrency: "unbounded" },
+        );
+        expect(results.filter((result) => result._tag === "Success")).toHaveLength(1);
+        const failure = results.find((result) => result._tag === "Failure");
+        expect(failure?._tag === "Failure" ? failure.failure.code : null).toBe("conflict");
+      }).pipe(Effect.provide(layerTest)),
   );
 });

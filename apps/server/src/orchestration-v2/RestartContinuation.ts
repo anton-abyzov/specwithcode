@@ -364,7 +364,11 @@ export const resumeQueueAfterRestart = Effect.fn("RestartContinuation.resumeQueu
           creationSource: original.creationSource,
           ...(original.senderThreadId === undefined
             ? {}
-            : { senderThreadId: original.senderThreadId }),
+            : {
+                senderThreadId: original.senderThreadId,
+                // The stored message's own sending run, never one going now.
+                senderRunId: original.senderRunId ?? null,
+              }),
         });
       }
     }

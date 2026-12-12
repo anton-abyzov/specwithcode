@@ -52,7 +52,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as PhoneLinks from "./phoneLinks.ts";
 import * as FleetWorkerGrants from "./FleetWorkerGrants.ts";
 import * as RemoteStudioMcpClient from "./RemoteStudioMcpClient.ts";
-import { failure, grantFailure, noMachines, remoteFailure } from "./remoteFailure.ts";
+import { allowWorkersStep, failure, grantFailure, noMachines, remoteFailure } from "./remoteFailure.ts";
 import * as RemoteWorkerAdoption from "./RemoteWorkerAdoption.ts";
 import * as RemoteWorkerFollower from "./RemoteWorkerFollower.ts";
 import {
@@ -385,7 +385,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * or sign-ins. The work still starts; the agent and user are told.
  */
 export const olderWorkerNotice = (machine: Pick<OrchestratorMcpMachineRef, "label">) =>
-  `${machine.label} runs an older SpecWithCode that does not check delegation loops, project scope or which sign-ins remote work uses. Update SpecWithCode on ${machine.label} to enforce them there.`;
+  `${machine.label} runs an older Persi that does not check delegation loops, project scope or which sign-ins remote work uses. Update Persi on ${machine.label} to enforce them there.`;
 
 interface Probe extends MachineProbeFacts {
   readonly at: number;
@@ -919,15 +919,32 @@ const make = Effect.gen(function* () {
         return yield* failure("machine_unreachable", woken.progress);
       const credential = yield* grants
         .credential(machine.id)
-        .pipe(Effect.catch((error) => failWith((name) => grantFailure(machine, error, name))));
+        .pipe(
+          Effect.catch((error) =>
+            failWith((name) =>
+              input.delegation.singleHop && error.reason === "not_allowed"
+                ? failure(
+                    "machine_not_authorized",
+                    `I don’t have access to ${machine.label}. ${allowWorkersStep(name, machine.label)}`,
+                  )
+                : grantFailure(machine, error, name),
+            ),
+          ),
+        );
       // A worker too old to hold a carried ceiling would drop it the moment it arrives.
       const carried = input.delegation.carried;
-      if (carried !== undefined) {
+      if (carried !== undefined || input.delegation.singleHop) {
         const peer = yield* client.peerRules(machine.id).pipe(Effect.catch(failedOn(machine)));
-        if (peer?.carried !== true)
+        // Nor would one too old to keep the worker from starting work on a further machine.
+        if (input.delegation.singleHop && !peer?.singleHopWorkers)
           return yield* failure(
             "machine_unsupported",
-            `${carried.owner}'s rules travel with this work, and ${machine.label} runs a SpecWithCode too old to enforce them. Update SpecWithCode on ${machine.label}.`,
+            `Update Persi on ${machine.label} so it can enforce single-hop workers.`,
+          );
+        if (carried !== undefined && peer?.carried !== true)
+          return yield* failure(
+            "machine_unsupported",
+            `${carried.owner}'s rules travel with this work, and ${machine.label} runs a Persi too old to enforce them. Update Persi on ${machine.label}.`,
           );
       }
       const ceiling =

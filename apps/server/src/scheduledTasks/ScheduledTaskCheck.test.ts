@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { checkAllowedFor, isModelPinned } from "./ScheduledTaskCheck.ts";
+import { checkAllowedFor } from "./ScheduledTaskCheck.ts";
 
 describe("checkAllowedFor", () => {
   it("allows a check only under full access outside plan mode", () => {
@@ -21,13 +21,5 @@ describe("checkAllowedFor", () => {
         { runtimeMode: "auto-accept-edits", interactionMode: "default" },
       ]),
     ).toBe(false);
-  });
-});
-
-describe("isModelPinned", () => {
-  it("pins only a routine set to use a specific model", () => {
-    expect(isModelPinned({})).toBe(false);
-    expect(isModelPinned({ modelPinned: false })).toBe(false);
-    expect(isModelPinned({ modelPinned: true })).toBe(true);
   });
 });

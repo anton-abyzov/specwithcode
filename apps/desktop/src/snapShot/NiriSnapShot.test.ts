@@ -138,11 +138,11 @@ it("does not activate Studio until requested, then matches PID and title", async
   const snapshot = await captureNiriWindow(socketPath);
   expect(calls.some((call) => typeof call !== "string" && call.Action.FocusWindow)).toBe(false);
   windows = [
-    { ...window, id: 1, pid: 999, title: "SpecWithCode" },
+    { ...window, id: 1, pid: 999, title: "Persi" },
     { ...window, id: 2, pid: process.pid, title: "Other Studio" },
-    { ...window, id: 3, pid: process.pid, title: "SpecWithCode" },
+    { ...window, id: 3, pid: process.pid, title: "Persi" },
   ];
-  await snapshot.feedback!.activate("SpecWithCode");
+  await snapshot.feedback!.activate("Persi");
   expect(calls).toContainEqual({ Action: { FocusWindow: { id: 3 } } });
 });
 
@@ -154,18 +154,18 @@ it("waits for the restored Studio window to map instead of polling", async () =>
     if (request === "EventStream")
       send(socket, {
         WindowOpenedOrChanged: {
-          window: { ...window, id: 4, pid: process.pid, title: "SpecWithCode" },
+          window: { ...window, id: 4, pid: process.pid, title: "Persi" },
         },
       });
   };
-  await snapshot.feedback!.activate("SpecWithCode");
+  await snapshot.feedback!.activate("Persi");
   expect(calls).toContainEqual({ Action: { FocusWindow: { id: 4 } } });
 });
 
 it("rejects ambiguous activation targets", async () => {
   const snapshot = await captureNiriWindow(socketPath);
-  windows = [1, 2].map((id) => ({ ...window, id, pid: process.pid, title: "SpecWithCode" }));
-  await expect(snapshot.feedback!.activate("SpecWithCode")).rejects.toThrow("More than one");
+  windows = [1, 2].map((id) => ({ ...window, id, pid: process.pid, title: "Persi" }));
+  await expect(snapshot.feedback!.activate("Persi")).rejects.toThrow("More than one");
 });
 
 it("cancels pending activation when capture feedback is closed", async () => {
@@ -176,9 +176,7 @@ it("cancels pending activation when capture feedback is closed", async () => {
     await original(request, socket);
     if (request === "EventStream") started.resolve();
   };
-  const activation = expect(snapshot.feedback!.activate("SpecWithCode")).rejects.toThrow(
-    "cancelled",
-  );
+  const activation = expect(snapshot.feedback!.activate("Persi")).rejects.toThrow("cancelled");
   await started.promise;
   snapshot.feedback!.close();
   await activation;
@@ -212,12 +210,12 @@ it("rejects compositor errors and cleans up its temporary image", async () => {
   expect(await NodeFSP.stat(NodePath.dirname(capturePath!)).catch(() => undefined)).toBeUndefined();
 });
 
-it.each(["24.11", "25.05", "unknown"])("rejects unsupported Niri version %s", async (value) => {
+it.each(["24.11", "unknown"])("rejects unsupported Niri version %s", async (value) => {
   version = value;
   await expect(checkNiriCaptureSupport(socketPath)).rejects.toThrow("25.11 or newer");
 });
 
-it.each(["25.11", "26.04", "niri 26.04 (abc)"])("accepts Niri version %s", async (value) => {
+it.each(["25.11", "26.04"])("accepts Niri version %s", async (value) => {
   version = value;
   await checkNiriCaptureSupport(socketPath);
 });

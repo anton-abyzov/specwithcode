@@ -7,6 +7,7 @@ import {
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomValue } from "@effect/atom-react";
@@ -107,7 +108,12 @@ import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSectio
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { DRIVER_OPTIONS, getDriverOption } from "./providerDriverMeta";
 import { searchableSetting } from "./settingsSearch";
-import { acpAgentIdForInstanceConfig, groupBySharedKey } from "../../providerInstances";
+import {
+  acpAgentIdForInstanceConfig,
+  applyProviderInstanceSettings,
+  deriveProviderInstanceEntries,
+  groupBySharedKey,
+} from "../../providerInstances";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -166,7 +172,7 @@ function configuredBinaryPath(config: unknown): string {
 
 function providerEnvironmentDetail(environment: EnvironmentPresentation): string {
   if (environment.entry.target._tag === "PrimaryConnectionTarget") return "Primary device";
-  if (environment.relayManaged) return "SpecWithCode Connect";
+  if (environment.relayManaged) return "Persi Connect";
   if (environment.entry.target._tag === "SshConnectionTarget") return "SSH";
   if (isDesktopLocalConnectionTarget(environment.entry.target)) return "Local device";
   return environment.displayUrl ?? "Remote device";
@@ -543,13 +549,22 @@ export function EnvironmentProviderSettings({
   const serverProviders =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   useProviderRecheck(environmentId, serverProviders, canRefreshProviders);
+  // Settings-applied, so ACP siblings carry the agent id the card compares against.
+  const instanceSiblings = useMemo(
+    () => applyProviderInstanceSettings(deriveProviderInstanceEntries(serverProviders), settings),
+    [serverProviders, settings],
+  );
   // Only the person's own projects: an archived one takes no new work, and neither a check's
   // project nor the "No project" folder has sessions worth resuming.
   const scratchRoot = useServerConfigs().get(environmentId)?.scratchWorkspaceRoot ?? null;
   const projects = projectPickerMembers(
     useProjects().filter((project) => project.environmentId === environmentId),
     () => scratchRoot,
-  );
+  ).map((project) => ({
+    id: project.id,
+    workspaceRoot: project.workspaceRoot,
+    title: projectDisplayTitle(project, project.title),
+  }));
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -1089,6 +1104,7 @@ export function EnvironmentProviderSettings({
         environmentId={environmentId}
         acpProjects={projects}
         instanceId={row.instanceId}
+        instanceSiblings={instanceSiblings}
         instance={row.instance}
         driverOption={driverOption}
         liveProvider={liveProvider}

@@ -7,17 +7,25 @@ import {
   reviewDelegationTarget,
   reviewerLabel,
 } from "../review/reviewDelegation.ts";
+import { openDecisionOf } from "../orchestration-v2/openDecisionNote.ts";
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
-import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { fallbackSelectionKey } from "@specweave-studio/shared/providerFallback";
+import { accountInGrant } from "../fleet/workGrantPolicy.ts";
+import { advisorHolds } from "../orchestration-v2/AdvisorFallback.ts";
+import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
+import { REVIEW_SKILL_LOAD_LINE, reviewSkillHintWith } from "./reviewSkillHint.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as NodeOS from "node:os";
 import { refreshReviewerUsage } from "../review/reviewerUsageRefresh.ts";
 import {
   effectiveReviewRounds,
-  isReviewDelegation,
+  messageFromCoordinator,
   messageFromPerson,
   priorReviewRoundsByTitle,
+  reviewsStartedInRun,
   reviewDeltaLines,
   reviewRoundRefusal,
 } from "../review/reviewRounds.ts";
@@ -107,6 +115,7 @@ import {
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   type ServerProvider,
+  providerEnforcesNoShell,
   type ModelLane,
   type ProviderModelTiers,
   type TaskClass,
@@ -152,6 +161,11 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type { ProjectionRecordField } from "../orchestration-v2/ProjectionStore.ts";
 import { answeredCardByPerson } from "../orchestration-v2/messageSenderNote.ts";
+import {
+  assistantMayReach,
+  NARROW_CONVERSATION_PROVIDER_MESSAGE,
+} from "../project/assistantAccess.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
@@ -179,6 +193,7 @@ import {
 import { checkAllowedFor, isModelPinned } from "../scheduledTasks/ScheduledTaskCheck.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import { teamRulesForThread } from "../teamRules/TeamRules.ts";
 import {
   clientRuntimeModeCeiling,
   type McpInvocationScope,
@@ -945,14 +960,16 @@ function taskPrompt(
   input: OrchestratorMcpDelegateTaskInput,
   increment: LaunchIncrementOutcome = {},
   reviewBrief: string | null = null,
+  /** Where the worker finds sw-review, or null for none (reviewSkillHint.ts). */
+  skillLine: string | null = REVIEW_SKILL_LOAD_LINE,
 ): string {
   const task = withIncrementBrief(input.task, increment);
   // `role` is deprecated: it adds no persona, only a pointer to the skill that
   // holds the procedure, and only where such a skill exists. A review task
   // also says who reviews whose work (review/reviewDelegation.ts).
   const body = reviewBrief === null ? task : `${reviewBrief}\n\n${task}`;
-  return input.role === "review" || reviewBrief !== null
-    ? `Load the sw-review skill first, when it is installed.\n\n${body}`
+  return (input.role === "review" || reviewBrief !== null) && skillLine !== null
+    ? `${skillLine}\n\n${body}`
     : body;
 }
 
@@ -1419,6 +1436,8 @@ const make = Effect.gen(function* () {
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
+  // Read only to find where a review worker can load sw-review (reviewSkillHint.ts).
+  const reviewSkillFs = yield* Effect.serviceOption(FileSystem.FileSystem);
   // One lock per thread, dropped when no call holds or waits on it.
   const makeThreadLock = () => {
     const locks = new Map<ThreadId, { readonly lock: Semaphore.Semaphore; users: number }>();
@@ -1697,7 +1716,7 @@ const make = Effect.gen(function* () {
         : Effect.fail(
             failure(
               "target_required",
-              "Pass projectId: this MCP client is not running inside a SpecWithCode thread.",
+              "Pass projectId: this MCP client is not running inside a Persi thread.",
             ),
           );
 
@@ -1725,7 +1744,7 @@ const make = Effect.gen(function* () {
       if (parent === undefined)
         return yield* failure(
           "invalid_request",
-          "forwardMessageId needs a caller running inside a SpecWithCode thread.",
+          "forwardMessageId needs a caller running inside a Persi thread.",
         );
       const { messages } = yield* threadManagement
         .getThreadRecords(parent.thread.id, ["messages"], { messageIds: [messageId] })
@@ -2339,7 +2358,7 @@ const make = Effect.gen(function* () {
       // Read after the refresh: a reading newer than the clock counts as unknown.
       const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
       const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-      for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+      for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
       return reviewDelegationTarget({
         providers,
         author: input.parent.thread.modelSelection,
@@ -2618,14 +2637,21 @@ const make = Effect.gen(function* () {
       };
       // A restart cut the child's run and its continuation has not settled, or
       // the child started working again after this read.
-      const heldForRestart =
+      // Wait for the parent projection before accepting an advisor failure.
+      // A limit continuation may already be starting in that same child.
+      const heldForContinuation =
         task.result === null &&
         progress.state === "result_available" &&
-        (yield* threadManagement
-          .delegatedTaskResultPending(task.childThreadId)
-          .pipe(Effect.mapError(threadManagementFailure)));
+        ((task.purpose === "advisor" && progress.resultRun?.status === "failed") ||
+          (yield* threadManagement
+            .delegatedTaskResultPending(task.childThreadId)
+            .pipe(Effect.mapError(threadManagementFailure))));
       const workState =
-        task.result !== null ? "result_available" : heldForRestart ? "working" : progress.state;
+        task.result !== null
+          ? "result_available"
+          : heldForContinuation
+            ? "working"
+            : progress.state;
       const status =
         task.result !== null
           ? taskStatusForRun(
@@ -2682,6 +2708,10 @@ const make = Effect.gen(function* () {
         childQuestionsGoToLead(scope.thread.threadId, leadProject.value)
           ? childQuestions
           : [];
+      const advisorSelection =
+        task.purpose === "advisor"
+          ? ThreadManagementService.latestRun(childControls)?.modelSelection
+          : undefined;
       const response = {
         taskId: task.id,
         childThreadId: task.childThreadId,
@@ -2695,8 +2725,8 @@ const make = Effect.gen(function* () {
         workState,
         hasPendingChildRuns: hasPendingChildRuns(childProjection, childRun),
         ...heldQueuedMessagesField(childControls.runs),
-        providerInstanceId: task.providerInstanceId,
-        model: task.model,
+        providerInstanceId: advisorSelection?.instanceId ?? task.providerInstanceId,
+        model: advisorSelection?.model ?? task.model,
         ...effortField(childControls.thread.modelSelection),
         ...(task.routing ? { routing: task.routing } : {}),
         summary: derivedResult,
@@ -2794,7 +2824,31 @@ const make = Effect.gen(function* () {
   const scheduledTaskRunModes = (task: ScheduledTask) =>
     Effect.gen(function* () {
       const modes = [{ runtimeMode: task.runtimeMode, interactionMode: task.interactionMode }];
-      if (task.threadId === null) return modes;
+      if (task.threadId === null) {
+        // A person's unbound routine takes the project's saved default (clamped
+        // by team rules) on first run via ScheduledTaskService.routineFirstRunMode,
+        // so callers must cover that too; fail closed if settings cannot be read.
+        if (task.createdBy !== "agent" && Option.isSome(serverSettings)) {
+          const settings = yield* serverSettings.value.getSettings.pipe(
+            Effect.mapError(
+              () =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: `Failed to read server settings for scheduled task ${task.id}.`,
+                }),
+            ),
+          );
+          const rules = yield* teamRulesForThread(
+            { get: (projectId) => projects.getById(projectId) },
+            { projectId: task.projectId },
+          );
+          const firstRun = ScheduledTaskService.routineFirstRunMode(task, settings, rules);
+          if (firstRun !== task.runtimeMode) {
+            modes.push({ runtimeMode: firstRun, interactionMode: task.interactionMode });
+          }
+        }
+        return modes;
+      }
       const bound = yield* threadManagement
         .getThreadShell(task.threadId)
         .pipe(Effect.mapError(threadManagementFailure));
@@ -2919,7 +2973,7 @@ const make = Effect.gen(function* () {
         return noRun("This MCP credential does not grant orchestration, which a consult needs.");
       if (callerScope.thread === undefined)
         return noRun(
-          "The advisor reviews a SpecWithCode thread's work, so only an agent running inside a thread can consult it.",
+          "The advisor reviews a Persi thread's work, so only an agent running inside a thread can consult it.",
         );
       const scope = callerScope as McpThreadInvocationScope;
       const parent = yield* loadThreadKinds(scope.thread.threadId, ["runs", "subagents"]);
@@ -2960,69 +3014,78 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { scope, parent, project, providers } = input.context;
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-        for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
-        // The child runs approval-required in the caller's checkout.
+        const { heldSelections, limitedInstanceIds: limited } = yield* advisorHolds(nowMs);
+        const work = yield* workGrantOf({ scope, caller: parent.thread });
+        if (work) {
+          yield* refuseRevoked(work);
+          for (const provider of providers)
+            if (!accountInGrant(work.grant.accounts, provider.instanceId))
+              limited.add(provider.instanceId);
+        }
+        // The child runs approval-required in the caller's checkout. An
+        // advisor is a delegate worker: the narrow mode does not thin its pick.
         const runnable = projectCompatibleProviders({
           project,
           providers,
+          worker: true,
           cwd: parent.thread.worktreePath ?? project.workspaceRoot,
           runtimePolicy: { runtimeMode: "approval-required", interactionMode: "default" },
         });
-        const resolution = resolveAdvisor({
-          providers: runnable,
-          model: effective.advisor.model,
-          lanes: effective.modelLanes,
-          sourceOrder: effective.defaultModelProviders,
-          excludedModels: effective.providerLimitExcludedModels,
-          thread: parent.thread.modelSelection,
-          nowMs,
-          limitedInstanceIds: limited,
-        });
-        const found = advisorFromResolution(resolution, label(providers));
-        if (found.kind === "refused") return found;
-        // Work another machine started here uses only the sign-ins its grant allows.
-        const work = yield* workGrantOf({ scope, caller: parent.thread });
-        const outsideGrant = yield* assertAccountInGrant(work, found.value.instanceId).pipe(
-          Effect.as(null),
-          Effect.catch((error) => Effect.succeed(error.message)),
-        );
-        if (outsideGrant !== null) return noAdvisor(outsideGrant);
-        // The entry's saved effort travels with it.
-        const target = yield* reviewerTarget({
-          parent,
-          providers,
-          selection: found.value,
-          effort: undefined,
-          deep: false,
-        }).pipe(
-          Effect.map((resolved) => ({ ok: true as const, selection: resolved.modelSelection })),
-          Effect.catch((error) => Effect.succeed({ ok: false as const, message: error.message })),
-        );
-        if (!target.ok) return noAdvisor(target.message);
-        // resolveAdvisor already skips the thread's model; resolving the
-        // target can still land on it (an alias), and a model never advises itself.
-        const providerOf = (instanceId: string) =>
-          providers.find((provider) => provider.instanceId === instanceId);
-        if (
-          isSameModel(
-            describeModel(
-              providerOf(parent.thread.modelSelection.instanceId),
-              parent.thread.modelSelection.model,
-            ),
-            describeModel(providerOf(target.selection.instanceId), target.selection.model),
-          )
-        )
-          return noAdvisor(
-            `${reviewerLabel(providers, target.selection)} is the model this thread runs on, and a model does not advise itself, so nothing was started.`,
+        let rejected: string | undefined;
+        while (true) {
+          const resolution = resolveAdvisor({
+            providers: runnable,
+            model: effective.advisor.model,
+            heldSelections,
+            lanes: effective.modelLanes,
+            sourceOrder: effective.defaultModelProviders,
+            excludedModels: effective.providerLimitExcludedModels,
+            thread: parent.thread.modelSelection,
+            nowMs,
+            limitedInstanceIds: limited,
+          });
+          const found = advisorFromResolution(resolution, label(providers));
+          if (found.kind === "refused") return rejected ? noAdvisor(rejected) : found;
+          heldSelections.add(fallbackSelectionKey(found.value));
+          // The entry's saved effort travels with it.
+          const target = yield* reviewerTarget({
+            parent,
+            providers,
+            selection: found.value,
+            effort: undefined,
+            deep: false,
+          }).pipe(
+            Effect.map((resolved) => ({ ok: true as const, selection: resolved.modelSelection })),
+            Effect.catch((error) => Effect.succeed({ ok: false as const, message: error.message })),
           );
-        return {
-          kind: "ok",
-          value: {
-            selection: target.selection,
-            label: reviewerLabel(providers, target.selection),
-          } satisfies AdvisorPick,
-        } as const;
+          if (!target.ok) {
+            rejected ??= target.message;
+            continue;
+          }
+          // resolveAdvisor already skips the thread's model; resolving the
+          // target can still land on it (an alias), and a model never advises itself.
+          const providerOf = (instanceId: string) =>
+            providers.find((provider) => provider.instanceId === instanceId);
+          if (
+            isSameModel(
+              describeModel(
+                providerOf(parent.thread.modelSelection.instanceId),
+                parent.thread.modelSelection.model,
+              ),
+              describeModel(providerOf(target.selection.instanceId), target.selection.model),
+            )
+          ) {
+            rejected ??= `${reviewerLabel(providers, target.selection)} is the model this thread runs on, and a model does not advise itself, so nothing was started.`;
+            continue;
+          }
+          return {
+            kind: "ok",
+            value: {
+              selection: target.selection,
+              label: reviewerLabel(providers, target.selection),
+            } satisfies AdvisorPick,
+          } as const;
+        }
       });
     const buildBrief = (
       input: AdvisorCaller<Context>,
@@ -3200,12 +3263,13 @@ const make = Effect.gen(function* () {
       );
     const blocked = (childThreadId: ThreadId) =>
       threadManagement.getThreadShell(childThreadId).pipe(
-        Effect.map(
-          (shell) =>
-            shell !== null && shell.deletedAt === null && shell.pendingRuntimeRequest !== null,
+        Effect.map((shell) =>
+          shell !== null && shell.deletedAt === null && shell.pendingRuntimeRequest !== null
+            ? shell.modelSelection
+            : null,
         ),
-        Effect.catch(() => Effect.succeed(false)),
-        Effect.catchCause(() => Effect.succeed(false)),
+        Effect.catch(() => Effect.succeed(null)),
+        Effect.catchCause(() => Effect.succeed(null)),
       );
     /**
      * A child that asked for an approval or an answer nobody gives an
@@ -3314,7 +3378,7 @@ const make = Effect.gen(function* () {
           return yield* failure(
             "invalid_request",
             parent === undefined
-              ? "bindToCurrentThread needs an agent running inside a SpecWithCode thread."
+              ? "bindToCurrentThread needs an agent running inside a Persi thread."
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }
@@ -3389,8 +3453,30 @@ const make = Effect.gen(function* () {
               Effect.provideService(ProjectService.ProjectService, projects),
             ),
         );
+        // A personal assistant lists no routines of a project switched off for it (1687).
+        const callerProject =
+          parent === undefined || listed.length === 0
+            ? undefined
+            : Option.getOrUndefined(
+                yield* projects
+                  .getById(parent.thread.projectId)
+                  .pipe(Effect.orElseSucceed(() => Option.none())),
+              );
+        const visible =
+          callerProject === undefined || !isPersonalAssistantProject(callerProject)
+            ? listed
+            : yield* Effect.filter(listed, (task) =>
+                task.projectId === callerProject.id
+                  ? Effect.succeed(true)
+                  : projects.getById(task.projectId).pipe(
+                      Effect.map((found) =>
+                        Option.isSome(found) ? assistantMayReach(found.value) : false,
+                      ),
+                      Effect.orElseSucceed(() => false),
+                    ),
+              );
         return {
-          tasks: yield* Effect.forEach(listed, (task) =>
+          tasks: yield* Effect.forEach(visible, (task) =>
             summarizeScheduledTask(
               scope,
               // A legacy grant (the owner's own machines) keeps webhook URLs as before.
@@ -3425,7 +3511,7 @@ const make = Effect.gen(function* () {
           return yield* failure(
             "invalid_request",
             parent === undefined
-              ? "bindToCurrentThread needs an agent running inside a SpecWithCode thread."
+              ? "bindToCurrentThread needs an agent running inside a Persi thread."
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }
@@ -3437,6 +3523,14 @@ const make = Effect.gen(function* () {
               : bindToCurrentThread && parent !== undefined
                 ? parent.thread.id
                 : null;
+        // Unbinding a person's routine makes its next run launch a fresh thread at
+        // the project's saved default, so verify that mode is still within limits.
+        if (threadId === null && existing.threadId !== null) {
+          for (const modes of yield* scheduledTaskRunModes({ ...existing, threadId: null })) {
+            yield* resolveRuntimeMode(limits.runtimeMode, modes.runtimeMode);
+            yield* resolveInteractionMode(limits.interactionMode, modes.interactionMode);
+          }
+        }
         // Rebinding changes where runs execute, so the workspace strategy must
         // follow: an unbound routine takes the project's "Use worktrees" choice.
         const workspaceStrategy =
@@ -3848,8 +3942,8 @@ const make = Effect.gen(function* () {
                 readIncrementReviewPolicy(reviewIncrement.increment!.specPath),
               );
         // A re-review reads only the change since the last recorded round of
-        // this branch, and a round past the limit is the owner's call
-        // (reviewBranch.ts, reviewRounds.ts).
+        // this branch; rounds start automatically up to a ceiling that stops
+        // a loop by itself (reviewBranch.ts, reviewRounds.ts).
         // A project with no folder has no branch to count rounds on.
         const reviewRoot = parent.thread.worktreePath ?? project.workspaceRoot;
         const reviewRounds =
@@ -3870,23 +3964,30 @@ const make = Effect.gen(function* () {
                 providers,
                 policy: reviewPolicy,
                 named: null,
-                // A round the limit will refuse reads no usage. A run a
-                // person's message started may be let through by the gate
-                // below, so it reads usage like any round that runs.
+                // A round the gate below will refuse reads no usage. A run
+                // its lead unlocked may be let through, so it reads usage
+                // like any round that runs.
                 refreshUsage:
                   reviewRounds === null ||
-                  (parentRun.workStartedAt === undefined &&
-                    parent.messages?.some(
-                      (message) =>
-                        message.id === parentRun.userMessageId && messageFromPerson(message),
-                    ) === true) ||
+                  parent.messages?.some(
+                    (message) =>
+                      message.id === parentRun.userMessageId &&
+                      (messageFromPerson(message) ||
+                        messageFromCoordinator(message, (id) =>
+                          isProjectCoordinatorThreadId(id, project),
+                        )),
+                  ) === true ||
                   reviewRoundRefusal({
                     rounds: reviewRounds,
                     tier: reviewRounds.tier,
-                    latestHasHighFinding: reviewRounds.latestHasHighFinding,
                     headReviewed: reviewRounds.headReviewed,
-                    startedByPerson: false,
-                    reviewsThisRun: 0,
+                    unlocked: false,
+                    lead: isProjectCoordinatorThreadId(parent.thread.id, project),
+                    reviewsThisRun: reviewsStartedInRun(
+                      parent.subagents,
+                      parentRun.id,
+                      input.title,
+                    ),
                   }) === null,
               })
             : null;
@@ -4071,9 +4172,20 @@ const make = Effect.gen(function* () {
                     ? undefined
                     : reviewDeltaLines(reviewRounds, reviewRounds.tier),
               }),
+          // The worker runs in the parent's checkout (reviewRoot).
+          reviewTask
+            ? yield* reviewSkillHintWith(reviewSkillFs, {
+                workerCwd: reviewRoot,
+                projectRoot: project.workspaceRoot,
+                home: yield* Effect.try(() => NodeOS.homedir() || null).pipe(
+                  Effect.orElseSucceed(() => null),
+                ),
+              })
+            : undefined,
         );
-        // A round past the limit is the owner's call (reviewRounds.ts). Checked
-        // under the thread's lock right before the child is created, on the
+        // Rounds start automatically; only an already-reviewed commit and the
+        // loop ceiling stop one, never by asking a person (reviewRounds.ts).
+        // Checked under the thread's lock right before the child is created, on the
         // thread's current tasks, so parallel calls cannot share one slot; a
         // retry of a round that already created its child is not a new round.
         const reviewRoundGate = Effect.gen(function* () {
@@ -4095,25 +4207,30 @@ const make = Effect.gen(function* () {
           const startMessage = parent.messages?.find(
             (message) => message.id === parentRun.userMessageId,
           );
-          // An answer to an ask_user card arrives as the person's message even
-          // when an agent answered it; the card records who did.
-          const startedByPerson =
-            parentRun.workStartedAt === undefined &&
+          // The lead's word covers one round past a stop: the project
+          // coordinator's message, or a person's own. An answer to an ask_user
+          // card arrives as the person's message even when an agent answered
+          // it; the card records who did.
+          const unlocked =
             startMessage !== undefined &&
-            messageFromPerson(startMessage) &&
-            (yield* answeredCardByPerson(cardAnswers, startMessage));
+            (messageFromCoordinator(startMessage, (id) =>
+              isProjectCoordinatorThreadId(id, project),
+            ) ||
+              (parentRun.workStartedAt === undefined &&
+                messageFromPerson(startMessage) &&
+                (yield* answeredCardByPerson(cardAnswers, startMessage))));
           const refusal = reviewRoundRefusal({
             rounds: effectiveReviewRounds(
               reviewRounds,
               priorReviewRoundsByTitle(subagents, input.title),
             ),
             tier: reviewRounds?.tier,
-            latestHasHighFinding: reviewRounds?.latestHasHighFinding,
             headReviewed: reviewRounds?.headReviewed,
-            startedByPerson,
-            reviewsThisRun: subagents.filter(
-              (task) => task.runId === parentRun.id && isReviewDelegation(task),
-            ).length,
+            unlocked,
+            // The coordinator is the lead a worker's stop reports to: its own
+            // delegation is the lead's word, whoever woke it.
+            lead: isProjectCoordinatorThreadId(parent.thread.id, project),
+            reviewsThisRun: reviewsStartedInRun(subagents, parentRun.id, input.title),
           });
           if (refusal !== null) return yield* failure("invalid_request", refusal);
         });
@@ -4494,6 +4611,13 @@ const make = Effect.gen(function* () {
                 hostDefault,
                 launch?.selection,
               );
+              // Threads this path creates are top-level conversations, not
+              // delegate_task workers: in a narrow project routing stays on
+              // providers that enforce the no-shell mode (1687 AC-05).
+              const narrowConversations = projectKeepsConversationsNarrow(latest);
+              const routingProviders = narrowConversations
+                ? providers.filter((provider) => providerEnforcesNoShell(provider.driver))
+                : providers;
               const { target: chosenTarget, routing } = yield* routeResolvedTarget({
                 project: latest,
                 parent,
@@ -4501,7 +4625,7 @@ const make = Effect.gen(function* () {
                 taskClass: request.taskClass,
                 taskLane: request.taskLane,
                 task: { text: request.prompt ?? "", title: request.title },
-                providers,
+                providers: routingProviders,
                 options: projectModelOptions(
                   workerProject,
                   request.target,
@@ -4511,7 +4635,7 @@ const make = Effect.gen(function* () {
                 baseline: yield* resolveTargetRechecking({
                   parent,
                   target: delegationTarget,
-                  providers,
+                  providers: routingProviders,
                   taskLane: request.taskLane,
                   modelTiers: yield* projectModelTiers(latest),
                 }),
@@ -4521,6 +4645,17 @@ const make = Effect.gen(function* () {
                 providers,
                 request.taskClass === "review",
               );
+              // Routing keeps a requested or preferred provider even when it
+              // is not in the list, so the final pick is held here too.
+              if (
+                narrowConversations &&
+                !providerEnforcesNoShell(
+                  providers.find(
+                    (provider) => provider.instanceId === target.modelSelection.instanceId,
+                  )?.driver,
+                )
+              )
+                return yield* failure("invalid_request", NARROW_CONVERSATION_PROVIDER_MESSAGE);
               const launchFallbackFrom = workerLaunchFallbackFrom(
                 launch,
                 delegationTarget !== request.target,
@@ -4985,6 +5120,18 @@ const make = Effect.gen(function* () {
           notOpen.length > 0
             ? `Not open in this thread, so nothing was closed for: ${notOpen.join(", ")}.`
             : undefined;
+        // A decision the target's report asked the user for is not answered by a
+        // message: it stays open until the target's report says otherwise or the
+        // user dismisses it. The sender is told, so it does not report the
+        // target as unblocked.
+        const waitingOnUser =
+          parent !== undefined && target.thread.id !== parent.thread.id
+            ? openDecisionOf(
+                yield* threadManagement
+                  .getThreadShell(input.threadId)
+                  .pipe(Effect.orElseSucceed(() => null)),
+              )
+            : null;
         const heldReport = threadSendHeldQueueReport({
           run: result.run,
           runs: result.projection.runs,
@@ -4999,6 +5146,7 @@ const make = Effect.gen(function* () {
           status: result.run.status,
           delivery: result.delivery,
           ...(openQuestions.length > 0 ? { openQuestions } : {}),
+          ...(waitingOnUser === null ? {} : { waitingOnUser }),
           ...heldReport,
           ...(notice === "" ? {} : { notice }),
         } satisfies OrchestratorMcpThreadSendResult;

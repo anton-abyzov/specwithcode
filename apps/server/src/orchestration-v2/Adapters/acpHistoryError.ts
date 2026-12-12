@@ -30,20 +30,33 @@ export function isNativeHistoryInvalidError(message: string): boolean {
   return signaturePoison || modelTurnEnding;
 }
 
+const RESTORED_HISTORY_NOTICE =
+  "The provider could not restore this conversation's saved history, so the saved session was retired. Send the message again to continue in a fresh session with the conversation handed over.";
+
+/**
+ * The same rejection on a session this runtime created itself: nothing was
+ * restored, so the request the agent built in this turn is what the model
+ * refused (Gemini CLI on Vertex AI sending an image beside its function
+ * response, December 2026). Saying "saved history" there names the wrong cause.
+ */
+const FRESH_SESSION_NOTICE =
+  "The model rejected the request the agent built in this turn, so the session was retired. No saved history was involved. Send the message again to continue in a fresh session with the conversation handed over. If it fails the same way, the cause is how the agent sends its tool results (for Gemini CLI, usually an image it read), not this conversation.";
+
 /**
  * The run failure for such a prompt error: a short actionable notice with
  * the native-history-invalid code, so the next turn retires the poisoned
  * native session and continues in a fresh one with a context handoff
  * instead of replaying the raw API text and failing identically forever.
- * Null for any other error.
+ * `restored` is false when the session was created in this runtime and never
+ * loaded or resumed. Null for any other error.
  */
 export function nativeHistoryInvalidFailure(
   message: string,
+  options: { readonly restored?: boolean } = {},
 ): OrchestrationV2ProviderFailure | null {
   if (!isNativeHistoryInvalidError(message)) return null;
   return makeProviderFailure({
-    message:
-      "The provider could not restore this conversation's saved history, so the saved session was retired. Send the message again to continue in a fresh session with the conversation handed over.",
+    message: options.restored === false ? FRESH_SESSION_NOTICE : RESTORED_HISTORY_NOTICE,
     code: ORCHESTRATION_V2_NATIVE_HISTORY_INVALID_FAILURE_CODE,
     class: "provider_error",
   });

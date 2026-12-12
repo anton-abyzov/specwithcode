@@ -16,12 +16,13 @@ import com.specwithcode.android.ui.theme.Weave
 /**
  * A provider's logo by brand ("claude", "openai"), as the iPhone's `ProviderMark` draws it.
  * One-colour marks take the ink colour so they read in light and dark; coloured marks are drawn
- * as they are. An unknown brand shows a neutral chip icon. The raster copies come from the iPhone
+ * as they are, and a mark with its own dark version (Qwen) follows the app's appearance setting,
+ * not the phone's. An unknown brand shows a neutral chip icon. The raster copies come from the iPhone
  * asset catalog (`ProviderMarks.xcassets`).
  */
 @Composable
 fun ProviderMark(brand: String?, modifier: Modifier = Modifier, size: Dp = 20.dp) {
-    val mark = brand?.let(ProviderMarks::drawable)
+    val mark = brand?.let { ProviderMarks.drawable(it, dark = Weave.colors.isDark) }
     if (mark == null) {
         Icon(painterResource(R.drawable.provider_unknown), contentDescription = null, tint = Weave.colors.muted, modifier = modifier.size(size))
         return
@@ -40,7 +41,7 @@ object ProviderMarks {
      * time would be stripped.
      */
     @DrawableRes
-    fun drawable(brand: String): Int? = when (brand) {
+    fun drawable(brand: String, dark: Boolean = false): Int? = when (brand) {
         "amp" -> R.drawable.provider_amp
         "antigravity" -> R.drawable.provider_antigravity
         "auggie" -> R.drawable.provider_auggie
@@ -62,7 +63,7 @@ object ProviderMarks {
         "openai" -> R.drawable.provider_openai
         "opencode" -> R.drawable.provider_opencode
         "pi" -> R.drawable.provider_pi
-        "qwen" -> R.drawable.provider_qwen
+        "qwen" -> if (dark) R.drawable.provider_qwen_dark else R.drawable.provider_qwen
         else -> null
     }
 

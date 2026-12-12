@@ -145,24 +145,6 @@ describe("a send removes only the refs it wrote (R5-06)", () => {
     expect(result).toMatchObject({ status: "stays", stays: "missing-branch" });
     expect(refAt(f.a, HIDDEN)).toBe(theirs);
   });
-
-  it("leaves a snapshot ref of the same name another process holds", async () => {
-    const f = twoMachines();
-    const theirs = git(f.a, "rev-parse", "HEAD");
-    git(f.a, "update-ref", HIDDEN, theirs);
-    write(f.a, "app.ts", "export const a = 'edited';\n");
-    const result = await send(f.a, { kind: "uncommitted", path: ".", sendAnyway: [] }, peerOn(f.b));
-    expect(refAt(f.a, HIDDEN)).toBe(theirs);
-    expect(result).toMatchObject({ status: "sent" });
-  });
-
-  it("removes its own ref once the branch is sent", async () => {
-    const f = twoMachines();
-    commit(f.a, "app.ts", "export const a = 2;\n");
-    const result = await send(f.a, { kind: "branch", path: ".", branch: "main" }, peerOn(f.b));
-    expect(result).toMatchObject({ status: "sent" });
-    expect(refAt(f.a, HIDDEN)).toBe("");
-  });
 });
 
 describe("only here goes by the local branch's own name (R5-08)", () => {

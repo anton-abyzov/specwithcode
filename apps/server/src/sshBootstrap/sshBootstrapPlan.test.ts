@@ -32,7 +32,7 @@ describe("Connect via SSH plan (1647)", () => {
     expect(first.script).toContain("specwithcode provision --standalone --no-tailscale");
     expect(first.script).toContain('fleet invite --coordinator \\"$COORDINATOR\\" --via connect');
     expect(first.steps.map((step) => step.title)).toContain(
-      "Install SpecWithCode, checked against the release's SHA256SUMS",
+      "Install Persi, checked against the release's SHA256SUMS",
     );
     expect(first.notes.join(" ")).toContain("Allow workers stays off");
   });

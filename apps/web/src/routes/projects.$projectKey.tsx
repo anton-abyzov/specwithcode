@@ -34,12 +34,14 @@ function ProjectWorkspaceRoute() {
     checkout,
     threadEnvironment,
     restoreThread,
+    kind,
+    status,
     increment,
     new: create,
     open,
   } = search;
   const navigate = Route.useNavigate();
-  // A hidden personal assistant (Settings → General) has no page: links, history
+  // A hidden personal assistant (Settings → Persi) has no page: links, history
   // and reloads that name it land on Overview instead. Nothing is deleted.
   const aideHidden = useHiddenAideRoute(projectKey);
   // A machine's "No project" folder holds chats; it is not a project and has no page.
@@ -67,12 +69,12 @@ function ProjectWorkspaceRoute() {
           ? (previous: ProjectWorkspaceSearch) => {
               const request = parseProjectWorkspaceSearch(previous as Record<string, unknown>);
               return {
-                ...projectWorkspaceSearch(next, checkout, options.environmentId),
+                ...projectWorkspaceSearch(next, checkout, options.environmentId, { kind, status }),
                 ...(request.new ? { new: request.new } : {}),
                 ...(request.open ? { open: request.open } : {}),
               };
             }
-          : projectWorkspaceSearch(next, checkout, options?.environmentId),
+          : projectWorkspaceSearch(next, checkout, options?.environmentId, { kind, status }),
         ...(options?.replace ? { replace: true } : {}),
         // A quoted passage to land on in the opened thread.
         ...(options?.hash === undefined
@@ -80,7 +82,7 @@ function ProjectWorkspaceRoute() {
           : { hash: options.hash, state: { ...options.state }, resetScroll: false }),
       });
     },
-    [navigate, projectKey, thread, checkout, threadEnvironment, restoreThread],
+    [navigate, projectKey, thread, checkout, threadEnvironment, restoreThread, kind, status],
   );
   // A link made before the repository was known names the machine and path.
   const moveProjectKey = useCallback(
@@ -93,13 +95,26 @@ function ProjectWorkspaceRoute() {
           checkout,
           threadEnvironment,
           restoreThread,
+          kind,
+          status,
           increment,
           new: create,
           open,
         }),
         replace: true,
       }),
-    [navigate, thread, checkout, threadEnvironment, restoreThread, increment, create, open],
+    [
+      navigate,
+      thread,
+      checkout,
+      threadEnvironment,
+      restoreThread,
+      increment,
+      create,
+      open,
+      kind,
+      status,
+    ],
   );
   const selectCheckout = useCallback(
     (key: string) => {

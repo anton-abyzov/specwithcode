@@ -25,6 +25,7 @@ import {
   type ScheduledTask,
   type ThreadId,
   isProjectCoordinatorThreadId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAssistant";
 import * as Clock from "effect/Clock";
@@ -140,7 +141,7 @@ export function targetBlocker(target: AwayPlanFacts["target"]): string | null {
     case "identity_mismatch":
       return `${target.label} answered as a different machine.`;
     case "unsupported":
-      return `${target.label} runs an older SpecWithCode. Update it first.`;
+      return `${target.label} runs an older Persi. Update it first.`;
   }
 }
 
@@ -425,7 +426,7 @@ function grantUnreadableGap(facts: AwayPlanFacts): AwayMissingGrant | null {
         machineEnvironmentId: target.environmentId,
         machineLabel: clip(target.label, 120),
         detail: clip(
-          `${target.label} runs an older SpecWithCode, so ${self.label} cannot check its access there.`,
+          `${target.label} runs an older Persi, so ${self.label} cannot check its access there.`,
         ),
         fix: clip(`Update ${target.label} to check access.`),
       }
@@ -702,7 +703,7 @@ export const make = Effect.gen(function* () {
         }
         return {
           id: project.id,
-          title: project.workspaceSettings?.logicalProject?.title ?? project.title,
+          title: projectDisplayTitle(project),
           personal,
           targetProjectId: member?.projectId ?? null,
           notInGrant,

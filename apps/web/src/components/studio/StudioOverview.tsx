@@ -13,7 +13,7 @@ import { isPersonalAssistantProject } from "@specweave-studio/shared/personalAss
 import { useAideEnabled } from "../../hooks/useSettings";
 import { threadsVisibleWithAide, visibleWithAide } from "../../studio/personalAssistant";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { PERSONAL_ASSISTANT_LABEL } from "@specweave-studio/contracts";
+import { PERSONAL_ASSISTANT_LABEL, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { assistantGroupsOf, assistantMembersOf, sortAssistantGroups } from "./assistantEntries";
 import { isExtraAssistant } from "../../studio/personalAssistant";
@@ -47,6 +47,12 @@ import {
 } from "react";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { QuickGuides } from "./QuickGuides";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "../FinderDictation";
+import { filterByFinderQuery } from "../finderSearch";
 import { FirstFeatureOffer } from "./firstFeature/FirstFeatureOffer";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { isElectron } from "../../env";
@@ -127,7 +133,7 @@ const DAY_LABELS: Record<DayGroup, string> = {
 
 export function StudioOverview() {
   const tx = useTx();
-  // While the personal assistant is off (Settings → General), Overview shows neither
+  // While the personal assistant is off (Settings → Persi), Overview shows neither
   // its card, its chats nor offers it as a new chat's project.
   const aideEnabled = useAideEnabled();
   const allProjectGroups = useSettingsProjectGroups();
@@ -212,9 +218,9 @@ export function StudioOverview() {
     [projectGroups, scratchRootFor],
   );
   const listedGroups = partition.listed;
-  // The assistants the sidebar's Percy block lists, an archived one included.
+  // The assistants the sidebar's Persi block lists, an archived one included.
   const assistantGroups = useMemo(() => assistantGroupsOf(partition), [partition]);
-  // Percy is its own space, not a project: it has its own entry and stays out of every project count.
+  // Persi is its own space, not a project: it has its own entry and stays out of every project count.
   const ownProjectGroups = useMemo(
     () => listedGroups.filter((group) => !isAssistantGroup(group)),
     [listedGroups],
@@ -263,6 +269,15 @@ export function StudioOverview() {
   const [projectScope, setProjectScope] = useState<string | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
+  const chatDictation = useFinderDictation({
+    inputRef: filterRef,
+    onChange: (value) => {
+      setChatQuery(value);
+      setRecentLimit(RECENT_PAGE);
+    },
+    open: true,
+    scope: "overview-chat-filter",
+  });
   const revealFrom = useRef<number | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -435,12 +450,17 @@ export function StudioOverview() {
     open: recentOf("open").length,
     done: recentOf("done").length,
   };
-  const recent = recentOf(recentTab).filter(
-    (s) =>
-      !query ||
-      (s.thread.title ?? "").toLowerCase().includes(query) ||
-      (s.project?.title ?? "").toLowerCase().includes(query),
-  );
+  // Typed or spoken: title and project matches first as before, then titles reached by meaning.
+  const recent = filterByFinderQuery(recentOf(recentTab), query, {
+    kind: "thread",
+    texts: (s) => [
+      s.thread.title,
+      s.project?.title,
+      s.project && projectDisplayTitle(s.project, s.project.title),
+    ],
+    // "yesterday", "last week": the chats active then.
+    activity: (s) => [s.thread.createdAt, s.thread.updatedAt, s.thread.latestUserMessageAt],
+  });
   const recentShown = recent.slice(0, recentLimit);
   // Machines whose chats this page cannot currently vouch for.
   const staleMachines = watched.filter(
@@ -1040,7 +1060,9 @@ export function StudioOverview() {
                             setRecentLimit(RECENT_PAGE);
                           }}
                         />
+                        <FinderDictationButton dictation={chatDictation} label="chats" />
                       </label>
+                      <FinderDictationStatus dictation={chatDictation} />
                     </>
                   }
                 />
@@ -1199,7 +1221,7 @@ export function StudioOverview() {
                   >
                     {railAssistants.map((card) => {
                       const member = card.memberProjects.find(isPersonalAssistantProject);
-                      // A new topic is a draft aimed at Percy, never the chooser of projects.
+                      // A new topic is a draft aimed at Persi, never the chooser of projects.
                       const target =
                         member !== undefined &&
                         member.workspaceSettings?.archived !== true &&
@@ -1397,7 +1419,9 @@ function ProjectChoice({
   return (
     <span className="studio-project-choice">
       <ProjectFavicon project={project} className="studio-project-choice-icon" />
-      <span className="studio-project-choice-title">{project.title}</span>
+      <span className="studio-project-choice-title">
+        {projectDisplayTitle(project, project.title)}
+      </span>
       <Hinted className="studio-project-choice-host" hint={hint}>
         {host}
       </Hinted>

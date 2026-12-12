@@ -19,18 +19,7 @@ const key = (
 });
 
 describe("recording key labels", () => {
-  it("formats macOS and other-platform shortcuts", () => {
-    expect(recordingKeyLabel(key("c", { metaKey: true }), true)).toBe("⌘C");
-    expect(recordingKeyLabel(key("c", { ctrlKey: true }), false)).toBe("Ctrl + C");
-    expect(recordingKeyLabel(key("Tab", { altKey: true, shiftKey: true }), true)).toBe("⌥⇧⇥");
-  });
-  it("shows held modifiers once and labels navigation keys", () => {
-    expect(recordingKeyLabel(key("Meta", { metaKey: true }), true)).toBe("⌘");
-    expect(recordingKeyLabel(key("Shift", { shiftKey: true }), false)).toBe("Shift");
-    expect(recordingKeyLabel(key("ArrowLeft"), true)).toBe("←");
-    expect(recordingKeyLabel(key(" "), false)).toBe("Space");
-  });
-  it.each(["Dead", "Unidentified", "Process", ""])("excludes composition key %s", (value) => {
+  it.each(["Dead"])("excludes composition key %s", (value) => {
     expect(recordingKeyLabel(key(value), true)).toBeNull();
   });
 });

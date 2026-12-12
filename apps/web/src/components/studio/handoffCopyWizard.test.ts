@@ -1,16 +1,7 @@
 import type { FolderCopyStatus } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import type { CopyStage } from "./handoffCopySteps";
-import {
-  COPY_STEP_IDS,
-  copyStepList,
-  isCopyStepId,
-  laterStep,
-  progressStep,
-  resumeNote,
-  stepTone,
-  type CopyStepId,
-} from "./handoffCopyWizard";
+import { copyStepList, progressStep, resumeNote, stepTone, type CopyStepId } from "./handoffCopyWizard";
 
 const copy = (overrides: Partial<FolderCopyStatus> = {}) =>
   ({
@@ -36,16 +27,6 @@ describe("copyStepList", () => {
     ]);
   });
 
-  it("recognises only its own step ids", () => {
-    for (const id of COPY_STEP_IDS) expect(isCopyStepId(id)).toBe(true);
-    expect(isCopyStepId("measure")).toBe(false);
-    expect(isCopyStepId(undefined)).toBe(false);
-  });
-
-  it("picks the later of two steps", () => {
-    expect(laterStep("what", "copy")).toBe("copy");
-    expect(laterStep("done", "review")).toBe("done");
-  });
 });
 
 describe("progressStep", () => {

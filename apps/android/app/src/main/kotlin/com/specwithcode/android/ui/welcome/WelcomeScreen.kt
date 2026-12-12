@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -61,21 +62,28 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(WeaveSpacing.s4),
         ) {
-            // The launcher icon: the brand gradient tile, and the foreground layer whose central
+            // The launcher icon: the Persi tile, top left to bottom right, and the foreground layer whose central
             // 72dp of 108dp holds the mark.
             Box(
                 Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(colorResource(R.color.brand_tile_top), colorResource(R.color.brand_tile_bottom))))
+                    .background(Brush.linearGradient(listOf(colorResource(R.color.brand_tile_top), colorResource(R.color.brand_tile_center), colorResource(R.color.brand_tile_bottom))))
                     .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) { Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize(108.dp)) }
+            // The per/si wordmark, in the colours for the app's own appearance setting.
+            Image(
+                painterResource(if (colors.isDark) R.drawable.persi_wordmark_dark else R.drawable.persi_wordmark),
+                contentDescription = "Persi",
+                modifier = Modifier.height(32.dp).semantics { heading() },
+            )
+            Text("One SI for all your work.", style = MaterialTheme.typography.bodySmall, color = colors.muted)
             Text(
-                "SpecWithCode",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.ink,
-                modifier = Modifier.semantics { heading() },
+                "SI is short for super intelligence: the models you already use, working as one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.muted,
+                textAlign = TextAlign.Center,
             )
             Text(
                 "Follow your projects, answer approvals and keep work moving on your computers, from your phone.",
@@ -91,7 +99,7 @@ fun WelcomeScreen(signIn: SignInState, onSignIn: () -> Unit, onPair: () -> Unit,
                 shape = RoundedCornerShape(WeaveRadius.lg),
             ) {
                 if (signIn.busy) CircularProgressIndicator(Modifier.size(18.dp).padding(end = 4.dp), strokeWidth = 2.dp, color = colors.onIris)
-                Text(if (signIn.busy) "Signing in…" else "Sign in with SpecWithCode Connect")
+                Text(if (signIn.busy) "Signing in…" else "Sign in with Persi Connect")
             }
             Text(
                 "Use the same account as on your computer. Works from anywhere.",

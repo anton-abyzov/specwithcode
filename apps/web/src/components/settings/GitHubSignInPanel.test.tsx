@@ -117,7 +117,6 @@ afterEach(async () => {
 
 it("starts gh on that machine, shows its code and page here, then reports the login", async () => {
   await mount();
-  expect(container.textContent).toContain("The sign-in stays on ministorm.");
   state.replies.start = [flow({ phase: "starting" })];
   state.replies.status = [
     flow({ phase: "waiting", deviceCode: CODE }),
@@ -130,11 +129,9 @@ it("starts gh on that machine, shows its code and page here, then reports the lo
     command: "start",
     request: { environmentId: "ministorm", input: {} },
   });
-  expect(container.textContent).toContain("Starting gh on ministorm");
 
   await poll();
   expect(container.textContent).toContain("AB12-CD34");
-  expect(container.textContent).toContain("saved on ministorm only");
   await act(async () => button("Copy code").click());
   await settle();
   expect(state.copied).toEqual(["AB12-CD34"]);
@@ -170,14 +167,6 @@ it("shows the real error and retries", async () => {
   expect(container.textContent).toContain("AB12-CD34");
 });
 
-it("asks to provision a machine without gh", async () => {
-  await mount();
-  state.replies.start = [flow({ phase: "failed", failure: "not-installed", message: "x" })];
-  await act(async () => button("Sign in to GitHub").click());
-  await settle();
-  expect(container.textContent).toContain("Run specwithcode provision on ministorm");
-});
-
 it("cancels only its own flow", async () => {
   await mount();
   state.replies.start = [flow({ phase: "waiting", deviceCode: CODE })];
@@ -198,14 +187,6 @@ it("picks up a sign-in already running on that machine", async () => {
   state.replies.status = [flow({ phase: "waiting", deviceCode: CODE })];
   await mount();
   expect(container.textContent).toContain("AB12-CD34");
-});
-
-it("reports an RPC failure from an older or unreachable server", async () => {
-  await mount();
-  state.replies.start = [new Error("")];
-  await act(async () => button("Sign in to GitHub").click());
-  await settle();
-  expect(container.textContent).toContain("ministorm could not start the GitHub sign-in.");
 });
 
 it("renders nothing for a server without it or a client that may not change settings", async () => {

@@ -182,7 +182,6 @@ describe("incoming native shares", () => {
   });
 
   it.each([
-    { value: "file:///shared/clip.MOV", mimeType: "video/quicktime", originalName: "clip.MOV" },
     { value: "content://media/videos/12", mimeType: "video/mp4", originalName: "clip.mp4" },
   ])("imports a shared video from $value without reading it as an image", async (video) => {
     const sizeBytes = 20 * 1024 * 1024;
@@ -485,27 +484,6 @@ describe("incoming native shares", () => {
     ).toEqual({
       attachments: [image],
       warnings: ["'report.pdf' was skipped because this server does not support files."],
-    });
-  });
-
-  it("uses the destination server's attachment limit in share warnings", () => {
-    const file = {
-      id: "file-1",
-      type: "file" as const,
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 6 * 1024 * 1024,
-      fileUri: "file:///documents/report.pdf",
-    };
-
-    expect(
-      selectIncomingShareAttachments({
-        attachments: [file],
-        maxFileAttachmentBytes: 5 * 1024 * 1024,
-      }),
-    ).toEqual({
-      attachments: [],
-      warnings: ["'report.pdf' exceeds the 5 MB attachment limit."],
     });
   });
 

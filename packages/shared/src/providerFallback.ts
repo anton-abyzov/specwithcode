@@ -39,7 +39,12 @@ import {
   namedFallbackOrder,
 } from "./modelTiers.ts";
 import { namedReviewSourceKeys, reviewerChain, usageNeverRead } from "./adversarialReview.ts";
-import { isHeldSource, trackEntryOffersUltracode, withTrackRowOptions } from "./modelTracks.ts";
+import {
+  isHeldSource,
+  trackEntryOffersUltracode,
+  withRunnableTrackOptions,
+  withTrackRowOptions,
+} from "./modelTracks.ts";
 import { providerSetupProblem } from "./providerSetup.ts";
 import {
   denialSparesModel,
@@ -240,6 +245,21 @@ export function isPaidModelOn(
 
 /** Suggestions need a recent successful observation, not merely an installed CLI. */
 export const FALLBACK_USAGE_MAX_AGE_MS = 5 * 60_000;
+
+/**
+ * Providers whose usage is read only by starting their agent on demand
+ * (Antigravity's `/usage`): no turn renews the reading, so a reading this
+ * old still counts, and a spent live window still blocks.
+ */
+const ON_DEMAND_USAGE_DRIVERS: ReadonlySet<string> = new Set(["antigravity"]);
+export const ON_DEMAND_USAGE_MAX_AGE_MS = 60 * 60_000;
+
+/** How old a usage reading may be and still count as known room for `provider`. */
+export function fallbackUsageMaxAgeMs(provider: ServerProvider): number {
+  return ON_DEMAND_USAGE_DRIVERS.has(provider.driver)
+    ? ON_DEMAND_USAGE_MAX_AGE_MS
+    : FALLBACK_USAGE_MAX_AGE_MS;
+}
 export function hasUsableFallbackCapacity(
   provider: ServerProvider,
   nowMs: number,
@@ -257,7 +277,7 @@ export function hasUsableFallbackCapacity(
   if (
     !Number.isFinite(observedAt) ||
     observedAt > nowMs ||
-    nowMs - observedAt > FALLBACK_USAGE_MAX_AGE_MS
+    nowMs - observedAt > fallbackUsageMaxAgeMs(provider)
   )
     return false;
   const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
@@ -324,7 +344,8 @@ export function usageUnknownReason(
     return { kind: "check-failed", message: limits.unavailable.message ?? null };
   const observedAt = Date.parse(limits.nativeAllowanceObservedAt ?? limits.checkedAt);
   if (!Number.isFinite(observedAt) || observedAt > nowMs) return { kind: "stale", readAt: null };
-  if (nowMs - observedAt > FALLBACK_USAGE_MAX_AGE_MS) return { kind: "stale", readAt: observedAt };
+  if (nowMs - observedAt > fallbackUsageMaxAgeMs(provider))
+    return { kind: "stale", readAt: observedAt };
   const deniedAt = Date.parse(limits.nativeDenialObservedAt ?? "");
   if (
     Number.isFinite(deniedAt) &&
@@ -407,7 +428,13 @@ function fitsContext(fit: ContextFitRequirement | undefined, selection: ModelSel
 export function reportsNoUsage(provider: ServerProvider): boolean {
   const limits = provider.usageLimits;
   return (
-    limits === undefined || (limits.unavailable?.unmetered === true && limits.windows.length === 0)
+    limits === undefined ||
+    (limits.windows.length === 0 &&
+      (provider.openModelPreset === "deepseek" ||
+        limits.unavailable?.unmetered === true ||
+        // An on-demand provider with no quota read yet (an older agent, an
+        // API-key sign-in, a failed read) behaves as before it could report.
+        ON_DEMAND_USAGE_DRIVERS.has(provider.driver)))
   );
 }
 
@@ -415,7 +442,7 @@ export function reportsNoUsage(provider: ServerProvider): boolean {
 export function launchPickReportsNoUsage(provider: ServerProvider): boolean {
   return (
     reportsNoUsage(provider) &&
-    (provider.usageLimits !== undefined ||
+    ((provider.usageLimits !== undefined && provider.openModelPreset !== "deepseek") ||
       provider.driver === "muse" ||
       isGitHubCopilotIcon(null, provider.iconUrl))
   );
@@ -842,9 +869,14 @@ export function resolveProviderFallback(
     resolveProviderFallbackPass({ ...input, verifiedOnly: false, allowLastResort: true });
   if (target === null) return null;
   const moved = withMovedEffort(target, input);
-  return input.rowUltracode === true
-    ? withMovedRowUltracode(moved, input)
-    : withKeptUltracodeOff(moved, input);
+  // The same model on another account of the harness keeps the thread's options;
+  // an Ultracode or speed that account does not list is dropped (1807).
+  return withRunnableTrackOptions(
+    input.rowUltracode === true
+      ? withMovedRowUltracode(moved, input)
+      : withKeptUltracodeOff(moved, input),
+    input.providers,
+  );
 }
 
 /**
@@ -1145,10 +1177,16 @@ function resolveProviderFallbackPass(input: {
   // Sources the person ranked say where the same model runs next. That
   // keeps the model and the transcript, so it comes before a different model
   // from the order, as the setting says. "Only these models" still holds.
+  // With no sources ranked, the same model on a source whose usage read shows
+  // room still goes first (1684): a list of other models is no reason to
+  // leave the model while another account or harness can run it.
   const rankedSources = input.rule.defaultModelProviders ?? [];
-  if (explicitOrder && !listOnly && rankedSources.length > 0 && input.currentModel !== undefined) {
+  const ranked = rankedSources.length > 0;
+  if (explicitOrder && !listOnly && input.currentModel !== undefined) {
     const elsewhere = resolveSameModelElsewhere({
-      providers: input.providers.filter((entry) => rankedSources.includes(entry.instanceId)),
+      providers: ranked
+        ? input.providers.filter((entry) => rankedSources.includes(entry.instanceId))
+        : input.providers,
       current: {
         instanceId: input.currentInstanceId,
         model: input.currentModel,
@@ -1161,9 +1199,14 @@ function resolveProviderFallbackPass(input: {
       excludedSelections: input.excludedSelections,
       excludedModels: input.rule.providerLimitExcludedModels,
       contextFit: input.contextFit,
-      verifiedOnly,
+      verifiedOnly: verifiedOnly || !ranked,
     });
-    if (elsewhere !== null) return elsewhere;
+    const target =
+      elsewhere === null
+        ? undefined
+        : input.providers.find((entry) => entry.instanceId === elsewhere.instanceId);
+    if (elsewhere !== null && (ranked || (target !== undefined && !reportsNoUsage(target))))
+      return elsewhere;
   }
   // A Review-track model the person saved on their list (Muse Wonder Full on
   // Daily) is the last resort for regular work: it runs only once every other

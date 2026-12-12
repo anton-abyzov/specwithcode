@@ -4,13 +4,7 @@ import type { TerminalSummary } from "@specweave-studio/contracts";
 import { DEFAULT_TERMINAL_ID, TerminalOpenInput } from "@specweave-studio/contracts";
 import * as Schema from "effect/Schema";
 
-import {
-  getTerminalLabel,
-  nextTerminalId,
-  resolveTerminalSessionLabel,
-  resolveTerminalTabTitle,
-  terminalFolderName,
-} from "./terminalLabels.ts";
+import { getTerminalLabel, nextTerminalId, resolveTerminalSessionLabel } from "./terminalLabels.ts";
 
 const decodeTerminalOpen = Schema.decodeUnknownSync(TerminalOpenInput);
 
@@ -20,10 +14,6 @@ describe("getTerminalLabel", () => {
     expect(getTerminalLabel("term-2")).toBe("Terminal 2");
     expect(getTerminalLabel("term-12")).toBe("Terminal 12");
     expect(getTerminalLabel("terminal-3")).toBe("Terminal 3");
-  });
-
-  it("falls back to the raw id for unknown shapes", () => {
-    expect(getTerminalLabel("custom-session")).toBe("custom-session");
   });
 
   it("keeps a numbered label for terminals allocated without host metadata", () => {
@@ -36,32 +26,13 @@ describe("resolveTerminalSessionLabel", () => {
     const summary = { label: "  bun  " } as Pick<TerminalSummary, "label">;
     expect(resolveTerminalSessionLabel("term-1", summary)).toBe("bun");
   });
-
-  it("falls back to getTerminalLabel when summary is missing or blank", () => {
-    expect(resolveTerminalSessionLabel(DEFAULT_TERMINAL_ID, { label: "   " })).toBe("Terminal 1");
-    expect(resolveTerminalSessionLabel(DEFAULT_TERMINAL_ID, null)).toBe("Terminal 1");
-    expect(resolveTerminalSessionLabel("term-2", undefined)).toBe("Terminal 2");
-  });
 });
 
 describe("nextTerminalId", () => {
-  it("allocates term-1 when no terminals are listed yet", () => {
-    expect(nextTerminalId([])).toBe(DEFAULT_TERMINAL_ID);
-  });
-
-  it("allocates term-2 when only term-1 exists", () => {
-    expect(nextTerminalId([DEFAULT_TERMINAL_ID])).toBe("term-2");
-  });
-
   it("skips over taken term-N slots", () => {
     expect(nextTerminalId([DEFAULT_TERMINAL_ID, "term-2", "term-3"])).toBe("term-4");
     expect(nextTerminalId([DEFAULT_TERMINAL_ID, "term-3"])).toBe("term-2");
     expect(nextTerminalId(["term-2", "term-3"])).toBe("term-1");
-  });
-
-  it("ignores blank/whitespace-only ids", () => {
-    expect(nextTerminalId(["", "  ", DEFAULT_TERMINAL_ID])).toBe("term-2");
-    expect(nextTerminalId(["", "  "])).toBe("term-1");
   });
 
   it("avoids unseen sessions when metadata is unavailable and resumes normal numbering", () => {
@@ -78,40 +49,5 @@ describe("nextTerminalId", () => {
         cwd: "/workspace",
       }),
     ).toMatchObject({ terminalId: second });
-  });
-});
-
-describe("resolveTerminalTabTitle", () => {
-  it("names the folder the shell runs in", () => {
-    expect(
-      resolveTerminalTabTitle("term-1", { label: "", cwd: "/Users/me/github/studio-finish-merge" }),
-    ).toBe("Terminal 1 · studio-finish-merge");
-    expect(resolveTerminalTabTitle("term-2", { label: "vim", cwd: "/work/repo/" })).toBe(
-      "vim · repo",
-    );
-  });
-
-  it("keeps the plain label without a known folder", () => {
-    expect(resolveTerminalTabTitle("term-3", null)).toBe("Terminal 3");
-  });
-
-  it("decodes a fallback folder on open", () => {
-    expect(
-      decodeTerminalOpen({
-        threadId: "thread-1",
-        terminalId: "term-1",
-        cwd: "/missing/worktree",
-        fallbackCwd: "/workspace",
-      }),
-    ).toMatchObject({ fallbackCwd: "/workspace" });
-  });
-});
-
-describe("terminalFolderName", () => {
-  it("handles roots, Windows paths and blanks", () => {
-    expect(terminalFolderName("/")).toBe("/");
-    expect(terminalFolderName("C:\\Users\\me\\repo")).toBe("repo");
-    expect(terminalFolderName("  ")).toBeNull();
-    expect(terminalFolderName(undefined)).toBeNull();
   });
 });

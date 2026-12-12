@@ -23,6 +23,7 @@ import type { AcpSessionRuntime, AcpSessionRuntimeStartResult } from "./acp/AcpS
 import {
   parseAntigravityAuthorizationUrl,
   type AntigravityAuthorizationUrl,
+  type AntigravityLauncher,
 } from "./antigravityAuthSupport.ts";
 import {
   forwardAntigravityCallback,
@@ -33,6 +34,12 @@ import type { ProviderAuthController } from "./ProviderAuthService.ts";
 const AUTH_TIMEOUT_MS = 300_000;
 const FORWARDING_FAILED_MESSAGE = "Could not deliver the sign-in response. Start sign-in again.";
 const isSetupError = Schema.is(ProviderSetupError);
+
+/** The CLI keeps one sign-in per machine, shared with the Antigravity app. */
+export const ANTIGRAVITY_CLI_SIGN_IN_MESSAGE =
+  "The Antigravity CLI is not signed in on this machine. Run `agy` once in a terminal on this machine, sign in with Google, then try again.";
+export const ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE =
+  "This sign-in belongs to the Antigravity CLI and app on this machine, so Persi does not sign it out. To sign out, run `agy` in a terminal there and use /logout.";
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 
 interface AuthSnapshot {
@@ -49,6 +56,8 @@ interface AuthFlow {
   callbackSent: boolean;
   fiber: Fiber.Fiber<void> | undefined;
   forwarding: Fiber.Fiber<void, ProviderSetupError> | undefined;
+  /** Change account: start without the saved Google sign-in. */
+  readonly fresh: boolean;
 }
 
 interface OwnedProcess {
@@ -85,6 +94,17 @@ export interface AntigravityAuthOptions<
   readonly forwardCallback?: (callback: URL) => Effect.Effect<void, ProviderSetupError>;
   /** False for API key methods, which authenticate without a Google sign-in page. */
   readonly usesBrowser?: boolean;
+  /**
+   * Moves the instance's saved Google sign-in to an owner-only backup and
+   * returns the effect that restores it. Used by sign-out, and by Change
+   * account so the agent asks for a new Google account instead of reusing it.
+   */
+  readonly resetProfile?: Effect.Effect<Effect.Effect<void>, ProviderSetupError>;
+  /**
+   * The CLI signs in from the machine's shared sign-in. Persi never starts a
+   * sign-in for it and never signs it out. Defaults to the registry bundle.
+   */
+  readonly launcher?: AntigravityLauncher;
 }
 
 function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): ProviderAuthState {
@@ -137,6 +157,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   const crypto = yield* Crypto.Crypto;
   const instanceScope = yield* Scope.Scope;
   const usesBrowser = options.usesBrowser ?? true;
+  const cli = options.launcher === "cli";
   const lock = yield* Semaphore.make(1);
   const closed = yield* Deferred.make<void>();
   const emptyState: ProviderAuthState = {
@@ -267,6 +288,12 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   const runSignIn = (flow: AuthFlow, stopSessions: Effect.Effect<void, ProviderSetupError>) =>
     Effect.gen(function* () {
       yield* stopSessions.pipe(Effect.ensuring(stopOwnedProcesses));
+      // Change account: without the saved sign-in the agent asks for a Google account,
+      // and the old one comes back if the new sign-in does not finish.
+      const restoreProfile =
+        flow.fresh && usesBrowser && options.resetProfile ? yield* options.resetProfile : undefined;
+      if (restoreProfile)
+        yield* Effect.addFinalizer((exit) => (Exit.isSuccess(exit) ? Effect.void : restoreProfile));
       const runtime = yield* options.makeRuntime({
         onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url),
       });
@@ -339,51 +366,63 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     });
 
   const controller: ProviderAuthController = {
-    start: (ownerSessionId, stopSessions = Effect.void) =>
-      lock.withPermits(1)(
-        Effect.uninterruptible(
-          Effect.gen(function* () {
-            if (activeFlow?.ownerSessionId === ownerSessionId && operation === "auth") {
-              return activeFlow.state;
-            }
-            if (operation !== "idle") {
-              return yield* setupError("start", "Antigravity setup is already in progress.");
-            }
-            const flowId = yield* crypto.randomUUIDv4.pipe(
-              Effect.mapError(() =>
-                setupError("start", "Could not start Google sign-in. Try again."),
-              ),
-            );
-            const expiresAtMillis = (yield* Clock.currentTimeMillis) + AUTH_TIMEOUT_MS;
-            const state: ProviderAuthState = {
-              ...emptyState,
-              phase: "starting",
-              flowId,
-              expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAtMillis)),
-              message: usesBrowser ? "Starting Google sign-in." : "Checking credentials.",
-            };
-            const flow: AuthFlow = {
-              id: flowId,
-              ownerSessionId,
-              expiresAtMillis,
-              state,
-              pending: undefined,
-              callbackSent: false,
-              fiber: undefined,
-              forwarding: undefined,
-            };
-            activeFlow = flow;
-            operation = "auth";
-            yield* publishFlow(flow, state);
-            flow.fiber = yield* runSignIn(flow, stopSessions).pipe(
-              Effect.interruptible,
-              Effect.forkIn(instanceScope),
-            );
-            return state;
-          }),
-        ),
-      ),
+    start: (
+      ownerSessionId,
+      stopSessions = Effect.void,
+      _methodId,
+      _returnUrl,
+      _callbackMode,
+      _host,
+      fresh,
+    ) =>
+      cli
+        ? Effect.fail(setupError("start", ANTIGRAVITY_CLI_SIGN_IN_MESSAGE))
+        : lock.withPermits(1)(
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                if (activeFlow?.ownerSessionId === ownerSessionId && operation === "auth") {
+                  return activeFlow.state;
+                }
+                if (operation !== "idle") {
+                  return yield* setupError("start", "Antigravity setup is already in progress.");
+                }
+                const flowId = yield* crypto.randomUUIDv4.pipe(
+                  Effect.mapError(() =>
+                    setupError("start", "Could not start Google sign-in. Try again."),
+                  ),
+                );
+                const expiresAtMillis = (yield* Clock.currentTimeMillis) + AUTH_TIMEOUT_MS;
+                const state: ProviderAuthState = {
+                  ...emptyState,
+                  phase: "starting",
+                  flowId,
+                  expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAtMillis)),
+                  message: usesBrowser ? "Starting Google sign-in." : "Checking credentials.",
+                };
+                const flow: AuthFlow = {
+                  id: flowId,
+                  ownerSessionId,
+                  expiresAtMillis,
+                  state,
+                  pending: undefined,
+                  callbackSent: false,
+                  fiber: undefined,
+                  forwarding: undefined,
+                  fresh: fresh === true,
+                };
+                activeFlow = flow;
+                operation = "auth";
+                yield* publishFlow(flow, state);
+                flow.fiber = yield* runSignIn(flow, stopSessions).pipe(
+                  Effect.interruptible,
+                  Effect.forkIn(instanceScope),
+                );
+                return state;
+              }),
+            ),
+          ),
     complete: Effect.fn("AntigravityAuth.complete")(function* (ownerSessionId, input) {
+      if (cli) return yield* setupError("complete", ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
       const pending = yield* lock.withPermits(1)(
         Effect.gen(function* () {
           const flow = yield* requireFlow(ownerSessionId, input.flowId, "complete");
@@ -440,6 +479,9 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
       return flow.state;
     }),
     logout: Effect.fn("AntigravityAuth.logout")(function* (stopSessions) {
+      // An ACP logout would sign the whole machine out of the CLI and the
+      // Antigravity app, and the profile holds no credential to move.
+      if (cli) return yield* setupError("logout", ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE);
       const task = Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const flow = yield* lock.withPermits(1)(
@@ -471,15 +513,27 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
           const result = yield* restore(
             Effect.gen(function* () {
               yield* stopSessions.pipe(Effect.ensuring(stopRemaining));
-              const runtime = yield* options.makeRuntime({});
-              const initialized = yield* runtime.initialize();
-              if (!initialized.agentCapabilities?.auth?.logout) {
+              // The agent's own logout runs in its own scope, so its process has
+              // exited before the profile folder is moved.
+              const agentLogout = Effect.scoped(
+                Effect.gen(function* () {
+                  const runtime = yield* options.makeRuntime({});
+                  const initialized = yield* runtime.initialize();
+                  const canLogout = initialized.agentCapabilities?.auth?.logout != null;
+                  if (canLogout) yield* runtime.request("logout", {});
+                  return canLogout;
+                }),
+              );
+              if (options.resetProfile) {
+                // The agent's logout may leave its token file; the profile goes to a backup.
+                yield* agentLogout.pipe(Effect.ignore);
+                yield* Effect.asVoid(options.resetProfile);
+              } else if (!(yield* agentLogout)) {
                 return yield* setupError(
                   "logout",
                   "This Antigravity version does not support sign-out. Update the provider.",
                 );
               }
-              yield* runtime.request("logout", {});
               yield* options.onSignedOut;
             }).pipe(
               Effect.scoped,

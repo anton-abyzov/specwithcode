@@ -4,6 +4,7 @@ import {
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
 import { INTEGRATIONS_PATH, isIntegrationsPath } from "./integrations/integrationsTabs";
+import { settingsAreaForPath } from "./settingsAreas";
 import { SETTINGS_SECTION_LABELS } from "./settingsSearch";
 import { useTx } from "../../i18n";
 
@@ -20,14 +21,22 @@ export function settingsBreadcrumbLabel(pathname: string): string | null {
   return SETTINGS_BREADCRUMB_LABELS[section] ?? null;
 }
 
+/** The area a page sits in, for the middle of the breadcrumb. */
+export function settingsBreadcrumbArea(pathname: string): string | null {
+  return settingsAreaForPath(pathname)?.label ?? null;
+}
+
 /**
- * `Settings / Section`. The scope a change applies to lives at the top of the
+ * `Settings / Area / Page`. The scope a change applies to lives at the top of the
  * page content, see `SettingsScopeSentence`.
  */
 export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
   const tx = useTx();
   const englishLabel = settingsBreadcrumbLabel(pathname);
   const sectionLabel = englishLabel === null ? null : tx(englishLabel);
+  const englishArea = settingsBreadcrumbArea(pathname);
+  // Persi's own page is the area itself; "Settings / Persi / Persi" says nothing more.
+  const areaLabel = englishArea === null || englishArea === englishLabel ? null : tx(englishArea);
 
   return (
     <WorkspaceBreadcrumb ariaLabel={tx("Settings breadcrumb")}>
@@ -35,6 +44,12 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
         <>
           <WorkspaceBreadcrumbItem>{tx("Settings")}</WorkspaceBreadcrumbItem>
           <WorkspaceBreadcrumbSeparator />
+          {areaLabel ? (
+            <>
+              <WorkspaceBreadcrumbItem>{areaLabel}</WorkspaceBreadcrumbItem>
+              <WorkspaceBreadcrumbSeparator />
+            </>
+          ) : null}
         </>
       ) : null}
       <WorkspaceBreadcrumbItem current className="truncate">

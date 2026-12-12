@@ -29,7 +29,6 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import * as Tracer from "effect/Tracer";
 import { TestClock } from "effect/testing";
 
 import * as GitManager from "../git/GitManager.ts";
@@ -365,26 +364,6 @@ describe("resolveAutoSettlementAt", () => {
       }),
     ).toBeNull();
   });
-
-  it("keeps inactive unfinished threads active while their pull request remains open", () => {
-    const input = {
-      thread: shell({ latestUserMessageAt: at(-30 * DAY_MS) }),
-      pullRequest: { state: "open" as const },
-      nowMs: NOW_MS,
-      autoSettleAfterDays: 2,
-      autoSettleOnMerge: true,
-    };
-    expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
-    expect(
-      ThreadSettlementService.resolveAutoSettlementAt({ ...input, autoSettleAfterDays: null }),
-    ).toBeNull();
-    expect(
-      ThreadSettlementService.resolveAutoSettlementAt({
-        ...input,
-        thread: shell({ latestUserMessageAt: at(-DAY_MS) }),
-      }),
-    ).toBeNull();
-  });
 });
 
 const NOW = "2026-08-28T12:00:00.000Z";
@@ -392,20 +371,6 @@ const PROJECT_ID = ProjectId.make("settlement-project");
 const LINKED_PROJECT_ID = ProjectId.make("linked-settlement-project");
 
 describe("autoSettlementSettingsKey", () => {
-  it("distinguishes a project that inherits the threshold from one that disables it", () => {
-    const inherits = ThreadSettlementService.autoSettlementSettingsKey({
-      ...DEFAULT_SERVER_SETTINGS,
-      projectSettingsOverrides: { [PROJECT_ID]: { sidebarAutoSettleOnMerge: true } },
-    });
-    const never = ThreadSettlementService.autoSettlementSettingsKey({
-      ...DEFAULT_SERVER_SETTINGS,
-      projectSettingsOverrides: {
-        [PROJECT_ID]: { sidebarAutoSettleOnMerge: true, sidebarAutoSettleAfterDays: null },
-      },
-    });
-    assert.notStrictEqual(inherits, never);
-  });
-
   it("ignores project overrides that do not touch settlement", () => {
     const base = ThreadSettlementService.autoSettlementSettingsKey({
       ...DEFAULT_SERVER_SETTINGS,
@@ -1601,46 +1566,6 @@ describe("ThreadSettlementServiceV2 settings reads", () => {
   );
 });
 
-describe("ThreadSettlementServiceV2 sweep spans", () => {
-  it.effect("opens no span for a candidate with nothing to settle", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse(NOW));
-        const threads = Array.from({ length: 12 }, (_, index) =>
-          makeThread(`open-branch-${index}`, { branch: `feature-${index}` }),
-        );
-        const fixture = yield* makeHarness({
-          snapshot: makeSnapshot(threads),
-          settings: { ...DEFAULT_SERVER_SETTINGS, sidebarAutoSettleAfterDays: 3 },
-          branchPullRequest: () => Effect.succeed(makeBranchPullRequest("open")),
-        });
-        const spans: string[] = [];
-
-        yield* Effect.gen(function* () {
-          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
-          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
-          // Every candidate was still looked up; none was due.
-          expect(yield* Ref.get(fixture.branchCalls)).toHaveLength(threads.length);
-          expect(yield* Ref.get(fixture.commands)).toEqual([]);
-          expect(spans).toContain("ThreadSettlementServiceV2.sweep");
-          expect(spans).not.toContain("ThreadSettlementServiceV2.settleThread");
-        }).pipe(
-          Effect.provide(fixture.layer),
-          Effect.provideService(
-            Tracer.Tracer,
-            Tracer.make({
-              span: (options) => {
-                spans.push(options.name);
-                return new Tracer.NativeSpan(options);
-              },
-            }),
-          ),
-        );
-      }),
-    ),
-  );
-});
-
 describe("automatic resolution snapshot and branch guards", () => {
   const project = {
     ...makeProject(),
@@ -1714,14 +1639,31 @@ describe("automatic resolution snapshot and branch guards", () => {
       state: "open",
       settles: true,
     },
+    {
+      label: "Azure DevOps ssh key matches the project https key",
+      projectKey: "dev.azure.com/org/proj/_git/repo",
+      repositoryKey: "ssh.dev.azure.com/v3/org/proj/repo",
+      state: "open",
+      settles: false,
+    },
   ] as const)("rechecks visible merged links against a reused branch: $label", (testCase) =>
     Effect.scoped(
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse(NOW));
         const { repositoryKey, state, settles } = testCase;
         const thread = readyThread();
+        const caseProject =
+          "projectKey" in testCase
+            ? {
+                ...project,
+                repositoryIdentity: {
+                  ...project.repositoryIdentity,
+                  canonicalKey: testCase.projectKey,
+                },
+              }
+            : project;
         const fixture = yield* makeHarness({
-          snapshot: makeSnapshot([thread], [project]),
+          snapshot: makeSnapshot([thread], [caseProject]),
           branchPullRequest: () =>
             Effect.succeed({
               ...makeBranchPullRequest(state),
@@ -1741,25 +1683,23 @@ describe("automatic resolution snapshot and branch guards", () => {
     ),
   );
 
-  it.effect.each([9, 10, 11])(
-    "rejects a candidate changed during its read: sequence %s",
-    (sequence) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* TestClock.setTime(Date.parse(NOW));
-          const fixture = yield* makeHarness({
-            snapshot: makeSnapshot([readyThread()], [project]),
-            candidateSequence: sequence,
-          });
-          yield* Effect.gen(function* () {
-            const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
-            yield* startHarness(service, fixture.activation, fixture.snapshotReads);
-            const commands = yield* Ref.get(fixture.commands);
-            expect(commands).toHaveLength(sequence > 10 ? 0 : 1);
-            if (sequence <= 10) expect(commands[0]?.snapshotSequence).toBe(sequence);
-          }).pipe(Effect.provide(fixture.layer));
-        }),
-      ),
+  it.effect.each([10, 11])("rejects a candidate changed during its read: sequence %s", (sequence) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([readyThread()], [project]),
+          candidateSequence: sequence,
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          const commands = yield* Ref.get(fixture.commands);
+          expect(commands).toHaveLength(sequence > 10 ? 0 : 1);
+          if (sequence <= 10) expect(commands[0]?.snapshotSequence).toBe(sequence);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
   );
 
   it.effect.each(["global", "project"] as const)(

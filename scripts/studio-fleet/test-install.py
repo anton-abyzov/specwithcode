@@ -379,11 +379,35 @@ runpy.run_path(install, run_name='__main__')
         self.assertEqual(call.returncode, 0, call.stderr)
         self.assertEqual(json.loads(call.stdout), ['skills', '--json'])
 
+    def test_cli_install_adds_persi_and_never_takes_another_programs_persi(self):
+        cli = b'console.log(process.env.STUDIO_CLI_NAME);\n'
+        digest = self.bundle(cli_bytes=cli)
+        result = self.install(digest, ('--install-cli',))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        wrapper = self.home / '.local/bin/specweave-studio'
+        persi = self.home / '.local/bin/persi'
+        self.assertTrue(persi.is_file() and not persi.is_symlink())
+        self.assertEqual(persi.read_bytes(), wrapper.read_bytes())
+        self.assertEqual(persi.stat().st_mode & 0o777, 0o700)
+        call = subprocess.run([str(persi)], env={'PATH': '/usr/bin:/bin'}, capture_output=True, text=True)
+        self.assertEqual((call.returncode, call.stdout), (0, 'persi\n'), call.stderr)
+        # Another program's persi: the install still succeeds and leaves it exactly as it was.
+        shutil.rmtree(str(self.home / '.specwithcode'))
+        for name in ('specweave-studio', 'specwithcode'):
+            (self.home / '.local/bin' / name).unlink()
+        persi.write_text('#!/bin/sh\necho another persi\n')
+        result = self.install(digest, ('--install-cli',))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Left %s as it is' % persi, result.stderr)
+        self.assertEqual(persi.read_text(), '#!/bin/sh\necho another persi\n')
+        self.assertTrue(wrapper.is_file())
+
     def test_install_without_cli_creates_no_launchers(self):
         result = self.install(self.bundle())
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.home / '.local/bin/specweave-studio').exists())
         self.assertFalse((self.home / '.local/bin/specwithcode').exists())
+        self.assertFalse((self.home / '.local/bin/persi').exists())
 
     def test_existing_specwithcode_file_is_rejected_before_any_write(self):
         digest = self.bundle()

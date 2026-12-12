@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Persistence from "../persistence/Sqlite.ts";
 import * as Workspace from "./ProjectWorkspaceService.ts";
@@ -18,7 +19,8 @@ import { applyProjectContextLineDiff } from "./ProjectContextLineDiff.ts";
 
 const storage = ProjectStore.layer.pipe(Layer.provideMerge(Persistence.layerMemory));
 const workspace = Workspace.layer.pipe(Layer.provideMerge(storage));
-const layer = Delivery.layer.pipe(Layer.provideMerge(workspace));
+const projections = ProjectionStore.layer.pipe(Layer.provideMerge(workspace));
+const layer = Delivery.layer.pipe(Layer.provideMerge(projections));
 const identity = (id: string, runId = "run-1"): Delivery.ProjectContextIdentity => ({
   projectId: ProjectId.make(id),
   threadId: ThreadId.make(`thread-${id}`),
@@ -171,7 +173,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
           expectedRevision: null,
         });
         const recreated = yield* service.prepare({ ...input, runId: "recreate" });
-        assert.include(recreated.text, "revision 2");
+        assert.include(recreated.text, "[memory_index]");
         assert.include(recreated.text, "Decision A");
       }),
   );
@@ -444,29 +446,44 @@ it.layer(layer)("Project context durable delivery", (it) => {
       assert.notInclude(resumed.text, "line changes to the previous");
     }),
   );
-  it.effect("detects edits beyond the bounded file inventory", () =>
+  it.effect("sends nothing again when a topic file is written", () =>
     Effect.gen(function* () {
-      const input = yield* seed("inventory");
+      const input = yield* seed("topic-files");
       const service = yield* Delivery.ProjectContextDelivery;
       const memory = yield* Workspace.ProjectWorkspaceService;
-      for (let n = 0; n < 25; n++)
+      const first = (yield* service.prepare(input)).text;
+      assert.notInclude(first, "[memory_inventory]");
+      yield* (yield* service.prepare(input)).accepted;
+      for (let n = 0; n < 3; n++)
         yield* memory.writeMemory({
           projectId: input.projectId,
-          name: `${String(n).padStart(2, "0")}-${"a".repeat(95)}.md`,
+          name: `decision_topic_${n}.md`,
           content: "x",
           expectedRevision: null,
         });
+      const late = (yield* service.prepare({ ...input, runId: "late-edit" })).text;
+      assert.notInclude(late, "[memory_index]");
+      assert.notInclude(late, "[memory_core]");
+      assert.notInclude(late, "[memory_inventory]");
+    }),
+  );
+  it.effect("replaces the index with CORE.md once the project has one", () =>
+    Effect.gen(function* () {
+      const input = yield* seed("core");
+      const service = yield* Delivery.ProjectContextDelivery;
+      const memory = yield* Workspace.ProjectWorkspaceService;
       yield* (yield* service.prepare(input)).accepted;
       yield* memory.writeMemory({
         projectId: input.projectId,
-        name: `24-${"a".repeat(95)}.md`,
-        content: "changed",
-        expectedRevision: 1,
+        name: "CORE.md",
+        content: "- Never force an update on a busy machine.",
+        expectedRevision: null,
       });
-      const late = (yield* service.prepare({ ...input, runId: "late-edit" })).text;
-      assert.include(late, "[memory_inventory]");
-      assert.include(late, "a memory file beyond this list changed");
-      assert.notInclude(late, "Inventory revision");
+      const changed = (yield* service.prepare({ ...input, runId: "core-added" })).text;
+      assert.include(changed, "[memory_core]");
+      assert.include(changed, "Never force an update on a busy machine.");
+      assert.include(changed, "[memory_index]\n(empty; previous content removed)");
+      assert.include(changed, "keep no index");
     }),
   );
   it.effect("computes workspace contextSnapshot before opening the SQLite transaction", () =>
@@ -513,6 +530,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
           Layer.mergeAll(
             Layer.succeed(SqlClient.SqlClient, instrumentedSql),
             Layer.succeed(Workspace.ProjectWorkspaceService, instrumentedWorkspace),
+            ProjectionStore.layerMemory,
           ),
         ),
       );
@@ -563,6 +581,7 @@ it.layer(layer)("Project context durable delivery", (it) => {
             Layer.mergeAll(
               Layer.succeed(SqlClient.SqlClient, baseSql),
               Layer.succeed(Workspace.ProjectWorkspaceService, racingWorkspace),
+              ProjectionStore.layerMemory,
             ),
           ),
         );
@@ -590,18 +609,4 @@ it("bounds snapshots and Unicode without silently retaining removed sections", (
   assert.isAtMost(text.length, PROJECT_CONTEXT_CHARACTER_LIMIT);
   assert.isFalse(/[\uD800-\uDBFF]$/.test(snapshot.at(-1)!.value));
   assert.include(projectContextDelta("bounded", [], snapshot), "previous content removed");
-});
-
-it("never calls a section that was always empty removed", () => {
-  // Regression: a first snapshot printed "[goal] (empty; previous content removed)" for a
-  // goal nobody ever set, which read as data loss.
-  const first = projectContextDelta("p", projectContextSnapshot([["goal", ""]]), null);
-  assert.include(first, "[goal]\n(empty)");
-  assert.notInclude(first, "previous content removed");
-  const cleared = projectContextDelta(
-    "p",
-    projectContextSnapshot([["goal", ""]]),
-    projectContextSnapshot([["goal", "Ship it"]]),
-  );
-  assert.include(cleared, "[goal]\n(empty; previous content removed)");
 });

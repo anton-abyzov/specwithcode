@@ -2,7 +2,7 @@
  * Where a skill installed on one machine goes (1440): "You, in every project"
  * (vskill `--global`, from the home folder) or "This project". The default is
  * resolved in this order: the project's own setting, then the personal
- * assistant (Percy installs for you), then the machine's default. The machine
+ * assistant (Persi installs for you), then the machine's default. The machine
  * view has no project folder, so it always installs for you.
  *
  * Every phrase is looked up by its English text.
@@ -53,7 +53,7 @@ export const SCOPE_WHERE: Readonly<Record<SkillInstallScope, string>> = {
 export const SOURCE_PHRASES: Readonly<Record<SkillInstallScopeSource, string>> = {
   "machine-view": "No project is open, so skills install for you in every project.",
   project: "This project's default.",
-  assistant: "Percy installs skills for you in every project by default.",
+  assistant: "Persi installs skills for you in every project by default.",
   machine: "{machine}'s default for projects.",
 };
 
@@ -73,7 +73,7 @@ export const PROJECT_ROLLOUT_NOTE =
   "Adding it on other machines works for skills installed for you in every project.";
 
 export const OLDER_SERVER_NOTE =
-  "{machine} runs an older SpecWithCode, so installs there follow the open view. Update it to choose.";
+  "{machine} runs an older Persi, so installs there follow the open view. Update it to choose.";
 
 /** The settings write that makes `scope` the default at `level`; null clears the project's own. */
 export function skillInstallScopeDefaultPatch(input: {

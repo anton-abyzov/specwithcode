@@ -1,4 +1,4 @@
-/*! SpecWithCode motion deck runtime: transitions | MIT License | Copyright 2026 SpecWithCode contributors */
+/*! Persi motion deck runtime: transitions | MIT License | Copyright 2026 Persi contributors */
 // Part of specwithcode:motion-deck, joined after the core and the sound part. Each transition is
 // GLSL that defines vec3 transition(vec2 uv) from the outgoing frame A(uv), the incoming frame
 // B(uv), progress p (0 to 1), aspect, time and res, plus a duration and a synthesized cue.

@@ -84,19 +84,24 @@ final class MicrophoneRecorder: VoiceRecording {
   }
 
   func finish() -> Data? {
+    stopCapture()
+    defer { try? FileManager.default.removeItem(at: file) }
+    // Metering detects pauses. Let the phone recognize even a quiet recording.
+    guard let data = try? Data(contentsOf: file), !data.isEmpty, data.count <= WatchLimits.audioBytes else { return nil }
+    return data
+  }
+
+  func cancel() {
+    stopCapture()
+    try? FileManager.default.removeItem(at: file)
+  }
+
+  private func stopCapture() {
     watch?.cancel()
     recorder?.stop()
     recorder = nil
     level = 0
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    defer { try? FileManager.default.removeItem(at: file) }
-    guard spoke, let data = try? Data(contentsOf: file), !data.isEmpty, data.count <= WatchLimits.audioBytes else { return nil }
-    return data
-  }
-
-  func cancel() {
-    spoke = false
-    _ = finish()
   }
 }
 

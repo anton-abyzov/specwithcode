@@ -5,7 +5,7 @@
  * halfway ("Directory not empty", commonly Finder writing `.DS_Store`) leaves a
  * folder no later sweep can explain. The sweep deletes nothing more in such a
  * folder: it records what Git did and which processes hold files open in it,
- * and Settings > Storage shows that until the folder is gone.
+ * and Settings > Machines > Storage shows that until the folder is gone.
  *
  * The record lives in `<stateDir>/worktree-removal-failures.json`. A file that
  * cannot be read is an empty record: the sweep then decides from the folder
@@ -163,7 +163,7 @@ export function describeRemovalFailure(input: {
   return `Git forgot the worktree but could not delete every file (Directory not empty): ${named}${more}`;
 }
 
-/** The sentence Settings > Storage shows for a failure. Never a file's contents. */
+/** The sentence Settings > Machines > Storage shows for a failure. Never a file's contents. */
 export function removalFailureDetail(failure: WorktreeRemovalFailure): string {
   const holders =
     failure.holders === null

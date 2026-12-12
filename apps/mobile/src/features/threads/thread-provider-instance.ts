@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 import {
   normalizeProviderAccentColor,
+  providerInstanceAccountLabel,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@specweave-studio/client-runtime/state/provider-instance-display";
@@ -15,6 +16,8 @@ export interface ThreadRowProviderInstance {
   readonly displayName: string;
   readonly accentColor?: string | undefined;
   readonly showBadge: boolean;
+  /** "Claude Code · account: Claude Work" when the badge shows, for the row's spoken label (1798). */
+  readonly accountLabel: string | null;
 }
 
 /**
@@ -30,17 +33,29 @@ export function resolveThreadProviderInstance(
   const instanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
   const snapshot = providers.find((provider) => provider.instanceId === instanceId);
   if (!snapshot) return null;
+  // ACP agents share one driver; their registry icon tells them apart.
+  const agentKey = (provider: ThreadListProvider) =>
+    provider.driver === "acpRegistry" ? (provider.iconUrl ?? provider.instanceId) : undefined;
   const entry = {
+    instanceId: snapshot.instanceId,
     driverKind: snapshot.driver,
+    acpRegistryAgentId: agentKey(snapshot),
     displayName: resolveProviderInstanceDisplayName(snapshot),
     accentColor: normalizeProviderAccentColor(snapshot.accentColor),
   };
+  const showBadge = shouldShowInstanceBadge(
+    entry,
+    providers.map((provider) => ({
+      driverKind: provider.driver,
+      acpRegistryAgentId: agentKey(provider),
+    })),
+  );
   return {
-    ...entry,
-    showBadge: shouldShowInstanceBadge(
-      entry,
-      providers.map((provider) => ({ driverKind: provider.driver })),
-    ),
+    driverKind: entry.driverKind,
+    displayName: entry.displayName,
+    accentColor: entry.accentColor,
+    showBadge,
+    accountLabel: showBadge ? providerInstanceAccountLabel(entry) : null,
   };
 }
 

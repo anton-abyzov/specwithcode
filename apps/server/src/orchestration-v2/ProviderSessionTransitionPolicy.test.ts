@@ -137,24 +137,6 @@ it("preserves handoff and missing-classification outcomes across workspace chang
   });
 });
 
-it("uses portable handoff for incompatible continuation identities", () => {
-  assert.deepEqual(
-    decideProviderSessionTransition({
-      current: base,
-      target: {
-        ...base,
-        modelSelection: {
-          ...base.modelSelection,
-          instanceId: ProviderInstanceId.make("codex_other"),
-        },
-        continuationIdentity: { driverKind: driver, continuationKey: "codex:account:other" },
-        available: true,
-      },
-    }),
-    { type: "create_with_handoff" },
-  );
-});
-
 it("uses portable handoff for cross-driver transitions", () => {
   const claudeDriver = ProviderDriverKind.make("claude");
   assert.deepEqual(
@@ -186,7 +168,11 @@ it("resumes across continuation groups only when the native thread can be transf
     type: "create_with_handoff",
   });
   assert.deepEqual(
-    decideProviderSessionTransition({ current: base, target: other, transferableNativeThread: true }),
+    decideProviderSessionTransition({
+      current: base,
+      target: other,
+      transferableNativeThread: true,
+    }),
     { type: "restart_and_resume" },
   );
 });

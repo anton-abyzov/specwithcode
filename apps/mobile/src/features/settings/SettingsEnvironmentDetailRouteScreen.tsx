@@ -114,7 +114,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
       return;
     Alert.alert(
       `Update ${environment?.environmentLabel ?? "environment"}?`,
-      `Install SpecWithCode ${targetVersion}. ${capabilities.serverSelfUpdate === "desktop-managed" ? "The desktop app will close and relaunch." : "The server will restart and reconnect."} Running threads may be interrupted.`,
+      `Install Persi ${targetVersion}. ${capabilities.serverSelfUpdate === "desktop-managed" ? "The desktop app will close and relaunch." : "The server will restart and reconnect."} Running threads may be interrupted.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -229,7 +229,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {config ? (
               <>
                 {config.teamRules ? <TeamRulesSection summary={config.teamRules} /> : null}
-                <SettingsSection title="SpecWithCode">
+                <SettingsSection title="Persi">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">Version {version}</Text>
                     {running ? (
@@ -254,7 +254,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       <Text className="text-sm text-foreground-muted">
                         {capabilities?.serverSelfUpdate === "desktop-managed"
                           ? "Update the desktop app on this machine."
-                          : "Update and restart SpecWithCode on this machine."}
+                          : "Update and restart Persi on this machine."}
                       </Text>
                     ) : null}
                   </View>

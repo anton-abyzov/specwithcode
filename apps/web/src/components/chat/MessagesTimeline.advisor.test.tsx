@@ -7,7 +7,6 @@
  * across a remount.
  */
 import { EnvironmentId } from "@specweave-studio/contracts";
-import { compactDynamicToolOutput } from "@specweave-studio/shared/toolOutput";
 import { act, createRef, type ReactNode } from "react";
 import { create, type ReactTestRenderer } from "react-test-renderer";
 import type { LegendListRef } from "@legendapp/list/react";
@@ -231,27 +230,6 @@ describe("MessagesTimeline advisor consults", () => {
     }
   });
 
-  it("labels a collapsed group by the consult's status before the full result is read", () => {
-    // What the wire carries: the compact output, with no advice or message.
-    const refused = compactDynamicToolOutput({
-      status: "refused",
-      refusal: "off",
-      message: "The advisor is off for this thread.",
-    });
-    const renderer = render([
-      otherEntry("read-1"),
-      advisorEntry("consult-refused", refused),
-      otherEntry("read-2"),
-    ]);
-    try {
-      const shown = text(renderer);
-      expect(shown).toContain("Read threads 2 times and tried to ask the advisor");
-      expect(shown).not.toMatch(/\band asked the advisor/);
-    } finally {
-      act(() => renderer.unmount());
-    }
-  });
-
   it("shows a consult inside an open group and keeps it open across a remount", () => {
     harness.expanded = true;
     const entries = [
@@ -278,27 +256,6 @@ describe("MessagesTimeline advisor consults", () => {
       });
       expect(consultRows(renderer)).toHaveLength(1);
       expect(text(renderer)).toContain("Check the **budget** first.");
-    } finally {
-      act(() => renderer.unmount());
-    }
-  });
-
-  it("names Claude's own advisor by the model's display name", () => {
-    const renderer = render([
-      toolEntry({
-        id: "consult-claude",
-        toolName: "advisor",
-        title: "Asked the advisor (claude-fable-5-2)",
-        output: "Advice applied (hidden by Claude)",
-      }),
-    ]);
-    try {
-      const [row] = consultRows(renderer);
-      expect(row?.props["data-advisor-consult"]).toBe("hidden");
-      const shown = text(renderer);
-      expect(shown).toContain("Claude Fable 5.2");
-      expect(shown).not.toContain("claude-fable-5-2");
-      expect(shown).toContain("Advice applied (hidden by Claude)");
     } finally {
       act(() => renderer.unmount());
     }

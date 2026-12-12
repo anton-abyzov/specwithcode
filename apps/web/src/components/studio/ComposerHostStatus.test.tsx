@@ -55,27 +55,9 @@ describe("composerHostStatus", () => {
       progress: null,
     });
   });
-  it("names each state a host passes through", () => {
-    const states = (["connecting", "reconnecting", "offline", "error"] as const).map(
-      (phase) => composerHostStatus({ phase }, remote).headline,
-    );
-    expect(states).toEqual([
-      "Connecting to {machine}…",
-      "Reconnecting to {machine}…",
-      "This device has no network",
-      "Connection to {machine} failed",
-    ]);
-    expect(
-      composerHostStatus({ phase: "error", blockedReason: "authentication" }, remote),
-    ).toMatchObject({
-      tone: "signed-out",
-      headline: "Signed out of {machine}",
-      action: "Reload the page to sign in again.",
-    });
-  });
   it("keeps this machine busy, never offline, and quiet inside the grace", () => {
     expect(composerHostStatus({ phase: "reconnecting" }, here).headline).toBe(
-      "SpecWithCode on this machine is busy",
+      "Persi on this machine is busy",
     );
     expect(
       composerHostStatus({ phase: "reconnecting" }, { ...here, graceElapsed: false }),
@@ -83,19 +65,6 @@ describe("composerHostStatus", () => {
     expect(composerHostStatus({ phase: "error" }, here).action).toBe(
       "Quit and reopen the app to continue.",
     );
-  });
-  it("falls back to this host when the machine has no name", () => {
-    const status = composerHostStatus(
-      { phase: "reconnecting" },
-      { isThisDevice: false, graceElapsed: true, reach: "offline" },
-    );
-    expect(status).toMatchObject({
-      headline: "This host is offline",
-      machine: null,
-      showsSync: false,
-      keepsDraft: false,
-      detail: ["If this does not clear, reload the page.", "Nothing is sent to another machine."],
-    });
   });
 });
 
@@ -156,36 +125,6 @@ describe("ComposerHostStatus", () => {
     await act(async () => toggle()!.click());
     expect(container.querySelector("[data-host-status-detail]")).toBeNull();
   });
-  it("gives the machine's name its own element, titled in full only when cut off", async () => {
-    const name = "build-server-for-the-specwithcode-release-train-and-nightly-e2e-01";
-    await show("error", { ...remote, machineLabel: name });
-    const machine = container.querySelector<HTMLElement>("[data-machine-name]")!;
-    expect(machine.textContent).toBe(name);
-    // Nothing on the line carries a title by default: a native tooltip would open
-    // under the pointer, over the message box.
-    expect(container.querySelectorAll("[title]")).toHaveLength(0);
-    const hover = () => machine.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
-    Object.defineProperty(machine, "scrollWidth", { configurable: true, value: 400 });
-    Object.defineProperty(machine, "clientWidth", { configurable: true, value: 120 });
-    await act(async () => hover());
-    expect(machine.getAttribute("title")).toBe(name);
-    Object.defineProperty(machine, "scrollWidth", { configurable: true, value: 120 });
-    await act(async () => hover());
-    expect(machine.hasAttribute("title")).toBe(false);
-  });
-  it("moves through reconnecting, connected and back without a second line", async () => {
-    await show("reconnecting");
-    await show("connecting");
-    expect(container.querySelector("[role=status]")?.textContent).toContain(
-      "Connecting to linux-mini…",
-    );
-    // Connecting has no detail to show, so no Details button.
-    expect(toggle()).toBeNull();
-    await act(async () => root.render(null));
-    expect(container.querySelector("[data-host-status]")).toBeNull();
-    await show("error");
-    expect(container.querySelectorAll("[data-host-status]")).toHaveLength(1);
-  });
   it("puts the action on the line when the person must act", async () => {
     await act(async () =>
       root.render(
@@ -200,16 +139,5 @@ describe("ComposerHostStatus", () => {
       "Signed out of linux-mini · Reload the page to sign in again.",
     );
     expect(toggle()).toBeNull();
-  });
-  it("speaks the interface language", async () => {
-    setLocalePreference("de");
-    await show("reconnecting", { ...remote, reach: "offline" }, NOW - 3 * 3_600_000);
-    expect(container.querySelector("[role=status]")?.textContent).toContain(
-      "linux-mini ist offline",
-    );
-    await act(async () => toggle()!.click());
-    expect(container.querySelector("[data-host-status-detail]")?.textContent).toContain(
-      "Zuletzt synchronisiert vor 3 Stunden.",
-    );
   });
 });

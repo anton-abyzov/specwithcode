@@ -21,7 +21,7 @@ type AnyIcon =
  * purple that reads as the bell's violet, and each draws as a different symbol
  * in the iPhone and Android apps.
  */
-export const ASSISTANT_ICON_SUGGESTIONS: ReadonlyArray<AssistantIcon> = [
+const ASSISTANT_ICON_SUGGESTIONS: ReadonlyArray<AssistantIcon> = [
   { kind: "lucide", name: "concierge-bell", color: "violet" },
   { kind: "lucide", name: "sparkles", color: "amber" },
   { kind: "lucide", name: "compass", color: "teal" },
@@ -45,6 +45,18 @@ export function assistantIconGlyph(icon: AnyIcon | null | undefined): string | n
   if (icon.kind === "lucide") return `lucide:${icon.name}`;
   if (icon.kind === "emoji") return `emoji:${icon.emoji}`;
   return `monogram:${icon.text.toLowerCase()}`;
+}
+
+/**
+ * Which Persi mark body an assistant icon draws as, or null for its own glyph.
+ * The sparkles and the bell are redrawn as the mark when read; stored icons are
+ * not rewritten, so the other assistants keep their distinct glyphs.
+ */
+export function assistantMarkBody(icon: AnyIcon | null | undefined): "gold" | "lavender" | null {
+  if (icon?.kind !== "lucide") return null;
+  if (icon.name === "sparkles") return "gold";
+  if (icon.name === "concierge-bell") return "lavender";
+  return null;
 }
 
 const colorOf = (icon: AnyIcon | null | undefined) =>
@@ -74,7 +86,7 @@ function seedOffset(seed: string | undefined): number {
  * otherwise the search starts at a place the seed picks, so different people
  * get different suggestions, and prefers a colour nobody uses either.
  */
-export function suggestAssistantIcon(input: {
+function suggestAssistantIcon(input: {
   readonly taken: ReadonlyArray<AnyIcon | null | undefined>;
   readonly seed?: string | undefined;
 }): AssistantIcon {

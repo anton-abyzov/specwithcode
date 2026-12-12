@@ -21,6 +21,7 @@ import * as Redacted from "effect/Redacted";
 
 declare const __STUDIO_BUILD_GOOGLE_OAUTH_CLIENT_ID__: string | undefined;
 declare const __STUDIO_BUILD_GOOGLE_OAUTH_CLIENT_SECRET__: string | undefined;
+declare const __STUDIO_BUILD_GOOGLE_PICKER_API_KEY__: string | undefined;
 
 export interface GoogleOAuthClient {
   readonly clientId: string;
@@ -60,4 +61,34 @@ export function resolveBuiltInGoogleClient(
 export const BuiltInGoogleClient = Context.Reference<GoogleOAuthClient | null>(
   "studio/integrations/BuiltInGoogleClient",
   { defaultValue: () => resolveBuiltInGoogleClient(process.env) },
+);
+
+/** Browser API keys look like `AIza` plus 35 characters. */
+const PICKER_API_KEY_PATTERN = /^AIza[0-9A-Za-z_-]{35}$/u;
+
+const buildTimePickerKey =
+  typeof __STUDIO_BUILD_GOOGLE_PICKER_API_KEY__ === "undefined"
+    ? ""
+    : __STUDIO_BUILD_GOOGLE_PICKER_API_KEY__;
+
+/**
+ * The browser API key Google Picker needs, from the same Cloud project as the shared
+ * client and restricted to the Picker API. Like the client id it is visible to anyone
+ * who opens the picker page, so it is not a secret; it is still injected at build
+ * time (`STUDIO_GOOGLE_PICKER_API_KEY`) instead of being committed. A runtime value
+ * wins; without one, Drive files cannot be picked and the shared client's Drive
+ * access only covers files Persi created.
+ */
+export function resolveGooglePickerApiKey(
+  env: Readonly<Record<string, string | undefined>>,
+  build: string = buildTimePickerKey,
+): string | null {
+  const runtime = env.STUDIO_GOOGLE_PICKER_API_KEY?.trim() ?? "";
+  const key = runtime !== "" ? runtime : build.trim();
+  return PICKER_API_KEY_PATTERN.test(key) ? key : null;
+}
+
+export const GooglePickerApiKey = Context.Reference<string | null>(
+  "studio/integrations/GooglePickerApiKey",
+  { defaultValue: () => resolveGooglePickerApiKey(process.env) },
 );

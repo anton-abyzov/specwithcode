@@ -1,14 +1,14 @@
 import { PERSONAL_ASSISTANT_LABEL } from "@specweave-studio/contracts";
 import { Link } from "@tanstack/react-router";
-import { ConciergeBellIcon } from "lucide-react";
 
 import { useTx } from "../i18n";
+import { PersiGlyph } from "./PersiGlyph";
 import type { LegacySidebarAssistantLink } from "./LegacySidebar.logic";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
 
 /**
- * Percy in the opt-in sidebars: one link row per assistant above the Projects list, to
- * the same page the studio sidebar's Percy row opens. Percy is never a project row there.
+ * Persi in the opt-in sidebars: one link row per assistant above the Projects list, to
+ * the same page the studio sidebar's Persi row opens. Persi is never a project row there.
  */
 export function LegacySidebarAssistantLinks({
   links,
@@ -34,7 +34,7 @@ export function LegacySidebarAssistantLinks({
                 />
               }
             >
-              <ConciergeBellIcon />
+              <PersiGlyph tone="gold" />
               <span className="flex-1 truncate">{link.title}</span>
               {link.hint ? (
                 <span className="truncate text-sidebar-muted-foreground text-xs">{link.hint}</span>

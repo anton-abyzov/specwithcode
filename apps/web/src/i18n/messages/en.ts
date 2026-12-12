@@ -15,11 +15,11 @@ export const en = {
   "common.sentenceSpace": " ",
   "settings.language.title": "Language",
   "settings.language.description":
-    "The language of SpecWithCode on this device. Some screens are still in English.",
+    "The language of Persi on this device. Some screens are still in English.",
   "settings.language.system": "System ({language})",
 
   // ── First-run wizard ──────────────────────────────────────
-  "wizard.title": "Set up SpecWithCode",
+  "wizard.title": "Set up Persi",
   "wizard.stage.connect": "Computers",
   "wizard.stage.agents": "Agents",
   "wizard.stage.access": "Access",
@@ -45,7 +45,7 @@ export const en = {
   "wizard.connection.connecting": "Connecting…",
   "wizard.connection.addComputer": "Add a computer",
   "wizard.connection.telemetry":
-    "Usage telemetry is off by default. SpecWithCode sends no product usage data unless you turn it on in the server's environment.",
+    "Usage telemetry is off by default. Persi sends no product usage data unless you turn it on in the server's environment.",
   "wizard.connect.loadingSignIn": "Loading sign-in…",
   "wizard.connect.signIn": "Sign in",
   "wizard.connect.loadingComputers": "Loading computers…",
@@ -53,7 +53,7 @@ export const en = {
   "wizard.connect.runThis":
     "Run this on each computer you want to connect. It makes the computer reachable from your other devices, with no Tailscale or port forwarding.",
   "wizard.connect.keepRunning":
-    "Keep SpecWithCode running. Select the computers you want to set up above.",
+    "Keep Persi running. Select the computers you want to set up above.",
 
   "wizard.pairing.failed": "Pairing failed.",
   "wizard.pairing.label": "Pairing link",
@@ -62,7 +62,7 @@ export const en = {
   "wizard.pairing.pair": "Pair",
   "wizard.pairing.runThis": "Run this on the computer with your code.",
   "wizard.pairing.startFirst":
-    "Start SpecWithCode first, or run {serve}. Add {tailscale} to use your tailnet.",
+    "Start Persi first, or run {serve}. Add {tailscale} to use your tailnet.",
 
   "wizard.agents.title": "Connect your agents",
   "wizard.agents.description":
@@ -130,7 +130,7 @@ export const en = {
   "wizard.access.keepSupervised": "Keep Supervised",
   "wizard.access.keepCurrent": "Keep current access",
   "wizard.access.saving": "Saving…",
-  "wizard.access.askedOnce": "Asked once. Change it in Settings > General.",
+  "wizard.access.askedOnce": "Asked once. Change it in Settings > Projects > Threads.",
   "wizard.access.saveFailed": "Full access was not saved. Check the connection and try again.",
   "wizard.access.calloutTitle": "Recommended: Full access",
   "wizard.access.calloutIntroSupervised":
@@ -143,18 +143,18 @@ export const en = {
   "wizard.access.close": "Close",
   "wizard.access.onTitle": "Full access is on",
   "wizard.access.onDescription":
-    "For this chat and new chats. Change it from the message box or in Settings > General.",
+    "For this chat and new chats. Change it from the message box or in Settings > Projects > Threads.",
   "wizard.access.undo": "Undo",
-  "wizard.access.undoFailed": "Could not undo. Change it in Settings > General.",
+  "wizard.access.undoFailed": "Could not undo. Change it in Settings > Projects > Threads.",
 
   // ── App update during setup ───────────────────────────────
   "update.downloadFailed": "Could not download update",
   "update.startFailed": "Could not start update download",
   "update.unexpected": "An unexpected error occurred.",
   "update.downloaded": "Update downloaded",
-  "update.quitReopen": "Quit and reopen SpecWithCode to install it.",
-  "update.productVersion": "SpecWithCode {version}",
-  "update.productNewer": "A newer SpecWithCode",
+  "update.quitReopen": "Quit and reopen Persi to install it.",
+  "update.productVersion": "Persi {version}",
+  "update.productNewer": "A newer Persi",
   "update.available": "{product} is available. Update before you set up.",
   "update.downloading": "Downloading the update…",
   "update.downloadingPercent": "Downloading the update ({percent}%)…",
@@ -189,7 +189,8 @@ export const en = {
   "limit.next.waiting":
     "The reset is close, so this thread waits and resumes here instead of switching.",
   "limit.next.resumingNow": "Resuming here now that the limit has reset.",
-  "limit.next.continuesAtReset": "This thread continues by itself at the reset.",
+  "limit.next.continuesAtReset":
+    "This thread continues by itself at the reset, or sooner if the limit clears early.",
   "limit.next.continuingNow": "Continuing now that the limit has reset.",
   "limit.next.byRule": "Continuing with {label} by project rule.",
   "limit.title.credits": "API credits used up",
@@ -202,7 +203,7 @@ export const en = {
   "limit.error.recovery": "Could not change limit recovery.",
   "limit.error.project": "Could not change the project setting.",
   "limit.auto.savedHint":
-    "Saved for this thread. SpecWithCode continues the stopped turn by itself, even after a restart.",
+    "Saved for this thread. Persi continues the stopped turn by itself, even after a restart.",
   "limit.auto.whenUsage": "Auto-continue when usage is available",
   "limit.auto.whenReset": "Auto-continue when the limit resets",
   "limit.saving": "Saving...",
@@ -210,9 +211,9 @@ export const en = {
   "limit.project.hint": "Also continues this project's threads already waiting on a limit.",
   "limit.project.label": "Auto-continue this project's threads when limits reset",
   "limit.noReset.withHandoffs":
-    "The provider did not say when this limit resets, so the thread cannot continue by itself. Switch to another model or machine now, or send a message after the reset.",
+    "The provider did not say when this limit resets. With auto-continue on, the thread tries again by itself a few times, and as soon as its account is signed in again. Switch to another model or machine now, or send a message after the reset.",
   "limit.noReset":
-    "The provider did not say when this limit resets, so the thread cannot continue by itself. Send a message after the reset.",
+    "The provider did not say when this limit resets. With auto-continue on, the thread tries again by itself a few times, and as soon as its account is signed in again. Send a message after the reset.",
   "limit.orElsewhere": "Or switch to another model or machine now:",
   "limit.insteadOfWaiting": "Switch to another model or machine instead of waiting:",
   "limit.fallback.hint":
@@ -221,6 +222,7 @@ export const en = {
   "limit.otherModelsAria": "Other fallback models",
   "limit.otherModels": "Other models",
   "limit.chooseModel": "Choose a model",
+  "limit.chooseAnyModel": "Choose any model…",
   "limit.device.hint":
     "Start a thread on {label} ({model}) with a written summary of this conversation. Changes not pushed from this device do not go with it.",
   "limit.device.fresh": "Start fresh on {label} (summary only)",
@@ -299,7 +301,7 @@ export const en = {
   },
   "fallback.noProviders": "No providers on this machine yet.",
   "fallback.footnote":
-    "Excluding a model keeps it out of every automatic switch on every provider; you can still pick it yourself. New models are allowed until you exclude them. Access shown here is only what SpecWithCode can see: GitHub Actions minutes, an X subscription or startup credits are not model access unless one of these providers is signed in with them.",
+    "Excluding a model keeps it out of every automatic switch on every provider; you can still pick it yourself. New models are allowed until you exclude them. Access shown here is only what Persi can see: GitHub Actions minutes, an X subscription or startup credits are not model access unless one of these providers is signed in with them.",
   "fallback.summary.models": { one: "{count} model", other: "{count} models" },
   "fallback.summary.ready": "{count} ready now",
   "fallback.summary.excluded": "{count} excluded",
@@ -327,7 +329,7 @@ export const en = {
   "limitSettings.order.descriptionTiers":
     "Leave it empty to follow your model tiers instead; a list here replaces them for limits.",
   "limitSettings.order.descriptionWaits": "When none of these has room, the thread waits.",
-  "limitSettings.order.descriptionAny": "After these, SpecWithCode tries any other ready provider.",
+  "limitSettings.order.descriptionAny": "After these, Persi tries any other ready provider.",
   "limitSettings.order.statusTiers": "Uses your model tiers",
   "limitSettings.order.statusAny": "Any ready provider",
   "limitSettings.order.addModel": "Add model",
@@ -362,7 +364,7 @@ export const en = {
     "When a turn stops on the limit and a fresh usage read confirms the account is at it, use one of the account's banked resets (Claude and Codex grant them) and continue on the same provider before any fallback. At most one per limit window, never while limits are simulated.",
   "limitSettings.spend.title": "Spend Codex credits first",
   "limitSettings.spend.description":
-    "When a Codex turn stops on the plan limit and the account holds paid credits, continue that turn on credits before any fallback. SpecWithCode never buys credits or changes automatic reload.",
+    "When a Codex turn stops on the plan limit and the account holds paid credits, continue that turn on credits before any fallback. Persi never buys credits or changes automatic reload.",
   "limitSettings.api.title": "Use API credits first",
   "limitSettings.api.description":
     "When a Claude subscription turn stops on the limit and a new usage read confirms it, continue that turn on the same model on a Claude instance billed to Anthropic API credits (its own API key or a Claude Console sign-in), before any fallback. With several API accounts, a turn that one refuses for lack of credits moves on to the next. The thread goes back to the subscription when the limit resets, or as soon as this is turned off. Never while limits are simulated. Without this, the limit banner still offers each account as a button.",
@@ -386,9 +388,9 @@ export const en = {
   "limitSettings.spend.confirm": "Spend credits",
   "limitSettings.api.confirmTitle": "Use Claude API credits automatically?",
   "limitSettings.api.confirmProject":
-    "Turns in this project that stop on a confirmed Claude subscription limit will continue on your Claude API-key instance without asking, moving on to your next API account if one runs out of credits, and the thread stays there until the limit resets. Every turn it runs there, and any thread it starts from there, is billed to the key's API organization at API rates. SpecWithCode cannot read or cap that balance; set a spend limit in the Claude Console.",
+    "Turns in this project that stop on a confirmed Claude subscription limit will continue on your Claude API-key instance without asking, moving on to your next API account if one runs out of credits, and the thread stays there until the limit resets. Every turn it runs there, and any thread it starts from there, is billed to the key's API organization at API rates. Persi cannot read or cap that balance; set a spend limit in the Claude Console.",
   "limitSettings.api.confirmGlobal":
-    "Turns that stop on a confirmed Claude subscription limit will continue on your Claude API-key instance without asking, moving on to your next API account if one runs out of credits, in every project that does not override this, and the thread stays there until the limit resets. Every turn it runs there, and any thread it starts from there, is billed to the key's API organization at API rates. SpecWithCode cannot read or cap that balance; set a spend limit in the Claude Console.",
+    "Turns that stop on a confirmed Claude subscription limit will continue on your Claude API-key instance without asking, moving on to your next API account if one runs out of credits, in every project that does not override this, and the thread stays there until the limit resets. Every turn it runs there, and any thread it starts from there, is billed to the key's API organization at API rates. Persi cannot read or cap that balance; set a spend limit in the Claude Console.",
   "limitSettings.api.confirm": "Use API credits",
   "providerModels.count": { one: "{count} model", other: "{count} models" },
   "providerModels.favorites": { one: "{count} favorite", other: "{count} favorites" },

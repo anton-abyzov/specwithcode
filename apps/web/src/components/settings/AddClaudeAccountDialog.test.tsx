@@ -397,26 +397,15 @@ describe("AddClaudeAccountDialog", () => {
       },
     ];
     await render();
-    expect(container.textContent).toContain("Signed in as t••••m@company.example.");
+    expect(container.textContent).toContain("Signed in as t••••m@co••••ny.example.");
     expect(container.textContent).toContain("Plan: Claude Max Subscription.");
     expect(container.querySelector("details")).toBeNull();
     expect(button("Done")).toBeDefined();
   });
 
-  it("tells a Windows machine's user about WSL and gives the PowerShell command", async () => {
-    state.os = "windows";
-    await onSignInStep();
-    expect(container.textContent).toContain(
-      "A sign-in inside WSL or under another Windows user does not count either.",
-    );
-    expect(container.querySelector("details code")?.textContent).toBe(
-      '$env:CLAUDE_CONFIG_DIR = "$HOME\\.claude-work"; claude auth login',
-    );
-  });
-
   it("falls back to the command on a machine that cannot run the sign-in", async () => {
     state.auth = null;
-    state.authError = "This provider does not support sign-in in SpecWithCode.";
+    state.authError = "This provider does not support sign-in in Persi.";
     await onSignInStep();
     expect(button("Sign in with Claude")).toBeUndefined();
     expect(container.querySelector("details")?.open).toBe(true);

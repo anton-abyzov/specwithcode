@@ -63,7 +63,7 @@ export const checkLinkOnce: Effect.Effect<
   return forgotten ? ("revoked" as const) : ("unknown" as const);
 }).pipe(
   Effect.catchCause((cause) =>
-    Effect.logDebug("Could not ask SpecWithCode Connect whether this machine is still linked", {
+    Effect.logDebug("Could not ask Persi Connect whether this machine is still linked", {
       cause,
     }).pipe(Effect.as("unknown" as const)),
   ),

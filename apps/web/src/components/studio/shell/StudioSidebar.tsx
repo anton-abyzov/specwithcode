@@ -46,7 +46,6 @@ import {
   ChevronRightIcon,
   LaptopIcon,
   LayoutGridIcon,
-  PaletteIcon,
   PlusIcon,
   SearchIcon,
   SquarePenIcon,
@@ -218,7 +217,7 @@ export default function StudioSidebar() {
   const tx = useTx();
   const allProjectGroups = useSettingsProjectGroups();
   const allThreads = useThreadShells();
-  // While the personal assistant is off (Settings → General), it and its chats are
+  // While the personal assistant is off (Settings → Persi), it and its chats are
   // left out of every list here. Nothing is deleted; turning it back on shows them.
   const aideEnabled = useAideEnabled();
   const projectGroups = useMemo(
@@ -252,14 +251,10 @@ export default function StudioSidebar() {
   const providerEntries = useProviderEntriesByEnvironment();
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { scratchEnvironmentId, startScratchThread, reportNoChatMachine } = useScratchProject();
+  const { startNewChat } = useScratchProject();
   const actions = useThreadActions();
   const now = nowFromMinute(useNowMinute());
   const onOverview = useLocation({ select: (location) => location.pathname === "/" });
-  const onDesign = useLocation({
-    select: (location) =>
-      location.pathname === "/design" || location.pathname.startsWith("/design/"),
-  });
   const activeProjectKey = useParams({
     strict: false,
     select: (params) => (params as { projectKey?: string }).projectKey ?? null,
@@ -367,7 +362,7 @@ export default function StudioSidebar() {
   const displayedCheckouts = useMemo(() => {
     const map = new Map<string, SidebarProjectGroupMember>();
     for (const group of projectGroups) {
-      // As the page picks it: a linked Percy opens on this window's own seat (1448 AC-20).
+      // As the page picks it: a linked Persi opens on this window's own seat (1448 AC-20).
       const ownSeat = ownSeatOfLinkedAssistant(group.memberProjects, primaryEnvironmentId);
       const { member } = chooseCoordinatorView({
         members: group.memberProjects,
@@ -725,11 +720,7 @@ export default function StudioSidebar() {
         : routeTarget?.kind === "draft"
           ? useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)?.environmentId
           : selectedProject?.environmentId;
-    const environmentId = scratchEnvironmentId(
-      (currentEnvironment ?? primaryEnvironmentId) as EnvironmentId | null,
-    );
-    if (environmentId === null) reportNoChatMachine();
-    else void startScratchThread(environmentId);
+    void startNewChat((currentEnvironment ?? primaryEnvironmentId) as EnvironmentId | null);
   };
   const openChat = (thread: EnvironmentThreadShell) => {
     closeMobile();
@@ -752,7 +743,7 @@ export default function StudioSidebar() {
           stackedThreadToast({
             type: "error",
             title: tx(archived ? "Could not archive {name}" : "Could not restore {name}", {
-              name: displayedCheckouts.get(group.projectKey)?.title ?? group.displayName,
+              name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
             }),
             description: cause instanceof Error ? cause.message : tx("Try again in a moment."),
           }),
@@ -774,7 +765,7 @@ export default function StudioSidebar() {
           stackedThreadToast({
             type: "error",
             title: tx("Could not move {name}", {
-              name: displayedCheckouts.get(group.projectKey)?.title ?? group.displayName,
+              name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
             }),
             description: cause instanceof Error ? cause.message : tx("Try again in a moment."),
           }),
@@ -802,7 +793,7 @@ export default function StudioSidebar() {
           stackedThreadToast({
             type: "error",
             title: tx("Could not change notifications for {name}", {
-              name: displayedCheckouts.get(group.projectKey)?.title ?? group.displayName,
+              name: displayNameOf(group, displayedCheckouts.get(group.projectKey)),
             }),
             description: cause instanceof Error ? cause.message : tx("Try again in a moment."),
           }),
@@ -972,7 +963,7 @@ export default function StudioSidebar() {
   };
   const moveProjectTo = (projectKey: string, target: ProjectDropTarget) =>
     saveRevealing(projectKey, moveProject(projectOrder, listedKeys, projectKey, target));
-  // With the switch off here: "Use my Percy on <machine>" opens it (1448 AC-11).
+  // With the switch off here: "Use my Persi on <machine>" opens it (1448 AC-11).
   const personalSeats = projectGroups.filter(isPersonalGroup).flatMap((g) => g.memberProjects);
   // Set-aside projects the sidebar still lists: the open one, and any project checks
   // made that waits on the person (a folder-name guess may be real work), so its count
@@ -1062,15 +1053,6 @@ export default function StudioSidebar() {
                 ))}
               </ul>
             ) : null}
-            <Link
-              to="/design"
-              className="sws-side-row"
-              aria-current={onDesign ? "page" : undefined}
-              onClick={closeMobile}
-            >
-              <PaletteIcon aria-hidden />
-              <span className="sws-side-row-label">{tx("Design")}</span>
-            </Link>
           </div>
 
           <QuotaAlerts onOpen={closeMobile} projects={boostProjects} />
@@ -1102,7 +1084,7 @@ export default function StudioSidebar() {
                     data-set-aside-link=""
                     render={<Link to="/settings/archived" onClick={closeMobile} />}
                   >
-                    {tx("Your projects are archived. Open them in Settings > Archive.")}
+                    {tx("Your projects are archived. Open them in Settings > Projects > Archive.")}
                   </InlineButton>
                 ) : (
                   tx("No projects yet. Create one or open a folder.")
@@ -1165,7 +1147,7 @@ export default function StudioSidebar() {
                   : tx("Show {count} more", { count: hiddenProjects })}
               </button>
             ) : null}
-            {/* Archived and automated projects live in Settings > Archive. The one open
+            {/* Archived and automated projects live in Settings > Projects > Archive. The one open
                 now stays here, so the page's project is never missing from the list. */}
             {setAsideRows.length > 0 ? (
               <ul className="sws-side-list" aria-label={tx("Open or waiting projects")}>

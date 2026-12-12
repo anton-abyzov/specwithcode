@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, type FunctionComponent, type ReactElement } from "react";
+import { cloneElement, isValidElement, type FunctionComponent } from "react";
 import {
   EnvironmentId,
   ProviderDriverKind,
@@ -161,23 +161,6 @@ function button(view: unknown, label: string) {
   );
 }
 
-function countElements(
-  node: unknown,
-  predicate: (element: ReactElement<Record<string, unknown>>) => boolean,
-): number {
-  if (Array.isArray(node)) {
-    return node.reduce((total, child) => total + countElements(child, predicate), 0);
-  }
-  if (!isValidElement<Record<string, unknown>>(node)) return 0;
-  return (
-    Number(predicate(node)) +
-    Object.values(node.props).reduce<number>(
-      (total, value) => total + countElements(value, predicate),
-      0,
-    )
-  );
-}
-
 function click(view: unknown, label: string) {
   const target = button(view, label);
   if (!target) throw new Error(`Missing button: ${label}`);
@@ -322,23 +305,6 @@ describe("Antigravity setup", () => {
     await flushPromises();
   });
 
-  it("shows a repeated runtime status message only once", () => {
-    setup.installation = {
-      ...setup.installation!,
-      operationId: "install-1",
-      phase: "verifying",
-      message: "Checking the downloaded runtime.",
-    };
-
-    const view = renderSetup();
-    expect(
-      countElements(
-        view,
-        (element) => element.props.children === "Checking the downloaded runtime.",
-      ),
-    ).toBe(1);
-  });
-
   it("removes an owned damaged runtime only after confirmation", async () => {
     setup.auth = authState({ phase: "idle", flowId: null, authorizationUrl: null });
     setup.installation = {
@@ -386,7 +352,10 @@ describe("Antigravity setup", () => {
       const view = renderSetup({
         provider: { ...provider, auth: { status, canLogout: true } },
       });
-      expect(button(view, "Sign in")).not.toBeNull();
+      // Only a confirmed signed-out account promises a sign-in; an unknown one is checked.
+      expect(
+        button(view, status === "unknown" ? "Check Google sign-in" : "Sign in"),
+      ).not.toBeNull();
       expect(button(view, "Sign out")).toBeNull();
       expect(button(view, "Change account")).toBeNull();
     },
@@ -413,6 +382,44 @@ describe("Antigravity setup", () => {
     });
     expect(button(view, "Sign in")?.props.disabled).toBe(true);
     expect(setup.startAuth).not.toHaveBeenCalled();
+  });
+
+  it("shows the Antigravity CLI as found, with no managed runtime actions", () => {
+    setup.auth = authState({ phase: "idle", flowId: null, authorizationUrl: null });
+    setup.installation = {
+      ...setup.installation!,
+      phase: "failed",
+      installedVersion: "test-version",
+      canRemove: true,
+      message: "The managed runtime is damaged.",
+    };
+    const cliProvider: ServerProvider = {
+      ...provider,
+      version: "1.5.29",
+      auth: { status: "authenticated", signOut: "external" },
+      setup: { canAuthenticate: false, canInstall: false },
+    };
+    const texts = (view: unknown) => {
+      const found: unknown[] = [];
+      visitElements(view, (element) => {
+        found.push(element.props.children);
+        return false;
+      });
+      return found;
+    };
+    const view = renderSetup({ provider: cliProvider, binaryPath: "agy" });
+    expect(texts(view)).toContain("Antigravity CLI 1.5.29.");
+    expect(texts(view)).not.toContain("The managed runtime is damaged.");
+    expect(button(view, "Remove downloaded runtime")).toBeNull();
+    expect(button(view, "Reinstall Antigravity")).toBeNull();
+    expect(button(view, "Retry installation")).toBeNull();
+
+    const missing = renderSetup({
+      provider: { ...cliProvider, installed: false },
+      binaryPath: "agy",
+    });
+    expect(texts(missing)).toContain("The Antigravity CLI was not found at this path.");
+    expect(texts(missing)).not.toContain("The configured Antigravity runtime is unavailable.");
   });
 
   it.each(["read-only", "older-server"] as const)(

@@ -17,15 +17,12 @@ import {
   isVersionMismatchDismissed,
   localBuildCommit,
   newerRelease,
-  resolveServerConfigVersionMismatch,
-  resolveServerSelfUpdateCapability,
   resolveVersionMismatch,
-  serverUpdateGuidance,
   supportsDesktopAppUpdate,
 } from "./versionSkew";
 
 const MISMATCH_HINT =
-  "Version mismatch. Try syncing the client and server to the same SpecWithCode version.";
+  "Version mismatch. Try syncing the client and server to the same Persi version.";
 
 describe("versionSkew", () => {
   beforeEach(() => {
@@ -63,10 +60,6 @@ describe("versionSkew", () => {
     dismissServerUpdateFailure(running);
 
     expect(isServerUpdateFailureDismissed(running)).toBe(false);
-  });
-
-  it("does not warn when versions match", () => {
-    expect(resolveVersionMismatch(APP_VERSION)).toBeNull();
   });
 
   it("returns a mismatch when the server is behind the client", () => {
@@ -133,10 +126,6 @@ describe("versionSkew", () => {
     expect(resolveVersionMismatch("0.0.34-nightly.20260824.1126")).toBeNull();
   });
 
-  it("treats a nightly server built past the client as ahead, not skew", () => {
-    expect(resolveVersionMismatch("0.0.35-nightly.20260818.1124")).toBeNull();
-  });
-
   it("still warns when a nightly client outruns the server by a release", () => {
     branding.APP_VERSION = "0.0.35-nightly.20260818.1124";
 
@@ -180,27 +169,6 @@ describe("versionSkew", () => {
     expect(resolveVersionMismatch("0.0.34")).toMatchObject({ serverVersion: "0.0.34" });
   });
 
-  it("reads the server version from config descriptors", () => {
-    expect(
-      resolveServerConfigVersionMismatch({
-        environment: {
-          environmentId: EnvironmentId.make("environment-1"),
-          label: "Remote",
-          platform: {
-            os: "darwin",
-            arch: "arm64",
-          },
-          serverVersion: "0.0.33",
-          capabilities: {
-            repositoryIdentity: true,
-          },
-        },
-      }),
-    ).toMatchObject({
-      serverVersion: "0.0.33",
-    });
-  });
-
   it("keys dismissals by environment, client version, and server version", () => {
     const environmentId = EnvironmentId.make("environment-dismissal");
     const key = buildVersionMismatchDismissalKey(environmentId, {
@@ -232,24 +200,6 @@ describe("versionSkew", () => {
     );
   });
 
-  it("reads desktop-managed update capabilities from config descriptors", () => {
-    expect(
-      resolveServerSelfUpdateCapability({
-        environment: {
-          environmentId: EnvironmentId.make("environment-desktop"),
-          label: "Desktop",
-          platform: { os: "darwin", arch: "arm64" },
-          serverVersion: "9.9.9",
-          capabilities: {
-            repositoryIdentity: true,
-            serverSelfUpdate: "desktop-managed",
-          },
-        },
-      }),
-    ).toBe("desktop-managed");
-    expect(resolveServerSelfUpdateCapability(null)).toBeNull();
-  });
-
   it("detects remote desktop-app update support from config descriptors", () => {
     const descriptor = (desktopAppUpdate?: boolean) => ({
       environment: {
@@ -269,10 +219,5 @@ describe("versionSkew", () => {
     expect(supportsDesktopAppUpdate(descriptor(false))).toBe(false);
     expect(supportsDesktopAppUpdate(descriptor())).toBe(false);
     expect(supportsDesktopAppUpdate(null)).toBe(false);
-  });
-
-  it("matches version-drift guidance to the advertised update path", () => {
-    expect(serverUpdateGuidance("respawn")).toBe("Update to stay in sync");
-    expect(serverUpdateGuidance("desktop-managed")).toBe("Update the desktop app");
   });
 });

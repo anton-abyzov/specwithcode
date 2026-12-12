@@ -36,7 +36,7 @@ const MANAGED_ENDPOINT_LEGACY_AGE_BUCKET_DAYS = [7, 30, 90] as const;
 // A host that never registered recovery cannot replace a deleted tunnel on
 // its own build. Only delete its tunnel after it has been gone this long. A
 // returning host that has updated recovers the tunnel at the same hostname;
-// one that has not sees the client's "update SpecWithCode" message instead.
+// one that has not sees the client's "update Persi" message instead.
 const MANAGED_ENDPOINT_LEGACY_GRACE_PERIOD_DAYS = 7;
 // Deletions run a few at a time: each one is a few database writes plus two
 // Cloudflare calls, so one at a time cannot finish a full attempt budget

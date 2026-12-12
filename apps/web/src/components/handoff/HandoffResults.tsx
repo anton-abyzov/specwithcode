@@ -128,11 +128,11 @@ export function preflightBlockedHere(preflight: PreflightView): boolean {
   );
 }
 
-const VERSION_FAILURE = /^(.+?) runs SpecWithCode .* Update (.+) first\.$/s;
-// A machine from before transfer records: "Needs update: Desk runs a SpecWithCode from before
-// handoff transfer records[…]. Update SpecWithCode on Desk first." A destination that relays
+const VERSION_FAILURE = /^(.+?) runs (?:Persi|SpecWithCode) .* Update (.+) first\.$/s;
+// A machine from before transfer records: "Needs update: Desk runs a Persi from before
+// handoff transfer records[…]. Update Persi on Desk first." A destination that relays
 // it about the source puts its own name and a colon in front.
-const NEEDS_UPDATE = /(?:^|: )Needs update: (.+?) runs a SpecWithCode from before /s;
+const NEEDS_UPDATE = /(?:^|: )Needs update: (.+?) runs a (?:Persi|SpecWithCode) from before /s;
 
 /**
  * The machine a version check says keeps no transfer records, or null. Such a
@@ -219,7 +219,7 @@ export function destinationUpdateRows(
 
 /**
  * True when a version check says to update the destination first. The
- * destination words it "<destination> runs SpecWithCode … Update <machine>
+ * destination words it "<destination> runs Persi … Update <machine>
  * first.", so the machine to update is the destination when both names match.
  * A check that names a machine from before transfer records names the
  * destination unless the destination relayed it about the source.

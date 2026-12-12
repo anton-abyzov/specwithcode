@@ -36,7 +36,12 @@ import type {
 import { AuthAccessTokenResult, AuthSessionState, AuthWebSocketTicketResult } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
-import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
+import {
+  type ClientSettings,
+  type QuitConfirmationMode,
+  type SnapShotKeyChord,
+  SnapShotShortcut,
+} from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import type { ExternalBrowser, OpenInExternalBrowserInput } from "./externalBrowser.ts";
 import type { PreviewForwardedShortcut } from "./keybindings.ts";
@@ -203,6 +208,33 @@ export const DesktopSnapShotState = Schema.Struct({
   message: Schema.NullOr(Schema.String),
 });
 export type DesktopSnapShotState = typeof DesktopSnapShotState.Type;
+
+/** The quick pop-up as the desktop shell has it now (1678). */
+export const DesktopQuickAskState = Schema.Struct({
+  enabled: Schema.Boolean,
+  /** False when the shortcut is off, refused, or this desktop cannot register one. */
+  shortcutRegistered: Schema.Boolean,
+  /** False where the desktop gives an app no shortcut at all (Wayland): nothing to change. */
+  shortcutSupported: Schema.Boolean,
+  shortcutMessage: Schema.NullOr(Schema.String),
+  /** Whether the window is drawn on system glass now (setting, platform and accessibility). */
+  glass: Schema.Boolean,
+  /** Whether this platform has a glass material at all, for the settings page. */
+  glassSupported: Schema.Boolean,
+  /** Milliseconds from the last request to show the pop-up until it was on screen. */
+  lastShowMs: Schema.NullOr(Schema.Number),
+});
+export type DesktopQuickAskState = typeof DesktopQuickAskState.Type;
+
+/** The conversation a pop-up hands to the main window. */
+export const DesktopQuickAskThreadTarget = Schema.Struct({
+  environmentId: Schema.String,
+  threadId: Schema.String,
+});
+export type DesktopQuickAskThreadTarget = typeof DesktopQuickAskThreadTarget.Type;
+
+/** The main window's menu action that opens a pop-up conversation: this prefix, then `<environment>/<thread>`. */
+export const DESKTOP_QUICK_ASK_OPEN_ACTION_PREFIX = "quick-ask-open:";
 
 export const DesktopSnapShotShortcutAvailability = Schema.Struct({
   available: Schema.Boolean,
@@ -1110,6 +1142,7 @@ export const SystemSettingsPaneSchema = Schema.Literals([
   "screen-recording",
   "accessibility",
   "automation",
+  "sharing",
 ]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
@@ -1142,6 +1175,30 @@ export const DesktopOpenProjectWindowInputSchema = Schema.Struct({
   title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
 });
 export type DesktopOpenProjectWindowInput = typeof DesktopOpenProjectWindowInputSchema.Type;
+
+/**
+ * Something the operating system asked the app to open (1728): a file by its
+ * full path on this machine, or a `studio://app/artifact` link to a project file.
+ */
+export const DesktopOpenRequestSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("file"),
+    path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+    /**
+     * A one-file grant the app's own process got for a board no project owns
+     * (1728 D-03), so it opens editable. Only for a file the operating system
+     * handed over, and only to the main window; the window keeps it in memory.
+     */
+    grantId: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
+    ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("link"),
+    url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8192)),
+  }),
+]);
+export type DesktopOpenRequest = typeof DesktopOpenRequestSchema.Type;
 
 /** The thread a native thread notification opens when clicked. */
 export const DesktopThreadNotificationTargetSchema = Schema.Struct({
@@ -1216,7 +1273,7 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
    * Which kind of app window this client runs in. Absent on desktop builds
    * that only have a main window.
    */
-  getWindowRole?: () => "main" | "project" | "artifact-app" | "screen-viewer";
+  getWindowRole?: () => "main" | "project" | "artifact-app" | "screen-viewer" | "quick-ask";
   /** The project a project window was opened for; null in the main window. */
   getWindowProjectKey?: () => string | null;
   /**
@@ -1254,6 +1311,15 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
    * file. Absent on desktop builds predating it.
    */
   startFileDrag?: (path: string) => Promise<boolean>;
+  /**
+   * The files and project-file links the operating system handed to the app
+   * since the last call (a board opened from Finder, a `studio://app/artifact`
+   * link). Each is returned once, and only to the main window. Absent on
+   * desktop builds predating it.
+   */
+  takeOpenRequests?: () => Promise<ReadonlyArray<DesktopOpenRequest>>;
+  /** Fires when something new is waiting for `takeOpenRequests`. */
+  onOpenRequest?: (listener: () => void) => () => void;
   /**
    * Prints a document page (HTML the app built, pictures as data URLs) to PDF
    * in a hidden window that runs no script, then asks where to save it.
@@ -1337,7 +1403,10 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   previewLocalVoice?: (input: { voiceId: string; rate: number }) => Promise<Uint8Array>;
   /** The user's own words for speech recognition, kept on this machine only. */
   readVoiceVocabulary?: () => Promise<DesktopVoiceVocabulary>;
-  saveVoiceVocabulary?: (input: { text: string }) => Promise<DesktopVoiceVocabulary>;
+  saveVoiceVocabulary?: (input: {
+    text: string;
+    watchLive?: boolean;
+  }) => Promise<DesktopVoiceVocabulary>;
   /** On-device speech. ElevenLabs replies come from the server (`voice.synthesize`). */
   synthesizeVoice?: (input: {
     text: string;
@@ -1350,6 +1419,12 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
   recordVoiceReply?: (input: DesktopVoiceReplyRecord) => Promise<void>;
   openMicrophoneSettings?: () => Promise<void>;
   onTrackpadScrollEnd?: (listener: () => void) => () => void;
+  /**
+   * Every plain Escape pressed in the window. Chromium's PDF viewer keeps the
+   * keys pressed in it from the page, so the page answers this one only while
+   * focus is in such a frame (1777).
+   */
+  onFrameEscape?: (listener: () => void) => () => void;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so
@@ -1391,6 +1466,22 @@ export interface DesktopBridge extends DesktopUpdateBridge, DesktopArtifactAppsB
     shortcut: SnapShotShortcut,
   ) => Promise<DesktopSnapShotShortcutAvailability>;
   setSnapShotShortcutSuppressed?: (suppressed: boolean) => Promise<void>;
+  /** The quick pop-up (1678). Optional: older desktop builds have none. */
+  getQuickAskState?: () => Promise<DesktopQuickAskState>;
+  checkQuickAskShortcut?: (
+    shortcut: SnapShotKeyChord,
+  ) => Promise<DesktopSnapShotShortcutAvailability>;
+  /** Shows the pop-up, as its shortcut would. */
+  showQuickAsk?: () => Promise<void>;
+  /** The four below answer the pop-up's own window only. */
+  hideQuickAsk?: () => Promise<void>;
+  /** Tall once a conversation is on screen, short while only the input is. */
+  setQuickAskExpanded?: (expanded: boolean) => Promise<void>;
+  /** Keeps the pop-up open while a system dialog it opened has the focus. */
+  setQuickAskHeld?: (held: boolean) => Promise<void>;
+  openQuickAskInApp?: (target: DesktopQuickAskThreadTarget) => Promise<void>;
+  onQuickAskShown?: (listener: () => void) => () => void;
+  onQuickAskStateChanged?: (listener: (state: DesktopQuickAskState) => void) => () => void;
   listPendingSnapShots?: () => Promise<readonly DesktopPendingSnapShot[]>;
   readSnapShot?: (id: string) => Promise<DesktopSnapShot>;
   setSnapShotAnimationDestination?: (

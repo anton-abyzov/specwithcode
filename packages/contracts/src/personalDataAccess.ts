@@ -3,25 +3,38 @@ import * as Schema from "effect/Schema";
 import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 /**
- * Personal data on a machine (the owner's mail, calendar and files) is its own
+ * Personal data on a machine (the owner's mail, calendar, files and Slack) is its own
  * permission. A machine link, a work grant and a project's own Google switch
  * never imply it: the owner names the other machine and the source, on the
  * machine that holds the data. The assistant's chats, memory and routines are
  * not a source: they stay private to their machine.
  */
-export const PersonalDataSource = Schema.Literals(["gmail", "calendar", "drive"]);
+export const PersonalDataSource = Schema.Literals(["gmail", "calendar", "drive", "slack"]);
 export type PersonalDataSource = typeof PersonalDataSource.Type;
 
 export const PERSONAL_DATA_SOURCES: ReadonlyArray<PersonalDataSource> = [
   "gmail",
   "calendar",
   "drive",
+  "slack",
 ];
 
 export const PERSONAL_DATA_SOURCE_LABELS: Readonly<Record<PersonalDataSource, string>> = {
   gmail: "Gmail",
   calendar: "Calendar",
   drive: "Drive",
+  slack: "Slack",
+};
+
+/**
+ * Where the owner allows another machine a source. The same Other machines
+ * list is shown on the Google account page and in the Slack tab.
+ */
+export const PERSONAL_DATA_SOURCE_SETTINGS: Readonly<Record<PersonalDataSource, string>> = {
+  gmail: "Settings > Persi > Google account > Other machines",
+  calendar: "Settings > Persi > Google account > Other machines",
+  drive: "Settings > Persi > Google account > Other machines",
+  slack: "Settings > Integrations > Slack > Other machines",
 };
 
 /** What one other machine's work may read here. */
@@ -91,4 +104,4 @@ export const personalDataRefusalMessage = (input: {
   readonly machine: string;
   readonly source: PersonalDataSource;
 }): string =>
-  `${PERSONAL_DATA_SOURCE_LABELS[input.source]} on this machine is personal data. Work started from ${input.machine} cannot read it until this machine's owner allows it under Settings > Google > Other machines. The request is now listed there.`;
+  `${PERSONAL_DATA_SOURCE_LABELS[input.source]} on this machine is personal data. Work started from ${input.machine} cannot read it until this machine's owner allows it under ${PERSONAL_DATA_SOURCE_SETTINGS[input.source]}. The request is now listed there.`;

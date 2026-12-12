@@ -155,7 +155,7 @@ export function teamRulesRows(summary: TeamRulesSummary): ReadonlyArray<TeamRule
       : []),
     ...off("Telemetry export", summary.telemetryExport === false),
     ...off("Phones", teamRulesReachOff(state, "phones")),
-    ...off("SpecWithCode Connect", teamRulesReachOff(state, "connect")),
+    ...off("Persi Connect", teamRulesReachOff(state, "connect")),
     ...(machines === "any"
       ? []
       : [{ title: "Other machines", value: MACHINE_RULE_LABELS[machines] }]),
@@ -164,6 +164,7 @@ export function teamRulesRows(summary: TeamRulesSummary): ReadonlyArray<TeamRule
     ...off("Agent use of this computer", teamRulesToolOff(state, "computerUse")),
     ...off("Google accounts", teamRulesToolOff(state, "google")),
     ...off("Telegram", teamRulesToolOff(state, "telegram")),
+    ...off("Slack", teamRulesToolOff(state, "slack")),
     ...(summary.connections === undefined
       ? []
       : [{ title: "Approved connections", value: listed(summary.connections) ?? "None" }]),

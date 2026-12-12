@@ -4,7 +4,7 @@
  * offline hosts show what they last reported and when. Opening it never asks
  * a provider for anything: it reads the snapshots each host already holds.
  */
-import { maskEmail } from "@specweave-studio/shared/maskEmail";
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@specweave-studio/contracts";
 import { formatDuration } from "@specweave-studio/shared/usageLimits";
@@ -125,10 +125,11 @@ function ProviderRow({ row, now, dim }: { row: HostProviderRow; now: number; dim
       <div className="sws-hl-provider-name">
         <ProviderIcon row={row} size="md" />
         <div>
-          <strong>{row.label}</strong>
+          <strong>{maskedAccountText(row.label)}</strong>
           <span className="sws-hl-identity">
-            {[maskEmail(row.identity) ?? row.identity, row.plan].filter(Boolean).join(" · ") ||
-              null}
+            {[maskedAccountText(row.identity, row.maskNumber), row.plan]
+              .filter(Boolean)
+              .join(" · ") || null}
           </span>
           {row.sharedWith.length > 0 ? (
             <span
@@ -505,6 +506,7 @@ function CompactProviderEntry({
           iconUrl={row.iconUrl}
           plan={row.plan}
           email={row.identity}
+          maskNumber={row.maskNumber}
           // Only a plan or reported windows mean a subscription with a usage page.
           subscription={row.plan !== null || row.windows.length > 0}
           rank={rank}

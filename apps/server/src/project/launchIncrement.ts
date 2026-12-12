@@ -123,6 +123,7 @@ export const SHORT_FOLDER_NAME_RULE =
  * `0003-plan-0003-languages` for the user's "Greet in three languages".
  */
 export const NEW_INCREMENT_BRIEF =
+  "When creating an increment, set its metadata.json kind to feature, fix, release, marketing, social-post, or owner-task. Use owner-task for a task explicitly created as the owner’s personal to-do. Preserve existing metadata fields. " +
   'Plan it first: `specweave create-increment "<title>"` with the title the user or this task gives the work (not this thread\'s title), fill spec.md, then edit code. ' +
   SHORT_FOLDER_NAME_RULE;
 

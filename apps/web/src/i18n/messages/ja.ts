@@ -5,10 +5,10 @@ export const ja: Messages = {
   "common.sentenceSpace": "",
   "settings.language.title": "言語",
   "settings.language.description":
-    "このデバイスでの SpecWithCode の表示言語です。一部の画面はまだ英語です。",
+    "このデバイスでの Persi の表示言語です。一部の画面はまだ英語です。",
   "settings.language.system": "システム（{language}）",
 
-  "wizard.title": "SpecWithCode をセットアップ",
+  "wizard.title": "Persi をセットアップ",
   "wizard.stage.connect": "コンピューター",
   "wizard.stage.agents": "エージェント",
   "wizard.stage.access": "アクセス",
@@ -34,7 +34,7 @@ export const ja: Messages = {
   "wizard.connection.connecting": "接続中…",
   "wizard.connection.addComputer": "コンピューターを追加",
   "wizard.connection.telemetry":
-    "利用状況のテレメトリーは既定でオフです。サーバーの環境でオンにしない限り、SpecWithCode は製品の利用データを送信しません。",
+    "利用状況のテレメトリーは既定でオフです。サーバーの環境でオンにしない限り、Persi は製品の利用データを送信しません。",
   "wizard.connect.loadingSignIn": "サインインを読み込み中…",
   "wizard.connect.signIn": "サインイン",
   "wizard.connect.loadingComputers": "コンピューターを読み込み中…",
@@ -42,7 +42,7 @@ export const ja: Messages = {
   "wizard.connect.runThis":
     "接続したい各コンピューターでこれを実行してください。Tailscale やポート転送なしで、ほかのデバイスからそのコンピューターに届くようになります。",
   "wizard.connect.keepRunning":
-    "SpecWithCode を起動したままにして、上でセットアップするコンピューターを選んでください。",
+    "Persi を起動したままにして、上でセットアップするコンピューターを選んでください。",
 
   "wizard.pairing.failed": "ペアリングに失敗しました。",
   "wizard.pairing.label": "ペアリングリンク",
@@ -51,7 +51,7 @@ export const ja: Messages = {
   "wizard.pairing.pair": "ペアリング",
   "wizard.pairing.runThis": "コードがあるコンピューターでこれを実行してください。",
   "wizard.pairing.startFirst":
-    "先に SpecWithCode を起動するか、{serve} を実行してください。tailnet を使うには {tailscale} を付けます。",
+    "先に Persi を起動するか、{serve} を実行してください。tailnet を使うには {tailscale} を付けます。",
 
   "wizard.agents.title": "エージェントを接続",
   "wizard.agents.description":
@@ -115,7 +115,7 @@ export const ja: Messages = {
   "wizard.access.keepSupervised": "監督付きのままにする",
   "wizard.access.keepCurrent": "現在のアクセスのままにする",
   "wizard.access.saving": "保存中…",
-  "wizard.access.askedOnce": "一度だけ確認します。設定 > 一般 で変更できます。",
+  "wizard.access.askedOnce": "一度だけ確認します。設定 > プロジェクト > スレッド で変更できます。",
   "wizard.access.saveFailed":
     "フルアクセスを保存できませんでした。接続を確認して、もう一度お試しください。",
   "wizard.access.calloutTitle": "おすすめ：フルアクセス",
@@ -129,17 +129,18 @@ export const ja: Messages = {
   "wizard.access.close": "閉じる",
   "wizard.access.onTitle": "フルアクセスがオンです",
   "wizard.access.onDescription":
-    "このチャットと新しいチャットに適用されます。メッセージ欄または 設定 > 一般 で変更できます。",
+    "このチャットと新しいチャットに適用されます。メッセージ欄または 設定 > プロジェクト > スレッド で変更できます。",
   "wizard.access.undo": "元に戻す",
-  "wizard.access.undoFailed": "元に戻せませんでした。設定 > 一般 で変更してください。",
+  "wizard.access.undoFailed":
+    "元に戻せませんでした。設定 > プロジェクト > スレッド で変更してください。",
 
   "update.downloadFailed": "アップデートをダウンロードできませんでした",
   "update.startFailed": "アップデートのダウンロードを開始できませんでした",
   "update.unexpected": "予期しないエラーが発生しました。",
   "update.downloaded": "アップデートをダウンロードしました",
-  "update.quitReopen": "SpecWithCode を終了して開き直すとインストールされます。",
-  "update.productVersion": "SpecWithCode {version}",
-  "update.productNewer": "新しい SpecWithCode",
+  "update.quitReopen": "Persi を終了して開き直すとインストールされます。",
+  "update.productVersion": "Persi {version}",
+  "update.productNewer": "新しい Persi",
   "update.available": "{product} が利用できます。セットアップの前に更新してください。",
   "update.downloading": "アップデートをダウンロード中…",
   "update.downloadingPercent": "アップデートをダウンロード中（{percent}%）…",
@@ -172,7 +173,8 @@ export const ja: Messages = {
   "limit.reset.at": "{clock} にリセット",
   "limit.next.waiting": "リセットが近いため、このスレッドは切り替えずに待機し、ここで再開します。",
   "limit.next.resumingNow": "上限がリセットされたので、ここで再開します。",
-  "limit.next.continuesAtReset": "このスレッドはリセット時に自動で続行します。",
+  "limit.next.continuesAtReset":
+    "このスレッドはリセット時に自動で続行します。制限が早く解除されれば、その時点で続行します。",
   "limit.next.continuingNow": "上限がリセットされたので続行します。",
   "limit.next.byRule": "プロジェクトのルールにより {label} で続行します。",
   "limit.title.credits": "API クレジットを使い切りました",
@@ -185,7 +187,7 @@ export const ja: Messages = {
   "limit.error.recovery": "上限からの復帰設定を変更できませんでした。",
   "limit.error.project": "プロジェクトの設定を変更できませんでした。",
   "limit.auto.savedHint":
-    "このスレッドに保存しました。再起動後も、SpecWithCode が止まったターンを自動で続行します。",
+    "このスレッドに保存しました。再起動後も、Persi が止まったターンを自動で続行します。",
   "limit.auto.whenUsage": "使用量が戻ったら自動で続行",
   "limit.auto.whenReset": "上限がリセットされたら自動で続行",
   "limit.saving": "保存中...",
@@ -193,9 +195,9 @@ export const ja: Messages = {
   "limit.project.hint": "すでに上限で待機しているこのプロジェクトのスレッドも続行します。",
   "limit.project.label": "上限のリセット時にこのプロジェクトのスレッドを自動で続行",
   "limit.noReset.withHandoffs":
-    "プロバイダーがこの上限のリセット時刻を示していないため、スレッドは自動で続行できません。今すぐ別のモデルかマシンに切り替えるか、リセット後にメッセージを送ってください。",
+    "プロバイダーがこの上限のリセット時刻を示していません。自動続行がオンなら、スレッドは自動で数回再試行し、アカウントに再度サインインするとすぐに再試行します。今すぐ別のモデルかマシンに切り替えるか、リセット後にメッセージを送ってください。",
   "limit.noReset":
-    "プロバイダーがこの上限のリセット時刻を示していないため、スレッドは自動で続行できません。リセット後にメッセージを送ってください。",
+    "プロバイダーがこの上限のリセット時刻を示していません。自動続行がオンなら、スレッドは自動で数回再試行し、アカウントに再度サインインするとすぐに再試行します。リセット後にメッセージを送ってください。",
   "limit.orElsewhere": "または今すぐ別のモデルかマシンに切り替え：",
   "limit.insteadOfWaiting": "待たずに別のモデルかマシンに切り替え：",
   "limit.fallback.hint":
@@ -204,6 +206,7 @@ export const ja: Messages = {
   "limit.otherModelsAria": "ほかのフォールバックモデル",
   "limit.otherModels": "ほかのモデル",
   "limit.chooseModel": "モデルを選択",
+  "limit.chooseAnyModel": "任意のモデルを選択…",
   "limit.device.hint":
     "この会話の要約を添えて {label}（{model}）でスレッドを開始します。このデバイスからプッシュしていない変更は引き継がれません。",
   "limit.device.fresh": "{label} で新しく始める（要約のみ）",
@@ -280,7 +283,7 @@ export const ja: Messages = {
   "fallback.showOlder": { other: "古いバージョンを {count} 件表示" },
   "fallback.noProviders": "このマシンにはまだプロバイダーがありません。",
   "fallback.footnote":
-    "除外したモデルは、どのプロバイダーでも自動切り替えの対象になりません。自分で選ぶことはできます。新しいモデルは除外するまで許可されます。ここに表示されるアクセスは SpecWithCode から見える範囲だけです。GitHub Actions の利用時間、X のサブスクリプション、スタートアップ向けクレジットは、これらのプロバイダーにそれでサインインしていない限りモデルへのアクセスにはなりません。",
+    "除外したモデルは、どのプロバイダーでも自動切り替えの対象になりません。自分で選ぶことはできます。新しいモデルは除外するまで許可されます。ここに表示されるアクセスは Persi から見える範囲だけです。GitHub Actions の利用時間、X のサブスクリプション、スタートアップ向けクレジットは、これらのプロバイダーにそれでサインインしていない限りモデルへのアクセスにはなりません。",
   "fallback.summary.models": { other: "{count} 個のモデル" },
   "fallback.summary.ready": "{count} 個が利用可能",
   "fallback.summary.excluded": "{count} 個を除外",
@@ -308,7 +311,7 @@ export const ja: Messages = {
     "空にすると代わりにモデルのティアに従います。ここにリストがあると、上限時にはティアより優先されます。",
   "limitSettings.order.descriptionWaits": "どれにも余裕がないとき、スレッドは待機します。",
   "limitSettings.order.descriptionAny":
-    "これらの後、SpecWithCode は準備のできたほかのプロバイダーを試します。",
+    "これらの後、Persi は準備のできたほかのプロバイダーを試します。",
   "limitSettings.order.statusTiers": "モデルのティアを使用",
   "limitSettings.order.statusAny": "準備のできた任意のプロバイダー",
   "limitSettings.order.addModel": "モデルを追加",
@@ -343,7 +346,7 @@ export const ja: Messages = {
     "ターンが上限で止まり、最新の使用量の取得でアカウントが上限にあると確認できた場合、アカウントに蓄積されたリセット（Claude と Codex が付与）を 1 つ使い、フォールバックの前に同じプロバイダーで続行します。上限ウィンドウごとに最大 1 回で、上限をシミュレートしている間は使いません。",
   "limitSettings.spend.title": "まず Codex クレジットを使う",
   "limitSettings.spend.description":
-    "Codex のターンがプランの上限で止まり、アカウントに有料クレジットがある場合、フォールバックの前にそのターンをクレジットで続行します。SpecWithCode がクレジットを購入したり、自動チャージを変更したりすることはありません。",
+    "Codex のターンがプランの上限で止まり、アカウントに有料クレジットがある場合、フォールバックの前にそのターンをクレジットで続行します。Persi がクレジットを購入したり、自動チャージを変更したりすることはありません。",
   "limitSettings.api.title": "まず API クレジットを使う",
   "limitSettings.api.description":
     "Claude サブスクリプションのターンが上限で止まり、新しい使用量の取得でそれが確認された場合、フォールバックの前に、Anthropic API クレジットで課金される Claude インスタンス（独自の API キーまたは Claude Console のサインイン）で同じモデルのままそのターンを続行します。API アカウントが複数ある場合、クレジット不足で拒否されたターンは次のアカウントに移ります。上限がリセットされるか、この設定をオフにすると、スレッドはすぐにサブスクリプションに戻ります。上限をシミュレートしている間は使いません。これがオフでも、上限バナーには各アカウントがボタンとして表示されます。",
@@ -367,9 +370,9 @@ export const ja: Messages = {
   "limitSettings.spend.confirm": "クレジットを使う",
   "limitSettings.api.confirmTitle": "Claude API クレジットを自動で使いますか？",
   "limitSettings.api.confirmProject":
-    "このプロジェクトで、確認された Claude サブスクリプションの上限で止まったターンは、確認なしで Claude API キーのインスタンスで続行します。クレジットがなくなった場合は次の API アカウントに移り、スレッドは上限がリセットされるまでそこに留まります。そこで実行するすべてのターンと、そこから始めるスレッドは、キーの API 組織に API 料金で課金されます。SpecWithCode はその残高を読み取ったり上限を設けたりできません。Claude Console で支出上限を設定してください。",
+    "このプロジェクトで、確認された Claude サブスクリプションの上限で止まったターンは、確認なしで Claude API キーのインスタンスで続行します。クレジットがなくなった場合は次の API アカウントに移り、スレッドは上限がリセットされるまでそこに留まります。そこで実行するすべてのターンと、そこから始めるスレッドは、キーの API 組織に API 料金で課金されます。Persi はその残高を読み取ったり上限を設けたりできません。Claude Console で支出上限を設定してください。",
   "limitSettings.api.confirmGlobal":
-    "これを上書きしていないすべてのプロジェクトで、確認された Claude サブスクリプションの上限で止まったターンは、確認なしで Claude API キーのインスタンスで続行します。クレジットがなくなった場合は次の API アカウントに移り、スレッドは上限がリセットされるまでそこに留まります。そこで実行するすべてのターンと、そこから始めるスレッドは、キーの API 組織に API 料金で課金されます。SpecWithCode はその残高を読み取ったり上限を設けたりできません。Claude Console で支出上限を設定してください。",
+    "これを上書きしていないすべてのプロジェクトで、確認された Claude サブスクリプションの上限で止まったターンは、確認なしで Claude API キーのインスタンスで続行します。クレジットがなくなった場合は次の API アカウントに移り、スレッドは上限がリセットされるまでそこに留まります。そこで実行するすべてのターンと、そこから始めるスレッドは、キーの API 組織に API 料金で課金されます。Persi はその残高を読み取ったり上限を設けたりできません。Claude Console で支出上限を設定してください。",
   "limitSettings.api.confirm": "API クレジットを使う",
   "providerModels.count": { other: "{count} 個のモデル" },
   "providerModels.favorites": { other: "お気に入り {count} 個" },

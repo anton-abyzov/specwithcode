@@ -272,7 +272,7 @@ Since built: Connect sign-in and FCM agent alerts (`POST /v1/mobile/devices` wit
 - permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `CAMERA`, and `POST_NOTIFICATIONS`
 - deep link: `VIEW` for scheme `studio`, `singleTask`
 - `network_security_config` that permits cleartext, since manual LAN `http://`/`ws://` pairings are an existing product path
-- brand: indigo gradient (`#6E7DFF` to `#4A58E8`) adaptive icon background, DM Sans font
+- brand: Persi purple gradient (`#8E72E6`, `#5E3FB6`, `#28106A`) adaptive icon background, DM Sans font
 
 **Reconnect policy** (`connection/supervisor.ts:45-63,172-200,1121-1137`):
 - Delay is a random value in `[c/2, c]`, where `c = min(300 s, 1 s·2^(failures+1))`.

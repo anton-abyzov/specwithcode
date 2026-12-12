@@ -4,6 +4,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "./AppText";
 import { STUDIO_CODE_BRAND_MARK_SOURCE } from "./brandAssets";
+import { PersiWordmark } from "./PersiWordmark";
 
 const appVariant = Constants.expoConfig?.extra?.appVariant;
 const DEFAULT_STAGE_LABEL =
@@ -25,9 +26,9 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
           borderRadius: compact ? 10 : 14,
         }}
       />
-      <View className="gap-1">
+      <View className="shrink gap-1">
         <View className="flex-row items-center gap-2">
-          <Text className="text-lg font-studio-bold tracking-[-0.4px] text-foreground">SpecWithCode</Text>
+          <PersiWordmark height={22} />
           <View className="rounded-full bg-subtle px-2 py-1">
             <Text className="text-3xs font-studio-bold tracking-[1.1px] uppercase text-foreground-muted">
               {stageLabel}
@@ -35,9 +36,14 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
           </View>
         </View>
         {!compact ? (
-          <Text className="text-xs font-medium text-foreground-muted">
-            Mobile control surface for your live coding environments
-          </Text>
+          <>
+            <Text className="text-xs font-medium text-foreground-muted">
+              One SI for all your work.
+            </Text>
+            <Text className="text-2xs text-foreground-muted">
+              SI is short for super intelligence: the models you already use, working as one.
+            </Text>
+          </>
         ) : null}
       </View>
     </View>

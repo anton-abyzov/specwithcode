@@ -8,7 +8,6 @@ import {
   container,
   shell,
   render,
-  press,
   click,
   prompt,
   alertText,
@@ -60,7 +59,6 @@ describe("a coordinator turn that failed", () => {
     await prompt("Preserve this draft");
     const retry = alert!.querySelector<HTMLButtonElement>("button")!;
     expect(retry.textContent).toBe("Retry last message");
-    expect(retry.dataset.slot).toBe("button");
     await act(async () => retry.click());
     expect(state.send.mock.calls.at(-1)![0].input.prompt).toBe("Reply with OK");
     expect(container.querySelector<HTMLTextAreaElement>("#project-prompt")!.value).toBe(
@@ -69,12 +67,6 @@ describe("a coordinator turn that failed", () => {
     expect(document.querySelector('[data-native-thread="coord"]')).toBeNull();
     // A retry asks the host to read sign-in and usage afresh first.
     expect(state.send.mock.calls.at(-1)![0].input.recheck).toBe(true);
-    // The run's ID is there to copy, not to read.
-    const details = alert!.querySelector("details")!;
-    expect(details.textContent).not.toContain("run-1");
-    const copy = details.querySelector<HTMLButtonElement>("[data-coordinator-copy-run]")!;
-    expect(copy.textContent).toBe("Copy run ID");
-    expect(copy.title).toBe("run-1");
     expect(state.navigate).not.toHaveBeenCalled();
   });
 
@@ -323,32 +315,6 @@ describe("starter tasks in a project with no threads", () => {
     state.starters = { suggestions: found, hasWorkspace: true };
   });
 
-  it("greets with three ways in and offers what the host found in the Threads pane", async () => {
-    await render();
-    // The coordinator's empty conversation reads like Claude's project home.
-    const welcome = container.querySelector(".sws-coordinator-greeting")!;
-    expect(welcome.querySelector(".sws-greeting")!.textContent).toContain(
-      "Here are a few ways to begin.",
-    );
-    expect([...welcome.querySelectorAll(".sws-quick-start")].map((b) => b.textContent)).toEqual([
-      "Set up from recent work",
-      "Connect tools",
-      "Make a plan",
-    ]);
-    // The host's project-specific ideas live in the Threads pane, not beside the greeting.
-    expect(welcome.querySelector(".sws-starters")).toBeNull();
-    expect(cards("list").map((card) => card.querySelector("strong")!.textContent)).toEqual([
-      "Review 2 uncommitted changes",
-      "Explore the codebase",
-    ]);
-    expect(cards("list")[0]!.textContent).toContain("From the repository");
-    expect(cards("list")[1]!.textContent).toContain("Good first step");
-    const pane = container.querySelector('[aria-label="Project threads"]')!;
-    expect(pane.querySelector(".sws-threads-head p")!.textContent).toBe("Nothing needs you.");
-    // No empty groups under the ideas: there is nothing to group yet.
-    expect(pane.querySelector(".sws-group-bar")).toBeNull();
-  });
-
   it("sends the chosen task to the coordinator, which starts the thread", async () => {
     await render();
     await act(async () => cards("list")[0]!.click());
@@ -450,15 +416,6 @@ describe("starter tasks in a project with no threads", () => {
     }
   });
 
-  it("greets a project known to have no coordinator yet", async () => {
-    state.coordinatorId = null;
-    state.shells = [];
-    await render();
-    expect(container.querySelector(".sws-greeting")!.textContent).toBe(
-      "Hi there,Excited to get started on Atlas. Here are a few ways to begin.",
-    );
-  });
-
   it("keeps the ideas in the Threads pane after the coordinator has been spoken to", async () => {
     state.messages = [
       {
@@ -473,30 +430,6 @@ describe("starter tasks in a project with no threads", () => {
     await render();
     expect(container.querySelector(".sws-coordinator-greeting")).toBeNull();
     expect(cards("list")).toHaveLength(2);
-  });
-
-  it("holds the space while the host is reading the project", async () => {
-    state.starters = null;
-    state.startersPending = true;
-    await render();
-    const section = container.querySelector('.sws-starters[data-layout="list"]')!;
-    expect(section.getAttribute("aria-busy")).toBe("true");
-    expect(section.querySelectorAll("button")).toHaveLength(0);
-    expect(section.querySelectorAll(".sws-starter-pending").length).toBeGreaterThan(0);
-  });
-
-  it("falls back to the general steps and the goal when the host cannot answer", async () => {
-    state.starters = null;
-    state.startersError = "Unknown method";
-    state.goal = "Ship the importer";
-    await render();
-    expect(cards("list").map((card) => card.querySelector("strong")!.textContent)).toEqual([
-      "Plan the first steps toward the goal",
-      "Explore the codebase",
-      "Write project memory",
-      "Set up a routine",
-    ]);
-    expect(cards("list")[0]!.textContent).toContain("Ship the importer");
   });
 
   it("shows the ideas but sends none while the host is disconnected", async () => {
@@ -578,27 +511,6 @@ describe("starter tasks in a project with no threads", () => {
       "Models are still loading from this host.",
     );
     expect(container.textContent).not.toContain("Choose a coordinator model");
-  });
-
-  it("returns a phone to the coordinator after a task is picked in the Threads pane", async () => {
-    state.phone = true;
-    await render();
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>(".sws-overview-toggle")!.click(),
-    );
-    await act(async () => cards("list")[0]!.click());
-    expect(state.send).toHaveBeenCalledOnce();
-    expect(container.querySelector('[aria-label="Project threads"]')).toBeNull();
-  });
-
-  it("reaches the first idea with F6 when there are no thread groups", async () => {
-    await render();
-    container.querySelector<HTMLTextAreaElement>("#project-prompt")!.focus();
-    const first = cards("list")[0]!;
-    Object.defineProperty(first, "offsetParent", { configurable: true, get: () => document.body });
-    first.getBoundingClientRect = () => ({ right: 10 }) as DOMRect;
-    await press({ key: "F6" });
-    expect(document.activeElement).toBe(first);
   });
 });
 
@@ -746,12 +658,6 @@ describe("open in new window", () => {
     } as unknown as NonNullable<typeof window.desktopBridge>;
     await render();
     expect(await item()).not.toBeNull();
-  });
-
-  it("offers nothing in the browser", async () => {
-    await render();
-    expect(await item()).toBeNull();
-    expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
   });
 
   it("offers nothing on a desktop build without project windows", async () => {

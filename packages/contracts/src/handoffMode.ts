@@ -46,8 +46,12 @@ export const HANDOFF_LONG_TURN_CHECKPOINT_MS = 300_000;
 export const HANDOFF_NOTE_MAX_WORDS = 120;
 export const HANDOFF_MAX_SNAPSHOT_FILE_BYTES = 10 * 1024 * 1024;
 export const HANDOFF_MAX_SNAPSHOT_FILES = 20_000;
-/** Bigger replication bundles are refused with "copy the folder first". */
+/** The most one frame carries. A bigger bundle travels in parts, to a machine that takes them. */
 export const HANDOFF_MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
+/** The size of one part of a bundle that travels in parts. */
+export const HANDOFF_BUNDLE_PART_BYTES = 8 * 1024 * 1024;
+/** The most one repository's bundle may be, in parts. */
+export const HANDOFF_MAX_PARTS_BUNDLE_BYTES = 2 * 1024 * 1024 * 1024;
 
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const sha = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/));

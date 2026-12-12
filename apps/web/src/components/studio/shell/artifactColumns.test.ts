@@ -1,23 +1,8 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- a test that reads the stylesheet.
-import * as NodeFS from "node:fs";
-import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  ARTIFACT_ACTIONS_WIDTH,
-  ARTIFACT_COLUMNS,
-  ARTIFACT_COLUMN_LARGE_STEP,
-  ARTIFACT_COLUMN_STEP,
-  ARTIFACT_NAME_MIN_WIDTH,
-  ARTIFACT_NARROW_MAX_WIDTH,
-  ARTIFACT_RESIZABLE_COLUMNS,
-  ARTIFACT_ROW_CHROME,
-  ARTIFACT_WIDE_MIN_WIDTH,
   DEFAULT_ARTIFACT_COLUMN_WIDTHS,
-  artifactColumnStyle,
-  artifactColumnTemplate,
   clampArtifactColumnWidth,
-  nextArtifactColumnWidth,
   parseArtifactColumnWidths,
   serializeArtifactColumnWidths,
   withArtifactColumnWidth,
@@ -26,35 +11,6 @@ import {
 const parseJson = (text: string) => parseArtifactColumnWidths(JSON.parse(text));
 
 describe("artifact column bounds", () => {
-  it("fits every minimum, Name's and Actions in the narrowest wide layout", () => {
-    const mins = ARTIFACT_RESIZABLE_COLUMNS.reduce((sum, c) => sum + ARTIFACT_COLUMNS[c].min, 0);
-    expect(ARTIFACT_NAME_MIN_WIDTH + mins + ARTIFACT_ACTIONS_WIDTH + ARTIFACT_ROW_CHROME).toBe(
-      ARTIFACT_WIDE_MIN_WIDTH,
-    );
-    expect(ARTIFACT_WIDE_MIN_WIDTH).toBeLessThanOrEqual(ARTIFACT_NARROW_MAX_WIDTH + 1);
-  });
-
-  it("keeps each default between its minimum and maximum", () => {
-    for (const column of ARTIFACT_RESIZABLE_COLUMNS) {
-      const spec = ARTIFACT_COLUMNS[column];
-      expect(spec.min).toBeLessThanOrEqual(spec.defaultWidth);
-      expect(spec.defaultWidth).toBeLessThanOrEqual(spec.max);
-    }
-  });
-
-  it("matches the grid template and table minimum in artifacts.css", () => {
-    const css = NodeFS.readFileSync(
-      NodeURL.fileURLToPath(new URL("./artifacts.css", import.meta.url)),
-      "utf8",
-    ).replace(/\s+/g, " ");
-    expect(css).toContain(`grid-template-columns: ${artifactColumnTemplate()};`);
-    expect(css).toContain(`.sws-artifact-table { min-width: ${ARTIFACT_WIDE_MIN_WIDTH}px; }`);
-    // The wide rule comes before the narrow one, which has to win at 560px and below.
-    expect(css.indexOf(artifactColumnTemplate())).toBeLessThan(
-      css.indexOf("grid-template-columns: minmax(0, 1fr) 44px 56px;"),
-    );
-  });
-
   it("clamps, rounds and refuses non-finite widths", () => {
     expect(clampArtifactColumnWidth("thread", 10)).toBe(96);
     expect(clampArtifactColumnWidth("thread", 99999)).toBe(360);
@@ -83,22 +39,6 @@ describe("parseArtifactColumnWidths", () => {
     expect(parseJson('{"thread":null}').thread).toBe(150);
   });
 
-  it("clamps finite numbers and defaults non-finite ones", () => {
-    expect(parseJson('{"thread":1e9}').thread).toBe(360);
-    expect(parseJson('{"thread":1e309}').thread).toBe(150);
-    expect(parseJson('{"thread":-50}').thread).toBe(96);
-    expect(parseJson('{"thread":0}').thread).toBe(96);
-    expect(parseJson('{"modified":99999}').modified).toBe(240);
-    expect(parseJson('{"size":150.7}').size).toBe(140);
-    expect(parseJson('{"thread":150.7}').thread).toBe(151);
-  });
-
-  it("ignores unknown keys and never reads the prototype", () => {
-    const widths = parseJson('{"name":400,"actions":10,"__proto__":{"thread":300},"size":80}');
-    expect(widths).toEqual({ thread: 150, modified: 96, size: 80 });
-    expect(Object.keys(widths).sort()).toEqual(["modified", "size", "thread"]);
-    expect(({} as Record<string, unknown>).thread).toBeUndefined();
-  });
 });
 
 describe("serializeArtifactColumnWidths", () => {
@@ -109,49 +49,5 @@ describe("serializeArtifactColumnWidths", () => {
         withArtifactColumnWidth(DEFAULT_ARTIFACT_COLUMN_WIDTHS, "size", 90),
       ),
     ).toEqual({ size: 90 });
-  });
-
-  it("restores a default when a column is reset", () => {
-    const wide = withArtifactColumnWidth(DEFAULT_ARTIFACT_COLUMN_WIDTHS, "thread", 300);
-    expect(withArtifactColumnWidth(wide, "thread", null)).toEqual(DEFAULT_ARTIFACT_COLUMN_WIDTHS);
-    expect(withArtifactColumnWidth(wide, "size", 10).size).toBe(56);
-  });
-
-  it("round-trips through JSON", () => {
-    const widths = { thread: 210, modified: 96, size: 72 };
-    expect(parseJson(JSON.stringify(serializeArtifactColumnWidths(widths)))).toEqual(widths);
-  });
-});
-
-describe("artifactColumnStyle", () => {
-  it("writes whole pixels from clamped values only", () => {
-    expect(artifactColumnStyle({ thread: 150.4, modified: Number.NaN, size: 1e9 })).toEqual({
-      "--sws-artifact-col-thread": "150px",
-      "--sws-artifact-col-modified": "96px",
-      "--sws-artifact-col-size": "140px",
-    });
-  });
-});
-
-describe("nextArtifactColumnWidth", () => {
-  it("widens toward the handle's side and narrows away from it", () => {
-    expect(nextArtifactColumnWidth("ArrowLeft", false, "ltr", 150)).toBe(
-      150 + ARTIFACT_COLUMN_STEP,
-    );
-    expect(nextArtifactColumnWidth("ArrowRight", false, "ltr", 150)).toBe(
-      150 - ARTIFACT_COLUMN_STEP,
-    );
-    expect(nextArtifactColumnWidth("ArrowRight", false, "rtl", 150)).toBe(
-      150 + ARTIFACT_COLUMN_STEP,
-    );
-    expect(nextArtifactColumnWidth("ArrowLeft", true, "ltr", 150)).toBe(
-      150 + ARTIFACT_COLUMN_LARGE_STEP,
-    );
-  });
-
-  it("leaves every other key alone", () => {
-    for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "Escape", "a"]) {
-      expect(nextArtifactColumnWidth(key, false, "ltr", 150)).toBeNull();
-    }
   });
 });

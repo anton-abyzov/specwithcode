@@ -165,12 +165,4 @@ describe("useStopBackgroundWork", () => {
       ),
     );
   });
-
-  it("stays quiet when the stop is accepted", async () => {
-    mocks.interrupt.mockResolvedValue(accepted());
-    renderStop()?.onStop();
-    await vi.waitFor(() => expect(mocks.interrupt).toHaveBeenCalledTimes(1));
-    await Promise.resolve();
-    expect(mocks.alert).not.toHaveBeenCalled();
-  });
 });

@@ -41,7 +41,12 @@ import {
   documentExtensions,
   type DocumentKeyHandlers,
 } from "./documentExtensions";
-import { dropUnsavedDraft, hasDraftOnlyInMemory, keepUnsavedDraft, restoreUnsavedDraft } from "./documentDrafts";
+import {
+  dropUnsavedDraft,
+  hasDraftOnlyInMemory,
+  keepUnsavedDraft,
+  restoreUnsavedDraft,
+} from "./documentDrafts";
 import { contentToDocument, documentToContent } from "./documentModel";
 import "./document.css";
 
@@ -57,7 +62,10 @@ export interface DocumentEditorProps {
   readonly keptNotShown?: ReadonlyArray<string> | undefined;
   /** Saves the document; absent for a person who may only read. */
   readonly onSave?:
-    | ((document: OfficeDocument, options: { readonly force: boolean }) => Promise<DocumentSaveOutcome>)
+    | ((
+        document: OfficeDocument,
+        options: { readonly force: boolean },
+      ) => Promise<DocumentSaveOutcome>)
     | undefined;
   /** Loads the file from disk again (the conflict banner's Reload). */
   readonly onReload?: (() => void) | undefined;
@@ -77,7 +85,12 @@ type SaveState = "saved" | "dirty" | "saving" | "failed" | "conflict";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const keyLabel = (keys: string) =>
-  isMac ? keys.replace(/Mod\+/g, "⌘").replace(/Alt\+/g, "⌥").replace(/Shift\+/g, "⇧") : keys.replace(/Mod\+/g, "Ctrl+");
+  isMac
+    ? keys
+        .replace(/Mod\+/g, "⌘")
+        .replace(/Alt\+/g, "⌥")
+        .replace(/Shift\+/g, "⇧")
+    : keys.replace(/Mod\+/g, "Ctrl+");
 
 function readPicture(file: File): Promise<string | null> {
   if (file.size > MAX_PICTURE_BYTES) return Promise.resolve(null);
@@ -148,7 +161,9 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(
-    restored === undefined ? null : "Your unsaved edits from before are back. They save like any other edit.",
+    restored === undefined
+      ? null
+      : "Your unsaved edits from before are back. They save like any other edit.",
   );
   const linkInput = useRef<HTMLInputElement>(null);
   const pictureInput = useRef<HTMLInputElement>(null);
@@ -170,7 +185,9 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
   /** False once the editor closed: a save landing after that leaves the kept draft alone. */
   const mounted = useRef(true);
   /** Drafts this editor restored or kept: the only ones it ever gives up, never another editor's. */
-  const ownDrafts = useRef<Set<string>>(new Set(restoredDraft === undefined ? [] : [restoredDraft.id]));
+  const ownDrafts = useRef<Set<string>>(
+    new Set(restoredDraft === undefined ? [] : [restoredDraft.id]),
+  );
   /** Gives up this editor's drafts for the file: what is on the page holds them now. */
   const spendRestored = () => {
     const key = latest.current.draftKey;
@@ -184,7 +201,11 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
       setNotice(`Pictures up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB can be added.`);
       return;
     }
-    editorRef.current?.chain().focus().setImage({ src, alt: file.name.replace(/\.[^.]+$/, "") }).run();
+    editorRef.current
+      ?.chain()
+      .focus()
+      .setImage({ src, alt: file.name.replace(/\.[^.]+$/, "") })
+      .run();
   }, []);
 
   const save = useCallback(async (force = false): Promise<void> => {
@@ -302,9 +323,12 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
       const keptId = key === undefined ? undefined : keepUnsavedDraft(key, doc);
       const onSave = latest.current.onSave;
       if (waiting && !saving.current && onSave && lossAcceptedRef.current) {
-        void onSave(contentToDocument(doc, { assetReferences: true }), { force: false }).then((outcome) => {
-          if (outcome === "saved" && key !== undefined && keptId !== undefined) dropUnsavedDraft(key, keptId);
-        });
+        void onSave(contentToDocument(doc, { assetReferences: true }), { force: false }).then(
+          (outcome) => {
+            if (outcome === "saved" && key !== undefined && keptId !== undefined)
+              dropUnsavedDraft(key, keptId);
+          },
+        );
       }
     },
     [],
@@ -335,7 +359,9 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
         return;
       }
       if (editor.state.selection.empty && !editor.isActive("link")) {
-        chain.insertContent({ type: "text", text: raw, marks: [{ type: "link", attrs: { href } }] }).run();
+        chain
+          .insertContent({ type: "text", text: raw, marks: [{ type: "link", attrs: { href } }] })
+          .run();
       } else chain.setLink({ href }).run();
     }
     setLink(null);
@@ -363,6 +389,8 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
       data-document-editor
       // The app's own shortcuts stay out of the page while it has focus.
       data-keybinding-capture
+      // The shortcuts list or a link being edited closes on Escape before the viewer.
+      data-viewer-escape={showShortcuts || link !== null ? "own" : undefined}
       onKeyDown={(event) => {
         if (event.key === "Escape" && (showShortcuts || link !== null)) {
           setShowShortcuts(false);
@@ -389,75 +417,171 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
             <option value="code">Code</option>
           </select>
           <span className="office-doc-sep" />
-          <ToolButton label="Bold" keys="Mod+B" active={editor.isActive("bold")} onClick={() => editor.chain().focus().toggleBold().run()}>
+          <ToolButton
+            label="Bold"
+            keys="Mod+B"
+            active={editor.isActive("bold")}
+            onClick={() => editor.chain().focus().toggleBold().run()}
+          >
             <BoldIcon />
           </ToolButton>
-          <ToolButton label="Italic" keys="Mod+I" active={editor.isActive("italic")} onClick={() => editor.chain().focus().toggleItalic().run()}>
+          <ToolButton
+            label="Italic"
+            keys="Mod+I"
+            active={editor.isActive("italic")}
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+          >
             <ItalicIcon />
           </ToolButton>
-          <ToolButton label="Underline" keys="Mod+U" active={editor.isActive("underline")} onClick={() => editor.chain().focus().toggleUnderline().run()}>
+          <ToolButton
+            label="Underline"
+            keys="Mod+U"
+            active={editor.isActive("underline")}
+            onClick={() => editor.chain().focus().toggleUnderline().run()}
+          >
             <UnderlineIcon />
           </ToolButton>
-          <ToolButton label="Strikethrough" keys="Mod+Shift+X" active={editor.isActive("strike")} onClick={() => editor.chain().focus().toggleStrike().run()}>
+          <ToolButton
+            label="Strikethrough"
+            keys="Mod+Shift+X"
+            active={editor.isActive("strike")}
+            onClick={() => editor.chain().focus().toggleStrike().run()}
+          >
             <StrikethroughIcon />
           </ToolButton>
-          <ToolButton label="Inline code" keys="Mod+E" active={editor.isActive("code")} onClick={() => editor.chain().focus().toggleCode().run()}>
+          <ToolButton
+            label="Inline code"
+            keys="Mod+E"
+            active={editor.isActive("code")}
+            onClick={() => editor.chain().focus().toggleCode().run()}
+          >
             <CodeIcon />
           </ToolButton>
           <ToolButton label="Link" keys="Mod+K" active={editor.isActive("link")} onClick={openLink}>
             <LinkIcon />
           </ToolButton>
           <span className="office-doc-sep" />
-          <ToolButton label="Bulleted list" keys="Mod+Shift+8" active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}>
+          <ToolButton
+            label="Bulleted list"
+            keys="Mod+Shift+8"
+            active={editor.isActive("bulletList")}
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+          >
             <ListIcon />
           </ToolButton>
-          <ToolButton label="Numbered list" keys="Mod+Shift+7" active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}>
+          <ToolButton
+            label="Numbered list"
+            keys="Mod+Shift+7"
+            active={editor.isActive("orderedList")}
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+          >
             <ListOrderedIcon />
           </ToolButton>
-          <ToolButton label="Outdent" keys="Shift+Tab" disabled={!editor.can().liftListItem("listItem")} onClick={() => editor.chain().focus().liftListItem("listItem").run()}>
+          <ToolButton
+            label="Outdent"
+            keys="Shift+Tab"
+            disabled={!editor.can().liftListItem("listItem")}
+            onClick={() => editor.chain().focus().liftListItem("listItem").run()}
+          >
             <IndentDecreaseIcon />
           </ToolButton>
-          <ToolButton label="Indent" keys="Tab" disabled={!editor.can().sinkListItem("listItem")} onClick={() => editor.chain().focus().sinkListItem("listItem").run()}>
+          <ToolButton
+            label="Indent"
+            keys="Tab"
+            disabled={!editor.can().sinkListItem("listItem")}
+            onClick={() => editor.chain().focus().sinkListItem("listItem").run()}
+          >
             <IndentIncreaseIcon />
           </ToolButton>
-          <ToolButton label="Quote" keys="Mod+Shift+B" active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()}>
+          <ToolButton
+            label="Quote"
+            keys="Mod+Shift+B"
+            active={editor.isActive("blockquote")}
+            onClick={() => editor.chain().focus().toggleBlockquote().run()}
+          >
             <QuoteIcon />
           </ToolButton>
           <span className="office-doc-sep" />
-          <ToolButton label="Align left" keys="Mod+Shift+L" active={!editor.isActive({ textAlign: "center" }) && !editor.isActive({ textAlign: "right" }) && !editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().unsetTextAlign().run()}>
+          <ToolButton
+            label="Align left"
+            keys="Mod+Shift+L"
+            active={
+              !editor.isActive({ textAlign: "center" }) &&
+              !editor.isActive({ textAlign: "right" }) &&
+              !editor.isActive({ textAlign: "justify" })
+            }
+            onClick={() => editor.chain().focus().unsetTextAlign().run()}
+          >
             <AlignLeftIcon />
           </ToolButton>
-          <ToolButton label="Center" keys="Mod+Shift+E" active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()}>
+          <ToolButton
+            label="Center"
+            keys="Mod+Shift+E"
+            active={editor.isActive({ textAlign: "center" })}
+            onClick={() => editor.chain().focus().setTextAlign("center").run()}
+          >
             <AlignCenterIcon />
           </ToolButton>
-          <ToolButton label="Align right" keys="Mod+Shift+R" active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()}>
+          <ToolButton
+            label="Align right"
+            keys="Mod+Shift+R"
+            active={editor.isActive({ textAlign: "right" })}
+            onClick={() => editor.chain().focus().setTextAlign("right").run()}
+          >
             <AlignRightIcon />
           </ToolButton>
-          <ToolButton label="Justify" keys="Mod+Shift+J" active={editor.isActive({ textAlign: "justify" })} onClick={() => editor.chain().focus().setTextAlign("justify").run()}>
+          <ToolButton
+            label="Justify"
+            keys="Mod+Shift+J"
+            active={editor.isActive({ textAlign: "justify" })}
+            onClick={() => editor.chain().focus().setTextAlign("justify").run()}
+          >
             <AlignJustifyIcon />
           </ToolButton>
           <span className="office-doc-sep" />
-          <ToolButton label="Insert table" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}>
+          <ToolButton
+            label="Insert table"
+            onClick={() =>
+              editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+            }
+          >
             <TableIcon />
           </ToolButton>
           <ToolButton label="Insert picture" onClick={() => pictureInput.current?.click()}>
             <ImageIcon />
           </ToolButton>
-          <ToolButton label="Insert divider" onClick={() => editor.chain().focus().setHorizontalRule().run()}>
+          <ToolButton
+            label="Insert divider"
+            onClick={() => editor.chain().focus().setHorizontalRule().run()}
+          >
             <MinusIcon />
           </ToolButton>
           <span className="office-doc-sep" />
-          <ToolButton label="Undo" keys="Mod+Z" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}>
+          <ToolButton
+            label="Undo"
+            keys="Mod+Z"
+            disabled={!editor.can().undo()}
+            onClick={() => editor.chain().focus().undo().run()}
+          >
             <Undo2Icon />
           </ToolButton>
-          <ToolButton label="Redo" keys="Mod+Shift+Z" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}>
+          <ToolButton
+            label="Redo"
+            keys="Mod+Shift+Z"
+            disabled={!editor.can().redo()}
+            onClick={() => editor.chain().focus().redo().run()}
+          >
             <Redo2Icon />
           </ToolButton>
           <span className="office-doc-spacer" />
           <span className="office-doc-status" role="status" data-save-state={state}>
             {statusText}
           </span>
-          <ToolButton label="Keyboard shortcuts" keys="Mod+/" onClick={() => setShowShortcuts((open) => !open)}>
+          <ToolButton
+            label="Keyboard shortcuts"
+            keys="Mod+/"
+            onClick={() => setShowShortcuts((open) => !open)}
+          >
             <KeyboardIcon />
           </ToolButton>
           <ExportMenu {...props} current={current} />
@@ -482,12 +606,24 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
       )}
       {inTable && editable ? (
         <div className="office-doc-subbar" role="toolbar" aria-label="Table">
-          <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()}>Add row</button>
-          <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()}>Add column</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteRow().run()}>Delete row</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteColumn().run()}>Delete column</button>
-          <button type="button" onClick={() => editor.chain().focus().toggleHeaderRow().run()}>Header row</button>
-          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()}>Delete table</button>
+          <button type="button" onClick={() => editor.chain().focus().addRowAfter().run()}>
+            Add row
+          </button>
+          <button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()}>
+            Add column
+          </button>
+          <button type="button" onClick={() => editor.chain().focus().deleteRow().run()}>
+            Delete row
+          </button>
+          <button type="button" onClick={() => editor.chain().focus().deleteColumn().run()}>
+            Delete column
+          </button>
+          <button type="button" onClick={() => editor.chain().focus().toggleHeaderRow().run()}>
+            Header row
+          </button>
+          <button type="button" onClick={() => editor.chain().focus().deleteTable().run()}>
+            Delete table
+          </button>
         </div>
       ) : null}
       {link !== null ? (
@@ -507,7 +643,9 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
             placeholder="https://example.com, name@example.com or #heading"
             aria-label="Link address"
           />
-          <Button type="submit" size="sm">Apply</Button>
+          <Button type="submit" size="sm">
+            Apply
+          </Button>
           {link ? (
             <Button type="button" size="sm" variant="outline" onClick={() => applyLink("")}>
               Remove link
@@ -545,15 +683,26 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
         <div className="office-doc-banner" role="alert" data-document-conflict>
           <span>This document changed on disk while you were editing.</span>
           <span className="office-doc-banner-actions">
-            <Button type="button" size="sm" variant="outline" data-document-conflict-reload onClick={() => {
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-document-conflict-reload
+              onClick={() => {
                 discarding.current = true;
                 // Given up now: the host opens the next editor before this one has closed.
                 spendRestored();
                 props.onReload?.();
-              }}>
+              }}
+            >
               Reload latest
             </Button>
-            <Button type="button" size="sm" data-document-conflict-keep onClick={() => void save(true)}>
+            <Button
+              type="button"
+              size="sm"
+              data-document-conflict-keep
+              onClick={() => void save(true)}
+            >
               Keep my edits
             </Button>
           </span>
@@ -582,7 +731,12 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
         <div className="office-doc-shortcuts" role="dialog" aria-label="Keyboard shortcuts">
           <div className="office-doc-shortcuts-head">
             <strong>Keyboard shortcuts</strong>
-            <Button type="button" size="sm" variant="outline" onClick={() => setShowShortcuts(false)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowShortcuts(false)}
+            >
               Close
             </Button>
           </div>
@@ -604,7 +758,9 @@ export function DocumentEditor(props: DocumentEditorProps): ReactNode {
   );
 }
 
-function ExportMenu(props: DocumentEditorProps & { readonly current: () => OfficeDocument }): ReactNode {
+function ExportMenu(
+  props: DocumentEditorProps & { readonly current: () => OfficeDocument },
+): ReactNode {
   if (!props.onExportDocx && !props.onExportPdf && !props.onExportMarkdown) return null;
   return (
     <Menu>
@@ -617,7 +773,9 @@ function ExportMenu(props: DocumentEditorProps & { readonly current: () => Offic
       </MenuTrigger>
       <MenuPopup align="end" side="bottom" className="min-w-52">
         {props.onExportDocx ? (
-          <MenuItem onClick={() => void props.onExportDocx!(props.current())}>Word document (.docx)</MenuItem>
+          <MenuItem onClick={() => void props.onExportDocx!(props.current())}>
+            Word document (.docx)
+          </MenuItem>
         ) : null}
         {props.onExportPdf ? (
           <MenuItem onClick={() => void props.onExportPdf!(props.current())}>PDF</MenuItem>
@@ -625,7 +783,9 @@ function ExportMenu(props: DocumentEditorProps & { readonly current: () => Offic
         {props.onExportMarkdown ? (
           <>
             <MenuSeparator />
-            <MenuItem onClick={() => props.onExportMarkdown!(props.current())}>Markdown (.md)</MenuItem>
+            <MenuItem onClick={() => props.onExportMarkdown!(props.current())}>
+              Markdown (.md)
+            </MenuItem>
           </>
         ) : null}
       </MenuPopup>

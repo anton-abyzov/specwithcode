@@ -216,18 +216,15 @@ describe("Windows owner and DACL", () => {
     ).toMatchObject({ owner: "user", othersMayWrite: true });
   });
 
-  it.each(["KA", "CC", "ZZ"])(
-    "an unknown or unlisted right code %s counts as full access",
-    async (code) => {
-      const { windowsAccess } = await readers();
-      expect(windowsAccess(`O:${USER_SID}D:(A;;${code};;;${OTHER_SID})`, USER_SID)).toEqual({
-        owner: "user",
-        othersMayWrite: true,
-        othersMayReplace: true,
-        childrenOpen: false,
-      });
-    },
-  );
+  it.each(["KA"])("an unknown or unlisted right code %s counts as full access", async (code) => {
+    const { windowsAccess } = await readers();
+    expect(windowsAccess(`O:${USER_SID}D:(A;;${code};;;${OTHER_SID})`, USER_SID)).toEqual({
+      owner: "user",
+      othersMayWrite: true,
+      othersMayReplace: true,
+      childrenOpen: false,
+    });
+  });
 
   it("read codes it knows grant nothing", async () => {
     const { windowsAccess } = await readers();

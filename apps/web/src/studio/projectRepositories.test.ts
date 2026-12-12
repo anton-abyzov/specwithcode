@@ -12,17 +12,6 @@ const api = repo("repositories/acme/api", "acme/api");
 const web = repo("apps/web", "acme/web");
 
 describe("copyRepositoryText", () => {
-  it("says the copy has everything when every checkout is there", () => {
-    const summary = summarizeCopyRepositories(
-      [api, web],
-      [
-        { path: api.path, status: "present", detail: null },
-        { path: web.path, status: "present", detail: null },
-      ],
-    );
-    expect(copyRepositoryText(summary)).toBe("Has all 2 of the project's repositories.");
-  });
-
   it("names missing checkouts and what is in the way of the others", () => {
     const summary = summarizeCopyRepositories(
       [api, web, repo("tools/cli", "acme/cli")],

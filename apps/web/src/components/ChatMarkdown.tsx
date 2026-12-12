@@ -14,6 +14,7 @@ import {
   FileSpreadsheetIcon,
   FileTextIcon,
   GlobeIcon,
+  GraduationCapIcon,
   ImageIcon,
   InfoIcon,
   LightbulbIcon,
@@ -22,7 +23,6 @@ import {
   MessageSquareWarningIcon,
   OctagonAlertIcon,
   PresentationIcon,
-  SparklesIcon,
   TableIcon,
   TriangleAlertIcon,
   WorkflowIcon,
@@ -220,6 +220,8 @@ import {
   type MarkdownFileLinkMeta,
 } from "../markdown-links";
 import { isMarkdownFileLinkLabel } from "@specweave-studio/client-runtime/markdown-links";
+import { isElectron } from "../env";
+import { parseAllowlistedSystemSettingsHref } from "@specweave-studio/shared/systemSettingsLinks";
 import { readLocalApi } from "../localApi";
 import { useExistingFileLinks } from "./chat/useExistingFileLinks";
 import {
@@ -228,7 +230,7 @@ import {
   type MarkdownDocumentTarget,
 } from "./chat/MarkdownDocumentReader";
 import { useAssetUrlRefresh, useAssetUrlState } from "../assets/assetUrls";
-import { cn } from "../lib/utils";
+import { cn, isMacPlatform } from "../lib/utils";
 import { useRemoteOpenResolution, type RemoteOpenMode } from "../remoteOpen";
 import { useRightPanelStore } from "../rightPanelStore";
 import { openFileInFront, stepOutOfViewerOverlay, viewerOverlayInFront } from "~/lib/openInFront";
@@ -276,6 +278,8 @@ interface ChatMarkdownProps {
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   /** Environment that owns non-thread markdown, such as a pull request panel. */
   environmentId?: EnvironmentId | undefined;
+  /** Environment that authored System Settings links when different from the file-link environment. */
+  systemSettingsEnvironmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
   isStreaming?: boolean;
   skills?: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
@@ -396,7 +400,7 @@ function CodexArtifactTemplateCard(props: {
         <span className="relative flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground shadow-xs">
           <Icon aria-hidden className="size-5" />
           <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground shadow-xs">
-            <SparklesIcon aria-hidden className="size-2.5" />
+            <GraduationCapIcon aria-hidden className="size-2.5" />
           </span>
         </span>
         <span className="min-w-0">
@@ -423,8 +427,8 @@ function CodexArtifactTemplateCard(props: {
 
 const CODE_FENCE_LANGUAGE_REGEX = /(?:^|\s)language-([^\s]+)/;
 const WINDOWS_DRIVE_PATH_REGEX = /^[A-Za-z]:[\\/]/;
-const MAX_HIGHLIGHT_CACHE_ENTRIES = 500;
-const MAX_HIGHLIGHT_CACHE_MEMORY_BYTES = 50 * 1024 * 1024;
+const MAX_HIGHLIGHT_CACHE_ENTRIES = 120;
+const MAX_HIGHLIGHT_CACHE_MEMORY_BYTES = 6 * 1024 * 1024;
 
 interface MarkdownActionFailureContext {
   readonly operation: string;
@@ -443,6 +447,25 @@ const highlightedCodeCache = new LRUCache<string>(
   MAX_HIGHLIGHT_CACHE_ENTRIES,
   MAX_HIGHLIGHT_CACHE_MEMORY_BYTES,
 );
+
+const HIGHLIGHT_CACHE_HIDDEN_EVICT_MS = 2 * 60_000;
+let highlightCacheEvictTimer: ReturnType<typeof setTimeout> | undefined;
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (highlightCacheEvictTimer !== undefined) {
+      clearTimeout(highlightCacheEvictTimer);
+      highlightCacheEvictTimer = undefined;
+    }
+    if (document.visibilityState === "hidden") {
+      highlightCacheEvictTimer = setTimeout(() => {
+        highlightCacheEvictTimer = undefined;
+        if (document.visibilityState !== "hidden") return;
+        highlightedCodeCache.clear();
+      }, HIGHLIGHT_CACHE_HIDDEN_EVICT_MS);
+    }
+  });
+}
 
 function findTaskListMarkerOffset(markdown: string, listItemStart: number): number | null {
   const firstLineEnd = markdown.indexOf("\n", listItemStart);
@@ -631,6 +654,7 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "studio",
       "studio-citation",
       "studio-context",
+      "x-apple.systempreferences",
     ],
     src: [...(defaultSchema.protocols?.src ?? []), "file", "studio-context"],
   },
@@ -2648,6 +2672,7 @@ function useChatMarkdownState({
   threadRef,
   pullRequestPanelRef,
   environmentId: explicitEnvironmentId,
+  systemSettingsEnvironmentId: explicitSystemSettingsEnvironmentId,
   onTaskListChange,
   isStreaming = false,
   skills = EMPTY_MARKDOWN_SKILLS,
@@ -2695,16 +2720,30 @@ function useChatMarkdownState({
   });
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
+  const systemSettingsEnvironmentId = explicitSystemSettingsEnvironmentId ?? environmentId;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canOperateSystemSettingsHost = useEnvironmentScope(
+    systemSettingsEnvironmentId,
+    AuthOrchestrationOperateScope,
+  );
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const remoteOpen = useRemoteOpenResolution(environmentId);
+  const systemSettingsRemoteOpen = useRemoteOpenResolution(systemSettingsEnvironmentId);
   // Paths in a thread's messages are on that thread's machine; on another
   // machine than this one, chips name it and say when it is offline.
   const remoteFileMachine = useRemoteFileMachine(environmentId);
   const machineName = useMachineName(environmentId);
+  const systemSettingsMachineName = useMachineName(systemSettingsEnvironmentId);
   const canUseShellActions =
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
+  const canUseSystemSettingsShellActions =
+    canOperateSystemSettingsHost &&
+    canUseMarkdownFileShellActions(
+      systemSettingsEnvironmentId,
+      systemSettingsRemoteOpen.state.mode,
+      systemSettingsRemoteOpen.isResolved,
+    );
   const preparedConnection = usePreparedConnection(environmentId);
   const openMarkdownMedia = useCallback(
     (
@@ -2911,6 +2950,7 @@ function useChatMarkdownState({
   const markdownUrlTransform = useCallback((href: string) => {
     if (parseAssistantCitationHref(href)) return href;
     if (parseComposerContextHref(href)) return href;
+    if (parseAllowlistedSystemSettingsHref(href) !== null) return href;
     // Every thread link renders as a chip below; one that names no thread says so.
     if (href.startsWith(STUDIO_THREAD_HREF_PREFIX)) return href;
     if (isWindowsDrivePathHref(href)) return href;
@@ -3294,9 +3334,19 @@ function useChatMarkdownState({
     canUseShellActions && typeof window !== "undefined"
       ? window.desktopBridge?.startFileDrag
       : undefined;
+  const canOpenLocalMacSystemSettings =
+    (systemSettingsEnvironmentId === null
+      ? canOperateSystemSettingsHost
+      : canUseSystemSettingsShellActions) &&
+    isElectron &&
+    typeof navigator !== "undefined" &&
+    isMacPlatform(navigator.platform) &&
+    readLocalApi() !== undefined;
   const componentState = useMemo(
     () => ({
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName: systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3331,6 +3381,8 @@ function useChatMarkdownState({
     }),
     [
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      systemSettingsMachineName,
       startFileDrag,
       canOperatePreview,
       cwd,
@@ -3496,6 +3548,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const {
       canOperateHost,
+      canOpenLocalMacSystemSettings,
+      machineName,
       canOperatePreview,
       cwd,
       environmentId,
@@ -3559,6 +3613,50 @@ const CHAT_MARKDOWN_COMPONENTS = {
     // no thread; never let it fall through to an empty `<a href="">`.
     if (href?.startsWith(STUDIO_THREAD_HREF_PREFIX))
       return <DeadThreadLinkChip label={hastPlainTextDeep(node) || "Thread"} reason="missing" />;
+    const systemSettingsLink = href ? parseAllowlistedSystemSettingsHref(href) : null;
+    if (systemSettingsLink !== null) {
+      const label = hastPlainTextDeep(node) || `Open ${systemSettingsLink.macPath}`;
+      if (canOpenLocalMacSystemSettings) {
+        return (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 align-baseline text-xs font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-primary/10 hover:decoration-primary cursor-pointer"
+                  data-system-settings-pane={systemSettingsLink.pane}
+                  onClick={() => {
+                    void readLocalApi()?.shell.openSystemSettings(systemSettingsLink.pane);
+                  }}
+                >
+                  {label}
+                </button>
+              }
+            />
+            <TooltipPopup>{systemSettingsLink.macPath}</TooltipPopup>
+          </Tooltip>
+        );
+      }
+      const unavailableHint = machineName
+        ? `Open on ${machineName}: ${systemSettingsLink.macPath}`
+        : `Open on macOS: ${systemSettingsLink.macPath}`;
+      return (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className="inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 align-baseline text-xs font-medium text-muted-foreground"
+                data-system-settings-pane={systemSettingsLink.pane}
+                data-system-settings-unavailable="true"
+              >
+                {label}
+              </span>
+            }
+          />
+          <TooltipPopup>{unavailableHint}</TooltipPopup>
+        </Tooltip>
+      );
+    }
     const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
     const fileLinkMeta = normalizedHref
       ? (markdownFileLinkMetaByHref.get(normalizedHref) ??

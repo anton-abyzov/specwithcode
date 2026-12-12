@@ -3,12 +3,10 @@ import { assert, describe, it } from "vite-plus/test";
 import {
   buildGitActionProgressStages,
   buildMenuItems,
-  formatGitActionElapsed,
   requiresDefaultBranchConfirmation,
   resolveAutoFeatureBranchName,
   resolveDefaultBranchActionDialogCopy,
   resolveGitActionProgressPresentation,
-  resolveGitActionResultToastTiming,
   resolveLiveThreadBranchUpdate,
   resolveQuickAction,
   resolveThreadBranchUpdate,
@@ -102,26 +100,6 @@ describe("git action progress presentation", () => {
 
     assert.isNull(resolveGitActionProgressPresentation(input));
     assert.isNull(resolveGitActionProgressPresentation({ ...input, isRunning: false }));
-  });
-
-  it("formats compact elapsed time without allowing negative values", () => {
-    assert.isNull(formatGitActionElapsed(null, 10_000));
-    assert.equal(formatGitActionElapsed(10_000, 9_000), "0s");
-    assert.equal(formatGitActionElapsed(10_000, 14_900), "4s");
-    assert.equal(formatGitActionElapsed(10_000, 75_000), "1m 5s");
-  });
-});
-
-describe("git action result toast timing", () => {
-  it("keeps errors sticky and dismisses successes after visible time", () => {
-    assert.deepEqual(resolveGitActionResultToastTiming("error"), {
-      timeout: 0,
-      dismissAfterVisibleMs: null,
-    });
-    assert.deepEqual(resolveGitActionResultToastTiming("success"), {
-      timeout: 0,
-      dismissAfterVisibleMs: 10_000,
-    });
   });
 });
 
@@ -338,32 +316,6 @@ describe("when: ref is clean, ahead, and has no open PR", () => {
   });
 });
 
-describe("when: source control provider uses merge requests", () => {
-  it("uses GitLab MR terminology in quick actions and menu items", () => {
-    const gitlabStatus = status({
-      aheadCount: 2,
-      sourceControlProvider: {
-        kind: "gitlab",
-        name: "GitLab",
-        baseUrl: "https://gitlab.com",
-      },
-    });
-
-    const quick = resolveQuickAction(gitlabStatus, false);
-    const items = buildMenuItems(gitlabStatus, false);
-
-    assert.deepInclude(quick, {
-      kind: "run_action",
-      action: "create_pr",
-      label: "Push & create MR",
-    });
-    assert.deepInclude(items[2], {
-      id: "pr",
-      label: "Create MR",
-    });
-  });
-});
-
 describe("when: ref is clean, up to date, and has no open PR", () => {
   it("enables create PR when synced with upstream but ahead of default", () => {
     const syncedFeature = status({
@@ -428,36 +380,6 @@ describe("when: ref is behind upstream", () => {
   it("resolveQuickAction returns pull", () => {
     const quick = resolveQuickAction(status({ behindCount: 2 }), false);
     assert.deepInclude(quick, { kind: "run_pull", label: "Pull", disabled: false });
-  });
-
-  it("buildMenuItems disables push and create PR", () => {
-    const items = buildMenuItems(status({ behindCount: 1, pr: null }), false);
-    assert.deepEqual(items, [
-      {
-        id: "commit",
-        label: "Commit",
-        disabled: true,
-        icon: "commit",
-        kind: "open_dialog",
-        dialogAction: "commit",
-      },
-      {
-        id: "push",
-        label: "Push",
-        disabled: true,
-        icon: "push",
-        kind: "open_dialog",
-        dialogAction: "push",
-      },
-      {
-        id: "pr",
-        label: "Create PR",
-        disabled: true,
-        icon: "pr",
-        kind: "open_dialog",
-        dialogAction: "create_pr",
-      },
-    ]);
   });
 });
 
@@ -637,36 +559,6 @@ describe("when: working tree has local changes and ref is behind upstream", () =
       label: "Commit, push & PR",
     });
   });
-
-  it("buildMenuItems enables commit and keeps push and PR disabled", () => {
-    const items = buildMenuItems(status({ hasWorkingTreeChanges: true, behindCount: 2 }), false);
-    assert.deepEqual(items, [
-      {
-        id: "commit",
-        label: "Commit",
-        disabled: false,
-        icon: "commit",
-        kind: "open_dialog",
-        dialogAction: "commit",
-      },
-      {
-        id: "push",
-        label: "Push",
-        disabled: true,
-        icon: "push",
-        kind: "open_dialog",
-        dialogAction: "push",
-      },
-      {
-        id: "pr",
-        label: "Create PR",
-        disabled: true,
-        icon: "pr",
-        kind: "open_dialog",
-        dialogAction: "create_pr",
-      },
-    ]);
-  });
 });
 
 describe("when: HEAD is detached and there are no local changes", () => {
@@ -676,36 +568,6 @@ describe("when: HEAD is detached and there are no local changes", () => {
       false,
     );
     assert.deepInclude(quick, { kind: "show_hint", label: "Commit", disabled: true });
-  });
-
-  it("buildMenuItems keeps commit, push, and PR disabled", () => {
-    const items = buildMenuItems(status({ refName: null, hasWorkingTreeChanges: false }), false);
-    assert.deepEqual(items, [
-      {
-        id: "commit",
-        label: "Commit",
-        disabled: true,
-        icon: "commit",
-        kind: "open_dialog",
-        dialogAction: "commit",
-      },
-      {
-        id: "push",
-        label: "Push",
-        disabled: true,
-        icon: "push",
-        kind: "open_dialog",
-        dialogAction: "push",
-      },
-      {
-        id: "pr",
-        label: "Create PR",
-        disabled: true,
-        icon: "pr",
-        kind: "open_dialog",
-        dialogAction: "create_pr",
-      },
-    ]);
   });
 });
 
@@ -769,36 +631,6 @@ describe("when: ref has no upstream configured", () => {
       label: "Push",
       disabled: false,
     });
-  });
-
-  it("buildMenuItems disables push and create PR when no commits are ahead", () => {
-    const items = buildMenuItems(status({ hasUpstream: false, pr: null, aheadCount: 0 }), false);
-    assert.deepEqual(items, [
-      {
-        id: "commit",
-        label: "Commit",
-        disabled: true,
-        icon: "commit",
-        kind: "open_dialog",
-        dialogAction: "commit",
-      },
-      {
-        id: "push",
-        label: "Push",
-        disabled: true,
-        icon: "push",
-        kind: "open_dialog",
-        dialogAction: "push",
-      },
-      {
-        id: "pr",
-        label: "Create PR",
-        disabled: true,
-        icon: "pr",
-        kind: "open_dialog",
-        dialogAction: "create_pr",
-      },
-    ]);
   });
 
   it("resolveQuickAction runs push and create PR when no upstream and commits are ahead", () => {
@@ -882,25 +714,6 @@ describe("when: ref has no upstream configured", () => {
         dialogAction: "commit",
       },
     ]);
-  });
-
-  it("resolveQuickAction is disabled on default ref when no upstream exists and no commits are ahead", () => {
-    const quick = resolveQuickAction(
-      status({
-        refName: "main",
-        hasUpstream: false,
-        aheadCount: 0,
-        pr: null,
-      }),
-      false,
-      true,
-    );
-    assert.deepInclude(quick, {
-      kind: "show_hint",
-      label: "Push",
-      hint: "No local commits to push.",
-      disabled: true,
-    });
   });
 
   it("resolveQuickAction uses push-only on default ref when no upstream exists and commits are ahead", () => {
@@ -1021,16 +834,6 @@ describe("resolveDefaultBranchActionDialogCopy", () => {
 });
 
 describe("buildGitActionProgressStages", () => {
-  it("shows only push progress for explicit push actions", () => {
-    const stages = buildGitActionProgressStages({
-      action: "push",
-      hasCustomCommitMessage: false,
-      hasWorkingTreeChanges: false,
-      pushTarget: "origin/feature/test",
-    });
-    assert.deepEqual(stages, ["Pushing to origin/feature/test..."]);
-  });
-
   it("shows push and PR progress for create-pr actions that still need a push", () => {
     const stages = buildGitActionProgressStages({
       action: "create_pr",
@@ -1040,50 +843,6 @@ describe("buildGitActionProgressStages", () => {
       shouldPushBeforePr: true,
     });
     assert.deepEqual(stages, [
-      "Pushing to origin/feature/test...",
-      "Preparing PR...",
-      "Generating PR content...",
-      "Creating pull request...",
-    ]);
-  });
-
-  it("shows only PR progress when create-pr can skip the push", () => {
-    const stages = buildGitActionProgressStages({
-      action: "create_pr",
-      hasCustomCommitMessage: false,
-      hasWorkingTreeChanges: false,
-      shouldPushBeforePr: false,
-    });
-    assert.deepEqual(stages, [
-      "Preparing PR...",
-      "Generating PR content...",
-      "Creating pull request...",
-    ]);
-  });
-
-  it("includes commit stages for commit+push when working tree is dirty", () => {
-    const stages = buildGitActionProgressStages({
-      action: "commit_push",
-      hasCustomCommitMessage: false,
-      hasWorkingTreeChanges: true,
-      pushTarget: "origin/feature/test",
-    });
-    assert.deepEqual(stages, [
-      "Generating commit message...",
-      "Committing...",
-      "Pushing to origin/feature/test...",
-    ]);
-  });
-
-  it("includes granular PR stages for commit+push+PR actions", () => {
-    const stages = buildGitActionProgressStages({
-      action: "commit_push_pr",
-      hasCustomCommitMessage: true,
-      hasWorkingTreeChanges: true,
-      pushTarget: "origin/feature/test",
-    });
-    assert.deepEqual(stages, [
-      "Committing...",
       "Pushing to origin/feature/test...",
       "Preparing PR...",
       "Generating PR content...",

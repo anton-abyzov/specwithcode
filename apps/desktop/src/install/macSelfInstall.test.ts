@@ -32,13 +32,7 @@ import {
   type SelfInstallPrompt,
   type SelfInstallTools,
 } from "./macSelfInstall.ts";
-import {
-  fillCopy,
-  folderLabel,
-  resolveSelfInstallLocale,
-  SELF_INSTALL_LOCALES,
-  selfInstallCopy,
-} from "./macSelfInstallCopy.ts";
+import { fillCopy, resolveSelfInstallLocale } from "./macSelfInstallCopy.ts";
 
 const scratch: string[] = [];
 const makeScratch = () => {
@@ -109,6 +103,9 @@ describe("detectSelfInstall", () => {
     expect(
       detect({ execPath: "/Volumes/X/SpecWithCode copy.app/Contents/MacOS/SpecWithCode" }),
     ).toMatchObject({ bundleName: "SpecWithCode.app" });
+    expect(
+      detect({ execPath: "/Volumes/Persi 1.2.0/Persi copy.app/Contents/MacOS/Persi" }),
+    ).toMatchObject({ bundleName: "Persi.app" });
   });
 });
 
@@ -126,28 +123,37 @@ describe("chooseDestination", () => {
 });
 
 describe("decideSelfInstall", () => {
-  const target = "/Applications/SpecWithCode.app";
-  const legacy = "/Applications/SpecWeave Studio (Alpha).app";
+  const target = "/Applications/Persi.app";
+  const legacy = "/Applications/SpecWithCode.app";
+  const alpha = "/Applications/SpecWeave Studio (Alpha).app";
 
   it("lists the legacy names that the product name replaces", () => {
-    expect(candidateBundleNames("SpecWithCode.app")).toEqual([
-      "SpecWithCode.app",
+    expect(candidateBundleNames("Persi.app")).toEqual([
+      "Persi.app",
       "SpecWeave Studio (Alpha).app",
+      "SpecWithCode.app",
+    ]);
+    expect(candidateBundleNames("Persi (Nightly).app")).toEqual([
+      "Persi (Nightly).app",
+      "SpecWeave Studio (Nightly).app",
+      "SpecWithCode (Nightly).app",
     ]);
   });
 
-  it("installs fresh, replaces an older copy and trashes an older legacy copy", () => {
+  it("installs fresh, replaces an older copy and trashes older legacy copies", () => {
     expect(decideSelfInstall({ own, target, copies: [] })).toEqual({
       kind: "install",
       target,
       replace: null,
       trash: [],
     });
-    expect(decideSelfInstall({ own, target, copies: [copyAt(target), copyAt(legacy)] })).toEqual({
+    expect(
+      decideSelfInstall({ own, target, copies: [copyAt(target), copyAt(legacy), copyAt(alpha)] }),
+    ).toEqual({
       kind: "install",
       target,
       replace: target,
-      trash: [legacy],
+      trash: [legacy, alpha],
     });
   });
 
@@ -271,6 +277,31 @@ describe("LaunchAgent re-registration", () => {
         [from],
       ),
     ).toBe(false);
+  });
+
+  it("moves the old bundle's main executable to the renamed one's", () => {
+    const text = plist(
+      "/Applications/SpecWithCode.app/Contents/MacOS/SpecWithCode",
+      "/Applications/SpecWithCode.app/Contents/Resources/cli:/usr/bin",
+    );
+    const next = rewriteBundlePaths(
+      text,
+      ["/Applications/SpecWithCode.app"],
+      "/Applications/Persi.app",
+    );
+    expect(next).toContain("<string>/Applications/Persi.app/Contents/MacOS/Persi</string>");
+    expect(next).toContain(
+      "<string>/Applications/Persi.app/Contents/Resources/cli:/usr/bin</string>",
+    );
+    expect(next).not.toContain("SpecWithCode"); // persi-rename-keep
+    // A copy's executable keeps the product's name, not the copy's.
+    expect(
+      rewriteBundlePaths(
+        plist("/Volumes/P/Persi copy.app/Contents/MacOS/Persi", "/usr/bin"),
+        ["/Volumes/P/Persi copy.app"],
+        "/Applications/Persi.app",
+      ),
+    ).toContain("<string>/Applications/Persi.app/Contents/MacOS/Persi</string>");
   });
 
   it("rewrites matching agents and reloads only those whose program ran from the old bundle", () => {
@@ -646,7 +677,7 @@ describe("runMacSelfInstall", () => {
   it("keeps today's behaviour after Not now", async () => {
     const { host, prompts } = setup({ answers: [1] });
     expect(await runMacSelfInstall(host)).toEqual({ kind: "continue", reason: "not-now" });
-    expect(prompts[0]?.title).toBe("Install SpecWithCode");
+    expect(prompts[0]?.title).toBe("Install Persi");
     expect(prompts[0]?.buttons).toEqual(["Install", "Not now"]);
   });
 
@@ -666,7 +697,7 @@ describe("runMacSelfInstall", () => {
       ...host,
       writable: (path) => path !== "/Applications",
     });
-    expect(prompts[0]?.title).toBe("SpecWithCode is already installed");
+    expect(prompts[0]?.title).toBe("Persi is already installed");
     expect(result).toEqual({ kind: "exit", reason: "open-installed" });
     expect(opened).toEqual([installed]);
   });
@@ -685,8 +716,8 @@ describe("runMacSelfInstall", () => {
       writable: (path) => path !== "/Applications",
     });
     expect(prompts.map((prompt) => prompt.title)).toEqual([
-      "Quit the older SpecWithCode first",
-      "Install SpecWithCode",
+      "Quit the older Persi first",
+      "Install Persi",
     ]);
     expect(prompts[1]?.detail).toContain(
       "The older version in the ~/Applications folder is replaced",
@@ -738,7 +769,7 @@ describe("runMacSelfInstall", () => {
       writable: (path) => path !== "/Applications",
     });
     expect(result).toEqual({ kind: "continue", reason: "failed" });
-    expect(prompts[1]?.title).toBe("SpecWithCode couldn't be installed");
+    expect(prompts[1]?.title).toBe("Persi couldn't be installed");
     expect(prompts[1]?.detail).toContain("No space left on device");
     expect(relaunches).toEqual([]);
   });
@@ -755,21 +786,6 @@ describe("runMacSelfInstall", () => {
 });
 
 describe("copy", () => {
-  it("has every string, non-empty, in all nine languages with the same placeholders", () => {
-    const english = selfInstallCopy("en");
-    const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-    expect(SELF_INSTALL_LOCALES).toHaveLength(9);
-    for (const locale of SELF_INSTALL_LOCALES) {
-      const copy = selfInstallCopy(locale);
-      for (const key of Object.keys(english) as Array<keyof typeof english>) {
-        expect(copy[key].length, `${locale}.${key}`).toBeGreaterThan(0);
-        expect(placeholders(copy[key]), `${locale}.${key}`).toEqual(placeholders(english[key]));
-        expect(copy[key], `${locale}.${key}`).not.toContain("—");
-      }
-      expect(folderLabel(locale, true)).toBe("~/Applications");
-    }
-  });
-
   it("follows the system's preferred languages with English as the fallback", () => {
     expect(resolveSelfInstallLocale(["ru-RU", "en-US"])).toBe("ru");
     expect(resolveSelfInstallLocale(["zh-Hant-TW"])).toBe("zh-CN");

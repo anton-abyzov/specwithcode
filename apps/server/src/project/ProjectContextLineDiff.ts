@@ -98,7 +98,7 @@ export function applyProjectContextLineDiff(previous: string, diff: string): str
   const result: string[] = [];
   let cursor = 0;
   const lines = diff.split("\n");
-  for (let index = 0; index < lines.length; ) {
+  for (let index = 0; index < lines.length;) {
     const header = /^@@ -(\d+),(\d+) \+\d+,(\d+) @@$/.exec(lines[index]!);
     if (!header) throw new Error(`Not a hunk header: ${lines[index]}`);
     const removedCount = Number(header[2]);

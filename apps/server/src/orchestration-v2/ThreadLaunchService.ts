@@ -23,6 +23,7 @@ import {
   type ProviderInteractionMode,
   type Project,
   ProjectId,
+  providerEnforcesNoShell,
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
@@ -63,6 +64,7 @@ import {
 import { prepareWorktreeSetFolder } from "../worktreePlacement.ts";
 import type { WorktreeSetMember } from "../worktreeSet.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { projectKeepsConversationsNarrow } from "../project/assistantNarrowMode.ts";
 import { emptyThreadFolderLaunch } from "../mcp/toolkits/project/launchWorkspace.ts";
 import {
   discoverProjectRepositories,
@@ -70,6 +72,8 @@ import {
   validRepositoryNames,
 } from "../project/ProjectRepositoryDiscovery.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as DeclaredRepositories from "../project/DeclaredRepositories.ts";
+import { declaredGitRoot } from "../project/DeclaredRepositories.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -198,6 +202,8 @@ export interface ThreadLaunchInput {
   readonly modelSelection: ModelSelection;
   /** The Auto routing decision behind `modelSelection`, kept on the thread. */
   readonly routing?: TaskRoutingDecision | undefined;
+  /** Marks the new thread as a review of this work. */
+  readonly reviewOf?: import("@specweave-studio/contracts").OrchestrationV2ReviewOf | undefined;
   /** The model the thread stands in for: its launch moved off it because it had no room. */
   readonly launchFallbackFrom?: ModelSelection | null | undefined;
   /** The outside client or machine that started the thread, shown in its header. */
@@ -321,6 +327,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   // Worktree sets need the filesystem and the worktrees folder; a test layer may lack them.
+  const declared = yield* DeclaredRepositories.DeclaredRepositories;
   const setFileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
   const setPath = yield* Effect.serviceOption(Path.Path);
   const setConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
@@ -347,6 +354,8 @@ const make = Effect.gen(function* () {
     input: PreparationInput,
     project: LaunchRepositoryProject,
     threadId?: ThreadId,
+    /** The check before the thread exists: a missing clone is named, and made during preparation. */
+    cloneLater = false,
   ) {
     const strategy = input.workspaceStrategy;
     const requested = strategy.type === "root" ? undefined : strategy.repository;
@@ -362,6 +371,17 @@ const make = Effect.gen(function* () {
           cwd: inFolder.path,
           repository: { id: inFolder.relativePath, path: inFolder.path },
         };
+      // Not here by id or path: a repository the project declares, found by origin.
+      const byOrigin = yield* declaredGitRoot(declared, input.projectId, project, requested, {
+        checkouts: projectRepositoryCheckouts(project),
+        cloneLater,
+        // An existing worktree is of a checkout already here; nothing is cloned to find one.
+        refuseClone:
+          strategy.type === "existing_worktree"
+            ? `Repository "${requested}" is not on this machine, so it has no existing worktree to use.`
+            : null,
+      }).pipe(Effect.mapError(mapError(input, "resolve-repository", threadId)));
+      if (byOrigin !== null) return byOrigin;
       const names = validRepositoryNames(
         yield* Effect.promise(() =>
           discoverProjectRepositories({ projectId: input.projectId, ...project }),
@@ -570,12 +590,16 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
         }
         yield* setupTracker.stageStatus(threadId, "fetch", "skipped");
+        // A repository the project declares is found here by origin, and cloned when missing.
+        const named = yield* declared
+          .resolve({
+            project: { id: input.projectId, workspaceRoot: project.workspaceRoot },
+            checkouts: projectRepositoryCheckouts(project),
+            entries: setRepositories,
+          })
+          .pipe(Effect.mapError(mapError(input, "resolve-repository", threadId)));
         const members = yield* services(
-          resolveWorktreeSetRepositories(
-            project.workspaceRoot,
-            projectRepositoryCheckouts(project),
-            setRepositories,
-          ),
+          resolveWorktreeSetRepositories(project.workspaceRoot, named.checkouts, named.entries),
         ).pipe(Effect.mapError(mapError(input, "resolve-repository", threadId)));
         // A `studio/` prefix collides with a `studio` branch in any member.
         if (branch !== null && isTemporaryWorktreeBranch(branch) && branch.includes("/"))
@@ -600,7 +624,7 @@ const make = Effect.gen(function* () {
             "provision-worktree",
             threadId,
           )(
-            `The worktree location "${placementSettings.worktreesDirectory}" must be an absolute folder on this machine, not a drive root, and outside the project folder. Change it in Settings → Storage.`,
+            `The worktree location "${placementSettings.worktreesDirectory}" must be an absolute folder on this machine, not a drive root, and outside the project folder. Change it in Settings → Machines → Storage.`,
           );
         yield* setupTracker.stageStatus(threadId, "checkout", "running");
         yield* services(
@@ -907,8 +931,10 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
       }
       yield* setupTracker.stageStatus(threadId, "setup-script", "running");
+      // A narrow project's setup scripts never run (1687 AC-05): its
+      // conversations have no shell, so a saved script would be the shell.
       const setup = yield* (
-        createdSet?.members.length === 0
+        createdSet?.members.length === 0 || projectKeepsConversationsNarrow(project)
           ? Effect.succeed({ status: "no-script" as const })
           : setupScripts.runForThread({
               threadId,
@@ -1229,9 +1255,36 @@ const make = Effect.gen(function* () {
           "resolve-project",
         )("Resume or restore the project before starting new threads.");
       }
+      // A launch makes a conversation-classified thread. In a narrow project
+      // an agent's launch holds to providers that enforce the no-shell mode,
+      // however the model was resolved - routing, room checks or defaults - so
+      // no agent can mint a full-shell conversation (1687 AC-05). A person's
+      // own launch stays their choice; the setting then says it is not narrow.
+      if (input.createdBy === "agent" && projectKeepsConversationsNarrow(project)) {
+        const driver = (yield* providerRegistry.getProviders.pipe(
+          Effect.orElseSucceed(() => []),
+        )).find((provider) => provider.instanceId === input.modelSelection.instanceId)?.driver;
+        if (!providerEnforcesNoShell(driver))
+          return yield* mapError(
+            input,
+            "resolve-project",
+          )(
+            "This personal assistant's narrow mode holds only on providers that enforce it, so an agent's launch cannot start a conversation elsewhere. Leave the model choice out and keep the project's enforcing default, or ask the user to pick one.",
+          );
+        // The write boundary of a narrow conversation is the assistant's own
+        // folder, so an agent's launch may not bind another checkout to the
+        // thread or make a worktree that would become that boundary.
+        if (input.workspaceStrategy.type !== "root")
+          return yield* mapError(
+            input,
+            "resolve-project",
+          )(
+            "This personal assistant writes files only inside its own folder, so an agent's launch cannot bind another checkout or make a worktree for a conversation. Leave the workspace choice out.",
+          );
+      }
       // Reject an unknown repository before the thread exists, so the caller
       // sees why instead of a thread that fails during preparation.
-      yield* resolveGitRoot(input, yield* withLaunchFolder(input, project));
+      yield* resolveGitRoot(input, yield* withLaunchFolder(input, project), undefined, true);
       if (input.reuseExistingThread === true && input.threadId === undefined) {
         return yield* mapError(
           input,
@@ -1320,6 +1373,7 @@ const make = Effect.gen(function* () {
                 branch: initialBranch,
                 worktreePath: initialWorktreePath,
                 ...(input.routing === undefined ? {} : { routing: input.routing }),
+                ...(input.reviewOf === undefined ? {} : { reviewOf: input.reviewOf }),
                 ...(input.launchFallbackFrom == null
                   ? {}
                   : { launchFallbackFrom: input.launchFallbackFrom }),

@@ -5,7 +5,7 @@
  * The address that worked is remembered for a few minutes.
  *
  * Credentials (rule R1): a management or MCP token is sent over a
- * SpecWithCode Connect address only when it is bound to this machine's fleet
+ * Persi Connect address only when it is bound to this machine's fleet
  * proof key, and then only as `DPoP <token>` with a fresh proof per request.
  * An unbound token goes over the tailnet as a plain bearer, as it always has,
  * and never over Connect.
@@ -57,6 +57,7 @@ export interface FleetAddressBook {
 export interface FleetPeerRules {
   readonly teamRules?: TeamRulesPeerRules;
   readonly carried: boolean;
+  readonly singleHopWorkers?: boolean;
   /** It keeps a review thread's reviewer lock (`handoffReviewLock`); absent or false: never sent one. */
   readonly reviewLock?: boolean;
 }
@@ -262,6 +263,7 @@ export async function reachFleetMachine(
       machineName = descriptor.label;
       peerRules = {
         ...(descriptor.teamRules === undefined ? {} : { teamRules: descriptor.teamRules }),
+        ...(descriptor.capabilities.singleHopWorkers === true ? { singleHopWorkers: true } : {}),
         carried: descriptor.capabilities.teamRulesCarried === true,
         reviewLock: descriptor.capabilities.handoffReviewLock === true,
       };

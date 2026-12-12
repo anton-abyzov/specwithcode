@@ -191,17 +191,18 @@ export function reviewOnlyModel(
     for (const entry of DEFAULT_MODEL_TRACKS[track]) builtInLines.add(modelLine(entry.model));
     return [];
   };
-  const legacy = rule.threadModelMode === "tracks"
-    ? []
-    : [
-        ...(rule.providerLimitFallbackModels ?? []),
-        rule.providerLimitFallbackModelSelection,
-        rule.defaultModelSelection,
-      ];
+  const legacy =
+    rule.threadModelMode === "tracks"
+      ? []
+      : [
+          ...(rule.providerLimitFallbackModels ?? []),
+          rule.providerLimitFallbackModelSelection,
+          rule.defaultModelSelection,
+        ];
   const regular = [
     ...lane(rule.modelLanes?.routine, "daily"),
     ...lane(rule.modelLanes?.complex, "complex"),
-    ...legacy.flatMap((entry) => entry == null ? [] : [entry.model]),
+    ...legacy.flatMap((entry) => (entry == null ? [] : [entry.model])),
   ];
   return ({ model }) => {
     const line = modelLine(model);

@@ -26,6 +26,13 @@ describe("settingsPageScope", () => {
     }
   });
 
+  it("lets Models > Defaults apply to all machines or one picked machine (1709)", () => {
+    expect(settingsPageScope("/settings/model-defaults")).toBe("machine");
+    expect(settingsPageScopeOptions("/settings/model-defaults").singleMachine).toBe(false);
+    expect(effectiveSettingsSearch("/settings/model-defaults", search)).toEqual({ machine: "m4" });
+    expect(effectiveSettingsSearch("/settings/model-defaults", {})).toEqual({});
+  });
+
   it("scopes providers to a machine and ignores the project", () => {
     expect(settingsPageScope("/settings/providers")).toBe("machine");
     expect(effectiveSettingsSearch("/settings/providers", search)).toEqual({ machine: "m4" });
@@ -54,6 +61,25 @@ describe("settingsPageScope", () => {
     }
   });
 
+  it("scopes Google account to a single machine with set-up-machine wording", () => {
+    expect(settingsPageScope("/settings/google")).toBe("machine");
+    expect(settingsPageScopeOptions("/settings/google")).toEqual({
+      singleMachine: true,
+      wording: "set-up-machine",
+    });
+    expect(effectiveSettingsSearch("/settings/google", search)).toEqual({ machine: "m4" });
+  });
+
+  it("sets Updates and Storage one machine at a time, so they never show machines that disagree", () => {
+    for (const page of ["updates", "storage"]) {
+      expect(settingsPageScope(`/settings/${page}`)).toBe("machine");
+      expect(settingsPageScopeOptions(`/settings/${page}`)).toEqual({
+        singleMachine: true,
+        wording: "set-up-machine",
+      });
+    }
+  });
+
   it("keeps the project only on Project pages", () => {
     expect(effectiveSettingsSearch("/settings/projects", search)).toEqual(search);
   });
@@ -75,16 +101,4 @@ describe("settingsPageScope", () => {
     expect(effectiveSettingsSearch("/settings/skills", search)).toEqual(search);
   });
 
-  it("keeps All environments on every other page", () => {
-    for (const page of ["projects", "source-control", "storage"]) {
-      expect(settingsPageScopeOptions(`/settings/${page}`)).toEqual({
-        singleMachine: false,
-        wording: "applying",
-      });
-    }
-    expect(settingsPageScopeOptions("/settings/providers")).toEqual({
-      singleMachine: true,
-      wording: "applying",
-    });
-  });
 });

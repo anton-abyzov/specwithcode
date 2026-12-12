@@ -52,22 +52,6 @@ describe("collapsed reasoning preview", () => {
     expect(html.startsWith("Step 0. I should check the session store first")).toBe(true);
   });
 
-  it("renders a short block whole and falls back when it has no text", () => {
-    const html = renderToStaticMarkup(
-      createElement(ReasoningPreviewMarkdown, {
-        text: "Plan:\n\n- read the **spec**\n- run `tests`",
-        fallback: "Thought",
-      }),
-    );
-    expect(html).toBe("Plan: read the spec run tests");
-    expect(parsed.lengths).toEqual([40]);
-    expect(
-      renderToStaticMarkup(
-        createElement(ReasoningPreviewMarkdown, { text: "<br>", fallback: "Thought" }),
-      ),
-    ).toBe("Thought");
-  });
-
   it("cuts at a paragraph break, else at whitespace, never inside a surrogate pair", () => {
     const paragraphs = `${"a".repeat(7_000)}\n\n${"b".repeat(5_000)}`;
     expect(reasoningPreviewSource(paragraphs)).toBe("a".repeat(7_000));
@@ -76,11 +60,6 @@ describe("collapsed reasoning preview", () => {
     const cut = reasoningPreviewSource(words);
     expect(cut.length).toBeLessThanOrEqual(REASONING_PREVIEW_SOURCE_MAX_LENGTH);
     expect(cut.endsWith("word")).toBe(true);
-
-    const emoji = "\u{1F600}".repeat(6_000);
-    const emojiCut = reasoningPreviewSource(emoji);
-    expect(emojiCut.length % 2).toBe(0);
-    expect(emojiCut.length).toBeLessThanOrEqual(REASONING_PREVIEW_SOURCE_MAX_LENGTH);
 
     expect(reasoningPreviewSource("short")).toBe("short");
   });

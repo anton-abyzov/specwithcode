@@ -8,6 +8,8 @@ import { ProjectConnectionsToolkit } from "./toolkits/projectConnections/tools.t
 import { GoogleToolkit } from "./toolkits/google/tools.ts";
 import { TEAM_RULES_REFUSED_HEADER } from "@specweave-studio/contracts";
 import * as GoogleHandlers from "./toolkits/google/handlers.ts";
+import { SlackToolkit } from "./toolkits/slack/tools.ts";
+import * as SlackHandlers from "./toolkits/slack/handlers.ts";
 import * as ProjectConnectionsHandlers from "./toolkits/projectConnections/handlers.ts";
 import { ProjectPlanToolkit } from "./toolkits/projectPlan/tools.ts";
 import * as ProjectPlanHandlers from "./toolkits/projectPlan/handlers.ts";
@@ -135,7 +137,7 @@ const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   );
 
 /**
- * Agents SpecWithCode launched carry a registry token and must never be sent into
+ * Agents Persi launched carry a registry token and must never be sent into
  * an OAuth flow when it dies: they cannot open a browser, and a sign-in
  * would mint a credential that outlives their session. Only a request that
  * does not look like a provider token is pointed at the OAuth metadata.
@@ -162,10 +164,10 @@ const unauthorized = (input: {
     {
       error: "invalid_mcp_credential",
       message: input.reapprovalRequired
-        ? "Approve this device again in SpecWithCode. Create a new pairing code on the receiving machine and sign in again."
+        ? "Approve this device again in Persi. Create a new pairing code on the receiving machine and sign in again."
         : !input.presentedToken || input.offerOAuth
-          ? "A valid SpecWithCode MCP credential is required."
-          : "This SpecWithCode MCP credential is no longer valid (its thread was archived, deleted or idle too long). Send another message in the thread to reconnect.",
+          ? "A valid Persi MCP credential is required."
+          : "This Persi MCP credential is no longer valid (its thread was archived, deleted or idle too long). Send another message in the thread to reconnect.",
     },
     {
       status: 401,
@@ -367,7 +369,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         ? authorization.slice("Bearer ".length).trim()
         : "";
     // A proof-bound grant (another machine reaching this one over
-    // SpecWithCode Connect). Never a provider token, so only OAuth clients
+    // Persi Connect). Never a provider token, so only OAuth clients
     // can answer it; the authenticator checks the proof.
     const dpopToken =
       authorization?.startsWith("DPoP ") === true ? authorization.slice("DPoP ".length).trim() : "";
@@ -1383,6 +1385,7 @@ export const layer = Layer.mergeAll(
   toolkitRegistration(ProjectPlanToolkit, ProjectPlanHandlers.layer),
   toolkitRegistration(ProjectConnectionsToolkit, ProjectConnectionsHandlers.layer),
   toolkitRegistration(GoogleToolkit, GoogleHandlers.layer),
+  toolkitRegistration(SlackToolkit, SlackHandlers.layer),
   // The runner is not a server-wide service, and registerToolkit's type does not ask for it.
   toolkitRegistration(SpecweaveToolkit, SpecweaveHandlers.layer).pipe(
     Layer.provide(ProcessRunner.layer),

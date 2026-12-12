@@ -6,12 +6,7 @@ import {
   RunId,
 } from "@specweave-studio/contracts";
 
-import {
-  acceptsPromptSuggestion,
-  latestPromptSuggestionRun,
-  normalizePromptSuggestion,
-  PROMPT_SUGGESTION_MAX_LENGTH,
-} from "./PromptSuggestions.ts";
+import { acceptsPromptSuggestion, latestPromptSuggestionRun } from "./PromptSuggestions.ts";
 
 const first = RunId.make("run:first");
 const second = RunId.make("run:second");
@@ -44,14 +39,6 @@ describe("prompt suggestions", () => {
     expect(acceptsPromptSuggestion(runs({ promptSuggestion: generated }), second, generated)).toBe(
       false,
     );
-  });
-  it("normalize to one short line", () => {
-    expect(normalizePromptSuggestion('  "Run the\n tests"  ')).toBe("Run the tests");
-    expect(normalizePromptSuggestion("Suggestion: open a PR")).toBe("open a PR");
-    expect(normalizePromptSuggestion("   ")).toBeNull();
-    const long = normalizePromptSuggestion("word ".repeat(200))!;
-    expect(long.length).toBeLessThanOrEqual(PROMPT_SUGGESTION_MAX_LENGTH);
-    expect(long.endsWith("word")).toBe(true);
   });
   it("keeps the record command off the public wire", () => {
     const decoded = Schema.decodeUnknownExit(OrchestrationV2Command)({

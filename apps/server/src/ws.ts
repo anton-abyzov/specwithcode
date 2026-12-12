@@ -1,5 +1,17 @@
 import { teamRulesReachRefusal } from "@specweave-studio/shared/teamRules";
 import { runtimeRootOf } from "./project/ProjectRuntimeRoot.ts";
+import * as ProjectPathRpc from "./project/ProjectPathRpc.ts";
+import * as LooseFileGrants from "./project/LooseFileGrants.ts";
+import { SharedProjectPathResolver } from "./project/SharedProjectPathResolver.ts";
+import { isOwnAppSession } from "./auth/personDevice.ts";
+import * as OfficeWriteRoots from "./workspace/OfficeWriteRoots.ts";
+import { officeWriteRefusalOf } from "./workspace/OfficeWriteRoots.ts";
+import { forgetOfficeScans } from "./project/ProjectLibrary.ts";
+import {
+  type ConnectionFileWatches,
+  makeConnectionFileWatches,
+  openFilePath,
+} from "./workspace/OpenFileWatch.ts";
 import { currentTeamRules } from "./teamRules/TeamRules.ts";
 import * as ProjectRuntimeAccess from "./project/ProjectRuntimeAccess.ts";
 import * as TemporaryProjects from "./project/TemporaryProjects.ts";
@@ -45,6 +57,7 @@ import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import { subscribeCodexAuthCallback } from "./provider/CodexAuthCallback.ts";
+import { listOpenModels } from "./provider/openModelCatalog.ts";
 import {
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
   AcpRegistryOperationError,
@@ -111,9 +124,9 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
-  type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ProjectId,
   ThreadId,
   type TerminalAttachStreamEvent,
   type TerminalError,
@@ -157,9 +170,12 @@ import * as ThreadMoveService from "./orchestration-v2/ThreadMoveService.ts";
 import * as ThreadWorkspaceRestore from "./orchestration-v2/ThreadWorkspaceRestore.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as CardAnswerIntake from "./orchestration-v2/CardAnswerIntake.ts";
+import * as ConnectDeviceTrust from "./fleet/ConnectDeviceTrust.ts";
 import { arrivedFromThisMachine } from "./auth/deviceApprover.ts";
 import * as IdAllocator from "./orchestration-v2/IdAllocator.ts";
 import * as ScheduledTaskRpc from "./scheduledTasks/ScheduledTaskRpc.ts";
+import * as SnapshotService from "./artifactSnapshots/SnapshotService.ts";
+import * as SnapshotRpc from "./artifactSnapshots/SnapshotRpc.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AccessRequests from "./access/AccessRequests.ts";
 import {
@@ -248,7 +264,7 @@ import {
   type UnnamedLaunchModel,
 } from "./project/TracksLaunch.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
-import { projectMutationOperation } from "./project/ProjectMutation.ts";
+import { projectMutationOperation, touchesPersonOnlySettings } from "./project/ProjectMutation.ts";
 import * as ProjectActionRequests from "./project/ProjectActionRequests.ts";
 import { ProjectFolderService } from "./project/ProjectFolderChange.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
@@ -1357,6 +1373,8 @@ const layerWsRpc = (
   designLayers: ProjectWorkspaceRpc.DesignWsHandlers["Service"],
   /** Who this connection's session is when it answers a card (1550), classified per answer. */
   answeredBy: Effect.Effect<CardAnswerProvenance>,
+  /** The files this connection has read, which are the ones it may follow for changes (1728). */
+  fileWatches: ConnectionFileWatches,
 ) =>
   ServerWsCoreRpcGroup.toLayer(
     Effect.gen(function* () {
@@ -1754,7 +1772,7 @@ const layerWsRpc = (
               if (racedImport !== null) return { threadId, imported: false } as const;
               return yield* new AcpRegistryOperationError({
                 reason: "session_import_failed",
-                message: "Could not create a SpecWithCode thread for the ACP session.",
+                message: "Could not create a Persi thread for the ACP session.",
                 cause: launched.failure,
               });
             }
@@ -1795,8 +1813,7 @@ const layerWsRpc = (
             if (importedThread !== null) {
               return yield* new AcpRegistryOperationError({
                 reason: "session_delete_failed",
-                message:
-                  "Delete the imported SpecWithCode thread before deleting its native ACP session.",
+                message: "Delete the imported Persi thread before deleting its native ACP session.",
               });
             }
             yield* manager.deleteSession({
@@ -2074,11 +2091,7 @@ const layerWsRpc = (
             detachFolder: projectFolders.detach,
           },
           mutation,
-          mutation.type === "project.create" ||
-            (mutation.type === "project.update" &&
-              (mutation.workspaceSettings?.origin !== undefined ||
-                mutation.workspaceSettings?.notifications !== undefined ||
-                mutation.workspaceSettings?.secretFiles !== undefined))
+          touchesPersonOnlySettings(mutation)
             ? yield* TemporaryProjects.temporarySessionIdFor(currentSessionId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               )
@@ -2561,6 +2574,15 @@ const layerWsRpc = (
                 { concurrency: "unbounded", discard: true },
               );
             }
+            // An untargeted refresh a person pressed reads on-demand usage too;
+            // a targeted one does so in the registry's refreshInstance.
+            if (!input.refreshModels && input.instanceId === undefined && input.fresh === true) {
+              const instances = yield* providerInstances.listInstances;
+              yield* Effect.forEach(instances, (instance) => instance.refreshUsage ?? Effect.void, {
+                concurrency: "unbounded",
+                discard: true,
+              });
+            }
             let providers = yield* input.cwd !== undefined && input.instanceId !== undefined
               ? providerRegistry.refreshWorkspaceSnapshot({
                   instanceId: input.instanceId,
@@ -2570,6 +2592,8 @@ const layerWsRpc = (
               : input.instanceId !== undefined
                 ? providerRegistry.refreshInstance(input.instanceId, {
                     fresh: input.fresh === true,
+                    // A model refresh below reads usage itself.
+                    readUsage: input.refreshModels !== true,
                   })
                 : providerRegistry.refresh();
             if (input.refreshModels) {
@@ -2596,7 +2620,9 @@ const layerWsRpc = (
                       }),
                   ),
                 );
-                providers = yield* providerRegistry.refreshInstance(instance.instanceId);
+                providers = yield* providerRegistry.refreshInstance(instance.instanceId, {
+                  readUsage: false,
+                });
               }
             }
             return { providers };
@@ -2811,6 +2837,7 @@ const layerWsRpc = (
         [WS_METHODS.googleAccountDisconnect]: (input) => googleAccount.disconnect(input),
         [WS_METHODS.googleAccountRemove]: (_input) => googleAccount.remove,
         [WS_METHODS.googleAccountSetLabel]: (input) => googleAccount.setLabel(input),
+        [WS_METHODS.googleAccountDrivePicker]: (input) => googleAccount.drivePicker(input),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({
             traceFilePath: config.serverTracePath,
@@ -3082,6 +3109,9 @@ const layerWsRpc = (
           ),
         [WS_METHODS.projectsReadFile]: (input) =>
           workspaceFileSystem.readFile(input).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => fileWatches.noteRead(openFilePath(input.cwd, input.relativePath))),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProjectReadFileError({
@@ -3094,15 +3124,24 @@ const layerWsRpc = (
           ),
         [WS_METHODS.projectsWriteFile]: (input) =>
           workspaceFileSystem.writeFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectWriteFileError({
-                  cwd: input.cwd,
-                  relativePath: input.relativePath,
-                  ...projectFileFailureContext(cause),
-                  cause,
-                }),
-            ),
+            Effect.mapError((cause) => {
+              // A sheet, whiteboard or form outside every project: the writer's own words.
+              const refusal = officeWriteRefusalOf(cause);
+              return refusal === null
+                ? new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    ...projectFileFailureContext(cause),
+                    cause,
+                  })
+                : new ProjectWriteFileError({
+                    cwd: input.cwd,
+                    relativePath: input.relativePath,
+                    failure: "workspace_path_outside_root",
+                    // The constructor keeps a message it is given (as a decoded error has).
+                    ...({ message: refusal } as object),
+                  });
+            }),
           ),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
@@ -3581,10 +3620,17 @@ const layerWsRpc = (
     }),
   ).pipe(
     Layer.merge(ScheduledTaskRpc.layerRpcHandlers(currentSession.scopes, answeredBy)),
+    Layer.merge(SnapshotRpc.layerRpcHandlers(answeredBy)),
     Layer.merge(
       ServerWsRpcGroup.toLayerHandler(
         WS_METHODS.pullRequestsCheckFailureLog,
         PullRequestCheckFailureLogRpc.handler,
+      ),
+    ),
+    Layer.merge(
+      // The key stays in the payload only: no span attribute or log names it.
+      ServerWsRpcGroup.toLayerHandler(WS_METHODS.serverListOpenModels, (input) =>
+        Effect.promise(() => listOpenModels(input)),
       ),
     ),
     Layer.merge(
@@ -3755,23 +3801,45 @@ const inferredWebSocketLayer = Layer.unwrap(
     const previewAutomationBroker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
+    const snapshots = yield* SnapshotService.SnapshotService;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const sql = yield* SqlClient.SqlClient;
     const browserExtension = yield* BrowserExtension.BrowserExtension;
     const designLayers = yield* ProjectWorkspaceRpc.DesignWsHandlers;
     const skillsActionsHandlers = yield* ProjectSkillsActionsRpc.makeSkillsActionsRpcHandlers;
     const answerProvenanceOf = yield* CardAnswerIntake.makeAnswerProvenanceResolver;
+    // The real device list, in context here as for card answers: voice-only calls check it (1690).
+    const deviceTrust = yield* ConnectDeviceTrust.ConnectDeviceTrust;
+    // One list of project folders for the server (1728): the file writer asks it before a
+    // sheet, whiteboard or form is saved, and `projects.resolvePath` answers from it.
+    const projectPathResolver = yield* ProjectPathRpc.makeServerProjectPathResolver;
+    (yield* SharedProjectPathResolver).set(projectPathResolver);
+    (yield* OfficeWriteRoots.OfficeWriteRoots).register(
+      projectPathResolver.isProjectFolder,
+      forgetOfficeScans,
+    );
+    const fileWatchDeps = yield* ProjectPathRpc.makeServerFileWatchDeps;
+    const looseFileGrants = yield* LooseFileGrants.LooseFileGrants;
     return HttpRouter.add(
       "GET",
       "/ws",
-      serveRpcWebSocket(({ session, clientOrigin, clientAnalyticsProps, ...client }) =>
-        Effect.gen(function* () {
+      serveRpcWebSocket(({ session, clientOrigin, clientAnalyticsProps, ...client }) => {
+        const fileWatches = makeConnectionFileWatches(fileWatchDeps);
+        // The desktop app's own session, straight from this machine: only it uses loose-file grants.
+        const ownAppHere = isOwnAppSession(session) && client.arrivedFromThisMachine;
+        return Effect.gen(function* () {
           const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
           yield* RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
             Effect.provideService(RpcServer.Protocol, withTerminalOutputWindow(protocol)),
             Effect.provide(
               Layer.mergeAll(
-                RpcAuthorization.layer(session.scopes, session.principal, session.deviceKey),
+                RpcAuthorization.layer(
+                  session.scopes,
+                  session.principal,
+                  session.deviceKey,
+                  deviceTrust,
+                  ownAppHere,
+                ),
                 rpcDeadlineLayer,
                 rpcInstrumentationLayer,
                 CardAnswerIntake.reservedCommandIdsLayer,
@@ -3791,6 +3859,7 @@ const inferredWebSocketLayer = Layer.unwrap(
               serverBrowser,
               designLayers,
               answerProvenanceOf(session, client.arrivedFromThisMachine),
+              fileWatches,
             ).pipe(
               Layer.merge(ComposerDrafts.layerRpcHandlers),
               Layer.merge(StatusMonitor.layerRpcHandlers),
@@ -3806,6 +3875,10 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.merge(
                 Layer.mergeAll(
                   PersonalLinkService.layerRpcHandlers,
+                  ProjectPathRpc.layerRpcHandlers(projectPathResolver, fileWatches, {
+                    grants: looseFileGrants,
+                    caller: { sessionId: session.sessionId, ownAppHere },
+                  }),
                   PersonalShare.layerRpcHandlers,
                   ProjectWorkspaceRpc.layerPlanningRpcHandlers,
                   designLayers.layerRpcHandlers(session),
@@ -3829,9 +3902,13 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.provide(AgentSessionScanner.layer),
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-              // One server-lifetime service means clients share the same PR caches, and a WS
-              // mutation invalidates the HTTP diff cache that every client reads from.
-              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+              // Share server-lifetime services across connections in one of pipe's 20 steps.
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PullRequestService.PullRequestService, pullRequests),
+                  Layer.succeed(SnapshotService.SnapshotService, snapshots),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
@@ -3855,8 +3932,8 @@ const inferredWebSocketLayer = Layer.unwrap(
               ),
             ),
           ),
-        ),
-      ).pipe(
+        );
+      }).pipe(
         Effect.catchTags({
           EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
           EnvironmentInternalError: HttpServerRespondable.toResponse,

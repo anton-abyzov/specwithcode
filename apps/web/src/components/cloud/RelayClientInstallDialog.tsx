@@ -80,8 +80,8 @@ export function RelayClientInstallDialog() {
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? "SpecWithCode is preparing this environment for secure access through SpecWithCode Connect."
-              : "SpecWithCode needs the relay client to make this environment available through SpecWithCode Connect."}
+              ? "Persi is preparing this environment for secure access through Persi Connect."
+              : "Persi needs the relay client to make this environment available through Persi Connect."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>
@@ -102,14 +102,14 @@ export function RelayClientInstallDialog() {
                 value={activeStepIndex + 1}
               />
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Keep SpecWithCode open while the relay client is installed.
+                Keep Persi open while the relay client is installed.
               </p>
             </div>
           ) : (
             <div className="rounded-xl border border-border/70 bg-muted/35 p-3">
               <p className="text-sm font-medium text-foreground">Managed relay client</p>
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                SpecWithCode will download and install version{" "}
+                Persi will download and install version{" "}
                 {view.status === "confirming" ? view.version : ""} locally.
               </p>
             </div>

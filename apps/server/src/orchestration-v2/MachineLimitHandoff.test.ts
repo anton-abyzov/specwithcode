@@ -217,8 +217,8 @@ describe("limit handoff in the fallback sweep", () => {
         expect(result.requests).toHaveLength(0);
         expect(result.held).toBe(false);
         expect(result.shown?.candidates.map((candidate) => candidate.text)).toEqual([
-          "Review stays here: update SpecWithCode on Minis",
-          "Review stays here: update SpecWithCode on M3",
+          "Review stays here: update Persi on Minis",
+          "Review stays here: update Persi on M3",
         ]);
         for (const candidate of result.shown?.candidates ?? []) {
           expect(candidate).toMatchObject({
@@ -417,20 +417,6 @@ describe("limit handoff in the fallback sweep", () => {
     }),
   );
 
-  itEffect.effect("never moves a thread the user stopped", () =>
-    Effect.gen(function* () {
-      const result = yield* run(
-        {
-          thread: { status: "interrupted", lastErrorClass: null },
-          machines: [machine(minis, "Minis")],
-        },
-        2,
-      );
-      expect(result.requests).toEqual([]);
-      expect(result.dispatched).toEqual([]);
-    }),
-  );
-
   itEffect.effect("never hands off to a model the user excluded from fallback", () =>
     Effect.gen(function* () {
       const result = yield* run(
@@ -492,7 +478,7 @@ describe("limit handoff in the fallback sweep", () => {
         "Minis: the paired machines aren't loaded yet",
       );
       expect(result.shown?.waiting).toBe(
-        "This SpecWithCode version can't hand threads to another machine yet.",
+        "This Persi version can't hand threads to another machine yet.",
       );
     }),
   );

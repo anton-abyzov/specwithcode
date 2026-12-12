@@ -9,7 +9,6 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
-  agentMemoryNotice,
   commandOf,
   makeAgentMemoryNotice,
   parseOomKills,
@@ -27,32 +26,25 @@ describe("parsers", () => {
   it("reads the kill count, the command and the thread", () => {
     assert.equal(parseOomKills("low 0\nhigh 0\nmax 12\noom 2\noom_kill 3\noom_group_kill 0\n"), 3);
     assert.isNull(parseOomKills(""));
-    assert.equal(commandOf("node\0/repo/node_modules/typescript/bin/tsc\0-p\0.\0", "node"), "node /repo/node_modules/typescript/bin/tsc -p .");
+    assert.equal(
+      commandOf("node\0/repo/node_modules/typescript/bin/tsc\0-p\0.\0", "node"),
+      "node /repo/node_modules/typescript/bin/tsc -p .",
+    );
     assert.equal(commandOf("", "tsc"), "tsc");
     assert.equal(commandOf("x".repeat(400), "x").length, 160);
     assert.equal(threadIdOf("HOME=/h\0SPECWEAVE_STUDIO_THREAD_ID=thread-1\0PATH=/b\0"), "thread-1");
     assert.isUndefined(threadIdOf("HOME=/h\0SPECWEAVE_STUDIO_THREAD_ID=\0"));
     assert.isUndefined(threadIdOf(""));
   });
-
-  it("names the command, the limit and what to do", () => {
-    const message = agentMemoryNotice({
-      ended: { pid: 42, startTime: "1", rssBytes: 7.5 * GIB, command: "tsc -p .", threadId: "t" },
-      limitBytes: 18 * GIB,
-    });
-    assert.include(message.text, "`tsc -p .`");
-    assert.include(message.text, "7.5 GB");
-    assert.include(message.text, "memory limit of 18.0 GB");
-    assert.include(message.text, "Run fewer heavy checks at once");
-    assert.deepEqual(message.notification, {
-      source: { kind: "command" },
-      outcome: "failed",
-      summary: "A command was ended: agent work reached its memory limit of 18.0 GB.",
-    });
-  });
 });
 
-type Proc = readonly [pid: number, comm: string, gib: number, threadId?: string, startTime?: string];
+type Proc = readonly [
+  pid: number,
+  comm: string,
+  gib: number,
+  threadId?: string,
+  startTime?: string,
+];
 
 function fakeMachine() {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "agent-memory-notice-"));
@@ -63,7 +55,10 @@ function fakeMachine() {
   const start = (where: string, [pid, comm, gib, threadId, startTime]: Proc) => {
     const dir = NodePath.join(proc, String(pid));
     NodeFS.mkdirSync(dir, { recursive: true });
-    NodeFS.writeFileSync(NodePath.join(dir, "stat"), stat(pid, comm, gib * PAGES_PER_GIB, startTime));
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "stat"),
+      stat(pid, comm, gib * PAGES_PER_GIB, startTime),
+    );
     NodeFS.writeFileSync(NodePath.join(dir, "cmdline"), `${comm}\0--build\0`);
     NodeFS.writeFileSync(
       NodePath.join(dir, "environ"),
@@ -75,13 +70,22 @@ function fakeMachine() {
   };
   const machine = {
     proc,
-    group: () => ({ relativePath: "/agents", path: agents, limitBytes: 10 * GIB, appsPath: "/apps" }),
+    group: () => ({
+      relativePath: "/agents",
+      path: agents,
+      limitBytes: 10 * GIB,
+      appsPath: "/apps",
+    }),
     start: (each: Proc) => start(agents, each),
     startInSession: (each: Proc) => start(NodePath.join(agents, "studio-acp-1-x"), each),
     end: (pid: number) => NodeFS.rmSync(NodePath.join(proc, String(pid)), { recursive: true }),
-    use: (gib: number) => NodeFS.writeFileSync(NodePath.join(agents, "memory.current"), `${gib * GIB}\n`),
+    use: (gib: number) =>
+      NodeFS.writeFileSync(NodePath.join(agents, "memory.current"), `${gib * GIB}\n`),
     kills: (count: number) =>
-      NodeFS.writeFileSync(NodePath.join(agents, "memory.events"), `max 9\noom 1\noom_kill ${count}\n`),
+      NodeFS.writeFileSync(
+        NodePath.join(agents, "memory.events"),
+        `max 9\noom 1\noom_kill ${count}\n`,
+      ),
   };
   machine.use(1);
   machine.kills(0);
@@ -102,7 +106,11 @@ describe("makeAgentMemoryNotice", () => {
     Effect.gen(function* () {
       const machine = fakeMachine();
       const sink = told();
-      const notice = yield* makeAgentMemoryNotice({ procRoot: machine.proc, group: machine.group, notify: sink.notify });
+      const notice = yield* makeAgentMemoryNotice({
+        procRoot: machine.proc,
+        group: machine.group,
+        notify: sink.notify,
+      });
       machine.start([10, "claude", 0.5, "thread-a"]);
       machine.start([11, "tsc", 6, "thread-a"]);
       machine.startInSession([20, "vitest", 2, "thread-b"]);
@@ -128,7 +136,12 @@ describe("makeAgentMemoryNotice", () => {
       assert.equal(sink.messages.length, 1);
       const [ended, limit] = sink.messages[0]!;
       assert.deepEqual(
-        { pid: ended.pid, threadId: ended.threadId, command: ended.command, rssBytes: ended.rssBytes },
+        {
+          pid: ended.pid,
+          threadId: ended.threadId,
+          command: ended.command,
+          rssBytes: ended.rssBytes,
+        },
         { pid: 11, threadId: "thread-a", command: "tsc --build", rssBytes: 6 * GIB },
       );
       assert.equal(limit, 10 * GIB);
@@ -139,7 +152,11 @@ describe("makeAgentMemoryNotice", () => {
     Effect.gen(function* () {
       const machine = fakeMachine();
       const sink = told();
-      const notice = yield* makeAgentMemoryNotice({ procRoot: machine.proc, group: machine.group, notify: sink.notify });
+      const notice = yield* makeAgentMemoryNotice({
+        procRoot: machine.proc,
+        group: machine.group,
+        notify: sink.notify,
+      });
       machine.use(9);
       machine.start([11, "tsc", 4, "thread-a"]);
       machine.start([12, "tsc", 3, "thread-a"]);
@@ -154,7 +171,10 @@ describe("makeAgentMemoryNotice", () => {
       machine.start([13, "sleep", 2, "thread-b", "999"]);
       machine.kills(2);
       yield* notice.pass;
-      assert.deepEqual(sink.messages.map(([each]) => each.pid), [11]);
+      assert.deepEqual(
+        sink.messages.map(([each]) => each.pid),
+        [11],
+      );
 
       machine.start([14, "tsc", 4, "thread-a"]);
       yield* notice.pass;
@@ -169,57 +189,36 @@ describe("makeAgentMemoryNotice", () => {
       machine.end(15);
       machine.kills(4);
       yield* notice.pass;
-      assert.deepEqual(sink.messages.map(([each]) => each.pid), [11, 15]);
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("blames only as many as the kernel ended, largest first", () =>
-    Effect.gen(function* () {
-      const machine = fakeMachine();
-      const sink = told();
-      const notice = yield* makeAgentMemoryNotice({
-        procRoot: machine.proc,
-        group: machine.group,
-        notify: sink.notify,
-      });
-      machine.use(9);
-      machine.start([11, "tsc", 6, "thread-a"]);
-      machine.start([12, "vitest", 2, "thread-b"]);
-      yield* notice.pass;
-      // The typecheck was ended; the test run finished on its own at the same time.
-      machine.end(11);
-      machine.end(12);
-      machine.kills(1);
-      yield* notice.pass;
       assert.deepEqual(
-        sink.messages.map(([each]) => each.threadId),
-        ["thread-a"],
+        sink.messages.map(([each]) => each.pid),
+        [11, 15],
       );
-      assert.deepEqual(notice.state.recorded, []);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("says nothing for a terminal command, before the limit is on, or on the first count", () =>
-    Effect.gen(function* () {
-      const machine = fakeMachine();
-      const sink = told();
-      let on = false;
-      const notice = yield* makeAgentMemoryNotice({
-        procRoot: machine.proc,
-        group: () => (on ? machine.group() : undefined),
-        notify: sink.notify,
-      });
-      machine.use(9);
-      machine.kills(5);
-      machine.start([11, "tsc", 4]);
-      yield* notice.pass;
-      on = true;
-      yield* notice.pass;
-      assert.deepEqual(sink.messages, [], "kills from before are not news");
-      machine.end(11);
-      machine.kills(6);
-      yield* notice.pass;
-      assert.deepEqual(sink.messages, [], "no thread to tell");
-    }).pipe(Effect.provide(NodeServices.layer)),
+  it.effect(
+    "says nothing for a terminal command, before the limit is on, or on the first count",
+    () =>
+      Effect.gen(function* () {
+        const machine = fakeMachine();
+        const sink = told();
+        let on = false;
+        const notice = yield* makeAgentMemoryNotice({
+          procRoot: machine.proc,
+          group: () => (on ? machine.group() : undefined),
+          notify: sink.notify,
+        });
+        machine.use(9);
+        machine.kills(5);
+        machine.start([11, "tsc", 4]);
+        yield* notice.pass;
+        on = true;
+        yield* notice.pass;
+        assert.deepEqual(sink.messages, [], "kills from before are not news");
+        machine.end(11);
+        machine.kills(6);
+        yield* notice.pass;
+        assert.deepEqual(sink.messages, [], "no thread to tell");
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

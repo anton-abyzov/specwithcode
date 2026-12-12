@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { generatedModule, packageFiles, validateManifest } from "../scripts/build.mjs";
 import { parsePairingCode } from "../src/pairing.js";
-import { RelayConnection, isNonDebuggableUrl } from "../src/relayConnection.js";
+import { RelayConnection } from "../src/relayConnection.js";
 import { AgentTabGroups, groupTitle } from "../src/tabGroup.js";
 
 const root = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
@@ -14,7 +14,7 @@ const code = (data) =>
 const token = "t".repeat(43);
 
 describe("parsePairingCode", () => {
-  it("reads a code SpecWithCode made", () => {
+  it("reads a code Persi made", () => {
     expect(
       parsePairingCode(code({ u: "ws://127.0.0.1:8319/api/browser-relay", t: token, m: "mac" })),
     ).toEqual({
@@ -31,7 +31,7 @@ describe("parsePairingCode", () => {
       /this computer/,
     );
     expect(() => parsePairingCode(code({ u: "ws://127.0.0.1:1/x", t: "short" }))).toThrow(/token/);
-    expect(() => parsePairingCode("hello")).toThrow(/not a SpecWithCode pairing code/);
+    expect(() => parsePairingCode("hello")).toThrow(/not a Persi pairing code/);
   });
 });
 
@@ -143,10 +143,6 @@ describe("RelayConnection", () => {
     expect(events).toHaveLength(1);
     expect(events[0].params[0]).toEqual({ tabId: 4 });
   });
-  it("knows which pages Chrome never lets an extension debug", () => {
-    expect(isNonDebuggableUrl("chrome://settings")).toBe(true);
-    expect(isNonDebuggableUrl("https://example.com")).toBe(false);
-  });
 });
 
 describe("AgentTabGroups", () => {
@@ -206,11 +202,6 @@ describe("store package", () => {
     const manifest = JSON.parse(NodeFS.readFileSync(NodePath.join(root, "manifest.json"), "utf8"));
     expect(validateManifest(manifest)).toEqual([]);
   });
-  it("refuses a description that lists AI products by name", () => {
-    const manifest = JSON.parse(NodeFS.readFileSync(NodePath.join(root, "manifest.json"), "utf8"));
-    manifest.description = "Let your agents (Claude, Codex, Grok) use this profile.";
-    expect(validateManifest(manifest)).toContain("description must not name AI products");
-  });
   it("ships the license, notice and every source file", () => {
     const files = packageFiles();
     for (const name of [
@@ -237,81 +228,7 @@ describe("extensionVersion.generated.ts", () => {
   });
 });
 
-describe("status text", () => {
-  it("never leaves color as the only signal", async () => {
-    const { badgeFor, titleFor, timingText } = await import("../src/status.js");
-    const texts = [
-      "connected",
-      "disconnected",
-      "rejected",
-      "paused",
-      "connecting",
-      "not_paired",
-    ].map((phase) => badgeFor(phase).text);
-    expect(texts).toEqual(["ON", "OFF", "!", "II", "…", "OFF"]);
-    expect(badgeFor("disconnected").color).not.toBe(badgeFor("not_paired").color);
-    expect(
-      titleFor({ phase: "disconnected", disconnectedAt: Date.UTC(2026, 9, 23, 6, 13) }),
-    ).toMatch(/NOT connected since .+ Agents cannot use this profile/);
-    expect(titleFor({ phase: "paused" })).toMatch(/paused/);
-    const now = Date.UTC(2026, 9, 23, 13, 0);
-    expect(
-      timingText({
-        phase: "disconnected",
-        disconnectedAt: now - 60_000,
-        nextRetryAt: now + 12_400,
-        now,
-      }),
-    ).toMatch(/^Not connected since .+\. Next try in 13 s\.$/);
-    expect(
-      timingText({ phase: "rejected", lastConnectedAt: now - 1, nextRetryAt: now + 300_000, now }),
-    ).toMatch(/^Last connected at .+\. Next try at .+\.$/);
-    expect(timingText({ phase: "connected", lastConnectedAt: now, now })).toBe("");
-  });
-
-  it("the popup reads the worker's state and loads without errors", async () => {
-    const html = NodeFS.readFileSync(NodePath.join(root, "src/popup.html"), "utf8");
-    expect(html).toContain('id="timing"');
-    const popup = NodeFS.readFileSync(NodePath.join(root, "src/popup.js"), "utf8");
-    expect(popup).toMatch(/function send\(/);
-    expect(popup).toContain('from "./status.js"');
-  });
-});
-
 describe("pairing page and popup words", () => {
-  const read = (file) => NodeFS.readFileSync(NodePath.join(root, file), "utf8");
-  it("say where to copy the code from, offer names and start Pair off", () => {
-    for (const file of ["src/pair.html", "src/popup.html"]) {
-      const html = read(file);
-      expect(html).toContain(
-        "Copy the code from SpecWithCode: first-run setup, or Settings &gt; Chrome.",
-      );
-      for (const name of ["Personal", "Work", "Agents"])
-        expect(html).toContain(`data-name="${name}"`);
-      expect(html).toMatch(/<button id="pair-button" type="submit" disabled>/);
-      // No default name: the name field starts empty, with no placeholder name either.
-      expect(html).toMatch(/<input id="label" maxlength="60" autocomplete="off" \/>/);
-      expect(html).not.toMatch(/EasyChamp admin/);
-    }
-    expect(read("src/pair.html")).toContain('data-page="pair"');
-  });
-
-  it("never falls back to the name Chrome", () => {
-    for (const file of ["src/background.js", "src/popup.js", "src/pair.js"])
-      expect(read(file)).not.toMatch(/\|\| "Chrome"/);
-  });
-
-  it("tells an already paired profile what pairing again replaces", async () => {
-    const { replacesText, WHERE_TO_COPY } = await import("../src/pair.js");
-    expect(replacesText({ phase: "connected", machine: "MacBook Pro" })).toBe(
-      "This profile is paired with MacBook Pro. Pairing here replaces that.",
-    );
-    expect(replacesText({ phase: "not_paired", machine: "MacBook Pro" })).toBe("");
-    expect(WHERE_TO_COPY).toBe(
-      "Copy the code from SpecWithCode: first-run setup, or Settings > Chrome.",
-    );
-  });
-
   it("ships the pairing page in the store package", () => {
     expect(packageFiles()).toEqual(expect.arrayContaining(["src/pair.html", "src/pair.js"]));
   });

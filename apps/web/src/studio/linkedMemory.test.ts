@@ -7,7 +7,7 @@ vi.mock("@specweave-studio/client-runtime/state/runtime", () => ({
 }));
 vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: null }));
 
-const { linkedMemory, linkedMemoryGroups, syncLinkedMemory } = await import("./linkedMemory");
+const { linkedMemoryGroups, syncLinkedMemory } = await import("./linkedMemory");
 const { drivenPairs } = await import("./serverLinkedSync");
 type Member = Parameters<typeof syncLinkedMemory>[0][number][number];
 
@@ -143,13 +143,6 @@ function pagingMachines(
 }
 
 describe("linked memory sync", () => {
-  it("uses the two linked-memory RPC methods", () => {
-    expect(linkedMemory).toEqual({
-      export: "projectLink.memoryExport",
-      merge: "projectLink.memoryMerge",
-    });
-  });
-
   it("groups ready copies of one linked project that sit on two or more machines", () => {
     const groups = linkedMemoryGroups(
       [
@@ -193,7 +186,7 @@ describe("linked memory sync", () => {
     expect(groups.map((group) => group.map((entry) => entry.projectId))).toEqual([
       ["kept", "joined"],
     ]);
-    // The pairs the window would ask the servers about hold no Percy seat either.
+    // The pairs the window would ask the servers about hold no Persi seat either.
     expect(
       drivenPairs(groups, "memory").flatMap((pair) => [pair.driver.projectId, pair.peer.projectId]),
     ).toEqual(["kept", "joined"]);

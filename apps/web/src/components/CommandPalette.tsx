@@ -62,6 +62,7 @@ import {
   PERSONAL_ASSISTANT_LABEL,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
@@ -75,7 +76,6 @@ import {
   CheckIcon,
   ChevronRightIcon,
   FileSearchIcon,
-  ConciergeBellIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
@@ -101,6 +101,7 @@ import {
 } from "lucide-react";
 import { requestAway } from "../studio/awayRequest";
 import { requestHandOffMachine } from "./handoff/HandOffMachineDialog";
+import { PersiGlyph } from "./PersiGlyph";
 import { useModsStore } from "../mods/modsStore";
 import {
   useCallback,
@@ -205,6 +206,18 @@ import {
   waitForProject,
 } from "../state/entities";
 import { useThreadSearch } from "../state/queries";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "./FinderDictation";
+import {
+  applyMeaningRanks,
+  finderContentLookupQuery,
+  projectMemberKey,
+  rankProjectsByMeaning,
+  rankThreadsByMeaning,
+} from "./finderSearch";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import {
   ensureBrowseDirectoryPath,
@@ -982,7 +995,7 @@ function OpenCommandPaletteDialog(props: {
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
-  // A hidden personal assistant (Settings → General) is neither listed nor set up here.
+  // A hidden personal assistant (Settings → Persi) is neither listed nor set up here.
   const aideEnabled = useAideEnabled();
   const allProjects = useProjects();
   const projects = useMemo(
@@ -1041,7 +1054,7 @@ function OpenCommandPaletteDialog(props: {
     () => threadsVisibleWithAide(allThreads, allProjects, aideEnabled),
     [allThreads, allProjects, aideEnabled],
   );
-  // Commands on a thread of Percy's say "topic".
+  // Commands on a thread of Persi's say "topic".
   const threadWords = paneWords(
     activeThread != null &&
       allProjects.some(
@@ -1105,7 +1118,20 @@ function OpenCommandPaletteDialog(props: {
         .map((environment) => environment.environmentId),
     [environments],
   );
-  const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
+  // The "New thread in…" project picker: a project finder, so it takes voice and meaning too.
+  const isProjectPickerView =
+    currentView !== null &&
+    currentView.groups.length === 1 &&
+    currentView.groups[0]?.value === "projects";
+  // The root keeps its message search as before; the project picker asks
+  // only when the query has a meaningful word (related work for projects).
+  const threadSearchQuery = isActionsOnly
+    ? ""
+    : currentView === null
+      ? deferredQuery
+      : isProjectPickerView
+        ? finderContentLookupQuery(deferredQuery)
+        : "";
   const threadSearch = useThreadSearch(environmentIds, threadSearchQuery);
   const threadContentMatchByKey = useMemo(
     () =>
@@ -1187,7 +1213,10 @@ function OpenCommandPaletteDialog(props: {
     () =>
       projects
         .filter((project) => project.environmentId === newProjectEnvironmentId)
-        .map((project) => ({ workspaceRoot: project.workspaceRoot, title: project.title })),
+        .map((project) => ({
+          workspaceRoot: project.workspaceRoot,
+          title: projectDisplayTitle(project, project.title),
+        })),
     [projects, newProjectEnvironmentId],
   );
   const newProjectPlaces = useMemo(
@@ -1518,6 +1547,21 @@ function OpenCommandPaletteDialog(props: {
     newProjectFlow === null &&
     !isRemoteProjectCloneFlow &&
     (isBrowsing || currentView?.addFolder === true);
+  // Voice search lives on the palette's own search: not in submenus, forms or folder paths.
+  const paletteSearchesByVoice =
+    (currentView === null ||
+      (currentView.groups.length === 1 && currentView.groups[0]?.value === "projects")) &&
+    newProjectFlow === null &&
+    addProjectCloneFlow === null &&
+    !isAddFolder &&
+    !isActionsOnly;
+  const paletteInputRef = useRef<HTMLInputElement | null>(null);
+  const paletteDictation = useFinderDictation({
+    inputRef: paletteInputRef,
+    onChange: (value) => handleQueryChange(value),
+    open: paletteSearchesByVoice,
+    scope: "command-palette-search",
+  });
   const getAddProjectInitialQueryForEnvironment = useCallback(
     (environmentId: EnvironmentId | null): string => {
       const environment = environments.find(
@@ -1545,7 +1589,10 @@ function OpenCommandPaletteDialog(props: {
     [projects],
   );
   const projectTitleById = useMemo(
-    () => new Map<ProjectId, string>(projects.map((project) => [project.id, project.title])),
+    () =>
+      new Map<ProjectId, string>(
+        projects.map((project) => [project.id, projectDisplayTitle(project, project.title)]),
+      ),
     [projects],
   );
 
@@ -1904,6 +1951,49 @@ function OpenCommandPaletteDialog(props: {
     ],
   );
   const recentThreadItems = allThreadItems.slice(0, RECENT_THREAD_LIMIT);
+  // Typed and spoken queries alike: threads and projects the query reaches by
+  // meaning are listed after word matches, server content matches in server order.
+  const meaningThreadItems = useMemo(() => {
+    if (threadSearchQuery.trim().length < 2) return allThreadItems;
+    const ranked = rankThreadsByMeaning({
+      threads,
+      query: threadSearchQuery,
+      contentMatches: threadSearch.matches,
+    });
+    return applyMeaningRanks(
+      allThreadItems,
+      ranked.map((thread) => `thread:${thread.id}`),
+    );
+  }, [allThreadItems, threadSearch.matches, threadSearchQuery, threads]);
+  const rankProjectsForQuery = useCallback(
+    (prefix: string) => {
+      if (threadSearchQuery.trim().length < 2) return [];
+      return rankProjectsByMeaning({
+        projects: listedPickerProjects,
+        query: threadSearchQuery,
+        name: (project) => project.displayName,
+        memberKeys: (project) =>
+          (
+            projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`)
+              ?.memberProjects ?? [project]
+          ).map((member) => projectMemberKey(member.environmentId, member.id)),
+        contentMatches: threadSearch.matches,
+        // "yesterday", "last week": projects with a thread active then, server or not.
+        threads,
+      }).map((project) => `${prefix}:${project.environmentId}:${project.id}`);
+    },
+    [
+      listedPickerProjects,
+      projectGroupByTargetKey,
+      threadSearch.matches,
+      threadSearchQuery,
+      threads,
+    ],
+  );
+  const meaningProjectItems = useMemo(
+    () => applyMeaningRanks(projectSearchItems, rankProjectsForQuery("project")),
+    [projectSearchItems, rankProjectsForQuery],
+  );
 
   const pushPaletteView = useCallback(
     (view: CommandPaletteView): void => {
@@ -2068,7 +2158,7 @@ function OpenCommandPaletteDialog(props: {
       pushPaletteView({
         addonIcon:
           kind === "personal" ? (
-            <ConciergeBellIcon className={ADDON_ICON_CLASS} />
+            <PersiGlyph tone="gold" className={ADDON_ICON_CLASS} />
           ) : (
             <FolderGit2Icon className={ADDON_ICON_CLASS} />
           ),
@@ -2232,7 +2322,7 @@ function OpenCommandPaletteDialog(props: {
   const newProjectEnvironmentOptions = addProjectEnvironmentOptions.filter(
     (option) => option.isConnected && newProjectsRootFor(option.environmentId) !== null,
   );
-  // Each machine saves its own Percy switch and they can disagree, so Set up is
+  // Each machine saves its own Persi switch and they can disagree, so Set up is
   // gated by the target machine's own settings, not only this device's.
   const aideEnabledOnMachine = (environmentId: EnvironmentId): boolean =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
@@ -2331,7 +2421,7 @@ function OpenCommandPaletteDialog(props: {
   const openNewProjectFlow = (kind: NewProjectKind = "code") => {
     if (kind === "personal" && !aideEnabled) return;
     if (kind === "personal") {
-      // Open or make this machine's seat of Percy, even from another machine's
+      // Open or make this machine's seat of Persi, even from another machine's
       // project, and only then the one in context.
       const connected = addProjectEnvironmentOptions.filter((option) => option.isConnected);
       const step = personalAssistantSetupStep({
@@ -2353,11 +2443,11 @@ function OpenCommandPaletteDialog(props: {
         return;
       }
       pushPaletteView({
-        addonIcon: <ConciergeBellIcon className={ADDON_ICON_CLASS} />,
+        addonIcon: <PersiGlyph tone="gold" className={ADDON_ICON_CLASS} />,
         groups: [
           {
             value: "assistant-choose-machine",
-            label: "Choose the machine to open Percy on",
+            label: "Choose the machine to open Persi on",
             items: addProjectEnvironmentOptions.map((option) => {
               const assistant = findMachineAssistant(projects, option.environmentId);
               const offered = machineOffersPersonalAssistant(option.environmentId);
@@ -2374,7 +2464,7 @@ function OpenCommandPaletteDialog(props: {
                 disabled: item.disabled || !offered,
                 description: option.isConnected
                   ? assistant
-                    ? `Open ${assistant.title}`
+                    ? `Open ${projectDisplayTitle(assistant)}`
                     : offered
                       ? "Set up its assistant"
                       : "Personal assistant is turned off on this machine"
@@ -2709,19 +2799,27 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
-  // Each machine's own Percy is one go-to entry of its own, never a project row.
+  // Each machine's own Persi is one go-to entry of its own, never a project row.
   const paletteAssistantList = paletteAssistants(projects, primaryEnvironmentId);
   const assistantItems: CommandPaletteActionItem[] = paletteAssistantList.map((assistant) => ({
     kind: "action",
     value: `assistant:${assistant.environmentId}:${assistant.id}`,
-    searchTerms: [assistant.title, "percy", "aide", "personal assistant", "assistant", "topics"],
-    title: assistantDisplayTitle(
+    searchTerms: [
       assistant.title,
+      "persi",
+      "percy",
+      "aide",
+      "personal assistant",
+      "assistant",
+      "topics",
+    ],
+    title: assistantDisplayTitle(
+      projectDisplayTitle(assistant),
       environmentLabelById.get(assistant.environmentId),
       environments.length,
     ),
     description: PERSONAL_ASSISTANT_LABEL,
-    icon: <ConciergeBellIcon className={ITEM_ICON_CLASS} />,
+    icon: <PersiGlyph tone="gold" className={ITEM_ICON_CLASS} />,
     run: async () => {
       openMachineAssistant(assistant);
     },
@@ -2748,7 +2846,7 @@ function OpenCommandPaletteDialog(props: {
       ],
       title: PERSONAL_ASSISTANT_LABEL,
       description: tx(PERSONAL_ASSISTANT_SHARED_LINE),
-      icon: <ConciergeBellIcon className={ITEM_ICON_CLASS} />,
+      icon: <PersiGlyph tone="gold" className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
         openNewProjectFlow("personal");
@@ -3394,6 +3492,10 @@ function OpenCommandPaletteDialog(props: {
         ...(item.secondary ? { secondary: true } : {}),
         icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
+          if (item.systemSettingsPane !== undefined) {
+            await readLocalApi()?.shell.openSystemSettings(item.systemSettingsPane);
+            return;
+          }
           await navigate({
             to: item.to,
             hash: item.targetId ?? item.id,
@@ -3465,31 +3567,40 @@ function OpenCommandPaletteDialog(props: {
             })),
           },
         ]
-      : currentView?.groups[0]?.value === WHITEBOARD_PICKER_GROUP
-        ? whiteboardPickerGroups
-        : currentView?.groups[0]?.value === "themes"
-          ? changeThemeItem.groups
-          : currentView?.groups[0]?.value === "appearance"
-            ? changeAppearanceItem.groups
-            : (currentView?.groups ??
-              (deferredQuery.trim() === "" || whiteboardItems.length === 0
-                ? rootGroups
-                : [
-                    ...rootGroups,
-                    {
-                      value: WHITEBOARD_SEARCH_GROUP,
-                      label: "Whiteboards",
-                      items: whiteboardItems,
-                    },
-                  ]));
+      : isProjectPickerView && currentView
+        ? currentView.groups.map((group) => ({
+            ...group,
+            items: applyMeaningRanks(
+              group.items as ReadonlyArray<CommandPaletteActionItem>,
+              rankProjectsForQuery("new-thread-in"),
+            ),
+          }))
+        : currentView?.groups[0]?.value === WHITEBOARD_PICKER_GROUP
+          ? whiteboardPickerGroups
+          : currentView?.groups[0]?.value === "themes"
+            ? changeThemeItem.groups
+            : currentView?.groups[0]?.value === "appearance"
+              ? changeAppearanceItem.groups
+              : (currentView?.groups ??
+                (deferredQuery.trim() === "" || whiteboardItems.length === 0
+                  ? rootGroups
+                  : [
+                      ...rootGroups,
+                      {
+                        value: WHITEBOARD_SEARCH_GROUP,
+                        label: "Whiteboards",
+                        items: whiteboardItems,
+                      },
+                    ]));
 
   const filteredGroups = limitGroupItems(
     filterCommandPaletteGroups({
       activeGroups,
       query: deferredQuery,
       isInSubmenu: currentView !== null,
-      projectSearchItems: projectSearchItems,
+      projectSearchItems: meaningProjectItems,
       settingsSearchItems,
+      settingsSearchPreFiltered: true,
       threadSearchItems:
         linkedThreadSearch?.linkedThreads && deferredQuery === linkedThreadSearch.query
           ? buildLinkedThreadActionItems({
@@ -3503,7 +3614,7 @@ function OpenCommandPaletteDialog(props: {
                 });
               },
             })
-          : allThreadItems,
+          : meaningThreadItems,
     }),
     WHITEBOARD_SEARCH_GROUP,
     WHITEBOARD_SEARCH_LIMIT,
@@ -3732,7 +3843,7 @@ function OpenCommandPaletteDialog(props: {
       ? projects.filter(isPersonalAssistantProject).map((project) => ({
           icon: project.projectIcon,
           label: assistantDisplayTitle(
-            project.title,
+            projectDisplayTitle(project),
             environmentLabelById.get(project.environmentId),
             environmentLabelById.size,
           ),
@@ -4441,7 +4552,10 @@ function OpenCommandPaletteDialog(props: {
     () =>
       projects
         .filter((project) => project.environmentId === browseEnvironmentId)
-        .map((project) => ({ workspaceRoot: project.workspaceRoot, title: project.title })),
+        .map((project) => ({
+          workspaceRoot: project.workspaceRoot,
+          title: projectDisplayTitle(project, project.title),
+        })),
     [projects, browseEnvironmentId],
   );
   const addFolderProjectsFolder = browseEnvironment?.serverConfig?.suggestedProjectsRoot ?? null;
@@ -4497,7 +4611,13 @@ function OpenCommandPaletteDialog(props: {
   });
 
   const inputAccessory =
-    newProjectFlow !== null ? null : addProjectCloneFlow?.step === "repository" ? (
+    newProjectFlow !== null ? null : paletteSearchesByVoice ? (
+      <FinderDictationButton
+        dictation={paletteDictation}
+        label="threads, projects and commands"
+        className="absolute inset-e-2.5 top-1/2 -translate-y-1/2"
+      />
+    ) : addProjectCloneFlow?.step === "repository" ? (
       <Tooltip>
         <TooltipTrigger
           render={
@@ -4556,6 +4676,12 @@ function OpenCommandPaletteDialog(props: {
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
       footerActionLabel={footerActionLabel}
       inputAccessory={inputAccessory}
+      fieldRef={paletteInputRef}
+      inputStatus={
+        paletteSearchesByVoice ? (
+          <FinderDictationStatus dictation={paletteDictation} className="px-4" />
+        ) : null
+      }
       primaryAction={
         newProjectFlow !== null ? (
           <ProjectCreationAction
@@ -4578,11 +4704,13 @@ function OpenCommandPaletteDialog(props: {
         // The submit button is absolutely positioned over the field, so the
         // inner input must reserve enough room for the full action label.
         className:
-          addProjectCloneFlow?.step === "repository"
-            ? "*:data-[slot=autocomplete-input]:pe-32!"
-            : isAddFolder && inDesktopApp
-              ? "*:data-[slot=autocomplete-input]:pe-28!"
-              : undefined,
+          paletteSearchesByVoice && paletteDictation.available
+            ? "*:data-[slot=autocomplete-input]:pe-10!"
+            : addProjectCloneFlow?.step === "repository"
+              ? "*:data-[slot=autocomplete-input]:pe-32!"
+              : isAddFolder && inDesktopApp
+                ? "*:data-[slot=autocomplete-input]:pe-28!"
+                : undefined,
         placeholder: inputPlaceholder,
         ...(newProjectFlow !== null
           ? {

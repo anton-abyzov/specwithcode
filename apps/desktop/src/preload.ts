@@ -7,12 +7,14 @@ import type {
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewRecordingFrame,
   DesktopPreviewTabState,
+  DesktopQuickAskState,
   DesktopSnapShotEvent,
   DesktopThreadNotificationTarget,
 } from "@specweave-studio/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
+import { coalescedRead } from "./coalescedRead.ts";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -32,6 +34,28 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
     (id === undefined || typeof id === "string")
   );
 }
+
+// The renderer's connection poll reads the local environment list from several
+// modules in one pass, and each `sendSync` blocks its main thread. Callers within
+// a second share one read; a backend that becomes ready drops it at once.
+const LOCAL_ENVIRONMENT_BOOTSTRAPS_SHARE_MS = 1_000;
+const localEnvironmentBootstraps = coalescedRead({
+  read: (): ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]> => {
+    const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
+    return Array.isArray(result)
+      ? (result as ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>)
+      : [];
+  },
+  windowMs: LOCAL_ENVIRONMENT_BOOTSTRAPS_SHARE_MS,
+  now: () => performance.now(),
+});
+ipcRenderer.on(IpcChannels.BACKEND_READY_CHANNEL, () => localEnvironmentBootstraps.clear());
+// Changing this setting relaunches the app, so one read lasts the window's life.
+const localEnvironmentEnabled = coalescedRead({
+  read: () => ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+  windowMs: Number.POSITIVE_INFINITY,
+  now: () => 0,
+});
 
 // Every state the main process may send; a new one must be added here to pass.
 const CONNECT_SIGN_IN_STATES = {
@@ -62,13 +86,15 @@ try {
 // oxlint-disable-next-line studio/no-global-process-runtime -- Electron exposes the client platform in its sandboxed preload process.
 const clientPlatform = process.platform;
 // Set by the shell when it creates the window (DESKTOP_WINDOW_ROLE_ARGUMENT).
-const windowRole = process.argv.includes("--studio-window-role=artifact-app")
-  ? "artifact-app"
-  : process.argv.includes("--studio-window-role=screen-viewer")
-    ? "screen-viewer"
-    : process.argv.includes("--studio-window-role=project")
-      ? "project"
-      : "main";
+const windowRole = process.argv.includes("--studio-window-role=quick-ask")
+  ? "quick-ask"
+  : process.argv.includes("--studio-window-role=artifact-app")
+    ? "artifact-app"
+    : process.argv.includes("--studio-window-role=screen-viewer")
+      ? "screen-viewer"
+      : process.argv.includes("--studio-window-role=project")
+        ? "project"
+        : "main";
 // The project a project window was opened for (DESKTOP_WINDOW_PROJECT_ARGUMENT).
 const WINDOW_PROJECT_ARGUMENT = "--studio-window-project=";
 const windowProjectKey = (() => {
@@ -344,11 +370,22 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.ARTIFACT_APP_UNINSTALL_REQUEST_CHANNEL, handler);
   },
   startFileDrag: (path) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, { path }),
+  takeOpenRequests: () => ipcRenderer.invoke(IpcChannels.TAKE_OPEN_REQUESTS_CHANNEL, undefined),
+  onOpenRequest: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.OPEN_REQUEST_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.OPEN_REQUEST_CHANNEL, handler);
+  },
   printDocumentPdf: (input) => ipcRenderer.invoke(IpcChannels.PRINT_DOCUMENT_PDF_CHANNEL, input),
   onNotificationBadgeClear: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
+  },
+  onFrameEscape: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.FRAME_ESCAPE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.FRAME_ESCAPE_CHANNEL, handler);
   },
   onTrackpadScrollEnd: (listener) => {
     const handler = () => listener();
@@ -359,19 +396,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
     return typeof result === "string" ? result : null;
   },
-  getLocalEnvironmentBootstraps: () => {
-    const result = ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_BOOTSTRAPS_CHANNEL);
-    if (!Array.isArray(result)) {
-      return [];
-    }
-    return result as ReturnType<DesktopBridge["getLocalEnvironmentBootstraps"]>;
-  },
+  getLocalEnvironmentBootstraps: () => localEnvironmentBootstraps.get(),
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
-  getLocalEnvironmentEnabled: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+  getLocalEnvironmentEnabled: () => localEnvironmentEnabled.get(),
   setLocalEnvironmentEnabled: (enabled) =>
-    ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
+    ipcRenderer
+      .invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled)
+      .finally(() => localEnvironmentEnabled.clear()),
   ownsBundledService: () => ipcRenderer.invoke(IpcChannels.GET_OWNS_BUNDLED_SERVICE_CHANNEL),
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
@@ -395,6 +427,29 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.CHECK_SNAP_SHOT_SHORTCUT_CHANNEL, shortcut),
   setSnapShotShortcutSuppressed: (suppressed) =>
     ipcRenderer.invoke(IpcChannels.SET_SNAP_SHOT_SHORTCUT_SUPPRESSED_CHANNEL, suppressed),
+  getQuickAskState: () => ipcRenderer.invoke(IpcChannels.GET_QUICK_ASK_STATE_CHANNEL),
+  checkQuickAskShortcut: (shortcut) =>
+    ipcRenderer.invoke(IpcChannels.CHECK_QUICK_ASK_SHORTCUT_CHANNEL, shortcut),
+  showQuickAsk: () => ipcRenderer.invoke(IpcChannels.SHOW_QUICK_ASK_CHANNEL),
+  hideQuickAsk: () => ipcRenderer.invoke(IpcChannels.HIDE_QUICK_ASK_CHANNEL),
+  setQuickAskExpanded: (expanded) =>
+    ipcRenderer.invoke(IpcChannels.SET_QUICK_ASK_EXPANDED_CHANNEL, expanded),
+  setQuickAskHeld: (held) => ipcRenderer.invoke(IpcChannels.SET_QUICK_ASK_HELD_CHANNEL, held),
+  openQuickAskInApp: (target) =>
+    ipcRenderer.invoke(IpcChannels.OPEN_QUICK_ASK_IN_APP_CHANNEL, target),
+  onQuickAskShown: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.QUICK_ASK_SHOWN_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.QUICK_ASK_SHOWN_CHANNEL, handler);
+  },
+  onQuickAskStateChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state !== "object" || state === null) return;
+      listener(state as DesktopQuickAskState);
+    };
+    ipcRenderer.on(IpcChannels.QUICK_ASK_STATE_CHANGED_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.QUICK_ASK_STATE_CHANGED_CHANNEL, handler);
+  },
   listPendingSnapShots: () => ipcRenderer.invoke(IpcChannels.LIST_PENDING_SNAP_SHOTS_CHANNEL),
   readSnapShot: (id) => ipcRenderer.invoke(IpcChannels.READ_SNAP_SHOT_CHANNEL, id),
   setSnapShotAnimationDestination: (destination) =>

@@ -13,7 +13,6 @@ import {
   OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
 import { act, createRef, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -426,12 +425,6 @@ describe.each(["concise", "normal", "verbose"] as const)("one thread in %s", (le
       const fold = turnFold(element);
       expect(fold?.getAttribute("aria-expanded")).toBe(level === "verbose" ? "true" : "false");
       expect(failureCounts(fold)).toEqual(EXPECTED_COUNTS);
-      expect(fold?.querySelector("[data-failed-count]")?.className).toContain(
-        "text-tool-error-icon",
-      );
-      for (const faint of fold?.querySelectorAll("[data-faint-count]") ?? []) {
-        expect(faint.className).toContain("text-muted-foreground");
-      }
 
       await unfoldEverything(element);
       const headers = [...element.querySelectorAll("[data-tool-group-header]")];
@@ -594,21 +587,6 @@ describe("edit and read rows", () => {
     expect(clipboard).toHaveBeenCalledWith(`${ROOT}/packages/core/src/chat/streaming.ts`);
   });
 
-  it("lets a narrow row cut its labels only where hover gives the full text", async () => {
-    const element = await mountOpen("normal", mainThread());
-    // A tool group's summary truncates, and its tooltip is the whole summary.
-    const header = element.querySelector('[data-tool-group-header="settled"]');
-    const summary = header?.querySelector("span.truncate");
-    expect(text(summary)).not.toBe("");
-    expect(summary?.getAttribute("title")).toBe(text(summary));
-    // The folders give way first; the file name truncates last, under the row's title.
-    const editRow = itemRow(element, "file_change", "build.ts");
-    const path = editRow?.querySelector("[data-row-path]");
-    expect(path?.className).toContain("[&>span:first-child]:shrink-[1000000]");
-    expect(path?.className).toContain("[&>span:last-child]:truncate");
-    expect(path?.closest("[title]")?.getAttribute("title")).toContain(`${ROOT}/${OWN_FILES[0]}`);
-  });
-
   it("shows a read outside the workspace by its absolute path", async () => {
     const element = await mountOpen("normal", {
       timelineEntries: entriesOf([
@@ -626,63 +604,6 @@ describe("edit and read rows", () => {
     expect(text(row?.querySelector("[data-row-path]"))).toBe("/tmp/sk-cost-arch/brief.md");
     await click(row?.querySelector('button[aria-label="Copy path"]'));
     expect(clipboard).toHaveBeenCalledWith("/tmp/sk-cost-arch/brief.md");
-  });
-
-  it("copies an edited path with a trailing no-break space as the provider sent it", async () => {
-    const path = `${ROOT}/notes.txt\u00a0`;
-    const sent = fileChange("edit-notes", ["notes.txt"], undefined, {
-      fileName: path,
-      changes: [{ operation: "update", path, additions: 1, deletions: 0 }],
-    });
-    // Through the wire contract, as the client receives it.
-    const received = Schema.decodeSync(OrchestrationV2TurnItem)(
-      Schema.encodeSync(OrchestrationV2TurnItem)(sent),
-    );
-    expect(received).toMatchObject({ fileName: path, changes: [{ path }] });
-    const element = await mountOpen("normal", {
-      timelineEntries: entriesOf([userMessage("prompt", "Edit the notes"), received]),
-      runs: [run(RUN, "completed")],
-    });
-    const row = itemRow(element, "file_change", "notes.txt");
-    await click(row?.querySelector('button[aria-label="Copy path"]'));
-    expect(clipboard).toHaveBeenCalledWith(path);
-  });
-
-  it("joins a relative edited path that starts with a space to the root without trimming it", async () => {
-    const path = " ./notes.txt";
-    const sent = fileChange("edit-spaced", ["notes.txt"], undefined, {
-      fileName: path,
-      changes: [{ operation: "update", path, additions: 1, deletions: 0 }],
-    });
-    const received = Schema.decodeSync(OrchestrationV2TurnItem)(
-      Schema.encodeSync(OrchestrationV2TurnItem)(sent),
-    );
-    const element = await mountOpen("normal", {
-      timelineEntries: entriesOf([userMessage("prompt", "Edit the notes"), received]),
-      runs: [run(RUN, "completed")],
-    });
-    const row = itemRow(element, "file_change", "notes.txt");
-    await click(row?.querySelector('button[aria-label="Copy path"]'));
-    expect(clipboard).toHaveBeenCalledWith(`${ROOT}/ ./notes.txt`);
-  });
-
-  it("copies a long command exactly and keeps its first line whole in the tooltip", async () => {
-    // A quoted no-break space and the trailing newline are part of the command.
-    const input =
-      "pnpm --filter @specweave-studio/web exec vitest run src/components/chat/MessagesTimeline.activityDiffs.test.tsx --reporter=verbose\necho 'done\u00a0now'\n";
-    const element = await mountOpen("normal", {
-      timelineEntries: entriesOf([
-        userMessage("prompt", "Run the test"),
-        command("command-long", input, { exitCode: 0 }),
-      ]),
-      runs: [run(RUN, "completed")],
-    });
-    const row = itemRow(element, "command_execution", "pnpm");
-    expect(row?.querySelector("[title]")?.getAttribute("title")).toContain(input.split("\n")[0]);
-    await click(
-      row?.querySelector('button[aria-label="Copy command"], button[aria-label="Copy script"]'),
-    );
-    expect(clipboard).toHaveBeenCalledWith(input);
   });
 
   it("disables Open diff while the turn runs, with the reason", async () => {

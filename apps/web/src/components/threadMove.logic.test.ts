@@ -72,7 +72,7 @@ describe("threadMoveBlockedReason", () => {
     ).toBe('Already moved to "Audit".');
   });
 
-  it("keeps a Percy topic in Percy", () => {
+  it("keeps a Persi topic in Persi", () => {
     expect(
       threadMoveBlockedReason(thread(), { id: specweave, workspaceSettings: { kind: "personal" } }),
     ).toBe(ASSISTANT_TOPIC_STAYS);
@@ -98,7 +98,7 @@ describe("threadMoveTargets", () => {
     ).toEqual([easychamp]);
   });
 
-  it("never offers Percy, and moves none of Percy's topics", () => {
+  it("never offers Persi, and moves none of Persi's topics", () => {
     const aide = ProjectId.make("project-aide");
     const projects = [
       { environmentId: here, id: specweave, workspaceRoot: "/repos/specweave" },
@@ -382,13 +382,5 @@ describe("threadMoveTargetLabels", () => {
     const own = localOnly("specweave-m1", "/Users/b/specweave", m1);
     const labels = threadMoveTargetLabels([own], [sharedHere, own]);
     expect(labels.get(own.id)).toEqual({ title: "specweave", hint: "this machine only" });
-  });
-
-  it("leaves unique names alone", () => {
-    const other = { environmentId: here, id: easychamp, title: "EasyChamp" };
-    expect(threadMoveTargetLabels([other], [other]).get(easychamp)).toEqual({
-      title: "EasyChamp",
-      hint: null,
-    });
   });
 });

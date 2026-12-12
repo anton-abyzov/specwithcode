@@ -57,6 +57,12 @@ async function systemPromptFor(env: Record<string, string> = {}): Promise<string
 }
 
 describe("Pi response style", () => {
+  it("carries the cloud-resources rule with and without the Persi tools (1679)", async () => {
+    const { STUDIO_CLOUD_RESOURCES_INSTRUCTIONS } =
+      await import("../../provider/RuntimeInstructions.ts");
+    assert.include(await systemPromptFor(), STUDIO_CLOUD_RESOURCES_INSTRUCTIONS);
+  });
+
   it("adds the concise style by default and the detailed one when chosen, even without MCP", async () => {
     const concise = await systemPromptFor();
     assert.isTrue(concise.startsWith("PI_BASE\n\n"));

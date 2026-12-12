@@ -46,6 +46,25 @@ export function FolderCopyWatchers() {
   const activities = useCopyActivities();
   // A copy running with its dialog closed keeps a progress toast, like an update does.
   useEffect(() => syncCopyToasts(activities, watches), [activities, watches]);
+  useEffect(() => {
+    for (const pointer of pendingPointers())
+      watchCopy({
+        ...pointer,
+        machineLabel: (environmentId) => environmentId,
+        sourceLabel: "this machine",
+        restored: true,
+      });
+  }, []);
+
+  // Keep the always-mounted sidebar out of the project and provider
+  // subscriptions until a copy actually needs them.
+  return watches.size === 0 ? null : <ActiveCopyWatchers watches={watches} />;
+}
+
+function ActiveCopyWatchers({ watches }: { readonly watches: ReturnType<typeof useCopyWatches> }) {
+  // Separately memoized callbacks can retain one another's older render
+  // scopes, including every previous machine configuration.
+  "use no memo";
   const { environments } = useNamedEnvironments();
   const projects = useProjects();
   // A restored watch has no dialog's name for its project; the project list has it.
@@ -63,16 +82,6 @@ export function FolderCopyWatchers() {
   };
   const label = (environmentId: string) =>
     environments.find((item) => item.environmentId === environmentId)?.label ?? "the other machine";
-
-  useEffect(() => {
-    for (const pointer of pendingPointers())
-      watchCopy({
-        ...pointer,
-        machineLabel: (environmentId) => environmentId,
-        sourceLabel: "this machine",
-        restored: true,
-      });
-  }, []);
 
   return (
     <>

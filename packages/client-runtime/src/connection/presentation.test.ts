@@ -15,12 +15,10 @@ import {
   type SupervisorConnectionState,
 } from "./model.ts";
 import {
-  connectionCatalogDisplayUrl,
   environmentMcpUrl,
   environmentPublicMcpUrl,
   isLoopbackHttpBaseUrl,
   connectionStatusText,
-  connectionStatusTitle,
   presentEnvironmentConnection,
   presentConnectionState,
   settlingConnectionPresentation,
@@ -93,13 +91,13 @@ describe("connection presentation", () => {
     expect(connection.connectSignInRequired).toBeUndefined();
   });
 
-  it("says when a blocked connection needs a SpecWithCode Connect sign-in", () => {
+  it("says when a blocked connection needs a Persi Connect sign-in", () => {
     const connection = presentConnectionState(
       supervisorState({
         phase: "blocked",
         lastFailure: new ConnectionBlockedError({
           reason: "authentication",
-          detail: "Sign in to SpecWithCode Connect to connect this environment.",
+          detail: "Sign in to Persi Connect to connect this environment.",
           connectSignInRequired: true,
         }),
       }),
@@ -114,16 +112,12 @@ describe("connection presentation", () => {
         phase: "backoff",
         lastFailure: new ConnectionBlockedError({
           reason: "authentication",
-          detail: "Sign in to SpecWithCode Connect to connect this environment.",
+          detail: "Sign in to Persi Connect to connect this environment.",
           connectSignInRequired: true,
         }),
       }),
     );
     expect(connection.connectSignInRequired).toBeUndefined();
-  });
-
-  it("preserves profile display information without exposing credentials", () => {
-    expect(connectionCatalogDisplayUrl(ENTRY)).toBe("https://environment.example.test");
   });
 
   it("offers an MCP address only where an MCP client can sign in", () => {
@@ -298,40 +292,6 @@ describe("connection presentation", () => {
     });
   });
 
-  it("preserves the latest failure while the next attempt is active", () => {
-    expect(
-      presentEnvironmentConnection(
-        supervisorState({
-          phase: "connecting",
-          stage: "opening",
-          attempt: 2,
-          lastFailure: new ConnectionTransientError({
-            reason: "transport",
-            detail: "Relay connection timed out.",
-            traceId: "trace-retry",
-          }),
-        }),
-      ),
-    ).toEqual({
-      phase: "reconnecting",
-      error: "Relay connection timed out.",
-      traceId: "trace-retry",
-      cause: "not-answering",
-    });
-  });
-
-  it("combines reconnect progress with the latest failure", () => {
-    const connection = {
-      phase: "reconnecting",
-      error: "Relay request timed out.",
-      traceId: "trace-retry",
-    } as const;
-    expect(connectionStatusText(connection)).toBe(
-      "Failed to connect. Reconnecting... Reason: Relay request timed out.",
-    );
-    expect(connectionStatusTitle(connection)).toBe("Failed to connect. Reconnecting...");
-  });
-
   it("presents the supervisor's offline state without consulting shell state", () => {
     expect(
       presentEnvironmentConnection(
@@ -346,22 +306,6 @@ describe("connection presentation", () => {
       error: null,
       traceId: null,
       cause: "no-network",
-    });
-  });
-
-  it("presents a connected supervisor snapshot as connected", () => {
-    expect(
-      presentEnvironmentConnection(
-        supervisorState({
-          phase: "connected",
-          stage: null,
-          generation: 1,
-        }),
-      ),
-    ).toEqual({
-      phase: "connected",
-      error: null,
-      traceId: null,
     });
   });
 

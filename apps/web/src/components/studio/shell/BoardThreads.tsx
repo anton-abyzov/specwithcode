@@ -19,7 +19,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { useEnvironments } from "../../../state/environments";
 import { useMachineIdentities } from "../../../studio/machineIdentity";
 import { useMachineNicknames } from "../../../studio/machineNickname";
+import { boardThreadWait, type BoardWait } from "../../../studio/boardNeedsYou";
 import { BOARD_CARD_THREADS, boardThreadOrder } from "../../../studio/projectBoardModel";
+import { projectThreadGroup, threadAttentionNote } from "../../../studio/projectWorkspaceModel";
 import {
   THREAD_TONE_LABELS,
   threadStatusWord,
@@ -41,6 +43,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 export interface BoardThread {
   readonly thread: EnvironmentThreadShell;
   readonly tone: ThreadTone;
+  /** True when the Threads pane groups this thread in "Needs you". */
+  readonly needsYou?: boolean;
+  /** What it waits on the person for and how to resolve it; null when it waits for nothing. */
+  readonly wait?: BoardWait | null;
   /** "Working", "Needs you"…; null once resolved. */
   readonly status: string | null;
   readonly updatedAt: string;
@@ -289,6 +295,8 @@ export function useBoardThreads(input: {
       held.push({
         thread,
         tone: threadTone(thread, offline),
+        needsYou: projectThreadGroup(thread, offline) === "Needs you",
+        wait: boardThreadWait(thread, offline),
         status: threadStatusWord(
           thread,
           offline,
@@ -325,29 +333,52 @@ export function useBoardThreads(input: {
 }
 
 /** Where a thread runs, in its machine's color; "→ name" once it moved there. */
-export function BoardMachineMark({ thread }: { thread: BoardThread }) {
+export function BoardMachineMark({
+  thread,
+  selected = false,
+  onPickMachine,
+}: {
+  thread: BoardThread;
+  selected?: boolean | undefined;
+  onPickMachine?: ((machineId: string) => void) | undefined;
+}) {
   const { machine } = thread;
+  const shortLabel = machine.label.split(" → ").at(-1) ?? machine.label;
+  const tooltipText = onPickMachine
+    ? `${machine.description} — click to ${selected ? "clear filter" : `filter by ${shortLabel}`}`
+    : machine.description;
+  const trigger = onPickMachine ? (
+    <button
+      type="button"
+      className="sws-board-machine machine-mark"
+      data-machine-id={machine.executionMachineId}
+      data-machine-color={thread.color}
+      data-execution={machine.state}
+      data-moved={machine.moved || undefined}
+      aria-pressed={selected}
+      aria-label={tooltipText}
+      onClick={() => onPickMachine(machine.executionMachineId)}
+    />
+  ) : (
+    <span
+      className="sws-board-machine machine-mark"
+      data-machine-id={machine.executionMachineId}
+      data-machine-color={thread.color}
+      data-execution={machine.state}
+      data-moved={machine.moved || undefined}
+    />
+  );
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className="sws-board-machine machine-mark"
-            data-machine-id={machine.executionMachineId}
-            data-machine-color={thread.color}
-            data-execution={machine.state}
-            data-moved={machine.moved || undefined}
-          />
-        }
-      >
+      <TooltipTrigger render={trigger}>
         {machine.state === "unknown" ? <WifiOffIcon aria-hidden /> : <LaptopIcon aria-hidden />}
         <span className="sr-only">{machine.description}</span>
         <span aria-hidden>
           {machine.moved ? <span className="sws-board-machine-arrow">→ </span> : null}
-          {machine.label.split(" → ").at(-1)}
+          {shortLabel}
         </span>
       </TooltipTrigger>
-      <TooltipPopup side="bottom">{machine.description}</TooltipPopup>
+      <TooltipPopup side="bottom">{tooltipText}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -356,11 +387,17 @@ export function BoardMachineMark({ thread }: { thread: BoardThread }) {
 export function BoardThreadLines({
   threads,
   showMachine,
+  selectedMachine,
+  filterableMachines,
   onOpen,
+  onPickMachine,
 }: {
   threads: ReadonlyArray<BoardThread>;
   showMachine: boolean;
+  selectedMachine?: string | undefined;
+  filterableMachines?: ReadonlySet<string> | undefined;
   onOpen: (thread: EnvironmentThreadShell) => void;
+  onPickMachine?: ((machineId: string) => void) | undefined;
 }) {
   const [all, setAll] = useState(false);
   if (threads.length === 0) return null;
@@ -368,22 +405,84 @@ export function BoardThreadLines({
   const hidden = threads.length - shown.length;
   return (
     <ul className="sws-board-threads" aria-label="Threads on this increment">
-      {shown.map((entry) => (
-        <li key={`${entry.thread.environmentId}:${entry.thread.id}`}>
-          <button
-            type="button"
-            className="sws-board-thread"
-            data-tone={entry.tone}
-            aria-label={`Open thread ${entry.thread.title}, ${THREAD_TONE_LABELS[entry.tone]}`}
-            onClick={() => onOpen(entry.thread)}
-          >
-            <span className="sws-dot" data-tone={entry.tone} aria-hidden />
-            <span className="sws-board-thread-title">{entry.thread.title}</span>
-            {entry.status ? <span className="sws-board-thread-status">{entry.status}</span> : null}
-          </button>
-          {showMachine || entry.machine.moved ? <BoardMachineMark thread={entry} /> : null}
-        </li>
-      ))}
+      {shown.map((entry) => {
+        const statusDetail = (() => {
+          if (!entry.status) return THREAD_TONE_LABELS[entry.tone];
+          if (entry.status.startsWith("Answer needed")) {
+            const prompt = entry.thread.source?.pendingRuntimeRequest?.prompt
+              ?.replace(/\s+/gu, " ")
+              .trim();
+            return prompt ? `Answer needed · ${prompt}` : entry.status;
+          }
+          if (entry.status.startsWith("Reply needed")) {
+            const note = threadAttentionNote(entry.thread)?.trim();
+            return note ? `Reply needed · ${note}` : entry.status;
+          }
+          if (entry.status.startsWith("Queue held")) {
+            const note = threadAttentionNote(entry.thread)?.trim();
+            return note ? `Queue held · ${note}` : entry.status;
+          }
+          return entry.status;
+        })();
+        const tooltipParts = [entry.thread.title, statusDetail];
+        if (entry.boundTaskId) tooltipParts.push(`Task ${entry.boundTaskId}`);
+        tooltipParts.push(entry.machine.description);
+        const tooltipText = tooltipParts.join(" · ");
+        const canPickMachine =
+          onPickMachine !== undefined &&
+          (selectedMachine === entry.machine.executionMachineId ||
+            (entry.tone !== "resolved" &&
+              (filterableMachines === undefined ||
+                filterableMachines.has(entry.machine.executionMachineId))));
+        return (
+          <li key={`${entry.thread.environmentId}:${entry.thread.id}`}>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    className="sws-board-thread"
+                    data-tone={entry.tone}
+                    aria-label={`Open thread ${entry.thread.title}, ${THREAD_TONE_LABELS[entry.tone]}`}
+                    onClick={() => onOpen(entry.thread)}
+                  />
+                }
+              >
+                <span className="sws-board-thread-head">
+                  <span className="sws-dot" data-tone={entry.tone} aria-hidden />
+                  <span className="sws-board-thread-title">{entry.thread.title}</span>
+                </span>
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">{tooltipText}</TooltipPopup>
+            </Tooltip>
+            {showMachine || entry.machine.moved ? (
+              <BoardMachineMark
+                thread={entry}
+                selected={selectedMachine === entry.machine.executionMachineId}
+                onPickMachine={canPickMachine ? onPickMachine : undefined}
+              />
+            ) : null}
+            {entry.status ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="sws-board-thread-status"
+                      data-tone={entry.tone}
+                      aria-label={`Open thread ${entry.thread.title}: ${entry.status}`}
+                      onClick={() => onOpen(entry.thread)}
+                    />
+                  }
+                >
+                  {entry.status}
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">{tooltipText}</TooltipPopup>
+              </Tooltip>
+            ) : null}
+          </li>
+        );
+      })}
       {hidden > 0 ? (
         <li>
           <button type="button" className="sws-board-thread-more" onClick={() => setAll(true)}>

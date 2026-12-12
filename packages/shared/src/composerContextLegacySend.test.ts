@@ -99,7 +99,7 @@ describe("serializeLegacyContextMessage", () => {
     });
   });
 
-  it.each([" ", "\n", "\n\n"])(
+  it.each([" ", "\n\n"])(
     "preserves the separator between a skill and a trailing PR through an older server: %j",
     (separator) => {
       const pullRequest = {

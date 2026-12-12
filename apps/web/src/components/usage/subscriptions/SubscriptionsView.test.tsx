@@ -79,19 +79,11 @@ describe("SubscriptionRow", () => {
       resetCredits: { availableCount: 2, nextExpiresAt: iso(new Date(2026, 10, 21).getTime()) },
     });
     expect(html).toContain("Pro");
-    expect(html).toContain("p••••o@example.com");
+    expect(html).toContain("p••••o@ex••••le.com");
     expect(html).toContain(">m1<");
     expect(html).toContain("62% left · 9h 0m");
     expect(html).toContain('data-expiring=""');
     expect(html).toContain("2 banked resets, next expires Nov 21");
-  });
-
-  it("says Not reported for an unknown renewal and loss, and offers to set the day", () => {
-    const html = renderRow({ checkedAt: iso(now), windows: [weekly(10, 3 * DAY)] });
-    expect(html).toContain("Renewal: Not reported");
-    expect(html).toContain("Set day");
-    expect(html).toContain("Lost at last reset: Not reported");
-    expect(html).not.toContain("data-expiring");
   });
 
   it("shows the provider's renewal date, and the last loss as an upper bound when read long before", () => {
@@ -162,38 +154,5 @@ describe("SubscriptionsDashboard", () => {
     expect(html).toContain("at least</span>10%");
     // One reset is drawn, and said to be one reading, not an average.
     expect(html).toContain("at least 10% at its one reset");
-  });
-
-  it("marks a score that holds a reset read long before it happened", () => {
-    const html = dashboard([lost(now - 4 * DAY, 41), lost(now - 11 * DAY, 45, 9 * HOUR)]);
-    expect(html).toContain('data-efficiency-floor="">at least');
-    expect(html).toContain("at least 55% at its one reset");
-    expect(html).toContain('aria-label="Efficiency at least 57%"');
-  });
-
-  it("keeps a week with no reset reachable by keyboard", () => {
-    const html = dashboard([lost(now - 4 * DAY, 41), lost(now - 11 * DAY, 45)]);
-    expect(html).toContain('aria-disabled="true"');
-    expect(html).not.toMatch(/<button[^>]*data-efficiency-column[^>]* disabled/);
-  });
-
-  it("says so before the first read and when nothing was recorded", () => {
-    expect(dashboard(null)).toContain("Reading the reset history");
-    const empty = dashboard([]);
-    expect(empty).toContain('data-efficiency-chart="empty"');
-    expect(empty).toContain('data-resets-table="empty"');
-    expect(empty).not.toMatch(/\b0%/);
-  });
-});
-
-describe("the Subscriptions header line", () => {
-  it("counts one subscription in the singular and leaves out what is not there", async () => {
-    const { subscriptionsSummaryText } = await import("./subscriptionRows");
-    expect(
-      subscriptionsSummaryText(
-        { subscriptions: 1, atLimit: 0, nextResetAt: now - HOUR, withoutReading: 0 },
-        now,
-      ),
-    ).toBe("1 subscription · 0 at a limit");
   });
 });

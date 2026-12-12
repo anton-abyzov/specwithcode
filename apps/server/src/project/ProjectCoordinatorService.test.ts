@@ -69,6 +69,10 @@ const fixture = (afterCoordinatorLaunch: Effect.Effect<void> = Effect.void) => {
   const launches: Launch.ThreadLaunchInput[] = [];
   const sends: Parameters<Threads.ThreadManagementService["Service"]["sendToThread"]>[0][] = [];
   const receipts = new Set<string>();
+  // With `honest`, the mocks below keep no receipts of their own: every dispatch is counted
+  // and its event is what `readByCommandId` returns, as the real sink does.
+  let honest = false;
+  const dispatched: Array<{ commandId: string; event: unknown }> = [];
   const runs: OrchestrationV2Run[] = [];
   const turnItems: Array<{
     type: string;
@@ -80,7 +84,16 @@ const fixture = (afterCoordinatorLaunch: Effect.Effect<void> = Effect.void) => {
   const refreshes: string[] = [];
   let onRefresh: (instanceId: string) => void = () => {};
   const dependencies = Layer.mergeAll(
-    Layer.mock(EventSink.EventSinkV2)({ readByCommandId: () => Stream.empty }),
+    Layer.mock(EventSink.EventSinkV2)({
+      readByCommandId: ({ commandId: wanted }) =>
+        Stream.suspend(() =>
+          Stream.fromIterable(
+            dispatched
+              .filter((entry) => entry.commandId === wanted)
+              .map((entry) => entry.event) as never[],
+          ),
+        ),
+    }),
     Layer.mock(Projects.ProjectService)({
       getById: () => Effect.sync(() => (project.deletedAt ? Option.none() : Option.some(project))),
       update: (input) =>
@@ -131,15 +144,41 @@ const fixture = (afterCoordinatorLaunch: Effect.Effect<void> = Effect.void) => {
       sendToThread: (input) =>
         sendFailure !== null
           ? (Effect.fail(sendFailure) as never)
-          : Effect.sync(() => {
-              if (!receipts.has(input.commandId)) {
-                receipts.add(input.commandId);
+          : honest
+            ? Effect.gen(function* () {
+                // A dispatch takes a moment: a second one racing it must wait its turn.
+                yield* Effect.yieldNow;
+                yield* Effect.yieldNow;
                 sends.push(input);
-              }
-              return {
-                message: { attachments: input.attachments },
-              } as Threads.ThreadManagementSendResult;
-            }),
+                dispatched.push({
+                  commandId: input.commandId,
+                  event: {
+                    event: {
+                      type: "message.updated",
+                      threadId: input.threadId,
+                      payload: {
+                        id: input.messageId,
+                        threadId: input.threadId,
+                        text: input.text,
+                        senderThreadId: input.senderThreadId,
+                        createdBy: "user",
+                      },
+                    },
+                  },
+                });
+                return {
+                  message: { attachments: input.attachments },
+                } as Threads.ThreadManagementSendResult;
+              })
+            : Effect.sync(() => {
+                if (!receipts.has(input.commandId)) {
+                  receipts.add(input.commandId);
+                  sends.push(input);
+                }
+                return {
+                  message: { attachments: input.attachments },
+                } as Threads.ThreadManagementSendResult;
+              }),
     }),
     Layer.mock(Launch.ThreadLaunchService)({
       launch: (input) =>
@@ -197,6 +236,10 @@ const fixture = (afterCoordinatorLaunch: Effect.Effect<void> = Effect.void) => {
     },
     setSettings: (patch: Partial<ServerSettings>) => {
       serverSettings = { ...serverSettings, ...patch };
+    },
+    /** Dispatches are counted as they are; only the service's own checks stop a repeat. */
+    countEveryDispatch: () => {
+      honest = true;
     },
     setSendFailure: (failure: unknown) => {
       sendFailure = failure;
@@ -1029,6 +1072,39 @@ it.effect("sends through a ready provider that never reports its sign-in", () =>
       const service = yield* Coordinator.ProjectCoordinatorService;
       yield* service.send({ projectId: id, commandId, prompt: "Hello" });
       expect(f.sends).toHaveLength(1);
+    }).pipe(Effect.provide(Coordinator.layer.pipe(Layer.provideMerge(f.dependencies))));
+  }),
+);
+
+// Increment 1681: one press is one message, whatever the window sends again.
+it.effect("delivers a repeated command once, one after another or at the same time", () =>
+  Effect.gen(function* () {
+    const f = fixture();
+    f.countEveryDispatch();
+    yield* Effect.gen(function* () {
+      const service = yield* Coordinator.ProjectCoordinatorService;
+      const message = { projectId: id, commandId, prompt: "Install it on the watch." };
+      yield* service.send(message);
+      // A retry after a lost answer.
+      yield* service.send(message);
+      expect(f.sends).toHaveLength(1);
+      // A double press that reached the host twice in the same moment.
+      const twice = { ...message, commandId: CommandId.make("pressed-twice") };
+      yield* Effect.all([service.send(twice), service.send(twice)], { concurrency: "unbounded" });
+      expect(f.sends).toHaveLength(2);
+      expect(f.sends.map((sent) => sent.messageId)).toEqual([
+        `coordinator-send:${id}:${commandId}`,
+        `coordinator-send:${id}:pressed-twice`,
+      ]);
+      // An old command with other words is refused, never delivered as the old message.
+      const conflict = yield* service
+        .send({ ...message, prompt: "Install it on the watch. " })
+        .pipe(Effect.flip);
+      expect(conflict).toMatchObject({ code: "conflict" });
+      expect(f.sends).toHaveLength(2);
+      // The same words under a new command are a new message: a person may repeat themselves.
+      yield* service.send({ ...message, commandId: CommandId.make("said-again") });
+      expect(f.sends).toHaveLength(3);
     }).pipe(Effect.provide(Coordinator.layer.pipe(Layer.provideMerge(f.dependencies))));
   }),
 );

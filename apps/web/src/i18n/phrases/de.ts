@@ -1,4 +1,7 @@
 import type { PhraseCatalog } from "../phrases";
+import { sharedModelSetupDe } from "./sharedModelSetup/de";
+import { projectModelsDe } from "./projectModels/de";
+import { settingsAreasDe } from "./settingsAreas/de";
 import { syncDe } from "./sync/de";
 import { handoffDe } from "./handoff/de";
 import { iphoneDe } from "./iphone/de";
@@ -7,29 +10,45 @@ import { actionMachineDe } from "./actionMachine/de";
 import { coordinatorMessagesDe } from "./coordinatorMessages/de";
 import { providerSignInDe } from "./providerSignIn/de";
 import { limitHopsDe } from "./limitHops/de";
+import { modelUsageCardsDe } from "./modelUsageCards/de";
 import { installedPagesDe } from "./installedPages/de";
 import { guidedTourDe } from "./guidedTour/de";
 import { helperChatsDe } from "./helperChats/de";
 import { skillInstallScopeDe } from "./skillInstallScope/de";
 import { accountConnectorsDe } from "./accountConnectors/de";
 import { mcpSignInDe } from "./mcpSignIn/de";
+import { slackDe } from "./slack/de";
 import { deviceStepsDe } from "./deviceSteps/de";
 import { previewUnreachableDe } from "./previewUnreachable/de";
 import { guidedAddDe } from "./guidedAdd/de";
 import { starNoticeDe } from "./starNotice/de";
+import { allowedDevicesDe } from "./allowedDevices/de";
+import { phoneInstallsDe } from "./phoneInstalls/de";
 import { featureLoadDe } from "./featureLoad/de";
+import { connectAdminFiltersDe } from "./connectAdminFilters/de";
+import { serverListDe } from "./serverList/de";
+import { storageReclaimDe } from "./storageReclaim/de";
 
 /** German Settings titles and labels, informal "du", as in the message catalog. */
 export const de: PhraseCatalog = {
+  ...sharedModelSetupDe,
+  ...projectModelsDe,
+  ...settingsAreasDe,
   ...syncDe,
   ...skillInstallScopeDe,
   ...accountConnectorsDe,
   ...mcpSignInDe,
+  ...slackDe,
   ...deviceStepsDe,
   ...previewUnreachableDe,
   ...guidedAddDe,
   ...starNoticeDe,
+  ...allowedDevicesDe,
+  ...phoneInstallsDe,
   ...featureLoadDe,
+  ...connectAdminFiltersDe,
+  ...serverListDe,
+  ...storageReclaimDe,
   ...handoffDe,
   ...iphoneDe,
   ...machineLabelsDe,
@@ -37,6 +56,7 @@ export const de: PhraseCatalog = {
   ...coordinatorMessagesDe,
   ...providerSignInDe,
   ...limitHopsDe,
+  ...modelUsageCardsDe,
   ...installedPagesDe,
   ...guidedTourDe,
   ...helperChatsDe,
@@ -44,7 +64,6 @@ export const de: PhraseCatalog = {
   "Accent color": "Akzentfarbe",
   Account: "Konto",
   "Account name": "Kontoname",
-  "Accounts & integrations": "Konten & Integrationen",
   Actions: "Aktionen",
   "Add a device with a code": "Gerät mit einem Code hinzufügen",
   "Add this project on another machine. Every machine runs its own coordinator.":
@@ -61,10 +80,10 @@ export const de: PhraseCatalog = {
     "{joining} ist dem Projekt beigetreten; versuche es erneut, um es auf {kept} fertig einzutragen.",
   "Runs its own coordinator for this project.":
     "Führt einen eigenen Koordinator für dieses Projekt aus.",
-  "Update SpecWithCode on {machine} to link projects.":
-    "Aktualisiere SpecWithCode auf {machine}, um Projekte zu verknüpfen.",
-  "Use this machine from a browser on a phone or another computer, also when SpecWithCode Connect is off or cannot be reached. The SpecWithCode app signed in to the same Connect account needs no code.":
-    "Nutze diesen Rechner im Browser eines Telefons oder eines anderen Computers, auch wenn SpecWithCode Connect aus ist oder nicht erreichbar ist. Die SpecWithCode-App, die mit demselben Connect-Konto angemeldet ist, braucht keinen Code.",
+  "Update Persi on {machine} to link projects.":
+    "Aktualisiere Persi auf {machine}, um Projekte zu verknüpfen.",
+  "Use this machine from a browser on a phone or another computer, also when Persi Connect is off or cannot be reached. The Persi app signed in to the same Connect account needs no code.":
+    "Nutze diesen Rechner im Browser eines Telefons oder eines anderen Computers, auch wenn Persi Connect aus ist oder nicht erreichbar ist. Die Persi-App, die mit demselben Connect-Konto angemeldet ist, braucht keinen Code.",
   "Add a device": "Gerät hinzufügen",
   "Add a machine": "Rechner hinzufügen",
   "Add project starts in": "Projekt hinzufügen beginnt in",
@@ -125,7 +144,6 @@ export const de: PhraseCatalog = {
   "Claude in Chrome (optional)": "Claude in Chrome (optional)",
   "Claude workflow mode": "Claude-Workflow-Modus",
   "Claude workflows": "Claude-Workflows",
-  "Code & machines": "Code & Rechner",
   "Code font": "Code-Schrift",
   "Codex runtime": "Codex-Laufzeit",
   "Collapse composer on scroll": "Eingabefeld beim Scrollen einklappen",
@@ -138,7 +156,7 @@ export const de: PhraseCatalog = {
   "Context window indicator": "Anzeige des Kontextfensters",
   "Continue threads after restarts": "Threads nach Neustarts fortsetzen",
   Contrast: "Kontrast",
-  "Could not check SpecWithCode Connect": "SpecWithCode Connect konnte nicht geprüft werden",
+  "Could not check Persi Connect": "Persi Connect konnte nicht geprüft werden",
   "Could not load your phones": "Deine Telefone konnten nicht geladen werden",
   "Cursor account": "Cursor-Konto",
   "Cursor account usage": "Nutzung des Cursor-Kontos",
@@ -190,7 +208,7 @@ export const de: PhraseCatalog = {
   "Google account": "Google-Konto",
   "Hardest work": "Schwierigste Arbeit",
   "Health check interval": "Intervall der Zustandsprüfung",
-  "Help improve SpecWithCode": "Hilf, SpecWithCode zu verbessern",
+  "Help improve Persi": "Hilf, Persi zu verbessern",
   "Hide whitespace changes": "Leerzeichenänderungen ausblenden",
   "Hold webhooks while offline": "Webhooks offline zurückhalten",
   "Host & collection": "Host & Erfassung",
@@ -316,10 +334,10 @@ export const de: PhraseCatalog = {
   "Source control writer model": "Schreibmodell für die Versionskontrolle",
   "Source control writing style": "Schreibstil für die Versionskontrolle",
   "Span Logs": "Span-Logs",
-  "SpecWithCode Browser extension": "SpecWithCode-Browsererweiterung",
-  "SpecWithCode Connect": "SpecWithCode Connect",
-  "SpecWithCode Connect account": "SpecWithCode-Connect-Konto",
-  "SpecWithCode service": "SpecWithCode-Dienst",
+  "Persi Browser extension": "Persi-Browsererweiterung",
+  "Persi Connect": "Persi Connect",
+  "Persi Connect account": "Persi-Connect-Konto",
+  "Persi service": "Persi-Dienst",
   "Start from origin": "Von origin starten",
   Storage: "Speicher",
   Submodules: "Submodule",
@@ -409,8 +427,8 @@ export const de: PhraseCatalog = {
     "Unterbrochene Threads nach einem Update, Absturz oder Neustart des Rechners in den ausgewählten Umgebungen automatisch fortsetzen.",
   "Balanced uses the tiers below. Save usage moves routine text work (translation, transcripts, summaries, research) to Economy models. Best model always keeps every task on its usual model.":
     "Ausgewogen nutzt die Stufen unten. Nutzung sparen verlagert Routinearbeit mit Text (Übersetzungen, Transkripte, Zusammenfassungen, Recherche) auf Economy-Modelle. Immer bestes Modell lässt jede Aufgabe auf ihrem üblichen Modell.",
-  "CLIProxyAPI hubs report Codex account quotas and skip Claude accounts. Adding a hub does not connect its models to SpecWithCode chats.":
-    "CLIProxyAPI-Hubs melden die Kontingente von Codex-Konten und überspringen Claude-Konten. Ein hinzugefügter Hub verbindet seine Modelle nicht mit SpecWithCode-Chats.",
+  "CLIProxyAPI hubs report Codex account quotas and skip Claude accounts. Adding a hub does not connect its models to Persi chats.":
+    "CLIProxyAPI-Hubs melden die Kontingente von Codex-Konten und überspringen Claude-Konten. Ein hinzugefügter Hub verbindet seine Modelle nicht mit Persi-Chats.",
   "Check installed provider CLIs for newer available versions.":
     "Installierte Anbieter-CLIs auf neuere Versionen prüfen.",
   "Choose alerts for completions, failures and stalls. Input-needed alerts have their own switch below. Disconnect turns off all system alerts.":
@@ -444,8 +462,8 @@ export const de: PhraseCatalog = {
   "Creates this project's worktrees from the latest matching branch on origin instead of the local branch.":
     "Erstellt die Worktrees dieses Projekts vom neuesten passenden Branch auf origin statt vom lokalen Branch.",
   "Current version of the application.": "Aktuelle Version der Anwendung.",
-  "Delete folders in the scratch folder that nothing changed in for this many days. Folders a thread, project, agent session, terminal or running process uses are always kept. Deleted folders are not copied anywhere. Off unless you turn it on.":
-    "Ordner im Arbeitsordner löschen, in denen sich so viele Tage nichts geändert hat. Ordner, die ein Thread, Projekt, eine Agentensitzung, ein Terminal oder ein laufender Prozess nutzt, bleiben immer erhalten. Gelöschte Ordner werden nirgendwohin kopiert. Aus, bis du es einschaltest.",
+  "Delete folders in the scratch folder that nothing changed in for this many days, 14 by default. Folders a thread, project, agent session, terminal or running process uses are always kept. A folder that holds media, large files or unsaved Git work is never deleted automatically. It is listed under Reclaim space for you to decide. Deleted folders are not copied anywhere.":
+    "Ordner im Arbeitsordner löschen, in denen sich so viele Tage nichts geändert hat, standardmäßig 14. Ordner, die ein Thread, Projekt, eine Agentensitzung, ein Terminal oder ein laufender Prozess nutzt, bleiben immer erhalten. Ein Ordner mit Medien, großen Dateien oder ungesicherter Git-Arbeit wird nie automatisch gelöscht. Er erscheint unter „Speicherplatz freigeben“, und du entscheidest. Gelöschte Ordner werden nirgendwohin kopiert.",
   "Delete inactive rotated log files after this many days. Current logs are kept.":
     "Inaktive rotierte Logdateien nach so vielen Tagen löschen. Aktuelle Logs bleiben erhalten.",
   "Delete saved browser captures after this many days. Older capture links will no longer open.":
@@ -487,8 +505,7 @@ export const de: PhraseCatalog = {
     "Branch- und Worktree-Steuerung nach dem Start eines Threads unter dem Eingabefeld behalten.",
   "Keep every chat's raw event log (replay detail) this many days. Older activity folds into the chat itself: messages, steps, titles and pull request links stay readable. Chats linked to another machine or still working are never folded. 7 days by default.":
     "Das rohe Ereignisprotokoll jedes Chats (Details zum Abspielen) so viele Tage aufbewahren. Ältere Aktivität wird in den Chat selbst übernommen: Nachrichten, Schritte, Titel und Pull-Request-Links bleiben lesbar. Chats, die mit einem anderen Rechner verknüpft sind oder noch arbeiten, werden nie zusammengefasst. Standardmäßig 7 Tage.",
-  "Link SpecWithCode Connect on the other machine":
-    "Verknüpfe SpecWithCode Connect auf dem anderen Rechner",
+  "Link Persi Connect on the other machine": "Verknüpfe Persi Connect auf dem anderen Rechner",
   "Make a join line there": "Erstelle dort eine Beitrittszeile",
   "Mark the app folder here when it passes this size, or when a part of it grows by 10 GB or more between checks. The size is checked every six hours. A notice appears only when the disk itself runs low.":
     "Den App-Ordner hier markieren, wenn er diese Größe überschreitet oder ein Teil davon zwischen zwei Prüfungen um 10 GB oder mehr wächst. Die Größe wird alle sechs Stunden geprüft. Ein Hinweis erscheint nur, wenn auf der Festplatte selbst der Platz knapp wird.",
@@ -507,8 +524,8 @@ export const de: PhraseCatalog = {
     "Keine Routinen passen zu diesem Rechner und dieser Projektauswahl.",
   "No task routes below this tier, whatever its class allows.":
     "Keine Aufgabe geht unter diese Stufe, egal was ihre Klasse erlaubt.",
-  "Notices for dependencies, assets, and optional tools used by SpecWithCode.":
-    "Hinweise zu Abhängigkeiten, Ressourcen und optionalen Werkzeugen, die SpecWithCode nutzt.",
+  "Notices for dependencies, assets, and optional tools used by Persi.":
+    "Hinweise zu Abhängigkeiten, Ressourcen und optionalen Werkzeugen, die Persi nutzt.",
   "Notify when a thread needs your answer or approval. Connect notifications above first. Disconnect overrides this switch on this device.":
     "Benachrichtigen, wenn ein Thread deine Antwort oder Freigabe braucht. Verbinde zuerst die Benachrichtigungen oben. Trennen hat auf diesem Gerät Vorrang vor diesem Schalter.",
   "Off by default. The server sends product usage events only when STUDIO_TELEMETRY_ENABLED is set to true in its environment.":
@@ -540,8 +557,8 @@ export const de: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "Pusht jede Synchronisierung nach origin unter refs/specwithcode/handoff, einschließlich nicht committeter und nicht verfolgter Dateien. Umzüge brauchen das nicht. Deine Branches werden nie gepusht.",
   Query: "Abfrage",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "Zeigt Cursor-Tariflimits und -Verlauf, indem die Cursor-Anmeldung dieses Geräts gelesen wird. Cursor hat keine öffentliche Nutzungs-API, daher bleibt das aus, bis du es einschaltest.",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "Zeigt Cursor-Tariflimits und -Verlauf, indem die Cursor-Anmeldung dieses Geräts gelesen wird. Standardmäßig aus: Cursor hat keine öffentliche Nutzungs-API und sagt, dass der Aufruf privater Endpunkte gegen die Nutzungsbedingungen verstößt und zur Sperrung deines Kontos führen kann.",
   "Turn on Cursor account usage?": "Nutzung des Cursor-Kontos einschalten?",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor hat keine öffentliche Nutzungs-API. Die App liest deine Cursor-Anmeldung und ruft private Cursor-Endpunkte auf. Laut Cursor verstößt das gegen die Nutzungsbedingungen und kann zur Sperrung deines Kontos führen.",
@@ -566,13 +583,13 @@ export const de: PhraseCatalog = {
     "Thread-Bäume pro Projekt statt der standardmäßigen flachen Seitenleiste wiederherstellen.",
   "Restore the Projects and Recent tabs with pinning and snooze instead of projects and chats.":
     "Die Tabs Projekte und Zuletzt mit Anheften und Schlummern statt Projekten und Chats wiederherstellen.",
-  "Resume agent-owned conversations as SpecWithCode threads.":
-    "Unterhaltungen von Agenten als SpecWithCode-Threads fortsetzen.",
+  "Resume agent-owned conversations as Persi threads.":
+    "Unterhaltungen von Agenten als Persi-Threads fortsetzen.",
   "Resume usage-limit stops at the reported reset time. Each thread can cancel its scheduled continuation.":
     "Stopps wegen Nutzungslimit zum gemeldeten Zeitpunkt des Zurücksetzens fortsetzen. Jeder Thread kann seine geplante Fortsetzung abbrechen.",
   "Run the selected WSL distro alongside Windows. Projects remain on their current filesystem.":
     "Die ausgewählte WSL-Distribution neben Windows ausführen. Projekte bleiben in ihrem aktuellen Dateisystem.",
-  "Selected by SpecWithCode.": "Von SpecWithCode ausgewählt.",
+  "Selected by Persi.": "Von Persi ausgewählt.",
   "Set how fast panels open and close.": "Lege fest, wie schnell Panels sich öffnen und schließen.",
   "Set how wide messages and the composer can grow on large screens.":
     "Lege fest, wie breit Nachrichten und das Eingabefeld auf großen Bildschirmen werden dürfen.",
@@ -580,8 +597,8 @@ export const de: PhraseCatalog = {
     "Lege fest, ob das Diff-Panel reine Leerzeichenänderungen standardmäßig ignoriert.",
   "Shared Codex config, sessions, and state.":
     "Gemeinsame Codex-Konfiguration, Sitzungen und Zustand.",
-  "Show Percy, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
-    "Percy, Ihren persönlichen Assistenten, in der Seitenleiste und Befehlspalette anzeigen. Aus blendet ihn aus, ohne seine Chats zu löschen.",
+  "Show Persi, your personal assistant, in the sidebar and command palette. Off hides it without deleting its chats.":
+    "Persi, Ihren persönlichen Assistenten, in der Seitenleiste und Befehlspalette anzeigen. Aus blendet ihn aus, ohne seine Chats zu löschen.",
   "Show a gentle cue on the captured window.":
     "Einen dezenten Hinweis auf dem aufgenommenen Fenster zeigen.",
   "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.":
@@ -718,8 +735,8 @@ export const de: PhraseCatalog = {
   "This device": "Dieses Gerät",
   "This machine: {name}": "Dieser Rechner: {name}",
   "This project": "Dieses Projekt",
-  "This provider is installed but disabled for new sessions in SpecWithCode.":
-    "Dieser Anbieter ist installiert, aber für neue Sitzungen in SpecWithCode deaktiviert.",
+  "This provider is installed but disabled for new sessions in Persi.":
+    "Dieser Anbieter ist installiert, aber für neue Sitzungen in Persi deaktiviert.",
   Unavailable: "Nicht verfügbar",
   "Waiting for the server to report installation and authentication details.":
     "Warte darauf, dass der Server Installation und Anmeldung meldet.",
@@ -870,8 +887,8 @@ export const de: PhraseCatalog = {
   "Not checked": "Nicht geprüft",
   "Other declarations": "Andere Deklarationen",
   "Not declared in any tool shown.": "In keinem der angezeigten Tools deklariert.",
-  "Project trust, account permissions and runtime policy may prevent use. SpecWithCode project grants apply only to SpecWithCode-managed calls.":
-    "Projektvertrauen, Kontoberechtigungen und Laufzeitrichtlinien können die Nutzung verhindern. SpecWithCode-Projektfreigaben gelten nur für von SpecWithCode verwaltete Aufrufe.",
+  "Project trust, account permissions and runtime policy may prevent use. Persi project grants apply only to Persi-managed calls.":
+    "Projektvertrauen, Kontoberechtigungen und Laufzeitrichtlinien können die Nutzung verhindern. Persi-Projektfreigaben gelten nur für von Persi verwaltete Aufrufe.",
   "Some sources could not be inspected: {value}. Results are incomplete.":
     "Einige Quellen konnten nicht geprüft werden: {value}. Die Ergebnisse sind unvollständig.",
   "Connection limit reached. Results are incomplete.":
@@ -936,8 +953,8 @@ export const de: PhraseCatalog = {
   "No proposals are waiting for review.": "Keine Vorschläge warten auf Prüfung.",
   "New: ": "Neu: ",
   "Update: ": "Aktualisierung: ",
-  "Design systems give designs in SpecWithCode your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.":
-    "Designsysteme geben Designs in SpecWithCode deine echten Tokens und Komponenten. Die Systeme eines Projekts werden in seinem Ordner gespeichert und wandern mit dem Repository; Playground-Systeme bleiben auf diesem Rechner.",
+  "Design systems give designs in Persi your real tokens and components. A project's systems are saved in its folder and travel with the repository; Playground systems stay on this machine.":
+    "Designsysteme geben Designs in Persi deine echten Tokens und Komponenten. Die Systeme eines Projekts werden in seinem Ordner gespeichert und wandern mit dem Repository; Playground-Systeme bleiben auf diesem Rechner.",
   "Loading design systems…": "Designsysteme werden geladen…",
   "No design systems yet. Start one with New design system.":
     "Noch keine Designsysteme. Lege eines mit Neues Designsystem an.",
@@ -1021,16 +1038,34 @@ export const de: PhraseCatalog = {
   "e.g. Personal or Work": "z. B. Privat oder Arbeit",
   "Add an account or configure a provider on {environmentLabel}.":
     "Füge auf {environmentLabel} ein Konto hinzu oder konfiguriere einen Anbieter.",
-  "Built-in providers": "Integrierte Anbieter",
-  "Grok Build CLI runs the grok CLI already on {environmentLabel}. No CLI there? Add the Grok Build registry agent below instead; it installs its own copy.":
-    "Grok Build CLI führt die grok-CLI aus, die bereits auf {environmentLabel} ist. Keine CLI dort? Füge stattdessen unten den Registry-Agent Grok Build hinzu; er installiert seine eigene Kopie.",
-  "How to connect": "Verbindungsart",
-  "Grok Build CLI": "Grok Build CLI",
-  "Cursor account (SDK)": "Cursor-Konto (SDK)",
-  "Runs the grok command on this machine, with its own sign-in or an xAI API key.":
-    "Führt den Befehl grok auf diesem Rechner aus, mit eigener Anmeldung oder einem xAI-API-Schlüssel.",
-  "For a Cursor plan or a Cursor API key. Uses the Cursor SDK; no CLI needed.":
-    "Für einen Cursor-Plan oder einen Cursor-API-Schlüssel. Nutzt das Cursor SDK; keine CLI nötig.",
+  "Choose a provider for {environmentLabel}.": "Wähle einen Anbieter für {environmentLabel}.",
+  "Search providers and models": "Anbieter und Modelle suchen",
+  "Coding agents": "Programmieragenten",
+  "API keys and local models": "API-Schlüssel und lokale Modelle",
+  "No matching providers or models.": "Keine passenden Anbieter oder Modelle.",
+  "Show all providers": "Alle Anbieter anzeigen",
+  "ChatGPT or Codex CLI": "ChatGPT oder Codex CLI",
+  "Claude account or CLI": "Claude-Konto oder CLI",
+  "Sign in or use an API key": "Anmelden oder API-Schlüssel nutzen",
+  "Use or install the CLI": "CLI nutzen oder installieren",
+  "Meta \u00b7 Preview": "Meta · Vorschau",
+  "Pi coding agent": "Programmieragent Pi",
+  "Local runtime": "Lokale Laufzeitumgebung",
+  "Add Cursor": "Cursor hinzufügen",
+  "Cursor added": "Cursor hinzugefügt",
+  "Go back to Add provider and search by name.":
+    "Gehe zurück zu „Anbieter hinzufügen“ und suche nach dem Namen.",
+  "Choose models for Claude Code from your local runtime.": "Wähle lokale Modelle für Claude Code.",
+  "Use your own API key with Claude Code. The provider bills you for usage.":
+    "Nutze deinen API-Schlüssel mit Claude Code. Der Anbieter rechnet nach Verbrauch ab.",
+  "Connect ChatGPT or configure an existing Codex CLI.":
+    "Verbinde ChatGPT oder richte die vorhandene Codex CLI ein.",
+  "Add a Claude account or configure Claude Code manually.":
+    "Füge ein Claude-Konto hinzu oder richte Claude Code manuell ein.",
+  "Choose Next to use the installed Grok Build CLI, or install the registry agent below.":
+    "Mit „Weiter“ nutzt du die installierte Grok Build CLI. Alternativ kannst du unten den Registry-Agenten installieren.",
+  "After adding Cursor, sign in or enter your Cursor API key in Providers. Choose this account in the chat model picker. Usage reporting is optional.":
+    "Melde dich danach unter „Anbieter“ an oder gib deinen Cursor-API-Schlüssel ein. Wähle das Konto in der Modellauswahl im Chat. Die Nutzungsanzeige ist optional.",
   "Enter an official registry ID and any local executable or auth override.":
     "Gib eine offizielle Registry-ID und bei Bedarf eine lokale ausführbare Datei oder eine Auth-Überschreibung ein.",
   "Search registry": "Registry durchsuchen",
@@ -1083,8 +1118,8 @@ export const de: PhraseCatalog = {
     "Füge Projektkonventionen, Ziele und Prüfregeln hinzu.",
   "Add your working preferences and shared rules.":
     "Füge deine Arbeitsvorlieben und gemeinsamen Regeln hinzu.",
-  "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
-    "SpecWithCode fügt danach eigene Regeln hinzu (Antwortstil, Sicherheit und Orchestrierung); Bearbeiten oder Leeren dieses Textes entfernt sie nie. Native Projektanweisungen bleiben enthalten. Sie erreichen jeden Koordinator und Worker in Claude Code, Codex, Grok Build, OpenCode und ACP-Agents sowie Claude-Workflow-Worker. Neue Sitzungen und fortgesetzte Turns nutzen die gespeicherten Regeln; laufende Worker behalten ihren Startkontext.",
+  "Persi adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.":
+    "Persi fügt danach eigene Regeln hinzu (Antwortstil, Sicherheit und Orchestrierung); Bearbeiten oder Leeren dieses Textes entfernt sie nie. Native Projektanweisungen bleiben enthalten. Sie erreichen jeden Koordinator und Worker in Claude Code, Codex, Grok Build, OpenCode und ACP-Agents sowie Claude-Workflow-Worker. Neue Sitzungen und fortgesetzte Turns nutzen die gespeicherten Regeln; laufende Worker behalten ihren Startkontext.",
   "Effective instructions preview": "Vorschau der wirksamen Anweisungen",
   "Global instructions": "Globale Anweisungen",
   "Global instructions + project additions": "Globale Anweisungen + Projektergänzungen",
@@ -1123,8 +1158,8 @@ export const de: PhraseCatalog = {
   "You are on {b}. This sets up Chrome on {b2}, a different computer; its pairing code does not work in Chrome here.":
     "Du bist auf {b}. Hier wird Chrome auf {b2} eingerichtet, einem anderen Computer; sein Kopplungscode funktioniert hier in Chrome nicht.",
   "Set up Chrome on {thisComputer}": "Chrome auf {thisComputer} einrichten",
-  "Every chat, project thread and Percy on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue SpecWithCode tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
-    "Jeder Chat, Projekt-Thread und Percy auf {machine} nutzt mit jedem Anbieter gleichzeitig das gekoppelte Chrome-Profil. Jeder arbeitet in eigenen Tabs, in der blauen SpecWithCode-Tabgruppe. Threads auf deinen anderen verbundenen Rechnern können es ebenfalls nutzen, sobald du den Rechner hier erlaubst.",
+  "Every chat, project thread and Persi on {machine}, with any provider, uses the paired Chrome profile at the same time. Each works in its own tabs, in the blue Persi tab group. Threads on your other connected machines can use it too, once you allow that machine here.":
+    "Jeder Chat, Projekt-Thread und Persi auf {machine} nutzt mit jedem Anbieter gleichzeitig das gekoppelte Chrome-Profil. Jeder arbeitet in eigenen Tabs, in der blauen Persi-Tabgruppe. Threads auf deinen anderen verbundenen Rechnern können es ebenfalls nutzen, sobald du den Rechner hier erlaubst.",
   "Test connection": "Verbindung testen",
   Reconnect: "Neu verbinden",
   "This device can view {machine}'s Chrome but not pair or test it.":
@@ -1138,7 +1173,7 @@ export const de: PhraseCatalog = {
   "Checked {value}": "Geprüft {value}",
   Answered: "Beantwortet",
   "No answer": "Keine Antwort",
-  "Use SpecWithCode Browser in Claude threads": "SpecWithCode Browser in Claude-Threads nutzen",
+  "Use Persi Browser in Claude threads": "Persi Browser in Claude-Threads nutzen",
   "While a Chrome profile is paired with {machine}, Claude threads there start without Claude in Chrome, so agents use the profile named above instead of asking you to pick a browser. Off keeps Claude in Chrome. Applies from a thread's next message.":
     "Solange ein Chrome-Profil mit {machine} gekoppelt ist, starten Claude-Threads dort ohne Claude in Chrome, damit Agents das oben genannte Profil nutzen, statt dich nach einem Browser zu fragen. Aus behält Claude in Chrome bei. Gilt ab der nächsten Nachricht eines Threads.",
   "A thread no longer listed": "Ein Thread, der nicht mehr aufgeführt ist",
@@ -1158,13 +1193,13 @@ export const de: PhraseCatalog = {
   "{name} is open, so its cookies can’t be read yet. Quit it, then continue.":
     "{name} ist geöffnet, daher können seine Cookies noch nicht gelesen werden. Beende es und fahre dann fort.",
   "I’ve quit it": "Ich habe es beendet",
-  "Let SpecWithCode read {name}’s cookies": "SpecWithCode die Cookies von {name} lesen lassen",
-  "To import cookies from {name}, SpecWithCode needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.":
-    "Zum Importieren von Cookies aus {name} braucht SpecWithCode Festplattenvollzugriff. Schalte ihn in den Systemeinstellungen ein und komm zurück, um den Import abzuschließen. Danach kannst du ihn wieder entziehen.",
-  "Access is still required. Quit and reopen SpecWithCode if you just allowed it, then retry the import.":
-    "Zugriff ist weiterhin nötig. Wenn du ihn gerade erlaubt hast, beende SpecWithCode, öffne es erneut und wiederhole den Import.",
-  "If access doesn't update after you allow it, quit and reopen SpecWithCode, then retry the import.":
-    "Wenn sich der Zugriff nach dem Erlauben nicht aktualisiert, beende SpecWithCode, öffne es erneut und wiederhole den Import.",
+  "Let Persi read {name}’s cookies": "Persi die Cookies von {name} lesen lassen",
+  "To import cookies from {name}, Persi needs Full Disk Access. Turn it on in System Settings, then come back to finish the import — you can revoke it again once the import is done.":
+    "Zum Importieren von Cookies aus {name} braucht Persi Festplattenvollzugriff. Schalte ihn in den Systemeinstellungen ein und komm zurück, um den Import abzuschließen. Danach kannst du ihn wieder entziehen.",
+  "Access is still required. Quit and reopen Persi if you just allowed it, then retry the import.":
+    "Zugriff ist weiterhin nötig. Wenn du ihn gerade erlaubt hast, beende Persi, öffne es erneut und wiederhole den Import.",
+  "If access doesn't update after you allow it, quit and reopen Persi, then retry the import.":
+    "Wenn sich der Zugriff nach dem Erlauben nicht aktualisiert, beende Persi, öffne es erneut und wiederhole den Import.",
   "Import from {name}": "Aus {name} importieren",
   "Choose which cookies to import for {destinationEnvironmentName}.":
     "Wähle, welche Cookies für {destinationEnvironmentName} importiert werden.",
@@ -1201,19 +1236,19 @@ export const de: PhraseCatalog = {
     "Nur diese Änderungen werden gespeichert. Wir behalten eine Sicherung.",
   "Save shortcut": "Tastenkürzel speichern",
   "Remove shortcut": "Tastenkürzel entfernen",
-  "Allow SpecWithCode to read your desktop settings. You'll review any changes here before saving.":
-    "Erlaube SpecWithCode, deine Desktop-Einstellungen zu lesen. Du prüfst alle Änderungen hier, bevor sie gespeichert werden.",
+  "Allow Persi to read your desktop settings. You'll review any changes here before saving.":
+    "Erlaube Persi, deine Desktop-Einstellungen zu lesen. Du prüfst alle Änderungen hier, bevor sie gespeichert werden.",
   "Preparing changes…": "Änderungen werden vorbereitet…",
   "Review changes": "Änderungen prüfen",
-  "Update SpecWithCode to finish setting up your shortcut.":
-    "Aktualisiere SpecWithCode, um die Einrichtung deines Tastenkürzels abzuschließen.",
+  "Update Persi to finish setting up your shortcut.":
+    "Aktualisiere Persi, um die Einrichtung deines Tastenkürzels abzuschließen.",
   "Connecting to your desktop…": "Verbindung zu deinem Desktop wird hergestellt…",
-  "Restart SpecWithCode to finish connecting your shortcut.":
-    "Starte SpecWithCode neu, um die Verbindung deines Tastenkürzels abzuschließen.",
+  "Restart Persi to finish connecting your shortcut.":
+    "Starte Persi neu, um die Verbindung deines Tastenkürzels abzuschließen.",
   Troubleshooting: "Fehlerbehebung",
   "Settings file": "Einstellungsdatei",
-  "SpecWithCode also reads any files included by this file.":
-    "SpecWithCode liest auch alle Dateien, die diese Datei einbindet.",
+  "Persi also reads any files included by this file.":
+    "Persi liest auch alle Dateien, die diese Datei einbindet.",
   "Linked to {resolvedPath}. The link will be kept.":
     "Verknüpft mit {resolvedPath}. Die Verknüpfung bleibt erhalten.",
   "Choose a different file…": "Andere Datei wählen…",
@@ -1224,8 +1259,8 @@ export const de: PhraseCatalog = {
   "Manual setup": "Manuelle Einrichtung",
   "{value} Change the keys if needed.": "{value} Ändere die Tasten bei Bedarf.",
   "Copy shortcut": "Tastenkürzel kopieren",
-  "Turn capture off in SpecWithCode to stop it. Remove the shortcut from {desktop} to free up the keys.":
-    "Schalte die Aufnahme in SpecWithCode aus, um sie zu stoppen. Entferne das Tastenkürzel aus {desktop}, um die Tasten freizugeben.",
+  "Turn capture off in Persi to stop it. Remove the shortcut from {desktop} to free up the keys.":
+    "Schalte die Aufnahme in Persi aus, um sie zu stoppen. Entferne das Tastenkürzel aus {desktop}, um die Tasten freizugeben.",
   "I've added the shortcut": "Ich habe das Tastenkürzel hinzugefügt",
   "Reconnect ChatGPT": "ChatGPT neu verbinden",
   "On OpenAI, sign in with the account you choose here.":
@@ -1235,11 +1270,11 @@ export const de: PhraseCatalog = {
   "Continue with ChatGPT": "Mit ChatGPT fortfahren",
   "Manage usage": "Nutzung verwalten",
   "Your ChatGPT plan is connected": "Dein ChatGPT-Tarif ist verbunden",
-  "Eligible usage in SpecWithCode uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.":
-    "Berechtigte Nutzung in SpecWithCode läuft über deinen ChatGPT-Tarif. Verwalte deine geteilte Nutzung und alle Credit-Einstellungen in ChatGPT.",
+  "Eligible usage in Persi uses your ChatGPT plan. Manage your shared usage and any credit settings in ChatGPT.":
+    "Berechtigte Nutzung in Persi läuft über deinen ChatGPT-Tarif. Verwalte deine geteilte Nutzung und alle Credit-Einstellungen in ChatGPT.",
   "{providerName} on {environmentLabel}": "{providerName} auf {environmentLabel}",
-  "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with SpecWithCode on its own computer.":
-    "Agents veröffentlichen, lesen Dashboards und füllen Formulare in deinem echten Chrome aus, als du angemeldet. Wähle den Computer, dessen Chrome du einrichtest: Chrome koppelt sich nur mit SpecWithCode auf seinem eigenen Computer.",
+  "Agents publish, read dashboards and fill forms in your real Chrome, signed in as you. Pick the computer whose Chrome you are setting up: Chrome pairs only with Persi on its own computer.":
+    "Agents veröffentlichen, lesen Dashboards und füllen Formulare in deinem echten Chrome aus, als du angemeldet. Wähle den Computer, dessen Chrome du einrichtest: Chrome koppelt sich nur mit Persi auf seinem eigenen Computer.",
   "Connect a machine to set up Chrome on it.":
     "Verbinde einen Rechner, um Chrome darauf einzurichten.",
   "This computer": "Dieser Computer",
@@ -1268,15 +1303,14 @@ export const de: PhraseCatalog = {
   "Retry connection": "Verbindung erneut versuchen",
   "Open ChatGPT sign-in": "ChatGPT-Anmeldung öffnen",
   "Signing in...": "Anmeldung läuft...",
-  "If sign-in doesn't return to SpecWithCode, paste the URL from the final localhost page.":
-    "Wenn die Anmeldung nicht zu SpecWithCode zurückkehrt, füge die URL der letzten localhost-Seite ein.",
+  "If sign-in doesn't return to Persi, paste the URL from the final localhost page.":
+    "Wenn die Anmeldung nicht zu Persi zurückkehrt, füge die URL der letzten localhost-Seite ein.",
   "ChatGPT sign-in redirect URL": "Weiterleitungs-URL der ChatGPT-Anmeldung",
   "Paste the URL from the sign-in tab": "URL aus dem Anmelde-Tab einfügen",
   Connect: "Verbinden",
   "Try sign-in in your browser": "Anmeldung im Browser versuchen",
   "Other ways to connect": "Andere Verbindungswege",
-  "Use SpecWithCode desktop for automatic return":
-    "SpecWithCode Desktop für automatische Rückkehr nutzen",
+  "Use Persi desktop for automatic return": "Persi Desktop für automatische Rückkehr nutzen",
   "Having trouble signing in?": "Probleme bei der Anmeldung?",
   "Connected to ChatGPT.": "Mit ChatGPT verbunden.",
   "Setting up...": "Wird eingerichtet...",
@@ -1292,8 +1326,8 @@ export const de: PhraseCatalog = {
   "Codex home path": "Codex-Home-Pfad",
   "Codex shadow home path": "Codex-Schatten-Home-Pfad",
   "Not used": "Nicht verwendet",
-  "Sign in to SpecWithCode Connect": "Bei SpecWithCode Connect anmelden",
-  "Use SpecWithCode Connect": "SpecWithCode Connect nutzen",
+  "Sign in to Persi Connect": "Bei Persi Connect anmelden",
+  "Use Persi Connect": "Persi Connect nutzen",
   "Retrying…": "Neuer Versuch…",
   "Retry now": "Jetzt erneut versuchen",
   "Show less": "Weniger anzeigen",
@@ -1303,8 +1337,8 @@ export const de: PhraseCatalog = {
   "Pairing link scopes": "Berechtigungen des Kopplungslinks",
   "Create a new link to share from this client.":
     "Erstelle einen neuen Link zum Teilen von diesem Client.",
-  "No address another machine can open yet. Turn on SpecWithCode Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
-    "Noch keine Adresse, die ein anderer Rechner öffnen kann. Schalte oben SpecWithCode Connect, Tailscale HTTPS oder Netzwerkzugriff ein, um einen teilbaren Link zu erhalten, oder kopiere den Code und gib ihn mit der Adresse dieses Rechners ein.",
+  "No address another machine can open yet. Turn on Persi Connect, Tailscale HTTPS or Network access above for a shareable link, or copy the code and enter it with this machine's address.":
+    "Noch keine Adresse, die ein anderer Rechner öffnen kann. Schalte oben Persi Connect, Tailscale HTTPS oder Netzwerkzugriff ein, um einen teilbaren Link zu erhalten, oder kopiere den Code und gib ihn mit der Adresse dieses Rechners ein.",
   Share: "Teilen",
   "Copy code": "Code kopieren",
   "Show link": "Link anzeigen",
@@ -1371,9 +1405,9 @@ export const de: PhraseCatalog = {
   Host: "Host",
   "Paste a full pairing URL here to fill both fields automatically.":
     "Füge hier eine vollständige Kopplungs-URL ein, um beide Felder automatisch auszufüllen.",
-  "This machine is on your SpecWithCode Connect account. This app can open it through Connect too.":
-    "Dieser Rechner ist in deinem SpecWithCode-Connect-Konto. Diese App kann ihn auch über Connect öffnen.",
-  "Add SpecWithCode Connect": "SpecWithCode Connect hinzufügen",
+  "This machine is on your Persi Connect account. This app can open it through Connect too.":
+    "Dieser Rechner ist in deinem Persi-Connect-Konto. Diese App kann ihn auch über Connect öffnen.",
+  "Add Persi Connect": "Persi Connect hinzufügen",
   "Add route": "Route hinzufügen",
   "SSH host or alias": "SSH-Host oder Alias",
   "Search hosts or type devbox": "Hosts suchen oder devbox eingeben",
@@ -1396,10 +1430,10 @@ export const de: PhraseCatalog = {
     "Diese Verbindung kann Zugriffslinks erstellen, aber keine autorisierten Clients anzeigen.",
   "Enable network access?": "Netzwerkzugriff aktivieren?",
   "Disable network access?": "Netzwerkzugriff deaktivieren?",
-  "Let your other devices connect to SpecWithCode over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use SpecWithCode Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
-    "Lass deine anderen Geräte über dein lokales Netzwerk eine Verbindung zu SpecWithCode herstellen. Dieser Modus nutzt einfaches HTTP, der Datenverkehr ist also nicht verschlüsselt: Jeder im selben Netzwerk kann die Anmeldung abfangen und damit die App steuern. Schalte ihn nur in einem vertrauenswürdigen Netzwerk ein und nutze für Fernzugriff SpecWithCode Connect oder Tailscale HTTPS. Kopple Geräte, um ihnen Zugriff zu geben. Die App wird neu gestartet.",
-  "Devices connected over your local network will disconnect. Existing tunnels, such as SpecWithCode Connect or Tailscale HTTPS, keep working. SpecWithCode will restart.":
-    "Über dein lokales Netzwerk verbundene Geräte werden getrennt. Bestehende Tunnel wie SpecWithCode Connect oder Tailscale HTTPS funktionieren weiter. SpecWithCode wird neu gestartet.",
+  "Let your other devices connect to Persi over your local network. This mode uses plain HTTP, so its traffic is not encrypted: anyone on the same network can capture the sign-in and use it to control the app. Turn it on only on a network you trust, and use Persi Connect or Tailscale HTTPS for remote access. Pair devices to give them access. The app will restart.":
+    "Lass deine anderen Geräte über dein lokales Netzwerk eine Verbindung zu Persi herstellen. Dieser Modus nutzt einfaches HTTP, der Datenverkehr ist also nicht verschlüsselt: Jeder im selben Netzwerk kann die Anmeldung abfangen und damit die App steuern. Schalte ihn nur in einem vertrauenswürdigen Netzwerk ein und nutze für Fernzugriff Persi Connect oder Tailscale HTTPS. Kopple Geräte, um ihnen Zugriff zu geben. Die App wird neu gestartet.",
+  "Devices connected over your local network will disconnect. Existing tunnels, such as Persi Connect or Tailscale HTTPS, keep working. Persi will restart.":
+    "Über dein lokales Netzwerk verbundene Geräte werden getrennt. Bestehende Tunnel wie Persi Connect oder Tailscale HTTPS funktionieren weiter. Persi wird neu gestartet.",
   "Restarting…": "Neustart…",
   "Restart and enable": "Neu starten und aktivieren",
   "Restart and disable": "Neu starten und deaktivieren",
@@ -1409,33 +1443,33 @@ export const de: PhraseCatalog = {
   "Start the WSL backend": "WSL-Backend starten",
   "Run only the WSL backend?": "Nur das WSL-Backend ausführen?",
   "Re-enable the Windows backend?": "Windows-Backend wieder aktivieren?",
-  "SpecWithCode will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.":
-    "SpecWithCode startet auf dem Windows-Backend neu. In WSL geöffnete Threads und Projekte bleiben sicher in der Distribution und sind wieder verfügbar, wenn du WSL erneut aktivierst.",
-  "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in SpecWithCode until you re-enable WSL.":
-    "Das WSL-Backend wird gestoppt. In WSL geöffnete Threads und Projekte bleiben sicher in der Distribution, sind in SpecWithCode aber nicht verfügbar, bis du WSL erneut aktivierst.",
-  "SpecWithCode will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.":
-    "SpecWithCode startet das WSL-Backend in der neuen Distribution neu. Sitzungen, die noch in der aktuellen Distribution laufen, werden unterbrochen.",
+  "Persi will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.":
+    "Persi startet auf dem Windows-Backend neu. In WSL geöffnete Threads und Projekte bleiben sicher in der Distribution und sind wieder verfügbar, wenn du WSL erneut aktivierst.",
+  "The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Persi until you re-enable WSL.":
+    "Das WSL-Backend wird gestoppt. In WSL geöffnete Threads und Projekte bleiben sicher in der Distribution, sind in Persi aber nicht verfügbar, bis du WSL erneut aktivierst.",
+  "Persi will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.":
+    "Persi startet das WSL-Backend in der neuen Distribution neu. Sitzungen, die noch in der aktuellen Distribution laufen, werden unterbrochen.",
   "Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.":
     "Das WSL-Backend neben dem Windows-Backend ausführen oder das Windows-Backend stoppen und nur WSL nutzen? Du kannst das später in den Einstellungen ändern.",
-  "SpecWithCode will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.":
-    "SpecWithCode startet neu und startet nur das WSL-Backend. Deine Projekte auf der Windows-Seite sind erst wieder erreichbar, wenn du das ausschaltest.",
-  "SpecWithCode will restart and bring the Windows backend back up alongside WSL.":
-    "SpecWithCode startet neu und bringt das Windows-Backend neben WSL wieder hoch.",
+  "Persi will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.":
+    "Persi startet neu und startet nur das WSL-Backend. Deine Projekte auf der Windows-Seite sind erst wieder erreichbar, wenn du das ausschaltest.",
+  "Persi will restart and bring the Windows backend back up alongside WSL.":
+    "Persi startet neu und bringt das Windows-Backend neben WSL wieder hoch.",
   "Applying…": "Wird angewendet…",
   "Use only WSL": "Nur WSL nutzen",
   "Run both backends": "Beide Backends ausführen",
   "Disable WSL": "WSL deaktivieren",
   "Switch distro": "Distribution wechseln",
   "Disable Tailscale HTTPS?": "Tailscale HTTPS deaktivieren?",
-  "SpecWithCode will restart the local backend without Tailscale Serve.":
-    "SpecWithCode startet das lokale Backend ohne Tailscale Serve neu.",
-  "Tailscale will stop serving HTTPS for the SpecWithCode service on this computer.":
-    "Tailscale stellt für den SpecWithCode-Dienst auf diesem Computer kein HTTPS mehr bereit.",
+  "Persi will restart the local backend without Tailscale Serve.":
+    "Persi startet das lokale Backend ohne Tailscale Serve neu.",
+  "Tailscale will stop serving HTTPS for the Persi service on this computer.":
+    "Tailscale stellt für den Persi-Dienst auf diesem Computer kein HTTPS mehr bereit.",
   "Set up Tailscale HTTPS?": "Tailscale HTTPS einrichten?",
-  "SpecWithCode will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.":
-    "SpecWithCode startet das lokale Backend mit aktiviertem Tailscale Serve neu und bittet Tailscale, HTTPS-Verkehr an dieses Backend weiterzuleiten.",
-  "Tailscale will serve HTTPS on your tailnet and forward it to the SpecWithCode service on this computer.":
-    "Tailscale stellt HTTPS in deinem Tailnet bereit und leitet es an den SpecWithCode-Dienst auf diesem Computer weiter.",
+  "Persi will restart the local backend with Tailscale Serve enabled and ask Tailscale to proxy HTTPS traffic to this backend.":
+    "Persi startet das lokale Backend mit aktiviertem Tailscale Serve neu und bittet Tailscale, HTTPS-Verkehr an dieses Backend weiterzuleiten.",
+  "Tailscale will serve HTTPS on your tailnet and forward it to the Persi service on this computer.":
+    "Tailscale stellt HTTPS in deinem Tailnet bereit und leitet es an den Persi-Dienst auf diesem Computer weiter.",
   "HTTPS port": "HTTPS-Port",
   "Enter a port from 1 to 65535.": "Gib einen Port von 1 bis 65535 ein.",
   "HTTPS endpoint": "HTTPS-Adresse",
@@ -1530,8 +1564,8 @@ export const de: PhraseCatalog = {
   "Server PID": "Server-PID",
   "Loading live processes...": "Laufende Prozesse werden geladen...",
   "Refresh resource history": "Ressourcenverlauf aktualisieren",
-  "Approximate active CPU time for the SpecWithCode server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.":
-    "Ungefähre aktive CPU-Zeit des SpecWithCode-Server-Stammprozesses und seiner Nachfahren im gewählten Zeitraum. Sie wächst nur, solange erfasste Prozesse CPU nutzen, und ältere Messwerte fallen heraus, wenn sich das Fenster verschiebt.",
+  "Approximate active CPU time for the Persi server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.":
+    "Ungefähre aktive CPU-Zeit des Persi-Server-Stammprozesses und seiner Nachfahren im gewählten Zeitraum. Sie wächst nur, solange erfasste Prozesse CPU nutzen, und ältere Messwerte fallen heraus, wenn sich das Fenster verschiebt.",
   Samples: "Messwerte",
   "In-memory process samples retained by the server. This resets when the server restarts.":
     "Prozessmesswerte, die der Server im Speicher hält. Sie werden beim Neustart des Servers zurückgesetzt.",
@@ -1601,22 +1635,22 @@ export const de: PhraseCatalog = {
     "Widerrufen. Diese Zeile funktioniert nirgends mehr.",
   "Making the line…": "Zeile wird erstellt…",
   "Manage access required": "Zugriffsverwaltung erforderlich",
-  "Tailscale is off here, so the line uses SpecWithCode Connect.":
-    "Tailscale ist hier aus, daher nutzt die Zeile SpecWithCode Connect.",
+  "Tailscale is off here, so the line uses Persi Connect.":
+    "Tailscale ist hier aus, daher nutzt die Zeile Persi Connect.",
   "Install Tailscale": "Tailscale installieren",
   "Or in Terminal:": "Oder im Terminal:",
   "Command that installs Tailscale with Homebrew": "Befehl, der Tailscale mit Homebrew installiert",
   "Opening Tailscale…": "Tailscale wird geöffnet…",
   "Sign in to Tailscale": "Bei Tailscale anmelden",
   "Open the sign-in page again": "Anmeldeseite erneut öffnen",
-  "Checking SpecWithCode Connect…": "SpecWithCode Connect wird geprüft…",
-  "Link SpecWithCode Connect first": "Zuerst SpecWithCode Connect verknüpfen",
-  "The line carries this machine’s SpecWithCode Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
-    "Die Zeile enthält die SpecWithCode-Connect-Adresse dieses Rechners, damit dein Hauptrechner ihn von überall erreicht. Sie aktualisiert sich selbst, sobald Connect hier verknüpft ist. Dein Hauptrechner muss nicht angemeldet sein.",
-  "SpecWithCode Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
-    "SpecWithCode Connect ist auf diesem Rechner verknüpft, du kannst die Zeile also jetzt erstellen. In diesem Fenster ist keine Anmeldung nötig.",
-  "Your main machine can then start work here. The line carries this machine’s SpecWithCode Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
-    "Dein Hauptrechner kann dann hier Arbeit starten. Die Zeile enthält die SpecWithCode-Connect-Adresse dieses Rechners, verknüpfe Connect also zuerst hier. Danach erreichen die eigenen Schlüssel des Hauptrechners diesen Rechner; niemand muss angemeldet bleiben.",
+  "Checking Persi Connect…": "Persi Connect wird geprüft…",
+  "Link Persi Connect first": "Zuerst Persi Connect verknüpfen",
+  "The line carries this machine’s Persi Connect address, so your main machine can reach it from anywhere. This updates on its own once Connect is linked here. Your main machine does not need to be signed in.":
+    "Die Zeile enthält die Persi-Connect-Adresse dieses Rechners, damit dein Hauptrechner ihn von überall erreicht. Sie aktualisiert sich selbst, sobald Connect hier verknüpft ist. Dein Hauptrechner muss nicht angemeldet sein.",
+  "Persi Connect is linked on this machine, so you can make the line now. No sign-in is needed in this window.":
+    "Persi Connect ist auf diesem Rechner verknüpft, du kannst die Zeile also jetzt erstellen. In diesem Fenster ist keine Anmeldung nötig.",
+  "Your main machine can then start work here. The line carries this machine’s Persi Connect address, so link Connect here first. After that, the main machine’s own keys reach this machine; no one needs to stay signed in.":
+    "Dein Hauptrechner kann dann hier Arbeit starten. Die Zeile enthält die Persi-Connect-Adresse dieses Rechners, verknüpfe Connect also zuerst hier. Danach erreichen die eigenen Schlüssel des Hauptrechners diesen Rechner; niemand muss angemeldet bleiben.",
   "Search fonts…": "Schriften suchen…",
   "No fonts found.": "Keine Schriften gefunden.",
   "Hidden account": "Ausgeblendetes Konto",
@@ -1634,15 +1668,15 @@ export const de: PhraseCatalog = {
     "{environmentVariable} ist auf dem Server gesetzt und überschreibt daher das hier gewählte Konto, bis sie entfernt wird.",
   "When adding a machine, copy this machine's GitHub sign-in":
     "Beim Hinzufügen eines Rechners die GitHub-Anmeldung dieses Rechners kopieren",
-  "The token goes to that machine's secret store over the tailnet and is used by SpecWithCode only. Off: a one-time code is offered first.":
-    "Das Token geht über das Tailnet in den Geheimnisspeicher dieses Rechners und wird nur von SpecWithCode genutzt. Aus: Zuerst wird ein Einmalcode angeboten.",
+  "The token goes to that machine's secret store over the tailnet and is used by Persi only. Off: a one-time code is offered first.":
+    "Das Token geht über das Tailnet in den Geheimnisspeicher dieses Rechners und wird nur von Persi genutzt. Aus: Zuerst wird ein Einmalcode angeboten.",
   "Ask before copying": "Vor dem Kopieren fragen",
   "Ask before copying this machine's GitHub sign-in":
     "Vor dem Kopieren der GitHub-Anmeldung dieses Rechners fragen",
-  "gh on {environmentLabel}: {value}. SpecWithCode never switches or removes it.":
-    "gh auf {environmentLabel}: {value}. SpecWithCode wechselt oder entfernt es nie.",
-  "SpecWithCode's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.":
-    "Die Pull Requests und Reviews von SpecWithCode auf {environmentLabel} sowie die Agents, Terminals und git, die es dort startet, nutzen die kopierte Anmeldung für github.com über HTTPS; sie hat dort Vorrang vor GH_TOKEN und gh. Die gh-Anmeldungen, git-Konfiguration und Credential-Helper von {environmentLabel2} bleiben unverändert, und SSH-Remotes nutzen weiter SSH-Schlüssel.",
+  "gh on {environmentLabel}: {value}. Persi never switches or removes it.":
+    "gh auf {environmentLabel}: {value}. Persi wechselt oder entfernt es nie.",
+  "Persi's pull requests and reviews on {environmentLabel}, and the agents, terminals and git it starts there, use the copied sign-in for github.com over HTTPS; it wins over GH_TOKEN and gh there. {environmentLabel2}'s gh logins, git config and credential helpers stay as they were, and SSH remotes keep using SSH keys.":
+    "Die Pull Requests und Reviews von Persi auf {environmentLabel} sowie die Agents, Terminals und git, die es dort startet, nutzen die kopierte Anmeldung für github.com über HTTPS; sie hat dort Vorrang vor GH_TOKEN und gh. Die gh-Anmeldungen, git-Konfiguration und Credential-Helper von {environmentLabel2} bleiben unverändert, und SSH-Remotes nutzen weiter SSH-Schlüssel.",
   " (one for github.com)": " (eins für github.com)",
   "Confirm copying the GitHub sign-in": "Kopieren der GitHub-Anmeldung bestätigen",
   "Copy {login}'s GitHub sign-in ({value}) from {sourceLabel}? It is stored only in {environmentLabel}'s secret store and can be removed here; revoking it on GitHub signs out every machine using it.{value2}":
@@ -1651,8 +1685,7 @@ export const de: PhraseCatalog = {
   "{checkbox}Don't ask again": "{checkbox}Nicht mehr fragen",
   "Don't ask again": "Nicht mehr fragen",
   "Remove copied sign-in": "Kopierte Anmeldung entfernen",
-  "Use gh's {otherGhLogin} for SpecWithCode instead":
-    "Stattdessen {otherGhLogin} aus gh für SpecWithCode nutzen",
+  "Use gh's {otherGhLogin} for Persi instead": "Stattdessen {otherGhLogin} aus gh für Persi nutzen",
   "Machines you trust here can read PR data through each other's GitHub access. Enable both machines. Read and act may use broader permissions than the machine that owns them. This applies only to this device.":
     "Rechner, denen du hier vertraust, können PR-Daten über den GitHub-Zugriff der anderen lesen. Aktiviere beide Rechner. Lesen und Handeln kann weitere Berechtigungen nutzen als der Rechner, dem sie gehören. Gilt nur für dieses Gerät.",
   "Sign in from here: {environmentLabel} runs gh, you approve it on github.com in this browser. The sign-in stays on {environmentLabel2}.":
@@ -1675,12 +1708,9 @@ export const de: PhraseCatalog = {
   "Make default": "Als Standard festlegen",
   "Morning briefing": "Morgenbriefing",
   "Not connected": "Nicht verbunden",
-  "The SpecWithCode service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
-    "Der SpecWithCode-Dienst, mit dem diese App verbunden ist (Version {serverVersion}), ist älter als die Unterstützung für Google-Konten. Aktualisiere diesen Dienst, um sie zu nutzen.",
+  "The Persi service this app is connected to (version {serverVersion}) is older than Google account support. Update that service to use it.":
+    "Der Persi-Dienst, mit dem diese App verbunden ist (Version {serverVersion}), ist älter als die Unterstützung für Google-Konten. Aktualisiere diesen Dienst, um sie zu nutzen.",
   "Your own OAuth client": "Eigener OAuth-Client",
-  "{value}In Google Cloud Console, enable the Gmail, Google Calendar and Google Drive APIs, set up the consent screen, then create credentials of type {span} and application type {span2}. Paste its ID and secret here.":
-    "{value}Aktiviere in der Google Cloud Console die APIs für Gmail, Google Calendar und Google Drive, richte den Zustimmungsbildschirm ein und erstelle dann Anmeldedaten vom Typ {span} mit dem Anwendungstyp {span2}. Füge hier ID und Secret ein.",
-  "OAuth client ID": "OAuth-Client-ID",
   "Desktop app": "Desktop-App",
   "Google OAuth client ID": "Google-OAuth-Client-ID",
   "Google OAuth client secret": "Google-OAuth-Client-Secret",
@@ -1692,38 +1722,26 @@ export const de: PhraseCatalog = {
   "not connected": "nicht verbunden",
   "Label, such as Work or Personal": "Bezeichnung, etwa Arbeit oder Privat",
   "Save label": "Bezeichnung speichern",
-  "Signed in as {span}. SpecWithCode can read {value}.":
-    "Angemeldet als {span}. SpecWithCode kann {value} lesen.",
   "your account": "dein Konto",
   "Connect your Google account": "Google-Konto verbinden",
-  "Pick what SpecWithCode may read. Gmail drafts lets your assistant save replies and send an exact copy only after you choose Send on its review card. The original draft stays in Gmail. Google asks you to confirm access in your browser.":
-    "Wähle, was SpecWithCode lesen darf. Mit Gmail-Entwürfen kann dein Assistent Antworten speichern und eine exakte Kopie erst senden, nachdem du auf seiner Prüfkarte Senden gewählt hast. Der ursprüngliche Entwurf bleibt in Gmail. Google bittet dich, den Zugriff im Browser zu bestätigen.",
   "Connect Google": "Google verbinden",
   "Add another Google account": "Weiteres Google-Konto hinzufügen",
-  "If Google says it has not verified SpecWithCode yet, choose Advanced, then Go to SpecWithCode.":
-    "Wenn Google meldet, dass SpecWithCode noch nicht bestätigt wurde, wähle Erweitert und dann Weiter zu SpecWithCode.",
+  "If Google says it has not verified Persi yet, choose Advanced, then Go to Persi.":
+    "Wenn Google meldet, dass Persi noch nicht bestätigt wurde, wähle Erweitert und dann Weiter zu Persi.",
   "Finish in the {a}. This page updates when Google sends you back.":
     "Schließe im {a} ab. Diese Seite aktualisiert sich, wenn Google dich zurückschickt.",
   "Google sign-in tab": "Google-Anmeldetab",
-  "Google returns to {redirectUri}. If SpecWithCode runs on another machine, that page will not load: copy the address from the browser and paste it here.":
-    "Google kehrt zu {redirectUri} zurück. Läuft SpecWithCode auf einem anderen Rechner, lädt diese Seite nicht: Kopiere die Adresse aus dem Browser und füge sie hier ein.",
+  "Google returns to {redirectUri}. If Persi runs on another machine, that page will not load: copy the address from the browser and paste it here.":
+    "Google kehrt zu {redirectUri} zurück. Läuft Persi auf einem anderen Rechner, lädt diese Seite nicht: Kopiere die Adresse aus dem Browser und füge sie hier ein.",
   "Address Google sent you to": "Adresse, an die Google dich geschickt hat",
   "Finish sign-in": "Anmeldung abschließen",
-  "Projects that may read each account": "Projekte, die jedes Konto lesen dürfen",
-  "Projects that may read it": "Projekte, die es lesen dürfen",
-  "Let Percy and the projects you choose read your Gmail, Calendar and Drive, so Percy can brief you on your day, find a document or check who is coming to a meeting.":
-    "Lass Percy und die Projekte deiner Wahl dein Gmail, Calendar und Drive lesen, damit Percy dich über deinen Tag informieren, ein Dokument finden oder prüfen kann, wer zu einem Meeting kommt.",
-  "Agents in a project see only the services you turn on for it.":
-    "Agents in einem Projekt sehen nur die Dienste, die du dafür einschaltest.",
   "Agents use the default account unless asked for another, and may read every account turned on here.":
     "Agents nutzen das Standardkonto, sofern nicht nach einem anderen gefragt wird, und dürfen jedes hier eingeschaltete Konto lesen.",
-  "Your personal assistant. It starts with access when you connect an account.":
-    "Dein persönlicher Assistent. Er hat Zugriff, sobald du ein Konto verbindest.",
   "Hidden on this machine. You can still turn its access off here.":
     "Auf diesem Rechner ausgeblendet. Hier kannst du seinen Zugriff trotzdem ausschalten.",
   "Proactive briefing": "Proaktives Briefing",
-  "No projects yet. Percy above can already use this account.":
-    "Noch keine Projekte. Percy oben kann dieses Konto schon nutzen.",
+  "No projects yet. Persi above can already use this account.":
+    "Noch keine Projekte. Persi oben kann dieses Konto schon nutzen.",
   "No projects yet. Add one to let its agents read this account.":
     "Noch keine Projekte. Füge eines hinzu, damit seine Agents dieses Konto lesen können.",
   "Enable {service} for all active projects": "{service} für alle aktiven Projekte aktivieren",
@@ -1731,10 +1749,8 @@ export const de: PhraseCatalog = {
   "{service} for {title}": "{service} für {title}",
   "Make {account} the default for {title}": "{account} als Standard für {title} festlegen",
   "this account": "dieses Konto",
-  "Percy is opened from its own entry, not as a project":
-    "Percy wird über einen eigenen Eintrag geöffnet, nicht als Projekt",
-  "Agents read. With Gmail drafts on they save reply drafts, and send one only when you choose Send for it on a reply card; they never change or delete anything. SpecWithCode talks Google from this machine, keeps the sign-in in a private file on this machine, and gives a project nothing until you turn it on below. Only Percy starts with access.":
-    "Agents lesen. Mit aktivierten Gmail-Entwürfen speichern sie Antwortentwürfe und senden einen nur, wenn du auf einer Antwortkarte Senden wählst; sie ändern oder löschen nie etwas. SpecWithCode spricht von diesem Rechner aus mit Google, speichert die Anmeldung in einer privaten Datei auf diesem Rechner und gibt einem Projekt nichts, bis du es unten einschaltest. Nur Percy hat von Anfang an Zugriff.",
+  "Persi is opened from its own entry, not as a project":
+    "Persi wird über einen eigenen Eintrag geöffnet, nicht als Projekt",
   "Enable for all active projects": "Für alle aktiven Projekte aktivieren",
   "Not now": "Nicht jetzt",
   "{span} · {onCount} of {length} active": "{span} · {onCount} von {length} aktiv",
@@ -1817,8 +1833,8 @@ export const de: PhraseCatalog = {
   "Clear data": "Daten löschen",
   "Only available in the desktop app.": "Nur in der Desktop-App verfügbar.",
   "Search keybindings": "Tastenkürzel suchen",
-  "SpecWithCode does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.":
-    "SpecWithCode erkennt diese Bedingung noch nicht. Sie kann trotzdem gespeichert werden, greift aber möglicherweise nicht, sofern die Laufzeit sie nicht bereitstellt.",
+  "Persi does not recognize this condition yet. It can still be saved, but it may not match unless the runtime provides it.":
+    "Persi erkennt diese Bedingung noch nicht. Sie kann trotzdem gespeichert werden, greift aber möglicherweise nicht, sofern die Laufzeit sie nicht bereitstellt.",
   "{description} The most recent matching binding wins when both conditions can apply.":
     "{description} Können beide Bedingungen greifen, gewinnt die zuletzt passende Belegung.",
   Condition: "Bedingung",
@@ -1844,8 +1860,8 @@ export const de: PhraseCatalog = {
   "Automatically balance load": "Last automatisch verteilen",
   "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.":
     "Neue Threads in geteilten Projekten starten auf dem Rechner mit der meisten freien CPU und dem meisten freien Speicher, gewichtet nach der Präferenz jedes Rechners.",
-  "SpecWithCode will restart and start running a server on this computer again.":
-    "SpecWithCode startet neu und führt wieder einen Server auf diesem Computer aus.",
+  "Persi will restart and start running a server on this computer again.":
+    "Persi startet neu und führt wieder einen Server auf diesem Computer aus.",
   "Restart and turn off": "Neu starten und ausschalten",
   "Restart and turn on": "Neu starten und einschalten",
   "other machines": "andere Rechner",
@@ -1916,8 +1932,8 @@ export const de: PhraseCatalog = {
   "Connect to see its accounts.": "Verbinden, um seine Konten zu sehen.",
   "No account reported.": "Kein Konto gemeldet.",
   "allow workers": "Worker erlauben",
-  "Works once, until {expiresAt}. Paste it only into SpecWithCode on {machineLabel}, not into a chat.":
-    "Funktioniert einmal, bis {expiresAt}. Füge ihn nur in SpecWithCode auf {machineLabel} ein, nicht in einen Chat.",
+  "Works once, until {expiresAt}. Paste it only into Persi on {machineLabel}, not into a chat.":
+    "Funktioniert einmal, bis {expiresAt}. Füge ihn nur in Persi auf {machineLabel} ein, nicht in einen Chat.",
   Updates: "Updates",
   "Service {currentVersion}": "Dienst {currentVersion}",
   "Machine unreachable. Saved update permission has not changed.":
@@ -1954,10 +1970,10 @@ export const de: PhraseCatalog = {
     "Die Update-Anfrage wurde abgelehnt oder ist fehlgeschlagen. Aktualisiere den Status und versuche es erneut; geänderte Berechtigungen erfordern eine neue Zustimmung.",
   "Talk to a project's coordinator from your phone, like a personal agent. Messages you send become work for the coordinator on this machine, and its answers, your routines' results and waiting approvals come back to the chat.":
     "Sprich vom Handy aus mit dem Koordinator eines Projekts, wie mit einem persönlichen Agent. Deine Nachrichten werden zu Arbeit für den Koordinator auf diesem Rechner, und seine Antworten, die Ergebnisse deiner Routinen und wartende Freigaben kommen in den Chat zurück.",
-  "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in SpecWithCode. Answers arrive while this machine is awake.":
-    "Dieser Rechner ruft Telegram auf; nichts auf ihm wird zum Internet hin geöffnet. Nur der eine Chat, der den Kopplungscode sendet, erreicht den Koordinator, und Freigaben erfolgen weiterhin in SpecWithCode. Antworten kommen an, solange dieser Rechner wach ist.",
-  "The SpecWithCode service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.":
-    "Der SpecWithCode-Dienst, mit dem diese App verbunden ist (Version {serverVersion}), ist älter als der Telegram-Kanal. Aktualisiere diesen Dienst, um ihn zu nutzen.",
+  "This machine calls Telegram; nothing on it is opened to the internet. Only the one chat that sends the pairing code can reach the coordinator, and approvals still happen in Persi. Answers arrive while this machine is awake.":
+    "Dieser Rechner ruft Telegram auf; nichts auf ihm wird zum Internet hin geöffnet. Nur der eine Chat, der den Kopplungscode sendet, erreicht den Koordinator, und Freigaben erfolgen weiterhin in Persi. Antworten kommen an, solange dieser Rechner wach ist.",
+  "The Persi service this app is connected to (version {serverVersion}) is older than the Telegram channel. Update that service to use it.":
+    "Der Persi-Dienst, mit dem diese App verbunden ist (Version {serverVersion}), ist älter als der Telegram-Kanal. Aktualisiere diesen Dienst, um ihn zu nutzen.",
   "Bot token": "Bot-Token",
   "Telegram bot token": "Telegram-Bot-Token",
   "In Telegram, message @BotFather, send /newbot and paste the token it gives you. It stays on this machine.":
@@ -2000,8 +2016,8 @@ export const de: PhraseCatalog = {
     "Mods ergänzen die Werkbank um Befehle, Bereiche und Status. Jeder läuft in einer Sandbox ohne Netzwerk, Dateien oder Zugangsdaten und erst, nachdem du seinen genauen Inhalt freigegeben hast. Jede Änderung pausiert ihn, bis du ihn erneut freigibst.",
   "{value} {span}. Check a mod with {span2}.": "{value} {span}. Prüfe einen Mod mit {span2}.",
   "Folder on this host:": "Ordner auf diesem Host:",
-  "The SpecWithCode service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
-    "Der SpecWithCode-Dienst, mit dem diese App verbunden ist{value}, ist älter als Mods und hat daher keine Mods anzuzeigen. Aktualisiere diesen Dienst, um Mods aufzulisten, freizugeben und auszuführen.",
+  "The Persi service this app is connected to{value} is older than Mods, so it has no mods to show. Update that service to list, approve and run mods.":
+    "Der Persi-Dienst, mit dem diese App verbunden ist{value}, ist älter als Mods und hat daher keine Mods anzuzeigen. Aktualisiere diesen Dienst, um Mods aufzulisten, freizugeben und auszuführen.",
   "No mods on this host yet.": "Noch keine Mods auf diesem Host.",
   "Approve {name}?": "{name} freigeben?",
   "Read the files in {value}/{name} first. This approves exactly the contents with this fingerprint; the CLI's validate command prints the same one.":
@@ -2026,8 +2042,8 @@ export const de: PhraseCatalog = {
   "Pair with a private QR code": "Mit einem privaten QR-Code koppeln",
   "Computer address · no pairing code": "Computeradresse · kein Kopplungscode",
   "Copy computer address": "Computeradresse kopieren",
-  "This window cannot create pairing codes. Reopen SpecWithCode with access to this computer.":
-    "Dieses Fenster kann keine Kopplungscodes erstellen. Öffne SpecWithCode erneut mit Zugriff auf diesen Computer.",
+  "This window cannot create pairing codes. Reopen Persi with access to this computer.":
+    "Dieses Fenster kann keine Kopplungscodes erstellen. Öffne Persi erneut mit Zugriff auf diesen Computer.",
   "Ready to scan. The phone has not confirmed a connection yet.":
     "Bereit zum Scannen. Das Handy hat noch keine Verbindung bestätigt.",
   "This code expired. Generate a new code when your phone is ready.":
@@ -2238,7 +2254,6 @@ export const de: PhraseCatalog = {
   "Signed in as {redactedSensitiveText}": "Angemeldet als {redactedSensitiveText}",
   "Signed in as {value}": "Angemeldet als {value}",
   "Sign-in method": "Anmeldemethode",
-  "Provider default": "Anbieterstandard",
   "Open browser": "Browser öffnen",
   "Copy sign-in link": "Anmeldelink kopieren",
   "Open docs": "Doku öffnen",
@@ -2320,15 +2335,15 @@ export const de: PhraseCatalog = {
   "Retry setup status": "Einrichtungsstatus erneut prüfen",
   "Skip for now": "Vorerst überspringen",
   "One step needs the administrator password": "Ein Schritt braucht das Administratorpasswort",
-  "SpecWithCode never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.":
-    "SpecWithCode fragt nie danach. Lies in einem Terminal auf {environmentLabel} das Skript, führe diese Zeile aus und drücke dann Erneut versuchen.",
+  "Persi never asks for it. In a terminal on {environmentLabel}, read the script, run this line, then press Retry.":
+    "Persi fragt nie danach. Lies in einem Terminal auf {environmentLabel} das Skript, führe diese Zeile aus und drücke dann Erneut versuchen.",
   "Your steps": "Deine Schritte",
   "Provisioning never signs in, copies sign-ins, allows workers or turns on billing.":
     "Die Bereitstellung meldet nie an, kopiert keine Anmeldungen, erlaubt keine Worker und schaltet keine Abrechnung ein.",
   "Log: {logPath}": "Log: {logPath}",
   "Provision {environmentLabel}": "{environmentLabel} bereitstellen",
-  "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the SpecWithCode server there, signs in, allows workers or turns on billing.":
-    "Installiert die Tools, die Worker brauchen, in den von diesem Release festgelegten Versionen auf {environmentLabel} selbst. Es startet dort nie den SpecWithCode-Server neu, meldet nicht an, erlaubt keine Worker und schaltet keine Abrechnung ein.",
+  "Installs the tools workers need, at the versions this release pins, on {environmentLabel} itself. It never restarts the Persi server there, signs in, allows workers or turns on billing.":
+    "Installiert die Tools, die Worker brauchen, in den von diesem Release festgelegten Versionen auf {environmentLabel} selbst. Es startet dort nie den Persi-Server neu, meldet nicht an, erlaubt keine Worker und schaltet keine Abrechnung ein.",
   "Checking {environmentLabel}…": "{environmentLabel} wird geprüft…",
   "Check and finish": "Prüfen und abschließen",
   "Provisioning…": "Wird bereitgestellt…",
@@ -2416,7 +2431,7 @@ export const de: PhraseCatalog = {
   Native: "Nativ",
   "Refresh resource telemetry": "Ressourcen-Telemetrie aktualisieren",
   "Refresh telemetry snapshot": "Telemetrie-Snapshot aktualisieren",
-  "SpecWithCode system footprint": "Systemlast von SpecWithCode",
+  "Persi system footprint": "Systemlast von Persi",
   "Live native counters for the server, providers, terminals, desktop processes, and the monitor itself.":
     "Native Live-Zähler für Server, Anbieter, Terminals, Desktop-Prozesse und den Monitor selbst.",
   "{span}Sampling every {value}": "{span}Messung alle {value}",
@@ -2449,8 +2464,8 @@ export const de: PhraseCatalog = {
   "Identity: {span}": "Kennung: {span}",
   "PID + start time": "PID + Startzeit",
   "Logical bytes by operation": "Logische Bytes nach Vorgang",
-  "Native counters identify which process is reading or writing. These application-level counters identify known SpecWithCode operations so process spikes can be correlated with specific persistence and logging paths.":
-    "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene erkennen bekannte SpecWithCode-Vorgänge, damit sich Prozessspitzen bestimmten Speicher- und Logging-Pfaden zuordnen lassen.",
+  "Native counters identify which process is reading or writing. These application-level counters identify known Persi operations so process spikes can be correlated with specific persistence and logging paths.":
+    "Native Zähler zeigen, welcher Prozess liest oder schreibt. Diese Zähler auf Anwendungsebene erkennen bekannte Persi-Vorgänge, damit sich Prozessspitzen bestimmten Speicher- und Logging-Pfaden zuordnen lassen.",
   "Delete finished ({length})": "Abgeschlossene löschen ({length})",
   "Search routines": "Routinen suchen",
   Provider: "Anbieter",
@@ -2696,8 +2711,7 @@ export const de: PhraseCatalog = {
     "Die Aufnahme braucht Aufmerksamkeit. Geh zurück und prüfe den Zugriff.",
   "Couldn't finish this step. Try again or check Advanced for help.":
     "Dieser Schritt ließ sich nicht abschließen. Versuche es erneut oder sieh unter Erweitert nach.",
-  "Included with SpecWithCode. No download needed.":
-    "In SpecWithCode enthalten. Kein Download nötig.",
+  "Included with Persi. No download needed.": "In Persi enthalten. Kein Download nötig.",
   "Disable extension": "Erweiterung deaktivieren",
   "Remove capture helper": "Aufnahme-Helfer entfernen",
   "Update helper": "Helfer aktualisieren",
@@ -2797,8 +2811,8 @@ export const de: PhraseCatalog = {
   "Adding a Linux server you rent? Start with the {a}.":
     "Fügst du einen gemieteten Linux-Server hinzu? Beginne mit der {a}.",
   "Linux worker guide": "Anleitung für Linux-Worker",
-  "Link SpecWithCode Connect here first, then make a line to paste on your main machine.":
-    "Verknüpfe hier zuerst SpecWithCode Connect und erstelle dann eine Zeile zum Einfügen auf deinem Hauptrechner.",
+  "Link Persi Connect here first, then make a line to paste on your main machine.":
+    "Verknüpfe hier zuerst Persi Connect und erstelle dann eine Zeile zum Einfügen auf deinem Hauptrechner.",
   "Make a join line": "Beitrittszeile erstellen",
   "Turn Auto off": "Auto ausschalten",
   "Long audio is transcribed first (speech to text), the transcript is split into chunks that fit the model's context, and the cheaper model works through the chunks. Auto never sends audio to a model that cannot hear it.":
@@ -2809,10 +2823,10 @@ export const de: PhraseCatalog = {
   "task tiers": "Aufgabenstufen",
   "Default ({value})": "Standard ({value})",
   "Let Auto use paid API models?": "Auto kostenpflichtige API-Modelle erlauben?",
-  "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.":
-    "Worker in diesem Projekt dürfen auf Anbietern laufen, die pro Token abrechnen, bis zur gewählten Stufe. Diese Turns werden dem API-Konto des Anbieters zu API-Preisen berechnet. SpecWithCode kann dieses Guthaben weder lesen noch begrenzen; lege beim Anbieter ein Ausgabenlimit fest.",
-  "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. SpecWithCode cannot read or cap that balance; set a spend limit with the provider.":
-    "Worker dürfen in jedem Projekt, das dies nicht überschreibt, auf Anbietern laufen, die pro Token abrechnen, bis zur gewählten Stufe. Diese Turns werden dem API-Konto des Anbieters zu API-Preisen berechnet. SpecWithCode kann dieses Guthaben weder lesen noch begrenzen; lege beim Anbieter ein Ausgabenlimit fest.",
+  "Workers in this project may run on providers billed per token, up to the tier you picked. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.":
+    "Worker in diesem Projekt dürfen auf Anbietern laufen, die pro Token abrechnen, bis zur gewählten Stufe. Diese Turns werden dem API-Konto des Anbieters zu API-Preisen berechnet. Persi kann dieses Guthaben weder lesen noch begrenzen; lege beim Anbieter ein Ausgabenlimit fest.",
+  "Workers may run on providers billed per token, up to the tier you picked, in every project that does not override this. Those turns are billed to the provider's API account at API rates. Persi cannot read or cap that balance; set a spend limit with the provider.":
+    "Worker dürfen in jedem Projekt, das dies nicht überschreibt, auf Anbietern laufen, die pro Token abrechnen, bis zur gewählten Stufe. Diese Turns werden dem API-Konto des Anbieters zu API-Preisen berechnet. Persi kann dieses Guthaben weder lesen noch begrenzen; lege beim Anbieter ein Ausgabenlimit fest.",
   "Allow paid API": "Kostenpflichtige API erlauben",
   "The team rules file has an error, so no agent turn can start on this machine. Fixing the file resumes agents without a restart.{value}":
     "Die Team-Regeldatei enthält einen Fehler, daher kann auf diesem Rechner kein Agent-Turn starten. Wird die Datei korrigiert, laufen die Agents ohne Neustart weiter.{value}",
@@ -2854,8 +2868,7 @@ export const de: PhraseCatalog = {
   "Keep both": "Beide behalten",
   "Update existing": "Vorhandenes aktualisieren",
   "Theme file": "Theme-Datei",
-  "Drop SpecWithCode or VS Code .json files":
-    ".json-Dateien von SpecWithCode oder VS Code hier ablegen",
+  "Drop Persi or VS Code .json files": ".json-Dateien von Persi oder VS Code hier ablegen",
   "Add theme": "Theme hinzufügen",
   "Use for light mode only": "Nur im hellen Modus verwenden",
   "Use for dark mode only": "Nur im dunklen Modus verwenden",
@@ -2923,8 +2936,6 @@ export const de: PhraseCatalog = {
   idle: "inaktiv",
   "{value} is built in": "{value} ist bereits integriert",
   "{value} are built in": "{value} sind bereits integriert",
-  "Choose it under Built-in providers above.": "Wähle ihn oben unter Integrierte Anbieter.",
-  "Choose them under Built-in providers above.": "Wähle sie oben unter Integrierte Anbieter.",
   "Sign in above, or with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
     "Melde dich oben an oder mit {code} auf {environmentLabel} und scanne dann erneut, um hier Konten zu wählen. Ein oben gespeichertes Token funktioniert auch.",
   "Sign in with {code} on {environmentLabel}, then rescan to choose accounts here. A saved token above also works.":
@@ -3084,8 +3095,8 @@ export const de: PhraseCatalog = {
   "New thread in {activeProjectName}": "Neuer Thread in {activeProjectName}",
   "Thread title": "Thread-Titel",
   "Chrome is not connected on {machine}": "Chrome ist auf {machine} nicht verbunden",
-  "Copy the pairing code from Settings › Chrome and paste it into the SpecWithCode Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
-    "Kopiere den Kopplungscode aus Einstellungen › Chrome und füge ihn im Popup von SpecWithCode Browser im Chrome-Profil ein, das die Agents nutzen sollen. Bitte den Agent dann, es erneut zu versuchen.",
+  "Copy the pairing code from Settings › Machines › Chrome and paste it into the Persi Browser popup in the Chrome profile agents should use, then ask the agent to try again.":
+    "Kopiere den Kopplungscode aus Einstellungen › Rechner › Chrome und füge ihn im Popup von Persi Browser im Chrome-Profil ein, das die Agents nutzen sollen. Bitte den Agent dann, es erneut zu versuchen.",
   "Connect Chrome on {machine}": "Chrome auf {machine} verbinden",
   "More composer controls": "Weitere Eingabe-Steuerelemente",
   Mode: "Modus",
@@ -3093,6 +3104,7 @@ export const de: PhraseCatalog = {
   Access: "Zugriff",
   "Show fewer notices": "Weniger Hinweise anzeigen",
   Notices: "Hinweise",
+  "Nothing else needs you right now": "Gerade braucht dich sonst nichts",
   "Show notice details": "Hinweisdetails anzeigen",
   "Notice details": "Hinweisdetails",
   "Dismiss notice": "Hinweis ausblenden",
@@ -3175,6 +3187,8 @@ export const de: PhraseCatalog = {
   "Sent to the agent": "An den Agent gesendet",
   replied: "hat geantwortet",
   chose: "hat gewählt",
+  "Recommended: {value}": "Empfohlen: {value}",
+  "Not the recommended choice": "Abweichend von der Empfehlung",
   "Choose a project": "Projekt wählen",
   "or start without a project": "oder ohne Projekt starten",
   "What should we work on?": "Woran arbeiten wir?",
@@ -3254,8 +3268,8 @@ export const de: PhraseCatalog = {
   "No other machine can take this thread now.":
     "Gerade kann kein anderer Rechner diesen Thread übernehmen.",
   "Link increment": "Inkrement verknüpfen",
-  "Choose the SpecWeave increment this thread's plan card follows. SpecWithCode reads its spec and ledger and never writes to them.":
-    "Wähle das SpecWeave-Inkrement, dem die Plankarte dieses Threads folgt. SpecWithCode liest dessen Spec und Ledger und schreibt nie hinein.",
+  "Choose the SpecWeave increment this thread's plan card follows. Persi reads its spec and ledger and never writes to them.":
+    "Wähle das SpecWeave-Inkrement, dem die Plankarte dieses Threads folgt. Persi liest dessen Spec und Ledger und schreibt nie hinein.",
   "Search increments by number or title": "Inkremente nach Nummer oder Titel suchen",
   Increments: "Inkremente",
   "Showing {length} of {total}.{value}": "{length} von {total} angezeigt.{value}",
@@ -3532,6 +3546,11 @@ export const de: PhraseCatalog = {
     "Diese Unterhaltung zurück in ihre Ausgangsunterhaltung mergen",
   "Stop {childNoun}": "{childNoun} stoppen",
   "Agent replies in this project": "Agent-Antworten in diesem Projekt",
+  "Lead with the result in a few plain sentences":
+    "Mit dem Ergebnis beginnen, in wenigen einfachen Sätzen",
+  "Explain the steps behind the result": "Die Schritte hinter dem Ergebnis erklären",
+  "This project's checkouts use different styles":
+    "Die Checkouts dieses Projekts verwenden unterschiedliche Stile",
   "This connection cannot change project settings.":
     "Diese Verbindung kann die Projekteinstellungen nicht ändern.",
   "Conversation shows": "Unterhaltung zeigt",
@@ -3703,12 +3722,12 @@ export const de: PhraseCatalog = {
     "Regeln, die aus deinem Feedback in diesem Projekt gelernt oder vom Koordinator festgehalten wurden. Passende Bevorzugen-Regeln werden zuerst versucht; Meiden-Regeln werden übersprungen.",
   "Rules learned from your feedback, or recorded by the coordinator. Matching prefer rules are tried first; avoid rules are skipped.":
     "Regeln, die aus deinem Feedback gelernt oder vom Koordinator festgehalten wurden. Passende Bevorzugen-Regeln werden zuerst versucht; Meiden-Regeln werden übersprungen.",
-  "Alerts on this device from connected machines while a SpecWithCode window is open or minimized. No mobile app needed.":
-    "Hinweise von verbundenen Rechnern auf diesem Gerät, solange ein SpecWithCode-Fenster offen oder minimiert ist. Keine mobile App nötig.",
+  "Alerts on this device from connected machines while a Persi window is open or minimized. No mobile app needed.":
+    "Hinweise von verbundenen Rechnern auf diesem Gerät, solange ein Persi-Fenster offen oder minimiert ist. Keine mobile App nötig.",
   "Alerts on this device from connected machines while this browser page is open. Closing it stops delivery.":
     "Hinweise von verbundenen Rechnern auf diesem Gerät, solange diese Browserseite offen ist. Wenn du sie schließt, endet die Zustellung.",
-  "This window cannot create pairing codes. Quit and reopen SpecWithCode so it signs in with full access to this computer.":
-    "Dieses Fenster kann keine Kopplungscodes erstellen. Beende SpecWithCode und öffne es erneut, damit es sich mit vollem Zugriff auf diesen Computer anmeldet.",
+  "This window cannot create pairing codes. Quit and reopen Persi so it signs in with full access to this computer.":
+    "Dieses Fenster kann keine Kopplungscodes erstellen. Beende Persi und öffne es erneut, damit es sich mit vollem Zugriff auf diesen Computer anmeldet.",
   "Selected environment: local tracing on; external diagnostic export configured.":
     "Ausgewählte Umgebung: lokales Tracing an; externer Diagnoseexport konfiguriert.",
   "Selected environment: local tracing on; external diagnostic export off.":
@@ -3730,10 +3749,10 @@ export const de: PhraseCatalog = {
     "Wie neue Worktrees in diesem Projekt Git-Submodule befüllen.",
   "How new worktrees populate git submodules. Projects and their specweave-studio.json can override it.":
     "Wie neue Worktrees Git-Submodule befüllen. Projekte und ihre specweave-studio.json können das überschreiben.",
-  "Fetches this project's upstream refs when SpecWithCode starts. Use Pull to update the checkout.":
-    "Holt beim Start von SpecWithCode die Upstream-Refs dieses Projekts. Verwende Pull, um den Checkout zu aktualisieren.",
-  "Fetches upstream refs when SpecWithCode starts. Use Pull to update checkouts. Projects can override it.":
-    "Holt beim Start von SpecWithCode die Upstream-Refs. Verwende Pull, um Checkouts zu aktualisieren. Projekte können das überschreiben.",
+  "Fetches this project's upstream refs when Persi starts. Use Pull to update the checkout.":
+    "Holt beim Start von Persi die Upstream-Refs dieses Projekts. Verwende Pull, um den Checkout zu aktualisieren.",
+  "Fetches upstream refs when Persi starts. Use Pull to update checkouts. Projects can override it.":
+    "Holt beim Start von Persi die Upstream-Refs. Verwende Pull, um Checkouts zu aktualisieren. Projekte können das überschreiben.",
   "When a thread in its own worktree finishes, with nothing queued, its branch targets this repository's default branch. Merging waits for required checks and branch protection; nothing is force-pushed.":
     "Wenn ein Thread in seinem eigenen Worktree fertig ist und nichts in der Warteschlange steht, zielt sein Branch auf den Standardbranch dieses Repositorys. Das Mergen wartet auf erforderliche Checks und Branch-Schutz; nichts wird force-gepusht.",
   "When a thread in its own worktree finishes, with nothing queued, its branch targets the repository's default branch. Merging waits for required checks and branch protection; nothing is force-pushed. New projects start on Open PR and auto-merge.":
@@ -3746,12 +3765,12 @@ export const de: PhraseCatalog = {
     "Agenten in diesem Projekt erlauben, den gemeinsamen Browser zu nutzen. Gilt beim nächsten Start der Agentensitzung.",
   "Allow agents to use the shared browser. Projects can override it.":
     "Agenten erlauben, den gemeinsamen Browser zu nutzen. Projekte können das überschreiben.",
-  "Let agents on this machine, in every project and with every provider, see and control its desktop through the SpecWithCode app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for SpecWithCode; allow them below. Applies when an agent session next starts.":
-    "Agenten auf diesem Rechner, in jedem Projekt und mit jedem Anbieter, seinen Desktop über die SpecWithCode-App sehen und steuern lassen, für die Systemeinstellungen und andere native Apps. Vorerst nur unter macOS verfügbar; Windows und Linux werden noch nicht unterstützt. macOS braucht Bildschirmaufnahme und Bedienungshilfen für SpecWithCode; erlaube sie unten. Gilt beim nächsten Start einer Agentensitzung.",
-  "The SpecWithCode browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.":
-    "Das SpecWithCode-Browserprofil, in dem die Agenten dieses Projekts Seiten öffnen, mit seinen gespeicherten Anmeldungen. Isolierte Tabs behalten keine Anmeldungen.",
-  "The SpecWithCode browser profile agents open pages in, with its saved logins. Projects can choose their own.":
-    "Das SpecWithCode-Browserprofil, in dem Agenten Seiten öffnen, mit seinen gespeicherten Anmeldungen. Projekte können ihr eigenes wählen.",
+  "Let agents on this machine, in every project and with every provider, see and control its desktop through the Persi app, for System Settings and other native apps. Available on macOS only for now; Windows and Linux are not supported yet. macOS needs Screen Recording and Accessibility for Persi; allow them below. Applies when an agent session next starts.":
+    "Agenten auf diesem Rechner, in jedem Projekt und mit jedem Anbieter, seinen Desktop über die Persi-App sehen und steuern lassen, für die Systemeinstellungen und andere native Apps. Vorerst nur unter macOS verfügbar; Windows und Linux werden noch nicht unterstützt. macOS braucht Bildschirmaufnahme und Bedienungshilfen für Persi; erlaube sie unten. Gilt beim nächsten Start einer Agentensitzung.",
+  "The Persi browser profile this project's agents open pages in, with its saved logins. Isolated tabs keep no logins.":
+    "Das Persi-Browserprofil, in dem die Agenten dieses Projekts Seiten öffnen, mit seinen gespeicherten Anmeldungen. Isolierte Tabs behalten keine Anmeldungen.",
+  "The Persi browser profile agents open pages in, with its saved logins. Projects can choose their own.":
+    "Das Persi-Browserprofil, in dem Agenten Seiten öffnen, mit seinen gespeicherten Anmeldungen. Projekte können ihr eigenes wählen.",
   "Change accent color for {name}": "Akzentfarbe für {name} ändern",
   "Add accent color for {name}": "Akzentfarbe für {name} hinzufügen",
   "{summary} · {count} project override": "{summary} · {count} Projektüberschreibung",
@@ -3777,8 +3796,8 @@ export const de: PhraseCatalog = {
   "{label} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.":
     "{label} ist auf diesem Server nicht authentifiziert. Melde dich an oder konfiguriere Zugangsdaten mit dem Werkzeug {tool} auf dem Serverhost, um Funktionen für Änderungsanfragen zu aktivieren.",
   "Could not verify {label}. {detail}": "{label} konnte nicht geprüft werden. {detail}",
-  "Open Settings > Machines > SpecWithCode Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
-    "Öffne dort Einstellungen > Rechner > SpecWithCode Connect oder führe diesen Befehl aus. Jedes Connect-Konto funktioniert. Dieser Rechner muss nicht angemeldet sein.",
+  "Open Settings > Machines > Persi Connect there, or run this command. Any Connect account works. This machine does not need to be signed in.":
+    "Öffne dort Einstellungen > Rechner > Persi Connect oder führe diesen Befehl aus. Jedes Connect-Konto funktioniert. Dieser Rechner muss nicht angemeldet sein.",
   "There, choose Join one of your machines under Settings > Machines and enter this machine’s ID:":
     "Wähle dort unter Einstellungen > Rechner „Einem deiner Rechner beitreten“ und gib die ID dieses Rechners ein:",
   "Picks the model for this project's delegated workers by what the task needs: routine work such as translation, transcripts or a first animation draft can run on a cheaper model, while final code, review and design stay on a strong one. A model named for a thread always wins. Decided by rules, without a model call.":
@@ -3967,8 +3986,7 @@ export const de: PhraseCatalog = {
   "Sign in to Claude, Codex or another provider.":
     "Melde dich bei Claude, Codex oder einem anderen Anbieter an.",
   "Open Providers": "Anbieter öffnen",
-  "Point SpecWithCode at a folder or repository.":
-    "Richte SpecWithCode auf einen Ordner oder ein Repository.",
+  "Point Persi at a folder or repository.": "Richte Persi auf einen Ordner oder ein Repository.",
   "Start a session": "Eine Sitzung starten",
   "Describe a task and an agent works on it.":
     "Beschreibe eine Aufgabe, und ein Agent arbeitet daran.",
@@ -3981,10 +3999,8 @@ export const de: PhraseCatalog = {
     "Sieh ihn von hier aus und lass dann Agenten darauf arbeiten.",
   "Open Machines": "Rechner öffnen",
   "Agent device": "Agentengerät",
-  Gmail: "Gmail",
   Calendar: "Kalender",
   Drive: "Drive",
-  "Gmail drafts": "Gmail-Entwürfe",
   "Keybinding for {command}": "Tastenkürzel für {command}",
   "Actions for {command}": "Aktionen für {command}",
   "No models reported yet. Refresh provider status after completing setup.":
@@ -4021,8 +4037,8 @@ export const de: PhraseCatalog = {
   "Signed in": "Angemeldet",
   "Not reported": "Nicht gemeldet",
   "Set up here": "Hier einrichten",
-  "Percy is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
-    "Percy ist auf jedem Rechner derselbe, auf dem Sie ihn eingeschaltet haben. Ein Chat bleibt auf dem Rechner, auf dem er begonnen wurde.",
+  "Persi is the same on each machine where you turned it on. A chat stays on the machine it was started on.":
+    "Persi ist auf jedem Rechner derselbe, auf dem Sie ihn eingeschaltet haben. Ein Chat bleibt auf dem Rechner, auf dem er begonnen wurde.",
   "This assistant lives on {name}.": "Dieser Assistent lebt auf {name}.",
   "Open this machine's assistant": "Assistenten dieses Rechners öffnen",
   "Optional. Reach this computer from your phone and other machines.":
@@ -4116,15 +4132,15 @@ export const de: PhraseCatalog = {
   "Each new thread gets its own branch and worktree, so parallel threads never share a checkout. Off: threads work in the project folder.":
     "Jeder neue Thread bekommt einen eigenen Branch und Worktree, sodass parallele Threads nie einen Checkout teilen. Aus: Threads arbeiten im Projektordner.",
   "Adding a machine to this one?": "Einen Rechner zu diesem hinzufügen?",
-  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
-    "Agents auf {here} starten bereits Arbeit auf {machines}. Eine hier erstellte Zeile erlaubt dem gewählten Rechner, Arbeit auf {here} zu starten. Um stattdessen einen neuen Rechner zu {here} hinzuzufügen, öffne SpecWithCode auf dem neuen Rechner, wähle dort „Einem deiner Rechner beitreten“ und füge dessen Zeile hier unter „Rechner hinzufügen“ ein.",
-  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open SpecWithCode on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
-    "Agents auf diesem Rechner starten bereits Arbeit auf {machines}. Eine hier erstellte Zeile erlaubt dem gewählten Rechner, Arbeit auf diesem zu starten. Um stattdessen einen neuen Rechner zu diesem hinzuzufügen, öffne SpecWithCode auf dem neuen Rechner, wähle dort „Einem deiner Rechner beitreten“ und füge dessen Zeile hier unter „Rechner hinzufügen“ ein.",
+  "Agents on {here} already start work on {machines}. A line made here lets the machine you pick start work on {here}. To add a new machine to {here} instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
+    "Agents auf {here} starten bereits Arbeit auf {machines}. Eine hier erstellte Zeile erlaubt dem gewählten Rechner, Arbeit auf {here} zu starten. Um stattdessen einen neuen Rechner zu {here} hinzuzufügen, öffne Persi auf dem neuen Rechner, wähle dort „Einem deiner Rechner beitreten“ und füge dessen Zeile hier unter „Rechner hinzufügen“ ein.",
+  "Agents here already start work on {machines}. A line made here lets the machine you pick start work on this one. To add a new machine to this one instead, open Persi on the new machine, choose Join one of your machines there and paste its line here under Add a machine.":
+    "Agents auf diesem Rechner starten bereits Arbeit auf {machines}. Eine hier erstellte Zeile erlaubt dem gewählten Rechner, Arbeit auf diesem zu starten. Um stattdessen einen neuen Rechner zu diesem hinzuzufügen, öffne Persi auf dem neuen Rechner, wähle dort „Einem deiner Rechner beitreten“ und füge dessen Zeile hier unter „Rechner hinzufügen“ ein.",
   "{count} more": "{count} weitere",
   "The app updates when idle if enabled below, or the next time you quit it. The service updates once no session is working. With “Pause running work for updates” on, running work pauses for it after the wait below and continues after the update. Off means you install from here.":
     "Die App aktualisiert sich im Leerlauf, wenn das unten aktiviert ist, sonst beim nächsten Beenden. Der Dienst aktualisiert sich, sobald keine Sitzung arbeitet. Ist „Laufende Arbeit für Updates pausieren“ an, pausiert laufende Arbeit dafür nach der Wartezeit unten und läuft nach dem Update weiter. Aus bedeutet, dass du hier installierst.",
-  "Applies once “Pause running work for updates” is on: how long an automatic update of the SpecWithCode service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour.":
-    "Gilt, sobald „Laufende Arbeit für Updates pausieren“ an ist: wie lange ein automatisches Update des SpecWithCode-Dienstes auf laufende Arbeit wartet. Danach pausieren die laufenden Turns, der Dienst wird aktualisiert, und sie machen dort weiter, wo sie aufgehört haben. „Später“ in der Seitenleiste wartet eine weitere Stunde.",
+  "Applies once “Pause running work for updates” is on: how long an automatic update of the Persi service waits for running work. Then the running turns pause, the service updates, and they continue where they left off. Later in the sidebar waits another hour.":
+    "Gilt, sobald „Laufende Arbeit für Updates pausieren“ an ist: wie lange ein automatisches Update des Persi-Dienstes auf laufende Arbeit wartet. Danach pausieren die laufenden Turns, der Dienst wird aktualisiert, und sie machen dort weiter, wo sie aufgehört haben. „Später“ in der Seitenleiste wartet eine weitere Stunde.",
   "Pause running work for updates": "Laufende Arbeit für Updates pausieren",
   "After the wait set in “Pause running work after”, running turns pause, the update installs, and they continue where they left off.":
     "Nach der Wartezeit unter „Laufende Arbeit pausieren nach“ pausieren laufende Turns, das Update wird installiert, und sie machen dort weiter, wo sie aufgehört haben.",
@@ -4138,8 +4154,6 @@ export const de: PhraseCatalog = {
     "Ein Update wartet bis zu 30 Minuten, bis auf {machine} keine Arbeit mehr läuft. Ist {machine} dann noch beschäftigt, bleibt es bis zum nächsten Update auf seiner Version. „Jetzt aktualisieren“ installiert weiterhin sofort.",
   "An update waits for {machine} to have no running work. A Mac keeps waiting as long as that takes; a Linux machine waits up to 30 minutes and, if still busy, stays on its version until the next update. Update now still installs right away.":
     "Ein Update wartet, bis auf {machine} keine Arbeit mehr läuft. Ein Mac wartet so lange wie nötig; ein Linux-Rechner wartet bis zu 30 Minuten und bleibt, wenn er dann noch beschäftigt ist, bis zum nächsten Update auf seiner Version. „Jetzt aktualisieren“ installiert weiterhin sofort.",
-  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.":
-    "Wirkt auf {machine} nicht, solange „Threads nach Neustarts fortsetzen“ dort aus ist: pausierte Turns würden nicht weiterlaufen, also warten Updates auf Ruhe. Schalte das unter Einstellungen > Allgemein ein.",
   "{machine} is unreachable, so this setting cannot be changed now.":
     "{machine} ist nicht erreichbar, daher lässt sich diese Einstellung gerade nicht ändern.",
   "This connection cannot change settings on {machine}.":
@@ -4147,8 +4161,8 @@ export const de: PhraseCatalog = {
   "Could not save update settings": "Update-Einstellungen konnten nicht gespeichert werden",
   "The change could not be confirmed on {machine}. The switch shows what {machine} reports.":
     "Die Änderung auf {machine} konnte nicht bestätigt werden. Der Schalter zeigt, was {machine} meldet.",
-  "{machine} runs a SpecWithCode version without this setting. Update {machine} first.":
-    "Auf {machine} läuft eine SpecWithCode-Version ohne diese Einstellung. Aktualisiere zuerst {machine}.",
+  "{machine} runs a Persi version without this setting. Update {machine} first.":
+    "Auf {machine} läuft eine Persi-Version ohne diese Einstellung. Aktualisiere zuerst {machine}.",
   "{name} can only run a project it has a copy of. Open a project on this machine first, then add it to {name} here.":
     "{name} kann nur ein Projekt ausführen, von dem es eine Kopie hat. Öffne zuerst ein Projekt auf diesem Rechner und füge es dann hier zu {name} hinzu.",
   "{name} can only run a project it has a copy of. Add one, then choose {name} under Run on in a chat, or list it under Machines for workers in the project's settings.":
@@ -4173,11 +4187,11 @@ export const de: PhraseCatalog = {
     "Wähle ihn unten aus und drücke Erlauben. Nichts zu kopieren oder einzufügen.",
   "If this is your first machine, there is nothing to choose: continue.":
     "Wenn dies dein erster Rechner ist, gibt es nichts auszuwählen: mach weiter.",
-  "Your phone: get SpecWithCode at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.":
-    "Dein Telefon: Hol dir SpecWithCode unter specwithcode.com/get und melde dich als {account} an. Dieser {machine} erscheint dort von selbst.",
+  "Your phone: get Persi at specwithcode.com/get and sign in as {account}. This {machine} shows up there by itself.":
+    "Dein Telefon: Hol dir Persi unter specwithcode.com/get und melde dich als {account} an. Dieser {machine} erscheint dort von selbst.",
   "Sign in once. This {machine} then links to your account and lists your other machines by itself.":
     "Melde dich einmal an. Dieser {machine} wird dann von selbst mit deinem Konto verknüpft und zeigt deine anderen Rechner an.",
-  "Turn on SpecWithCode Connect": "SpecWithCode Connect einschalten",
+  "Turn on Persi Connect": "Persi Connect einschalten",
   "Set up other computers too": "Auch andere Computer einrichten",
   "Use without an account": "Ohne Konto nutzen",
   "Link this {machine}": "Diesen {machine} verknüpfen",
@@ -4204,10 +4218,9 @@ export const de: PhraseCatalog = {
   "Your other machines and your phone can reach it.":
     "Deine anderen Rechner und dein Telefon können ihn erreichen.",
   "This {machine} could not be linked": "Dieser {machine} konnte nicht verknüpft werden",
-  "SpecWithCode Connect could not be read on this {machine}. Check its internet connection.":
-    "SpecWithCode Connect konnte auf diesem {machine} nicht gelesen werden. Prüfe seine Internetverbindung.",
-  "SpecWithCode Connect is off on this {machine}":
-    "SpecWithCode Connect ist auf diesem {machine} aus",
+  "Persi Connect could not be read on this {machine}. Check its internet connection.":
+    "Persi Connect konnte auf diesem {machine} nicht gelesen werden. Prüfe seine Internetverbindung.",
+  "Persi Connect is off on this {machine}": "Persi Connect ist auf diesem {machine} aus",
   "Turn it on and your other machines can reach this one.":
     "Schalte es ein, dann können deine anderen Rechner diesen erreichen.",
   "Team rules keep it off here, so your other machines cannot reach this one.":
@@ -4246,13 +4259,13 @@ export const de: PhraseCatalog = {
   "More accounts match than are shown. Narrow the search.":
     "Es gibt mehr Treffer als angezeigt. Grenzen Sie die Suche ein.",
   "No account matches that search.": "Kein Konto passt zu dieser Suche.",
-  "No one has signed in to SpecWithCode Connect yet.":
-    "Bisher hat sich niemand bei SpecWithCode Connect angemeldet.",
+  "No one has signed in to Persi Connect yet.":
+    "Bisher hat sich niemand bei Persi Connect angemeldet.",
   "Checking this account…": "Konto wird geprüft…",
   "Could not check whether this account is an owner.":
     "Es konnte nicht geprüft werden, ob dieses Konto ein Eigentümer ist.",
-  "This page is only for the owners of SpecWithCode Connect.":
-    "Diese Seite ist nur für die Eigentümer von SpecWithCode Connect.",
+  "This page is only for the owners of Persi Connect.":
+    "Diese Seite ist nur für die Eigentümer von Persi Connect.",
   "No machine limit, set by an owner": "Kein Rechnerlimit, von einem Eigentümer festgelegt",
   "No machine limit": "Kein Rechnerlimit",
   "Machine limit: {count}, set by an owner":
@@ -4276,25 +4289,23 @@ export const de: PhraseCatalog = {
   "This page needs a Connect session in this window.":
     "Diese Seite braucht eine Connect-Sitzung in diesem Fenster.",
   "This account is not a Connect owner": "Dieses Konto ist kein Connect-Eigentümer",
-  "SpecWithCode Connect does not list this account as an owner.":
-    "SpecWithCode Connect führt dieses Konto nicht als Eigentümer.",
+  "Persi Connect does not list this account as an owner.":
+    "Persi Connect führt dieses Konto nicht als Eigentümer.",
   "No Connect account has that id": "Kein Connect-Konto hat diese ID",
   "It may have been deleted since the list was read.":
     "Es wurde möglicherweise gelöscht, seit die Liste gelesen wurde.",
-  "SpecWithCode Connect could not read its data":
-    "SpecWithCode Connect konnte seine Daten nicht lesen",
+  "Persi Connect could not read its data": "Persi Connect konnte seine Daten nicht lesen",
   "Nothing was changed. Try again in a moment.":
     "Es wurde nichts geändert. Versuchen Sie es gleich noch einmal.",
-  "SpecWithCode Connect did not answer in time":
-    "SpecWithCode Connect hat nicht rechtzeitig geantwortet",
-  "Could not reach SpecWithCode Connect": "SpecWithCode Connect ist nicht erreichbar",
+  "Persi Connect did not answer in time": "Persi Connect hat nicht rechtzeitig geantwortet",
+  "Could not reach Persi Connect": "Persi Connect ist nicht erreichbar",
   "Could not read this window's Connect session":
     "Die Connect-Sitzung dieses Fensters konnte nicht gelesen werden",
   "Check this computer's connection, then try again.":
     "Prüfen Sie die Verbindung dieses Computers und versuchen Sie es erneut.",
-  "SpecWithCode Connect sent an answer this page could not read":
-    "SpecWithCode Connect hat eine Antwort gesendet, die diese Seite nicht lesen konnte",
-  "Get SpecWithCode on your phone": "SpecWithCode auf dein Telefon holen",
+  "Persi Connect sent an answer this page could not read":
+    "Persi Connect hat eine Antwort gesendet, die diese Seite nicht lesen konnte",
+  "Get Persi on your phone": "Persi auf dein Telefon holen",
   "It gets a private address that only your account can use.":
     "Er bekommt eine private Adresse, die nur dein Konto nutzen kann.",
   "It links {machine} to your account in the same click. No VPN, open ports or terminal.":
@@ -4303,34 +4314,33 @@ export const de: PhraseCatalog = {
     "Verknüpft als {account}. Von überall erreichbar, nur mit deinem Konto.",
   "Pair over your own network instead.": "Stattdessen über dein eigenes Netzwerk koppeln.",
   "Reachable from anywhere, by its account only.": "Von überall erreichbar, nur mit seinem Konto.",
-  "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “SpecWithCode”.":
-    "Scanne das mit der Kamera des Telefons. Auf einem iPhone öffnet es den App Store, auf Android Google Play. Oder suche im Store nach „SpecWithCode“.",
+  "Scan this with the phone's camera. It opens the App Store on an iPhone and Google Play on Android. Or search the store for “Persi”.":
+    "Scanne das mit der Kamera des Telefons. Auf einem iPhone öffnet es den App Store, auf Android Google Play. Oder suche im Store nach „Persi“.",
   "Sign in on the phone as {account}": "Melde dich auf dem Telefon als {account} an",
   "Sign in on the phone with the same account": "Melde dich auf dem Telefon mit demselben Konto an",
   "Signed in as {account}. It gets a private address that only your account can use.":
     "Angemeldet als {account}. Er bekommt eine private Adresse, die nur dein Konto nutzen kann.",
-  "SpecWithCode Connect is not in this build":
-    "SpecWithCode Connect ist in diesem Build nicht enthalten",
+  "Persi Connect is not in this build": "Persi Connect ist in diesem Build nicht enthalten",
   "To add another phone, scan this with its camera. It opens the App Store on an iPhone and Google Play on Android.":
     "Um ein weiteres Telefon hinzuzufügen, scanne das mit dessen Kamera. Auf einem iPhone öffnet es den App Store, auf Android Google Play.",
-  "Turn on SpecWithCode Connect for {machine}": "SpecWithCode Connect für {machine} einschalten",
+  "Turn on Persi Connect for {machine}": "Persi Connect für {machine} einschalten",
   "Your phone": "Dein Telefon",
-  "iPhone or Android. The store code shows here once this machine is on SpecWithCode Connect.":
-    "iPhone oder Android. Der Store-Code erscheint hier, sobald dieser Rechner bei SpecWithCode Connect ist.",
-  "{machine} is on SpecWithCode Connect": "{machine} ist bei SpecWithCode Connect",
+  "iPhone or Android. The store code shows here once this machine is on Persi Connect.":
+    "iPhone oder Android. Der Store-Code erscheint hier, sobald dieser Rechner bei Persi Connect ist.",
+  "{machine} is on Persi Connect": "{machine} ist bei Persi Connect",
   "{machine} shows up on the phone by itself, and the phone shows up here. Nothing to scan or type.":
     "{machine} erscheint von selbst auf dem Telefon, und das Telefon erscheint hier. Nichts zu scannen oder einzutippen.",
   "{machine} shows up there by itself.": "{machine} erscheint dort von selbst.",
   "Next step": "Nächster Schritt",
-  "Open SpecWithCode on {machine} to do this.": "Öffne SpecWithCode auf {machine}, um das zu tun.",
+  "Open Persi on {machine} to do this.": "Öffne Persi auf {machine}, um das zu tun.",
   "Waiting for your phone…": "Warte auf dein Telefon…",
   "You are set": "Alles bereit",
   "Agents run on this machine. Turn off and they run only on your other machines.":
     "Agenten laufen auf diesem Rechner. Schalte aus, und sie laufen nur auf deinen anderen Rechnern.",
   "Run agents on this machine": "Agenten auf diesem Rechner ausführen",
   "Run agents on this machine again?": "Agenten wieder auf diesem Rechner ausführen?",
-  "SpecWithCode will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history and other machines are unaffected.":
-    "SpecWithCode wird neu gestartet, ohne auf diesem Computer einen Server auszuführen. Alle Agenten und Terminals, die hier laufen, werden gestoppt, und andere Geräte können sich nicht mehr mit diesem Computer verbinden. Deine Projekte, dein Verlauf und deine anderen Rechner bleiben unberührt.",
+  "Persi will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history and other machines are unaffected.":
+    "Persi wird neu gestartet, ohne auf diesem Computer einen Server auszuführen. Alle Agenten und Terminals, die hier laufen, werden gestoppt, und andere Geräte können sich nicht mehr mit diesem Computer verbinden. Deine Projekte, dein Verlauf und deine anderen Rechner bleiben unberührt.",
   "Stop running agents on this machine?": "Agenten auf diesem Rechner nicht mehr ausführen?",
   "Turned off. Agents run only on your other machines.":
     "Ausgeschaltet. Agenten laufen nur auf deinen anderen Rechnern.",
@@ -4340,27 +4350,26 @@ export const de: PhraseCatalog = {
   "This machine’s ID: {code}": "ID dieses Rechners: {code}",
   "Copy the computer address below and open it in the phone's browser. If it does not load, check Tailscale on both devices before making a code.":
     "Kopiere die Computeradresse unten und öffne sie im Browser des Telefons. Wenn sie nicht lädt, prüfe Tailscale auf beiden Geräten, bevor du einen Code erstellst.",
-  "For when you cannot use SpecWithCode Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
-    "Für den Fall, dass du SpecWithCode Connect nicht nutzen kannst. Dein Telefon muss diesen Computer direkt erreichen, im selben Netzwerk oder über Tailscale. Bereite zuerst die Verbindung vor und erstelle dann einen Einmalcode.",
+  "For when you cannot use Persi Connect. Your phone must reach this computer directly, on the same network or over Tailscale. Prepare the connection first, then make a one-time code.":
+    "Für den Fall, dass du Persi Connect nicht nutzen kannst. Dein Telefon muss diesen Computer direkt erreichen, im selben Netzwerk oder über Tailscale. Bereite zuerst die Verbindung vor und erstelle dann einen Einmalcode.",
   "If scanning fails, check the address in the phone's browser, the VPN connection and the code's expiry. A working address on this computer does not prove your phone can reach it.":
     "Wenn das Scannen fehlschlägt, prüfe die Adresse im Browser des Telefons, die VPN-Verbindung und das Ablaufdatum des Codes. Eine Adresse, die auf diesem Computer funktioniert, beweist nicht, dass dein Telefon sie erreichen kann.",
   "Install Tailscale on your phone. Sign in to the same Tailscale network as this computer and turn the VPN on.":
     "Installiere Tailscale auf deinem Telefon. Melde dich im selben Tailscale-Netzwerk wie dieser Computer an und schalte das VPN ein.",
   "Network access, for a phone on the same Wi-Fi or network.":
     "Netzwerkzugriff, für ein Telefon im selben Wi-Fi oder Netzwerk.",
-  "Open SpecWithCode on your phone, choose Pair a machine, then Scan QR code.":
-    "Öffne SpecWithCode auf deinem Telefon, wähle Rechner koppeln und dann QR-Code scannen.",
-  "Open the computer address in the phone's browser. Once it loads, open SpecWithCode and choose Pair a machine, then Scan QR code.":
-    "Öffne die Computeradresse im Browser des Telefons. Sobald sie lädt, öffne SpecWithCode und wähle Rechner koppeln und dann QR-Code scannen.",
+  "Open Persi on your phone, choose Pair a machine, then Scan QR code.":
+    "Öffne Persi auf deinem Telefon, wähle Rechner koppeln und dann QR-Code scannen.",
+  "Open the computer address in the phone's browser. Once it loads, open Persi and choose Pair a machine, then Scan QR code.":
+    "Öffne die Computeradresse im Browser des Telefons. Sobald sie lädt, öffne Persi und wähle Rechner koppeln und dann QR-Code scannen.",
   "Pair over your own network": "Über dein eigenes Netzwerk koppeln",
-  "Pairing code for the SpecWithCode phone app":
-    "Kopplungscode für die SpecWithCode-App auf dem Telefon",
+  "Pairing code for the Persi phone app": "Kopplungscode für die Persi-App auf dem Telefon",
   "Scan with your phone": "Mit deinem Telefon scannen",
   "Show Network access and Tailscale HTTPS": "Netzwerkzugriff und Tailscale HTTPS anzeigen",
   "Tailscale HTTPS, for a phone on your Tailscale network, anywhere.":
     "Tailscale HTTPS, für ein Telefon in deinem Tailscale-Netzwerk, von überall.",
-  "This window cannot change how this computer is reached. Open SpecWithCode on this computer and turn on Network access or Tailscale HTTPS there, or sign in to SpecWithCode Connect, which needs neither.":
-    "Dieses Fenster kann nicht ändern, wie dieser Computer erreicht wird. Öffne SpecWithCode auf diesem Computer und schalte dort Netzwerkzugriff oder Tailscale HTTPS ein, oder melde dich bei SpecWithCode Connect an, das keines von beidem braucht.",
+  "This window cannot change how this computer is reached. Open Persi on this computer and turn on Network access or Tailscale HTTPS there, or sign in to Persi Connect, which needs neither.":
+    "Dieses Fenster kann nicht ändern, wie dieser Computer erreicht wird. Öffne Persi auf diesem Computer und schalte dort Netzwerkzugriff oder Tailscale HTTPS ein, oder melde dich bei Persi Connect an, das keines von beidem braucht.",
   "Turn on Network access": "Netzwerkzugriff einschalten",
   "Your phone needs an address for this computer. Turn on one of these first:":
     "Dein Telefon braucht eine Adresse für diesen Computer. Schalte zuerst eines davon ein:",
@@ -4372,16 +4381,16 @@ export const de: PhraseCatalog = {
   "Saved connections": "Gespeicherte Verbindungen",
   "Advanced: run agents on this machine, network access, Tailscale, signed-in browsers and apps, saved connections":
     "Erweitert: Agenten auf diesem Rechner ausführen, Netzwerkzugriff, Tailscale, angemeldete Browser und Apps, gespeicherte Verbindungen",
-  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and SpecWithCode Connect only forwards requests and stores nothing.":
-    "Webhook-Anfragen bis zu 24 Stunden aufbewahren, solange dieser Rechner offline ist, und sie dann zustellen. Schalte aus, und SpecWithCode Connect leitet Anfragen nur weiter und speichert nichts.",
+  "Keep webhook requests for up to 24 hours while this machine is offline, then deliver them. Turn off and Persi Connect only forwards requests and stores nothing.":
+    "Webhook-Anfragen bis zu 24 Stunden aufbewahren, solange dieser Rechner offline ist, und sie dann zustellen. Schalte aus, und Persi Connect leitet Anfragen nur weiter und speichert nichts.",
   "Optional. Sign in to reach your machines from anywhere and to change the settings below.":
     "Optional. Melde dich an, um deine Rechner von überall zu erreichen und die Einstellungen unten zu ändern.",
   "Send activity for phone notifications":
     "Aktivität für Benachrichtigungen auf dem Telefon senden",
-  "Send agent activity to your phone's notifications and Live Activities, even while SpecWithCode Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
-    "Sende Agentenaktivität an die Benachrichtigungen und Live Activities deines Telefons, auch wenn SpecWithCode Connect für diesen Rechner aus ist. Schalte aus, und dein Telefon zeigt keine Aktivität von diesem Rechner.",
-  "Sign in to SpecWithCode Connect to change this. Notifications go to the phones signed in to your account.":
-    "Melde dich bei SpecWithCode Connect an, um das zu ändern. Benachrichtigungen gehen an die Telefone, die in deinem Konto angemeldet sind.",
+  "Send agent activity to your phone's notifications and Live Activities, even while Persi Connect is off for this machine. Turn off and your phone shows no activity from this machine.":
+    "Sende Agentenaktivität an die Benachrichtigungen und Live Activities deines Telefons, auch wenn Persi Connect für diesen Rechner aus ist. Schalte aus, und dein Telefon zeigt keine Aktivität von diesem Rechner.",
+  "Sign in to Persi Connect to change this. Notifications go to the phones signed in to your account.":
+    "Melde dich bei Persi Connect an, um das zu ändern. Benachrichtigungen gehen an die Telefone, die in deinem Konto angemeldet sind.",
   "Turn on to reach this machine from your phone and your other machines, from anywhere.":
     "Schalte ein, um diesen Rechner von deinem Telefon und deinen anderen Rechnern aus von überall zu erreichen.",
   "Your phone and your other machines reach this machine from anywhere. Turn off and they can no longer reach it this way.":
@@ -4393,33 +4402,33 @@ export const de: PhraseCatalog = {
     "Connect nicht nutzbar? Über dein eigenes Netzwerk koppeln",
   "Cannot use Connect? Pair over your own network.":
     "Connect nicht nutzbar? Über dein eigenes Netzwerk koppeln.",
-  "Scan a one-time code with the SpecWithCode app on your phone. It connects to {url}.":
-    "Scanne einen Einmalcode mit der SpecWithCode-App auf deinem Telefon. Sie verbindet sich mit {url}.",
-  "To pair over your own network, open these settings in the SpecWithCode desktop app on this computer and turn on Network access or Tailscale HTTPS.":
-    "Um über dein eigenes Netzwerk zu koppeln, öffne diese Einstellungen in der SpecWithCode-Desktop-App auf diesem Computer und schalte Netzwerkzugriff oder Tailscale HTTPS ein.",
+  "Scan a one-time code with the Persi app on your phone. It connects to {url}.":
+    "Scanne einen Einmalcode mit der Persi-App auf deinem Telefon. Sie verbindet sich mit {url}.",
+  "To pair over your own network, open these settings in the Persi desktop app on this computer and turn on Network access or Tailscale HTTPS.":
+    "Um über dein eigenes Netzwerk zu koppeln, öffne diese Einstellungen in der Persi-Desktop-App auf diesem Computer und schalte Netzwerkzugriff oder Tailscale HTTPS ein.",
   "To pair over your own network, your phone needs an address for this computer. Turn on Network access or Tailscale HTTPS first.":
     "Um über dein eigenes Netzwerk zu koppeln, braucht dein Telefon eine Adresse für diesen Computer. Schalte zuerst Netzwerkzugriff oder Tailscale HTTPS ein.",
   "Your phone must be able to open this address. Keep this computer awake and online.":
     "Dein Telefon muss diese Adresse öffnen können. Halte diesen Computer wach und online.",
   "Your phone needs the Tailscale app, signed in to the same Tailscale network as this computer.":
     "Dein Telefon braucht die Tailscale-App, angemeldet im selben Tailscale-Netzwerk wie dieser Computer.",
-  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to SpecWithCode Connect instead.":
-    "Dein Telefon muss im selben Wi-Fi sein wie dieser Computer. Um ihn von überall zu erreichen, melde dich stattdessen bei SpecWithCode Connect an.",
+  "Your phone needs to be on the same Wi-Fi as this computer. To reach it from anywhere, sign in to Persi Connect instead.":
+    "Dein Telefon muss im selben Wi-Fi sein wie dieser Computer. Um ihn von überall zu erreichen, melde dich stattdessen bei Persi Connect an.",
   "Add a connection": "Verbindung hinzufügen",
   "Add connection": "Verbindung hinzufügen",
-  "Click “Add connection” to pair another machine, or connect one from SpecWithCode Connect.":
-    "Klicke auf „Verbindung hinzufügen“, um einen weiteren Rechner zu koppeln, oder verbinde einen über SpecWithCode Connect.",
+  "Click “Add connection” to pair another machine, or connect one from Persi Connect.":
+    "Klicke auf „Verbindung hinzufügen“, um einen weiteren Rechner zu koppeln, oder verbinde einen über Persi Connect.",
   "Click “Add connection” to pair another machine.":
     "Klicke auf „Verbindung hinzufügen“, um einen weiteren Rechner zu koppeln.",
   "Connect a machine to see its settings and access.":
     "Verbinde einen Rechner, um seine Einstellungen und Zugriffe zu sehen.",
   "No machine connected": "Kein Rechner verbunden",
   "No saved connections": "Keine gespeicherten Verbindungen",
-  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use SpecWithCode Connect or Tailscale HTTPS.":
-    "Unverschlüsselt: Jeder im selben Netzwerk kann die Anmeldung abfangen. Schalte aus, und nur dieser Rechner kann die App öffnen. Für Fernzugriff nutze SpecWithCode Connect oder Tailscale HTTPS.",
+  "Not encrypted: anyone on the same network can capture the sign-in. Turn off and only this machine can open the app. For remote access, use Persi Connect or Tailscale HTTPS.":
+    "Unverschlüsselt: Jeder im selben Netzwerk kann die Anmeldung abfangen. Schalte aus, und nur dieser Rechner kann die App öffnen. Für Fernzugriff nutze Persi Connect oder Tailscale HTTPS.",
   "Pair another machine with this app.": "Einen weiteren Rechner mit dieser App koppeln.",
-  "Run only the WSL backend. Turn off and the Windows backend runs beside it again. SpecWithCode restarts when this changes.":
-    "Nur das WSL-Backend ausführen. Schalte aus, und das Windows-Backend läuft wieder daneben. SpecWithCode wird neu gestartet, wenn sich das ändert.",
+  "Run only the WSL backend. Turn off and the Windows backend runs beside it again. Persi restarts when this changes.":
+    "Nur das WSL-Backend ausführen. Schalte aus, und das Windows-Backend läuft wieder daneben. Persi wird neu gestartet, wenn sich das ändert.",
   "Turn on to reach this machine at an HTTPS address on your tailnet, through Tailscale Serve.":
     "Schalte ein, um diesen Rechner über Tailscale Serve unter einer HTTPS-Adresse in deinem Tailnet zu erreichen.",
   "Add your phone": "Dein Telefon hinzufügen",
@@ -4442,8 +4451,7 @@ export const de: PhraseCatalog = {
   "Phone: none yet": "Telefon: noch keins",
   "Phone: sign in to see": "Telefon: zum Anzeigen anmelden",
   "Phones: {count} linked": "Telefone: {count} verknüpft",
-  "Turn on SpecWithCode Connect for this machine":
-    "SpecWithCode Connect für diesen Rechner einschalten",
+  "Turn on Persi Connect for this machine": "Persi Connect für diesen Rechner einschalten",
   "{version}, up to date": "{version}, aktuell",
   "{version}, update to {next} available": "{version}, Update auf {next} verfügbar",
   "{url}. Turn off and this address stops answering.":
@@ -4470,18 +4478,18 @@ export const de: PhraseCatalog = {
   "Unlink machine": "Rechner lösen",
   "Unlinking…": "Verknüpfung wird gelöst…",
   "Remove “{phone}” from {account}?": "„{phone}“ von {account} entfernen?",
-  "The phone is signed out of SpecWithCode Connect, and the account's machines stop accepting its keys.":
-    "Das Telefon wird von SpecWithCode Connect abgemeldet, und die Rechner des Kontos akzeptieren seine Schlüssel nicht mehr.",
+  "The phone is signed out of Persi Connect, and the account's machines stop accepting its keys.":
+    "Das Telefon wird von Persi Connect abgemeldet, und die Rechner des Kontos akzeptieren seine Schlüssel nicht mehr.",
   "That machine or phone is no longer on this account":
     "Dieser Rechner oder dieses Telefon gehört nicht mehr zu diesem Konto",
   "Refresh to see the account as it is now.":
     "Aktualisieren, um das Konto im jetzigen Zustand zu sehen.",
-  "SpecWithCode Connect could not record the change":
-    "SpecWithCode Connect konnte die Änderung nicht aufzeichnen",
+  "Persi Connect could not record the change":
+    "Persi Connect konnte die Änderung nicht aufzeichnen",
   "The change stopped part way": "Die Änderung wurde nicht zu Ende geführt",
   "It is recorded as failed. Check the account, then send it again if needed.":
     "Sie ist als fehlgeschlagen aufgezeichnet. Konto prüfen und bei Bedarf erneut senden.",
-  "No clear answer from SpecWithCode Connect": "Keine eindeutige Antwort von SpecWithCode Connect",
+  "No clear answer from Persi Connect": "Keine eindeutige Antwort von Persi Connect",
   "The change may or may not have been made. Close this and check the account.":
     "Die Änderung wurde vielleicht vorgenommen, vielleicht nicht. Dies schließen und das Konto prüfen.",
   "Recent changes": "Letzte Änderungen",
@@ -4596,15 +4604,15 @@ export const de: PhraseCatalog = {
   "New accounts on Connect": "Neue Konten bei Connect",
   "Accounts seen by Connect": "Von Connect gesehene Konten",
   "Machines linked": "Verknüpfte Rechner",
-  "Sign-ups could not be read from Clerk. The numbers from SpecWithCode Connect are shown.":
-    "Die Registrierungen konnten nicht von Clerk gelesen werden. Angezeigt werden die Zahlen von SpecWithCode Connect.",
+  "Sign-ups could not be read from Clerk. The numbers from Persi Connect are shown.":
+    "Die Registrierungen konnten nicht von Clerk gelesen werden. Angezeigt werden die Zahlen von Persi Connect.",
   "Clerk returned only part of the people in these periods. The sign-up numbers are at least this many.":
     "Clerk hat nur einen Teil der Personen in diesen Zeiträumen geliefert. Die Registrierungszahlen sind mindestens so hoch.",
   "Sign-ups per week": "Registrierungen pro Woche",
   "New accounts on Connect per week": "Neue Konten bei Connect pro Woche",
   "Week of {date}: {count}": "Woche ab {date}: {count}",
-  "These numbers count people signed in to SpecWithCode Connect. The app sends no usage data, so use without signing in is not counted.":
-    "Diese Zahlen zählen Personen, die bei SpecWithCode Connect angemeldet sind. Die App sendet keine Nutzungsdaten, daher wird Nutzung ohne Anmeldung nicht gezählt.",
+  "These numbers count people signed in to Persi Connect. The app sends no usage data, so use without signing in is not counted.":
+    "Diese Zahlen zählen Personen, die bei Persi Connect angemeldet sind. Die App sendet keine Nutzungsdaten, daher wird Nutzung ohne Anmeldung nicht gezählt.",
   "As of {time}": "Stand: {time}",
   Downloads: "Downloads",
   "Loading downloads…": "Downloads werden geladen…",
@@ -4623,11 +4631,11 @@ export const de: PhraseCatalog = {
   "{machine} offline": "{machine} offline",
   coordinator: "Koordinator",
   "Link them below to make one project.": "Verknüpfe sie unten zu einem Projekt.",
-  "{value}Messages go to Percy. {value2}": "{value}Nachrichten gehen an Percy. {value2}",
+  "{value}Messages go to Persi. {value2}": "{value}Nachrichten gehen an Persi. {value2}",
   "Show only topics that need you in {project}":
     "Nur Themen zeigen, die dich in {project} brauchen",
   "New topic in {title}": "Neues Thema in {title}",
-  Percy: "Percy",
+  Persi: "Persi",
   "Ask again": "Erneut fragen",
   "Asking macOS to install its developer tools, which carry Git. This is its log.":
     "macOS wird gebeten, seine Entwicklertools zu installieren, die Git enthalten. Das ist das Log.",
@@ -4660,29 +4668,25 @@ export const de: PhraseCatalog = {
   "Want another agent or a custom provider, such as Muse Code? Add it any time after setup in Settings > Providers.":
     "Du möchtest einen anderen Agenten oder einen eigenen Anbieter, etwa Muse Code? Füge ihn jederzeit nach der Einrichtung unter Einstellungen > Anbieter hinzu.",
   "Connect automatically is off.": "Automatisch verbinden ist aus.",
-  "SpecWithCode Connect did not answer for it.":
-    "SpecWithCode Connect hat für dieses Gerät nicht geantwortet.",
+  "Persi Connect did not answer for it.": "Persi Connect hat für dieses Gerät nicht geantwortet.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow this machine to run work there.":
     "Nicht aufgeführt: {names}. Um eines davon hier zu nutzen, öffne dort Einstellungen > Rechner und erlaube diesem Rechner, dort Arbeit auszuführen.",
-  "Not listed: {names}. This app has no connection to them yet. Sign in to SpecWithCode Connect here with the same account, or connect them in":
-    "Nicht aufgeführt: {names}. Diese App ist noch nicht mit ihnen verbunden. Melde dich hier mit demselben Konto bei SpecWithCode Connect an oder verbinde sie unter",
+  "Not listed: {names}. This app has no connection to them yet. Sign in to Persi Connect here with the same account, or connect them in":
+    "Nicht aufgeführt: {names}. Diese App ist noch nicht mit ihnen verbunden. Melde dich hier mit demselben Konto bei Persi Connect an oder verbinde sie unter",
   "Settings > Machines": "Einstellungen > Rechner",
-  "Connecting over SpecWithCode Connect…": "Verbindung über SpecWithCode Connect …",
+  "Connecting over Persi Connect…": "Verbindung über Persi Connect …",
   "Not connected to this app yet.": "Noch nicht mit dieser App verbunden.",
   "Removed from this app.": "Aus dieser App entfernt.",
-  "SpecWithCode Connect cannot be reached right now.":
-    "SpecWithCode Connect ist gerade nicht erreichbar.",
-  "Could not connect over SpecWithCode Connect.":
-    "Verbindung über SpecWithCode Connect fehlgeschlagen.",
-  "SpecWithCode Connect took it, but it was not added here.":
-    "SpecWithCode Connect hat ihn angenommen, aber er wurde hier nicht hinzugefügt.",
+  "Persi Connect cannot be reached right now.": "Persi Connect ist gerade nicht erreichbar.",
+  "Could not connect over Persi Connect.": "Verbindung über Persi Connect fehlgeschlagen.",
+  "Persi Connect took it, but it was not added here.":
+    "Persi Connect hat ihn angenommen, aber er wurde hier nicht hinzugefügt.",
   "Not listed: {names}. To use one here, open Settings > Machines on it and allow {machine} to run work there.":
     "Nicht aufgeführt: {names}. Um eines davon hier zu nutzen, öffne dort Einstellungen > Rechner und erlaube {machine}, dort Arbeit auszuführen.",
-  "This machine is reached over SpecWithCode Connect only, and this app's Connect account does not list it yet. Sign in to SpecWithCode Connect here with the same account, wait a moment, then press Connect again.":
-    "Dieser Rechner ist nur über SpecWithCode Connect erreichbar, und das Connect-Konto dieser App listet ihn noch nicht. Melde dich hier mit demselben Konto bei SpecWithCode Connect an, warte kurz und drücke dann erneut auf Verbinden.",
+  "This machine is reached over Persi Connect only, and this app's Connect account does not list it yet. Sign in to Persi Connect here with the same account, wait a moment, then press Connect again.":
+    "Dieser Rechner ist nur über Persi Connect erreichbar, und das Connect-Konto dieser App listet ihn noch nicht. Melde dich hier mit demselben Konto bei Persi Connect an, warte kurz und drücke dann erneut auf Verbinden.",
   "1 chosen project (could not read this machine's projects)":
     "1 ausgewähltes Projekt (Projekte dieses Rechners konnten nicht gelesen werden)",
-  "1 more machine": "1 weiterer Rechner",
   "1 running thread": "1 laufender Thread",
   "1 running thread stops at {time}": "1 laufender Thread stoppt um {time}",
   "Active until {time}": "Aktiv bis {time}",
@@ -4713,8 +4717,7 @@ export const de: PhraseCatalog = {
   "Cannot manage routines": "Darf keine Routinen verwalten",
   "Changing this needs Manage access on this machine.":
     "Um das zu ändern, brauchst du Zugriffsverwaltung auf diesem Rechner.",
-  "Checking your SpecWithCode Connect sign-in…":
-    "Deine Anmeldung bei SpecWithCode Connect wird geprüft…",
+  "Checking your Persi Connect sign-in…": "Deine Anmeldung bei Persi Connect wird geprüft…",
   "Choose Allow on its card above, on the line about agents here starting work on it.":
     "Wähle oben auf seiner Karte „Erlauben“, in der Zeile darüber, dass Agents von hier Arbeit auf ihm starten.",
   Chosen: "Ausgewählt",
@@ -4722,8 +4725,8 @@ export const de: PhraseCatalog = {
   "Connection details": "Verbindungsdetails",
   "Connects this app to your machines that answer, so their projects show here. Off: you connect each one yourself. Changes no permissions. This device only.":
     "Verbindet diese App mit deinen Rechnern, die antworten, damit ihre Projekte hier erscheinen. Aus: Du verbindest jeden selbst. Ändert keine Berechtigungen. Nur auf diesem Gerät.",
-  "Could not open {label} through SpecWithCode Connect. Check that it is online, then choose it again.":
-    "{label} konnte nicht über SpecWithCode Connect geöffnet werden. Prüfe, ob er online ist, und wähle ihn dann erneut.",
+  "Could not open {label} through Persi Connect. Check that it is online, then choose it again.":
+    "{label} konnte nicht über Persi Connect geöffnet werden. Prüfe, ob er online ist, und wähle ihn dann erneut.",
   "Could not read this machine's projects. The grant keeps its choices.":
     "Die Projekte dieses Rechners konnten nicht gelesen werden. Die Freigabe behält ihre Auswahl.",
   "Every other machine this app knows is already listed under Who can run work here in Settings > Machines. Change, revoke or restore it there.":
@@ -4751,16 +4754,16 @@ export const de: PhraseCatalog = {
   "My machine": "Mein Rechner",
   "No longer answers. If it was wiped or reinstalled, remove it here; a fresh install joins as a new machine.":
     "Antwortet nicht mehr. Wenn er gelöscht oder neu installiert wurde, entferne ihn hier; eine frische Installation tritt als neuer Rechner bei.",
-  "No machine to choose yet. This build has no SpecWithCode Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
-    "Noch kein Rechner zur Auswahl. Dieser Build hat kein SpecWithCode Connect, daher tritt ein Rechner mit einem Code oder einer Beitrittszeile bei: Öffne unten „Anderes Konto oder kein Connect“.",
-  "No machine to choose yet. This build has no SpecWithCode Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
-    "Noch kein Rechner zur Auswahl. Dieser Build hat kein SpecWithCode Connect, daher tritt ein Rechner mit einem Code oder einer Beitrittszeile bei: Öffne Einstellungen > Rechner, dann „Anderes Konto oder kein Connect“.",
+  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Another account, or no Connect below.":
+    "Noch kein Rechner zur Auswahl. Dieser Build hat kein Persi Connect, daher tritt ein Rechner mit einem Code oder einer Beitrittszeile bei: Öffne unten „Anderes Konto oder kein Connect“.",
+  "No machine to choose yet. This build has no Persi Connect, so a machine joins with a code or a join line: open Settings > Machines, then Another account, or no Connect.":
+    "Noch kein Rechner zur Auswahl. Dieser Build hat kein Persi Connect, daher tritt ein Rechner mit einem Code oder einer Beitrittszeile bei: Öffne Einstellungen > Rechner, dann „Anderes Konto oder kein Connect“.",
   "No other machine can start work here. To allow one, choose Allow on its card above, on the line that says its agents can start work on this machine.":
     "Kein anderer Rechner darf hier Arbeit starten. Um einen zu erlauben, wähle oben auf seiner Karte „Erlauben“, in der Zeile, die sagt, dass seine Agents Arbeit auf diesem Rechner starten dürfen.",
-  "No other machine is on your SpecWithCode Connect account yet. On the other machine, install SpecWithCode and sign in to SpecWithCode Connect with this account. It is then listed here.":
-    "Noch ist kein anderer Rechner in deinem SpecWithCode-Connect-Konto. Installiere SpecWithCode auf dem anderen Rechner und melde dich dort mit diesem Konto bei SpecWithCode Connect an. Dann erscheint er hier.",
-  "No other machine is signed in to {account} yet. On the other machine, install SpecWithCode and sign in to SpecWithCode Connect with this account. It is then listed here.":
-    "Noch ist kein anderer Rechner bei {account} angemeldet. Installiere SpecWithCode auf dem anderen Rechner und melde dich dort mit diesem Konto bei SpecWithCode Connect an. Dann erscheint er hier.",
+  "No other machine is on your Persi Connect account yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
+    "Noch ist kein anderer Rechner in deinem Persi-Connect-Konto. Installiere Persi auf dem anderen Rechner und melde dich dort mit diesem Konto bei Persi Connect an. Dann erscheint er hier.",
+  "No other machine is signed in to {account} yet. On the other machine, install Persi and sign in to Persi Connect with this account. It is then listed here.":
+    "Noch ist kein anderer Rechner bei {account} angemeldet. Installiere Persi auf dem anderen Rechner und melde dich dort mit diesem Konto bei Persi Connect an. Dann erscheint er hier.",
   "No project folder (chats)": "Kein Projektordner (Chats)",
   "No projects": "Keine Projekte",
   "No projects allowed": "Keine Projekte erlaubt",
@@ -4777,16 +4780,15 @@ export const de: PhraseCatalog = {
   "Nothing to choose on this machine yet.": "Auf diesem Rechner gibt es noch nichts zur Auswahl.",
   "Off: agents on {machine} can start work here, but cannot create, change, run or delete scheduled routines on this machine. Turn it on if {machine} should set up recurring work here.":
     "Aus: Agents auf {machine} dürfen hier Arbeit starten, aber keine geplanten Routinen auf diesem Rechner erstellen, ändern, ausführen oder löschen. Schalte es ein, wenn {machine} hier wiederkehrende Arbeit einrichten soll.",
-  "On {coordinatorLabel}, agents can pick this machine now. Keep SpecWithCode open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Revoke under Who can run work here in Settings > Machines.":
-    "Auf {coordinatorLabel} können Agents diesen Rechner jetzt wählen. Lass SpecWithCode hier geöffnet; solange dieser Rechner schläft oder die App geschlossen ist, wird er dort als nicht antwortend angezeigt. Zum Beenden wähle „Widerrufen“ unter „Wer hier Arbeit ausführen darf“ in Einstellungen > Rechner.",
+  "On {coordinatorLabel}, agents can pick this machine now. Keep Persi open here; while this machine sleeps or the app is closed it shows there as not answering. To stop it, choose Stop under Who can run work here in Settings > Machines.":
+    "Auf {coordinatorLabel} können Agents diesen Rechner jetzt wählen. Lass Persi hier geöffnet; solange dieser Rechner schläft oder die App geschlossen ist, wird er dort als nicht antwortend angezeigt. Zum Beenden wähle „Stop“ unter „Wer hier Arbeit ausführen darf“ in Einstellungen > Rechner.",
   "On: agents on {machine} may create, change, run and delete scheduled routines on this machine, in the projects it may use. Turn it off to let them start work here but leave the schedules alone.":
     "An: Agents auf {machine} dürfen geplante Routinen auf diesem Rechner erstellen, ändern, ausführen und löschen, in den Projekten, die er nutzen darf. Schalte es aus, damit sie hier Arbeit starten, die Zeitpläne aber in Ruhe lassen.",
-  "Opening {label} through SpecWithCode Connect…":
-    "{label} wird über SpecWithCode Connect geöffnet…",
+  "Opening {label} through Persi Connect…": "{label} wird über Persi Connect geöffnet…",
   "Pick the machine whose agents may start work here.":
     "Wähle den Rechner, dessen Agents hier Arbeit starten dürfen.",
-  "Pick the machine whose agents may start work here. Machines on your SpecWithCode Connect account show up by themselves.":
-    "Wähle den Rechner, dessen Agents hier Arbeit starten dürfen. Rechner in deinem SpecWithCode-Connect-Konto erscheinen von selbst.",
+  "Pick the machine whose agents may start work here. Machines on your Persi Connect account show up by themselves.":
+    "Wähle den Rechner, dessen Agents hier Arbeit starten dürfen. Rechner in deinem Persi-Connect-Konto erscheinen von selbst.",
   "Projects linked to {machine} (could not read this machine's projects)":
     "Mit {machine} verknüpfte Projekte (Projekte dieses Rechners konnten nicht gelesen werden)",
   "Projects linked to {machine} (none yet)": "Mit {machine} verknüpfte Projekte (noch keine)",
@@ -4799,23 +4801,23 @@ export const de: PhraseCatalog = {
   "Set when it first starts work": "Wird festgelegt, wenn er zum ersten Mal Arbeit startet",
   Shared: "Geteilt",
   "Show the switch": "Schalter anzeigen",
-  "Sign in to SpecWithCode Connect on this machine. Your other machines on the same account are then listed here.":
-    "Melde dich auf diesem Rechner bei SpecWithCode Connect an. Deine anderen Rechner mit demselben Konto erscheinen dann hier.",
+  "Sign in to Persi Connect on this machine. Your other machines on the same account are then listed here.":
+    "Melde dich auf diesem Rechner bei Persi Connect an. Deine anderen Rechner mit demselben Konto erscheinen dann hier.",
   "Sign-ins": "Anmeldungen",
   "Sign-ins {machine} may use": "Anmeldungen, die {machine} nutzen darf",
   Skip: "Überspringen",
   "Someone else's machine": "Rechner einer anderen Person",
-  "SpecWithCode Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
-    "SpecWithCode Connect ist gerade nicht erreichbar, daher können deine Rechner nicht aufgelistet werden. Prüfe die Internetverbindung dieses Rechners und wähle dann „Erneut prüfen“.",
-  "SpecWithCode Connect is off on this machine, so your other machines cannot reach it. Turn on the SpecWithCode Connect switch in Settings > Machines, then choose Allow.":
-    "SpecWithCode Connect ist auf diesem Rechner aus, daher können deine anderen Rechner ihn nicht erreichen. Schalte SpecWithCode Connect in Einstellungen > Rechner ein und wähle dann „Erlauben“.",
+  "Persi Connect cannot be reached right now, so your machines cannot be listed. Check this machine's internet connection, then choose Check again.":
+    "Persi Connect ist gerade nicht erreichbar, daher können deine Rechner nicht aufgelistet werden. Prüfe die Internetverbindung dieses Rechners und wähle dann „Erneut prüfen“.",
+  "Persi Connect is off on this machine, so your other machines cannot reach it. Turn on the Persi Connect switch in Settings > Machines, then choose Allow.":
+    "Persi Connect ist auf diesem Rechner aus, daher können deine anderen Rechner ihn nicht erreichen. Schalte Persi Connect in Einstellungen > Rechner ein und wähle dann „Erlauben“.",
   "The most a thread {machine} starts here may do without asking. A thread can run with less, never more. Chosen on {machine}, on this machine's card; change it there.":
     "Das Höchste, was ein Thread, den {machine} hier startet, ohne Nachfrage tun darf. Ein Thread kann mit weniger laufen, nie mit mehr. Wird auf {machine} auf der Karte dieses Rechners gewählt; ändere es dort.",
   "The same choice as in a chat.": "Dieselbe Auswahl wie in einem Chat.",
   "These machines are signed in to {account}, like this one. Pick whose agents may start work here.":
     "Diese Rechner sind wie dieser bei {account} angemeldet. Wähle, wessen Agents hier Arbeit starten dürfen.",
-  "This machine has no projects yet. Add a project folder here, or hand a project off to it, then tick it.":
-    "Dieser Rechner hat noch keine Projekte. Füge hier einen Projektordner hinzu oder übergib ihm ein Projekt und hake es dann an.",
+  "This machine has no projects yet. Add a project here, or hand a project off to it, then tick it.":
+    "Dieser Rechner hat noch keine Projekte. Füge hier ein Projekt hinzu oder übergib ihm ein Projekt und hake es dann an.",
   "Until you stop it here or on {coordinatorLabel}. After Allow, this card says whether it renews by itself or ends on a date.":
     "Bis du es hier oder auf {coordinatorLabel} beendest. Nach „Erlauben“ zeigt diese Karte, ob es sich selbst verlängert oder an einem Datum endet.",
   "Until you stop it here or on {coordinatorLabel}. It renews by itself.":
@@ -4830,12 +4832,10 @@ export const de: PhraseCatalog = {
   "Who is it for": "Für wen ist er",
   "Whose machine {machine} is": "Wem {machine} gehört",
   "Work from {machine}": "Arbeit von {machine}",
-  "Work {machine} starts here may itself start work on one more machine, and no further. It can never loop back to {machine}.":
-    "Arbeit, die {machine} hier startet, darf selbst Arbeit auf einem weiteren Rechner starten, aber nicht weiter. Sie kann nie zu {machine} zurückführen.",
-  "Work {machine} starts here may itself start work on {count} more machines, and no further. It can never loop back to {machine}.":
-    "Arbeit, die {machine} hier startet, darf selbst Arbeit auf {count} weiteren Rechnern starten, aber nicht weiter. Sie kann nie zu {machine} zurückführen.",
-  "Work {machine} starts here stays here: it cannot start work on another machine from this one.":
-    "Arbeit, die {machine} hier startet, bleibt hier: Sie kann von diesem Rechner aus keine Arbeit auf einem anderen Rechner starten.",
+  "Only work started on {machine} can arrive here through it. The limit is one hop.":
+    "Über {machine} kann hier nur Arbeit ankommen, die dort gestartet wurde. Es ist nur ein Sprung erlaubt.",
+  "Work from {machine} can arrive here directly or after one earlier hop. A return trip counts toward the two-hop limit.":
+    "Arbeit von {machine} kann hier direkt oder nach einem vorherigen Sprung ankommen. Auch der Rückweg zählt zum Limit von zwei Sprüngen.",
   "archived, uncheck to remove": "archiviert, zum Entfernen abhaken",
   "automated, uncheck to remove": "automatisiert, zum Entfernen abhaken",
   "checking…": "wird geprüft…",
@@ -4849,7 +4849,6 @@ export const de: PhraseCatalog = {
   "up to {access}": "bis zu {access}",
   "{count} chosen projects (could not read this machine's projects)":
     "{count} ausgewählte Projekte (Projekte dieses Rechners konnten nicht gelesen werden)",
-  "{count} more machines": "{count} weitere Rechner",
   "{count} running threads": "{count} laufende Threads",
   "{count} running threads stop at {time}": "{count} laufende Threads stoppen um {time}",
   "{machine} sets it the next time it starts work here. It is the most a thread it starts here may do without asking.":
@@ -4859,10 +4858,9 @@ export const de: PhraseCatalog = {
   "This window is signed out": "Dieses Fenster ist abgemeldet",
   "Quit and reopen the app to sign in again.":
     "Beende die App und öffne sie erneut, um dich wieder anzumelden.",
-  "SpecWithCode on this machine stopped answering":
-    "SpecWithCode auf diesem Rechner antwortet nicht mehr",
+  "Persi on this machine stopped answering": "Persi auf diesem Rechner antwortet nicht mehr",
   "Quit and reopen the app to continue.": "Beende die App und öffne sie erneut, um weiterzumachen.",
-  "SpecWithCode on this machine is busy": "SpecWithCode auf diesem Rechner ist ausgelastet",
+  "Persi on this machine is busy": "Persi auf diesem Rechner ist ausgelastet",
   "You can send once it catches up. Your draft stays here.":
     "Du kannst senden, sobald es aufgeholt hat. Dein Entwurf bleibt hier.",
   "Catching up…": "Holt auf…",
@@ -4916,10 +4914,10 @@ export const de: PhraseCatalog = {
     "Nicht installiert. Führe diesen Befehl in einem Terminal aus und klicke dann auf Erneut prüfen.",
   "Not installed. Install Git with your system's package manager, then press Check again.":
     "Nicht installiert. Installiere Git mit dem Paketmanager deines Systems und klicke dann auf Erneut prüfen.",
-  "Not installed. One click installs Node.js 22 in SpecWithCode's own folder, with no admin password. A Node.js you install yourself later still comes first.":
-    "Nicht installiert. Ein Klick installiert Node.js 22 im eigenen Ordner von SpecWithCode, ohne Admin-Passwort. Ein Node.js, das du später selbst installierst, hat weiterhin Vorrang.",
-  "Not installed. One click installs it in SpecWithCode's own folder, with no admin password.":
-    "Nicht installiert. Ein Klick installiert es im eigenen Ordner von SpecWithCode, ohne Admin-Passwort.",
+  "Not installed. One click installs Node.js 22 in Persi's own folder, with no admin password. A Node.js you install yourself later still comes first.":
+    "Nicht installiert. Ein Klick installiert Node.js 22 im eigenen Ordner von Persi, ohne Admin-Passwort. Ein Node.js, das du später selbst installierst, hat weiterhin Vorrang.",
+  "Not installed. One click installs it in Persi's own folder, with no admin password.":
+    "Nicht installiert. Ein Klick installiert es im eigenen Ordner von Persi, ohne Admin-Passwort.",
   "Not installed. Get it from its own site, then press Check again.":
     "Nicht installiert. Hol es dir von der eigenen Website und klicke dann auf Erneut prüfen.",
   "Install {tool}": "{tool} installieren",
@@ -4936,8 +4934,8 @@ export const de: PhraseCatalog = {
     "Ein neues Projekt ist ein Git-Repository. Sobald Git installiert ist, erstelle es erneut.",
   "Publishing to GitHub uses the GitHub CLI.":
     "Das Veröffentlichen auf GitHub nutzt die GitHub CLI.",
-  "This machine runs an older SpecWithCode that cannot install it. Update SpecWithCode there, or install it yourself.":
-    "Auf diesem Rechner läuft eine ältere SpecWithCode-Version, die es nicht installieren kann. Aktualisiere SpecWithCode dort oder installiere es selbst.",
+  "This machine runs an older Persi that cannot install it. Update Persi there, or install it yourself.":
+    "Auf diesem Rechner läuft eine ältere Persi-Version, die es nicht installieren kann. Aktualisiere Persi dort oder installiere es selbst.",
   "{tool} is already on this machine.": "{tool} ist bereits auf diesem Rechner.",
   "Not installed. Run this command in a terminal on that Mac, then press Check again.":
     "Nicht installiert. Führe diesen Befehl in einem Terminal auf diesem Mac aus und klicke dann auf Erneut prüfen.",
@@ -4986,19 +4984,19 @@ export const de: PhraseCatalog = {
     "Empfohlen. Plant und verfolgt die Arbeit in SpecWeave-Projekten.",
   "Version {version} is older than SpecWeave and Copilot need (Node.js 20 or newer). Update it where you installed it.":
     "Version {version} ist älter, als SpecWeave und Copilot brauchen (Node.js 20 oder neuer). Aktualisiere es dort, wo du es installiert hast.",
-  "Version {version} is older than SpecWithCode needs. Update it where you installed it.":
-    "Version {version} ist älter, als SpecWithCode braucht. Aktualisiere es dort, wo du es installiert hast.",
-  "SpecWithCode's copy is version {version}. One click replaces it with the version this release uses.":
-    "Die Kopie von SpecWithCode hat Version {version}. Ein Klick ersetzt sie durch die Version, die dieses Release nutzt.",
-  "Not installed. One click installs it in SpecWithCode's own folder with Node.js, with no admin password.":
-    "Nicht installiert. Ein Klick installiert es mit Node.js im eigenen Ordner von SpecWithCode, ohne Admin-Passwort.",
+  "Version {version} is older than Persi needs. Update it where you installed it.":
+    "Version {version} ist älter, als Persi braucht. Aktualisiere es dort, wo du es installiert hast.",
+  "Persi's copy is version {version}. One click replaces it with the version this release uses.":
+    "Die Kopie von Persi hat Version {version}. Ein Klick ersetzt sie durch die Version, die dieses Release nutzt.",
+  "Not installed. One click installs it in Persi's own folder with Node.js, with no admin password.":
+    "Nicht installiert. Ein Klick installiert es mit Node.js im eigenen Ordner von Persi, ohne Admin-Passwort.",
   "Update {tool}": "{tool} aktualisieren",
-  "After the update to {version}, SpecWithCode checks these again once no work runs on this machine.":
-    "Nach dem Update auf {version} prüft SpecWithCode diese erneut, sobald auf diesem Rechner keine Arbeit läuft.",
+  "After the update to {version}, Persi checks these again once no work runs on this machine.":
+    "Nach dem Update auf {version} prüft Persi diese erneut, sobald auf diesem Rechner keine Arbeit läuft.",
   "After the update to {version}, an install did not finish: {detail}":
     "Nach dem Update auf {version} wurde eine Installation nicht abgeschlossen: {detail}",
-  "After the update to {version}, SpecWithCode installed {tools}.":
-    "Nach dem Update auf {version} hat SpecWithCode {tools} installiert.",
+  "After the update to {version}, Persi installed {tools}.":
+    "Nach dem Update auf {version} hat Persi {tools} installiert.",
   "Git, Node.js, SpecWeave and GitHub CLI are ready.":
     "Git, Node.js, SpecWeave und GitHub CLI sind bereit.",
   "Git, Node.js and SpecWeave are ready.": "Git, Node.js und SpecWeave sind bereit.",
@@ -5009,11 +5007,11 @@ export const de: PhraseCatalog = {
   "GitHub CLI signed in as {account} on {host}": "GitHub CLI angemeldet als {account} auf {host}",
   "Copilot CLI keeps its own sign-in. Sign in once with the same account; the code goes to {host}.":
     "Copilot CLI hat eine eigene Anmeldung. Melde dich einmal mit demselben Konto an; der Code geht an {host}.",
-  "Copilot CLI keeps its own sign-in, and SpecWithCode never copies another app's. Sign in once with the same account.":
-    "Copilot CLI hat eine eigene Anmeldung, und SpecWithCode kopiert nie die einer anderen App. Melde dich einmal mit demselben Konto an.",
+  "Copilot CLI keeps its own sign-in, and Persi never copies another app's. Sign in once with the same account.":
+    "Copilot CLI hat eine eigene Anmeldung, und Persi kopiert nie die einer anderen App. Melde dich einmal mit demselben Konto an.",
   "Machine basics": "Grundausstattung des Rechners",
-  "SpecWithCode's copy is version {version}, older than this release uses.":
-    "Die Kopie von SpecWithCode hat Version {version}, älter als die dieses Releases.",
+  "Persi's copy is version {version}, older than this release uses.":
+    "Die Kopie von Persi hat Version {version}, älter als die dieses Releases.",
   "Tools stay on each machine and are not copied. {machineName} still needs some before agents can work on this project there.":
     "Werkzeuge bleiben auf jedem Rechner und werden nicht kopiert. {machineName} braucht noch einige, bevor Agenten dort an diesem Projekt arbeiten können.",
   Other: "Sonstige",
@@ -5082,8 +5080,8 @@ export const de: PhraseCatalog = {
     "Installiert, startet aber eine andere Kopie der App unter {path}.",
   "The command points at a copy of the app that is gone ({path}). Repair points it at this app.":
     "Der Befehl zeigt auf eine Kopie der App, die es nicht mehr gibt ({path}). Reparieren lässt ihn auf diese App zeigen.",
-  "{path} comes from the command-line install of SpecWithCode, which keeps it up to date. The app leaves it as it is.":
-    "{path} stammt aus der Befehlszeilen-Installation von SpecWithCode, die ihn aktuell hält. Die App lässt ihn, wie er ist.",
+  "{path} comes from the command-line install of Persi, which keeps it up to date. The app leaves it as it is.":
+    "{path} stammt aus der Befehlszeilen-Installation von Persi, die ihn aktuell hält. Die App lässt ihn, wie er ist.",
   "Something else is already at {path}. The app will not replace it; move it away to install the app's command there.":
     "Unter {path} liegt bereits etwas anderes. Die App ersetzt es nicht; verschieben Sie es, um dort den Befehl der App zu installieren.",
   "Not installed.": "Nicht installiert.",
@@ -5094,8 +5092,8 @@ export const de: PhraseCatalog = {
   "The app could not read your terminal's PATH. If a new terminal says command not found, add this line.":
     "Die App konnte den PATH Ihres Terminals nicht lesen. Meldet ein neues Terminal command not found, fügen Sie diese Zeile hinzu.",
   "Add it to {file}": "Zu {file} hinzufügen",
-  "Adds only this line, marked as added by SpecWithCode. Remove takes it out again.":
-    "Fügt nur diese Zeile hinzu, markiert als von SpecWithCode. Entfernen nimmt sie wieder heraus.",
+  "Adds only this line, marked as added by Persi. Remove takes it out again.":
+    "Fügt nur diese Zeile hinzu, markiert als von Persi. Entfernen nimmt sie wieder heraus.",
   "Added to {file}. Open a new terminal window to use it.":
     "Zu {file} hinzugefügt. Öffnen Sie ein neues Terminalfenster.",
   "The specwithcode command is this app driven from a terminal: the same version as the app, talking to the app that is already running. It is not a second copy and needs no separate sign-in. Use it over SSH, on a machine with no screen, or in scripts and agents.":
@@ -5112,8 +5110,8 @@ export const de: PhraseCatalog = {
   "Command line": "Befehlszeile",
   "A development build has no command to install.":
     "Ein Entwicklungs-Build hat keinen Befehl zum Installieren.",
-  "This copy of the app runs from a disk image or a temporary folder. Move SpecWithCode to Applications and open it from there first.":
-    "Diese Kopie der App läuft von einem Disk-Image oder aus einem temporären Ordner. Verschieben Sie SpecWithCode zuerst in Programme und öffnen Sie es dort.",
+  "This copy of the app runs from a disk image or a temporary folder. Move Persi to Applications and open it from there first.":
+    "Diese Kopie der App läuft von einem Disk-Image oder aus einem temporären Ordner. Verschieben Sie Persi zuerst in Programme und öffnen Sie es dort.",
   "This copy of the app has no specwithcode command inside it. Reinstall the app.":
     "In dieser Kopie der App fehlt der Befehl specwithcode. Installieren Sie die App neu.",
   "Add to PATH": "Zu PATH hinzufügen",
@@ -5246,8 +5244,8 @@ export const de: PhraseCatalog = {
   "This connection cannot change this machine's storage.":
     "Diese Verbindung darf den Speicher dieses Rechners nicht ändern.",
   "Delete worktrees of resolved chats": "Worktrees erledigter Chats löschen",
-  "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.":
-    "Entfernt den Worktree eines erledigten oder archivierten Chats nach 2 ruhigen Tagen, sobald darin alles committet und gepusht ist, einschließlich geprüfter von Git ignorierter Build-Ausgaben (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). Wenn ein Projekt die automatische Worktree-Bereinigung aktiviert hat, entfernen behaltene fertige Worktrees nach 2 ruhigen Tagen dennoch ungenutzte von Git ignorierte node_modules (Abhängigkeiten beim erneuten Öffnen neu installieren). Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
+  "Removes the worktree of a resolved or archived chat after 2 quiet days, once everything in it is committed and pushed. A chat that finished without being resolved loses its worktree after 7 quiet days, once its work is pushed. Generated build output never blocks removal (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated, and build folders without media). Screenshots, videos and test results still keep the folder. Dependency installs (node_modules) in worktrees idle for 3 days are removed, even when the chat is still open. Reinstall dependencies if you reopen it. The branch stays, so a reopened chat gets its folder back.":
+    "Entfernt den Worktree eines erledigten oder archivierten Chats nach 2 ruhigen Tagen, sobald darin alles committet und gepusht ist. Ein Chat, der ohne Erledigung beendet wurde, verliert seinen Worktree nach 7 ruhigen Tagen, sobald seine Arbeit gepusht ist. Erzeugte Build-Ausgaben verhindern das Entfernen nie (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo, DerivedData, .gradle, *.xcodeproj, Generated und build-Ordner ohne Medien). Screenshots, Videos und Testergebnisse halten den Ordner weiterhin. Installierte Abhängigkeiten (node_modules) in Worktrees, die 3 Tage ungenutzt sind, werden entfernt, auch wenn der Chat noch offen ist. Installiere die Abhängigkeiten neu, wenn du ihn wieder öffnest. Der Branch bleibt, sodass ein wieder geöffneter Chat seinen Ordner zurückbekommt.",
   "Its pull request merged.": "Sein Pull Request wurde gemergt.",
   "Its pull request closed and every commit is on the remote.":
     "Sein Pull Request wurde geschlossen und jeder Commit ist auf dem Remote.",
@@ -5332,17 +5330,15 @@ export const de: PhraseCatalog = {
     "{device} erlaubt. Es kann jetzt {machine} nutzen.",
   "ID {id}": "ID {id}",
   "Deny {device}": "{device} ablehnen",
-  "Signed in to SpecWithCode Connect as {account}":
-    "Bei SpecWithCode Connect als {account} angemeldet",
-  "Signed in to your SpecWithCode Connect account":
-    "In deinem SpecWithCode Connect-Konto angemeldet",
+  "Signed in to Persi Connect as {account}": "Bei Persi Connect als {account} angemeldet",
+  "Signed in to your Persi Connect account": "In deinem Persi Connect-Konto angemeldet",
   "Paired through {hub}": "Über {hub} gekoppelt",
   "Paired through another of your machines": "Über einen anderen deiner Rechner gekoppelt",
   "Waiting for approval": "Wartet auf Freigabe",
   "This device's ID is {id}. The machine shows the same ID next to it.":
     "Die ID dieses Geräts ist {id}. Der Rechner zeigt dieselbe ID daneben an.",
-  "Open SpecWithCode on each machine below and type its code:":
-    "Öffne SpecWithCode auf jedem Rechner unten und gib dessen Code ein:",
+  "Open Persi on each machine below and type its code:":
+    "Öffne Persi auf jedem Rechner unten und gib dessen Code ein:",
   "This device connects on its own once a machine allows it.":
     "Dieses Gerät verbindet sich von selbst, sobald ein Rechner es erlaubt.",
   "A phone": "Ein Telefon",
@@ -5380,26 +5376,26 @@ export const de: PhraseCatalog = {
     "Neues Gerät auf {machine} freigegeben ({approver})",
   "No device is waiting with that code. Check the code shown on the device that asked for {machine}.":
     "Mit diesem Code wartet kein Gerät. Prüfe den Code auf dem Gerät, das Zugriff auf {machine} angefragt hat.",
-  "No other devices yet. A phone or computer signed in to SpecWithCode Connect asks here first, with a code.":
-    "Noch keine anderen Geräte. Ein Telefon oder Computer, das bei SpecWithCode Connect angemeldet ist, fragt zuerst hier an, mit einem Code.",
+  "No other devices yet. A phone or computer signed in to Persi Connect asks here first, with a code.":
+    "Noch keine anderen Geräte. Ein Telefon oder Computer, das bei Persi Connect angemeldet ist, fragt zuerst hier an, mit einem Code.",
   "Not sent on their own. Each secret transfer asks first, and that card appears on the machine that asks, not on this one.":
     "Werden nicht von selbst gesendet. Jede Übertragung von Geheimnissen fragt vorher nach, und diese Karte erscheint auf dem anfragenden Rechner, nicht auf diesem.",
-  "Open SpecWithCode on {machine} and type this code:":
-    "Öffne SpecWithCode auf {machine} und gib diesen Code ein:",
+  "Open Persi on {machine} and type this code:":
+    "Öffne Persi auf {machine} und gib diesen Code ein:",
   "Remove {device}?": "{device} entfernen?",
-  "Sign in to SpecWithCode Connect again on this device to ask {machine} for approval.":
-    "Melde dich auf diesem Gerät erneut bei SpecWithCode Connect an, um {machine} um Freigabe zu bitten.",
+  "Sign in to Persi Connect again on this device to ask {machine} for approval.":
+    "Melde dich auf diesem Gerät erneut bei Persi Connect an, um {machine} um Freigabe zu bitten.",
   "The device list on {machine} is damaged, so other devices are turned away until it is repaired. Repair starts an empty list; devices then ask again with a code.":
     "Die Geräteliste auf {machine} ist beschädigt, daher werden andere Geräte abgewiesen, bis sie repariert ist. Eine Reparatur beginnt mit einer leeren Liste; Geräte fragen dann erneut mit einem Code an.",
-  "The device list on {machine} is damaged. Open SpecWithCode on {machine} to repair it.":
-    "Die Geräteliste auf {machine} ist beschädigt. Öffne SpecWithCode auf {machine}, um sie zu reparieren.",
+  "The device list on {machine} is damaged. Open Persi on {machine} to repair it.":
+    "Die Geräteliste auf {machine} ist beschädigt. Öffne Persi auf {machine}, um sie zu reparieren.",
   "The list is right": "Die Liste stimmt",
   "These devices were in use when {machine} updated, so they were kept. Remove any you do not know.":
     "Diese Geräte waren beim Update von {machine} in Gebrauch und wurden daher behalten. Entferne alle, die du nicht kennst.",
   "This device connects on its own once {machine} allows it.":
     "Dieses Gerät verbindet sich von selbst, sobald {machine} es erlaubt.",
-  "This machine cannot check new devices yet. Open SpecWithCode on it and update.":
-    "Dieser Rechner kann neue Geräte noch nicht prüfen. Öffne SpecWithCode darauf und aktualisiere.",
+  "This machine cannot check new devices yet. Open Persi on it and update.":
+    "Dieser Rechner kann neue Geräte noch nicht prüfen. Öffne Persi darauf und aktualisiere.",
   "This machine does not ask before new devices connect yet. Update it to choose which devices can use it.":
     "Dieser Rechner fragt noch nicht nach, bevor sich neue Geräte verbinden. Aktualisiere ihn, um zu wählen, welche Geräte ihn nutzen dürfen.",
   "Too many wrong codes. Type the code on {machine} itself, or wait 10 minutes.":
@@ -5414,16 +5410,16 @@ export const de: PhraseCatalog = {
     "{coordinatorLabel} erhält für ein Jahr einen Schlüssel zu {hereLabel}: Terminals, Dateien, Einstellungen und Anmeldungen, dazu Zugriff, Updates und Skills. Seine Arbeit ist auf {cap} begrenzt. Projektgrenzen gelten weiter. Jede Übertragung von Geheimnissen fragt vorher nach, auf {coordinatorLabel}.",
   "{count} devices waiting": "{count} Geräte warten",
   "{device} can now use {machine}": "{device} kann jetzt {machine} nutzen",
-  "{device} is asking. It signed in to SpecWithCode Connect as {account}.":
-    "{device} fragt an. Es ist bei SpecWithCode Connect als {account} angemeldet.",
-  "{device} is asking. It signed in to your SpecWithCode Connect account.":
-    "{device} fragt an. Es ist mit deinem SpecWithCode Connect-Konto angemeldet.",
+  "{device} is asking. It signed in to Persi Connect as {account}.":
+    "{device} fragt an. Es ist bei Persi Connect als {account} angemeldet.",
+  "{device} is asking. It signed in to your Persi Connect account.":
+    "{device} fragt an. Es ist mit deinem Persi Connect-Konto angemeldet.",
   "{device} is waiting to use {machine}.": "{device} wartet darauf, {machine} zu nutzen.",
   "{label} joined": "{label} ist beigetreten",
-  "{machine} no longer lets this device in. Approve it again in SpecWithCode on {machine}.":
-    "{machine} lässt dieses Gerät nicht mehr zu. Gib es in SpecWithCode auf {machine} erneut frei.",
-  "Allow lets that device's SpecWithCode app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.":
-    "Mit „Erlauben“ kann die SpecWithCode-App auf dem anfragenden Gerät {machine} öffnen und dort Chats und die Arbeit, die sie starten, Terminals, Dateien, Einstellungen und Anmeldungen nutzen sowie andere Geräte erlauben oder entfernen. Ob die Agenten einer anderen Maschine hier arbeiten dürfen, ist eine eigene Entscheidung.",
+  "{machine} no longer lets this device in. Approve it again in Persi on {machine}.":
+    "{machine} lässt dieses Gerät nicht mehr zu. Gib es in Persi auf {machine} erneut frei.",
+  "Allow lets that device's Persi app open {machine} and use its chats and the work they start, terminals, files, settings and sign-ins, and approve or remove other devices. Letting another machine's agents run work here is a separate choice.":
+    "Mit „Erlauben“ kann die Persi-App auf dem anfragenden Gerät {machine} öffnen und dort Chats und die Arbeit, die sie starten, Terminals, Dateien, Einstellungen und Anmeldungen nutzen sowie andere Geräte erlauben oder entfernen. Ob die Agenten einer anderen Maschine hier arbeiten dürfen, ist eine eigene Entscheidung.",
   "Asked at {time}": "Angefragt um {time}",
   "The name is what the device calls itself. The code is what proves it is the device in front of you, so allow only a code you can read on it.":
     "Den Namen gibt sich das Gerät selbst. Nur der Code beweist, dass es das Gerät vor dir ist, also erlaube nur einen Code, den du darauf lesen kannst.",
@@ -5433,13 +5429,13 @@ export const de: PhraseCatalog = {
     "{device} fragt an. Es wurde über einen anderen deiner Rechner gekoppelt.",
   "{device} is asking. It was paired through {hub}.":
     "{device} fragt an. Es wurde über {hub} gekoppelt.",
-  "{machine} turned this device away. Ask again tomorrow, or approve it in SpecWithCode on {machine}.":
-    "{machine} hat dieses Gerät abgewiesen. Frag morgen erneut an oder gib es in SpecWithCode auf {machine} frei.",
+  "{machine} turned this device away. Ask again tomorrow, or approve it in Persi on {machine}.":
+    "{machine} hat dieses Gerät abgewiesen. Frag morgen erneut an oder gib es in Persi auf {machine} frei.",
   "Different machine at address": "Anderer Rechner unter der Adresse",
-  "{machine}'s address now answers as a different SpecWithCode":
-    "Unter der Adresse von {machine} antwortet jetzt ein anderes SpecWithCode",
-  "This host's address now answers as a different SpecWithCode":
-    "Unter der Adresse dieses Hosts antwortet jetzt ein anderes SpecWithCode",
+  "{machine}'s address now answers as a different Persi":
+    "Unter der Adresse von {machine} antwortet jetzt ein anderes Persi",
+  "This host's address now answers as a different Persi":
+    "Unter der Adresse dieses Hosts antwortet jetzt ein anderes Persi",
   "Open Settings > Machines to fix it.": "Öffne Einstellungen > Rechner, um das zu beheben.",
   "Resolved history from {machines} could not be loaded.":
     "Erledigter Verlauf von {machines} konnte nicht geladen werden.",
@@ -5548,8 +5544,8 @@ export const de: PhraseCatalog = {
     "Seine Einstellungen erscheinen, sobald er wieder verbunden ist. Wähle oben einen anderen Computer, um diesen einzurichten.",
   "Needs an app update": "App-Update nötig",
   "No permission": "Keine Berechtigung",
-  "Agents use your signed-in Chrome through the SpecWithCode extension. It has its own settings page.":
-    "Agenten nutzen dein angemeldetes Chrome über die SpecWithCode-Erweiterung. Dafür gibt es eine eigene Einstellungsseite.",
+  "Agents use your signed-in Chrome through the Persi extension. It has its own settings page.":
+    "Agenten nutzen dein angemeldetes Chrome über die Persi-Erweiterung. Dafür gibt es eine eigene Einstellungsseite.",
   "Open Chrome settings": "Chrome-Einstellungen öffnen",
   "Manage hosts": "Hosts verwalten",
   "Manage profiles": "Profile verwalten",
@@ -5641,14 +5637,14 @@ export const de: PhraseCatalog = {
   "Not reachable from here": "Von hier nicht erreichbar",
   "Sign in to reach {machine}": "Anmelden, um {machine} zu erreichen",
   "Can't reach {machine} from this window": "{machine} ist von diesem Fenster aus nicht erreichbar",
-  "Signed out of SpecWithCode Connect": "Von SpecWithCode Connect abgemeldet",
+  "Signed out of Persi Connect": "Von Persi Connect abgemeldet",
   "This machine is not affected.": "Dieser Rechner ist nicht betroffen.",
-  "Needs sign-in. Sign in to SpecWithCode Connect to reach it from this window":
-    "Anmeldung nötig. Melde dich bei SpecWithCode Connect an, um ihn von diesem Fenster aus zu erreichen",
-  "Sign in to SpecWithCode Connect to reach it from this window.":
-    "Melde dich bei SpecWithCode Connect an, um ihn von diesem Fenster aus zu erreichen.",
-  "This window reaches it through SpecWithCode Connect and is signed out. Sign in to reach it again.":
-    "Dieses Fenster erreicht ihn über SpecWithCode Connect und ist abgemeldet. Melde dich an, um ihn wieder zu erreichen.",
+  "Needs sign-in. Sign in to Persi Connect to reach it from this window":
+    "Anmeldung nötig. Melde dich bei Persi Connect an, um ihn von diesem Fenster aus zu erreichen",
+  "Sign in to Persi Connect to reach it from this window.":
+    "Melde dich bei Persi Connect an, um ihn von diesem Fenster aus zu erreichen.",
+  "This window reaches it through Persi Connect and is signed out. Sign in to reach it again.":
+    "Dieses Fenster erreicht ihn über Persi Connect und ist abgemeldet. Melde dich an, um ihn wieder zu erreichen.",
   "{machines} can't be reached from this window until you sign in.":
     "{machines} ist von diesem Fenster aus erst nach der Anmeldung erreichbar.",
   "Still connected: {machines}.": "Weiter verbunden: {machines}.",
@@ -5682,7 +5678,6 @@ export const de: PhraseCatalog = {
   "New chats start with Full access.": "Neue Chats starten mit vollem Zugriff.",
   "New chats stay Supervised.": "Neue Chats bleiben beaufsichtigt.",
   "New chats keep their current access.": "Neue Chats behalten ihren aktuellen Zugriff.",
-  "Change it in Settings > General.": "Ändern unter Einstellungen > Allgemein.",
   "Files and commands": "Dateien und Befehle",
   "Not changed": "Nicht geändert",
   Change: "Ändern",
@@ -5694,8 +5689,8 @@ export const de: PhraseCatalog = {
   "Chrome is not installed on {machine}.": "Chrome ist auf {machine} nicht installiert.",
   "{asking} asks to use this Chrome for its threads.":
     "{asking} möchte dieses Chrome für seine Threads nutzen.",
-  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Chrome where you can change access.":
-    "{asking} möchte dieses Chrome für seine Threads nutzen. Dieses Fenster kann nicht antworten: Antworte unter Einstellungen > Chrome, wo du den Zugriff ändern kannst.",
+  "{asking} asks to use this Chrome for its threads. This window cannot answer it: answer in Settings > Machines > Chrome where you can change access.":
+    "{asking} möchte dieses Chrome für seine Threads nutzen. Dieses Fenster kann nicht antworten: Antworte unter Einstellungen > Rechner > Chrome, wo du den Zugriff ändern kannst.",
   "Paired, not answering. Open Chrome, or reconnect.":
     "Gekoppelt, antwortet nicht. Öffne Chrome oder verbinde neu.",
   "{profiles}: an older extension.": "{profiles}: eine ältere Erweiterung.",
@@ -5710,8 +5705,8 @@ export const de: PhraseCatalog = {
   "Screen Recording and Accessibility are allowed.":
     "Bildschirmaufnahme und Bedienungshilfen sind erlaubt.",
   "Partly allowed: {missing} is still off.": "Teilweise erlaubt: Noch einzuschalten: {missing}.",
-  "Needs reopening: macOS applies Screen Recording after SpecWithCode reopens.":
-    "Neustart nötig: macOS wendet die Bildschirmaufnahme erst an, wenn SpecWithCode neu geöffnet wird.",
+  "Needs reopening: macOS applies Screen Recording after Persi reopens.":
+    "Neustart nötig: macOS wendet die Bildschirmaufnahme erst an, wenn Persi neu geöffnet wird.",
   "Could not check the Mac's permissions.":
     "Die Berechtigungen des Mac konnten nicht geprüft werden.",
   "Agents see the screen and click and type in any app.":
@@ -5721,8 +5716,8 @@ export const de: PhraseCatalog = {
     "Agenten nutzen nur die Chrome-Profile, die du koppelst, und nur, solange sie gekoppelt sind.",
   "They work in the live browser, in a blue tab group you can pull a tab out of. They never read Chrome's files on disk, which Full Disk Access would open to every agent.":
     "Sie arbeiten im laufenden Browser, in einer blauen Tab-Gruppe, aus der du einen Tab herausziehen kannst. Sie lesen nie die Dateien von Chrome auf der Festplatte, die der Festplattenvollzugriff jedem Agenten öffnen würde.",
-  "SpecWithCode reads Chrome's profile names to show this list.":
-    "SpecWithCode liest die Profilnamen von Chrome, um diese Liste zu zeigen.",
+  "Persi reads Chrome's profile names to show this list.":
+    "Persi liest die Profilnamen von Chrome, um diese Liste zu zeigen.",
   "Pick the profile where the accounts agents need are signed in.":
     "Wähle das Profil, in dem die Konten angemeldet sind, die Agenten brauchen.",
   "One profile is enough when everything agents need is signed in there. Pair a second one for a work account or another brand's accounts. The browser tools never reach a profile you did not pair.":
@@ -5745,8 +5740,8 @@ export const de: PhraseCatalog = {
     "Der Code konnte nicht kopiert werden. Drücke stattdessen auf Zeigen.",
   "Developer: allow copies not from the Chrome Web Store":
     "Entwickler: Kopien zulassen, die nicht aus dem Chrome Web Store stammen",
-  "Off, only the SpecWithCode Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
-    "Aus: Nur der SpecWithCode Browser aus dem Chrome Web Store kann sich mit {machine} verbinden. An: Auch jede andere Erweiterungs-ID kann sich verbinden, etwa eine Kopie, die von Hand in chrome://extensions geladen wurde, aber weiterhin nur mit dem Kopplungscode, und sie wird als nicht aus dem Chrome Web Store markiert. Ausschalten trennt diese Kopien.",
+  "Off, only the Persi Browser from the Chrome Web Store can connect to {machine}. On, any other extension id can connect too, such as a copy loaded by hand in chrome://extensions, but still only with the pairing code, and it is marked not from the Chrome Web Store. Turning it off disconnects those copies.":
+    "Aus: Nur der Persi Browser aus dem Chrome Web Store kann sich mit {machine} verbinden. An: Auch jede andere Erweiterungs-ID kann sich verbinden, etwa eine Kopie, die von Hand in chrome://extensions geladen wurde, aber weiterhin nur mit dem Kopplungscode, und sie wird als nicht aus dem Chrome Web Store markiert. Ausschalten trennt diese Kopien.",
   "Give it a name agents can tell apart": "Gib ihm einen Namen, den Agenten unterscheiden können",
   "What agents can use on this {machine}": "Was Agenten auf diesem {machine} nutzen können",
   "What agents can use": "Was Agenten nutzen können",
@@ -5777,22 +5772,19 @@ export const de: PhraseCatalog = {
     "können keine Chrome- oder Safari-Profile, Mail, Nachrichten, Notizen oder Daten anderer Apps lesen.",
   "What this allows": "Was das erlaubt",
   "Open System Settings": "Systemeinstellungen öffnen",
-  "Open SpecWithCode on": "Öffne SpecWithCode auf",
+  "Open Persi on": "Öffne Persi auf",
   "to allow it there.": "und erlaube es dort.",
   "Full Disk Access for agents (optional)": "Festplattenvollzugriff für Agenten (optional)",
   "Already allowed on this Mac.": "Auf diesem Mac schon erlaubt.",
   "You can skip this. It is also in Settings › Machines, and agents ask when a task needs it.":
     "Du kannst das überspringen. Es ist auch unter Einstellungen › Rechner, und Agenten fragen, wenn eine Aufgabe es braucht.",
-  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > General.":
-    "Nutze claude, codex und specweave auch im Terminal. Fügt deiner Shell-Startdatei einen markierten Block hinzu; du kannst das jederzeit unter Einstellungen > Allgemein ausschalten.",
   "Your Connect sign-in ends at {time}": "Deine Connect-Anmeldung endet um {time}",
   "Sign in again to keep reaching {machines} from this window.":
     "Melde dich erneut an, um {machines} weiter von diesem Fenster aus zu erreichen.",
   "Sign in again now": "Jetzt erneut anmelden",
-  "SpecWithCode Connect did not accept this sign-in":
-    "SpecWithCode Connect hat diese Anmeldung nicht angenommen",
-  "Sign in again to reach your machines through SpecWithCode Connect.":
-    "Melde dich erneut an, um deine Rechner über SpecWithCode Connect zu erreichen.",
+  "Persi Connect did not accept this sign-in": "Persi Connect hat diese Anmeldung nicht angenommen",
+  "Sign in again to reach your machines through Persi Connect.":
+    "Melde dich erneut an, um deine Rechner über Persi Connect zu erreichen.",
   "Sign in again": "Erneut anmelden",
   first: "zuerst",
   "None of the ready agents runs a model on this list.":
@@ -5847,8 +5839,8 @@ export const de: PhraseCatalog = {
   "On for all projects on this Mac. Each review uses the reviewer's plan.":
     "Für alle Projekte auf diesem Mac eingeschaltet. Jedes Review nutzt das Abo des Reviewers.",
   "Remove the sample project": "Beispielprojekt entfernen",
-  "Remove {name} from SpecWithCode? Its folder and files stay on disk.":
-    "{name} aus SpecWithCode entfernen? Ordner und Dateien bleiben auf der Festplatte.",
+  "Remove {name} from Persi? Its folder and files stay on disk.":
+    "{name} aus Persi entfernen? Ordner und Dateien bleiben auf der Festplatte.",
   "Build a first feature": "Bau eine erste Funktion",
   "Your agents plan and build one small feature and another model reviews it, on your own plans.":
     "Deine Agenten planen und bauen eine kleine Funktion, und ein anderes Modell prüft sie, mit deinen eigenen Abos.",
@@ -5901,8 +5893,8 @@ export const de: PhraseCatalog = {
     "Die Dateien dieser Kopie konnten auf diesem Rechner nicht gelesen werden.",
   "Review stays here: no permitted reviewer on {machine}":
     "Das Review bleibt hier: kein zugelassener Reviewer auf {machine}",
-  "Review stays here: update SpecWithCode on {machine}":
-    "Das Review bleibt hier: SpecWithCode auf {machine} aktualisieren",
+  "Review stays here: update Persi on {machine}":
+    "Das Review bleibt hier: Persi auf {machine} aktualisieren",
   "Close. The code stays in Settings > Machines.":
     "Schließen. Der Code bleibt unter Einstellungen > Rechner.",
   "Waiting for {machine}": "Warte auf {machine}",
@@ -6033,8 +6025,8 @@ export const de: PhraseCatalog = {
   Column: "Säulen",
   "Runs as administrator on {host}": "Läuft als Administrator auf {host}",
   "Changes system settings: {items}": "Ändert Systemeinstellungen: {items}",
-  "A local password dialog on {host} will authenticate sudo. SpecWithCode's app, server, and logs never see it.":
-    "Ein lokaler Passwortdialog auf {host} authentifiziert sudo. App, Server und Protokolle von SpecWithCode sehen es nie.",
+  "A local password dialog on {host} will authenticate sudo. Persi's app, server, and logs never see it.":
+    "Ein lokaler Passwortdialog auf {host} authentifiziert sudo. App, Server und Protokolle von Persi sehen es nie.",
   "Open in Terminal": "In Terminal öffnen",
   "Waiting for your password on {host}": "Warte auf dein Passwort auf {host}",
   "Enter the password on {host}'s screen": "Gib das Passwort auf dem Bildschirm von {host} ein",
@@ -6044,8 +6036,8 @@ export const de: PhraseCatalog = {
   "Password not accepted. Nothing has run.": "Passwort nicht akzeptiert. Nichts wurde ausgeführt.",
   "This needs an administrator password. Run it in a terminal on {host}.":
     "Dafür ist ein Administratorpasswort nötig. Führe es in einem Terminal auf {host} aus.",
-  "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from SpecWithCode's.":
-    "In Terminal auf {host} geöffnet. Die Ausgabe bleibt dort. Terminal hat einen eigenen Schalter für Festplattenvollzugriff, getrennt von dem für SpecWithCode.",
+  "Opened in Terminal on {host}. The output stays there. Terminal has its own Full Disk Access switch, separate from Persi's.":
+    "In Terminal auf {host} geöffnet. Die Ausgabe bleibt dort. Terminal hat einen eigenen Schalter für Festplattenvollzugriff, getrennt von dem für Persi.",
   "This command is asking for an administrator password.":
     "Dieser Befehl fragt nach einem Administratorpasswort.",
   "Run again with the Mac's prompt": "Mit der Abfrage des Mac erneut ausführen",
@@ -6069,7 +6061,7 @@ export const de: PhraseCatalog = {
   Paired: "Gekoppelt",
   "Needs setup": "Einrichtung nötig",
   "Mac only": "Nur Mac",
-  "Built into SpecWithCode": "In SpecWithCode eingebaut",
+  "Built into Persi": "In Persi eingebaut",
   "These are part of the app. You never add them as MCP servers, so they are not in the list below.":
     "Diese gehören zur App. Du fügst sie nie als MCP-Server hinzu, deshalb stehen sie nicht in der Liste unten.",
   "Web address": "Webadresse",
@@ -6097,25 +6089,24 @@ export const de: PhraseCatalog = {
   Removed: "Entfernt",
   "Some configuration files could not be read, so this list may be incomplete. “Compare by AI tool” shows which.":
     "Einige Konfigurationsdateien konnten nicht gelesen werden, die Liste ist daher vielleicht unvollständig. „Nach KI-Tool vergleichen“ zeigt, welche.",
-  "SpecWithCode reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
-    "SpecWithCode liest die Konfigurationsdateien jedes Tools auf {machine}. Ob ein Server angemeldet ist oder läuft, ist daraus nicht zu erkennen.",
+  "Persi reads each tool's own configuration files on {machine}. It cannot tell whether a server is signed in or running.":
+    "Persi liest die Konfigurationsdateien jedes Tools auf {machine}. Ob ein Server angemeldet ist oder läuft, ist daraus nicht zu erkennen.",
   "Scanned {when}.": "Gescannt: {when}.",
   "No MCP servers yet.": "Noch keine MCP-Server.",
   "Where is the code?": "Wo steht der Code?",
-  "Open SpecWithCode on {device}.": "Öffne SpecWithCode auf {device}.",
+  "Open Persi on {device}.": "Öffne Persi auf {device}.",
   "The code for {machine} is at the top of the screen, under “Allow this phone”.":
     "Der Code für {machine} steht oben auf dem Bildschirm unter „Allow this phone“.",
   "Check that it also shows ID {id}.": "Prüfe, dass dort auch ID {id} steht.",
-  "On {device}, open a chat on {machine} in SpecWithCode. The code is there.":
-    "Öffne auf {device} in SpecWithCode einen Chat auf {machine}. Dort steht der Code.",
-  "No code there? Update SpecWithCode on {device}, then open it again.":
-    "Kein Code dort? Aktualisiere SpecWithCode auf {device} und öffne es erneut.",
-  "Open SpecWithCode on the device that is asking.":
-    "Öffne SpecWithCode auf dem Gerät, das anfragt.",
-  "On the device that is asking, open a chat on {machine} in SpecWithCode. The code is there.":
-    "Öffne auf dem Gerät, das anfragt, in SpecWithCode einen Chat auf {machine}. Dort steht der Code.",
-  "No code there? Update SpecWithCode on that device, then open it again.":
-    "Kein Code dort? Aktualisiere SpecWithCode auf diesem Gerät und öffne es erneut.",
+  "On {device}, open a chat on {machine} in Persi. The code is there.":
+    "Öffne auf {device} in Persi einen Chat auf {machine}. Dort steht der Code.",
+  "No code there? Update Persi on {device}, then open it again.":
+    "Kein Code dort? Aktualisiere Persi auf {device} und öffne es erneut.",
+  "Open Persi on the device that is asking.": "Öffne Persi auf dem Gerät, das anfragt.",
+  "On the device that is asking, open a chat on {machine} in Persi. The code is there.":
+    "Öffne auf dem Gerät, das anfragt, in Persi einen Chat auf {machine}. Dort steht der Code.",
+  "No code there? Update Persi on that device, then open it again.":
+    "Kein Code dort? Aktualisiere Persi auf diesem Gerät und öffne es erneut.",
   "The code for {machine} is on a card in the app, and in Settings > Machines under “Waiting to join”.":
     "Der Code für {machine} steht auf einer Karte in der App und unter Einstellungen > Rechner bei „Wartet auf Beitritt“.",
   "The code is shown where it lists {machine} as waiting for approval.":
@@ -6155,4 +6146,9 @@ export const de: PhraseCatalog = {
   "On the source machine, open Hand off with /away. Choose the destination and review the threads before confirming. Follow their progress in the handoff view.":
     "Öffne auf dem Ausgangscomputer die Übergabe mit /away. Wähle das Ziel, prüfe die Threads und bestätige. Verfolge den Fortschritt im Übergabefenster.",
   "Quick guides": "Kurzanleitungen",
+  "Change it in Settings > Projects > Threads.": "Ändern unter Einstellungen > Projekte > Threads.",
+  "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.":
+    "Wirkt auf {machine} nicht, solange „Threads nach Neustarts fortsetzen“ dort aus ist: pausierte Turns würden nicht weiterlaufen, also warten Updates auf Ruhe. Schalte das unter Einstellungen > Rechner > Updates ein.",
+  "Use claude, codex and specweave in Terminal too. Adds one marked block to your shell startup file; turn it off any time in Settings > Machines > Updates.":
+    "Nutze claude, codex und specweave auch im Terminal. Fügt deiner Shell-Startdatei einen markierten Block hinzu; du kannst das jederzeit unter Einstellungen > Rechner > Updates ausschalten.",
 };

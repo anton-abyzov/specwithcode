@@ -19,7 +19,7 @@ export const PAIRING_CODE_CLIPBOARD_MS = 120_000;
 
 /**
  * Why pairing Chrome is the safer way to give agents a browser. First-run's
- * row, Settings > Chrome and the Connect Chrome card all say it with these
+ * row, Settings > Machines > Chrome and the Connect Chrome card all say it with these
  * strings, so the three can never drift apart.
  */
 export function useChromeWhy() {
@@ -32,7 +32,7 @@ export function useChromeWhy() {
       "They work in the live browser, in a blue tab group you can pull a tab out of. They never read Chrome's files on disk, which Full Disk Access would open to every agent.",
     ),
     /** Beside the profile list, only where it shows. */
-    list: tx("SpecWithCode reads Chrome's profile names to show this list."),
+    list: tx("Persi reads Chrome's profile names to show this list."),
     pick: tx("Pick the profile where the accounts agents need are signed in."),
     another: tx(
       "One profile is enough when everything agents need is signed in there. Pair a second one for a work account or another brand's accounts. The browser tools never reach a profile you did not pair.",
@@ -58,7 +58,7 @@ export type PairingCodeState =
   | { readonly kind: "failed"; readonly message: string };
 
 /**
- * The pairing steps both Settings > Chrome and first-run's row draw: the
+ * The pairing steps both Settings > Machines > Chrome and first-run's row draw: the
  * profile (where the desktop app can list Chrome's), Add to Chrome, and the
  * code, copied in one press without being shown.
  */

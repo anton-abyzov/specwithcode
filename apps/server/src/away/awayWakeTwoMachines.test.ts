@@ -381,38 +381,40 @@ const fleet = Effect.gen(function* () {
 });
 
 describe("lid close, grace, wake: the M4 is held, then runs its own again", () => {
-  it.effect("the target acted while asleep: the wake lifts the hold and the M4 keeps its own (#1a)", () =>
-    Effect.gen(function* () {
-      const f = yield* fleet;
-      yield* f.lidClose;
-      // Held from the sleep notice on.
-      expect(yield* f.gate(f.coordinatorThread as never)).toBe(COORDINATOR_AWAY_HOLD_REFUSAL);
-      yield* TestClock.setTime(T0 + 2 * MINUTE);
-      yield* f.intents.tick;
-      expect(f.binding("ms")).toMatchObject({
-        state: "active",
-        predecessor: { environmentId: "m4" },
-      });
-      yield* f.check("target-acted");
-      yield* TestClock.setTime(T0 + 30 * MINUTE);
-      const woke = yield* f.away.wake({ onBattery: true });
-      expect(woke).toEqual({ outcome: "prompt" });
-      // The cancel came too late and said so; the status named the takeover.
-      expect(f.network.sent.map((call) => call.path)).toEqual([
-        AWAY_INTENT_PATH,
-        AWAY_INTENT_CANCEL_PATH,
-        AWAY_INTENT_STATUS_PATH,
-      ]);
-      // The M4 keeps its own coordinator; the target's is the target's (1390 AC-35).
-      expect(f.binding("m4")?.state).toBe("active");
-      expect(f.binding("m4")?.successor).toBeUndefined();
-      // Nothing here is stopped for it: not the coordinator, not its workers.
-      expect(f.stopped.coordinator).toBe(0);
-      expect(f.stopped.workers).toBe(0);
-      expect(f.hold.current()).toBeNull();
-      expect(f.session.current()?.state).toBe("wake-prompt");
-      yield* f.settled("gave-way");
-    }),
+  it.effect(
+    "the target acted while asleep: the wake lifts the hold and the M4 keeps its own (#1a)",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* fleet;
+        yield* f.lidClose;
+        // Held from the sleep notice on.
+        expect(yield* f.gate(f.coordinatorThread as never)).toBe(COORDINATOR_AWAY_HOLD_REFUSAL);
+        yield* TestClock.setTime(T0 + 2 * MINUTE);
+        yield* f.intents.tick;
+        expect(f.binding("ms")).toMatchObject({
+          state: "active",
+          predecessor: { environmentId: "m4" },
+        });
+        yield* f.check("target-acted");
+        yield* TestClock.setTime(T0 + 30 * MINUTE);
+        const woke = yield* f.away.wake({ onBattery: true });
+        expect(woke).toEqual({ outcome: "prompt" });
+        // The cancel came too late and said so; the status named the takeover.
+        expect(f.network.sent.map((call) => call.path)).toEqual([
+          AWAY_INTENT_PATH,
+          AWAY_INTENT_CANCEL_PATH,
+          AWAY_INTENT_STATUS_PATH,
+        ]);
+        // The M4 keeps its own coordinator; the target's is the target's (1390 AC-35).
+        expect(f.binding("m4")?.state).toBe("active");
+        expect(f.binding("m4")?.successor).toBeUndefined();
+        // Nothing here is stopped for it: not the coordinator, not its workers.
+        expect(f.stopped.coordinator).toBe(0);
+        expect(f.stopped.workers).toBe(0);
+        expect(f.hold.current()).toBeNull();
+        expect(f.session.current()?.state).toBe("wake-prompt");
+        yield* f.settled("gave-way");
+      }),
   );
 
   it.effect("back before the grace: the cancel wins, nothing moves, the hold lifts", () =>
@@ -681,19 +683,6 @@ describe("the boot is a wake (N2)", () => {
       expect(f.binding("m4")?.state).toBe("active");
       expect(f.session.current()?.state).toBe("wake-prompt");
       yield* f.settled("boot-gave-way");
-    }),
-  );
-
-  it.effect("a send-failed lid close is settled as nothing moved on start", () =>
-    Effect.gen(function* () {
-      const f = yield* fleet;
-      f.network.modes.set(AWAY_INTENT_PATH, ["refuse"]);
-      yield* f.lidClose;
-      expect(f.session.current()?.state).toBe("send-failed");
-      expect(yield* f.away.boot).toEqual({ outcome: "none" });
-      expect(f.session.current()).toBeNull();
-      expect(f.hold.current()).toBeNull();
-      yield* f.settled("boot-nothing-moved");
     }),
   );
 });

@@ -73,20 +73,6 @@ describe("buildFileContextMenuItems", () => {
     expect(openWith.children?.map((child) => child.id)).toEqual(["editor:vscode", "editor:cursor"]);
   });
 
-  it("offers only the reveal item when just reveal is enabled", () => {
-    const items = buildFileContextMenuItems({
-      hasAbsolutePath: true,
-      capabilities: {
-        revealLabel: "Reveal in File Explorer",
-        canOpenDefault: false,
-        editorIds: [],
-      },
-    });
-
-    expect(items.map((item) => item.id)).toEqual(["reveal-in-folder"]);
-    expect(items[0]).toMatchObject({ label: "Reveal in File Explorer" });
-  });
-
   it("offers nothing when the path cannot be resolved", () => {
     expect(
       buildFileContextMenuItems({

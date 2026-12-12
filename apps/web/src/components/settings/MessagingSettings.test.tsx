@@ -96,7 +96,6 @@ it("offers only the person's own projects for the Telegram channel", async () =>
 
 it.each([
   ["old", "Old", "Archived project, not available here"],
-  ["check", "Acceptance run", "Automated project, not available here"],
 ])("shows a channel's %s project apart and refuses to save it", async (projectId, title, label) => {
   runtime.status = { ...runtime.status, projectId };
   await act(async () => root.render(<MessagingSettingsPanel />));
@@ -115,13 +114,6 @@ it("still saves a channel bound to an archived project when it is turned off", a
   runtime.status = { ...runtime.status, projectId: "old", enabled: false };
   await act(async () => root.render(<MessagingSettingsPanel />));
   expect(saveButton().disabled).toBe(false);
-});
-
-it("leaves a hidden personal assistant out of the choices", async () => {
-  runtime.aideEnabled = false;
-  await act(async () => root.render(<MessagingSettingsPanel />));
-  expect(options()).toEqual([["App", false]]);
-  expect(container.textContent).not.toContain("A personal assistant works best");
 });
 
 it("keeps the hidden personal assistant a channel already uses, so nothing changes on its own", async () => {

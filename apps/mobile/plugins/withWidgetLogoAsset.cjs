@@ -1,11 +1,14 @@
 "use strict";
 
-// Ships the branded Studio mark to the Live Activity / widget extension.
+// Ships the Persi mark to the Live Activity / widget extension.
 //
 // expo-widgets generates ExpoWidgetsTarget without a Resources build phase and
-// has no asset support, so this plugin (a) writes an SVG template image set into
-// the generated widget asset catalog and (b) wires that catalog into the widget
-// target with an actool build phase.
+// has no asset support, so this plugin (a) writes two SVG image sets into the
+// generated widget asset catalog and (b) wires that catalog into the widget
+// target with an actool build phase. StudioMark is the one-colour template the
+// Dynamic Island tints; PersiMark is the two-tone mark with the gold planet for
+// the lock-screen banner, with a light and a dark appearance. Both SVGs come from
+// scripts/brand/persi-mark.mjs.
 //
 // ORDERING: must be listed BEFORE "expo-widgets" in the plugins array. Expo
 // chains same-type mods so the last-registered runs FIRST; registering this
@@ -24,6 +27,9 @@ const TARGET_NAME = "ExpoWidgetsTarget";
 const CATALOG_NAME = "Assets.xcassets";
 const IMAGE_SET = "StudioMark.imageset";
 const SVG_NAME = "StudioMark.svg";
+const BANNER_IMAGE_SET = "PersiMark.imageset";
+const BANNER_LIGHT_SVG = "PersiMark-light.svg";
+const BANNER_DARK_SVG = "PersiMark-dark.svg";
 
 const CATALOG_CONTENTS = JSON.stringify({ info: { author: "expo", version: 1 } }, null, 2) + "\n";
 const IMAGE_SET_CONTENTS =
@@ -34,6 +40,27 @@ const IMAGE_SET_CONTENTS =
       properties: {
         "preserves-vector-representation": true,
         "template-rendering-intent": "template",
+      },
+    },
+    null,
+    2,
+  ) + "\n";
+
+const BANNER_IMAGE_SET_CONTENTS =
+  JSON.stringify(
+    {
+      images: [
+        { idiom: "universal", filename: BANNER_LIGHT_SVG },
+        {
+          idiom: "universal",
+          filename: BANNER_DARK_SVG,
+          appearances: [{ appearance: "luminosity", value: "dark" }],
+        },
+      ],
+      info: { author: "expo", version: 1 },
+      properties: {
+        "preserves-vector-representation": true,
+        "template-rendering-intent": "original",
       },
     },
     null,
@@ -51,6 +78,13 @@ function withAssetFiles(config) {
       fs.writeFileSync(path.join(catalogDir, "Contents.json"), CATALOG_CONTENTS);
       fs.writeFileSync(path.join(imageSetDir, "Contents.json"), IMAGE_SET_CONTENTS);
       fs.copyFileSync(source, path.join(imageSetDir, SVG_NAME));
+      const widgetAssets = path.join(cfg.modRequest.projectRoot, "assets", "widget");
+      const bannerDir = path.join(catalogDir, BANNER_IMAGE_SET);
+      fs.mkdirSync(bannerDir, { recursive: true });
+      fs.writeFileSync(path.join(bannerDir, "Contents.json"), BANNER_IMAGE_SET_CONTENTS);
+      for (const name of [BANNER_LIGHT_SVG, BANNER_DARK_SVG]) {
+        fs.copyFileSync(path.join(widgetAssets, name), path.join(bannerDir, name));
+      }
       return cfg;
     },
   ]);

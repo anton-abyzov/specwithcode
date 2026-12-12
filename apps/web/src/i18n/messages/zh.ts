@@ -4,10 +4,10 @@ import type { Messages } from "./en";
 export const zh: Messages = {
   "common.sentenceSpace": "",
   "settings.language.title": "语言",
-  "settings.language.description": "此设备上 SpecWithCode 的界面语言。部分页面仍为英文。",
+  "settings.language.description": "此设备上 Persi 的界面语言。部分页面仍为英文。",
   "settings.language.system": "跟随系统（{language}）",
 
-  "wizard.title": "设置 SpecWithCode",
+  "wizard.title": "设置 Persi",
   "wizard.stage.connect": "电脑",
   "wizard.stage.agents": "智能体",
   "wizard.stage.access": "权限",
@@ -33,14 +33,14 @@ export const zh: Messages = {
   "wizard.connection.connecting": "正在连接…",
   "wizard.connection.addComputer": "添加电脑",
   "wizard.connection.telemetry":
-    "使用遥测默认关闭。除非你在服务器环境中开启，否则 SpecWithCode 不会发送任何产品使用数据。",
+    "使用遥测默认关闭。除非你在服务器环境中开启，否则 Persi 不会发送任何产品使用数据。",
   "wizard.connect.loadingSignIn": "正在加载登录…",
   "wizard.connect.signIn": "登录",
   "wizard.connect.loadingComputers": "正在加载电脑…",
   "wizard.connect.noComputers": "尚未关联任何电脑。",
   "wizard.connect.runThis":
     "在每台要连接的电脑上运行此命令。这样无需 Tailscale 或端口转发，你的其他设备即可访问这台电脑。",
-  "wizard.connect.keepRunning": "请保持 SpecWithCode 运行，并在上方选择要设置的电脑。",
+  "wizard.connect.keepRunning": "请保持 Persi 运行，并在上方选择要设置的电脑。",
 
   "wizard.pairing.failed": "配对失败。",
   "wizard.pairing.label": "配对链接",
@@ -49,7 +49,7 @@ export const zh: Messages = {
   "wizard.pairing.pair": "配对",
   "wizard.pairing.runThis": "在存放代码的电脑上运行此命令。",
   "wizard.pairing.startFirst":
-    "请先启动 SpecWithCode，或运行 {serve}。添加 {tailscale} 即可使用你的 tailnet。",
+    "请先启动 Persi，或运行 {serve}。添加 {tailscale} 即可使用你的 tailnet。",
 
   "wizard.agents.title": "连接你的智能体",
   "wizard.agents.description":
@@ -108,7 +108,7 @@ export const zh: Messages = {
   "wizard.access.keepSupervised": "保持受监督",
   "wizard.access.keepCurrent": "保持当前权限",
   "wizard.access.saving": "正在保存…",
-  "wizard.access.askedOnce": "只询问一次。可在 设置 > 通用 中更改。",
+  "wizard.access.askedOnce": "只询问一次。可在 设置 > 项目 > 会话 中更改。",
   "wizard.access.saveFailed": "完全访问未保存。请检查连接后重试。",
   "wizard.access.calloutTitle": "推荐：完全访问",
   "wizard.access.calloutIntroSupervised":
@@ -119,17 +119,17 @@ export const zh: Messages = {
   "wizard.access.calloutNote": "适用于此聊天和新聊天。只询问一次；可随时在这里更改。",
   "wizard.access.close": "关闭",
   "wizard.access.onTitle": "完全访问已开启",
-  "wizard.access.onDescription": "适用于此聊天和新聊天。可在消息框或 设置 > 通用 中更改。",
+  "wizard.access.onDescription": "适用于此聊天和新聊天。可在消息框或 设置 > 项目 > 会话 中更改。",
   "wizard.access.undo": "撤销",
-  "wizard.access.undoFailed": "无法撤销。请在 设置 > 通用 中更改。",
+  "wizard.access.undoFailed": "无法撤销。请在 设置 > 项目 > 会话 中更改。",
 
   "update.downloadFailed": "无法下载更新",
   "update.startFailed": "无法开始下载更新",
   "update.unexpected": "发生意外错误。",
   "update.downloaded": "更新已下载",
-  "update.quitReopen": "退出并重新打开 SpecWithCode 以完成安装。",
-  "update.productVersion": "SpecWithCode {version}",
-  "update.productNewer": "新版 SpecWithCode",
+  "update.quitReopen": "退出并重新打开 Persi 以完成安装。",
+  "update.productVersion": "Persi {version}",
+  "update.productNewer": "新版 Persi",
   "update.available": "{product} 已发布。请在设置前先更新。",
   "update.downloading": "正在下载更新…",
   "update.downloadingPercent": "正在下载更新（{percent}%）…",
@@ -162,7 +162,7 @@ export const zh: Messages = {
   "limit.reset.at": "已于 {clock} 重置",
   "limit.next.waiting": "很快就会重置，因此此会话会在这里等待并继续，而不是切换。",
   "limit.next.resumingNow": "限制已重置，正在这里继续。",
-  "limit.next.continuesAtReset": "此会话会在重置时自动继续。",
+  "limit.next.continuesAtReset": "此会话会在重置时自动继续；如果限制提前解除，会更早继续。",
   "limit.next.continuingNow": "限制已重置，正在继续。",
   "limit.next.byRule": "按项目规则使用 {label} 继续。",
   "limit.title.credits": "API 额度已用完",
@@ -173,8 +173,7 @@ export const zh: Messages = {
   "limit.error.resetPassed": "重置时间已过，请手动重试此会话。",
   "limit.error.recovery": "无法更改限制恢复设置。",
   "limit.error.project": "无法更改项目设置。",
-  "limit.auto.savedHint":
-    "已为此会话保存。SpecWithCode 会自动继续已停止的回合，即使重启后也是如此。",
+  "limit.auto.savedHint": "已为此会话保存。Persi 会自动继续已停止的回合，即使重启后也是如此。",
   "limit.auto.whenUsage": "有可用用量时自动继续",
   "limit.auto.whenReset": "限制重置时自动继续",
   "limit.saving": "正在保存...",
@@ -182,8 +181,9 @@ export const zh: Messages = {
   "limit.project.hint": "同时继续此项目中已在等待限制重置的会话。",
   "limit.project.label": "限制重置时自动继续此项目的会话",
   "limit.noReset.withHandoffs":
-    "提供方没有说明此限制何时重置，因此会话无法自动继续。你可以现在切换到其他模型或电脑，或在重置后发送消息。",
-  "limit.noReset": "提供方没有说明此限制何时重置，因此会话无法自动继续。请在重置后发送消息。",
+    "提供方没有说明此限制何时重置。开启自动继续后，会话会自行重试几次，并在其账号重新登录后立即重试。你可以现在切换到其他模型或电脑，或在重置后发送消息。",
+  "limit.noReset":
+    "提供方没有说明此限制何时重置。开启自动继续后，会话会自行重试几次，并在其账号重新登录后立即重试。请在重置后发送消息。",
   "limit.orElsewhere": "或者现在切换到其他模型或电脑：",
   "limit.insteadOfWaiting": "不等待，切换到其他模型或电脑：",
   "limit.fallback.hint": "将此会话切换到 {label}（{model}），并带着对话继续已停止的回合",
@@ -191,6 +191,7 @@ export const zh: Messages = {
   "limit.otherModelsAria": "其他备用模型",
   "limit.otherModels": "其他模型",
   "limit.chooseModel": "选择模型",
+  "limit.chooseAnyModel": "选择任意模型…",
   "limit.device.hint":
     "在 {label}（{model}）上开启一个会话，并附上此对话的书面摘要。未从此设备推送的更改不会一起带过去。",
   "limit.device.fresh": "在 {label} 上重新开始（仅摘要）",
@@ -261,7 +262,7 @@ export const zh: Messages = {
   "fallback.showOlder": { other: "显示 {count} 个旧版本" },
   "fallback.noProviders": "这台电脑上还没有提供方。",
   "fallback.footnote":
-    "排除某个模型后，它不会出现在任何提供方的自动切换中；你仍可以手动选择它。新模型在你排除之前都是允许的。这里显示的访问权限只是 SpecWithCode 能看到的：GitHub Actions 分钟数、X 订阅或创业额度都不算模型访问权限，除非其中某个提供方已用它们登录。",
+    "排除某个模型后，它不会出现在任何提供方的自动切换中；你仍可以手动选择它。新模型在你排除之前都是允许的。这里显示的访问权限只是 Persi 能看到的：GitHub Actions 分钟数、X 订阅或创业额度都不算模型访问权限，除非其中某个提供方已用它们登录。",
   "fallback.summary.models": { other: "{count} 个模型" },
   "fallback.summary.ready": "{count} 个现在可用",
   "fallback.summary.excluded": "已排除 {count} 个",
@@ -287,7 +288,7 @@ export const zh: Messages = {
   "limitSettings.order.descriptionTiers":
     "留空则改用你的模型层级；在这里设置的列表会在遇到限制时取代它们。",
   "limitSettings.order.descriptionWaits": "如果这些都没有余量，会话会等待。",
-  "limitSettings.order.descriptionAny": "这些之后，SpecWithCode 会尝试其他任何就绪的提供方。",
+  "limitSettings.order.descriptionAny": "这些之后，Persi 会尝试其他任何就绪的提供方。",
   "limitSettings.order.statusTiers": "使用你的模型层级",
   "limitSettings.order.statusAny": "任何就绪的提供方",
   "limitSettings.order.addModel": "添加模型",
@@ -322,7 +323,7 @@ export const zh: Messages = {
     "当回合因达到上限而停止，且最新用量数据确认账号已达上限时，使用账号储备的一次重置（Claude 和 Codex 会发放），并在任何备用之前于同一提供方上继续。每个限制窗口最多一次，模拟限制时从不使用。",
   "limitSettings.spend.title": "先花费 Codex 额度",
   "limitSettings.spend.description":
-    "当 Codex 回合因套餐上限停止且账号有付费额度时，在任何备用之前先用额度继续该回合。SpecWithCode 从不购买额度，也不会更改自动充值。",
+    "当 Codex 回合因套餐上限停止且账号有付费额度时，在任何备用之前先用额度继续该回合。Persi 从不购买额度，也不会更改自动充值。",
   "limitSettings.api.title": "先使用 API 额度",
   "limitSettings.api.description":
     "当 Claude 订阅回合因达到上限而停止且新的用量数据确认时，在任何备用之前，用同一模型在按 Anthropic API 额度计费的 Claude 实例（使用其自己的 API 密钥或 Claude Console 登录）上继续该回合。有多个 API 账号时，被某个账号因额度不足拒绝的回合会转到下一个。限制重置后，或关闭此项后，会话会立即回到订阅。模拟限制时从不使用。即使不开启，限制横幅仍会把每个账号作为按钮提供。",
@@ -346,9 +347,9 @@ export const zh: Messages = {
   "limitSettings.spend.confirm": "花费额度",
   "limitSettings.api.confirmTitle": "自动使用 Claude API 额度？",
   "limitSettings.api.confirmProject":
-    "此项目中因确认的 Claude 订阅上限而停止的回合，将无需询问地在你的 Claude API 密钥实例上继续；如果某个 API 账号额度用完，会转到下一个，会话会一直留在那里直到限制重置。在那里运行的每个回合，以及从那里开启的任何会话，都会按 API 价格计费到该密钥的 API 组织。SpecWithCode 无法读取或限制该余额；请在 Claude Console 中设置支出上限。",
+    "此项目中因确认的 Claude 订阅上限而停止的回合，将无需询问地在你的 Claude API 密钥实例上继续；如果某个 API 账号额度用完，会转到下一个，会话会一直留在那里直到限制重置。在那里运行的每个回合，以及从那里开启的任何会话，都会按 API 价格计费到该密钥的 API 组织。Persi 无法读取或限制该余额；请在 Claude Console 中设置支出上限。",
   "limitSettings.api.confirmGlobal":
-    "在所有未覆盖此设置的项目中，因确认的 Claude 订阅上限而停止的回合，将无需询问地在你的 Claude API 密钥实例上继续；如果某个 API 账号额度用完，会转到下一个，会话会一直留在那里直到限制重置。在那里运行的每个回合，以及从那里开启的任何会话，都会按 API 价格计费到该密钥的 API 组织。SpecWithCode 无法读取或限制该余额；请在 Claude Console 中设置支出上限。",
+    "在所有未覆盖此设置的项目中，因确认的 Claude 订阅上限而停止的回合，将无需询问地在你的 Claude API 密钥实例上继续；如果某个 API 账号额度用完，会转到下一个，会话会一直留在那里直到限制重置。在那里运行的每个回合，以及从那里开启的任何会话，都会按 API 价格计费到该密钥的 API 组织。Persi 无法读取或限制该余额；请在 Claude Console 中设置支出上限。",
   "limitSettings.api.confirm": "使用 API 额度",
   "providerModels.count": { other: "{count} 个模型" },
   "providerModels.favorites": { other: "{count} 个收藏" },

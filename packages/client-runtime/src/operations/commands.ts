@@ -174,6 +174,8 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly regenerateTitle?: boolean;
   /** Link (object) or unlink (null) a pull request (#8160). */
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
+  /** Close the decision the thread's last Blockers report asked the person for. */
+  readonly dismissReportBlocker?: true;
 }
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {
@@ -932,7 +934,8 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
-      input.limitRecovery !== undefined
+      input.limitRecovery !== undefined ||
+      input.dismissReportBlocker === true
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
@@ -946,6 +949,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
           ? {}
           : { expectedWorktreePath: input.expectedWorktreePath }),
         ...(input.expectedEmpty === undefined ? {} : { expectedEmpty: input.expectedEmpty }),
+        ...(input.dismissReportBlocker === true ? { dismissReportBlocker: true as const } : {}),
         ...(input.regenerateTitle === undefined ? {} : { regenerateTitle: input.regenerateTitle }),
         ...(input.linkedPullRequest === undefined
           ? {}

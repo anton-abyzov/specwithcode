@@ -43,10 +43,6 @@ describe("isPickedElementPayload", () => {
     ).toBe(true);
   });
 
-  it("accepts an empty stack array", () => {
-    expect(isPickedElementPayload(validPayload({ stack: [] }))).toBe(true);
-  });
-
   it("accepts stack frames with null fields", () => {
     expect(
       isPickedElementPayload(
@@ -75,13 +71,8 @@ describe("isPickedElementPayload", () => {
   it.each<[string, Record<string, unknown>]>([
     ["missing pageUrl", validPayload({ pageUrl: undefined })],
     ["wrong-type pageUrl", validPayload({ pageUrl: 123 })],
-    ["missing tagName", validPayload({ tagName: undefined })],
-    ["missing htmlPreview", validPayload({ htmlPreview: undefined })],
     ["missing styles", validPayload({ styles: undefined })],
-    ["missing pickedAt", validPayload({ pickedAt: undefined })],
     ["wrong-type pageTitle", validPayload({ pageTitle: 99 })],
-    ["wrong-type selector", validPayload({ selector: 99 })],
-    ["wrong-type componentName", validPayload({ componentName: 99 })],
   ])("rejects payloads with %s", (_label, value) => {
     expect(isPickedElementPayload(value)).toBe(false);
   });

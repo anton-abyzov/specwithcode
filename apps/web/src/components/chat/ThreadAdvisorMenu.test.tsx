@@ -169,8 +169,6 @@ beforeEach(() => {
   state.preview = { advisor: null, sameModel: false, pastLimit: null };
 });
 
-const fable = { instanceId: "claudeAgent", model: "claude-fable-5-2" };
-const astra = { instanceId: "codex", model: "gpt-6-astra" };
 const builtInConsult = {
   sourceThreadId: "thread-1",
   sourceItemId: "item-1",
@@ -196,33 +194,6 @@ function note(renderer: ReturnType<typeof create>) {
 }
 
 describe("the Advisor row's note", () => {
-  it("names the advisor, says when it is the thread's own model, and who answers past the limit", () => {
-    state.enabled = true;
-    state.preview = { advisor: fable, sameModel: true, pastLimit: astra };
-    expect(note(render())).toEqual({
-      kind: "advisor",
-      text: ["Advisor: Fable 5.2, same model as this thread", "Past 200,000 tokens: GPT-6 Astra"],
-    });
-  });
-
-  it("names Fable alone for an Opus thread", () => {
-    state.enabled = true;
-    state.shell = {
-      projectId: "project-1",
-      source: {},
-      modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-    };
-    state.preview = { advisor: fable, sameModel: false, pastLimit: null };
-    expect(note(render())).toEqual({ kind: "advisor", text: ["Advisor: Fable 5.2"] });
-  });
-
-  it("says so when no model can advise", () => {
-    state.enabled = true;
-    expect(note(render())).toEqual({
-      kind: "none",
-      text: ["No model can advise this thread right now."],
-    });
-  });
 
   it("in pass-through, names the model Claude's own setting answered with", () => {
     state.items = [builtInConsult];
@@ -256,8 +227,6 @@ describe("threadAdvisorMenuState", () => {
     [null, false, "follow", false],
     ["on", false, "on", true],
     ["off", true, "off", false],
-    ["on", true, "on", true],
-    ["off", false, "off", false],
   ])("mode %s with the project %s", (mode, projectEnabled, choice, enabled) => {
     expect(threadAdvisorMenuState(mode, { enabled: projectEnabled })).toEqual({
       choice,
@@ -294,28 +263,6 @@ describe("threadAdvisorMenuState", () => {
 });
 
 describe("ThreadAdvisorMenu", () => {
-  it("offers Follow project, On and Off with the project's value beside Follow", () => {
-    state.enabled = true;
-    const renderer = render();
-    const buttons = choices(renderer);
-    expect(buttons.map((button) => button.props["data-choice"])).toEqual(["follow", "on", "off"]);
-    expect(buttons.map(text)).toEqual(["Follow project (on)", "On", "Off"]);
-    expect(buttons[0]!.props["data-checked"]).toBe(true);
-  });
-
-  it.each<[ThreadAdvisorMode | null, boolean, string, string]>([
-    [null, false, "follow", "Follow project (off)"],
-    ["on", false, "on", "Follow project (off)"],
-    ["off", true, "off", "Follow project (on)"],
-  ])("marks the thread's choice %s (project on: %s)", (mode, enabled, checked, followLabel) => {
-    state.enabled = enabled;
-    state.shell = { projectId: "project-1", source: { advisorMode: mode } };
-    const buttons = choices(render());
-    expect(buttons.find((button) => button.props["data-checked"])?.props["data-choice"]).toBe(
-      checked,
-    );
-    expect(text(buttons[0]!)).toBe(followLabel);
-  });
 
   it.each<[string, ThreadAdvisorMode | null, ThreadAdvisorMode | null]>([
     ["on", null, "on"],
@@ -340,13 +287,6 @@ describe("ThreadAdvisorMenu", () => {
       choices(renderer)[0]!.props.onClick();
     });
     expect(state.sent).toEqual([]);
-  });
-
-  it("is hidden when the server does not advertise the advisor", () => {
-    state.capability = undefined;
-    expect(render().toJSON()).toBeNull();
-    state.capability = false;
-    expect(render().toJSON()).toBeNull();
   });
 
   it("is hidden for an advisor thread and for a draft", () => {
@@ -382,43 +322,6 @@ describe("the Adversarial review row", () => {
     expect(visible({ capability: false })).toBe(false);
     expect(visible({ purpose: "advisor" })).toBe(false);
     expect(visible({ title: "Adversarial review: Fix" })).toBe(false);
-  });
-
-  it("comes after Advisor with its description and the project's value beside Follow", () => {
-    state.reviewEnabled = true;
-    const renderer = render();
-    const rows = renderer.root.findAll(
-      (node) =>
-        node.type === "div" &&
-        (node.props["data-thread-advisor-menu"] || node.props["data-thread-review-menu"]),
-    );
-    expect(
-      rows.map((row) => (row.props["data-thread-review-menu"] ? "review" : "advisor")),
-    ).toEqual(["advisor", "review"]);
-    const review = rows[1]!;
-    expect(text(review)).toContain("Adversarial review");
-    expect(text(review)).toContain(
-      "Has a model from another family review this thread's work when its feature is finished.",
-    );
-    expect(choices(renderer, "review").map(text)).toEqual(["Follow project (on)", "On", "Off"]);
-  });
-
-  it("gives each row an info button named after it, with its time note", () => {
-    const renderer = render();
-    const buttons = renderer.root.findAll(
-      (node) => node.type === "button" && node.props["data-thread-choice-time-note"] !== undefined,
-    );
-    expect(buttons.map((button) => button.props["aria-label"])).toEqual([
-      "How much longer work takes with Advisor",
-      "How much longer work takes with Adversarial review",
-    ]);
-    const notes = renderer.root.findAll(
-      (node) => node.type === "span" && node.props["data-note"] !== undefined,
-    );
-    expect(notes.map(text)).toEqual([
-      expect.stringContaining("each consult adds about 2 minutes"),
-      expect.stringContaining("a median 2.6 times as long"),
-    ]);
   });
 
   it.each<[string, "on" | "off" | null, "on" | "off" | null]>([

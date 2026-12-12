@@ -5,7 +5,7 @@ import * as Path from "effect/Path";
 import * as NodeOS from "node:os";
 
 /**
- * A pinned copy SpecWithCode prepared for the Grok ACP agent. Older app
+ * A pinned copy Persi prepared for the Grok ACP agent. Older app
  * builds let Grok's npm postinstall link `~/.local/bin/grok` to it, so a plain
  * `grok` on PATH ran that copy. `grok update` never touches it (it updates
  * Grok's own install under `GROK_HOME`), so an update "succeeded" and the

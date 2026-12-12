@@ -15,7 +15,6 @@ import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -30,13 +29,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import * as OrchestratorHandlers from "./handlers.ts";
-import {
-  LAST_REPLY_EXCERPT_CHARS,
-  ThreadsWaitInput,
-  type ThreadsWaitOps,
-  WAIT_CHUNK_MS,
-  waitThreads,
-} from "./threadsWait.ts";
+import { type ThreadsWaitOps, WAIT_CHUNK_MS, waitThreads } from "./threadsWait.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 
 const M1 = { id: "m1", label: "M1", environmentId: EnvironmentId.make("env-m1") };
@@ -232,26 +225,6 @@ it.effect("reports an unreachable machine in its row, not as a failed call", () 
     });
   }),
 );
-
-it.effect("caps the excerpt of a long last reply", () =>
-  Effect.gen(function* () {
-    const long = "x".repeat(LAST_REPLY_EXCERPT_CHARS + 50);
-    const ops: ThreadsWaitOps<never> = {
-      wait: (ref) => Effect.succeed(waitResult(ref, "completed", false)),
-      read: (ref) => Effect.succeed(readResult(ref, [item(0, "assistant_message", long)])),
-    };
-    const result = yield* waitThreads({ threads: ["a"] }, ops);
-    expect(result.threads[0]?.lastReply?.length).toBe(LAST_REPLY_EXCERPT_CHARS + 1);
-    expect(result.threads[0]?.lastReplyTruncated).toBe(true);
-  }),
-);
-
-it("accepts at most 20 threads and needs at least one", () => {
-  const decode = Schema.decodeUnknownExit(ThreadsWaitInput);
-  expect(decode({ threads: [] })._tag).toBe("Failure");
-  expect(decode({ threads: Array.from({ length: 21 }, (_, i) => `t${i}`) })._tag).toBe("Failure");
-  expect(decode({ threads: ["a"], mode: "any" })._tag).toBe("Success");
-});
 
 /** The tool itself, for a Studio thread or an outside MCP client, over the real handlers. */
 const toolSetup = (

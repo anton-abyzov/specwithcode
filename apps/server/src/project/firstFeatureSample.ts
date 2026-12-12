@@ -62,7 +62,7 @@ export function firstFeatureSampleFiles(name: string): ReadonlyArray<SampleFile>
         "",
         `# ${name}`,
         "",
-        "A sample project for a first feature in [SpecWithCode](https://specwithcode.com): one page (`index.html` and `style.css`) and one test.",
+        "A sample project for a first feature in [Persi](https://specwithcode.com): one page (`index.html` and `style.css`) and one test.",
         "",
         "Run the test with `npm test`. It needs Node.js and nothing else.",
         "",

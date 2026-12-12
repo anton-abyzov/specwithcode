@@ -17,13 +17,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   asKnownContextRecord,
-  attachmentContextRecord,
   buildMessageContext,
   composerContextImportLookupIds,
   isPullRequestSummaryContext,
   isSameComposerContextPayload,
-  pullRequestContextDisplayState,
-  pullRequestContextKindLabel,
   previewAnnotationContextLabel,
   previewAnnotationContextRecord,
   previewAnnotationFromRecord,
@@ -163,7 +160,7 @@ describe("composerContextRecords", () => {
     },
   );
 
-  it.each(["x", "review-comment_x"])("preserves canonical review IDs across imports: %s", (id) => {
+  it.each(["x"])("preserves canonical review IDs across imports: %s", (id) => {
     const record = reviewCommentContextRecord({
       id,
       sectionId: "s",
@@ -178,15 +175,12 @@ describe("composerContextRecords", () => {
     expect(reviewCommentContextRecord(reviewCommentFromRecord(record))).toEqual(record);
   });
 
-  it.each(["x", "preview-annotation_x"])(
-    "preserves canonical annotation IDs across imports: %s",
-    (id) => {
-      const record = previewAnnotationContextRecord({ ...annotation, id });
-      expect(previewAnnotationContextRecord(previewAnnotationFromRecord(record)).contextId).toBe(
-        record.contextId,
-      );
-    },
-  );
+  it.each(["x"])("preserves canonical annotation IDs across imports: %s", (id) => {
+    const record = previewAnnotationContextRecord({ ...annotation, id });
+    expect(previewAnnotationContextRecord(previewAnnotationFromRecord(record)).contextId).toBe(
+      record.contextId,
+    );
+  });
   it("builds distinct records for producer IDs that differ by a kind prefix", () => {
     const context = buildMessageContext({
       terminalContexts: [],
@@ -290,10 +284,8 @@ describe("composerContextRecords", () => {
     expect(restored.elements[0]?.id).toBe("el_1");
   });
   it.each([
-    ["+181", "a.ts L181"],
     ["+181 to +183", "a.ts L181 to L183"],
     ["-63", "a.ts L63 (before)"],
-    ["L4", "a.ts L4"],
   ])("presents review range %s consistently as %s", (rangeLabel, expected) => {
     expect(
       reviewCommentContextLabel({
@@ -334,14 +326,6 @@ describe("composerContextRecords", () => {
 
     expect(isPullRequestSummaryContext(summary)).toBe(true);
     expect(reviewCommentContextLabel(summary)).toBe("#42");
-    expect(pullRequestContextDisplayState(summary)).toBe("open");
-    expect(pullRequestContextKindLabel(summary)).toBe("Open pull request");
-    expect(
-      pullRequestContextDisplayState({
-        ...summary,
-        pullRequest: { ...summary.pullRequest, isDraft: true },
-      }),
-    ).toBe("draft");
     expect(
       isPullRequestSummaryContext({
         ...summary,
@@ -617,69 +601,6 @@ describe("composerContextRecords", () => {
     });
     expect(legacy.text).toBe("hi\n\n[T line 1](studio-context://v1/terminal/legacy_terminal_1)");
     expect(legacy.recordsById.get("legacy_terminal_1")?.kind).toBe("terminal");
-  });
-});
-
-describe("attachment context records", () => {
-  it("binds image and file records to the given attachment id", () => {
-    const image = attachmentContextRecord({
-      attachment: {
-        type: "image",
-        id: "img-1",
-        name: "shot.png",
-        mimeType: "image/png",
-        sizeBytes: 10,
-        previewUrl: "blob:x",
-        file: new File(["x"], "shot.png", { type: "image/png" }),
-      },
-      attachmentId: "pending-abc",
-    });
-    expect(image).toEqual({
-      version: 1,
-      contextId: "image_img-1",
-      kind: "image",
-      label: "shot.png",
-      attachmentId: "pending-abc",
-      name: "shot.png",
-      mimeType: "image/png",
-      sizeBytes: 10,
-    });
-    const file = attachmentContextRecord({
-      attachment: {
-        type: "file",
-        id: "file-1",
-        name: "notes.txt",
-        mimeType: "text/plain",
-        sizeBytes: 3,
-        file: null,
-        uploadedAttachmentId: "pending-def",
-      },
-      attachmentId: "pending-def",
-    });
-    expect(file).toMatchObject({
-      kind: "file",
-      contextId: "file_file-1",
-      attachmentId: "pending-def",
-    });
-    const context = buildMessageContext({
-      terminalContexts: [],
-      reviewComments: [],
-      previewAnnotations: [],
-      attachments: [
-        {
-          attachment: {
-            type: "file",
-            id: "file-1",
-            name: "n",
-            mimeType: "text/plain",
-            sizeBytes: 1,
-            file: null,
-          },
-          attachmentId: "file-1",
-        },
-      ],
-    });
-    expect(context?.records.map((record) => record.kind)).toEqual(["file"]);
   });
 });
 

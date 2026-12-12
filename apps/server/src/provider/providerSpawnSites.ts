@@ -40,7 +40,7 @@ export const NON_AGENT_PROVIDER_SPAWNS: Readonly<Record<string, string>> = {
   "provider/GrokProvider.ts": "grok CLI version and model probes",
   "provider/Drivers/GrokSkills.ts": "grok inspect --json skill listing",
   "provider/Drivers/MuseDriver.ts":
-    "muse usage --json fallback probe when the Muse host reports no usage",
+    "muse usage --json fallback probe and muse skills list --json skill listing",
   "provider/PiProvider.ts": "pi --version probe",
   "provider/providerDiscovery.ts": "startup grok and opencode version and sign-in probes",
   "provider/OpenCodeServerLedger.ts": "stops leftover opencode servers",
@@ -49,6 +49,8 @@ export const NON_AGENT_PROVIDER_SPAWNS: Readonly<Record<string, string>> = {
   "provider/acp/CopilotStartupModel.ts": "copilot --version and --help probes",
   "provider/copilotUsageLimits.ts": "gh auth token for the Copilot usage read",
   "provider/antigravityAuthSupport.ts": "Antigravity sign-in browser preflight helper",
+  "provider/AntigravityInstallation.ts": "agy --version check of the managed install",
+  "provider/Drivers/AntigravityDriver.ts": "agy usage read for quota, no model turn",
   "provider/providerMaintenance.ts": "Homebrew provider upgrades",
   "provider/providerMaintenanceRunner.ts": "provider install and update commands",
   "provider/providerSnapshot.ts": "spawnAndCollect runner shared by the probes above",

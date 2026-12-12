@@ -41,7 +41,7 @@ struct ConnectSignInButtons: View {
   }
 }
 
-/// First run with SpecWithCode Connect: sign in, or wait for a computer to
+/// First run with Persi Connect: sign in, or wait for a computer to
 /// appear on the account.
 struct ConnectWelcomeContent: View {
   static let signInID = "connect.sign-in"
@@ -53,8 +53,8 @@ struct ConnectWelcomeContent: View {
   @Environment(AppModel.self) private var model
 
   static let signedInSteps = [
-    "Open SpecWithCode on your Mac.",
-    "Open the account button at the bottom of the sidebar and sign in to SpecWithCode Connect. Then turn it on in Settings > Machines, under Your phones.",
+    "Open Persi on your Mac.",
+    "Open the account button at the bottom of the sidebar and sign in to Persi Connect. Then turn it on in Settings > Machines, under Your phones.",
     "Your Mac appears here. Tap it to start.",
   ]
 
@@ -76,7 +76,7 @@ struct ConnectWelcomeContent: View {
           Task { await model.engine.connectRefresh() }
         }
       } else {
-        Text(state.wasRemoved ? ConnectState.removedMessage : "Sign in with the same SpecWithCode Connect account as on your Mac. Your Macs appear here, wherever you are. Every iPhone you sign in on gets the same Macs.")
+        Text(state.wasRemoved ? ConnectState.removedMessage : "Sign in with the same Persi Connect account as on your Mac. Your Macs appear here, wherever you are. Every iPhone you sign in on gets the same Macs.")
           .weaveFont(.callout)
           .foregroundStyle(Color.weave.muted)
           .multilineTextAlignment(.center)
@@ -115,7 +115,7 @@ struct ConnectAccountCard: View {
         VStack(alignment: .leading, spacing: WeaveSpacing.s2) {
           FieldLabel("Account")
           ConnectSignInButtons(state: state)
-          Text(state.wasRemoved ? ConnectState.removedMessage : "Sign in with the same SpecWithCode Connect account as on your Mac to reach it from anywhere.")
+          Text(state.wasRemoved ? ConnectState.removedMessage : "Sign in with the same Persi Connect account as on your Mac to reach it from anywhere.")
             .font(.weave(.caption))
             .foregroundStyle(Color.weave.muted)
             .padding(.horizontal, WeaveSpacing.s4)
@@ -138,7 +138,7 @@ struct ConnectAccountCard: View {
       Button("Delete account", role: .destructive) { deleteAccount() }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("This permanently deletes your SpecWithCode account, unlinks your Macs from it and signs you out on every device. SpecWithCode keeps running on your Macs, and Macs you paired with a link or QR code stay. This can't be undone.")
+      Text("This permanently deletes your Persi account, unlinks your Macs from it and signs you out on every device. Persi keeps running on your Macs, and Macs you paired with a link or QR code stay. This can't be undone.")
     }
   }
 

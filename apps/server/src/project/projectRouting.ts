@@ -1,6 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodePath from "node:path";
-import { projectCoordinatorIsFenced, type Project } from "@specweave-studio/contracts";
+import {
+  projectAssistantAccess,
+  projectCoordinatorIsFenced,
+  type Project,
+} from "@specweave-studio/contracts";
 
 /**
  * Which projects a personal assistant may hand work to. The evidence is the
@@ -16,6 +20,7 @@ export type RouteRefusal =
   | "archived"
   | "paused"
   | "transferred"
+  | "assistant_off"
   | "outside_folders";
 
 type RoutingProject = Pick<Project, "id" | "title" | "workspaceRoot" | "deletedAt"> & {
@@ -66,11 +71,12 @@ export function routeStateRefusal(
   if (projectCoordinatorIsFenced(settings)) return "transferred";
   if (settings?.archived) return "archived";
   if (settings?.paused) return "paused";
+  if (!projectAssistantAccess(settings)) return "assistant_off";
   return null;
 }
 
 /** The words alone, lowercased and space-separated, so punctuation and quote styles never matter. */
-function comparable(text: string): string {
+export function comparable(text: string): string {
   return ` ${(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
 }
 
@@ -86,7 +92,7 @@ export function userAskedIn(quote: string, texts: ReadonlyArray<string>): boolea
 }
 
 export const ROUTE_NOT_ASKED_MESSAGE =
-  "The personal assistant's chat stays separate from project chats. Route only when the user's own words ask to start, change, stop or steer work in that project, and pass those words, copied exactly, as userAsked. Answer anything else here. When the user asks how a project is doing, read it with studio_thread_list and studio_thread_read and report here, without posting into the project.";
+  "The personal assistant's chat stays separate from project chats. Route only when the user's own words ask for work in that project (to investigate, fix, change, ship, merge, stop or steer something in it), and pass those words, copied exactly, as userAsked. Answer anything else here. When the user asks how a project is doing, read it with studio_thread_list and studio_thread_read and report here, without posting into the project.";
 
 export function routeRefusalMessage(
   refusal: RouteRefusal,
@@ -104,7 +110,9 @@ export function routeRefusalMessage(
       return `${names.target} is paused. Only the user can resume it; tell them and do not start its work elsewhere.`;
     case "transferred":
       return `${names.target}'s coordinator moved to another machine; route the work there.`;
+    case "assistant_off":
+      return `${names.target} is switched off for ${names.assistant}: the user turned off "Persi can read and send work here" in that project's settings, or marked it a shared or work project. Only they can turn it on; tell them, and do not start its work elsewhere.`;
     case "outside_folders":
-      return `${names.target}'s folder is outside ${names.assistant}'s approved folders, so ${names.assistant} cannot hand it work. The user can add that folder under ${names.assistant}'s project settings > Environment; do not ask for or add it yourself, and do not start its work in another project.`;
+      return `${names.target}'s folder is outside ${names.assistant}'s approved folders, so ${names.assistant} cannot hand it work. The user can add that folder under ${names.assistant}'s project settings > Environment, or you can offer to reach all their projects with studio_route_reach_propose, which shows them a card to decide on. Do not ask for or add a folder yourself, and do not start its work here or in another project.`;
   }
 }

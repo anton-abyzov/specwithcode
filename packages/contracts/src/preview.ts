@@ -378,7 +378,7 @@ export const DiscoveredLocalServer = Schema.Struct({
    * has none or the scanner predates the field.
    */
   pageTitle: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
-  /** Present when the page is a SpecWithCode app, such as another machine's tunnelled service. */
+  /** Present when the page is a Persi app, such as another machine's tunnelled service. */
   specWithCode: Schema.optional(Schema.Literal(true)),
   pid: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   terminal: Schema.NullOr(
@@ -413,12 +413,21 @@ export class PreviewInvalidUrlError extends Schema.TaggedError<PreviewInvalidUrl
   "PreviewInvalidUrlError",
   {
     inputLength: Schema.Number,
-    reason: Schema.Literals(["empty", "parse", "unsupported-protocol", "unexpected"]),
+    reason: Schema.Literals([
+      "empty",
+      "parse",
+      "unsupported-protocol",
+      "blocked-destination",
+      "unexpected",
+    ]),
     protocol: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },
 ) {
   override get message() {
+    if (this.reason === "blocked-destination") {
+      return "This address is not available in the preview browser.";
+    }
     const protocol = this.protocol === undefined ? "" : `: ${this.protocol}`;
     return `Invalid preview URL (${this.reason}${protocol}; input length ${this.inputLength}).`;
   }

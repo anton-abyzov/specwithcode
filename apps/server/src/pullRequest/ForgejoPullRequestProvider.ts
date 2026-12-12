@@ -1,7 +1,10 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
-import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@specweave-studio/contracts";
+import type {
+  PullRequestCapabilities,
+  PullRequestViewerPermissions,
+} from "@specweave-studio/contracts";
 import { decodeJsonResult } from "@specweave-studio/shared/schemaJson";
 import * as ForgejoCli from "../sourceControl/ForgejoCli.ts";
 import { parseDiffFileRevisions } from "./bitbucketDiffRevisions.ts";

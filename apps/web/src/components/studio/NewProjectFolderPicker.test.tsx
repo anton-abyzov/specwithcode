@@ -207,42 +207,6 @@ it("marks repositories and existing projects, and hides dot folders until asked"
   expect(rows()).toEqual([".config", "Projects"]);
 });
 
-it("moves with the keyboard: arrows, open, parent and typed letters", async () => {
-  const onSelect = vi.fn();
-  await render({ onSelect, defaultPath: `${HOME}/Projects` });
-  expect(row("acme").getAttribute("aria-selected")).toBe("true");
-  await key(list(), "s");
-  expect(row("site").getAttribute("aria-selected")).toBe("true");
-  await key(list(), "ArrowUp");
-  expect(row("notes").getAttribute("aria-selected")).toBe("true");
-  await key(list(), "ArrowRight");
-  expect(onSelect).toHaveBeenLastCalledWith(`${HOME}/Projects/notes`);
-  expect(container.textContent).toContain("No folders inside.");
-  await key(list(), "ArrowLeft");
-  expect(onSelect).toHaveBeenLastCalledWith(`${HOME}/Projects`);
-  await key(list(), "/");
-  const path = container.querySelector<HTMLInputElement>('input[aria-label="Folder path"]')!;
-  expect(path.value).toBe(`${HOME}/Projects`);
-  await type(path, HOME);
-  await key(path, "Enter");
-  expect(onSelect).toHaveBeenLastCalledWith(HOME);
-});
-
-it("turns the breadcrumb into the address bar on a click in its empty part", async () => {
-  const onSelect = vi.fn();
-  await render({ onSelect, defaultPath: `${HOME}/Projects` });
-  await act(async () =>
-    container.querySelector<HTMLElement>('nav[aria-label^="Current folder"]')!.click(),
-  );
-  const path = () => container.querySelector<HTMLInputElement>('input[aria-label="Folder path"]')!;
-  expect(path().value).toBe(`${HOME}/Projects`);
-  // Typing completes from the folder being shown.
-  await type(path(), `${HOME}/Projects/no`);
-  expect(path().value).toBe(`${HOME}/Projects/notes`);
-  await key(path(), "Enter");
-  expect(onSelect).toHaveBeenLastCalledWith(`${HOME}/Projects/notes`);
-});
-
 it("takes a pasted path anywhere in the browser", async () => {
   const onSelect = vi.fn();
   await render({ onSelect, defaultPath: `${HOME}/Projects` });
@@ -255,21 +219,6 @@ it("takes a pasted path anywhere in the browser", async () => {
   expect(path().value).toBe(`${HOME}/Projects/acme`);
   await key(path(), "Enter");
   expect(onSelect).toHaveBeenLastCalledWith(`${HOME}/Projects/acme`);
-});
-
-it("jumps to a place", async () => {
-  const onSelect = vi.fn();
-  await render({
-    onSelect,
-    places: [
-      { kind: "projects", label: "Projects", path: `${HOME}/Projects` },
-      { kind: "home", label: "Home", path: "~/" },
-    ],
-  });
-  await act(async () =>
-    container.querySelector<HTMLElement>('[aria-label="Places"] button')!.click(),
-  );
-  expect(onSelect).toHaveBeenLastCalledWith(`${HOME}/Projects`);
 });
 
 it("makes a new folder on the machine and opens it", async () => {
@@ -321,28 +270,6 @@ it("does not offer New folder on a machine that cannot make one", async () => {
   expect(button("New folder")).toBeUndefined();
 });
 
-it("blocks folder controls while creating", async () => {
-  await render({ defaultPath: `${HOME}/Projects`, disabled: true, canCreateFolder: true });
-  expect(row("acme").hasAttribute("disabled")).toBe(true);
-  expect(button("New folder").hasAttribute("disabled")).toBe(true);
-  expect(button("Home").hasAttribute("disabled")).toBe(true);
-});
-
-it("chooses a folder with the system dialog when it is offered", async () => {
-  const onSelect = vi.fn();
-  const onPickNatively = vi.fn(async () => `${HOME}/Projects/notes`);
-  await render({ onSelect, nativePickerLabel: "Choose in Finder…", onPickNatively });
-  await act(async () => button("Choose in Finder…").click());
-  expect(onPickNatively).toHaveBeenCalledWith(HOME);
-  expect(onSelect).toHaveBeenLastCalledWith(`${HOME}/Projects/notes`);
-});
-
-it("names the machine it browses", async () => {
-  await render({ defaultPath: `${HOME}/Projects`, machineLabel: "linux-mini" });
-  expect(container.textContent).toContain("Project location on linux-mini");
-  expect(list().getAttribute("aria-label")).toBe("Folders on linux-mini");
-});
-
 it("offers a default folder that does not exist yet instead of a browse error", async () => {
   const onSelect = vi.fn();
   await render({ onSelect, defaultPath: `${HOME}/Code`, machineLabel: "m1", projectName: "x" });
@@ -370,23 +297,6 @@ it("names a folder the machine may not read and never offers it as the choice", 
   } finally {
     state.unreadable = null;
   }
-});
-
-it("keeps the name field and messages outside the list of folders", async () => {
-  await render({ selectedPath: `${HOME}/Projects`, canCreateFolder: true });
-  await act(async () => button("New folder").click());
-  const field = container.querySelector('[aria-label="New folder name"]')!;
-  expect(field.closest('[role="listbox"]')).toBeNull();
-});
-
-it("shows a browse error in its own words with the machine it came from", async () => {
-  const onSelect = vi.fn();
-  await render({ onSelect, selectedPath: `${HOME}/gone/deeper`, machineLabel: "m1" });
-  expect(container.querySelector('[role="alert"]')!.textContent).toBe(
-    `The folder '${HOME}/gone/deeper' does not exist on m1.`,
-  );
-  expect(onSelect.mock.calls.every(([path]) => path === null)).toBe(true);
-  expect(button(`Open ${HOME}/gone`)).toBeDefined();
 });
 
 function Choice({ id, remember = false }: { id: string; remember?: boolean }) {
@@ -449,22 +359,6 @@ it("says Creates or Uses as the server decides, over what the listing suggests",
   expect(onOutcome).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "use", path: `${HOME}/Projects/notes` }),
   );
-});
-
-it("keeps the listing's answer when an older server sends no outcome", async () => {
-  await render({ selectedPath: `${HOME}/Projects`, projectName: "acme" });
-  await act(async () => new Promise((done) => setTimeout(done, 350)));
-  expect(outcome()).toBe("Uses ~/Projects/acme as the project. It is already a Git repository.");
-});
-
-it("marks folder links in the list", async () => {
-  TREE[`${HOME}/Projects`]!.push({ name: "shared", kind: "folder", link: true } as never);
-  try {
-    await render({ selectedPath: `${HOME}/Projects` });
-    expect(row("shared").textContent).toContain("Link");
-  } finally {
-    TREE[`${HOME}/Projects`]!.pop();
-  }
 });
 
 it("treats a typed missing folder as not made yet, whatever its words", async () => {

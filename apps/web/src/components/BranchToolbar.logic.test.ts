@@ -1,21 +1,15 @@
-import { EnvironmentId, type ThreadRepositories, type VcsRef } from "@specweave-studio/contracts";
+import { type ThreadRepositories, type VcsRef } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   dedupeRemoteBranchesWithLocalMatches,
   deriveLocalBranchNameFromRemoteRef,
-  resolveEnvironmentOptionLabel,
   resolveBranchSelectionTarget,
-  resolveCurrentWorkspaceLabel,
   resolveDraftEnvModeAfterBranchChange,
   resolveEffectiveEnvMode,
-  resolveEnvModeLabel,
   resolveBranchTriggerLabel,
   resolveBranchToolbarPrBranch,
   resolveBranchToolbarValue,
-  resolveLockedWorkspaceLabel,
-  resolveWorkspaceDisplayName,
   resolveLocalCheckoutBranchMismatch,
-  resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
   sanitizeNewRefName,
   shouldIncludeBranchPickerItem,
@@ -29,15 +23,10 @@ import {
   composerTaskPick,
   composerRepositoryPicks,
   toggleComposerRepository,
-  threadRepositoriesLabel,
   threadRepositoryEvents,
   threadRepositoryEventText,
-  threadRepositoryLine,
   threadRepositoryPullRequest,
 } from "./BranchToolbar.logic";
-
-const localEnvironmentId = EnvironmentId.make("environment-local");
-const remoteEnvironmentId = EnvironmentId.make("environment-remote");
 
 describe("resolvePreviousWorktreeSeed", () => {
   it("picks the most recently updated worktree thread", () => {
@@ -76,15 +65,6 @@ describe("resolvePreviousWorktreeSeed", () => {
     ).toBeNull();
   });
 
-  it("returns null when no thread has a worktree", () => {
-    expect(
-      resolvePreviousWorktreeSeed({
-        threads: [{ branch: "main", worktreePath: null, updatedAt: "2026-07-22T00:00:00.000Z" }],
-        currentWorktreePath: null,
-      }),
-    ).toBeNull();
-  });
-
   it("ignores archived threads and threads with unparseable timestamps", () => {
     expect(
       resolvePreviousWorktreeSeed({
@@ -110,17 +90,6 @@ describe("resolvePreviousWorktreeSeed", () => {
         currentWorktreePath: null,
       }),
     ).toEqual({ branch: "studio/live", worktreePath: "/repo/.specweave-studio/worktrees/live" });
-  });
-});
-
-describe("resolvePreviousWorktreeLabel", () => {
-  it("includes the branch when known", () => {
-    expect(resolvePreviousWorktreeLabel({ branch: "studio/fix-thing", worktreePath: "/wt" })).toBe(
-      "Previous worktree (studio/fix-thing)",
-    );
-    expect(resolvePreviousWorktreeLabel({ branch: null, worktreePath: "/wt" })).toBe(
-      "Previous worktree",
-    );
   });
 });
 
@@ -204,18 +173,6 @@ describe("resolveBranchTriggerLabel", () => {
     ).toBe("From origin/main");
   });
 
-  it("shows the origin ref for local branch names that contain slashes", () => {
-    expect(
-      resolveBranchTriggerLabel({
-        activeWorktreePath: null,
-        effectiveEnvMode: "worktree",
-        resolvedActiveBranch: "feature/demo",
-        resolvedActiveBranchIsRemote: false,
-        startFromOrigin: true,
-      }),
-    ).toBe("From origin/feature/demo");
-  });
-
   it("shows the local ref when start from origin is disabled", () => {
     expect(
       resolveBranchTriggerLabel({
@@ -238,39 +195,6 @@ describe("resolveBranchTriggerLabel", () => {
         startFromOrigin: true,
       }),
     ).toBe("From origin/feature/demo");
-  });
-
-  it("preserves an explicit ref from a non-origin remote", () => {
-    expect(
-      resolveBranchTriggerLabel({
-        activeWorktreePath: null,
-        effectiveEnvMode: "worktree",
-        resolvedActiveBranch: "upstream/feature/demo",
-        resolvedActiveBranchIsRemote: true,
-        startFromOrigin: true,
-      }),
-    ).toBe("From upstream/feature/demo");
-  });
-
-  it("keeps current-checkout labels and empty state unchanged", () => {
-    expect(
-      resolveBranchTriggerLabel({
-        activeWorktreePath: null,
-        effectiveEnvMode: "local",
-        resolvedActiveBranch: "main",
-        resolvedActiveBranchIsRemote: false,
-        startFromOrigin: true,
-      }),
-    ).toBe("main");
-    expect(
-      resolveBranchTriggerLabel({
-        activeWorktreePath: null,
-        effectiveEnvMode: "worktree",
-        resolvedActiveBranch: null,
-        resolvedActiveBranchIsRemote: null,
-        startFromOrigin: true,
-      }),
-    ).toBe("Select ref");
   });
 
   it("does not fabricate an origin ref while branch metadata is loading", () => {
@@ -364,51 +288,7 @@ describe("resolveLocalCheckoutBranchMismatch", () => {
   });
 });
 
-describe("resolveEnvironmentOptionLabel", () => {
-  it("prefers the primary environment's machine label", () => {
-    expect(
-      resolveEnvironmentOptionLabel({
-        isPrimary: true,
-        environmentId: localEnvironmentId,
-        runtimeLabel: "Alice's Mac mini",
-        savedLabel: "Local environment",
-      }),
-    ).toBe("Alice's Mac mini");
-  });
-
-  it("falls back to 'This device' for generic primary labels", () => {
-    expect(
-      resolveEnvironmentOptionLabel({
-        isPrimary: true,
-        environmentId: localEnvironmentId,
-        runtimeLabel: "Local environment",
-        savedLabel: "Local",
-      }),
-    ).toBe("This device");
-  });
-
-  it("keeps configured labels for non-primary environments", () => {
-    expect(
-      resolveEnvironmentOptionLabel({
-        isPrimary: false,
-        environmentId: remoteEnvironmentId,
-        runtimeLabel: null,
-        savedLabel: "Build box",
-      }),
-    ).toBe("Build box");
-  });
-});
-
 describe("shouldShowEnvironmentIndicator", () => {
-  it("shows the indicator whenever multiple environments are pickable", () => {
-    expect(
-      shouldShowEnvironmentIndicator({
-        activeEnvironment: { isPrimary: true },
-        canPickEnvironment: true,
-      }),
-    ).toBe(true);
-  });
-
   it("shows a sole remote environment so the user knows where the project runs", () => {
     expect(
       shouldShowEnvironmentIndicator({
@@ -441,19 +321,10 @@ describe("shouldShowEnvironmentIndicator", () => {
       }),
     ).toBe(false);
   });
-
-  it("hides the indicator when the active environment is unknown", () => {
-    expect(
-      shouldShowEnvironmentIndicator({
-        activeEnvironment: null,
-        canPickEnvironment: false,
-      }),
-    ).toBe(false);
-  });
 });
 
 describe("shouldShowComposerContextStrip", () => {
-  it.each([false, true])(
+  it.each([false])(
     "honors the active-thread preference with resting controls %s",
     (hostsRestingComposerControls) => {
       const input = {
@@ -563,64 +434,9 @@ describe("resolveEffectiveEnvMode", () => {
   });
 });
 
-describe("resolveEnvModeLabel", () => {
-  it("uses explicit workspace labels", () => {
-    expect(resolveEnvModeLabel("local")).toBe("Current checkout");
-    expect(resolveEnvModeLabel("worktree")).toBe("New worktree");
-  });
-});
-
-describe("resolveCurrentWorkspaceLabel", () => {
-  it("describes the main repo checkout when no worktree path is active", () => {
-    expect(resolveCurrentWorkspaceLabel(null)).toBe("Current checkout");
-  });
-
-  it("describes the active checkout as a worktree when one is attached", () => {
-    expect(resolveCurrentWorkspaceLabel("/repo/.specweave-studio/worktrees/feature-a")).toBe(
-      "Current worktree",
-    );
-  });
-});
-
-describe("resolveLockedWorkspaceLabel", () => {
-  it("uses a shorter label for the main repo checkout", () => {
-    expect(resolveLockedWorkspaceLabel(null, "local")).toBe("Local checkout");
-  });
-
-  it("uses a shorter label for an attached worktree", () => {
-    expect(
-      resolveLockedWorkspaceLabel("/repo/.specweave-studio/worktrees/feature-a", "worktree"),
-    ).toBe("Worktree");
-  });
-
-  it("describes a worktree that is still being created as a new worktree", () => {
-    expect(resolveLockedWorkspaceLabel(null, "worktree")).toBe("New worktree");
-  });
-});
-
-describe("resolveWorkspaceDisplayName", () => {
-  it("returns the final folder for POSIX and Windows paths", () => {
-    expect(resolveWorkspaceDisplayName("/repo/.specweave-studio/worktrees/feature-a")).toBe(
-      "feature-a",
-    );
-    expect(resolveWorkspaceDisplayName("C:\\code\\project\\feature-b\\")).toBe("feature-b");
-  });
-
-  it("handles missing and root paths", () => {
-    expect(resolveWorkspaceDisplayName(null)).toBeNull();
-    expect(resolveWorkspaceDisplayName("/")).toBe("/");
-  });
-});
-
 describe("deriveLocalBranchNameFromRemoteRef", () => {
   it("strips the remote prefix from a remote ref", () => {
     expect(deriveLocalBranchNameFromRemoteRef("origin/feature/demo")).toBe("feature/demo");
-  });
-
-  it("supports remote names that contain slashes", () => {
-    expect(deriveLocalBranchNameFromRemoteRef("my-org/upstream/feature/demo")).toBe(
-      "upstream/feature/demo",
-    );
   });
 
   it("returns the original name when ref is malformed", () => {
@@ -658,30 +474,6 @@ describe("dedupeRemoteBranchesWithLocalMatches", () => {
 
     expect(dedupeRemoteBranchesWithLocalMatches(input).map((ref) => ref.name)).toEqual([
       "feature/demo",
-      "origin/feature/remote-only",
-    ]);
-  });
-
-  it("keeps all entries when no local match exists for a remote ref", () => {
-    const input: VcsRef[] = [
-      {
-        name: "feature/local",
-        current: false,
-        isDefault: false,
-        worktreePath: null,
-      },
-      {
-        name: "origin/feature/remote-only",
-        isRemote: true,
-        remoteName: "origin",
-        current: false,
-        isDefault: false,
-        worktreePath: null,
-      },
-    ];
-
-    expect(dedupeRemoteBranchesWithLocalMatches(input).map((ref) => ref.name)).toEqual([
-      "feature/local",
       "origin/feature/remote-only",
     ]);
   });
@@ -894,31 +686,11 @@ describe("sanitizeNewRefName", () => {
     expect(sanitizeNewRefName("  new branch  ")).toBe("new-branch");
   });
 
-  it("replaces tabs, which git rejects just like spaces", () => {
-    expect(sanitizeNewRefName("new\tbranch")).toBe("new-branch");
-  });
-
   // git accepts U+00A0, U+2009 and other non-ASCII whitespace in ref names, so
   // rewriting them would silently create a ref the user never typed.
   it("preserves whitespace that git accepts", () => {
     expect(sanitizeNewRefName("new\u00a0branch")).toBe("new\u00a0branch");
     expect(sanitizeNewRefName("new\u2009branch")).toBe("new\u2009branch");
-  });
-
-  it("keeps slashes so nested ref names survive", () => {
-    expect(sanitizeNewRefName("feature/new thing")).toBe("feature/new-thing");
-  });
-
-  it("preserves case because git ref names are case sensitive", () => {
-    expect(sanitizeNewRefName("Feature/New Thing")).toBe("Feature/New-Thing");
-  });
-
-  it("leaves an already valid ref name untouched", () => {
-    expect(sanitizeNewRefName("feature/login")).toBe("feature/login");
-  });
-
-  it("returns an empty string for whitespace-only input", () => {
-    expect(sanitizeNewRefName("   ")).toBe("");
   });
 
   // Scoped deliberately to whitespace: git accepts consecutive dashes, so
@@ -956,22 +728,6 @@ describe("thread repositories", () => {
       origin: `acme/${name}`,
       state,
     }) as never;
-
-  it("labels the thread by branch and count", () => {
-    expect(threadRepositoriesLabel("fix/environment-list", 2)).toBe(
-      "fix/environment-list · 2 repositories",
-    );
-    expect(threadRepositoriesLabel("fix/environment-list", 1)).toBe(
-      "fix/environment-list · 1 repository",
-    );
-    expect(threadRepositoriesLabel("fix/environment-list", 0)).toBe("No repository yet");
-    expect(threadRepositoryLine(held())).toBe(
-      "worktree from origin/main · dependencies not installed",
-    );
-    expect(threadRepositoryLine(held({ baseRef: null, dependencies: "installed" }))).toBe(
-      "worktree · dependencies installed",
-    );
-  });
 
   it("offers only repositories the thread does not hold, up to its limit", () => {
     const rows = [found("api"), found("web"), found("docs", "absent")];

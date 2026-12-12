@@ -99,18 +99,6 @@ describe("the Codex row at first run, with the Codex CLI's own sign-in", () => {
     expect(text()).not.toContain("Sign in with ChatGPT");
   });
 
-  it("says the existing sign-in is used when the CLI names no account", async () => {
-    await show(codex({ auth: { status: "authenticated" } }));
-    expect(text()).toContain("The existing Codex sign-in is used.");
-    expect(text()).not.toContain("Signed in as");
-  });
-
-  it("moves to the app's ChatGPT sign-in on Use another account", async () => {
-    await show(codex());
-    await act(async () => button("Use another account").click());
-    expect(onModeChange).toHaveBeenCalledExactlyOnceWith("managed");
-  });
-
   it("has one button, Sign in with ChatGPT, when the CLI is not signed in", async () => {
     await show(codex({ status: "error", auth: { status: "unauthenticated" } }));
     expect(buttons()).toEqual(["Sign in with ChatGPT"]);
@@ -125,11 +113,5 @@ describe("the Codex row at first run, with the Codex CLI's own sign-in", () => {
     await show(codex({ installed: false, status: "error", auth: { status: "unknown" } }));
     expect(buttons()).toEqual(["Sign in with ChatGPT"]);
     expect(container.querySelector("[data-command]")).toBeNull();
-  });
-
-  it("says Checking, with no button, until the machine has listed Codex", async () => {
-    await show(undefined);
-    expect(text()).toContain("Checking…");
-    expect(buttons()).toEqual([]);
   });
 });

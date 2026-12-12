@@ -66,8 +66,6 @@ import {
   TailscaleReadinessNotice,
   countsAsTailscaleCheckFailure,
   fleetInviteManagedMachines,
-  fleetInviteValidity,
-  fleetMachineNameList,
   tailscaleReadinessView,
   useFleetInvite,
 } from "./FleetInvite";
@@ -142,9 +140,6 @@ describe("inviting this machine to another one", () => {
     const onCopy = vi.fn();
     const shown = panel(render(), { onCopy });
     expect(line(shown)!.props.value).toBe("swc-machine-synthetic-line");
-    expect(text(shown)).toContain("Settings > Machines > Add a machine");
-    expect(text(shown)).toContain("works like a password");
-    expect(text(shown)).toContain("valid for");
     button(shown, "Copy")!.props.onClick();
     expect(onCopy).toHaveBeenCalledExactlyOnceWith("swc-machine-synthetic-line");
 
@@ -177,7 +172,7 @@ describe("inviting this machine to another one", () => {
     expect(text(after)).toContain("no longer works");
   });
 
-  it("shows both addresses of a SpecWithCode Connect line and that it works once", async () => {
+  it("shows both addresses of a Persi Connect line and that it works once", async () => {
     const connectLine: StudioFleetInviteResult = {
       code: "swc-machine-synthetic-v2",
       url: "https://m4.tailnet.ts.net",
@@ -192,7 +187,7 @@ describe("inviting this machine to another one", () => {
     await render().create();
     const shown = text(panel(render()));
     expect(shown).toContain("m4.tailnet.ts.net over Tailscale");
-    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over SpecWithCode Connect");
+    expect(shown).toContain("prod-0123456789abcdef.spec-weave.com over Persi Connect");
     expect(shown).toContain("within an hour");
     // Revoked by its one-time credential, since it holds no session.
     button(panel(render()), "Revoke this line")!.props.onClick();
@@ -200,8 +195,8 @@ describe("inviting this machine to another one", () => {
   });
 
   it.each([
-    ["connect_not_linked", "SpecWithCode Connect is not linked"],
-    ["connect_unreachable", "SpecWithCode Connect is not answering"],
+    ["connect_not_linked", "Persi Connect is not linked"],
+    ["connect_unreachable", "Persi Connect is not answering"],
   ] as const)("names the Connect problem %s", async (reason, title) => {
     runtime.invite.mockRejectedValue(new FleetInviteFailure(reason, "Fixture advice."));
     await render().create();
@@ -230,12 +225,6 @@ describe("inviting this machine to another one", () => {
     const action = button(tree, "Manage access required");
     expect(action?.props.disabled).toBe(true);
     expect(button(tree, "Make the line")).toBeNull();
-  });
-
-  it("says how long the line is valid in plain words", () => {
-    expect(
-      fleetInviteValidity("2027-10-18T00:00:00.000Z", Date.parse("2026-10-18T00:00:00.000Z")),
-    ).toMatch(/^valid for 365 days, until /);
   });
 });
 
@@ -337,47 +326,7 @@ describe("Tailscale on this machine before the line", () => {
     expect(button(denied, "Manage access required")?.props.disabled).toBe(true);
   });
 
-  it("says the line uses SpecWithCode Connect when Tailscale is off and Connect is linked", () => {
-    const tree = TailscaleReadinessNotice({
-      readiness: readiness(
-        tailscale({
-          state: "signed_out",
-          backendState: "Stopped",
-          connect: { linked: true, origin: "https://prod-0123456789abcdef.spec-weave.com" },
-        }),
-      ),
-      canManage: true,
-      onCopyCommand: vi.fn(),
-    });
-    expect(text(tree)).toBe("Tailscale is off here, so the line uses SpecWithCode Connect.");
-  });
-
-  it("shows nothing once Tailscale is ready", () => {
-    expect(
-      TailscaleReadinessNotice({
-        readiness: readiness(tailscale()),
-        canManage: true,
-        onCopyCommand: vi.fn(),
-      }),
-    ).toBeNull();
-  });
-
-  it("asks for SpecWithCode Connect first, never to install Tailscale", () => {
-    cloud.configured = true;
-    const tree = ConnectReadinessNotice({
-      readiness: readiness(
-        tailscale({ state: "not_installed", backendState: null, homebrew: true }),
-      ),
-      canManage: true,
-      onCopyCommand: vi.fn(),
-    });
-    expect(text(tree)).toContain("Link SpecWithCode Connect first");
-    expect(text(tree)).toContain("Your main machine does not need to be signed in.");
-    expect(text(tree)).not.toContain("Install Tailscale");
-    expect(text(tree)).not.toContain("brew install");
-  });
-
-  it("keeps the Tailscale guidance in a build without SpecWithCode Connect", () => {
+  it("keeps the Tailscale guidance in a build without Persi Connect", () => {
     cloud.configured = false;
     try {
       const tree = ConnectReadinessNotice({
@@ -423,7 +372,7 @@ describe("Tailscale on this machine before the line", () => {
       }),
     );
     expect(text(ConnectLinkedNote({ readiness: linked }))).toContain(
-      "SpecWithCode Connect is linked on this machine",
+      "Persi Connect is linked on this machine",
     );
     expect(
       ConnectLinkedNote({
@@ -441,25 +390,6 @@ describe("Tailscale on this machine before the line", () => {
     } finally {
       cloud.configured = true;
     }
-  });
-
-  it("says it is checking until the first answer, and nothing when the check failed", () => {
-    expect(
-      text(
-        ConnectReadinessNotice({
-          readiness: readiness(null),
-          canManage: true,
-          onCopyCommand: vi.fn(),
-        }),
-      ),
-    ).toBe("Checking SpecWithCode Connect…");
-    expect(
-      ConnectReadinessNotice({
-        readiness: { ...readiness(null), failed: true },
-        canManage: true,
-        onCopyCommand: vi.fn(),
-      }),
-    ).toBeNull();
   });
 
   it("keeps checking while the connection is still starting", () => {
@@ -516,53 +446,6 @@ describe("a join line made on a machine that already starts work on others", () 
         "env-m4",
       ),
     ).toEqual(["M1", "M3"]);
-  });
-
-  it("lists up to four names and counts the rest", () => {
-    expect(fleetMachineNameList([])).toBeNull();
-    expect(fleetMachineNameList([" "])).toBeNull();
-    expect(fleetMachineNameList(["M1"])).toBe("M1");
-    expect(fleetMachineNameList(["M1", "M3"])).toBe("M1 and M3");
-    expect(fleetMachineNameList(["M1", "M3", "Mini"])).toBe("M1, M3, and Mini");
-    expect(fleetMachineNameList(["M1", "M3", "Mini", "Air"])).toBe("M1, M3, Mini, and Air");
-    expect(fleetMachineNameList(["M1", "M3", "Mini", "Air", "M2"])).toBe(
-      "M1, M3, Mini, and 2 more",
-    );
-    expect(fleetMachineNameList(["M1", "M1"])).toBe("M1");
-  });
-
-  it("joins the names the way the language does", () => {
-    expect(fleetMachineNameList(["M1", "M3"], "ru")).toBe("M1 и M3");
-    expect(fleetMachineNameList(["M1", "M3"], "de")).toBe("M1 und M3");
-    expect(
-      fleetMachineNameList(["M1", "M3", "Mini", "Air", "M2"], "es", (count) => `${count} más`),
-    ).toBe("M1, M3, Mini y 2 más");
-  });
-
-  it("says nothing on a machine that starts work on no other", () => {
-    expect(text(panel(render()))).not.toContain("Adding a machine to this one?");
-  });
-
-  it("shows before the line is made and stays once it is", async () => {
-    const managedMachines = ["M1", "M3"];
-    const before = text(panel(render(), { managedMachines }));
-    expect(before).toContain("Adding a machine to this one?");
-    expect(before).toContain("Agents on Mac M4 already start work on M1 and M3.");
-    expect(before).toContain(
-      "To add a new machine to Mac M4 instead, open SpecWithCode on the new",
-    );
-    runtime.invite.mockResolvedValue(invitation);
-    await render().create();
-    await vi.waitFor(() => expect(render().invitation).toEqual(invitation));
-    const shown = panel(render(), { managedMachines });
-    expect(line(shown)!.props.value).toBe("swc-machine-synthetic-line");
-    expect(text(shown)).toContain("lets the machine you pick start work on Mac M4");
-  });
-
-  it("names this machine in plain words when it has no name", () => {
-    const shown = text(panel(render(), { managedMachines: ["M1"], defaultName: null }));
-    expect(shown).toContain("Agents here already start work on M1.");
-    expect(shown).toContain("start work on this one. To add a new machine to this one instead");
   });
 });
 

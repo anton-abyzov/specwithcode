@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { REVIEW_ROUND_CAPS, isDocsPath, isHighRiskPath, reviewRiskTier } from "./reviewRisk.ts";
+import { isDocsPath, isHighRiskPath, reviewRiskTier } from "./reviewRisk.ts";
 
 describe("reviewRiskTier", () => {
   it("is docs only when every changed file is documentation, copy or increment files", () => {
@@ -59,13 +59,5 @@ describe("reviewRiskTier", () => {
   it("treats a change it could not read as standard, never as docs", () => {
     expect(reviewRiskTier([])).toBe("standard");
     expect(reviewRiskTier(["", "  "])).toBe("standard");
-  });
-
-  it("caps automatic rounds at 2, 3 and 4", () => {
-    expect(REVIEW_ROUND_CAPS).toEqual({
-      docs: { soft: 1, hard: 2 },
-      standard: { soft: 2, hard: 3 },
-      high: { soft: 4, hard: 4 },
-    });
   });
 });

@@ -141,7 +141,7 @@ export const ORCHESTRATOR_MCP_DELEGATION_MAX_PATH = 16;
 /**
  * Which machines a remote launch came through, oldest first, ending with the
  * machine that sends it, and how many machine hops it has made. Set by
- * SpecWithCode itself on launches between machines; the receiving machine
+ * Persi itself on launches between machines; the receiving machine
  * refuses a launch whose path already names it or whose hops exceed what it
  * allows the sender.
  */
@@ -151,11 +151,12 @@ export const OrchestratorMcpDelegation = Schema.Struct({
     Schema.isMaxLength(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH),
   ),
   hops: PositiveInt.check(Schema.isLessThanOrEqualTo(ORCHESTRATOR_MCP_DELEGATION_MAX_PATH)),
+  singleHop: Schema.optionalKey(Schema.Literal(true)),
   /** The ceiling the work carries. An older machine ignores it, so the sender checks first. */
   carried: Schema.optional(TeamRulesCarried),
 }).annotate({
   description:
-    "Set by SpecWithCode between machines; agents never pass it. The machines this launch came through and its hop count.",
+    "Set by Persi between machines; agents never pass it. The machines this launch came through and its hop count.",
 });
 export type OrchestratorMcpDelegation = typeof OrchestratorMcpDelegation.Type;
 
@@ -172,7 +173,7 @@ export const OrchestratorMcpOriginHint = Schema.Struct({
   projectLabel: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
 }).annotate({
   description:
-    "Set by SpecWithCode between machines; agents never pass it. Who on the sending machine started this launch, shown on the new thread.",
+    "Set by Persi between machines; agents never pass it. Who on the sending machine started this launch, shown on the new thread.",
 });
 export type OrchestratorMcpOriginHint = typeof OrchestratorMcpOriginHint.Type;
 
@@ -415,7 +416,7 @@ export const OrchestratorMcpDelegateReview = Schema.Struct({
   crossFamily: Schema.Boolean,
   chosenBy: Schema.Literals(["review-order", "caller"]).annotate({
     description:
-      "review-order: picked from the project's reviewer order (Settings > Adversarial review) and the increment's review policy; caller: the model named in target.",
+      "review-order: picked from the project's reviewer order (Settings > Models > Tracks > Adversarial review) and the increment's review policy; caller: the model named in target.",
   }),
   policy: Schema.optional(
     Schema.String.annotate({ description: "The increment's spec.md `## Review` policy." }),
@@ -487,6 +488,12 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   }),
   increment: Schema.optional(OrchestratorMcpLaunchIncrement),
   warning: Schema.optional(OrchestratorMcpLaunchWarning),
+  loadNote: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "Set when this machine was busy as the task started: why, and which other machines allow workers and are free. Start further independent work there with studio_thread_launch {machine}.",
+    }),
+  ),
   review: Schema.optional(
     OrchestratorMcpDelegateReview.annotate({
       description:
@@ -579,7 +586,7 @@ export type OrchestratorMcpThreadStatus = typeof OrchestratorMcpThreadStatus.Typ
 const OrchestratorMcpProjectTarget = Schema.optional(
   ProjectId.annotate({
     description:
-      "Project to act on. Omit for the calling thread's project; required when the caller is not a SpecWithCode thread.",
+      "Project to act on. Omit for the calling thread's project; required when the caller is not a Persi thread.",
   }),
 );
 
@@ -863,6 +870,12 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
         "Questions the target still shows to the user after this send; each counts as waiting on the user until answered. If your message already answered one, answer it with studio_pending_request_respond so the card closes, and next time pass answersRequestIds with the message. Leave a question open only when it is still the user's to answer. Omitted when none are open.",
     }),
   ),
+  waitingOnUser: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "The decision the target's last Blockers report asked the user for, still open after this send. Your message does not answer it: it stays open until the target's own report restates it or says none, or the user dismisses it in the thread. Tell the user it still waits on them unless your message carried their answer. Omitted when nothing is open.",
+    }),
+  ),
   notice: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
@@ -1054,6 +1067,22 @@ export const OrchestratorMcpProviderUsage = Schema.Struct({
   observedAt: Schema.NullOr(IsoDateTime),
   /** The provider refused ordinary use after that read. */
   limited: Schema.optional(Schema.Boolean),
+  /**
+   * Limits that cap only some models (an Antigravity quota group, a Claude
+   * model weekly): the fullest live window of each scope. `usedPercent`
+   * above counts only account-wide windows, so it is null for a provider
+   * whose every limit is scoped.
+   */
+  scopedUsage: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        scope: Schema.String,
+        modelIds: Schema.optional(Schema.Array(Schema.String)),
+        usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+        resetsAt: Schema.NullOr(IsoDateTime),
+      }),
+    ),
+  ),
 });
 export type OrchestratorMcpProviderUsage = typeof OrchestratorMcpProviderUsage.Type;
 
@@ -1326,7 +1355,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   /** For webhook tasks: the public Studio Connect URL. Absent when this environment has no managed tunnel. */
   webhookUrl: Schema.optional(Schema.String).annotate({
     description:
-      "Public URL to give the sender. Absent when this environment has no SpecWithCode Connect managed tunnel; the user must enable SpecWithCode Connect remote access first.",
+      "Public URL to give the sender. Absent when this environment has no Persi Connect managed tunnel; the user must enable Persi Connect remote access first.",
   }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])).annotate({
     description: "Whether requests must carry a valid signature.",
@@ -1350,7 +1379,7 @@ export const OrchestratorMcpListScheduledTasksInput = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "Only list this project's tasks. Omit for the calling thread's project, or for every project when the caller is not a SpecWithCode thread.",
+        "Only list this project's tasks. Omit for the calling thread's project, or for every project when the caller is not a Persi thread.",
     }),
   ),
 });

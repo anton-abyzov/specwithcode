@@ -38,7 +38,7 @@ const FileTransferTool = Tool.make("studio_file_transfer", {
   ...shared,
   dependencies: [...shared.dependencies, ProjectActionRequests.ProjectActionRequests],
   description:
-    'Move one file between this machine and another machine in the owner\'s fleet, over the fleet connection the user already allowed. direction "get" brings path from that machine here; "send" takes path from here to that machine. It verifies the file by SHA-256, never overwrites, and keeps nothing partial. Decide first: rebuild instead when the sources and toolchain are on this machine and that is cheap; use this for a file that is costly or impossible to rebuild, and to send files before studio_thread_launch or studio_thread_migrate on that machine (ignored files such as .env do not travel with a project). Without destinationPath the file lands in a new folder of its own in that machine\'s transfer inbox; the result names the path. A secret (a .env, keystore or service-account key, by name or content, up to 1 MB) needs the owner: the first call returns awaiting_user and an approval card; end your turn, then call again with the same arguments and approvalId. It travels encrypted and lands readable only by the owner. Never read, print or paste a secret. Grants are the user\'s: this never creates or widens one. A long transfer returns running with a transferId; pass that alone to read it. Not for folders: studio_project_add_to_machine puts a whole project folder on another machine; archive any other folder first.',
+    'Move one file between this machine and another machine in the owner\'s fleet, over the fleet connection the user already allowed. Never ask the user to enable SSH, Remote Login, Tailscale, AirDrop, scp, or rsync between Persi machines; if this tool refuses a transfer, report the exact refusal to the coordinator or owner instead. direction "get" brings path from that machine here; "send" takes path from here to that machine. It verifies the file by SHA-256, never overwrites, and keeps nothing partial. Decide first: rebuild instead when the sources and toolchain are on this machine and that is cheap; use this for a file that is costly or impossible to rebuild, and to send files before studio_thread_launch or studio_thread_migrate on that machine (ignored files such as .env do not travel with a project). Without destinationPath the file lands in a new folder of its own in that machine\'s transfer inbox; the result names the path. A secret (a .env, keystore or service-account key, by name or content, up to 1 MB) needs the owner: the first call returns awaiting_user and an approval card; end your turn, then call again with the same arguments and approvalId. It travels encrypted and lands readable only by the owner. Never read, print or paste a secret. Grants are the user\'s: this never creates or widens one. A long transfer returns running with a transferId; pass that alone to read it. Not for folders: studio_project_add_to_machine puts a whole project folder on another machine; archive any other folder first.',
   parameters: Schema.Struct({
     machine: Schema.optional(
       Schema.String.annotate({ description: "A machine id or label from studio_machine_list." }),
@@ -85,7 +85,7 @@ export const FileOfferAnswer = Schema.Struct({
 const FileOfferTool = Tool.make("studio_file_offer", {
   ...shared,
   description:
-    "Internal, between SpecWithCode machines: opens this machine's side of a studio_file_transfer. Agents never call this.",
+    "Internal, between Persi machines: opens this machine's side of a studio_file_transfer. Agents never call this.",
   parameters: Schema.Struct({
     direction: Direction,
     path: Schema.optional(Schema.String),
@@ -112,7 +112,7 @@ export const FileChunkAnswer = Schema.Struct({
 const FileChunkTool = Tool.make("studio_file_chunk", {
   ...shared,
   description:
-    "Internal, between SpecWithCode machines: carries one piece of a studio_file_transfer. Agents never call this.",
+    "Internal, between Persi machines: carries one piece of a studio_file_transfer. Agents never call this.",
   parameters: Schema.Struct({
     offerId: Schema.String,
     index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),

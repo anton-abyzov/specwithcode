@@ -27,7 +27,7 @@ export function namedProjectFailureMessage(input: {
     case "name_exhausted":
       return `Every folder name for "${input.detail ?? "the project"}" in '${input.folder}' is taken, up to 100. Choose another name or folder.`;
     case "refused":
-      return `SpecWithCode does not make folders in '${input.folder}'.`;
+      return `Persi does not make folders in '${input.folder}'.`;
   }
 }
 

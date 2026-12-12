@@ -9,8 +9,8 @@ export const skillInstallScopeKo: PhraseCatalog = {
   "No project is open, so skills install for you in every project.":
     "열린 프로젝트가 없으므로 스킬은 모든 프로젝트에서 쓸 수 있게 나에게 설치됩니다.",
   "This project's default.": "이 프로젝트의 기본값.",
-  "Percy installs skills for you in every project by default.":
-    "Percy는 기본적으로 스킬을 모든 프로젝트에서 쓸 수 있게 나에게 설치합니다.",
+  "Persi installs skills for you in every project by default.":
+    "Persi는 기본적으로 스킬을 모든 프로젝트에서 쓸 수 있게 나에게 설치합니다.",
   "{machine}'s default for projects.": "{machine}의 프로젝트 기본값.",
   "Installing {skill} for you in every project on {machine}…":
     "{machine}에서 {skill}을(를) 모든 프로젝트용으로 나에게 설치하는 중…",
@@ -21,8 +21,8 @@ export const skillInstallScopeKo: PhraseCatalog = {
   "For this project only.": "이 프로젝트에만.",
   "Adding it on other machines works for skills installed for you in every project.":
     "다른 머신에 추가하기는 모든 프로젝트용으로 나에게 설치한 스킬에서 작동합니다.",
-  "{machine} runs an older SpecWithCode, so installs there follow the open view. Update it to choose.":
-    "{machine}에서 이전 버전의 SpecWithCode가 실행 중이라 그곳의 설치는 열린 보기를 따릅니다. 선택하려면 업데이트하세요.",
+  "{machine} runs an older Persi, so installs there follow the open view. Update it to choose.":
+    "{machine}에서 이전 버전의 Persi가 실행 중이라 그곳의 설치는 열린 보기를 따릅니다. 선택하려면 업데이트하세요.",
   "The install did not answer. Check the skill list, then try again.":
     "설치가 응답하지 않았습니다. 스킬 목록을 확인한 뒤 다시 시도하세요.",
   "Where skills install": "스킬 설치 위치",
@@ -30,8 +30,8 @@ export const skillInstallScopeKo: PhraseCatalog = {
     "여기서 설치한 스킬은 {machine}의 모든 프로젝트에서 나에게 적용됩니다.",
   "When a project is open, install for": "프로젝트가 열려 있을 때 설치 대상",
   "Default for projects on {machine}": "{machine}의 프로젝트 기본값",
-  "A project can choose its own in its Skills view. Percy installs for you.":
-    "각 프로젝트는 자체 Skills 보기에서 따로 선택할 수 있습니다. Percy는 나에게 설치합니다.",
+  "A project can choose its own in its Skills view. Persi installs for you.":
+    "각 프로젝트는 자체 Skills 보기에서 따로 선택할 수 있습니다. Persi는 나에게 설치합니다.",
   "the project folder": "프로젝트 폴더",
   "This install only.": "이번 설치만.",
   "Make this the default for this project": "이 프로젝트의 기본값으로 설정",

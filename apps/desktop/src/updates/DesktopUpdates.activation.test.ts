@@ -19,7 +19,7 @@ describe("DesktopUpdates app activation", () => {
         installedVersion: version,
         message:
           status === "error"
-            ? "The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update"
+            ? "The Persi service is using a database log that was deleted from disk. Restart Persi, then update"
             : null,
       },
       runningVersion: version,

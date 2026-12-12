@@ -3,6 +3,7 @@ import {
   ProviderDriverKind,
   TextGenerationError,
   type CodexSettings,
+  type ServerProvider,
 } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -30,7 +31,7 @@ import { HttpClient } from "effect/http";
 const DRIVER = ProviderDriverKind.make("codex");
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";
 /**
- * The ChatGPT sign-in made in SpecWithCode can run Codex but cannot read the
+ * The ChatGPT sign-in made in Persi can run Codex but cannot read the
  * plan's usage: Codex's usage reads need its own ChatGPT login.
  */
 export const MANAGED_CODEX_USAGE_MESSAGE =
@@ -141,6 +142,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           const models = yield* chatGptModels(
             effective.environment.ACCESS_TOKEN!,
             draft.models,
+            draft.version ?? executable.value.version,
           ).pipe(Effect.provideService(HttpClient.HttpClient, http));
           return { ...draft, models };
         }),
@@ -199,8 +201,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     getSettings: settings.getSettings,
     streamSettings: settings.streamChanges,
     haveSettingsChanged: () => false,
-    initialSnapshot: () => pending,
-    checkProvider: check,
+    initialSnapshot: () => pending.pipe(Effect.map(withManagedCodexSignInCapabilities)),
+    checkProvider: check.pipe(Effect.map(withManagedCodexSignInCapabilities)),
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -317,4 +319,13 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           )
         : snapshot.getSnapshot,
   } satisfies ProviderInstance;
+});
+
+/**
+ * Managed Codex keeps its ChatGPT sign-in in the app's own secret store, so
+ * the app signs it out, and Change account opens the account choice again.
+ */
+export const withManagedCodexSignInCapabilities = (provider: ServerProvider): ServerProvider => ({
+  ...provider,
+  auth: { ...provider.auth, signOut: "app", freshSignIn: true },
 });

@@ -1,7 +1,7 @@
 import { useTx } from "../../i18n";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope, logicalProjectTitle } from "@specweave-studio/contracts";
+import { AuthOrchestrationOperateScope, projectDisplayTitle } from "@specweave-studio/contracts";
 import { useEnvironmentsWithScope, readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
@@ -14,7 +14,7 @@ import { AsyncResult } from "effect/reactivity";
 import { type EnvironmentId, type ProjectIconOverride } from "@specweave-studio/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { SparklesIcon, Trash2Icon } from "lucide-react";
+import { GraduationCapIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -243,7 +243,7 @@ function ProjectDetail({
             : null))
     : null;
   const canEditName = ownership ? nameProblem === null : canEditGroup;
-  const displayName = nameOwner ? logicalProjectTitle(nameOwner) : group.displayName;
+  const displayName = nameOwner ? projectDisplayTitle(nameOwner) : group.displayName;
   const representative =
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
@@ -481,8 +481,8 @@ function ProjectDetail({
           // The server limits how many projects go per minute, so say how far it got.
           reportFailure(
             removed === 0
-              ? `Failed to remove "${member.title}"`
-              : `Removed ${removed} of ${members.length}. Failed to remove "${member.title}"`,
+              ? `Failed to remove "${projectDisplayTitle(member, member.title)}"`
+              : `Removed ${removed} of ${members.length}. Failed to remove "${projectDisplayTitle(member, member.title)}"`,
             result,
           );
           return;
@@ -538,7 +538,7 @@ function ProjectDetail({
               variant="outline"
               disabled={!editableIds.has(member.environmentId)}
               onClick={() => void removeMembers([member])}
-              aria-label={`Remove checkout ${member.workspaceRoot ?? member.environmentLabel ?? member.title}`}
+              aria-label={`Remove checkout ${member.workspaceRoot ?? member.environmentLabel ?? projectDisplayTitle(member, member.title)}`}
             >
               {tx("Remove")}
             </Button>
@@ -627,7 +627,7 @@ function ProjectDetail({
                   void navigate({ to: "/settings/skills", hash: "", hashScrollIntoView: false })
                 }
               >
-                <SparklesIcon />
+                <GraduationCapIcon />
                 {tx("Open skills")}
               </Button>
             }

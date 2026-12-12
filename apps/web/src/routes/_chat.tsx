@@ -1,10 +1,13 @@
 import { AuthPreviewOperateScope } from "@specweave-studio/contracts";
 import { Outlet, createFileRoute, redirect, useNavigate, useParams } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
-import { ThreadRouteView } from "../components/ThreadRouteView";
+
+const ThreadRouteView = lazy(() =>
+  import("../components/ThreadRouteView").then((module) => ({ default: module.ThreadRouteView })),
+);
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useHiddenAideThread } from "../studio/hiddenAideRoute";
 import { useLegacySidebarEnabled } from "../hooks/useSettings";
@@ -39,7 +42,14 @@ function ChatRouteGlobalShortcuts() {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const legacySidebarEnabled = useLegacySidebarEnabled();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const { scratchEnvironmentId, startScratchThread, reportNoChatMachine } = useScratchProject();
+  const { startNewChat } = useScratchProject();
+  // The machine the page belongs to. The route names it even while that machine is
+  // away and its thread is not loaded, so the chat never moves to another machine.
+  const newChatMachine =
+    routeThreadRef?.environmentId ??
+    activeThread?.environmentId ??
+    activeDraftThread?.environmentId ??
+    primaryEnvironmentId;
   const terminalOpen = useTerminalUiStateStore((state) =>
     routeThreadRef
       ? selectThreadTerminalUiState(state.terminalUiStateByThreadKey, routeThreadRef).terminalOpen
@@ -99,13 +109,9 @@ function ChatRouteGlobalShortcuts() {
       }
 
       if (command === "chat.newWithoutProject") {
-        const environmentId = scratchEnvironmentId(
-          activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
-        );
-        if (environmentId === null) return;
         event.preventDefault();
         event.stopPropagation();
-        void startScratchThread(environmentId);
+        void startNewChat(newChatMachine);
         return;
       }
 
@@ -113,11 +119,7 @@ function ChatRouteGlobalShortcuts() {
         event.preventDefault();
         event.stopPropagation();
         if (!legacySidebarEnabled) {
-          const environmentId = scratchEnvironmentId(
-            activeThread?.environmentId ?? activeDraftThread?.environmentId ?? primaryEnvironmentId,
-          );
-          if (environmentId === null) reportNoChatMachine();
-          else void startScratchThread(environmentId);
+          void startNewChat(newChatMachine);
           return;
         }
         void startNewThreadFromContext({
@@ -138,7 +140,7 @@ function ChatRouteGlobalShortcuts() {
             stackedThreadToast({
               type: "info",
               title: "Preview is desktop-only",
-              description: "Open SpecWithCode in the desktop app to use the in-app preview.",
+              description: "Open Persi in the desktop app to use the in-app preview.",
             }),
           );
           return;
@@ -187,12 +189,10 @@ function ChatRouteGlobalShortcuts() {
     keybindings,
     defaultProjectRef,
     previewOpen,
-    primaryEnvironmentId,
+    newChatMachine,
     routeThreadRef,
-    scratchEnvironmentId,
     selectedThreadKeysSize,
-    startScratchThread,
-    reportNoChatMachine,
+    startNewChat,
     legacySidebarEnabled,
     terminalOpen,
   ]);
@@ -207,9 +207,9 @@ function ChatRouteLayout() {
     strict: false,
     select: (params) => resolveThreadRouteTarget(params),
   });
-  // A hidden personal assistant's chat (Settings → General) has no page: links,
+  // A hidden personal assistant's chat (Settings → Persi) has no page: links,
   // notifications, history and reloads that name it land on Overview. Nothing is
-  // deleted; turning Percy back on opens the same chat again.
+  // deleted; turning Persi back on opens the same chat again.
   const aideHidden = useHiddenAideThread(
     threadTarget?.kind === "server" ? threadTarget.threadRef : null,
   );
@@ -220,7 +220,15 @@ function ChatRouteLayout() {
   return (
     <>
       <ChatRouteGlobalShortcuts />
-      {threadTarget ? aideHidden ? null : <ThreadRouteView target={threadTarget} /> : <Outlet />}
+      {threadTarget ? (
+        aideHidden ? null : (
+          <Suspense fallback={null}>
+            <ThreadRouteView target={threadTarget} />
+          </Suspense>
+        )
+      ) : (
+        <Outlet />
+      )}
     </>
   );
 }

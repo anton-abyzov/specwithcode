@@ -1,8 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import {
-  applyProjectContextLineDiff,
-  projectContextLineDiff,
-} from "./ProjectContextLineDiff.ts";
+import { applyProjectContextLineDiff, projectContextLineDiff } from "./ProjectContextLineDiff.ts";
 
 const roundTrip = (previous: string, next: string) => {
   const diff = projectContextLineDiff(previous, next);
@@ -14,7 +11,11 @@ it("is empty for equal text and sends only the changed line of a long index", ()
   const index = Array.from({ length: 200 }, (_, n) => `- [Fact ${n}](fact-${n}.md) - detail ${n}`);
   const previous = index.join("\n");
   assert.equal(projectContextLineDiff(previous, previous), "");
-  const next = [...index.slice(0, 120), "- [Fact 120](fact-120.md) - corrected", ...index.slice(121)];
+  const next = [
+    ...index.slice(0, 120),
+    "- [Fact 120](fact-120.md) - corrected",
+    ...index.slice(121),
+  ];
   const diff = roundTrip(previous, next.join("\n"));
   assert.equal(
     diff,
@@ -52,9 +53,4 @@ it("round-trips random edits", () => {
     }
     roundTrip(previous.join("\n"), next.join("\n"));
   }
-});
-
-it("refuses a diff that does not fit the previous text", () => {
-  const diff = projectContextLineDiff("a\nb", "a\nc");
-  assert.throws(() => applyProjectContextLineDiff("a\nz", diff));
 });

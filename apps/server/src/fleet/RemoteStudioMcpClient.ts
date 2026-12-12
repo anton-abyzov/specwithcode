@@ -131,7 +131,7 @@ export class RemoteMcpError extends Schema.TaggedError<RemoteMcpError>()("Remote
           not_authorized: "This server may not start or read workers on that machine.",
           unreachable: "The machine is unavailable.",
           identity_mismatch: "That address now belongs to a different machine.",
-          unsupported: "That machine's SpecWithCode does not support this.",
+          unsupported: "That machine's Persi does not support this.",
           refused: "That tool is not available through a worker grant.",
           tool_failure: "The other machine refused the request.",
           invalid_response: "The other machine sent an unreadable answer.",

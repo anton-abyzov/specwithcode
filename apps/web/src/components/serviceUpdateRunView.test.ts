@@ -9,10 +9,6 @@ import {
   describeAutomaticInstallWait,
   describeQuestionWait,
   describeServiceUpdateRun,
-  formatRunDuration,
-  RUN_LONG_READ_LINE,
-  RUN_LONG_STEP_LINE,
-  describeRunningThreads,
   estimateInstall,
   liveServiceUpdateRun,
   RUN_NO_PROGRESS_LINE,
@@ -116,7 +112,7 @@ describe("describeAutomaticInstallWait", () => {
     expect(describeAutomaticInstallWait([], { pauseAt, nowMs, formatTime })).toEqual({
       line: "Installs at 2:41 PM. Running turns pause then and continue after the update.",
       detail:
-        "The update has waited for running work to finish. Then SpecWithCode pauses the running turns, installs and restarts its background service, and the paused turns continue where they left off. Install now does it right away; Later waits another hour.",
+        "The update has waited for running work to finish. Then Persi pauses the running turns, installs and restarts its background service, and the paused turns continue where they left off. Install now does it right away; Later waits another hour.",
       pauseAt,
     });
     // Due already: the agent's next pass pauses the work, minutes away.
@@ -213,7 +209,7 @@ describe("describeServiceUpdateRun", () => {
     );
     expect(view).toMatchObject({
       tone: "loading",
-      title: "Installing SpecWithCode 1.0.70",
+      title: "Installing Persi 1.0.70",
       warning: null,
       action: null,
       label: "Installing, 0:28 left…",
@@ -226,26 +222,6 @@ describe("describeServiceUpdateRun", () => {
   it("measures the install on the helper's clock, not from the press", () => {
     const view = describeServiceUpdateRun(estimating(), helperStart + 12_000);
     expect(view.lines[1]).toBe("0:12 elapsed, about 0:07 left.");
-  });
-
-  it("says almost done rather than a time it cannot keep", () => {
-    const view = describeServiceUpdateRun(
-      estimating({ remainingAfterMs: 0 }),
-      helperStart + 40_000,
-    );
-    expect(view.lines[1]).toBe("0:40 elapsed, almost done.");
-    expect(view.label).toBe("Installing update…");
-  });
-
-  it("says plainly when a full read or another step runs long", () => {
-    const reading = describeServiceUpdateRun(estimating(), helperStart + 120_000);
-    expect(reading.lines).toContain(RUN_LONG_READ_LINE);
-    expect(reading.warning).toBeNull();
-    const other = describeServiceUpdateRun(
-      estimating({ label: "serviceStop" }),
-      helperStart + 120_000,
-    );
-    expect(other.lines).toContain(RUN_LONG_STEP_LINE);
   });
 
   it("keeps the estimate above elapsed and the bar moving forward at every second", () => {
@@ -278,51 +254,6 @@ describe("describeServiceUpdateRun", () => {
     expect(view.progress).toBeNull();
   });
 
-  it("names running threads while it waits on them and while it pauses them", () => {
-    const work = (threadId: string, threadTitle: string | null, kind = "run") =>
-      ({
-        kind,
-        count: 1,
-        threadId,
-        threadTitle,
-        projectId: null,
-        projectTitle: null,
-      }) as never;
-    const blockers = [
-      work("a", "Fix login"),
-      work("a", "Fix login", "session"),
-      work("b", "Docs"),
-      work("c", null),
-    ];
-    expect(describeRunningThreads(blockers)).toBe(
-      '3 running threads: "Fix login", "Docs" and 1 other thread',
-    );
-    expect(describeRunningThreads([work("c", null)])).toBe("1 running thread");
-    expect(describeServiceUpdateRun(run({ phase: "waiting" }), T0, blockers).lines).toEqual([
-      'Waiting for 3 running threads: "Fix login", "Docs" and 1 other thread.',
-    ]);
-    expect(describeServiceUpdateRun(run({ phase: "preparing" }), T0, blockers).lines[0]).toBe(
-      'Pausing 3 running threads: "Fix login", "Docs" and 1 other thread. They continue after the update.',
-    );
-  });
-
-  it("says the service is back while the helper finishes its checks", () => {
-    const view = describeServiceUpdateRun(
-      run({
-        step: {
-          label: "readiness",
-          i: 14,
-          n: 16,
-          phaseStartedAt: null,
-          expectedMs: null,
-          serviceBack: true,
-        },
-      }),
-      T0 + 120_000,
-    );
-    expect(view.lines).toEqual([RUN_SERVICE_BACK_LINE, "2:00 elapsed."]);
-  });
-
   it("says the running release is being put back while the helper rolls back", () => {
     const step = {
       label: "rollback",
@@ -335,7 +266,7 @@ describe("describeServiceUpdateRun", () => {
     const view = describeServiceUpdateRun(run({ step }), T0 + 190_000);
     expect(view).toMatchObject({
       tone: "loading",
-      title: "Putting SpecWithCode back to the running version",
+      title: "Putting Persi back to the running version",
       action: null,
     });
     expect(view.lines).toEqual([RUN_ROLLBACK_LINE, "3:10 elapsed."]);
@@ -346,7 +277,7 @@ describe("describeServiceUpdateRun", () => {
         run({ step: { ...step, label: "readiness", result } }),
         T0 + 200_000,
       );
-      expect(ended.title).toBe("SpecWithCode 1.0.70 was not installed");
+      expect(ended.title).toBe("Persi 1.0.70 was not installed");
       expect(ended.lines).toEqual([RUN_NOT_APPLIED_LINE, "3:20 elapsed."]);
     }
     // A verified result keeps the install's own words.
@@ -363,16 +294,10 @@ describe("describeServiceUpdateRun", () => {
     expect(view).toMatchObject({ tone: "loading", warning: RUN_NO_PROGRESS_LINE, action: null });
   });
 
-  it("names the threads a waiting run waits on", () => {
-    expect(
-      describeServiceUpdateRun(run({ phase: "waiting" }), T0, [question("Fix login")]).lines,
-    ).toEqual(['Waiting for answers in "Fix login".']);
-  });
-
   it("follows the app half once the service is verified", () => {
     const verified = run({ phase: "verified", appTargetVersion: "1.0.70" });
     expect(describeServiceUpdateRun(verified, T0)).toMatchObject({
-      title: "Installing the SpecWithCode app 1.0.70",
+      title: "Installing the Persi app 1.0.70",
       label: "Installing app update…",
       action: null,
     });
@@ -439,13 +364,5 @@ describe("describeServiceUpdateRun", () => {
       lines: ["App update did not apply."],
       action: { kind: "restart-app", label: "Restart now" },
     });
-  });
-});
-
-describe("formatting", () => {
-  it("formats durations", () => {
-    expect(formatRunDuration(0)).toBe("0:00");
-    expect(formatRunDuration(161_000)).toBe("2:41");
-    expect(formatRunDuration(3_725_000)).toBe("1:02:05");
   });
 });

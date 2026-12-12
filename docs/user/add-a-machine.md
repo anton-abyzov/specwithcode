@@ -5,12 +5,12 @@ second Mac, a Linux box or a VPS.
 
 To only open a machine from your other devices (the desktop app, a browser or
 your phone), you do not need this page or Tailscale. For a phone, see
-[Phone app](./install.md#phone-app): sign in to SpecWithCode Connect on the
+[Phone app](./install.md#phone-app): sign in to Persi Connect on the
 computer, get the app, and sign in on the phone with the same account. Turn on
-[SpecWithCode Connect](./remote-access.md#specwithcode-connect) on that machine
+[Persi Connect](./remote-access.md#specwithcode-connect) on that machine
 instead.
 
-SpecWithCode Connect is enough for a main machine to start work on another one.
+Persi Connect is enough for a main machine to start work on another one.
 Tailscale is optional: the main machine reaches the worker over Connect
 first, and a private Tailscale name, when both machines have it, stays as a
 direct fallback. Either way it does not matter which network
@@ -30,17 +30,17 @@ If you only want to use a machine by hand, the app connection is enough.
 If the machine already shows as connected under **Settings → Machines**, choose
 **Add <machine>** on its card, then **Allow** under **Limits**. There is nothing to copy
 or paste. Your main machine gets a key to that machine for a year, which can
-manage its access, updates and skills. It needs the desktop app, SpecWithCode
+manage its access, updates and skills. It needs the desktop app, Persi
 Connect linked on that machine and a connection with full access to it;
 otherwise use the steps below.
 
-Two machines signed in to the same SpecWithCode Connect account need none of
+Two machines signed in to the same Persi Connect account need none of
 this: on the machine that should take work, choose the other one under **Let
 another of your machines run work here** and press **Allow**. Nothing has to
 be accepted on the other machine: it shows a notice that the machine joined,
 and you can change or remove it there in **Settings → Machines**. The join line
 steps below are for a machine on another account, or one that cannot reach
-SpecWithCode Connect. In **Settings → Machines** they sit under **Another
+Persi Connect. In **Settings → Machines** they sit under **Another
 account, or no Connect**: choose **Show** to open **Add a machine** and **Join one
 of your machines**.
 
@@ -58,14 +58,14 @@ main machine, **Join one of your machines** lists it by name instead.
 | The main machine using it at all               | **Remove machine** on its card, or `specwithcode fleet remove`                      |
 | A main machine's work, from the worker's side  | **Revoke** under **Settings → Machines → Who can run work here**                    |
 | This app or phone seeing it                    | **Remove** under **Settings → Machines → Environments**; long-press it on the phone |
-| The machine's public Connect address           | Turn off **Enable SpecWithCode Connect** on that machine                            |
+| The machine's public Connect address           | Turn off **Enable Persi Connect** on that machine                                   |
 
 ## Adding a machine by hand
 
 Joining by hand takes the same four steps:
 
 1. On the machine you are adding (the **worker**), open **Settings → Machines**,
-   choose **Sign in to SpecWithCode Connect** and turn on **Enable SpecWithCode
+   choose **Sign in to Persi Connect** and turn on **Enable Persi
    Connect**. On a server without the desktop app, run `specwithcode connect`.
    Only the worker needs Connect: the main machine does not have to be signed
    in to Connect or to the same account. The worker accepts the line only from
@@ -82,7 +82,7 @@ Prefer to watch first? The
 [1.5-minute video tutorial](https://www.youtube.com/watch?v=GFfnjNYcWrU) shows
 the npm path end to end on 1.0.47.
 
-Only step 2 differs, depending on how SpecWithCode is installed on the worker.
+Only step 2 differs, depending on how Persi is installed on the worker.
 Pick the row that matches it:
 
 | On the worker you have                                                      | Make the line with                                                                                   |
@@ -95,15 +95,15 @@ Pick the row that matches it:
 
 In the commands below, replace `<main-machine-environment-id>` with the environment ID shown under **Settings → Machines** on your main machine. It approves that machine, and only that one, to manage this worker.
 
-The app's version is under **Settings → About**. Installing SpecWithCode in the
-first place is covered in [Install SpecWithCode](./install.md).
+The app's version is under **Settings → App → General**. Installing Persi in the
+first place is covered in [Install Persi](./install.md).
 
 ## Before you start: Connect or Tailscale
 
-Link [SpecWithCode Connect](./remote-access.md#specwithcode-connect) on the
+Link [Persi Connect](./remote-access.md#specwithcode-connect) on the
 worker, or set up Tailscale on both machines, or both. With Connect alone the
 line carries the worker's Connect address and a one-time code the main machine
-redeems within an hour. A main machine on an older SpecWithCode cannot read
+redeems within an hour. A main machine on an older Persi cannot read
 that line: update it first, or make a Tailscale-only line with
 `specwithcode fleet invite --via tailscale`.
 
@@ -143,7 +143,7 @@ or a shared document.
 ### In the app (1.0.44 and later)
 
 **On a new install**, setup asks no question about what the machine is for.
-With the same SpecWithCode Connect account on both machines no line is needed:
+With the same Persi Connect account on both machines no line is needed:
 sign in on the first screen and choose the main machine there. For a line,
 close setup first, then follow the next step.
 
@@ -152,24 +152,24 @@ this machine**.
 
 Then:
 
-1. The app checks that SpecWithCode Connect is linked on this machine. If it is
-   not, it shows **Link SpecWithCode Connect first**:
-   - Not signed in: choose **Sign in to SpecWithCode Connect**.
+1. The app checks that Persi Connect is linked on this machine. If it is
+   not, it shows **Link Persi Connect first**:
+   - Not signed in: choose **Sign in to Persi Connect**.
    - Signed in: turn on Connect for this machine under **Settings →
-     Connections → SpecWithCode Connect**.
+     Machines → Persi Connect**.
 
    It looks again every few seconds, so the message clears on its own once
    Connect is linked. A machine where Tailscale is already set up can make the
-   line without Connect. A build without SpecWithCode Connect shows the
+   line without Connect. A build without Persi Connect shows the
    Tailscale steps instead (see [Optional: Tailscale on both
    machines](#optional-tailscale-on-both-machines)).
 
 2. Paste your main machine's environment ID under **Main machine environment
    ID**. **Add a machine** on the main machine shows it, and so does **Settings
-   → Connections** there. Then, optionally, type a name under **Name on the
+   → Machines** there. Then, optionally, type a name under **Name on the
    main machine (optional)**. Left
    empty, the machine's own name is used.
-3. Choose **Make the line**. The line carries this machine's SpecWithCode
+3. Choose **Make the line**. The line carries this machine's Persi
    Connect address (and its Tailscale name, where Tailscale is set up). A line
    with a Connect address works once, within an hour.
 4. Choose **Copy**, and paste it on your main machine
@@ -197,7 +197,7 @@ ELECTRON_RUN_AS_NODE=1 STUDIO_CLI_NAME=specwithcode /Applications/SpecWithCode.a
 If you installed the app in your own `Applications` folder, put `~` in front of
 both `/Applications` paths.
 
-It publishes the app on the Mac's Tailscale name (and names its SpecWithCode
+It publishes the app on the Mac's Tailscale name (and names its Persi
 Connect address when Connect is linked) and prints a few lines: the
 address, a `fleet add` command, and the invitation line on its own (starting
 with `swc-machine-`), followed by the date it stops working and a command to
@@ -249,15 +249,15 @@ earlier, start `specwithcode serve` again after a restart.
 **If the desktop app is already on this Mac**, you do not need a second server.
 Run only `specwithcode fleet invite --coordinator '<main-machine-environment-id>' --label "…"`, which talks to the server the
 app is running. (From 1.0.45, a bare `specwithcode` opens the running server in
-your browser instead of stopping with "A SpecWithCode server is already running
+your browser instead of stopping with "A Persi server is already running
 for …".) Install the npm package at the same
 version as the app (`npm i -g specwithcode@1.0.43` for app 1.0.43), or use the
 app's [built-in command](#desktop-app-1043) instead.
 
 ### With the one-line installer
 
-The installer sets up Tailscale, installs SpecWithCode and prints the line, in
-one go. It always uses Tailscale; to join over SpecWithCode Connect alone, use
+The installer sets up Tailscale, installs Persi and prints the line, in
+one go. It always uses Tailscale; to join over Persi Connect alone, use
 the app or [npm](#with-npm) instead:
 
 ```bash
@@ -276,9 +276,9 @@ What it does:
    waits. Sign in with the account your main machine uses. If your tailnet
    requires approving new machines, approve it in the admin console under
    **Machines** and run the line again.
-2. **SpecWithCode.** It installs the command-line build and starts it as a
+2. **Persi.** It installs the command-line build and starts it as a
    [background service](./background-service.md). If the desktop app or a
-   managed service already runs SpecWithCode on this machine, it installs
+   managed service already runs Persi on this machine, it installs
    nothing and uses that one (open the app first if it is not running).
 3. **The line.** It runs `specwithcode fleet invite --coordinator '<main-machine-environment-id>'` and prints the line, plus
    the `fleet add` command for your main machine.
@@ -302,7 +302,7 @@ at pinned versions, use [Provision a machine](./provision-a-machine.md) next:
 
 ## With Connect only
 
-Everything coordinators need works over SpecWithCode Connect alone. Two
+Everything coordinators need works over Persi Connect alone. Two
 conveniences still need the optional Tailscale route, and each has a Connect
 alternative:
 
@@ -340,7 +340,7 @@ machine's own row says `this machine`. To take one off the list, see
 **Give the worker the project.** Coordinators start work in a project folder
 on the worker, not in a copy of yours. Add the folder there; if the project is
 shared, or the worker already has its own project for the same work, link the
-two from **Settings > Project > Machines** so the coordinator finds that copy
+two from **Settings > Projects > Project > Machines** so the coordinator finds that copy
 ([Shared projects](./shared-projects.md)). **Settings > Machines** shows each
 machine, whether this app can see it, its worker grants and its shared projects.
 
@@ -362,9 +362,9 @@ with a one-time code. **Use this Mac's GitHub sign-in** copies the main machine'
 sign-in instead, but only over Tailscale ([With Connect only](#with-connect-only)). A worker that
 already has a login keeps it. See [GitHub](./source-control.md#github).
 
-**Keep SpecWithCode running on the worker.** Coordinators can only start work
+**Keep Persi running on the worker.** Coordinators can only start work
 there while its app or server is running and the main machine reaches it over
-Tailscale or SpecWithCode Connect. With the
+Tailscale or Persi Connect. With the
 desktop app, leave the app open. A [background
 service](./background-service.md) keeps it running across restarts.
 
@@ -376,7 +376,7 @@ To turn one off:
 - Right after making it in the app, choose **Revoke this line**.
 - Later, on the worker, open **Settings → Machines → Authorized clients** and
   revoke **Fleet management (fleet invite)**.
-- A line with a SpecWithCode Connect address that has not been used yet: run
+- A line with a Persi Connect address that has not been used yet: run
   the `auth pairing revoke …` command `fleet invite` printed.
 - From a terminal on the worker, run the `auth session revoke …` command
   `fleet invite --coordinator '<main-machine-environment-id>'` printed, or find the session with
@@ -467,27 +467,27 @@ when each was sent, so you can rotate any that machine should no longer hold.
 
 Messages may be worded slightly differently in older releases.
 
-| You see                                                                                         | What to do                                                                                                                                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Tailscale is not installed on this machine."                                                   | Install Tailscale, open it and sign in ([above](#before-you-start-tailscale-on-both-machines)), then try again.                                                                                                                                                                                             |
-| "Tailscale is not signed in on this machine."                                                   | Open Tailscale and sign in with the account your main machine uses.                                                                                                                                                                                                                                         |
-| "Could not reach Tailscale on this machine."                                                    | Open the Tailscale app and check that it is connected.                                                                                                                                                                                                                                                      |
-| "This machine has no Tailscale name yet."                                                       | Sign in to Tailscale and turn on MagicDNS in the admin console under **DNS**.                                                                                                                                                                                                                               |
-| "Tailscale could not publish this machine on HTTPS port 443."                                   | Enable **DNS → HTTPS Certificates** in the Tailscale admin console, then try again.                                                                                                                                                                                                                         |
-| "HTTPS port 443 on this machine's Tailscale name is already used by another app"                | Something else already uses that port, and the app will not replace it. Choose another port under **Tailscale HTTPS** in **Settings → Machines**, or run `fleet invite --coordinator '<main-machine-environment-id>' --tailscale-serve-port 8443`.                                                          |
-| "HTTPS port 443 on this machine's Tailscale name already shows a different SpecWithCode server" | Another SpecWithCode server on this machine already uses that port. Turn off Tailscale HTTPS for it, or pick another port as above.                                                                                                                                                                         |
-| "Tailscale needs an administrator to sign in on this machine."                                  | Sign in from the Tailscale app, or run `sudo tailscale up` in a terminal yourself.                                                                                                                                                                                                                          |
-| "A SpecWithCode server is already running for …"                                                | SpecWithCode is already running on this machine (often the desktop app); 1.0.43 and 1.0.44 print this for a bare `specwithcode`. Use the running one: run `specwithcode fleet invite --coordinator '<main-machine-environment-id>'` to join, or open the app. From 1.0.45 it opens in your browser instead. |
-| "No running SpecWithCode server found."                                                         | `fleet invite --coordinator '<main-machine-environment-id>'` needs a running server. Open the desktop app, or start `specwithcode serve` in another Terminal window, then run it again.                                                                                                                     |
-| "This is not a machine invitation."                                                             | Part of the line is missing. Make a new line on the worker and copy the whole thing, from `swc-machine-` to the end.                                                                                                                                                                                        |
-| "Pairing is unavailable. Ask the server owner to renew this machine's connection permission."   | The line was revoked or has expired. Make a new line on the worker and add it on the main machine again; that updates the same machine.                                                                                                                                                                     |
-| "This machine is unavailable. Check its private connection and retry."                          | The worker is off, asleep, signed out of Tailscale or not running SpecWithCode. Check each, and that its key has not expired in the Tailscale admin console.                                                                                                                                                |
-| "Manage access required"                                                                        | This session cannot manage the machine. Use the app on that machine itself.                                                                                                                                                                                                                                 |
-| "Refused: this launch would loop back to a machine it came from (M4 → M1 → M4)."                | Start the work on a machine not on that path, or on the machine itself.                                                                                                                                                                                                                                     |
-| "Refused: this launch came through …, 2 machine hops; this machine allows 1 for that sender."   | On the worker, set the sender to **My machine** in **Who can run work here** if it is yours, or start the work closer to where it began.                                                                                                                                                                    |
-| "Project … on this machine is not linked to …"                                                  | Link the projects, or add the project under **Projects** in **Who can run work here** on the worker.                                                                                                                                                                                                        |
-| "This machine lets … use only these sign-ins: …"                                                | Pick one of the listed sign-ins, or add that sign-in under **Sign-ins** in **Who can run work here** on the worker.                                                                                                                                                                                         |
-| "… runs an older SpecWithCode that does not check delegation loops, project scope or …"         | The worker runs the work without these limits. Update SpecWithCode on the worker.                                                                                                                                                                                                                           |
+| You see                                                                                       | What to do                                                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Tailscale is not installed on this machine."                                                 | Install Tailscale, open it and sign in ([above](#before-you-start-tailscale-on-both-machines)), then try again.                                                                                                                                                                                      |
+| "Tailscale is not signed in on this machine."                                                 | Open Tailscale and sign in with the account your main machine uses.                                                                                                                                                                                                                                  |
+| "Could not reach Tailscale on this machine."                                                  | Open the Tailscale app and check that it is connected.                                                                                                                                                                                                                                               |
+| "This machine has no Tailscale name yet."                                                     | Sign in to Tailscale and turn on MagicDNS in the admin console under **DNS**.                                                                                                                                                                                                                        |
+| "Tailscale could not publish this machine on HTTPS port 443."                                 | Enable **DNS → HTTPS Certificates** in the Tailscale admin console, then try again.                                                                                                                                                                                                                  |
+| "HTTPS port 443 on this machine's Tailscale name is already used by another app"              | Something else already uses that port, and the app will not replace it. Choose another port under **Tailscale HTTPS** in **Settings → Machines**, or run `fleet invite --coordinator '<main-machine-environment-id>' --tailscale-serve-port 8443`.                                                   |
+| "HTTPS port 443 on this machine's Tailscale name already shows a different Persi server"      | Another Persi server on this machine already uses that port. Turn off Tailscale HTTPS for it, or pick another port as above.                                                                                                                                                                         |
+| "Tailscale needs an administrator to sign in on this machine."                                | Sign in from the Tailscale app, or run `sudo tailscale up` in a terminal yourself.                                                                                                                                                                                                                   |
+| "A Persi server is already running for …"                                                     | Persi is already running on this machine (often the desktop app); 1.0.43 and 1.0.44 print this for a bare `specwithcode`. Use the running one: run `specwithcode fleet invite --coordinator '<main-machine-environment-id>'` to join, or open the app. From 1.0.45 it opens in your browser instead. |
+| "No running Persi server found."                                                              | `fleet invite --coordinator '<main-machine-environment-id>'` needs a running server. Open the desktop app, or start `specwithcode serve` in another Terminal window, then run it again.                                                                                                              |
+| "This is not a machine invitation."                                                           | Part of the line is missing. Make a new line on the worker and copy the whole thing, from `swc-machine-` to the end.                                                                                                                                                                                 |
+| "Pairing is unavailable. Ask the server owner to renew this machine's connection permission." | The line was revoked or has expired. Make a new line on the worker and add it on the main machine again; that updates the same machine.                                                                                                                                                              |
+| "This machine is unavailable. Check its private connection and retry."                        | The worker is off, asleep, signed out of Tailscale or not running Persi. Check each, and that its key has not expired in the Tailscale admin console.                                                                                                                                                |
+| "Manage access required"                                                                      | This session cannot manage the machine. Use the app on that machine itself.                                                                                                                                                                                                                          |
+| "Refused: this launch would loop back to a machine it came from (M4 → M1 → M4)."              | Start the work on a machine not on that path, or on the machine itself.                                                                                                                                                                                                                              |
+| "Refused: this launch came through …, 2 machine hops; this machine allows 1 for that sender." | On the worker, set the sender to **My machine** in **Who can run work here** if it is yours, or start the work closer to where it began.                                                                                                                                                             |
+| "Project … on this machine is not linked to …"                                                | Link the projects, or add the project under **Projects** in **Who can run work here** on the worker.                                                                                                                                                                                                 |
+| "This machine lets … use only these sign-ins: …"                                              | Pick one of the listed sign-ins, or add that sign-in under **Sign-ins** in **Who can run work here** on the worker.                                                                                                                                                                                  |
+| "… runs an older Persi that does not check delegation loops, project scope or …"              | The worker runs the work without these limits. Update Persi on the worker.                                                                                                                                                                                                                           |
 
 ## Keep your provider accounts safe
 
@@ -502,7 +502,7 @@ Tailscale changes nothing about how a provider sees your account.
   draw extra scrutiny and can get the account locked, and Anthropic describes
   subscription sign-in as meant for ordinary, individual use. On a rented
   server we recommend API keys; [Linux worker](./linux-worker.md#give-the-agents-api-keys)
-  shows how. SpecWithCode does not enforce this: every worker, on a Mac, Linux
+  shows how. Persi does not enforce this: every worker, on a Mac, Linux
   or Windows, uses each agent's own sign-in.
 - Using your own subscription on several of your machines is ordinary use, but
   every machine signed in to one account shares that account's limits. Running

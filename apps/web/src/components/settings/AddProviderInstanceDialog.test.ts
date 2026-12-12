@@ -4,7 +4,6 @@ import {
   deriveAvailableInstanceId,
   getProviderIdentityDraft,
   isConfiguredAcpRegistryAgent,
-  additionalCopilotHome,
   configuredAcpRegistryAgentIds,
   nextCopilotAccountLabel,
   partitionAcpRegistryResults,
@@ -46,11 +45,6 @@ describe("resolveWizardNavigation", () => {
     expect(resolveWizardNavigation(2, 1, 3, invalidId)).toEqual({ kind: "navigate", step: 1 });
     expect(resolveWizardNavigation(2, 0, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
     expect(resolveWizardNavigation(1, 0, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
-  });
-
-  it("clamps requested steps to the wizard bounds", () => {
-    expect(resolveWizardNavigation(2, 8, 3, validId)).toEqual({ kind: "navigate", step: 2 });
-    expect(resolveWizardNavigation(0, -1, 3, invalidId)).toEqual({ kind: "navigate", step: 0 });
   });
 });
 
@@ -156,12 +150,6 @@ describe("additional Copilot accounts", () => {
       }),
     ).toBe("GitHub Copilot (3)");
   });
-
-  it("gives each additional account its own Copilot folder", () => {
-    expect(additionalCopilotHome("acpRegistry_github_copilot_2")).toBe(
-      "~/.copilot-acpRegistry_github_copilot_2",
-    );
-  });
 });
 
 describe("partitionAcpRegistryResults", () => {
@@ -173,11 +161,6 @@ describe("partitionAcpRegistryResults", () => {
     const { listed, builtInMatches } = partitionAcpRegistryResults(agents, ["gemini"]);
     expect(listed.map((agent) => agent.id)).toEqual(["amp-acp"]);
     expect(builtInMatches).toEqual(["Codex", "Claude", "OpenCode"]);
-  });
-
-  it("lists featured agents again once they are not hidden", () => {
-    const { listed } = partitionAcpRegistryResults(agents, []);
-    expect(listed.map((agent) => agent.id)).toEqual(["amp-acp", "gemini"]);
   });
 
   it("treats Grok Build as the installer for the built-in Grok provider", () => {

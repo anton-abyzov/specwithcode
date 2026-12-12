@@ -16,6 +16,11 @@ import {
 } from "@specweave-studio/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import {
+  applySharedModelSetupPatch,
+  blockedSetupKeys,
+  followedSetupValues,
+} from "./sharedModelSetupPatch.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection } from "./model.ts";
@@ -375,7 +380,7 @@ function translateLegacyProjectOverridePatch(
 }
 
 /**
- * `patch` without the owner's Percy switch (1448 AC-15). The key is not part
+ * `patch` without the owner's Persi switch (1448 AC-15). The key is not part
  * of `ServerSettingsPatch`, so a decoded request never carries it; a patch
  * built another way (an agent's tool, a peer's settings, an untyped caller)
  * loses it here, before any merge. Only the server's own
@@ -389,11 +394,30 @@ export function withoutOwnerOnlySettings(patch: ServerSettingsPatch): ServerSett
   return rest;
 }
 
+/**
+ * `patch` without the model settings whose shared section it fails to update,
+ * and with the stored shared values for a section that follows again (1711).
+ */
+function withoutBlockedSetupKeys(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+): ServerSettingsPatch {
+  const blocked = blockedSetupKeys(current.sharedModelSetup, patch.sharedModelSetup);
+  const followed = followedSetupValues(current.sharedModelSetup, patch.sharedModelSetup);
+  if (blocked.length === 0 && Object.keys(followed).length === 0) return patch;
+  const next: Record<string, unknown> = { ...patch };
+  for (const key of blocked) delete next[key];
+  return { ...next, ...followed } as ServerSettingsPatch;
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
 ): ServerSettings {
-  const patch = translateLegacyProjectOverridePatch(current, withoutOwnerOnlySettings(rawPatch));
+  const patch = translateLegacyProjectOverridePatch(
+    current,
+    withoutBlockedSetupKeys(current, withoutOwnerOnlySettings(rawPatch)),
+  );
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     automaticGitFetchInterval,
@@ -544,6 +568,18 @@ export function applyServerSettingsPatch(
     // Policy replacement: deepMerge would keep a cleared class tier or exclusion.
     ...(patch.taskRouting !== undefined ? { taskRouting: patch.taskRouting } : {}),
     ...(patch.modelLanes !== undefined ? { modelLanes: patch.modelLanes } : {}),
+    ...(patch.sharedModelSetup !== undefined
+      ? {
+          sharedModelSetup: applySharedModelSetupPatch(
+            current.sharedModelSetup,
+            patch.sharedModelSetup,
+          ),
+        }
+      : {}),
+    // Model replacement: deepMerge would keep the old model's options on the new one.
+    ...(patch.advisor?.model !== undefined
+      ? { advisor: { ...next.advisor, model: patch.advisor.model } }
+      : {}),
     ...(patch.modelTiers !== undefined ? { modelTiers: patch.modelTiers } : {}),
     ...(patch.learnedModelPreferences !== undefined
       ? { learnedModelPreferences: patch.learnedModelPreferences }

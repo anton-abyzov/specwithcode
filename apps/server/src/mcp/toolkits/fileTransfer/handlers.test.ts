@@ -25,6 +25,7 @@ import * as RemoteWorkers from "../../../fleet/RemoteWorkers.ts";
 import * as WorkGrants from "../../../fleet/WorkGrants.ts";
 import { unscopedGrant, type WorkOrigin } from "../../../fleet/workGrantPolicy.ts";
 import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
+import { NARROW_CONVERSATION_TRANSFER_MESSAGE } from "../../../project/assistantAccess.ts";
 import * as ProjectActionRequests from "../../../project/ProjectActionRequests.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -60,12 +61,21 @@ interface Machine {
   readonly project: string;
 }
 
-const machineServices = (machine: Machine, worktreePath?: string, runtimeMode?: RuntimeMode) => {
+/** The caller is a narrow assistant's own conversation, or a worker it delegated. */
+type Narrow = "conversation" | "worker";
+
+const machineServices = (
+  machine: Machine,
+  worktreePath?: string,
+  runtimeMode?: RuntimeMode,
+  narrow?: Narrow,
+) => {
   const shell = {
     id: projectId,
     title: "project",
     workspaceRoot: machine.project,
-    workspaceSettings: { kind: "code" },
+    workspaceSettings:
+      narrow === undefined ? { kind: "code" } : { kind: "personal", narrowConversations: true },
   };
   return Layer.mergeAll(
     Layer.succeed(ServerConfig.ServerConfig, {
@@ -83,6 +93,16 @@ const machineServices = (machine: Machine, worktreePath?: string, runtimeMode?: 
           ...liveThreadShell(callerId, runtimeMode === undefined ? {} : { runtimeMode }),
           projectId,
           ...(worktreePath === undefined ? {} : { worktreePath }),
+          ...(narrow === "worker"
+            ? {
+                creationSource: "mcp" as const,
+                lineage: {
+                  rootThreadId: ThreadId.make("conversation"),
+                  parentThreadId: ThreadId.make("conversation"),
+                  relationshipToParent: "subagent" as const,
+                },
+              }
+            : {}),
         }),
     }),
   );
@@ -100,10 +120,11 @@ const toolkitFor = (
     readonly cards?: ProjectActionRequests.ProjectActionRequestInput[];
     readonly worktreePath?: string;
     readonly runtimeMode?: RuntimeMode;
+    readonly narrow?: Narrow;
   },
 ) => {
   const services = Layer.mergeAll(
-    machineServices(machine, input.worktreePath, input.runtimeMode),
+    machineServices(machine, input.worktreePath, input.runtimeMode, input.narrow),
     NodeServices.layer,
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("env"),
@@ -231,6 +252,29 @@ it.effect("lets the owner's machine's work get a file from the machine that sent
     })("studio_file_transfer", { machine: "m1", direction: "get", path: source });
     expect(result).toMatchObject({ status: "done", machine: "this machine" });
     expect(NodeFS.readFileSync(String(result.path), "utf8")).toBe("clip");
+  }),
+);
+
+it.effect("keeps a single-hop worker from moving files with the machine that sent it", () =>
+  Effect.gen(function* () {
+    const source = NodePath.join(remoteProject, "private.md");
+    NodeFS.writeFileSync(source, "kept there");
+    const seen: Array<Record<string, unknown>> = [];
+    const origin = {
+      coordinatorEnvironmentId: M1.environmentId,
+      path: [M1.environmentId],
+      hops: 1,
+      singleHop: true as const,
+    };
+    for (const direction of ["get", "send"]) {
+      const result = yield* caller({ origin, proxy: overTheFleet(seen) })("studio_file_transfer", {
+        machine: "m1",
+        direction,
+        path: direction === "get" ? source : NodePath.join(localProject, "a.bin"),
+      });
+      expect(result).toMatchObject({ code: "capability_denied" });
+    }
+    expect(seen).toEqual([]);
   }),
 );
 
@@ -379,18 +423,6 @@ it.effect("sends from a managed worktree, where threads really run", () =>
   }),
 );
 
-it.effect("names an older machine and how to fix it", () =>
-  Effect.gen(function* () {
-    const source = NodePath.join(localProject, "a.bin");
-    NodeFS.writeFileSync(source, "x");
-    const result = yield* caller({
-      proxy: () =>
-        Effect.fail(new OrchestratorMcpFailure({ code: "machine_unsupported", message: "old" })),
-    })("studio_file_transfer", { machine: "m1", direction: "send", path: source });
-    expect(String(result.message)).toContain("older SpecWithCode without file transfer");
-  }),
-);
-
 it.effect("shows the owner the file a link leads to, and refuses when it moves", () =>
   Effect.gen(function* () {
     const key = NodePath.join(localProject, "prod.pem");
@@ -469,6 +501,68 @@ it.effect("refuses a plain file outside the thread's folders", () =>
       path: source,
     });
     expect(String(result.message)).toContain("outside this thread's project");
+  }),
+);
+
+it.effect("lets a narrow assistant conversation fetch into the inbox, under the same checks", () =>
+  Effect.gen(function* () {
+    const inside = NodePath.join(remoteProject, "notes.txt");
+    NodeFS.writeFileSync(inside, "found there");
+    const get = { machine: "m1", direction: "get" };
+    const conversation = (over: Parameters<typeof caller>[0] = {}) =>
+      caller({ narrow: "conversation", ...over });
+    // An approved folder there: fetched into this machine's inbox.
+    const fetched = yield* conversation()("studio_file_transfer", { ...get, path: inside });
+    expect(fetched).toMatchObject({ status: "done", secret: false });
+    expect(String(fetched.path).startsWith(local)).toBe(true);
+    // Outside the approved folders there: the other machine still refuses.
+    const outside = NodePath.join(root, "elsewhere.txt");
+    NodeFS.writeFileSync(outside, "x");
+    const refused = yield* conversation()("studio_file_transfer", { ...get, path: outside }).pipe(
+      Effect.exit,
+    );
+    expect(String(refused)).toContain("is outside what M4 may reach on this machine");
+    // A secret still waits for the owner's card.
+    const secret = NodePath.join(remoteProject, ".env");
+    NodeFS.writeFileSync(secret, "A=PLAINTEXT");
+    const cards: ProjectActionRequests.ProjectActionRequestInput[] = [];
+    const asked = yield* conversation({ cards })("studio_file_transfer", { ...get, path: secret });
+    expect(asked).toMatchObject({ status: "awaiting_user" });
+    expect(cards[0]?.secretTransfer).toMatchObject({ direction: "get", path: secret });
+  }),
+);
+
+it.effect("keeps a narrow assistant from sending files or choosing where one lands", () =>
+  Effect.gen(function* () {
+    const here = NodePath.join(localProject, "a.bin");
+    NodeFS.writeFileSync(here, "x");
+    const there = NodePath.join(remoteProject, "b.bin");
+    NodeFS.writeFileSync(there, "y");
+    const denied = (result: Record<string, unknown>) => {
+      expect(result).toMatchObject({ code: "capability_denied" });
+      expect(String(result.message)).toContain(NARROW_CONVERSATION_TRANSFER_MESSAGE);
+    };
+    const conversation = caller({ narrow: "conversation" });
+    denied(
+      yield* conversation("studio_file_transfer", { machine: "m1", direction: "send", path: here }),
+    );
+    denied(
+      yield* conversation("studio_file_transfer", {
+        machine: "m1",
+        direction: "get",
+        path: there,
+        destinationPath: NodePath.join(localProject, "b.bin"),
+      }),
+    );
+    // Its delegated worker holds a shell, so it moves no files at all.
+    denied(
+      yield* caller({ narrow: "worker" })("studio_file_transfer", {
+        machine: "m1",
+        direction: "get",
+        path: there,
+      }),
+    );
+    expect(NodeFS.existsSync(NodePath.join(localProject, "b.bin"))).toBe(false);
   }),
 );
 

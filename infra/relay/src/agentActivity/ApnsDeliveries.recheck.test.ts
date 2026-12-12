@@ -72,7 +72,7 @@ const target: LiveActivities.TargetRow = {
 const completedAt = "1970-01-01T00:00:01.000Z";
 
 const completed: RelayAgentActivityAggregateState = {
-  title: "SpecWithCode",
+  title: "Persi",
   subtitle: "Agent work in progress",
   activeCount: 0,
   updatedAt: completedAt,
@@ -96,6 +96,8 @@ const failingRows = AgentActivityRows.AgentActivityRows.of({
   upsert: () => Effect.void,
   remove: () => Effect.void,
   pruneTerminal: () => Effect.void,
+  get: () => Effect.succeed(null),
+  listLinkedForUser: () => Effect.succeed([]),
   listForUser: ({ userId }) =>
     Effect.fail(
       new AgentActivityRows.AgentActivityRowListPersistenceError({ userId, cause: "down" }),

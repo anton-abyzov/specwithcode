@@ -2,7 +2,7 @@ import {
   type CardAnswerPresence,
   type CardAnswerProvenance,
   isPersonOnlyQuestionCard,
-  isPersonOnlyQuestionDecline,
+  personOnlyAnswersAccept,
   type OrchestrationV2TurnItem,
 } from "@specweave-studio/contracts";
 import {
@@ -37,7 +37,7 @@ export const CARD_ANSWER_LINE_PHRASES = [
   "Answered by code on {machine}",
   "Answered by code on another machine",
   "Answered by code",
-  "Answer this over SpecWithCode Connect or in {machine}'s own app.",
+  "Answer this over Persi Connect or in {machine}'s own app.",
 ] as const;
 
 /** Routes that only another machine's credential takes (AC-02): never this machine. */
@@ -239,7 +239,7 @@ export function isAcceptDecision(decision: string): boolean {
 
 /** What a person-only card says before the press on a fleet-paired tailnet window (AC-06). */
 export function personOnlyTailnetNote(tx: TranslatePhrase, machine: string): string {
-  return tx("Answer this over SpecWithCode Connect or in {machine}'s own app.", { machine });
+  return tx("Answer this over Persi Connect or in {machine}'s own app.", { machine });
 }
 
 /**
@@ -258,9 +258,7 @@ export function personOnlyAnswerRefusal(input: {
   readonly answers: Readonly<Record<string, unknown>>;
 }): string | null {
   if (input.blockedOn === null || !isPersonOnlyQuestionCard(input.requestId)) return null;
-  const values = Object.values(input.answers).flatMap((value) =>
-    Array.isArray(value) ? value : [value],
-  );
-  const accepts = values.some((value) => !isPersonOnlyQuestionDecline(input.requestId, value));
-  return accepts ? personOnlyTailnetNote(input.tx, input.blockedOn) : null;
+  return personOnlyAnswersAccept(input.requestId, input.answers)
+    ? personOnlyTailnetNote(input.tx, input.blockedOn)
+    : null;
 }

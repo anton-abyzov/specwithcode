@@ -102,6 +102,7 @@ function makeCodexMaintenanceResolver(sharedHomePath: string) {
       args: ["update"],
       isCommandPath: isCodexStandaloneCommandPath,
       env: { CODEX_HOME: sharedHomePath },
+      fallback: false,
     },
   });
 }
@@ -158,13 +159,19 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
       const processEnv = mergeNativeSubscriptionEnvironment(environment, process.env, "codex");
       const homeLayout = yield* resolveCodexHomeLayout(config);
       const continuationIdentity = codexContinuationIdentity(homeLayout);
-      const stampIdentity = withInstanceIdentity({
+      const withIdentity = withInstanceIdentity({
         instanceId,
         driverKind: DRIVER_KIND,
         displayName,
         accentColor,
         continuationGroupKey: continuationIdentity.continuationKey,
       });
+      // Codex keeps this sign-in in its own home (`codex login` / `codex logout`),
+      // which the app does not run, so the row says where to change it.
+      const stampIdentity: typeof withIdentity = (snapshot) => {
+        const stamped = withIdentity(snapshot);
+        return { ...stamped, auth: { ...stamped.auth, signOut: "external" } };
+      };
       yield* materializeCodexShadowHome(homeLayout).pipe(
         Effect.mapError(
           (cause) =>

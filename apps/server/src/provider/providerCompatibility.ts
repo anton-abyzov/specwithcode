@@ -63,7 +63,8 @@ export function resolveProviderCompatibility(
   studioCodeVersion = packageJson.version,
 ): ServerProviderCompatibilityAdvisory | undefined {
   const policy = policies?.find(
-    (entry) => entry.driver === driver && satisfiesSemverRange(studioCodeVersion, entry.studioCodeRange),
+    (entry) =>
+      entry.driver === driver && satisfiesSemverRange(studioCodeVersion, entry.studioCodeRange),
   );
   if (!policy) return undefined;
   const unprefixed = version?.replace(/^v/, "");
@@ -82,11 +83,11 @@ export function resolveProviderCompatibility(
       : "unknown";
   const message =
     status === "broken"
-      ? "This provider version is known to be incompatible with this SpecWithCode release."
+      ? "This provider version is known to be incompatible with this Persi release."
       : status === "unsupported"
-        ? "This provider version is outside the supported range for this SpecWithCode release."
+        ? "This provider version is outside the supported range for this Persi release."
         : status === "graceful"
-          ? "This provider version has limited compatibility with this SpecWithCode release."
+          ? "This provider version has limited compatibility with this Persi release."
           : null;
   const recommendedVersion = policy.recommendedVersion ?? null;
   const recommendedRange = policy.recommendedRange ?? null;

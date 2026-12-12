@@ -230,6 +230,10 @@ export function ProjectRoutines({
       ))}
     </ul>
   );
+  // The personal assistant offers every template; any other project offers the ones made for it.
+  const templates = personal
+    ? ROUTINE_TEMPLATES
+    : ROUTINE_TEMPLATES.filter((entry) => entry.everyProject === true);
   return (
     <section className="project-settings-section sws-routines" aria-labelledby={headingId}>
       <header className="sws-routines-head">
@@ -323,7 +327,7 @@ export function ProjectRoutines({
           {rows(hereTasks, here)}
         </div>
       ) : null}
-      {personal && canOperate ? (
+      {canOperate && templates.length > 0 ? (
         <div className="sws-routine-templates">
           <h3>Start from a template</h3>
           {template ? (
@@ -340,7 +344,7 @@ export function ProjectRoutines({
             />
           ) : (
             <ul>
-              {ROUTINE_TEMPLATES.map((entry) => (
+              {templates.map((entry) => (
                 <li key={entry.id}>
                   <button
                     type="button"

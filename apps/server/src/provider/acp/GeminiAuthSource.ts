@@ -116,5 +116,11 @@ export function withGeminiAuthSource(
   source: GeminiAuthSource,
 ): ServerProvider {
   const label = geminiAuthSourceLabel(source);
-  return label === null ? provider : { ...provider, auth: { ...provider.auth, label } };
+  // The method id too, so the account row and Change account know which one runs.
+  return label === null
+    ? provider
+    : {
+        ...provider,
+        auth: { ...provider.auth, label, ...(source.method ? { type: source.method } : {}) },
+      };
 }

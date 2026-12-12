@@ -1,20 +1,20 @@
 # Source control
 
-SpecWithCode integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, and Azure DevOps to clone and publish
+Persi integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, and Azure DevOps to clone and publish
 repositories, create pull requests, and review changes.
 
 ## Connect an account
 
-Install Git and configure authentication on the machine running your SpecWithCode server. For a remote
-environment, do this on the remote machine. After signing in, open **Settings → Source Control**
+Install Git and configure authentication on the machine running your Persi server. For a remote
+environment, do this on the remote machine. After signing in, open **Settings → Projects → Source Control**
 and choose **Rescan**.
 
 ### GitHub
 
-SpecWithCode talks to GitHub's API directly and only needs a token. Any of these works, in this
+Persi talks to GitHub's API directly and only needs a token. Any of these works, in this
 order of precedence:
 
-1. A token saved in **Settings → Source Control → GitHub**. It is kept in the server's secret
+1. A token saved in **Settings → Projects → Source Control → GitHub**. It is kept in the server's secret
    store, and works without the GitHub CLI.
 2. `GH_TOKEN` (`GH_ENTERPRISE_TOKEN` with `GH_HOST` for GitHub Enterprise Server) in the
    server's environment.
@@ -27,14 +27,14 @@ over that choice; a host turned off stays off either way.
 #### Another machine's GitHub sign-in
 
 On a machine you added, the GitHub card shows what it already uses: a saved token, a token
-variable, or `gh` and its accounts. A machine with a working login keeps it, and SpecWithCode
+variable, or `gh` and its accounts. A machine with a working login keeps it, and Persi
 never switches, logs out or replaces `gh`'s accounts there.
 
 With no login yet, **Use this Mac's GitHub sign-in** copies this machine's token (a saved one
 first, then `gh auth token`) to that machine over Tailscale only; a machine reached only
-through SpecWithCode Connect cannot receive one. A short confirmation names the account, its
+through Persi Connect cannot receive one. A short confirmation names the account, its
 scopes and expiry. The copy is stored only in that machine's secret store as its saved token,
-so it wins over `GH_TOKEN` and `gh` there. Agents, terminals and git that SpecWithCode starts
+so it wins over `GH_TOKEN` and `gh` there. Agents, terminals and git that Persi starts
 on that machine get it as `GH_TOKEN` and `GITHUB_TOKEN` and as a per-process git credential
 for `https://github.com`, so they can clone, push and open pull requests. A process whose
 environment already sets `GH_TOKEN` or `GITHUB_TOKEN` (for example in a provider instance's
@@ -53,18 +53,18 @@ machine that uses it.
 **Sign in with a code instead** runs `gh auth login` on that machine and shows its one-time
 code here. It is offered only while `gh` there holds no github.com login.
 
-In **Settings → Source Control → GitHub**, **When adding a machine, copy this machine's GitHub
+In **Settings → Projects → Source Control → GitHub**, **When adding a machine, copy this machine's GitHub
 sign-in** (on by default) makes the copy the first choice, and **Ask before copying** controls
 the confirmation.
 
 ### Forgejo and Gitea
 
 Install [Forgejo CLI (`fj`)](https://codeberg.org/forgejo-contrib/forgejo-cli) or
-[Gitea CLI (`tea`)](https://gitea.com/gitea/tea) 0.16 or later on your SpecWithCode server.
+[Gitea CLI (`tea`)](https://gitea.com/gitea/tea) 0.16 or later on your Persi server.
 Sign in with `fj --host https://your-server auth add-token` or `tea login add`.
 Repeat for each server you use, including Codeberg.
 
-SpecWithCode prefers a matching `fj` login and falls back to `tea` when `fj` is unavailable
+Persi prefers a matching `fj` login and falls back to `tea` when `fj` is unavailable
 or has no login for that server. Once an account is selected, failed actions stay on that
 account. Settings shows the detected CLI. Forgejo and Gitea share one integration entry.
 Servers hosted under a URL subpath, such as `https://example.com/forgejo`, use `tea` because
@@ -87,7 +87,7 @@ glab auth login
 
 ### Bitbucket
 
-Open **Settings → Source Control**, expand **Bitbucket**, and choose how to sign in:
+Open **Settings → Projects → Source Control**, expand **Bitbucket**, and choose how to sign in:
 
 - **Access token**: a token created for one repository, project, or workspace. It can only reach
   what it was created for.
@@ -100,7 +100,7 @@ method. Credentials are saved on the environment's server, so select a remote en
 configure it. Saved tokens can't be viewed again; enter a new one to replace it, or choose
 **Remove**.
 
-If no credentials are saved, SpecWithCode falls back to these variables in the server's environment.
+If no credentials are saved, Persi falls back to these variables in the server's environment.
 Restart the server after changing them:
 
 ```bash
@@ -122,8 +122,8 @@ az login
 ## Start, clone, or publish a project
 
 To start from nothing, choose **New project** in the command palette (`Cmd/Ctrl+K`), or
-**New project** under **Add Project** on any client, and type a name. SpecWithCode makes a Git
-repository in `~/.specweave-studio/projects` (the `projects` folder of your SpecWithCode data directory) with a README,
+**New project** under **Add Project** on any client, and type a name. Persi makes a Git
+repository in `~/.specweave-studio/projects` (the `projects` folder of your Persi data directory) with a README,
 an icon, and a first commit, then opens a new thread in it. The folder is named after the project,
 like `pinball-stats` for "Pinball Stats". Turn on **Create private repository on GitHub** to also
 publish it. If Git has no name or email on that machine, the project is created without the
@@ -141,10 +141,10 @@ make your first commit before pushing.
 
 ## Create a pull request
 
-Use a thread's Git actions to commit, push, and create a pull request. SpecWithCode can generate commit
+Use a thread's Git actions to commit, push, and create a pull request. Persi can generate commit
 messages, review titles, and descriptions from your changes.
 
-Choose the writing style and model in **Settings → Source Control**. **Repository conventions**
+Choose the writing style and model in **Settings → Projects → Source Control**. **Repository conventions**
 uses the project's instructions and recent commit subjects.
 
 ## Review and merge
@@ -153,7 +153,7 @@ Open **Pull requests** to review changes and comments, request reviewers, check 
 or merge. You can edit review titles and descriptions and your own comments where the host allows it.
 GitLab calls these merge requests.
 
-Enable **Remove agent credits when merging** in Settings → Source Control to remove recognized
+Enable **Remove agent credits when merging** in Settings → Projects → Source Control to remove recognized
 agent co-author and generated-by lines from GitHub merge and squash commit messages. Human
 co-authors stay credited. The setting is off by default and projects can override it. It also
 applies to auto-merge, but not merge queues or native stack merges. Original commits keep their
@@ -191,10 +191,10 @@ Tick a file off in the **Code** tab once you have read it and it collapses; the 
 running count. A tick belongs to the pull request rather than to a commit, so scoping the tab to a
 single commit keeps them. A file pushed to after you cleared it comes back marked **Changed**.
 
-On GitHub these are GitHub's own viewed marks, so a review carries between SpecWithCode and github.com
-in either direction. Forgejo, GitLab, Bitbucket, and Azure DevOps expose no record SpecWithCode can read, so the
+On GitHub these are GitHub's own viewed marks, so a review carries between Persi and github.com
+in either direction. Forgejo, GitLab, Bitbucket, and Azure DevOps expose no record Persi can read, so the
 server you are connected to keeps them instead: they follow you across the apps connected to that
-server, but the host's own site will not show them, and the count reads **viewed in SpecWithCode**.
+server, but the host's own site will not show them, and the count reads **viewed in Persi**.
 
 The **Code** tab is a web and desktop surface. The mobile app reports a pull request's status but
 does not show its diff, so marks are made and read on web and desktop.
@@ -202,9 +202,9 @@ does not show its diff, so marks are made and read on web and desktop.
 ## Troubleshooting
 
 - **Not authenticated:** run the provider's login command on the server, then rescan. For Bitbucket,
-  check the credentials saved in Settings → Source Control, or confirm the running server received
+  check the credentials saved in Settings → Projects → Source Control, or confirm the running server received
   the environment variables.
-- **GitHub sign-in cannot be verified:** update GitHub CLI to at least 2.81.0, or save a token in Settings → Source Control.
+- **GitHub sign-in cannot be verified:** update GitHub CLI to at least 2.81.0, or save a token in Settings → Projects → Source Control.
 - **Push fails despite a connected account:** check the Git remote's credentials. SSH and HTTPS
   remotes can require separate setup from the hosting provider's API access.
 - **A review cannot load:** open it on the host website while resolving connectivity, permissions,

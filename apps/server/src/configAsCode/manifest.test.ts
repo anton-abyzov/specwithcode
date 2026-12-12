@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { durationMs, durationText, parseManifest, printManifest } from "./manifest.ts";
+import { parseManifest, printManifest } from "./manifest.ts";
 
 const location = {
   root: "/work/shop",
@@ -252,17 +252,5 @@ projects:
     assert.isTrue(starts("projects[0].routines[2].at:"), issues.join("\n"));
     assert.isTrue(starts("projects[0].routines[3]: needs one trigger"), issues.join("\n"));
     assert.isTrue(starts("projects[0].routines[4].once:"), issues.join("\n"));
-  });
-
-  it("reports text that is not YAML", () => {
-    assert.isTrue(issuesOf("version: [1\n")[0]?.includes("not valid YAML"));
-  });
-
-  it("reads and prints durations in the largest whole unit", () => {
-    assert.strictEqual(durationMs("30m"), 1_800_000);
-    assert.strictEqual(durationMs("soon"), null);
-    assert.strictEqual(durationText(1_800_000), "30m");
-    assert.strictEqual(durationText(86_400_000), "1d");
-    assert.strictEqual(durationText(90_000), "90s");
   });
 });

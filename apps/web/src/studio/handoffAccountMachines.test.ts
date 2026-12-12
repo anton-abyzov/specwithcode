@@ -82,7 +82,7 @@ describe("handoffAccountMachines", () => {
       fleet: [connectOnly("m5")],
       sourceFleet: null,
       states: new Map<string, AccountAutoConnectState>([
-        ["m5", { phase: "failed", reason: "Could not connect over SpecWithCode Connect." }],
+        ["m5", { phase: "failed", reason: "Could not connect over Persi Connect." }],
       ]),
     });
     expect(result.fallback.map((machine) => machine.environmentId)).toEqual(["m5"]);
@@ -113,13 +113,13 @@ describe("handoffAccountMachines", () => {
     expect(result.notAllowed.map((machine) => machine.environmentId)).toEqual(["m5"]);
   });
 
-  it("offers no Connect while SpecWithCode Connect cannot be reached", () => {
+  it("offers no Connect while Persi Connect cannot be reached", () => {
     const [row] = handoffAccountMachines({
       ...base,
       discovered: [found("m5", "M5")],
       fleet: [connectOnly("m5")],
       states: new Map<string, AccountAutoConnectState>([
-        ["m5", { phase: "held", reason: "SpecWithCode Connect cannot be reached right now." }],
+        ["m5", { phase: "held", reason: "Persi Connect cannot be reached right now." }],
       ]),
     }).fallback;
     expect(row?.canConnect).toBe(false);
@@ -162,17 +162,6 @@ describe("handoffAccountMachines", () => {
         fleetPairingSettled: (id) => id === "m1",
       }).fallback.map((machine) => machine.reason),
     ).toEqual([NOT_CONNECTED_REASON]);
-  });
-
-  it("names an account machine that has not allowed this one yet, by its nickname", () => {
-    expect(
-      handoffAccountMachines({
-        ...base,
-        discovered: [found("m7", "Anton M7")],
-        fleet: [],
-        name: (id, label) => (id === "m7" ? "m7" : label),
-      }).notAllowed,
-    ).toEqual([{ environmentId: "m7", label: "m7", answering: true }]);
   });
 });
 

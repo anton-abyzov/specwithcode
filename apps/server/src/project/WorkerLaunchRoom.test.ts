@@ -10,9 +10,9 @@ import {
 } from "@specweave-studio/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-
 import * as Layer from "effect/Layer";
 
+import { UnopenableHolds } from "../orchestration-v2/UnopenableHolds.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { workerLaunchWithRoom } from "./WorkerLaunchRoom.ts";
@@ -73,6 +73,19 @@ const launch = (env: Record<string, string>) =>
 it.effect("names no stand-in while the worker model has room", () =>
   Effect.gen(function* () {
     expect(yield* launch({})).toEqual({ selection: preferred, fallbackFrom: null });
+  }),
+);
+
+it.effect("moves a worker off a preferred account that failed to open", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const result = yield* launch({}).pipe(
+      Effect.provideService(UnopenableHolds, {
+        get: Effect.succeed(new Map([[preferred.instanceId, now]])),
+        set: () => Effect.void,
+      }),
+    );
+    expect(result).toEqual({ selection: coordinator, fallbackFrom: preferred });
   }),
 );
 

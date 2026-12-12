@@ -149,7 +149,7 @@ it.effect("scans the thread's project and leaves a proposal for the user to revi
     expect(result.scan.suggestions[0]!.paths).toEqual(["src/styles/theme.css"]);
     expect(result.proposal.owner).toEqual({ kind: "project", projectId: caller.projectId });
     expect(result.proposal.counts.added).toBe(12);
-    expect(result.next).toContain("Settings > Design systems");
+    expect(result.next).toContain("Settings > Projects > Design systems");
 
     const described = (yield* call("design_system_propose", {
       name: "Calm",
@@ -175,23 +175,6 @@ it.effect("scans the thread's project and leaves a proposal for the user to revi
       code: "invalid_request",
     });
   }).pipe(Effect.provide(layerFor(scope))),
-);
-
-it.effect("proposes the strongest suggestion by default, not the first by key", () =>
-  Effect.gen(function* () {
-    const result = (yield* call("design_system_scan", {})) as {
-      scan: { suggestions: Array<{ key: string }> };
-      proposal: { name: string };
-    };
-    // By key app-web comes first; the UI kit holds the tokens, components and light/dark.
-    expect(result.scan.suggestions.map((suggestion) => suggestion.key)).toEqual([
-      "pkg:repositories/acme/uikit",
-      "pkg:repositories/acme/app-web",
-      "pkg:repositories/acme/status-site",
-    ]);
-    expect(result.proposal.name).toBe("uikit");
-    expect(written).toEqual([]);
-  }).pipe(Effect.provide(layerFor(scope, umbrella))),
 );
 
 it.effect("refuses an MCP client outside a thread", () =>

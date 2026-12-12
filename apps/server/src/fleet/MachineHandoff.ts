@@ -579,7 +579,7 @@ const make = Effect.gen(function* () {
     Effect.repeat(Schedule.spaced("1 hour")),
     Effect.forkScoped,
   );
-  // Both addresses of this machine; destinations pull over SpecWithCode Connect first, the tailnet as fallback.
+  // Both addresses of this machine; destinations pull over Persi Connect first, the tailnet as fallback.
   const sourceAddressesNow = Effect.gen(function* () {
     const endpoints = Option.isSome(directEndpoints) ? yield* directEndpoints.value.resolve() : [];
     const connectOrigin = Option.isSome(secretStore)

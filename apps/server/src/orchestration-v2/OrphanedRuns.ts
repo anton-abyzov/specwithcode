@@ -67,7 +67,7 @@ export const ORPHANED_RUN_MESSAGES: Record<OrphanedRunKind, string> = {
   session_ended:
     "The provider session ended before this turn finished, so it was closed. Send a message to continue.",
   unobserved:
-    "SpecWithCode stopped receiving updates from the provider for this turn, so it was closed. Send a message to continue.",
+    "Persi stopped receiving updates from the provider for this turn, so it was closed. Send a message to continue.",
   live_silent: LIVE_SILENT_RUN_REASON,
 };
 

@@ -98,7 +98,7 @@ it.effect("gives new projects Use worktrees from Settings, never changing existi
     yield* service.create({
       commandId: CommandId.make("assistant:aide"),
       projectId: ProjectId.make("project:aide"),
-      title: "Percy",
+      title: "Persi",
       kind: "personal",
       workspaceRoot: "/fixtures/example-household/aide",
     });
@@ -156,7 +156,7 @@ it.effect("starts new projects on the model tracks, never one that names its mod
     yield* service.create({
       commandId: CommandId.make("assistant:percy"),
       projectId: ProjectId.make("project:percy"),
-      title: "Percy",
+      title: "Persi",
       kind: "personal",
       workspaceRoot: "/fixtures/example-household/percy",
     });

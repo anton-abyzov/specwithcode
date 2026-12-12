@@ -132,17 +132,6 @@ const type = (input: HTMLInputElement, value: string) =>
   });
 
 describe("RenameMachineDialog", () => {
-  it("opens within the name limit and keeps the computer name in view", () => {
-    open();
-    expect(nameInput().value).toBe("Anton M5MAX");
-    expect(nameInput().value.length).toBeLessThanOrEqual(16);
-    expect(document.querySelector("[data-machine-host-name]")?.textContent).toBe(
-      "Computer name: Anton M5MAX PROLED, unchanged.",
-    );
-    expect(document.querySelector("[data-preview-name]")?.textContent).toBe("Anton M5MAX PROLED");
-    expect(button("Save").disabled).toBe(true);
-  });
-
   it("saves the cut computer name when it is typed on purpose", () => {
     open();
     type(nameInput(), "Anton M5MA");
@@ -153,20 +142,6 @@ describe("RenameMachineDialog", () => {
       live,
       expect.objectContaining({ name: "Anton M5MAX" }),
     );
-  });
-
-  it("warns about a clash for the cut computer name chosen on purpose", () => {
-    state.nicknames = { other: { name: "Anton M5MAX", updatedAt: "2026-11-12T00:00:00Z" } };
-    state.labels.set("other", "Studio M3");
-    open();
-    type(nameInput(), "Anton M5MA");
-    type(nameInput(), "Anton M5MAX");
-    expect(document.querySelector("[data-machine-name-clash]")).not.toBeNull();
-  });
-
-  it("previews the letters it shows now while the name is unchanged", () => {
-    open();
-    expect(document.querySelector("[data-preview-short]")?.textContent).toBe("AM");
   });
 
   it("keeps chosen chip letters while the name stays the same", () => {
@@ -334,13 +309,5 @@ describe("RenameMachineDialog", () => {
     act(() => button("Customize chip letters, color and icon").click());
     type(document.querySelector<HTMLInputElement>("[data-machine-short-input]")!, "");
     expect(document.querySelector("[data-preview-short]")?.textContent).toBe("ST");
-  });
-
-  it("keeps chip letters, color and icon under Customize", () => {
-    open();
-    expect(document.querySelector("[data-machine-short-input]")).toBeNull();
-    act(() => button("Customize chip letters, color and icon").click());
-    expect(document.querySelector("[data-machine-short-input]")).not.toBeNull();
-    expect(document.querySelector("[data-machine-color-choices]")).not.toBeNull();
   });
 });

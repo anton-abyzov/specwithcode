@@ -30,7 +30,6 @@ import {
   serviceInstallRequestRecord,
   withAgentStartFailure,
   selectAgentScriptPath,
-  serviceAgentLabel,
   toServiceUpdateState,
   effectiveUpdatePreferences,
 } from "./studioServiceUpdates.ts";
@@ -848,19 +847,6 @@ describe("studioServiceUpdates", () => {
     });
   });
 
-  it("reports the agent's write time", () => {
-    const installation = { identity: "m4", studioHome: Path.join(ROOT, "m4"), version: "0.1.4" };
-    expect(
-      toServiceUpdateState({
-        installation,
-        stateText: JSON.stringify({
-          status: "waiting-for-quiet",
-          updatedAt: "2026-10-12T20:08:31.123456+00:00",
-        }),
-      }).updatedAt,
-    ).toBe("2026-10-12T20:08:31.123456+00:00");
-  });
-
   describe("the pending install request every window follows", () => {
     const installation = { identity: "m4", studioHome: Path.join(ROOT, "m4"), version: "0.1.4" };
     const at = "2026-10-20T04:07:30.000Z";
@@ -1075,9 +1061,6 @@ describe("studioServiceUpdates", () => {
     });
   });
 
-  it("names the agent's launchd job after the service", () => {
-    expect(serviceAgentLabel("m4")).toBe("com.specweave.studio.m4.updater");
-  });
   describe("refreshThenRunAgent", () => {
     const recorder = (ensureAgent: () => Promise<void>) => {
       const calls: string[] = [];

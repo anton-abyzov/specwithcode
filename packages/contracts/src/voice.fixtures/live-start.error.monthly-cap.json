@@ -1,0 +1,6 @@
+{
+  "_tag": "VoiceConverseError",
+  "reason": "monthly-cap",
+  "message": "Persi's live voice reached this month's spend limit. The built-in voice still works.",
+  "fallback": "builtin"
+}

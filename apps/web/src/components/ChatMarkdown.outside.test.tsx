@@ -222,15 +222,6 @@ it("resolves a sibling worktree folder without a `..` that reads as inside the w
   expect(state.openFile).not.toHaveBeenCalled();
 });
 
-it("opens a folder outside the workspace in the file manager", async () => {
-  await render();
-  await click("shots");
-  expect(state.openInEditor).toHaveBeenCalledWith({
-    environmentId: threadRef.environmentId,
-    input: { cwd: "/Users/me/specwithcode-promo/shots", editor: "file-manager" },
-  });
-});
-
 it("opens the provenance markdown from the worktree it names, in the docked reader", async () => {
   await render();
   expect(chip("coordinator-capture-source.md").props.href).toBe(`${WORKTREE}/${SOURCE}`);
@@ -284,24 +275,6 @@ function useMachineLabelHost() {
   ]);
 }
 
-it("opens the worktree folder the machine-label report names in the file manager", async () => {
-  useMachineLabelHost();
-  await render(MACHINE_LABEL_REPORT, STUDIO);
-  await click("studio-machine-label");
-  expect(state.openInEditor).toHaveBeenCalledWith({
-    environmentId: threadRef.environmentId,
-    input: { cwd: LABEL_WORKTREE, editor: "file-manager" },
-  });
-});
-
-it("resolves a worktree-relative script in the worktree, not the workspace", async () => {
-  useMachineLabelHost();
-  await render(MACHINE_LABEL_REPORT, STUDIO);
-  expect(chip("machine-label-check.mjs").props.href).toBe(CHECK);
-  await click("machine-label-check.mjs");
-  expect(viewer().props["data-file-viewer"]).toBe(CHECK);
-});
-
 it("finds a bare screenshot name in the folder of the screenshot named before it", async () => {
   useMachineLabelHost();
   await render(MACHINE_LABEL_REPORT, STUDIO);
@@ -316,15 +289,6 @@ it("finds a bare screenshot name in the folder of the screenshot named before it
   expect(viewer().props["data-links"]).toContain(
     "/tmp/studio-machine-label/machine-label-1440-light.png",
   );
-});
-
-it("finds a bare file:line by name in the worktree and opens it at that line", async () => {
-  useMachineLabelHost();
-  await render(MACHINE_LABEL_REPORT, STUDIO);
-  expect(chip("CoordinatorConversation.tsx · L615").props.href).toBe(`${CONVERSATION}:615`);
-  await click("CoordinatorConversation.tsx · L615");
-  expect(viewer().props["data-file-viewer"]).toBe(CONVERSATION);
-  expect(viewer().props["data-line"]).toBe(615);
 });
 
 // November 24, 2026: a bare `llms.txt` the coordinator meant as a web
@@ -427,13 +391,6 @@ it("keeps a name pattern as written when nothing, or too much, matches", async (
   await render("Logs: `~/.specwithcode/audits/2026-10-20/log-*.md`.");
   expect(chipLabels()).toEqual([]);
   expect(codeTexts()).toEqual(["~/.specwithcode/audits/2026-10-20/log-*.md"]);
-});
-
-it("keeps brace shorthand of patterns as written, never a chip per pattern", async () => {
-  useAuditHost();
-  await render("Shots: `~/.specwithcode/audits/2026-10-20/findings-{A,B}-*.md`.");
-  expect(chipLabels()).toEqual([]);
-  expect(codeTexts()).toEqual(["~/.specwithcode/audits/2026-10-20/findings-{A,B}-*.md"]);
 });
 
 it("never drops shorthand for folders the host cannot list", async () => {

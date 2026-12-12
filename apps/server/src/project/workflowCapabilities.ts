@@ -101,6 +101,16 @@ export const readWorkflowDeclaration = Effect.fn("workflow.readDeclaration")(fun
       } satisfies WorkflowDeclaration);
 });
 
+function resolveWorkflowSkillPath(
+  path: Path.Path,
+  workspaceRoot: string,
+  skillPath: string,
+): string {
+  return path.isAbsolute(skillPath) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(skillPath)
+    ? skillPath
+    : path.resolve(workspaceRoot, skillPath);
+}
+
 /** PATH lookup only. No binary is launched; relative/empty PATH entries resolve only against the execution workspace. */
 export const checkWorkflow = Effect.fn("workflow.check")(function* (input: {
   skill: Pick<ServerProviderSkill, "path" | "enabled">;
@@ -109,15 +119,13 @@ export const checkWorkflow = Effect.fn("workflow.check")(function* (input: {
   executionPath?: string | undefined;
   platform?: string | undefined;
   discoveredAt?: string | undefined;
+  declaration?: WorkflowDeclaration | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const now = yield* Clock.currentTimeMillis;
-  const skillPath =
-    path.isAbsolute(input.skill.path) || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(input.skill.path)
-      ? input.skill.path
-      : path.resolve(input.scope.workspaceRoot, input.skill.path);
-  const declaration = yield* readWorkflowDeclaration(skillPath);
+  const skillPath = resolveWorkflowSkillPath(path, input.scope.workspaceRoot, input.skill.path);
+  const declaration = input.declaration ?? (yield* readWorkflowDeclaration(skillPath));
   const platform = input.platform ?? process.platform;
   const binaries = new Map<string, CapabilityState>();
   const required = declaration.state === "declared" ? (declaration.requires.binaries ?? []) : [];
@@ -207,12 +215,28 @@ export const annotateWorkflowSkills = Effect.fn("workflow.annotateSkills")(funct
   scope: WorkflowCapabilityScope;
   executionPath?: string | undefined;
 }) {
+  const path = yield* Path.Path;
   return yield* Effect.forEach(
     input.skills,
     (skill) =>
-      checkWorkflow({ skill, scope: input.scope, executionPath: input.executionPath }).pipe(
-        Effect.map((workflow) => ({ ...skill, workflow })),
-      ),
+      Effect.gen(function* () {
+        const skillPath = resolveWorkflowSkillPath(path, input.scope.workspaceRoot, skill.path);
+        const declaration = yield* readWorkflowDeclaration(skillPath);
+        if (declaration.state === "undeclared") {
+          if (skill.workflow === undefined) return skill;
+          const { workflow: _workflow, ...rest } = skill;
+          const withoutWorkflow: ServerProviderSkill = rest;
+          return withoutWorkflow;
+        }
+        const workflow = yield* checkWorkflow({
+          skill,
+          scope: input.scope,
+          executionPath: input.executionPath,
+          declaration,
+        });
+        const annotatedSkill: ServerProviderSkill = { ...skill, workflow };
+        return annotatedSkill;
+      }),
     { concurrency: 8 },
   );
 });

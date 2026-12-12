@@ -173,7 +173,7 @@ describe("catalog chunks", () => {
       expect(i18n.getLocale()).toBe("en");
       expect(document.documentElement.lang).toBe("en");
       expect(i18n.isLocaleCatalogLoaded("fr")).toBe(false);
-      expect(i18n.t("wizard.title")).toBe("Set up SpecWithCode");
+      expect(i18n.t("wizard.title")).toBe("Set up Persi");
     } finally {
       vi.doUnmock("./phrases/fr");
     }

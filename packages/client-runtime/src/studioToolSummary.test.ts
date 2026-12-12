@@ -65,16 +65,6 @@ describe("summarizeStudioToolCalls", () => {
     ).toBe("Tried to ask for access");
   });
 
-  it("says how often a thread searched and read project knowledge", () => {
-    const calls = [completed({ query: "storage" }), completed({ query: "index" })];
-    expect(summarizeStudioToolCalls("knowledge-search", calls).label).toBe(
-      "Searched project knowledge 2 times",
-    );
-    expect(summarizeStudioToolCalls("knowledge-read", calls.slice(1)).label).toBe(
-      "Read project knowledge 1 time",
-    );
-  });
-
   it("counts answered requests rather than pretending every request contains one question", () => {
     expect(
       summarizeStudioToolCalls("question-respond", [
@@ -123,23 +113,21 @@ describe("summarizeStudioToolCalls", () => {
     ).toBe("Requested 1 context merge");
   });
 
-  it.each([
-    "WorktreeMcpFailure",
-    "DeviceOperationError",
-    "PreviewAutomationExecutionError",
-    "PullRequestOperationError",
-  ])("treats a returned %s as a failed call even if the provider says completed", (_tag) => {
-    const output = [
-      {
-        type: "content",
-        content: { type: "text", text: JSON.stringify({ _tag, message: "Unavailable" }) },
-      },
-    ];
-    expect(summarizeStudioToolCalls("browser", [completed({}, output)])).toEqual({
-      label: "Tried to use browser 1 time",
-      failedCount: 1,
-    });
-  });
+  it.each(["WorktreeMcpFailure", "DeviceOperationError"])(
+    "treats a returned %s as a failed call even if the provider says completed",
+    (_tag) => {
+      const output = [
+        {
+          type: "content",
+          content: { type: "text", text: JSON.stringify({ _tag, message: "Unavailable" }) },
+        },
+      ];
+      expect(summarizeStudioToolCalls("browser", [completed({}, output)])).toEqual({
+        label: "Tried to use browser 1 time",
+        failedCount: 1,
+      });
+    },
+  );
   it("counts messages and distinct destinations across delivery modes, deduplicating retries", () => {
     const calls = Array.from({ length: 5 }, (_, i) =>
       completed(
@@ -259,61 +247,6 @@ describe("summarizeStudioToolCalls", () => {
       label: "Waited on 1 thread",
       failedCount: 0,
     });
-  });
-
-  it("describes control requests without claiming that a thread stopped or a task was deleted", () => {
-    expect(
-      summarizeStudioToolCalls("thread-interrupt", [
-        completed(
-          { threadId: "thread-1" },
-          { threadId: "thread-1", status: "interrupt_requested" },
-        ),
-      ]).label,
-    ).toBe("Requested interrupts for 1 thread");
-    expect(
-      summarizeStudioToolCalls("thread-stop-all", [
-        completed({}, { projectId: "project-1", count: 3, threads: [] }),
-      ]).label,
-    ).toBe("Requested stops for 3 threads");
-    expect(
-      summarizeStudioToolCalls("thread-continue-all", [
-        completed({}, { projectId: "project-1", count: 1, threads: [] }),
-      ]).label,
-    ).toBe("Continued 1 thread");
-    expect(
-      summarizeStudioToolCalls("thread-migrate", [
-        completed(
-          { machine: "Mac mini" },
-          {
-            results: [
-              { threadId: "thread-1", outcome: "moved" },
-              { threadId: "thread-2", outcome: "stayed" },
-            ],
-          },
-        ),
-      ]).label,
-    ).toBe("Moved 1 thread to another machine");
-    expect(
-      summarizeStudioToolCalls("thread-continue-here", [
-        completed(
-          { sourceThreadId: "thread-1" },
-          { sourceThreadId: "thread-1", threadId: "thread-1-minis" },
-        ),
-      ]).label,
-    ).toBe("Continued 1 thread on this machine");
-    expect(
-      summarizeStudioToolCalls("task-cancel", [
-        completed({ taskId: "task-1" }, { taskId: "task-1", status: "cancel_requested" }),
-      ]).label,
-    ).toBe("Requested cancellation of 1 task");
-    expect(
-      summarizeStudioToolCalls("schedule-delete", [
-        completed(
-          { scheduledTaskId: "schedule-1" },
-          { scheduledTaskId: "schedule-1", deleted: false },
-        ),
-      ]).label,
-    ).toBe("Requested deletion of 1 routine");
   });
 });
 

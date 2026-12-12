@@ -82,7 +82,9 @@ it("records an ElevenLabs reply's span without its words or audio", () => {
     text: "Merged.",
     language: undefined,
     engineMs: 5,
-    result: Result.fail(new VoiceSpeechError({ detail: "ElevenLabs is not selected in Voice settings." })),
+    result: Result.fail(
+      new VoiceSpeechError({ detail: "ElevenLabs is not selected in Voice settings." }),
+    ),
   });
   NodeAssert.equal(failed["voice.outcome"], "error");
   NodeAssert.equal(failed["voice.error"], "ElevenLabs is not selected in Voice settings.");

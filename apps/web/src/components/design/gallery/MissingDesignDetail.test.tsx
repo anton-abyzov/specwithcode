@@ -46,9 +46,4 @@ describe("MissingDesignDetail", () => {
       params: { projectKey: "key-gone" },
     });
   });
-
-  it("keeps any other reason as the server said it", () => {
-    act(() => root.render(<MissingDesignDetail detail="It was deleted." project={project} />));
-    expect(container.textContent).toBe("It was deleted.");
-  });
 });

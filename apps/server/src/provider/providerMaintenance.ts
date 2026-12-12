@@ -123,6 +123,12 @@ export interface PackageManagedProviderMaintenanceDefinition {
     readonly isCommandPath?: (commandPath: string) => boolean;
     /** Environment the native updater needs to target this instance's install. */
     readonly env?: NodeJS.ProcessEnv;
+    /**
+     * Whether to fall back to the native updater when no package manager is
+     * proven. Defaults to true; set false when the native updater only works
+     * for paths matched by `isCommandPath` (e.g. Codex standalone installs).
+     */
+    readonly fallback?: boolean;
   } | null;
 }
 
@@ -266,6 +272,16 @@ function isMiseCommandPath(commandPath: string): boolean {
   return normalized.includes("/mise/installs/") || normalized.includes("/mise/shims/");
 }
 
+/** Persi's bundled runtime copy under `<baseDir>/tools/<provider>/<version>/…`. */
+function isPersiManagedToolPath(commandPath: string, provider: string): boolean {
+  const normalized = normalizeCommandPath(commandPath);
+  const segment = `/tools/${provider.toLowerCase()}/`;
+  return (
+    normalized.includes(`/.specwithcode${segment}`) ||
+    (/\/\.specwithcode\/[^/]+\/tools\//.test(normalized) && normalized.includes(segment))
+  );
+}
+
 function isPnpmGlobalCommandPath(commandPath: string): boolean {
   const normalized = normalizeCommandPath(commandPath);
   return (
@@ -349,10 +365,7 @@ const HomebrewInfoResponse = Schema.Struct({
 const decodeHomebrewInfo = Schema.decodeUnknownOption(Schema.fromJsonString(HomebrewInfoResponse));
 
 /** Cask versions may carry a build suffix after a comma (`1.2.3,456`). */
-export function parseHomebrewLatestVersion(
-  infoJson: string,
-  ownership: HomebrewOwnership,
-): string | null {
+function parseHomebrewLatestVersion(infoJson: string, ownership: HomebrewOwnership): string | null {
   const decoded = decodeHomebrewInfo(infoJson);
   if (Option.isNone(decoded)) {
     return null;
@@ -401,7 +414,7 @@ const runHomebrew = Effect.fn("runHomebrew")(function* (
 /**
  * Derive update capabilities from where the executable actually lives. Every
  * package-manager branch has evidence that the named tool owns that path, so
- * SpecWithCode never runs a package manager against an install it did not create.
+ * Persi never runs a package manager against an install it did not create.
  * An unproven install falls back to the provider's own updater, which detects
  * its installer itself, and stays manual-only without one.
  */
@@ -429,7 +442,7 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
         ...manual,
         manualUpdateReason:
           independent === "verified"
-            ? "SpecWithCode can stage an update only for a fleet wrapper it can trace to a release and the fleet's pinned Node/npm toolchain, and this one does not qualify. Update it through the fleet provisioning workflow, then refresh Providers."
+            ? "Persi can stage an update only for a fleet wrapper it can trace to a release and the fleet's pinned Node/npm toolchain, and this one does not qualify. Update it through the fleet provisioning workflow, then refresh Providers."
             : "This pinned fleet wrapper could not be verified for safe staging. Restore its reviewed wrapper and owning Node/npm toolchain, or update it through the fleet provisioning workflow. Refresh Providers afterward.",
       };
     const label = independent.provider === "codex" ? "Codex" : "Claude";
@@ -480,11 +493,13 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
   }
   // A `node_modules` path not proven below belongs to another package or a
   // project, so the provider's own updater could act on the wrong install.
-  const fallback = commandPaths.some((commandPath) =>
-    normalizeCommandPath(commandPath).includes("/node_modules/"),
-  )
-    ? manual
-    : native;
+  const fallback =
+    nativeUpdate?.fallback === false ||
+    commandPaths.some((commandPath) =>
+      normalizeCommandPath(commandPath).includes("/node_modules/"),
+    )
+      ? manual
+      : native;
   if (commandPaths.some(isVitePlusGlobalCommandPath)) {
     return ownedCapabilities({
       provider: definition.provider,
@@ -537,6 +552,33 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
   // `Cellar/node/<ver>/lib/node_modules/`, and that is npm's install, not brew's.
   const npmPrefix = yield* resolveNpmGlobalPrefix(context, packageName);
   if (npmPrefix) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const npmArgs = [
+      "install",
+      "-g",
+      "--prefix",
+      npmPrefix,
+      `--allow-scripts=${packageName}`,
+      `${packageName}@latest`,
+    ];
+    // Prefer the prefix's own npm binary (e.g. nvm/fnm/Homebrew Node) so a
+    // GUI-launched server with a minimal PATH runs the matching npm + node.
+    const prefixNpmPath =
+      context.platform === "win32"
+        ? path.join(npmPrefix, "npm.cmd")
+        : path.join(npmPrefix, "bin", "npm");
+    const hasPrefixNpm = yield* fileSystem
+      .exists(prefixNpmPath)
+      .pipe(Effect.orElseSucceed(() => false));
+    const prefixBinDir = path.dirname(prefixNpmPath);
+    const existingPath = context.env.PATH ?? context.env.Path ?? "";
+    const pathSep = context.platform === "win32" ? ";" : ":";
+    const npmEnv: NodeJS.ProcessEnv | undefined = hasPrefixNpm
+      ? {
+          PATH: existingPath ? `${prefixBinDir}${pathSep}${existingPath}` : prefixBinDir,
+        }
+      : undefined;
     // npm 12 blocks install scripts by default (empty allow-scripts allowlist)
     // and still exits 0, so a package whose postinstall finishes the install
     // (claude copies its native binary over a placeholder stub) is left broken
@@ -545,16 +587,15 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
     return ownedCapabilities({
       provider: definition.provider,
       packageName,
-      updateExecutable: "npm",
-      updateArgs: [
-        "install",
-        "-g",
-        "--prefix",
-        npmPrefix,
-        `--allow-scripts=${packageName}`,
-        `${packageName}@latest`,
-      ],
+      updateExecutable: hasPrefixNpm ? prefixNpmPath : "npm",
+      updateArgs: npmArgs,
       updateLockKey: `npm-global:${normalizeCommandPath(npmPrefix)}`,
+      ...(hasPrefixNpm
+        ? {
+            updateCommand: ["npm", ...npmArgs].join(" "),
+            ...(npmEnv ? { env: npmEnv } : {}),
+          }
+        : {}),
     });
   }
 
@@ -597,7 +638,8 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
       homebrew.kind === "cask" ? ["upgrade", "--cask", homebrew.name] : ["upgrade", homebrew.name];
     // Homebrew lags npm by hours on every release, so compare against what
     // `brew upgrade` can actually deliver.
-    const info = yield* runHomebrew(brewPath, ["info", "--json=v2", homebrew.name], context.env);
+    const brewEnv: NodeJS.ProcessEnv = { ...context.env, HOMEBREW_NO_AUTO_UPDATE: "1" };
+    const info = yield* runHomebrew(brewPath, ["info", "--json=v2", homebrew.name], brewEnv);
     return ownedCapabilities({
       provider: definition.provider,
       packageName,
@@ -605,8 +647,17 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
       updateArgs: args,
       updateLockKey: "homebrew",
       updateCommand: ["brew", ...args].join(" "),
+      env: { HOMEBREW_NO_AUTO_UPDATE: "1" },
       latestVersion: info ? parseHomebrewLatestVersion(info, homebrew) : null,
     });
+  }
+
+  if (commandPaths.some((commandPath) => isPersiManagedToolPath(commandPath, definition.provider))) {
+    return {
+      ...manual,
+      manualUpdateReason:
+        "This binary is Persi's bundled runtime copy (pinned per Persi release), so one-click CLI updates cannot overwrite it. Update Persi, or install the CLI with npm or Homebrew and point Runtime settings at it.",
+    };
   }
 
   return fallback;
@@ -812,7 +863,7 @@ export function createProviderVersionAdvisory(input: {
     message:
       advisory.status === "behind_latest" && capabilities.update === null
         ? (capabilities.manualUpdateReason ??
-          "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from SpecWithCode.")
+          "Update the configured executable with its owning installer, then refresh Providers. This installation cannot be updated from Persi.")
         : advisory.message,
   };
 }

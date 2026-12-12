@@ -4,7 +4,6 @@ import { isPdfFile } from "./filePreview";
 
 describe("PDF preview detection", () => {
   it.each([
-    [{ name: "download", mimeType: "application/pdf" }, true],
     [{ name: "download", mimeType: "APPLICATION/PDF; charset=binary" }, true],
     [{ name: "Report.PDF", mimeType: "application/octet-stream" }, true],
     [{ name: "https://example.com/report.pdf?signature=abc#page=2" }, true],

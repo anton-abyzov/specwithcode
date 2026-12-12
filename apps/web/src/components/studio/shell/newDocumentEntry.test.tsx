@@ -13,7 +13,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("~/state/entities", () => ({
-  useServerConfigs: () => new Map([["host", { environment: { capabilities: state.capabilities } }]]),
+  useServerConfigs: () =>
+    new Map([["host", { environment: { capabilities: state.capabilities } }]]),
 }));
 vi.mock("~/state/session", () => ({ useEnvironmentScope: () => state.canWrite }));
 vi.mock("~/studio/design", () => ({ design: { documentSave: { label: "save" } } }));
@@ -34,7 +35,7 @@ vi.mock("~/components/ui/toast", () => ({
   stackedThreadToast: (value: unknown) => value,
 }));
 import type { ArtifactNewEntry } from "./ArtifactNewMenu";
-import { newDocumentName, useNewDocumentEntry } from "./newDocumentEntry";
+import { useNewDocumentEntry } from "./newDocumentEntry";
 
 let entry: ArtifactNewEntry | null = null;
 function Probe(props: { workspaceRoot: string }) {
@@ -64,11 +65,6 @@ afterEach(async () => {
 });
 
 describe("the New document entry", () => {
-  it("names new documents in turn", () => {
-    expect(newDocumentName(1)).toBe("untitled-document.docx");
-    expect(newDocumentName(3)).toBe("untitled-document-3.docx");
-  });
-
   it("is hidden without write access or an editing machine", async () => {
     state.canWrite = false;
     await act(async () => {

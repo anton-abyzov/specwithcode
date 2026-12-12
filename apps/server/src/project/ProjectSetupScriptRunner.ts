@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { projectKeepsConversationsNarrow } from "./assistantNarrowMode.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {
@@ -336,6 +337,20 @@ export const make = Effect.gen(function* () {
 
     if (!project) {
       return yield* new ProjectSetupScriptProjectNotFoundError(errorContext);
+    }
+
+    // A narrow project's setup scripts never run, whoever prepares the thread
+    // (a launch, a worktree handoff, a pull-request checkout): its
+    // conversations have no shell, so a saved script would be the shell (1687
+    // AC-05). A supplied project may be partial, so the stored settings decide.
+    const narrowSource = yield* projects.getById(ProjectId.make(project.id)).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (projectKeepsConversationsNarrow(narrowSource)) {
+      return {
+        status: "no-script",
+      } as const;
     }
 
     const settings = yield* serverSettings.getSettings.pipe(

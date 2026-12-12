@@ -80,7 +80,7 @@ export function unreadableFileText(input: {
   }
   if (input.protected) {
     return input.where
-      ? `This machine's SpecWithCode cannot open the Board's copy of ${planningPath(input.path)}.${where} Update SpecWithCode on the machine that serves this project, or open the file in its project folder.`
+      ? `This machine's Persi cannot open the Board's copy of ${planningPath(input.path)}.${where} Update Persi on the machine that serves this project, or open the file in its project folder.`
       : `${input.path} is app state this machine does not open here.`;
   }
   return input.where
@@ -140,6 +140,10 @@ export function LibraryFileViewer(props: {
   readonly unreadableWhere?: string | undefined;
   /** Where the viewer was opened from, for its breadcrumb: "Library" unless said. */
   readonly origin?: string | undefined;
+  /** The file is shown and never saved, as a board no project owns is. */
+  readonly readOnly?: boolean | undefined;
+  /** Actions of the place the file was opened from, shown before the file's own. */
+  readonly extraActions?: ReactNode;
 }) {
   const [sourceFor, setSourceFor] = useState<string | null>(null);
   const index = Math.max(
@@ -203,6 +207,7 @@ export function LibraryFileViewer(props: {
           {sourceFor === file.path ? "Preview" : "View source"}
         </Button>
       ) : null}
+      {props.extraActions}
       <ViewerFileActions environmentId={props.environmentId} path={absolute} name={file.name} />
     </>
   );
@@ -240,6 +245,7 @@ export function LibraryFileViewer(props: {
             name={file.name}
             source={sourceFor === file.path}
             where={props.unreadableWhere}
+            readOnly={props.readOnly}
           />
         </div>
       </InViewerOverlay>
@@ -256,6 +262,7 @@ function LibraryFileBody(props: {
   /** An HTML file shows its text instead of the page. */
   readonly source?: boolean | undefined;
   readonly where?: string | undefined;
+  readonly readOnly?: boolean | undefined;
 }): ReactNode {
   const sheet = props.path.toLowerCase().endsWith(SHEET_ARTIFACT_SUFFIX);
   const whiteboard = isWhiteboardPath(props.path);
@@ -331,6 +338,7 @@ function LibraryFileBody(props: {
         environmentId={props.environmentId}
         cwd={props.workspaceRoot}
         path={props.path}
+        readOnly={props.readOnly}
       />
     );
   }

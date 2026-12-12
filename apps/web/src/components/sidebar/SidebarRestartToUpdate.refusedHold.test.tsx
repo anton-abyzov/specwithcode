@@ -90,7 +90,7 @@ const IDLE: ServerPrepareServiceUpdateResult = { idle: true, stoppedThreads: 0, 
 
 // What the agent writes for M4's refusal.
 const DETACHED =
-  "SpecWithCode cannot be updated right now: The SpecWithCode service is using a database log that was deleted from disk. Restart SpecWithCode, then update";
+  "Persi cannot be updated right now: The Persi service is using a database log that was deleted from disk. Restart Persi, then update";
 
 const calls: string[] = [];
 let installResult: Omit<DesktopUpdateActionResult, "state">;
@@ -397,7 +397,7 @@ describe("Update now when the service refused the press's hold", () => {
     await publish({
       ...agent,
       status: "installing",
-      message: "Installing SpecWithCode 0.2.5",
+      message: "Installing Persi 0.2.5",
       updatedAt: iso(Date.now() + 500),
       pendingInstall: { ...agent.pendingInstall!, handled: true },
     });
@@ -460,7 +460,7 @@ describe("Update now when the service refused the press's hold", () => {
     await publish({
       ...agent,
       status: "installing",
-      message: "Installing SpecWithCode 0.2.5",
+      message: "Installing Persi 0.2.5",
       updatedAt: iso(Date.now() + 500),
     });
     await advance(2_000);

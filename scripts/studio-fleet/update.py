@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 import uuid
 from launcher import (cli_alias_state, is_studio_wrapper, migrate_runtime_path, render_cli,
-                      swap_cli_alias, restore_cli_alias, repoint_cli_alias)
+                      swap_cli_alias, restore_cli_alias, repoint_cli_alias, FollowingAlias)
 from release_policy import validate_upgrade
 from release_check import release_manifest, release_verified
 import release_check
@@ -77,7 +77,7 @@ import managed_updates
 import studio_paths
 import update_request
 
-from installation_descriptor import InstallationDescriptor, cli_paths, current_owner, installation_lock, owned_path, validate_identity, web_session_policy
+from installation_descriptor import InstallationDescriptor, cli_paths, cli_persi_path, current_owner, installation_lock, owned_path, validate_identity, web_session_policy
 def digest(value):
     return hashlib.sha256(value).hexdigest()
 
@@ -749,10 +749,12 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
     # (state_backup_prune), not while the service is held; copies a failed or hand-run update left
     # go here, all but the newest and the newest whole one (an update killed mid-copy leaves a
     # partial newest), which removes nothing after a verified update.
+    prune_report = {}
     try:
-        pruned_state_backups, prune_error = prune_state_backups(
+        pruned_state_backups = prune_state_backups(
             home, keep=held_state_backups(own) + [state_backup_prune.newest_complete_copy(home)],
-            keep_newest=state_backup_prune.KEPT_BEFORE_COPY), None
+            keep_newest=state_backup_prune.KEPT_BEFORE_COPY, report=prune_report)
+        prune_error = state_backup_prune.stop_reason(prune_report)
     except Exception as error:  # Pruning never fails an update.
         pruned_state_backups, prune_error = [], type(error).__name__
     # A disk too full for the copy refuses here, before staging, a pointer or a stop. The prune
@@ -875,9 +877,11 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
     alias_planned = cli_alias_state(alias, studio_alias)[0] != 'foreign'
     manage_alias = False  # True once this update has written the launcher.
     old_alias = None
+    # `persi`, the same wrapper under the new name: best effort, its own receipt key and backup.
+    persi = FollowingAlias(cli_persi_path(home, identity), 'cliPersi', 'cli-persi.sh', studio_alias)
     progress = {'identity': identity, 'phase': 'prepared', 'before': before, 'backup': str(backup),
                 'newRelease': str(new_release), 'newArchiveSha256': archive_sha, 'helperPid': os.getpid(),
-                'cliAlias': 'not-written-yet' if alias_planned else 'foreign-left-untouched',
+                'cliAlias': 'not-written-yet' if alias_planned else 'foreign-left-untouched', **persi.initial(),
                 'readinessDeadlineSeconds': READINESS_DEADLINE_SECONDS,
                 'readyBySecondsFromStart': READY_BY_SECONDS_FROM_START,
                 'expectedNewHashes': {name: digest(value) for name, value in new_bytes.items()},
@@ -885,6 +889,8 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
                 'diskIoPolicy': install_progress.disk_io_policy(), 'releaseStagedAhead': staged_ahead, **page_report}
     if prune_error:
         progress['stateBackupPruneError'] = prune_error
+    if prune_report.get('skipped'):
+        progress['stateBackupPruneSkipped'] = prune_report['skipped']
     progress['readDeltaMisses'] = delta_misses  # The same list: later receipts carry later misses.
     progress['timings'] = timings  # The phases done when each receipt below is written.
     output.write_text(json.dumps(progress, indent=2) + '\n')
@@ -914,6 +920,7 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
                 else 'changed-outside-left-untouched'
             if old_alias is not None:
                 (backup / 'cli-alias.sh').write_bytes(old_alias)
+        persi.write(new_bytes['wrapper'], progress, backup)
         atomic(own / 'installation.json', new_bytes['installation.json'], 0o600)
         lap('swapPointers')
         progress['phase'] = 'pointers-written'
@@ -1113,6 +1120,7 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
         if manage_alias and cli_alias_state(alias, {new_bytes['wrapper']})[0] != 'owned':
             # Not an identity pointer: a change made meanwhile is reported, never fatal.
             progress['cliAlias'] = 'changed-outside-left-untouched'
+        persi.verify(new_bytes['wrapper'], progress)
         if page_mode and page_mode.verdict:
             heartbeat = page_mode.validate_auth(before['rows'], after['rows'], original_auth, current_auth,
                                                restart_started_at, after['observedAt'], policy)
@@ -1152,9 +1160,9 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
             # Names only: which protected tables gained which empty columns.
             result['migrationAddedColumns'] = {table: [column[1] for column in widening['added']]
                                                for table, widening in sorted(widenings.items())}
-        result.update({key: progress[key] for key in ('serviceLaunchAgent', 'serverBrowserStop', 'cliAliasKeptAside', 'afterProof', 'agentTimings', 'diskIoPolicy', 'readDeltaMisses',
+        result.update({key: progress[key] for key in ('serviceLaunchAgent', 'serverBrowserStop', 'cliAliasKeptAside', 'cliPersi', 'cliPersiKeptAside', 'cliPersiBackup', 'afterProof', 'agentTimings', 'diskIoPolicy', 'readDeltaMisses',
                                                       'serviceRestartBeganAt', 'releaseStagedAhead', 'gateAcknowledged', 'pageModeRefused',
-                                                      'fullReadMigrations')
+                                                      'fullReadMigrations', 'stateBackupPruneError', 'stateBackupPruneSkipped')
                        if key in progress})
         if after_carried is not None:
             # Counts only: how many log rows the services appended after the prestate.
@@ -1228,6 +1236,7 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
                     failure['cliAlias'] = restore_cli_alias(alias, old_alias, new_bytes['wrapper'], alias_report)
                     if 'keptAside' in alias_report:
                         failure['cliAliasKeptAside'] = alias_report['keptAside']
+                persi.restore(new_bytes['wrapper'], failure)
                 output.write_text(json.dumps(failure, indent=2) + '\n')
 
             if owned:
@@ -1280,6 +1289,7 @@ def _apply(identity, expected, archive, archive_sha, output, *, allow_existing_b
                         failure['pointers'] = 'new-release'
                         if manage_alias and repoint_cli_alias(alias, failure.get('cliAlias'), old_alias, new_bytes['wrapper']):
                             failure['cliAlias'] = progress['cliAlias']
+                        persi.repoint(new_bytes['wrapper'], failure, progress)
                     except OSError:
                         failure['pointers'] = 'mixed-see-backup'
                     finally:

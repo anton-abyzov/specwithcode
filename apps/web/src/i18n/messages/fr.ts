@@ -8,10 +8,10 @@ export const fr: Messages = {
   "common.sentenceSpace": " ",
   "settings.language.title": "Langue",
   "settings.language.description":
-    "La langue de SpecWithCode sur cet appareil. Certains écrans sont encore en anglais.",
+    "La langue de Persi sur cet appareil. Certains écrans sont encore en anglais.",
   "settings.language.system": "Système ({language})",
 
-  "wizard.title": "Configurer SpecWithCode",
+  "wizard.title": "Configurer Persi",
   "wizard.stage.connect": "Ordinateurs",
   "wizard.stage.agents": "Agents",
   "wizard.stage.access": "Accès",
@@ -37,7 +37,7 @@ export const fr: Messages = {
   "wizard.connection.connecting": "Connexion…",
   "wizard.connection.addComputer": "Ajouter un ordinateur",
   "wizard.connection.telemetry":
-    "La télémétrie d’utilisation est désactivée par défaut. SpecWithCode n’envoie aucune donnée d’utilisation sauf si vous l’activez dans l’environnement du serveur.",
+    "La télémétrie d’utilisation est désactivée par défaut. Persi n’envoie aucune donnée d’utilisation sauf si vous l’activez dans l’environnement du serveur.",
   "wizard.connect.loadingSignIn": "Chargement de la connexion…",
   "wizard.connect.signIn": "Se connecter",
   "wizard.connect.loadingComputers": "Chargement des ordinateurs…",
@@ -45,7 +45,7 @@ export const fr: Messages = {
   "wizard.connect.runThis":
     "Exécutez ceci sur chaque ordinateur à connecter. Il devient accessible depuis vos autres appareils, sans Tailscale ni redirection de port.",
   "wizard.connect.keepRunning":
-    "Laissez SpecWithCode ouvert. Sélectionnez ci-dessus les ordinateurs à configurer.",
+    "Laissez Persi ouvert. Sélectionnez ci-dessus les ordinateurs à configurer.",
 
   "wizard.pairing.failed": "Échec de l’appairage.",
   "wizard.pairing.label": "Lien d’appairage",
@@ -54,7 +54,7 @@ export const fr: Messages = {
   "wizard.pairing.pair": "Appairer",
   "wizard.pairing.runThis": "Exécutez ceci sur l’ordinateur qui contient votre code.",
   "wizard.pairing.startFirst":
-    "Lancez d’abord SpecWithCode, ou exécutez {serve}. Ajoutez {tailscale} pour utiliser votre tailnet.",
+    "Lancez d’abord Persi, ou exécutez {serve}. Ajoutez {tailscale} pour utiliser votre tailnet.",
 
   "wizard.agents.title": "Connectez vos agents",
   "wizard.agents.description":
@@ -129,7 +129,7 @@ export const fr: Messages = {
   "wizard.access.keepSupervised": "Rester supervisé",
   "wizard.access.keepCurrent": "Garder l'accès actuel",
   "wizard.access.saving": "Enregistrement…",
-  "wizard.access.askedOnce": "Demandé une seule fois. Modifiable dans Réglages > Général.",
+  "wizard.access.askedOnce": "Demandé une seule fois. Modifiable dans Réglages > Projets > Fils.",
   "wizard.access.saveFailed":
     "L'accès complet n'a pas été enregistré. Vérifiez la connexion et réessayez.",
   "wizard.access.calloutTitle": "Recommandé : accès complet",
@@ -143,17 +143,17 @@ export const fr: Messages = {
   "wizard.access.close": "Fermer",
   "wizard.access.onTitle": "L'accès complet est activé",
   "wizard.access.onDescription":
-    "Pour ce chat et les nouveaux. Modifiable depuis la zone de message ou dans Réglages > Général.",
+    "Pour ce chat et les nouveaux. Modifiable depuis la zone de message ou dans Réglages > Projets > Fils.",
   "wizard.access.undo": "Annuler",
-  "wizard.access.undoFailed": "Impossible d'annuler. Modifiez-le dans Réglages > Général.",
+  "wizard.access.undoFailed": "Impossible d'annuler. Modifiez-le dans Réglages > Projets > Fils.",
 
   "update.downloadFailed": "Impossible de télécharger la mise à jour",
   "update.startFailed": "Impossible de lancer le téléchargement de la mise à jour",
   "update.unexpected": "Une erreur inattendue s’est produite.",
   "update.downloaded": "Mise à jour téléchargée",
-  "update.quitReopen": "Quittez et rouvrez SpecWithCode pour l’installer.",
-  "update.productVersion": "SpecWithCode {version}",
-  "update.productNewer": "Une version plus récente de SpecWithCode",
+  "update.quitReopen": "Quittez et rouvrez Persi pour l’installer.",
+  "update.productVersion": "Persi {version}",
+  "update.productNewer": "Une version plus récente de Persi",
   "update.available": "{product} est disponible. Mettez à jour avant de configurer.",
   "update.downloading": "Téléchargement de la mise à jour…",
   "update.downloadingPercent": "Téléchargement de la mise à jour ({percent} %)…",
@@ -187,7 +187,8 @@ export const fr: Messages = {
   "limit.next.waiting":
     "La réinitialisation est proche, donc ce fil attend et reprend ici au lieu de changer.",
   "limit.next.resumingNow": "Reprise ici maintenant que la limite est réinitialisée.",
-  "limit.next.continuesAtReset": "Ce fil reprend tout seul à la réinitialisation.",
+  "limit.next.continuesAtReset":
+    "Ce fil reprend tout seul à la réinitialisation, ou plus tôt si la limite se libère avant.",
   "limit.next.continuingNow": "Reprise maintenant que la limite est réinitialisée.",
   "limit.next.byRule": "Reprise avec {label} selon la règle du projet.",
   "limit.title.credits": "Crédits API épuisés",
@@ -201,7 +202,7 @@ export const fr: Messages = {
   "limit.error.recovery": "Impossible de modifier la reprise après limite.",
   "limit.error.project": "Impossible de modifier le réglage du projet.",
   "limit.auto.savedHint":
-    "Enregistré pour ce fil. SpecWithCode reprend tout seul le tour interrompu, même après un redémarrage.",
+    "Enregistré pour ce fil. Persi reprend tout seul le tour interrompu, même après un redémarrage.",
   "limit.auto.whenUsage": "Reprendre automatiquement quand l’utilisation est disponible",
   "limit.auto.whenReset": "Reprendre automatiquement à la réinitialisation de la limite",
   "limit.saving": "Enregistrement...",
@@ -210,9 +211,9 @@ export const fr: Messages = {
   "limit.project.label":
     "Reprendre automatiquement les fils de ce projet quand les limites se réinitialisent",
   "limit.noReset.withHandoffs":
-    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise, donc le fil ne peut pas reprendre tout seul. Passez maintenant à un autre modèle ou une autre machine, ou envoyez un message après la réinitialisation.",
+    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise. Avec la reprise automatique activée, le fil réessaie tout seul quelques fois, et dès que son compte est de nouveau connecté. Passez maintenant à un autre modèle ou une autre machine, ou envoyez un message après la réinitialisation.",
   "limit.noReset":
-    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise, donc le fil ne peut pas reprendre tout seul. Envoyez un message après la réinitialisation.",
+    "Le fournisseur n’a pas indiqué quand cette limite se réinitialise. Avec la reprise automatique activée, le fil réessaie tout seul quelques fois, et dès que son compte est de nouveau connecté. Envoyez un message après la réinitialisation.",
   "limit.orElsewhere": "Ou passez maintenant à un autre modèle ou une autre machine :",
   "limit.insteadOfWaiting": "Passer à un autre modèle ou une autre machine au lieu d’attendre :",
   "limit.fallback.hint":
@@ -221,6 +222,7 @@ export const fr: Messages = {
   "limit.otherModelsAria": "Autres modèles de secours",
   "limit.otherModels": "Autres modèles",
   "limit.chooseModel": "Choisir un modèle",
+  "limit.chooseAnyModel": "Choisir un autre modèle…",
   "limit.device.hint":
     "Démarrer un fil sur {label} ({model}) avec un résumé écrit de cette conversation. Les modifications non poussées depuis cet appareil ne suivent pas.",
   "limit.device.fresh": "Repartir de zéro sur {label} (résumé seulement)",
@@ -301,7 +303,7 @@ export const fr: Messages = {
   },
   "fallback.noProviders": "Aucun fournisseur sur cette machine pour l’instant.",
   "fallback.footnote":
-    "Un modèle exclu reste hors de toute bascule automatique, chez tous les fournisseurs ; vous pouvez toujours le choisir vous-même. Les nouveaux modèles sont autorisés tant que vous ne les excluez pas. L’accès affiché ici est seulement ce que SpecWithCode peut voir : des minutes GitHub Actions, un abonnement X ou des crédits startup ne donnent pas accès aux modèles, sauf si l’un de ces fournisseurs est connecté avec eux.",
+    "Un modèle exclu reste hors de toute bascule automatique, chez tous les fournisseurs ; vous pouvez toujours le choisir vous-même. Les nouveaux modèles sont autorisés tant que vous ne les excluez pas. L’accès affiché ici est seulement ce que Persi peut voir : des minutes GitHub Actions, un abonnement X ou des crédits startup ne donnent pas accès aux modèles, sauf si l’un de ces fournisseurs est connecté avec eux.",
   "fallback.summary.models": { one: "{count} modèle", other: "{count} modèles" },
   "fallback.summary.ready": "{count} prêts maintenant",
   "fallback.summary.excluded": "{count} exclus",
@@ -328,8 +330,7 @@ export const fr: Messages = {
   "limitSettings.order.descriptionTiers":
     "Laissez-la vide pour suivre plutôt vos niveaux de modèles ; une liste ici les remplace pour les limites.",
   "limitSettings.order.descriptionWaits": "Quand aucun n’a de marge, le fil attend.",
-  "limitSettings.order.descriptionAny":
-    "Après ceux-ci, SpecWithCode essaie tout autre fournisseur prêt.",
+  "limitSettings.order.descriptionAny": "Après ceux-ci, Persi essaie tout autre fournisseur prêt.",
   "limitSettings.order.statusTiers": "Utilise vos niveaux de modèles",
   "limitSettings.order.statusAny": "Tout fournisseur prêt",
   "limitSettings.order.addModel": "Ajouter un modèle",
@@ -364,7 +365,7 @@ export const fr: Messages = {
     "Quand un tour s’arrête sur la limite et qu’une nouvelle lecture confirme que le compte l’a atteinte, utiliser une des réinitialisations en réserve du compte (Claude et Codex en accordent) et continuer sur le même fournisseur avant tout secours. Au plus une par fenêtre de limite, jamais pendant une simulation de limites.",
   "limitSettings.spend.title": "Dépenser d’abord les crédits Codex",
   "limitSettings.spend.description":
-    "Quand un tour Codex s’arrête sur la limite du forfait et que le compte dispose de crédits payants, continuer ce tour sur les crédits avant tout secours. SpecWithCode n’achète jamais de crédits et ne modifie jamais la recharge automatique.",
+    "Quand un tour Codex s’arrête sur la limite du forfait et que le compte dispose de crédits payants, continuer ce tour sur les crédits avant tout secours. Persi n’achète jamais de crédits et ne modifie jamais la recharge automatique.",
   "limitSettings.api.title": "Utiliser d’abord les crédits API",
   "limitSettings.api.description":
     "Quand un tour d’abonnement Claude s’arrête sur la limite et qu’une nouvelle lecture le confirme, continuer ce tour sur le même modèle avec une instance Claude facturée en crédits API Anthropic (sa propre clé API ou une connexion Claude Console), avant tout secours. Avec plusieurs comptes API, un tour refusé par l’un faute de crédits passe au suivant. Le fil revient à l’abonnement à la réinitialisation de la limite, ou dès que cette option est désactivée. Jamais pendant une simulation de limites. Sans cette option, la bannière de limite propose quand même chaque compte sous forme de bouton.",
@@ -390,9 +391,9 @@ export const fr: Messages = {
   "limitSettings.spend.confirm": "Dépenser les crédits",
   "limitSettings.api.confirmTitle": "Utiliser automatiquement les crédits API Claude ?",
   "limitSettings.api.confirmProject":
-    "Les tours de ce projet qui s’arrêtent sur une limite d’abonnement Claude confirmée continueront sans demander sur votre instance Claude avec clé API, en passant au compte API suivant si l’un n’a plus de crédits, et le fil y reste jusqu’à la réinitialisation de la limite. Chaque tour exécuté là, et tout fil démarré depuis là, est facturé à l’organisation API de la clé aux tarifs API. SpecWithCode ne peut ni lire ni plafonner ce solde ; définissez une limite de dépenses dans la Claude Console.",
+    "Les tours de ce projet qui s’arrêtent sur une limite d’abonnement Claude confirmée continueront sans demander sur votre instance Claude avec clé API, en passant au compte API suivant si l’un n’a plus de crédits, et le fil y reste jusqu’à la réinitialisation de la limite. Chaque tour exécuté là, et tout fil démarré depuis là, est facturé à l’organisation API de la clé aux tarifs API. Persi ne peut ni lire ni plafonner ce solde ; définissez une limite de dépenses dans la Claude Console.",
   "limitSettings.api.confirmGlobal":
-    "Les tours qui s’arrêtent sur une limite d’abonnement Claude confirmée continueront sans demander sur votre instance Claude avec clé API, en passant au compte API suivant si l’un n’a plus de crédits, dans chaque projet qui ne remplace pas ce réglage, et le fil y reste jusqu’à la réinitialisation de la limite. Chaque tour exécuté là, et tout fil démarré depuis là, est facturé à l’organisation API de la clé aux tarifs API. SpecWithCode ne peut ni lire ni plafonner ce solde ; définissez une limite de dépenses dans la Claude Console.",
+    "Les tours qui s’arrêtent sur une limite d’abonnement Claude confirmée continueront sans demander sur votre instance Claude avec clé API, en passant au compte API suivant si l’un n’a plus de crédits, dans chaque projet qui ne remplace pas ce réglage, et le fil y reste jusqu’à la réinitialisation de la limite. Chaque tour exécuté là, et tout fil démarré depuis là, est facturé à l’organisation API de la clé aux tarifs API. Persi ne peut ni lire ni plafonner ce solde ; définissez une limite de dépenses dans la Claude Console.",
   "limitSettings.api.confirm": "Utiliser les crédits API",
   "providerModels.count": { one: "{count} modèle", other: "{count} modèles" },
   "providerModels.favorites": { one: "{count} favori", other: "{count} favoris" },

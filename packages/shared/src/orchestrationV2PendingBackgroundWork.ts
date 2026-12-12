@@ -91,7 +91,7 @@ function backgroundWorkKindHoldsCompletion(kind: PendingBackgroundWorkTask["kind
 
 /**
  * The background work the provider's own process runs. A pull request watch
- * is SpecWithCode's, so it never holds that process or its settings.
+ * is Persi's, so it never holds that process or its settings.
  */
 export function providerHostedBackgroundWork<
   Task extends Pick<PendingBackgroundWorkTask, "taskId">,

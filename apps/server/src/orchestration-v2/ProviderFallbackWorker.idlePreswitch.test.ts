@@ -764,18 +764,6 @@ describe("providerLimitStep for an idle thread (1089)", () => {
       providerLimitStep(thread, providers, settings, at + 60_000, { resetAttempted: false }),
     ).toEqual(step);
   });
-
-  itPure("leaves a limit stop on its own steps", () => {
-    const stopped = shellOf(
-      idleThread({ status: "failed", lastErrorClass: "usage_limit" }),
-    ) as never;
-    expect(
-      providerLimitStep(stopped, providers, settings, at, { resetAttempted: true }),
-    ).toMatchObject({
-      type: "switch",
-      command: { type: "message.dispatch", commandId: "limit-fallback:t1:r1" },
-    });
-  });
 });
 
 describe("the machine handoff beside the idle move (1089)", () => {

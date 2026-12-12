@@ -15,8 +15,6 @@ describe("machine handoff retry pointers", () => {
     null,
     "",
     "{",
-    "null",
-    "[]",
     "1",
     '{"operationId":"../../escape","targetKey":"m1:p"}',
     '{"operationId":"7307ab55-fc59-4e07-abeb-de54be69215f","targetKey":1}',

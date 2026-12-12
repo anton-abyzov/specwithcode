@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-const UPSTREAM_REF = "687a119f0fcaace47e1f1abcc77cec6c813fd6da";
+const UPSTREAM_REF = "rust-v0.177.1";
 const USER_AGENT = "effect-codex-app-server-generator";
 const GITHUB_API_BASE =
   "https://api.github.com/repos/openai/codex/contents/codex-rs/app-server-protocol";
@@ -141,7 +141,7 @@ const ManualSchemas: Record<string, Schema.Json> = {
 };
 
 // Codex adds plan slugs between our protocol refreshes (0.159 added `promax`).
-// SpecWithCode only uses the plan for labels, so an unknown slug must not fail the
+// Persi only uses the plan for labels, so an unknown slug must not fail the
 // whole `account/read` decode and take the provider down with it.
 const DefinitionOverrides: Record<string, Schema.Json> = {
   PlanType: { type: "string" },
@@ -340,6 +340,16 @@ function adaptSchemaForEffect(value: Schema.Json): Schema.Json {
     }
   }
 
+  // The three closed output shapes already require exactly one payload.
+  if (node.title === "DynamicToolCallResult" && node.anyOf) delete node.oneOf;
+  // Distribute nested object choices before adding shared ThreadItem fields.
+  if (Array.isArray(node.oneOf) && node.properties) {
+    node.oneOf = node.oneOf.flatMap((branch) =>
+      isJsonSchemaNode(branch) && Array.isArray(branch.anyOf) && !branch.properties
+        ? branch.anyOf
+        : [branch],
+    );
+  }
   const { properties } = node;
   if (
     isJsonSchemaNode(properties) &&
@@ -453,12 +463,14 @@ function resolveResponseTypeName(
     "account/gatewayOAuth/login": "GatewayOAuthLoginResponse",
     "account/gatewayOAuth/read": "GatewayOAuthReadResponse",
     "account/logout": "LogoutAccountResponse",
+    "account/securitySetup/read": "GetAccountSecuritySetupResponse",
     "account/rateLimits/read": "GetAccountRateLimitsResponse",
     "account/usage/read": "GetAccountTokenUsageResponse",
     "account/workspaceMessages/read": "GetWorkspaceMessagesResponse",
     "config/batchWrite": "ConfigWriteResponse",
     "config/mcpServer/reload": "McpServerRefreshResponse",
     "config/value/write": "ConfigWriteResponse",
+    "modelProvider/default/set": "ConfigWriteResponse",
     "configRequirements/read": "ConfigRequirementsReadResponse",
     "externalAgentConfig/import/readHistories": "ExternalAgentConfigImportHistoriesReadResponse",
   };

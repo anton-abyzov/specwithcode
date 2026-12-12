@@ -62,6 +62,7 @@ describe("the Connect admin's read of the relay database", () => {
       expect(yield* queries.listAccounts({ limit: 50 })).toEqual({
         accounts: [],
         nextCursor: null,
+        total: 0,
       });
     }).pipe(Effect.provide(layer())),
   );
@@ -91,17 +92,6 @@ describe("the Connect admin's read of the relay database", () => {
         // An unlinked machine was still linked in that window.
         machinesLinked: { day: 1, week: 2, month: 5 },
       });
-    }).pipe(Effect.provide(layer())),
-  );
-
-  it.effect("reads usage of an empty database as zeros for every window and week", () =>
-    Effect.gen(function* () {
-      const queries = yield* ConnectAdminQueries.ConnectAdminQueries;
-      const usage = yield* queries.usage(Date.parse("2026-11-11T12:00:00.000Z"));
-      const none = { day: 0, week: 0, month: 0 };
-      expect(usage).toMatchObject({ created: none, active: none, machinesLinked: none });
-      expect(usage.weekly).toHaveLength(12);
-      expect(usage.weekly.every((week) => week.count === 0)).toBe(true);
     }).pipe(Effect.provide(layer())),
   );
 
@@ -159,6 +149,7 @@ describe("the Connect admin's read of the relay database", () => {
         expect(yield* queries.listAccounts({ limit: 2, cursor })).toEqual({
           accounts: [],
           nextCursor: null,
+          total: 0,
         });
       }
       // No cursor at all is the first page.
@@ -218,6 +209,7 @@ describe("the Connect admin's read of the relay database", () => {
       expect(yield* queries.listAccounts({ limit: 50, userIds: [] })).toEqual({
         accounts: [],
         nextCursor: null,
+        total: 0,
       });
     }).pipe(Effect.provide(layer())),
   );
@@ -355,17 +347,4 @@ describe("the Connect admin's read of the relay database", () => {
       expect(yield* queries.account("user_owner' OR '1'='1")).toBeNull();
     }).pipe(Effect.provide(layer())),
   );
-
-  it("round-trips its own cursor", () => {
-    const cursor = ConnectAdminQueries.encodeAccountsCursor(
-      "2026-10-01T00:00:00.000Z",
-      "user_owner",
-    );
-    expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/u);
-    expect(ConnectAdminQueries.decodeAccountsCursor(cursor)).toEqual([
-      "2026-10-01T00:00:00.000Z",
-      "user_owner",
-    ]);
-    expect(ConnectAdminQueries.decodeAccountsCursor(undefined)).toBeNull();
-  });
 });

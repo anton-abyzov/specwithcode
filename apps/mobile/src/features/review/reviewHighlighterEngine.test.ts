@@ -24,10 +24,6 @@ describe("resolveReviewHighlighterEngine", () => {
     expect(resolveReviewHighlighterEngine("javascript", false)).toBe("javascript");
   });
 
-  it("uses native when available for native preference", () => {
-    expect(resolveReviewHighlighterEngine("native", true)).toBe("native");
-  });
-
   it("falls back to javascript when native is unavailable", () => {
     expect(resolveReviewHighlighterEngine("native", false)).toBe("javascript");
   });

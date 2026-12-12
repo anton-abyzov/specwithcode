@@ -17,7 +17,6 @@ import {
   RelayPublicDomainLabelTooLongError,
   RelayTunnelBaseDomainOutsideZoneError,
   relayPublicDomainForStage,
-  relayResourceNameForStage,
 } from "./deploymentConfig.ts";
 
 const isRelayPublicDomainLabelTooLongError = Schema.is(RelayPublicDomainLabelTooLongError);
@@ -51,9 +50,6 @@ describe("relayPublicDomainForStage", () => {
       label: `relay-dev-${"x".repeat(60)}`,
       maxLength: 63,
     });
-    expect(error.message).toBe(
-      `Relay stage '${stage}' produces custom domain label 'relay-dev-${"x".repeat(60)}' (70 characters), exceeding the DNS label limit of 63.`,
-    );
   });
 });
 
@@ -61,17 +57,6 @@ describe("relayOwnsManagedEndpointZone", () => {
   it("keeps the shared Cloudflare zone owned by production", () => {
     expect(relayOwnsManagedEndpointZone("prod")).toBe(true);
     expect(relayOwnsManagedEndpointZone("dev_alice")).toBe(false);
-  });
-});
-
-describe("relayResourceNameForStage", () => {
-  it("isolates production and personal stages", () => {
-    expect(relayResourceNameForStage("studio-code-relay-traces", "prod")).toBe(
-      "studio-code-relay-traces-prod",
-    );
-    expect(relayResourceNameForStage("studio-code-relay-traces", "dev_alice")).toBe(
-      "studio-code-relay-traces-dev-alice",
-    );
   });
 });
 

@@ -3,6 +3,7 @@ import type { PhraseCatalog } from "../../phrases";
 /** Which machine the window, the coordinator and its messages are on (1427). */
 export const machineLabelsEs: PhraseCatalog = {
   "Window on {machine}": "Ventana en {machine}",
+  "This window runs on {machine}": "Esta ventana se ejecuta en {machine}",
   "{machine}'s coordinator": "Coordinador de {machine}",
   "Showing {machine}'s coordinator. This window runs on {window}.":
     "Se muestra el coordinador de {machine}. Esta ventana se ejecuta en {window}.",
@@ -32,15 +33,14 @@ export const machineLabelsEs: PhraseCatalog = {
     "No se pudo conectar con {machine}. Elige «Conectar…» para intentarlo de nuevo.",
   "Waiting for approval: type {code} on {machine} or on a device it allows":
     "Esperando aprobación: escribe {code} en {machine} o en un dispositivo que {machine} permita",
-  "{machine} is offline on SpecWithCode Connect":
-    "{machine} está desconectado en SpecWithCode Connect",
+  "{machine} is offline on Persi Connect": "{machine} está desconectado en Persi Connect",
   "Choose Connect… to open {machine}": "Elige «Conectar…» para abrir {machine}",
-  "Sign in to SpecWithCode Connect on this device to open {machine}":
-    "Inicia sesión en SpecWithCode Connect en este dispositivo para abrir {machine}",
-  "Away from {machine}? Type the code in SpecWithCode on a phone or computer {machine} already allows.":
-    "¿Lejos de {machine}? Escribe el código en SpecWithCode en un teléfono u ordenador que {machine} ya permita.",
-  "Away from a machine? Type its code in SpecWithCode on a phone or computer that machine already allows.":
-    "¿Lejos de una máquina? Escribe su código en SpecWithCode en un teléfono u ordenador que esa máquina ya permita.",
+  "Sign in to Persi Connect on this device to open {machine}":
+    "Inicia sesión en Persi Connect en este dispositivo para abrir {machine}",
+  "Away from {machine}? Type the code in Persi on a phone or computer {machine} already allows.":
+    "¿Lejos de {machine}? Escribe el código en Persi en un teléfono u ordenador que {machine} ya permita.",
+  "Away from a machine? Type its code in Persi on a phone or computer that machine already allows.":
+    "¿Lejos de una máquina? Escribe su código en Persi en un teléfono u ordenador que esa máquina ya permita.",
   // Machine hardware specs and live load summary (1610).
   "{cores} cores": "{cores} núcleos",
   "{memory} GB RAM": "{memory} GB de RAM",

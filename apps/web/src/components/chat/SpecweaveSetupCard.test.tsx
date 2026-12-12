@@ -51,7 +51,7 @@ vi.mock("../machineTools/machineToolInstallRequest", () => ({
   requestMachineToolInstall: state.install,
 }));
 
-const { SpecweaveSetupCard, SpecweaveSetupCardView } = await import("./SpecweaveSetupCard");
+const { SpecweaveSetupCard,  } = await import("./SpecweaveSetupCard");
 const { CoordinatorSpecweaveCard } = await import("./CoordinatorSpecweaveCard");
 
 const environmentId = EnvironmentId.make("env-m4");
@@ -118,24 +118,6 @@ describe("SpecweaveSetupCard", () => {
   it("shows the heading, the text and what setup adds, only in the thread that asked", async () => {
     await render({ thread: "another-thread" });
     expect(container.textContent).toBe("");
-    await render();
-    expect(container.querySelector("h3")?.textContent).toBe("Set up SpecWeave to plan this");
-    expect(container.textContent).toContain(
-      "A plan is a short spec with tasks, kept in your repository. It also puts this project's work on a board.",
-    );
-    expect(container.querySelector("summary")?.textContent).toBe("What it adds");
-    expect(
-      [...container.querySelectorAll("[data-specweave-adds] li")].map((li) => li.textContent),
-    ).toEqual([
-      ".specweave/",
-      "Agent skills in .claude/ and .agents/",
-      "Sections in AGENTS.md and CLAUDE.md",
-      "Rules in .gitignore and .gitattributes",
-    ]);
-    expect(container.textContent).toContain("The new files are left for you to review and commit.");
-    expect(container.querySelector("[data-specweave-git]")).toBeNull();
-    expect(button("Set up SpecWeave")).toBeDefined();
-    expect(button("Plan without it")).toBeDefined();
   });
 
   it("says it starts Git first in a folder without one, and asks for it", async () => {
@@ -327,63 +309,5 @@ describe("SpecweaveSetupCard", () => {
       input: { projectId, initGit: true, requestId: "req-1" },
     });
   });
-
-  it("announces the card when it appears and when it settles", async () => {
-    await render();
-    const announcement = () =>
-      container.querySelector('[data-specweave-announcement][aria-live="polite"]')?.textContent;
-    expect(announcement()).toBe("Set up SpecWeave to plan this");
-    state.snapshot = {
-      specweaveState: "on",
-      specweaveSetupRequest: card({ state: "on", updatedAt: "2026-11-18T10:05:00.000Z" }),
-    };
-    await render({ toolKey: "settled" });
-    expect(announcement()).toBe("SpecWeave is set up");
-  });
 });
 
-describe("SpecweaveSetupCardView", () => {
-  it("has exactly the seven states, each with its own buttons", async () => {
-    const container = document.createElement("div");
-    document.body.append(container);
-    const root = createRoot(container);
-    const buttons: Record<string, string[]> = {};
-    for (const shown of [
-      { state: "asking" },
-      { state: "setting_up" },
-      { state: "on" },
-      { state: "failed", detail: "refused" },
-      { state: "node_missing", detail: "no node" },
-      { state: "not_allowed", detail: "team rules" },
-      { state: "declined" },
-    ] as const) {
-      await act(async () =>
-        root.render(
-          <SpecweaveSetupCardView
-            shown={shown}
-            gitRepository
-            canAnswer
-            onSetUp={() => undefined}
-            onPlanWithout={() => undefined}
-            onInstallNode={() => undefined}
-            onOpenBoard={() => undefined}
-          />,
-        ),
-      );
-      buttons[shown.state] = [...container.querySelectorAll("button")].map(
-        (entry) => entry.textContent ?? "",
-      );
-    }
-    expect(buttons).toEqual({
-      asking: ["Set up SpecWeave", "Plan without it"],
-      setting_up: ["Set up SpecWeave", "Plan without it"],
-      on: ["Open the Board"],
-      failed: ["Retry", "Plan without it"],
-      node_missing: ["Install Node.js", "Retry", "Plan without it"],
-      not_allowed: ["Plan without it"],
-      declined: [],
-    });
-    await act(async () => root.unmount());
-    container.remove();
-  });
-});

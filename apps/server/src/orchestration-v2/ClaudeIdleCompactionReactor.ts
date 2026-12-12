@@ -31,7 +31,7 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 /**
  * Claude Code compacts an idle session itself only in its interactive
  * terminal and desktop app, behind a server flag; the SDK sessions
- * SpecWithCode runs never do. By default SpecWithCode leaves an idle thread alone and
+ * Persi runs never do. By default Persi leaves an idle thread alone and
  * Claude Code asks, when the person returns to a large one, whether to
  * compact it (the resume prompt in ClaudeAdapterV2). With
  * compactBeforeCacheExpires on,
@@ -40,7 +40,7 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
  * that is large enough, so the summary is written from a warm cache.
  */
 
-/** Claude Code's 1-hour prompt cache, which SpecWithCode asks for on every thread. */
+/** Claude Code's 1-hour prompt cache, which Persi asks for on every thread. */
 export const CLAUDE_PROMPT_CACHE_TTL_MS = 60 * 60_000;
 /** Claude Code fires idle compaction at 90% of the cache lifetime. */
 export const IDLE_COMPACT_AFTER_MS = 54 * 60_000;

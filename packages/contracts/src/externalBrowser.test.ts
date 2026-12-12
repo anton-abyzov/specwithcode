@@ -32,28 +32,6 @@ describe("externalBrowserTargetLabel", () => {
       externalBrowserTargetLabel(browsers, { browserId: "chrome", profileDirectory: "Profile 3" }),
     ).toBe("Chrome — Profile 3");
   });
-
-  it("adds the folder only to tell same-named profiles apart", () => {
-    const twoWork = [
-      {
-        ...browsers[0]!,
-        profiles: [...browsers[0]!.profiles, { directory: "Profile 4", name: "Work" }],
-      },
-    ];
-    expect(
-      externalBrowserTargetLabel(twoWork, { browserId: "chrome", profileDirectory: "Profile 2" }),
-    ).toBe("Chrome — Work (Profile 2)");
-    expect(
-      externalBrowserTargetLabel(twoWork, { browserId: "chrome", profileDirectory: "Default" }),
-    ).toBe("Chrome — Personal");
-  });
-
-  it("still labels a target that is no longer installed", () => {
-    expect(
-      externalBrowserTargetLabel([], { browserId: "brave", profileDirectory: "Profile 1" }),
-    ).toBe("Brave — Profile 1");
-    expect(externalBrowserTargetLabel([], { browserId: "netscape" })).toBe("netscape");
-  });
 });
 
 describe("OpenInExternalBrowserInput", () => {

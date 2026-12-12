@@ -1,6 +1,6 @@
 import XCTest
 
-/// End-to-end checks against a real SpecWithCode server. Skipped unless
+/// End-to-end checks against a real Persi server. Skipped unless
 /// `SWC_LIVE_LINK` holds a fresh pairing link, for example:
 ///
 ///     TEST_RUNNER_SWC_LIVE_LINK='http://127.0.0.1:8431/#token=…' xcodebuild test \
@@ -147,20 +147,20 @@ final class LiveServerTests: XCTestCase {
       XCTAssertTrue(goalField.waitForNonExistence(timeout: 5))
     }
 
-    step("Set up Percy") {
+    step("Set up Persi") {
       openDrawer()
-      let setUp = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Set up Percy")).firstMatch
+      let setUp = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Set up Persi")).firstMatch
       if setUp.waitForExistence(timeout: 5) {
         setUp.tap()
-        let aide = coordinatorCapsule("Percy")
-        XCTAssertTrue(aide.waitForExistence(timeout: 30), "Percy chat did not open: \(errorText())")
+        let aide = coordinatorCapsule("Persi")
+        XCTAssertTrue(aide.waitForExistence(timeout: 30), "Persi chat did not open: \(errorText())")
         sleep(2)
         capture("aide-chat")
         openDrawer()
-        XCTAssertTrue(drawerRow("Percy").waitForExistence(timeout: 10))
+        XCTAssertTrue(drawerRow("Persi").waitForExistence(timeout: 10))
         capture("drawer-with-aide")
       } else {
-        XCTContext.runActivity(named: "LIVE Set up Percy not offered") { _ in }
+        XCTContext.runActivity(named: "LIVE Set up Persi not offered") { _ in }
       }
     }
 
@@ -347,7 +347,7 @@ final class LiveServerTests: XCTestCase {
     app.buttons.matching(identifier: "drawer.machine").firstMatch
   }
 
-  /// The title capsule of a project or Percy chat.
+  /// The title capsule of a project or Persi chat.
   private func coordinatorCapsule(_ title: String) -> XCUIElement {
     app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", title, "Coordinator ·")).firstMatch
   }

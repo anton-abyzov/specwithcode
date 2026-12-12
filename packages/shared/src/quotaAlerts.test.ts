@@ -1,12 +1,20 @@
 import type { ProviderInstanceId, ServerProvider } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { accountIdentity } from "./accountIdentity.ts";
 import {
   type QuotaAlertAccount,
   coversQuotaAlertPeriod,
   driftedQuotaAlertPeriods,
   describeQuotaAlert,
+  dropSupersededSpentAlerts,
+  groupQuotaAlertsBySubscription,
+  mergeSameAccountAlerts,
+  quotaAlertAccountKeys,
+  quotaAlertDismissals,
+  type QuotaAlert,
   projectedUnusedPercent,
+  quotaAlertAccountKey,
   quotaAlertId,
   quotaAlerts,
   quotaGoingUnused,
@@ -136,7 +144,7 @@ describe("quotaAlerts", () => {
     expect(
       describeQuotaAlert(quotaAlerts([fleet], [], now)[0]!, "Codex ChatGPT Pro 20x", now),
     ).toBe(
-      "Codex ChatGPT Pro 20x (one account, signed in on 5 machines): 3 banked resets on this account, the next expiring in 6 h",
+      "Codex ChatGPT Pro 20x on m4, linux-mini and 3 more: 3 banked resets on this account, the next expiring in 6 h",
     );
     // A balance read hours ago says when it was read.
     const old = account({
@@ -647,66 +655,419 @@ describe("trackAccountPriorities and track-scoped quotaAlerts", () => {
     expect(mixed.has("codex:api@example.com")).toBe(false);
     expect(mixed.get("codex:sub@example.com")).toBe(1000);
   });
+});
 
-  it("preserves explicit Review order without pulling later listed accounts ahead", () => {
-    const codexOnly = provider("codex", "codex", "codex@example.com", ["gpt-6.2-sol"]);
-    const claudeOnly = provider("claudeAgent", "claudeAgent", "claude@example.com", [
-      "claude-sonnet-5-5",
-    ]);
-    const copilotOnly = provider("acpRegistry_copilot", "acp", "copilot@example.com", [
-      "gpt-6.2-sol",
-    ]);
-    const priorities = trackAccountPriorities({
-      providerLists: [[codexOnly, claudeOnly, copilotOnly]],
-      modelLanes: {
-        routine: [{ instanceId: "grok" as ProviderInstanceId, model: "grok-4.7" }],
-        complex: [{ instanceId: "grok" as ProviderInstanceId, model: "grok-4.7" }],
-      },
-      reviewers: [
-        { instanceId: "codex" as ProviderInstanceId, model: "gpt-6.2-sol" },
-        { instanceId: "claudeAgent" as ProviderInstanceId, model: "claude-sonnet-5-5" },
-        { instanceId: "acpRegistry_copilot" as ProviderInstanceId, model: "gpt-6.2-sol" },
+describe("spent limits (1697)", () => {
+  const SUB = `copilot:sha256:${"a".repeat(64)}`;
+
+  it("says a model family's limit is used up and when it comes back, with no time to act needed", () => {
+    const claude = account({
+      accountKey: "claudeAgent:me@example.com",
+      driver: "claudeAgent",
+      machines: ["m1"],
+      windows: [
+        { id: "seven_day", title: "Weekly", leftPercent: 28, resetsAt: now + 5 * DAY, long: true },
+        {
+          id: "seven_day_fable",
+          title: "Fable weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 5 * DAY,
+          long: true,
+          scoped: true,
+        },
       ],
-      now,
     });
-    expect(priorities.get("codex:codex@example.com")).toBe(3000);
-    expect(priorities.get("claudeAgent:claude@example.com")).toBe(3001);
-    expect(priorities.get("acp:copilot@example.com")).toBe(3002);
+    const [alert, ...rest] = quotaAlerts([claude], [], now);
+    expect(rest).toEqual([]);
+    expect(alert).toMatchObject({
+      key: "claudeAgent:me@example.com|spent:seven_day_fable",
+      kind: "spent",
+      periodEnd: now + 5 * DAY,
+      scoped: true,
+    });
+    expect(describeQuotaAlert(alert!, "Claude Max", now)).toBe(
+      "Claude Max on m1: Fable weekly limit used up, back in 5 days",
+    );
   });
 
-  it("breaks ties between scoped early-reset alerts by reset time while preserving unscoped order", () => {
-    const priorities = new Map<string, number>([["codex:me@example.com", 1000]]);
-    const codexAcc = account({
-      accountKey: "codex:me@example.com",
+  it("prefers the account-wide window and names Copilot's included models", () => {
+    const copilot = account({
+      accountKey: `acpRegistry:subscription:${SUB}`,
+      driver: "acpRegistry",
+      machines: [],
+      stillRuns: true,
       windows: [
-        { id: "secondary", title: "Weekly", leftPercent: 10, resetsAt: now + 9 * HOUR, long: true },
+        {
+          id: "premium_interactions",
+          title: "Premium requests",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 17 * DAY,
+          long: true,
+        },
       ],
     });
-    const newer = {
-      accountKey: "codex:me@example.com",
-      driver: "codex",
-      windowId: "a-window",
-      windowTitle: "A",
-      endedAt: now - HOUR,
-    };
-    const older = {
-      accountKey: "codex:me@example.com",
-      driver: "codex",
-      windowId: "z-window",
-      windowTitle: "Z",
-      endedAt: now - 2 * HOUR,
-    };
-    const scoped = quotaAlerts([codexAcc], [newer, older], now, [], {
-      trackPriorities: priorities,
+    const [alert] = quotaAlerts([copilot], [], now);
+    expect(describeQuotaAlert(alert!, "GitHub Copilot Enterprise", now)).toBe(
+      "GitHub Copilot Enterprise: premium requests used up, back in 17 days; included models still run",
+    );
+    const both = account({
+      windows: [
+        {
+          id: "a",
+          title: "Fable weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 6 * DAY,
+          long: true,
+          scoped: true,
+        },
+        {
+          id: "b",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 2 * DAY,
+          long: true,
+        },
+      ],
     });
-    expect(scoped.map((entry) => entry.key)).toEqual([
-      "codex:me@example.com|early:z-window",
-      "codex:me@example.com|early:a-window",
+    expect(quotaAlerts([both], [], now)[0]?.windowId).toBe("b");
+  });
+
+  it("never calls a rounded 0% left, a short window or Cursor's Overall spent", () => {
+    const rounded = account({
+      windows: [{ id: "w", title: "Weekly", leftPercent: 0, resetsAt: now + 3 * DAY, long: true }],
+    });
+    expect(quotaAlerts([rounded], [], now)).toEqual([]);
+    const short = account({
+      windows: [
+        {
+          id: "s",
+          title: "5-hour",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * HOUR,
+          long: false,
+        },
+      ],
+    });
+    expect(quotaAlerts([short], [], now)).toEqual([]);
+    const overall = account({
+      stillRuns: true,
+      windows: [
+        {
+          id: "overall",
+          title: "Overall",
+          leftPercent: 0,
+          spent: true,
+          accountWide: false,
+          resetsAt: now + 3 * DAY,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([overall], [], now)).toEqual([]);
+  });
+
+  it("shows one line for one subscription read by two instances", () => {
+    const copy = account({
+      accountKey: "claudeAgent:me@example.com",
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * DAY,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([copy, { ...copy, machines: ["m2"] }], [], now)).toHaveLength(1);
+  });
+
+  it("stays quiet when the limit is back within the hour, and sorts after losses", () => {
+    const soon = account({
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 30 * 60_000,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([soon], [], now)).toEqual([]);
+    const spent = account({
+      accountKey: "codex:b@example.com",
+      windows: [
+        {
+          id: "w",
+          title: "Weekly",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 3 * HOUR,
+          long: true,
+        },
+      ],
+    });
+    expect(quotaAlerts([spent, account()], [], now).map((alert) => alert.kind)).toEqual([
+      "window",
+      "spent",
     ]);
-    const unscoped = quotaAlerts([codexAcc], [newer, older], now);
-    expect(unscoped.map((entry) => entry.key)).toEqual([
-      "codex:me@example.com|early:a-window",
-      "codex:me@example.com|early:z-window",
+  });
+
+  it("keys a Copilot account by its subscription, so it can be on a track", () => {
+    const copilot = provider("acpRegistry_github_copilot", "acpRegistry", "", ["gpt-6.2-sol"], {
+      auth: { status: "authenticated" },
+      usageLimits: { subscriptionKey: SUB, windows: [] },
+    } as unknown as Partial<ServerProvider>);
+    expect(quotaAlertAccountKey(copilot.driver, copilot.auth.email, copilot.usageLimits)).toBe(
+      `acpRegistry:subscription:${SUB}`,
+    );
+    // The same subscription may be seen on a machine with an email and one without.
+    expect(quotaAlertAccountKey(copilot.driver, "Me@Example.com", copilot.usageLimits)).toBe(
+      `acpRegistry:subscription:${SUB}`,
+    );
+    expect(quotaAlertAccountKey(copilot.driver, "Me@Example.com", undefined)).toBe(
+      "acpRegistry:me@example.com",
+    );
+    const priorities = trackAccountPriorities({
+      providerLists: [[copilot]],
+      modelLanes: {
+        routine: [{ instanceId: copilot.instanceId, model: "gpt-6.2-sol" }],
+        complex: [],
+      },
+      now,
+    });
+    expect(priorities.has(`acpRegistry:subscription:${SUB}`)).toBe(true);
+  });
+});
+
+describe("alerts name the account (1713)", () => {
+  const now = Date.parse("2026-12-08T18:00:00Z");
+  const HOUR_MS = 3_600_000;
+  const spent = (accountKey: string, machines: string[], inMs: number): QuotaAlert => ({
+    key: `${accountKey}|spent:weekly`,
+    periodEnd: now + inMs,
+    kind: "spent",
+    accountKey,
+    driver: accountKey.split(":")[0]!,
+    machines,
+    windowId: "weekly",
+    windowResetsAt: now + inMs,
+    windowTitle: "Fable weekly",
+    leftPercent: 0,
+    scoped: true,
+  });
+
+  it("says which account and lists its machines instead of counting them", () => {
+    const alert = spent("claudeAgent:adalovelace@example.com", ["m4", "m5", "mini"], 9 * HOUR_MS);
+    const identity = accountIdentity({
+      email: "adalovelace@example.com",
+      machines: alert.machines,
+    });
+    expect(describeQuotaAlert(alert, "Claude Ultra", now, identity)).toBe(
+      "Claude Ultra · ad••••ce@ex••••le.com on m4, m5 and mini: Fable weekly limit used up, back in 9 h",
+    );
+  });
+
+  it("folds one login read through two drivers into one line, the later reset speaking", () => {
+    const a = spent("claudeAgent:adalovelace@example.com", ["m4", "m5"], 9 * HOUR_MS);
+    const b = spent("acpRegistry:adalovelace@example.com", ["win"], 96 * HOUR_MS);
+    const other = spent("claudeAgent:jane@work.example", ["win"], 9 * HOUR_MS);
+    const identityOf = (alert: QuotaAlert) =>
+      `claude|${alert.accountKey.split(":").slice(1).join(":")}`;
+    const merged = mergeSameAccountAlerts([a, other, b], identityOf);
+    expect(merged).toHaveLength(2);
+    // The key is the same whichever reading arrives first; the later period speaks.
+    expect(merged[0]).toMatchObject({
+      key: b.key,
+      accountKey: b.accountKey,
+      periodEnd: b.periodEnd,
+      machines: ["m4", "m5", "win"],
+      mergedKeys: [{ key: a.key, periodEnd: a.periodEnd, accountKey: a.accountKey }],
+    });
+    expect(mergeSameAccountAlerts([b, other, a], identityOf)[0]!.key).toBe(b.key);
+    expect(merged[1]).toBe(other);
+    expect(quotaAlertAccountKeys(merged[0]!)).toEqual([b.accountKey, a.accountKey]);
+    // One dismissal covers both readings, each for its own period.
+    const dismissed = quotaAlertDismissals(merged);
+    expect(dismissed).toEqual({
+      [b.key]: b.periodEnd,
+      [a.key]: a.periodEnd,
+      [other.key]: other.periodEnd,
+    });
+    // A reading dismissed while the other machine was away keeps the folded line hidden.
+    const alone = mergeSameAccountAlerts([a], identityOf);
+    expect(visibleQuotaAlerts(merged, quotaAlertDismissals(alone))).toEqual([other]);
+    // A folded reading's drift is followed too.
+    expect(driftedQuotaAlertPeriods(merged, { [a.key]: a.periodEnd - 60_000 })).toEqual({
+      [a.key]: a.periodEnd,
+    });
+  });
+
+  it("keeps each folded reading's own period, so an earlier dismissal holds (round 2)", () => {
+    // The registry reading (smaller key) ends first and was dismissed while m4 was away.
+    const early = spent("acpRegistry:adalovelace@example.com", ["win"], 9 * HOUR_MS);
+    const late = spent("claudeAgent:adalovelace@example.com", ["m4"], 96 * HOUR_MS);
+    const identityOf = (alert: QuotaAlert) =>
+      `claude|${alert.accountKey.split(":").slice(1).join(":")}`;
+    const [merged] = mergeSameAccountAlerts([early, late], identityOf);
+    // The later reading speaks whole: its key, account, driver and period together.
+    expect(merged).toMatchObject({
+      key: late.key,
+      accountKey: late.accountKey,
+      driver: "claudeAgent",
+      periodEnd: late.periodEnd,
+      mergedKeys: [{ key: early.key, periodEnd: early.periodEnd, accountKey: early.accountKey }],
+    });
+    expect(visibleQuotaAlerts([merged!], { [early.key]: early.periodEnd })).toEqual([]);
+  });
+
+  it("never folds lines without an identity or with different ones", () => {
+    const a = spent("claudeAgent:credential:x", ["m4"], 9 * HOUR_MS);
+    const b = spent("claudeAgent:credential:y", ["win"], 96 * HOUR_MS);
+    expect(mergeSameAccountAlerts([a, b], () => null)).toEqual([a, b]);
+  });
+});
+
+describe("stale spent readings and per-subscription groups (1755)", () => {
+  const fable = (leftPercent: number, resetsAt = now + 3 * DAY) => ({
+    id: "seven_day_fable",
+    title: "Fable weekly",
+    leftPercent,
+    ...(leftPercent === 0 ? { spent: true } : {}),
+    resetsAt,
+    long: true,
+    scoped: true,
+  });
+  const onWin = account({
+    accountKey: "claude:me@example.com",
+    driver: "claude",
+    machines: ["win"],
+    checkedAt: now - 5 * HOUR,
+    windows: [fable(0)],
+  });
+  const login = (key: string) => (key.endsWith("me@example.com") ? "claude|me@example.com" : null);
+
+  it("says how old a spent reading is once it is over an hour old", () => {
+    const [alert] = quotaAlerts([onWin], [], now);
+    expect(alert?.checkedAt).toBe(now - 5 * HOUR);
+    expect(describeQuotaAlert(alert!, "Claude Ultra", now)).toBe(
+      "Claude Ultra on win: Fable weekly limit used up, back in 3 days (as read 5 h ago)",
+    );
+    const fresh = quotaAlerts([{ ...onWin, checkedAt: now - 10 * 60_000 }], [], now)[0]!;
+    expect(describeQuotaAlert(fresh, "Claude Ultra", now)).toBe(
+      "Claude Ultra on win: Fable weekly limit used up, back in 3 days",
+    );
+  });
+
+  it("drops a spent line once a reading of the same login shows a new period with room", () => {
+    // A banked reset started the week over: the window resets a week from now.
+    const onM5 = account({
+      accountKey: "claudeAgent:me@example.com",
+      driver: "claudeAgent",
+      machines: ["M5"],
+      checkedAt: now - 2 * 60_000,
+      windows: [fable(91, now + 7 * DAY)],
+    });
+    const alerts = quotaAlerts([onWin, onM5], [], now);
+    expect(alerts.map((alert) => alert.kind)).toEqual(["spent"]);
+    expect(dropSupersededSpentAlerts(alerts, [onWin, onM5], login)).toEqual([]);
+  });
+
+  it("keeps a spent line when the other reading is older, offline, spent too or another login", () => {
+    const other = (extra: Partial<QuotaAlertAccount>) =>
+      account({
+        accountKey: "claudeAgent:me@example.com",
+        driver: "claudeAgent",
+        machines: ["M5"],
+        checkedAt: now - 2 * 60_000,
+        windows: [fable(91, now + 7 * DAY)],
+        ...extra,
+      });
+    const alerts = quotaAlerts([onWin], [], now);
+    for (const reading of [
+      // A fresh stamp on an old window carried along (same period): proves nothing.
+      other({ windows: [fable(91)] }),
+      other({ windows: [fable(91, now + 3 * DAY + 30_000)] }),
+      other({ windows: [{ ...fable(91, now + 7 * DAY), scoped: false }] }),
+      other({ offline: true }),
+      other({ windows: [fable(0, now + 7 * DAY)] }),
+      other({ accountKey: "claudeAgent:someone@example.com" }),
+    ]) {
+      expect(dropSupersededSpentAlerts(alerts, [onWin, reading], login)).toHaveLength(1);
+    }
+  });
+
+  it("groups lines by subscription, each group dismissible on its own", () => {
+    const copilot = account({
+      accountKey: "copilot:subscription:abc",
+      driver: "copilot",
+      machines: ["M5", "m3"],
+      stillRuns: true,
+      windows: [
+        {
+          id: "premium",
+          title: "Premium requests",
+          leftPercent: 0,
+          spent: true,
+          resetsAt: now + 22 * DAY,
+          long: true,
+        },
+      ],
+    });
+    const claude = {
+      ...onWin,
+      windows: [
+        ...onWin.windows,
+        {
+          id: "seven_day",
+          title: "Weekly",
+          leftPercent: 70,
+          resetsAt: now + 20 * HOUR,
+          long: true,
+        },
+      ],
+    };
+    const alerts = quotaAlerts([claude, copilot], [], now);
+    const groups = groupQuotaAlertsBySubscription(alerts, (alert) => login(alert.accountKey));
+    expect(groups.map((group) => [group.key, group.alerts.map((alert) => alert.kind)])).toEqual([
+      ["claude|me@example.com", ["window", "spent"]],
+      ["account|copilot:subscription:abc", ["spent"]],
     ]);
+    // Dismissing Copilot's group leaves every Claude line.
+    const dismissed = quotaAlertDismissals(groups[1]!.alerts);
+    expect(visibleQuotaAlerts(alerts, dismissed).map((alert) => alert.accountKey)).toEqual([
+      "claude:me@example.com",
+      "claude:me@example.com",
+    ]);
+    // A new period (Copilot's renewal moved on) shows it again.
+    const renewed = quotaAlerts(
+      [{ ...copilot, windows: [{ ...copilot.windows[0]!, resetsAt: now + 52 * DAY }] }],
+      [],
+      now,
+    );
+    expect(visibleQuotaAlerts(renewed, dismissed)).toHaveLength(1);
+  });
+
+  it("a folded spent line says the age of its newest reading", () => {
+    const older = { ...onWin, checkedAt: now - 5 * HOUR };
+    const newer = account({
+      accountKey: "acpRegistry:me@example.com",
+      driver: "acpRegistry",
+      machines: ["M5"],
+      checkedAt: now - 60_000,
+      windows: [fable(0)],
+    });
+    const merged = mergeSameAccountAlerts(quotaAlerts([older, newer], [], now), () => "claude|me");
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.checkedAt).toBe(now - 60_000);
+    expect(describeQuotaAlert(merged[0]!, "Claude Ultra", now)).not.toContain("as read");
   });
 });

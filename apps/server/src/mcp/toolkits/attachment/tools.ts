@@ -1,7 +1,7 @@
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { McpAttachmentInput } from "./input.ts";
 import {
-  AttachmentCreateUploadUrlInput,
+  PersistentAttachmentUploadInput,
   AttachmentCreateUploadUrlResult,
   AttachmentDeleteInput,
   MessageId,
@@ -35,7 +35,7 @@ const AttachmentUploadTool = Tool.make("studio_attachment_prepare_upload", {
   ...shared,
   description:
     "Create the app's signed upload URL. POST the exact bytes to relativeUrl on this MCP server's HTTP origin, then pass the attachment metadata and returned ID to studio_thread_send_attachments. Upload is separate from sending; provider attachment support is decided by its adapter.",
-  parameters: Schema.Struct({ upload: AttachmentCreateUploadUrlInput }),
+  parameters: Schema.Struct({ upload: PersistentAttachmentUploadInput }),
   success: AttachmentCreateUploadUrlResult,
 }).annotate(Tool.Destructive, true);
 const AttachmentDiscardTool = Tool.make("studio_attachment_discard", {

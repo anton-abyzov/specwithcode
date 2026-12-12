@@ -55,8 +55,9 @@ const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown
 describe("Antigravity process environment", () => {
   const profile: AntigravityProfile = {
     platform: "linux",
+    launcher: "bundle",
     geminiHome: "/studio/userdata/providers/antigravity/profile",
-    acpDirectory: "/studio/userdata/providers/antigravity/profile/antigravity-acp",
+    dataDirectory: "/studio/userdata/providers/antigravity/profile/antigravity-acp",
     tokenPath: "/studio/userdata/providers/antigravity/profile/antigravity-acp/acp_token.json",
     tempDirectory: "/studio/userdata/providers/antigravity/profile/antigravity-acp/tmp",
     browserCommand: "managed-browser-helper",
@@ -112,6 +113,71 @@ describe("Antigravity process environment", () => {
         TMPDIR: profile.tempDirectory,
       },
     });
+  });
+
+  it("keeps the bundle spawn input byte-identical when the launcher is named", () => {
+    const baseEnv = { HOME: "/home/developer", PATH: "/usr/bin", GEMINI_HOME: "/shared" };
+    const unnamed = buildAntigravityAcpSpawnInput({
+      installation: { executablePath: "/release/acp", harnessPath: "/release/harness" },
+      profile,
+      cwd: "/project",
+      baseEnv,
+    });
+    const named = buildAntigravityAcpSpawnInput({
+      installation: {
+        launcher: "bundle",
+        executablePath: "/release/acp",
+        harnessPath: "/release/harness",
+      },
+      profile,
+      cwd: "/project",
+      baseEnv,
+    });
+    expect(encodeUnknownJson(named)).toBe(encodeUnknownJson(unnamed));
+    expect(named).toEqual({
+      command: "/release/acp",
+      args: ["--uid="],
+      cwd: "/project",
+      extendEnv: false,
+      env: {
+        HOME: "/home/developer",
+        PATH: "/usr/bin",
+        GEMINI_HOME: profile.geminiHome,
+        AGY_ACP_FORCE_FILE_STORAGE: "1",
+        ANTIGRAVITY_HARNESS_PATH: "/release/harness",
+        BROWSER: profile.browserCommand,
+        PYTHONUNBUFFERED: "1",
+        ELECTRON_RUN_AS_NODE: "1",
+        TMPDIR: profile.tempDirectory,
+      },
+    });
+  });
+
+  it("runs the CLI as `agy acp --gemini-dir <profile>` with HOME and no harness", () => {
+    const cliProfile: AntigravityProfile = {
+      ...profile,
+      launcher: "cli",
+      dataDirectory: "/studio/userdata/providers/antigravity/profile/antigravity-cli",
+      tokenPath: null,
+    };
+    for (const platform of ["linux", "darwin", "win32"] as const) {
+      const spawn = buildAntigravityAcpSpawnInput({
+        installation: { launcher: "cli", executablePath: "/opt/homebrew/bin/agy" },
+        profile: { ...cliProfile, platform },
+        cwd: "/project",
+        baseEnv: {
+          HOME: "/home/developer",
+          PATH: "/usr/bin",
+          ANTIGRAVITY_HARNESS_PATH: "/stale/harness",
+        },
+      });
+      expect(spawn.command).toBe("/opt/homebrew/bin/agy");
+      expect(spawn.args).toEqual(["acp", "--gemini-dir", cliProfile.geminiHome]);
+      expect(spawn.args).not.toContain("--uid=");
+      expect(spawn.extendEnv).toBe(false);
+      expect(spawn.env?.HOME).toBe("/home/developer");
+      expect(spawn.env).not.toHaveProperty("ANTIGRAVITY_HARNESS_PATH");
+    }
   });
 
   it("passes only the configured method's credential and keeps the GCP pair out of the environment", () => {
@@ -199,8 +265,9 @@ describe("Antigravity process environment", () => {
   it("isolates TEMP and TMP to the profile directory on Windows", () => {
     const windowsProfile: AntigravityProfile = {
       platform: "win32",
+      launcher: "bundle",
       geminiHome: "C:\\state\\providers\\antigravity\\profile",
-      acpDirectory: "C:\\state\\providers\\antigravity\\profile\\antigravity-acp",
+      dataDirectory: "C:\\state\\providers\\antigravity\\profile\\antigravity-acp",
       tokenPath: "C:\\state\\providers\\antigravity\\profile\\antigravity-acp\\acp_token.json",
       tempDirectory: "C:\\state\\providers\\antigravity\\profile\\antigravity-acp\\tmp",
       browserCommand: "managed-browser-helper",
@@ -572,7 +639,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         baseEnv: { PATH: path.dirname(process.execPath) },
       });
       expect(profile.browserCommand).not.toContain("/packaged/specweave-studio");
-      expect(yield* fs.exists(profile.acpDirectory)).toBe(true);
+      expect(yield* fs.exists(profile.dataDirectory)).toBe(true);
     }).pipe(
       Effect.provideService(HostProcessIsExecutable, true),
       Effect.provideService(HostProcessExecutablePath, "/packaged/specweave-studio"),
@@ -614,16 +681,18 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       });
 
       expect(profile.geminiHome).toBe(path.join(temporaryDirectory, "profile"));
-      expect(yield* fs.exists(profile.acpDirectory)).toBe(true);
-      expect(yield* fs.exists(profile.tokenPath)).toBe(false);
+      expect(yield* fs.exists(profile.dataDirectory)).toBe(true);
+      expect(profile.tokenPath).toBe(path.join(profile.dataDirectory, "acp_token.json"));
+      const tokenPath = profile.tokenPath ?? "";
+      expect(yield* fs.exists(tokenPath)).toBe(false);
       if ((yield* HostProcessPlatform) !== "win32") {
         expect((yield* fs.stat(profile.geminiHome)).mode & 0o777).toBe(0o700);
-        expect((yield* fs.stat(profile.acpDirectory)).mode & 0o777).toBe(0o700);
+        expect((yield* fs.stat(profile.dataDirectory)).mode & 0o777).toBe(0o700);
       }
 
-      yield* fs.writeFileString(profile.tokenPath, "synthetic-token-fixture");
+      yield* fs.writeFileString(tokenPath, "synthetic-token-fixture");
       yield* prepareAntigravityProfile({ profileDirectory: profile.geminiHome });
-      expect(yield* fs.readFileString(profile.tokenPath)).toBe("synthetic-token-fixture");
+      expect(yield* fs.readFileString(tokenPath)).toBe("synthetic-token-fixture");
     }),
   );
 
@@ -663,6 +732,43 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       }),
   );
 
+  it.effect.skipIf(!symlinksSupported)(
+    "prepares a CLI profile without the browser preflight or the bundle settings",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
+        const userHome = path.join(temporaryDirectory, "home");
+        const profileDirectory = path.join(temporaryDirectory, "profile");
+        const spawned: string[] = [];
+        const profile = yield* prepareAntigravityProfile({
+          profileDirectory,
+          launcher: "cli",
+          userHome,
+          runtimeExecutablePath: process.execPath,
+        }).pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => {
+              spawned.push(ChildProcess.isStandardCommand(command) ? command.command : "pipe");
+              return Effect.die("The CLI profile must not start the browser helper.");
+            }),
+          ),
+        );
+        expect(spawned).toEqual([]);
+        expect(profile.launcher).toBe("cli");
+        expect(profile.dataDirectory).toBe(path.join(profileDirectory, "antigravity-cli"));
+        expect(profile.tokenPath).toBeNull();
+        expect(yield* fs.exists(profile.dataDirectory)).toBe(true);
+        expect(yield* fs.exists(path.join(profileDirectory, "antigravity-acp"))).toBe(false);
+        expect(yield* fs.exists(path.join(profile.dataDirectory, "settings.json"))).toBe(false);
+        expect(yield* fs.readLink(path.join(profile.dataDirectory, "skills"))).toBe(
+          path.join(userHome, ".gemini", "antigravity-cli", "skills"),
+        );
+      }),
+  );
+
   it.effect("rewrites the GCP block on every launch and never stores the API key", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -677,7 +783,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
           gcpLocation: "us-central1",
         },
       });
-      const settingsPath = path.join(profile.acpDirectory, "settings.json");
+      const settingsPath = path.join(profile.dataDirectory, "settings.json");
       const first = yield* fs.readFileString(settingsPath);
       expect(decodeJson(first)).toEqual({
         auth: { type: "agent-platform" },

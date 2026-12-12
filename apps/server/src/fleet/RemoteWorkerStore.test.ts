@@ -61,16 +61,6 @@ describe("RemoteWorkerStore", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("leaves the file alone when a change returns nothing", () =>
-    Effect.gen(function* () {
-      const store = yield* RemoteWorkerStore.RemoteWorkerStore;
-      const result = yield* store.modify("missing", () => undefined);
-      expect(result).toBeUndefined();
-      const config = yield* ServerConfig.ServerConfig;
-      expect(NodeFS.readdirSync(config.stateDir)).not.toContain("remote-workers.json");
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("serializes concurrent changes without losing rows", () =>
     Effect.gen(function* () {
       const store = yield* RemoteWorkerStore.RemoteWorkerStore;

@@ -17,21 +17,6 @@ const all = {
   hasOtherMachine: true,
 };
 
-describe("whatYouCanDoItems", () => {
-  it("ticks each item from its own state only", () => {
-    expect(whatYouCanDoItems(none).filter((item) => item.done)).toEqual([]);
-    expect(
-      whatYouCanDoItems({ ...none, hasRoutine: true })
-        .filter((item) => item.done)
-        .map((item) => item.id),
-    ).toEqual(["routine"]);
-  });
-
-  it("stays to five items", () => {
-    expect(whatYouCanDoItems(none)).toHaveLength(5);
-  });
-});
-
 describe("showWhatYouCanDo", () => {
   const items = whatYouCanDoItems(none);
 

@@ -95,7 +95,7 @@ export class HyprlandCaptureSetup {
       const bundle = await regularFile(this.paths.bundle);
       if (!bundle)
         throw new Error(
-          "The Hyprland capture helper is missing from this build. Update or reinstall SpecWithCode.",
+          "The Hyprland capture helper is missing from this build. Update or reinstall Persi.",
         );
       if (!installed.equals(bundle))
         return {
@@ -169,7 +169,7 @@ export async function captureHyprlandWindow(
 ): Promise<LinuxWindowSnapshot> {
   const state = await new HyprlandCaptureSetup(paths).state();
   if (state.status !== "ready")
-    throw new Error(`${state.message} Open Settings → SnapShots to continue setup.`);
+    throw new Error(`${state.message} Open Settings → App → SnapShots to continue setup.`);
   const executable = hyprlandCaptureExecutable(paths);
   const directory = await NodeFSP.mkdtemp(
     NodePath.join(NodeOS.tmpdir(), "studio-hyprland-capture-"),

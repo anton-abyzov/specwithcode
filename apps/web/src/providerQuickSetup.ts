@@ -21,7 +21,7 @@ import {
 import type { ProviderInstanceEntry } from "./providerInstances";
 import { isVolatileCommandPath } from "./components/settings/providerRepair";
 
-/** Registry agents SpecWithCode can install and update itself. */
+/** Registry agents Persi can install and update itself. */
 export const FEATURED_ACP_AGENT_IDS = ["github-copilot-cli", "grok-build", "gemini"] as const;
 
 const ACP_REGISTRY = ProviderDriverKind.make("acpRegistry");
@@ -37,7 +37,7 @@ const FEATURED_AGENT_NAMES: Readonly<Record<(typeof FEATURED_ACP_AGENT_IDS)[numb
 };
 
 /**
- * Built-in drivers whose CLI SpecWithCode can install from a registry package
+ * Built-in drivers whose CLI Persi can install from a registry package
  * when the machine does not have it. The package installs the same `grok`
  * command the built-in driver runs.
  */

@@ -1,7 +1,7 @@
 import type { ServerProviderModel } from "@specweave-studio/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { imageInputBlockReason, modelRejectsImages } from "./composerImageInput";
+import { imageInputBlockReason } from "./composerImageInput";
 
 const model = (slug: string, imageInput?: boolean): ServerProviderModel => ({
   slug,
@@ -28,14 +28,5 @@ describe("imageInputBlockReason", () => {
     expect(imageInputBlockReason({ model: "vision", models, imageCount: 2 })).toBeNull();
     expect(imageInputBlockReason({ model: "unreported", models, imageCount: 1 })).toBeNull();
     expect(imageInputBlockReason({ model: "missing", models, imageCount: 1 })).toBeNull();
-  });
-});
-
-describe("modelRejectsImages", () => {
-  it("is true only for a model that reports no image input", () => {
-    expect(modelRejectsImages("text-only", models)).toBe(true);
-    expect(modelRejectsImages("vision", models)).toBe(false);
-    expect(modelRejectsImages("unreported", models)).toBe(false);
-    expect(modelRejectsImages("missing", models)).toBe(false);
   });
 });

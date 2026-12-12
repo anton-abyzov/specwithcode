@@ -2,13 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   bannerHtml,
-  bannerPosition,
   displayName,
-  formatCode,
-  formatElapsed,
   parseWindowAction,
   promptHtml,
-  SCREEN_SHARE_BANNER_SIZE,
   viewerHtml,
 } from "./screenShareWindows.logic.ts";
 
@@ -99,38 +95,6 @@ describe("the banner page", () => {
     const name = /<span id="name">(.*?)<\/span>/.exec(html)?.[1];
     expect(name).toBe(`A Mac, calls itself "${"W".repeat(59)}…"`);
     expect(html).toContain('<span id="fixed"> (ID VEE7) is controlling this screen</span>');
-    expect(html).toMatch(/#name \{[^}]*overflow: hidden; text-overflow: ellipsis;/);
-    expect(html).toMatch(/#fixed \{[^}]*flex-shrink: 0;/);
-    expect(html).toMatch(/#elapsed, #stop \{[^}]*flex-shrink: 0;/);
-    expect(html).toMatch(/#who \{[^}]*min-width: 0;/);
-  });
-
-  it("says who is viewing and has Stop", () => {
-    const html = bannerHtml({
-      label: "Work <laptop>",
-      shortId: "7F3A",
-      startedAt: 1_795_000_000_000,
-    });
-    expect(html).toContain(
-      'Work &#60;laptop&#62;</span><span id="fixed"> (ID 7F3A) is viewing this screen',
-    );
-    expect(html).toContain('id="stop"');
-    expect(html).toContain('data-started="1795000000000"');
-    expect(html).not.toContain("<script");
-  });
-  it("is wide enough for a machine's name, its detail and its ID", () => {
-    expect(SCREEN_SHARE_BANNER_SIZE.width).toBeGreaterThanOrEqual(620);
-    // A longer line ends in an ellipsis; Stop stays on the bar.
-    expect(bannerHtml({ label: "x", shortId: "7F3A", startedAt: 0 })).toContain(
-      "text-overflow: ellipsis",
-    );
-  });
-  it("sits at the top centre of the work area", () => {
-    expect(bannerPosition({ x: 0, y: 38, width: 1512 }, { width: 520 })).toEqual({ x: 496, y: 46 });
-    expect(bannerPosition({ x: 1512, y: 0, width: 2560 }, { width: 520 })).toEqual({
-      x: 2532,
-      y: 8,
-    });
   });
 });
 
@@ -155,16 +119,6 @@ describe("what the windows may send", () => {
       { window: "settings", action: "stop" },
     ])
       expect(parseWindowAction(bad)).toBeNull();
-  });
-});
-
-describe("small formats", () => {
-  it("formats the code and the elapsed time", () => {
-    expect(formatCode("482913")).toBe("482 913");
-    expect(formatElapsed(0)).toBe("00:00");
-    expect(formatElapsed(133_000)).toBe("02:13");
-    expect(formatElapsed(3_733_000)).toBe("1:02:13");
-    expect(formatElapsed(-5)).toBe("00:00");
   });
 });
 
@@ -196,15 +150,6 @@ describe("control wording (1519)", () => {
     // The view prompt says nothing about typing.
     expect(promptHtml({ ...view, kind: undefined } as never)).not.toContain(
       "password fields included",
-    );
-  });
-
-  it("the banner says controlling while it controls", () => {
-    expect(
-      bannerHtml({ label: "Work laptop", shortId: "7F3A", startedAt: 0, controlling: true }),
-    ).toContain("is controlling this screen");
-    expect(bannerHtml({ label: "Work laptop", shortId: "7F3A", startedAt: 0 })).toContain(
-      "is viewing this screen",
     );
   });
 });

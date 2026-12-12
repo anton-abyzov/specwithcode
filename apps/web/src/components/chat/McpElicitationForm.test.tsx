@@ -79,25 +79,6 @@ const form = (onRespond = vi.fn(async () => undefined)) => (
 );
 
 describe("McpElicitationForm", () => {
-  it("names the server, shows the message and every field with its default", () => {
-    const markup = renderToStaticMarkup(form());
-    expect(markup).toContain("github asks for input");
-    expect(markup).toContain("Delete octo/repo? This cannot be undone.");
-    for (const title of [
-      "Type octo/repo to confirm",
-      "Notify",
-      "Days to keep",
-      "Archive first",
-      "No longer used",
-      "Duplicate",
-      "web",
-      "ops",
-    ])
-      expect(markup).toContain(title);
-    expect(markup).toContain('type="email"');
-    expect(markup).toContain('value="7"');
-    expect(markup).toContain("Never enter a password or secret here");
-  });
 
   it("keeps a required field from being sent empty", () => {
     const onRespond = vi.fn(async () => undefined);

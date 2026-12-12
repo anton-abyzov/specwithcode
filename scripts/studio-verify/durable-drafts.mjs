@@ -265,7 +265,7 @@ try {
   const page = await first.context.newPage();
   await page.goto(origin, { waitUntil: "networkidle" });
   const projectLink = page.getByRole("link", { name: "Durable drafts proof", exact: true });
-  // A project in a scratch folder is made by checks: Settings > Archive lists it.
+  // A project in a scratch folder is made by checks: Settings > Projects > Archive lists it.
   const listed = await projectLink
     .waitFor({ timeout: 15000 })
     .then(() => true)

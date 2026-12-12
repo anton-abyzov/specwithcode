@@ -196,19 +196,6 @@ it.effect("merges through the selected layer without including later draft layer
   }),
 );
 
-it.effect("rejects stale reviewed heads below a selected middle layer", () =>
-  Effect.gen(function* () {
-    const api = fake([stack]);
-    const result = yield* runGitHubStackAction(api.execute, {
-      ...input,
-      number: 2,
-      expectedStackHeads: [{ number: 2, headSha: "old-head" }],
-    }).pipe(Effect.result);
-    expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "GitHubStackChangedError" } });
-    expect(api.calls).toHaveLength(1);
-  }),
-);
-
 it.effect("does not merge from an already merged layer", () =>
   Effect.gen(function* () {
     const api = fake([stack]);
@@ -246,24 +233,6 @@ it.effect("polls an accepted merge and reports a later rule rejection", () =>
   }),
 );
 
-it.effect("retains stack identity and a rejection response without a message", () =>
-  Effect.gen(function* () {
-    const rejection = { status: "failed", details: {} };
-    const api = fake([stack, rejection]);
-    const result = yield* runGitHubStackAction(api.execute, input).pipe(Effect.result);
-    expect(result).toMatchObject({
-      _tag: "Failure",
-      failure: {
-        _tag: "GitHubStackMergeRejectedError",
-        repository: input.repository,
-        number: input.number,
-        stackNumber: input.stackNumber,
-        cause: rejection,
-      },
-    });
-  }),
-);
-
 it.effect("refuses a changed stack before performing any mutation", () =>
   Effect.gen(function* () {
     const api = fake([stack]);
@@ -281,6 +250,7 @@ it.effect("refuses a changed stack before performing any mutation", () =>
 
 it.effect("refuses the entire rebase before mutation when a later fork denies write access", () =>
   Effect.gen(function* () {
+    gitCalls = [];
     const api = fake([
       stack,
       {
@@ -301,11 +271,14 @@ it.effect("refuses the entire rebase before mutation when a later fork denies wr
       failure: { _tag: "GitHubStackPermissionError" },
     });
     expect(api.calls).toHaveLength(2);
+    // Every layer's write access is checked before any git runs.
+    expect(gitCalls).toEqual([]);
   }),
 );
 
 it.effect("allows a fork that explicitly permits maintainer updates", () =>
   Effect.gen(function* () {
+    gitCalls = [];
     const api = fake([
       stack,
       {
@@ -370,24 +343,5 @@ it.effect("rebases the open layers bottom to top in a scratch clone, each onto t
         "new-sha:refs/heads/top",
       ],
     ]);
-  }),
-);
-
-it.effect("checks every layer's write access before any git runs", () =>
-  Effect.gen(function* () {
-    gitCalls = [];
-    const api = fake([
-      stack,
-      {
-        data: {
-          repository: {
-            ...access.data.repository,
-            pr3: { headRepository: { viewerPermission: "READ" }, maintainerCanModify: false },
-          },
-        },
-      },
-    ]);
-    yield* Effect.flip(runGitHubStackAction(api.execute, { ...input, action: "update-branch" }));
-    expect(gitCalls).toEqual([]);
   }),
 );

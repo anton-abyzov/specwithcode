@@ -60,7 +60,7 @@ The workarounds live in the [web entry](../../apps/web/src/bootstrap.ts) and
 
 Use this only on a hostname where you trust every service. Browsers send cookies to all ports
 on that hostname. Any service you visit there can receive the reusable admin credential,
-including services unrelated to SpecWithCode. If you run untrusted services on that hostname, keep
+including services unrelated to Persi. If you run untrusted services on that hostname, keep
 normal per-environment pairing instead.
 
 To use one browser profile across web dev worktrees on the same hostname, generate one fixed
@@ -204,7 +204,7 @@ Add `--signed` after configuring the platform credentials in the
 
 CLI: specweave-studio. Default loopback port: 8319. Private home: ~/.specwithcode for new installs; true legacy standalone ~/.specweave-studio/userdata or dev keeps precedence, otherwise an existing branded root survives managed identity installation; legacy-only roots and explicit STUDIO_HOME remain supported. Runtime options use `STUDIO_*` only; other products' environment variables are ignored and must never select their installs or stores.
 
-Hosted relay/cloud and telemetry are disabled by default. Self-update is on by default but reads only the app's own release feed; Settings > About and `SPECWITHCODE_DISABLE_AUTO_UPDATE=true` (legacy `STUDIO_DISABLE_AUTO_UPDATE`) turn it off. Direct private pairing remains. Never introduce other products' endpoints or infer subscription entitlement.
+Hosted relay/cloud and telemetry are disabled by default. Self-update is on by default but reads only the app's own release feed; Settings > Machines > Updates and `SPECWITHCODE_DISABLE_AUTO_UPDATE=true` (legacy `STUDIO_DISABLE_AUTO_UPDATE`) turn it off. Direct private pairing remains. Never introduce other products' endpoints or infer subscription entitlement.
 
 Check active owners, branch, increment and ledger before claiming work. Preserve native sessions, services, schedules and dirty worktrees. Idle-looking metadata does not authorize takeover.
 

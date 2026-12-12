@@ -328,7 +328,7 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
       return {
         supported: false,
         microphone: "unknown",
-        reason: "Voice needs the SpecWithCode app on macOS or Linux.",
+        reason: "Voice needs the Persi app on macOS or Linux.",
       };
     }
     const reason = await linux.unsupportedReason();
@@ -659,8 +659,11 @@ export const installVoice = Effect.fn("desktop.ipc.installVoice")(function* () {
       channel: VOICE_VOCABULARY_SAVE_CHANNEL,
       payload: DesktopVoiceVocabularySaveInputSchema,
       result: DesktopVoiceVocabularySchema,
-      handler: ({ text }) =>
-        Effect.promise(async () => ({ ...(await vocabulary.save(text)), builtIn: productWords() })),
+      handler: ({ text, watchLive }) =>
+        Effect.promise(async () => ({
+          ...(await vocabulary.save(text, watchLive)),
+          builtIn: productWords(),
+        })),
     }),
   );
 

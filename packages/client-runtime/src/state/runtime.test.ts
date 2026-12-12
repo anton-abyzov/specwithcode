@@ -41,7 +41,6 @@ import {
   mapAtomCommandResult,
   runAtomCommand,
   settleAsyncResult,
-  settlePromise,
   squashAtomCommandFailure,
 } from "./runtime.ts";
 
@@ -200,15 +199,6 @@ describe("settleAsyncResult", () => {
 });
 
 describe("atom command result helpers", () => {
-  it("maps successful command values", () => {
-    const result = mapAtomCommandResult(AsyncResult.success(2), (value) => value * 3);
-
-    expect(result._tag).toBe("Success");
-    if (result._tag === "Success") {
-      expect(result.value).toBe(6);
-    }
-  });
-
   it("preserves failures while mapping", () => {
     const result = mapAtomCommandResult(
       AsyncResult.failure<number, string>(Cause.fail("nope")),
@@ -228,19 +218,6 @@ describe("atom command result helpers", () => {
     expect(isAtomCommandInterrupted(interrupted)).toBe(true);
     expect(isAtomCommandInterrupted(failed)).toBe(false);
     expect(squashAtomCommandFailure(failed)).toBe("nope");
-  });
-
-  it("settles raw promise boundaries as successes or defects", async () => {
-    const success = await settlePromise(() => Promise.resolve("done"));
-    expect(success._tag).toBe("Success");
-
-    const defect = new Error("raw promise rejected");
-    const failure = await settlePromise(() => Promise.reject(defect));
-    expect(failure._tag).toBe("Failure");
-    if (failure._tag === "Failure") {
-      expect(Cause.hasDies(failure.cause)).toBe(true);
-      expect(Cause.squash(failure.cause)).toBe(defect);
-    }
   });
 
   it("reports expected failures and defects through separate policies", async () => {

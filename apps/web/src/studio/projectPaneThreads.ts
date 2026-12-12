@@ -2,6 +2,7 @@
  * Agent-owned workers open beside their project coordinator. Independent chats
  * retain their full page even when they use the same folder.
  */
+import { boardFilterSearch, type BoardFilterSearch } from "./boardFilterSearch";
 import { ThreadId } from "@specweave-studio/contracts";
 import type { EnvironmentThreadShell } from "@specweave-studio/client-runtime/state/shell";
 
@@ -176,7 +177,7 @@ export function paneSelectionCorrection(
 }
 
 /** `?thread=<id>` on /projects/$projectKey names the thread open in the right panel. */
-export interface ProjectWorkspaceSearch {
+export interface ProjectWorkspaceSearch extends BoardFilterSearch {
   /** Sidebar return, validated before showing a remembered worker. */
   readonly restoreThread?: boolean;
   readonly thread?: ThreadId;
@@ -250,6 +251,7 @@ export function parseProjectWorkspaceSearch(raw: Record<string, unknown>): Proje
   const whiteboard = create || open !== null;
   const panelThread = whiteboard && increment ? null : thread;
   return {
+    ...boardFilterSearch(raw),
     ...(panelThread && raw.restoreThread === true ? { restoreThread: true } : {}),
     ...(panelThread
       ? { thread: ThreadId.make(panelThread), ...(threadEnvironment ? { threadEnvironment } : {}) }
@@ -267,8 +269,10 @@ export function projectWorkspaceSearch(
   thread: ThreadId | null,
   checkout?: string | null,
   threadEnvironment?: string | null,
+  filters: BoardFilterSearch = {},
 ): ProjectWorkspaceSearch {
   return {
+    ...boardFilterSearch(filters),
     ...(thread === null ? {} : { thread, ...(threadEnvironment ? { threadEnvironment } : {}) }),
     ...(checkout ? { checkout } : {}),
   };
@@ -283,7 +287,12 @@ export function projectKeyMoveSearch(search: {
   readonly [Key in keyof ProjectWorkspaceSearch]?: ProjectWorkspaceSearch[Key] | undefined;
 }): ProjectWorkspaceSearch {
   return {
-    ...projectWorkspaceSearch(search.thread ?? null, search.checkout, search.threadEnvironment),
+    ...projectWorkspaceSearch(
+      search.thread ?? null,
+      search.checkout,
+      search.threadEnvironment,
+      search,
+    ),
     ...(search.restoreThread ? { restoreThread: true } : {}),
     ...(search.increment ? { increment: search.increment } : {}),
     ...(search.new ? { new: search.new } : {}),

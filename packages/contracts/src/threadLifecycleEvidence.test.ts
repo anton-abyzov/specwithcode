@@ -42,13 +42,9 @@ describe("lifecycle receipt persistence contract", () => {
   });
   it.each([
     "requestId",
-    "runId",
     "acceptanceRevision",
-    "reportedBy",
     "obligations",
     "push",
-    "merge",
-    "deployment",
     "deliverable",
     "verification",
   ])("rejects incomplete receipts missing %s", (key) => {

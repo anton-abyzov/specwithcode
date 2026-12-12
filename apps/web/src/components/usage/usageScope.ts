@@ -57,7 +57,14 @@ export const SCOPE_FILTER_LABEL: Record<UsageScopeFilter, string> = {
 };
 
 const DRIVER_BY_KIND = Object.fromEntries(
-  PROVIDER_ORDER.map((kind) => [kind, String(PROVIDER_PRESENTATION[kind].driverKind)]),
+  PROVIDER_ORDER.map((kind) => [
+    kind,
+    kind === "copilot" || kind === "gemini"
+      ? "acpRegistry:" + kind
+      : kind === "devin"
+        ? "acpRegistry:agent:devin"
+        : String(PROVIDER_PRESENTATION[kind].driverKind),
+  ]),
 ) as Record<UsageProviderKind, string>;
 
 export function driverOfUsageKind(kind: UsageProviderKind): string {
@@ -142,7 +149,9 @@ export function notAppliedNotes(metric: UsageMetric, scope: ActiveScope): string
 export function driversWithoutCost(
   drivers: ReadonlySet<string>,
   kindsWithCost: Iterable<UsageProviderKind>,
+  otherKeys: readonly string[] = [],
 ): string[] {
   const measured = new Set([...kindsWithCost].map(driverOfUsageKind));
+  if (measured.has("other")) for (const key of otherKeys) measured.add(key);
   return sortDrivers([...drivers].filter((driver) => !measured.has(driver)));
 }

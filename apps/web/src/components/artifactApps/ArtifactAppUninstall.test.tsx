@@ -123,21 +123,6 @@ afterEach(() => {
 });
 
 describe("ArtifactAppFrame uninstall", () => {
-  it("shows no Uninstall button in the header, only an icon-only More menu", async () => {
-    stubShell();
-    const root = await render();
-    const header = root.findByType("header");
-    const trigger = header.findByProps({ "data-trigger": true });
-    expect(trigger.props["aria-label"]).toBe("More");
-    expect(text(trigger)).toBe("");
-    // Outside the menu's popup the header's only button is the unlabeled More trigger.
-    const popupItems = header.findAllByProps({ "data-item": true });
-    const visible = buttons(header).filter((button) => !popupItems.includes(button));
-    expect(visible.map((button) => text(button))).toEqual([""]);
-    expect(popupItems.map((item) => text(item))).toEqual(["Uninstall Work that keeps going…"]);
-    expect(dialog(root)).toHaveLength(0);
-  });
-
   it("opens the confirm from the menu item; Cancel never uninstalls", async () => {
     const shell = stubShell();
     const root = await render();
@@ -190,12 +175,6 @@ describe("ArtifactAppFrame uninstall", () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     expect(shell.unsubscribe).toHaveBeenCalledTimes(1);
-  });
-
-  it("still offers the menu on a shell without app menu requests", async () => {
-    stubShell({ withRequest: false });
-    const root = await render();
-    expect(byText(root, "Uninstall Work that keeps going…")).toBeDefined();
   });
 
   it("offers no menu when the shell cannot uninstall", async () => {

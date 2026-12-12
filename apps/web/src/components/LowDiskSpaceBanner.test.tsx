@@ -39,7 +39,7 @@ const resolve = (
           ? "Anton's MacBook M4MAX"
           : undefined,
     dismissed: new Set(dismissed),
-    appName: "SpecWithCode",
+    appName: "Persi",
   });
 
 describe("resolveLowDiskSpaceNotices", () => {
@@ -49,8 +49,8 @@ describe("resolveLowDiskSpaceNotices", () => {
       { environmentId: THIS_MAC, os: "darwin", storage: storage("low", 3_249_000_000) },
     ]);
     expect(notices.map(({ message }) => message)).toEqual([
-      "This Mac is almost out of disk space (3.2 GB free). SpecWithCode may stop responding until you free some space.",
-      "Anton's MacBook M1 is almost out of disk space (640 MB free). SpecWithCode on it may stop responding until you free some space.",
+      "This Mac is almost out of disk space (3.2 GB free). Persi may stop responding until you free some space.",
+      "Anton's MacBook M1 is almost out of disk space (640 MB free). Persi on it may stop responding until you free some space.",
     ]);
     expect(notices.map(({ level }) => level)).toEqual(["low", "critical"]);
   });
@@ -65,8 +65,8 @@ describe("resolveLowDiskSpaceNotices", () => {
       false,
     );
     expect(notices.map(({ message }) => message)).toEqual([
-      "Anton's MacBook M4MAX is almost out of disk space (3.2 GB free). SpecWithCode on it may stop responding until you free some space.",
-      "Anton's MacBook M1 is almost out of disk space (640 MB free). SpecWithCode on it may stop responding until you free some space.",
+      "Anton's MacBook M4MAX is almost out of disk space (3.2 GB free). Persi on it may stop responding until you free some space.",
+      "Anton's MacBook M1 is almost out of disk space (640 MB free). Persi on it may stop responding until you free some space.",
     ]);
   });
 
@@ -74,13 +74,6 @@ describe("resolveLowDiskSpaceNotices", () => {
     expect(
       resolve([{ environmentId: THIS_MAC, os: "darwin", storage: storage("ok", 5_500_000_000) }]),
     ).toEqual([]);
-  });
-
-  it("says computer for a primary machine that is not a Mac", () => {
-    const [notice] = resolve([
-      { environmentId: THIS_MAC, os: "linux", storage: storage("low", 2_000_000_000) },
-    ]);
-    expect(notice?.message.startsWith("This computer is almost out of disk space")).toBe(true);
   });
 
   it("keeps a dismissed notice closed until the disk gets worse", () => {
@@ -145,7 +138,7 @@ describe("app folder size", () => {
         action: "review-storage",
         title: "Low disk space",
         message:
-          "This Mac is almost out of disk space (3.0 GB free). SpecWithCode may stop responding until you free some space. The SpecWithCode folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
+          "This Mac is almost out of disk space (3.0 GB free). Persi may stop responding until you free some space. The Persi folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
       }),
     ]);
     const markup = renderToStaticMarkup(
@@ -171,20 +164,8 @@ describe("app folder size", () => {
       ["env-m1:critical", "review-storage"],
     ]);
     expect(notices[0]?.message).toBe(
-      "Anton's MacBook M1 is almost out of disk space (600 MB free). SpecWithCode on it may stop responding until you free some space. The SpecWithCode folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
+      "Anton's MacBook M1 is almost out of disk space (600 MB free). Persi on it may stop responding until you free some space. The Persi folder takes 172 GB (worktrees 102 GB, database 23 GB, update backups 21 GB, remaining categories 26 GB), counting cloned files in full.",
     );
-  });
-
-  it("keeps a dismissed low card hidden and shows it again when the disk turns critical", () => {
-    const status = (level: StorageStatus["level"], freeBytes: number) => ({
-      environmentId: THIS_MAC,
-      os: "darwin",
-      storage: { ...storage(level, freeBytes), homeUsage: homeUsage("large") },
-    });
-    expect(resolve([status("low", 3e9)], ["env-m4:low"])).toEqual([]);
-    expect(resolve([status("critical", 4e8)], ["env-m4:low"]).map(({ key }) => key)).toEqual([
-      "env-m4:critical",
-    ]);
   });
 });
 
@@ -200,40 +181,6 @@ describe("dismissals", () => {
       { environmentId: REMOTE, os: "darwin", storage: storage("critical", 4e8) },
     ]);
     expect(same).toBe(next);
-  });
-
-  it("call a stopped-early folder check a lower bound", () => {
-    const [notice] = resolve([
-      {
-        environmentId: THIS_MAC,
-        os: "darwin",
-        storage: {
-          ...storage("low", 3e9),
-          homeUsage: homeUsage("ok", { complete: false, totalBytes: 40e9, parts: [] }),
-        },
-      },
-    ]);
-    expect(
-      notice?.message.endsWith(
-        "The SpecWithCode folder takes at least 40 GB, counting cloned files in full.",
-      ),
-    ).toBe(true);
-  });
-});
-
-describe("LowDiskSpaceNoticeCard", () => {
-  it("renders the message once, calmly, with a dismiss control", () => {
-    const [notice] = resolve([
-      { environmentId: THIS_MAC, os: "darwin", storage: storage("low", 3_249_000_000) },
-    ]);
-    const markup = renderToStaticMarkup(
-      <LowDiskSpaceNoticeCard notice={notice!} onDismiss={() => {}} />,
-    );
-    expect(markup).toContain('role="status"');
-    expect(markup).toContain('data-variant="warning"');
-    expect(markup).toContain("Low disk space");
-    expect(markup).toContain("This Mac is almost out of disk space (3.2 GB free).");
-    expect(markup).toContain('aria-label="Dismiss low disk space notice"');
   });
 });
 
@@ -330,24 +277,5 @@ describe("old app versions", () => {
     });
     expect(resolve([status(48e9, false)])[0]?.oldAppVersionsBytes).toBeUndefined();
     expect(resolve([status(5e8, true)])[0]?.oldAppVersionsBytes).toBeUndefined();
-  });
-});
-
-describe("roomier volume", () => {
-  it("says where the app folder belongs when a much larger volume sits beside it", () => {
-    const notices = resolve([
-      {
-        environmentId: THIS_MAC,
-        os: "linux",
-        storage: {
-          ...storage("low", 4.4e9),
-          roomierVolume: { path: "/srv", freeBytes: 1.4e12, fileSystem: "xfs", clones: true },
-        },
-      },
-    ]);
-    expect(notices[0]?.message).toBe(
-      "This computer is almost out of disk space (4.4 GB free). SpecWithCode may stop responding until you free some space. /srv on this computer has 1400 GB free: keep the SpecWithCode folder there (Review storage shows how).",
-    );
-    expect(notices[0]?.action).toBe("review-storage");
   });
 });

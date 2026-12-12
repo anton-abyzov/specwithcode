@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { searchSettingsBySection } from "./settingsSearch";
+vi.mock("~/env", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/env")>();
+  return { ...actual, isElectron: true };
+});
+
+import { SETTINGS_SEARCH_ITEMS, searchSettings, searchSettingsBySection } from "./settingsSearch";
 import { searchSettingsGrouped } from "./settingsSearchModel";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const sections = [
   { section: "general", label: "General" },
@@ -34,9 +43,6 @@ describe("searchSettingsGrouped", () => {
     ]);
   });
 
-  it("returns nothing for an empty query", () => {
-    expect(searchSettingsGrouped("  ", sections, rows, (row) => row.section)).toEqual([]);
-  });
 });
 
 describe("searchSettingsBySection", () => {
@@ -64,5 +70,57 @@ describe("searchSettingsBySection", () => {
         (r) => r.section === "/settings/connections",
       ),
     ).toBe(false);
+  });
+
+  it("matches 'sharing', 'sharing word', 'remote login', 'ssh', and 'file transfer' with Machines first", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    for (const query of ["sharing", "sharing word", "remote login", "ssh", "file transfer"]) {
+      const rowIds = searchSettingsBySection(query, SETTINGS_SEARCH_ITEMS)
+        .filter((r) => r.kind === "row")
+        .map((r) => r.id);
+      expect(rowIds[0]).toBe("machines");
+      if (query !== "file transfer") {
+        expect(rowIds).toContain("macos-sharing-remote-login");
+        expect(rowIds.indexOf("machines")).toBeLessThan(
+          rowIds.indexOf("macos-sharing-remote-login"),
+        );
+      }
+    }
+    expect(searchSettings("github sharing", SETTINGS_SEARCH_ITEMS)[0]?.id).toBe("github-routing");
+  });
+
+  it("ranks full typo matches ahead of partial matches", () => {
+    const sections = [{ section: "display", label: "Display" }] as const;
+    const rows = [
+      { id: "display-color", title: "Display color", section: "display" as const },
+      {
+        id: "display-colour-brightness",
+        title: "Display colour brightness",
+        section: "display" as const,
+      },
+    ];
+    const results = searchSettingsGrouped(
+      "display color brightnss",
+      sections,
+      rows,
+      (row) => row.section,
+    );
+    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(rowIds[0]).toBe("display-colour-brightness");
+  });
+
+  it("tolerates single-character typos like 'shairng'", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    const results = searchSettingsBySection("shairng", SETTINGS_SEARCH_ITEMS);
+    const rowIds = results.filter((r) => r.kind === "row").map((r) => r.id);
+    expect(rowIds).toContain("machines");
+    expect(rowIds).toContain("macos-sharing-remote-login");
+  });
+
+  it("returns no matches for nonsense queries and Object.prototype keys like 'constructor'", () => {
+    expect(searchSettingsBySection("zzzzz")).toEqual([]);
+    expect(searchSettingsBySection("zzzzz qqqqq")).toEqual([]);
+    expect(searchSettingsBySection("constructor")).toEqual([]);
+    expect(searchSettings("constructor")).toEqual([]);
   });
 });

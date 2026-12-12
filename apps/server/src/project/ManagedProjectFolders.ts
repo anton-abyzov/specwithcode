@@ -1,5 +1,5 @@
 /**
- * ManagedProjectFolders - the project folders SpecWithCode makes for the user under
+ * ManagedProjectFolders - the project folders Persi makes for the user under
  * its data dir, rather than ones the user picks:
  *
  * - `<baseDir>/scratch`: the Scratch project ("No project"), with a folder of
@@ -131,7 +131,7 @@ export class NamedProjectCreateError extends Schema.TaggedError<NamedProjectCrea
   }
 }
 
-/** A new personal assistant while Settings keeps Percy off. */
+/** A new personal assistant while Settings keeps Persi off. */
 export class PersonalAssistantDisabledError extends Schema.TaggedError<PersonalAssistantDisabledError>()(
   "PersonalAssistantDisabledError",
   {},
@@ -241,7 +241,7 @@ export class ManagedProjectFolders extends Context.Service<
      * (adding `-2`, `-3`, ... when taken), makes it a Git repository with a
      * README, an icon, and a first commit, then creates the project. Personal
      * projects return this machine's assistant when it has one; a new one is
-     * refused while Settings keeps Percy off, and otherwise claims a private
+     * refused while Settings keeps Persi off, and otherwise claims a private
      * managed folder without invoking Git. With `specweave`, a new code
      * project also runs `specweave init` before the first commit, so its
      * files land in that commit; a failed init keeps the project and returns
@@ -382,7 +382,7 @@ function namedProjectReadme(name: string): string {
     "",
     `# ${name}`,
     "",
-    "Created in [SpecWithCode](https://specwithcode.com).",
+    "Created in [Persi](https://specwithcode.com).",
     "",
   ].join("\n");
 }

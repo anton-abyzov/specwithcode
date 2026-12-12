@@ -41,7 +41,7 @@ const layerTest = Layer.mergeAll(
 
 const origin = {
   kind: "fleet_machine",
-  label: "SpecWithCode",
+  label: "Persi",
   carried: {
     ceiling: "auto-accept-edits",
     owner: "Acme",

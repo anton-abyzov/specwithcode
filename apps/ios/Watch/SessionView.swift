@@ -35,8 +35,16 @@ struct SessionView: View {
       }
     }
     .navigationBarBackButtonHidden()
+    .task(id: session.answeredQuestionId) {
+      guard session.answeredQuestionId != nil else { return }
+      try? await Task.sleep(for: .seconds(4))
+      if !Task.isCancelled { session.answeredQuestionId = nil }
+    }
     .onChange(of: session.listenRequests) {
-      Dictation.present { words in store.heard(words) }
+      let current = session
+      Dictation.present { words in
+        if store.session === current { store.heard(words) }
+      }
     }
     .sheet(isPresented: $showsReply) {
       ScrollView {
@@ -81,7 +89,10 @@ struct SessionView: View {
 
   /// One line under the state: a problem, the reply, or the connection.
   @ViewBuilder private var caption: some View {
-    if !store.isReachable {
+    if session.answeredQuestionId != nil {
+      Label("Answer sent", systemImage: "checkmark.circle.fill")
+        .font(.footnote.weight(.medium)).foregroundStyle(WatchTheme.pass)
+    } else if !store.isReachable {
       Text(PhoneLinkCopy.looking).font(.caption2).foregroundStyle(WatchTheme.warn)
     } else if let problem = state.problem {
       Text(problem).font(.caption2).foregroundStyle(WatchTheme.warn).lineLimit(3).multilineTextAlignment(.center)
@@ -106,7 +117,13 @@ struct SessionView: View {
 
   private var controls: some View {
     HStack {
-      if store.recordsVoice(session) {
+      if session.isRecognizing {
+        Button { store.useWatchDictation(session) } label: {
+          Label("Use Watch dictation", systemImage: "text.bubble")
+            .font(.caption2)
+        }
+        .accessibilityIdentifier("retry-watch-dictation")
+      } else if store.recordsVoice(session) {
         // Records here; the iPhone turns it into words. Tap again to finish.
         Button { store.tapMicrophone() } label: {
           Image(systemName: state.phase == .listening ? "stop.fill" : "mic.fill")
@@ -116,7 +133,6 @@ struct SessionView: View {
             .background(state.phase == .listening ? WatchTheme.iris : WatchTheme.control, in: Circle())
         }
         .buttonStyle(.plain)
-        .disabled(session.isRecognizing)
         .accessibilityLabel(state.phase == .listening ? "Stop listening" : "Speak")
         .accessibilityIdentifier("speak")
       } else {
@@ -127,7 +143,7 @@ struct SessionView: View {
             .frame(width: 44, height: 44)
             .background(WatchTheme.control, in: Circle())
         } onSubmit: { words in
-          store.heard(words)
+          if store.session === session { store.heard(words) }
         }
         .buttonStyle(.plain)
         // Dictating again: the words on screen must not send behind the sheet.

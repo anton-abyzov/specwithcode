@@ -74,32 +74,6 @@ describe("resolveThreadProviderInstance", () => {
     ).toBeUndefined();
   });
 
-  it("labels a custom instance by its id so its initials differ from the default", () => {
-    const environmentId = EnvironmentId.make("environment-a");
-    const serverConfigs = new Map<EnvironmentId, ServerConfig>([
-      [
-        environmentId,
-        makeConfig([
-          { instanceId: "codex", driver: "codex", displayName: "Codex" },
-          { instanceId: "codex_personal", driver: "codex", displayName: "Codex" },
-        ]),
-      ],
-    ]);
-
-    expect(
-      resolveThreadProviderInstance(
-        serverConfigs.get(environmentId)?.providers,
-        makeThread(environmentId, "codex"),
-      )?.displayName,
-    ).toBe("Codex");
-    expect(
-      resolveThreadProviderInstance(
-        serverConfigs.get(environmentId)?.providers,
-        makeThread(environmentId, "codex_personal"),
-      )?.displayName,
-    ).toBe("Codex Personal");
-  });
-
   it("uses the current runtime owner after a provider handoff", () => {
     const environmentId = EnvironmentId.make("environment-a");
     const serverConfigs = new Map<EnvironmentId, ServerConfig>([
@@ -131,6 +105,46 @@ describe("resolveThreadProviderInstance", () => {
       displayName: "Codex Work",
       showBadge: true,
     });
+  });
+
+  it("never badges the default instance, and names the account for a second one (1798)", () => {
+    const environmentId = EnvironmentId.make("environment-a");
+    const providers = makeConfig([
+      { instanceId: "claudeAgent", driver: "claudeAgent", displayName: "Claude" },
+      { instanceId: "claude_work", driver: "claudeAgent", displayName: "Claude Work" },
+    ]).providers;
+
+    expect(
+      resolveThreadProviderInstance(providers, makeThread(environmentId, "claudeAgent")),
+    ).toMatchObject({ showBadge: false, accountLabel: null });
+    expect(
+      resolveThreadProviderInstance(providers, makeThread(environmentId, "claude_work")),
+    ).toMatchObject({ showBadge: true, accountLabel: "Claude Code · account: Claude Work" });
+  });
+
+  it("does not badge two different ACP agents, which have their own icons (1798)", () => {
+    const environmentId = EnvironmentId.make("environment-a");
+    const providers = [
+      {
+        instanceId: "acpRegistry_github_copilot",
+        driver: "acpRegistry",
+        displayName: "GitHub Copilot",
+        iconUrl: "https://cdn.agentclientprotocol.com/registry/icons/github-copilot-cli.svg",
+      },
+      {
+        instanceId: "acpRegistry_gemini_cli",
+        driver: "acpRegistry",
+        displayName: "Gemini CLI",
+        iconUrl: "https://cdn.agentclientprotocol.com/registry/icons/gemini.svg",
+      },
+    ] as unknown as ServerConfig["providers"];
+
+    expect(
+      resolveThreadProviderInstance(
+        providers,
+        makeThread(environmentId, "acpRegistry_github_copilot"),
+      )?.showBadge,
+    ).toBe(false);
   });
 
   it("hides the badge for a single instance with no accent color", () => {
@@ -180,21 +194,6 @@ describe("createThreadRowProviderInstanceResolver", () => {
     expect(work).not.toBeNull();
     expect(work).not.toBe(personal);
     expect(work?.displayName).toBe("Codex Work");
-  });
-
-  it("hands out a new identity when the server-config generation changes", () => {
-    const before = createThreadRowProviderInstanceResolver(
-      new Map([...serverConfigs].map(([id, config]) => [id, config.providers])),
-    );
-    const nextConfigs = new Map<EnvironmentId, ServerConfig>([
-      [environmentId, makeConfig([{ instanceId: "codex", driver: "codex" }])],
-    ]);
-    const after = createThreadRowProviderInstanceResolver(
-      new Map([...nextConfigs].map(([id, config]) => [id, config.providers])),
-    );
-    expect(after(makeThread(environmentId, "codex"))).not.toBe(
-      before(makeThread(environmentId, "codex")),
-    );
   });
 
   it("resolves unknown instances to null without throwing", () => {

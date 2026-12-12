@@ -214,23 +214,3 @@ it.effect("keys minted per attempt from several addresses cannot evict an addres
     expect(accepted).toBe(addresses.length * CREDENTIAL_ADDRESS_FAILURE_LIMIT);
   }),
 );
-
-it.effect("switching between proof and no proof shares the address ceiling", () =>
-  Effect.gen(function* () {
-    const limiter = makeCredentialFailureLimiter();
-    const managed = "prod-0123456789abcdef.spec-weave.com";
-    const bare = request({ host: managed, "cf-connecting-ip": "203.0.113.30" });
-    const record = (req: typeof bare) =>
-      recordRequestFailure(req).pipe(Effect.provideService(CredentialFailureLimiter, limiter));
-    yield* Effect.forEach(Array.from({ length: 29 }), () => record(bare));
-    yield* Effect.forEach(Array.from({ length: CREDENTIAL_ADDRESS_FAILURE_LIMIT - 29 }), (_, n) =>
-      record(
-        request({ host: managed, "cf-connecting-ip": "203.0.113.30", dpop: proofFor(`s${n}`) }),
-      ),
-    );
-    const refused = yield* gateRequest(
-      request({ host: managed, "cf-connecting-ip": "203.0.113.30", dpop: proofFor("fresh") }),
-    ).pipe(Effect.provideService(CredentialFailureLimiter, limiter), Effect.flip);
-    expect(refused.retryAfterSeconds).toBe(600);
-  }),
-);

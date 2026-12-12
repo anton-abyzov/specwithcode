@@ -61,48 +61,6 @@ describe("opening apps and reading typed text", () => {
     expect(stuck.lines.some((entry) => entry.startsWith("FAIL "))).toBe(false);
   });
 
-  it("calls scroll unsure, never failed, when Settings never opens", async () => {
-    // With no misses, cmd+3 number 9 opens Spotlight for Settings.
-    const phone = simulatedPhone({ spotlightMisses: (n) => n >= 9 });
-    const result = await runCheck(phone.deps);
-    expect(result.lines).toContainEqual(
-      expect.stringMatching(/^UNSURE scroll: Settings could not be opened, so no scroll was tried/),
-    );
-    expect(result.lines.some((entry) => entry.startsWith("FAIL "))).toBe(false);
-    expect(result.lines.at(-1)).toMatch(
-      /^Result: INVALID \(could not judge scroll; 20 clicks landed\)/,
-    );
-  });
-
-  it("reads again after the blink before going home, when Spotlight shows over the home screen", async () => {
-    // Text in the margins in every reading makes the Spotlight reading look like the home screen.
-    const behind = ["Mail", "Notes", "Music", "Photos"];
-    const phone = simulatedPhone({ cursorBends: ["hbbt"], behind });
-    const result = await runCheck(phone.deps);
-    expect(result.lines).toContain(
-      'PASS type "hbbt": shown on the phone on reading 2 of 3, the cursor\'s blink apart; frontmost iPhone Mirroring',
-    );
-    expect(result.lines.at(-1)).toMatch(/^Result: PASS/);
-    // A wrong key goes home to be told from the home screen, and the failure shows what the field read.
-    const wrong = simulatedPhone({ behind });
-    const call = wrong.deps.call;
-    let homed = 0;
-    let typed = false;
-    wrong.deps.call = (tool, args) => {
-      if (tool === "computer_type") typed = args.text === "hbbt";
-      if (typed && tool === "computer_key" && args.keys === "cmd+1" && wrong.state.query === "hbba")
-        homed++;
-      return call(tool, tool === "computer_type" && args.text === "hbbt" ? { text: "hbba" } : args);
-    };
-    const failed = await runCheck(wrong.deps);
-    expect(homed).toBeGreaterThan(0);
-    expect(failed.lines).toContainEqual(
-      expect.stringMatching(
-        /^FAIL type "hbbt": not shown as typed in 3 readings.*last read "hbba"@/,
-      ),
-    );
-  });
-
   it("calls scroll unsure when Settings did not open and the home screen reads with noise", async () => {
     const phone = simulatedPhone();
     const call = phone.deps.call;

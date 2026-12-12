@@ -1,8 +1,9 @@
 /**
  * Review rounds of one branch: a re-review reads only what changed since the
- * last reviewed commit, the number of automatic rounds follows the change's
- * risk tier (reviewRisk.ts), and a round past it is the owner's call. Plain
- * functions over `readBranchReviewRounds`.
+ * last reviewed commit, and every round starts with no person involved. The
+ * only stops are a commit that was already reviewed and a ceiling per risk
+ * tier (reviewRisk.ts) that ends a loop by itself: neither is ever a question
+ * for the owner. Plain functions over `readBranchReviewRounds`.
  *
  * @module reviewRounds
  */
@@ -61,55 +62,72 @@ export function messageFromPerson(
 }
 
 /**
- * Why a review delegation may not start, or null. Automatic rounds follow the
- * change's tier: documentation 1, a second only after "fix first"; a standard
- * change 2, a third only when the last report has a critical or high finding;
- * high-risk work 4. A head that was already reviewed is not read again. Past
- * that the next round goes to the owner: only a run a person started (their
- * message, or their answer to a card) may delegate it, and only once per run.
+ * Whether a run was started by a message from the project's coordinator
+ * thread: the lead a worker reports to, which may extend a review that
+ * reached its ceiling.
+ */
+export function messageFromCoordinator(
+  message: Pick<OrchestrationV2ConversationMessage, "role" | "senderThreadId">,
+  isCoordinator: (threadId: string) => boolean,
+): boolean {
+  return (
+    message.role === "user" &&
+    message.senderThreadId !== undefined &&
+    isCoordinator(message.senderThreadId)
+  );
+}
+
+/**
+ * Why a review delegation may not start, or null. Every round below the
+ * tier's ceiling starts automatically, whoever started the run: asking a
+ * person to approve a review round is never the answer. Two things stop by
+ * themselves: a head that was already reviewed (another round would read the
+ * same code) and the ceiling, which ends a reviewer and an author that do not
+ * converge. A run its lead unlocked (the project coordinator's message, or a
+ * person's own) may start one more round past either. The project's
+ * coordinator is that lead: its own delegation passes the ceiling once per
+ * run, whoever woke it, so a review never ends at the one thread whose result
+ * only the owner reads (m1, December 5, 2026: a worker's message woke the
+ * coordinator, which was refused round 8 and put a card to the owner). No
+ * refusal names the owner or a card.
  */
 export function reviewRoundRefusal(input: {
   readonly rounds: IncrementReviewRounds;
   /** The change's risk tier; a standard change when it could not be read. */
   readonly tier?: ReviewRiskTier | undefined;
-  /** Whether the last counted report has a finding marked critical or high. */
-  readonly latestHasHighFinding?: boolean | undefined;
   /** The record of the head under review, when it was already reviewed. */
   readonly headReviewed?: ReviewedHead | null | undefined;
-  readonly startedByPerson: boolean;
-  /** Review delegations this run already started: a person's go-ahead covers one round. */
+  /** Whether the project coordinator's message or a person's own started this run. */
+  readonly unlocked: boolean;
+  /** Whether the caller is the project's coordinator, the lead a worker reports to. */
+  readonly lead?: boolean | undefined;
+  /** Review delegations this run already started: an unlocked run covers one extra round. */
   readonly reviewsThisRun: number;
 }): string | null {
-  if (input.startedByPerson && input.reviewsThisRun === 0) return null;
-  const ask =
-    "Ask the owner with ask_user (for example: fix the open findings and merge, run one more review, or take it over) and end your turn; once they answer, delegate the review again if they chose one.";
+  const lead = input.lead === true;
+  const extra = input.unlocked && input.reviewsThisRun === 0;
   const reviewed = input.headReviewed ?? null;
-  if (reviewed !== null)
-    return `Commit \`${reviewed.head}\` was already reviewed${reviewed.verdict === null ? "" : ` (verdict "${reviewed.verdict}")`}: \`${reviewed.reportPath}\`. Nothing was started, since another round would read the same code. Act on that report; commit the fixes before asking for the next round. If the owner wants this commit reviewed again, ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`;
+  if (reviewed !== null) {
+    if (extra) return null;
+    const record = `Commit \`${reviewed.head}\` was already reviewed${reviewed.verdict === null ? "" : ` (verdict "${reviewed.verdict}")`}: \`${reviewed.reportPath}\`. Nothing was started, since another round would read the same code.`;
+    return lead
+      ? `${record} Read that report and send its open findings to the worker that owns this branch; delegate the next round once the fixes are committed, which starts automatically.`
+      : `${record} Act on that report yourself: commit the fixes, then delegate the next round, which starts automatically.`;
+  }
   const tier = input.tier ?? "standard";
   const cap = REVIEW_ROUND_CAPS[tier];
   const done = input.rounds.rounds;
-  if (done < cap.soft) return null;
+  // The lead's own call is its word: one round past the ceiling in each run.
+  if (done < cap.ceiling || extra || (lead && input.reviewsThisRun === 0)) return null;
   const latest = input.rounds.latest;
   const last =
     latest === null
       ? ""
       : ` The last one read \`${latest.head}\`${latest.verdict === null ? "" : ` (verdict "${latest.verdict}")`}: \`${latest.reportPath}\`.`;
-  const ran = `This review already ran ${done} ${done === 1 ? "round" : "rounds"} on ${REVIEW_RISK_LABELS[tier]}`;
-  if (done < cap.hard) {
-    // With no record of the last round there is nothing to judge it by.
-    if (latest === null) return null;
-    const earned =
-      latest.verdict !== "ship" &&
-      (tier === "docs" ? latest.verdict === "fix first" : input.latestHasHighFinding === true);
-    if (earned) return null;
-    const rule =
-      tier === "docs"
-        ? `a second round runs only after a "fix first" verdict`
-        : `round ${done + 1} runs only when the last report has a critical or high finding`;
-    return `${ran}, and ${rule}.${last} Fix what that report found and ship; no further review is needed. If you think another round is, ${ask.charAt(0).toLowerCase()}${ask.slice(1)}`;
-  }
-  return `${ran}, so round ${done + 1} is the owner's call, not another automatic round.${last} ${ask}`;
+  const stop = `This review already ran ${done} rounds on ${REVIEW_RISK_LABELS[tier]}, the point where more rounds stop converging, so no further round starts by itself.${last} Do not put this to a person.`;
+  return lead
+    ? `${stop} You lead this work and this run already started its one round past that point, so settle it here: wait for that round's verdict, have the worker fix the findings that break behaviour, data or security, record why any other finding stays open, and ship if the required checks pass. A later run of yours may start the next round once new fixes are committed.`
+    : `${stop} Decide it yourself: fix the findings that break behaviour, data or security, record why any other finding stays open, and ship if the required checks pass. If a critical or high finding is still open and you cannot settle it, end your turn with the open findings in your result; the project coordinator reads it and may send you on.`;
 }
 
 type ReviewSubagent = Pick<OrchestrationV2Subagent, "origin" | "purpose" | "title" | "routing"> &
@@ -148,6 +166,31 @@ export function priorReviewRoundsByTitle(
       task.status !== "failed" &&
       task.status !== "cancelled" &&
       task.title?.trim().toLowerCase() === subject,
+  ).length;
+}
+
+/**
+ * Review delegations of one subject that a run already started: what the one
+ * round past a stop is counted against. A review of another subject (a
+ * coordinator leads several pull requests in one run) and one that failed or
+ * was cancelled, which read nothing, do not use that round up. Without a
+ * title every review of the run counts.
+ */
+export function reviewsStartedInRun(
+  subagents: ReadonlyArray<ReviewSubagent & Pick<OrchestrationV2Subagent, "runId">>,
+  runId: string,
+  title: string | undefined,
+): number {
+  const subject = title?.trim().toLowerCase();
+  return subagents.filter(
+    (task) =>
+      task.runId === runId &&
+      isReviewDelegation(task) &&
+      task.status !== "failed" &&
+      task.status !== "cancelled" &&
+      (subject === undefined ||
+        subject.length === 0 ||
+        task.title?.trim().toLowerCase() === subject),
   ).length;
 }
 

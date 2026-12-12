@@ -196,6 +196,7 @@ import {
   TerminalOpenInput,
   type WorktreeSetupSnapshot,
   isInlineRunTerminalId,
+  projectDisplayTitle,
 } from "@specweave-studio/contracts";
 import {
   isMachineReachDown,
@@ -225,7 +226,6 @@ import {
   deriveThreadActivityRun,
   deriveLatestThreadRun,
   deriveThreadRuntime,
-  presentPendingBackgroundWork,
   presentProviderGoal,
 } from "@specweave-studio/client-runtime/state/thread-execution";
 import { threadSupportsProviderHandoff } from "@specweave-studio/client-runtime/state/thread-workflows";
@@ -289,6 +289,7 @@ import { fallbackChain, fallbackStatusHeader } from "./chat/fallbackStatus";
 import { preswitchReturnBlock } from "@specweave-studio/shared/preswitchReturn";
 import { resolveProviderInstanceDisplayName } from "@specweave-studio/client-runtime/state/provider-instance-display";
 import { isApiCreditAccountDriver } from "./settings/apiCreditAccount";
+import { ExpandableText } from "./settings/ExpandableText";
 import { sourceControlRepositorySelector } from "@specweave-studio/shared/sourceControl";
 import { truncate } from "@specweave-studio/shared/String";
 import { composerPickSelection } from "./chat/composerModelPick";
@@ -493,7 +494,12 @@ import {
   useDurableThreadDraftRestore,
   whenHostReady,
 } from "~/lib/durableComposerDraftBindings";
-import { isUnsentHostFailure, retryTransientSend } from "~/lib/transientSendRetry";
+import { carriedKeys, createUnconfirmedSends, sendIdentityFor } from "~/lib/sendIdentity";
+import {
+  isUnconfirmedSendFailure,
+  isUnsentHostFailure,
+  retryTransientSend,
+} from "~/lib/transientSendRetry";
 import { registerFaviconProjectForThread } from "~/browserFaviconStore";
 import {
   applyProviderInstanceSettings,
@@ -577,7 +583,18 @@ import {
   recordChatContinuation,
   useChatContinuationsVersion,
 } from "../lib/chatContinuations";
-import { environmentUnavailableSendToast, isThisMachineCatchingUp } from "../lib/machineStatus";
+import {
+  environmentUnavailableSendToast,
+  HELD_SEND_TOAST,
+  heldSendStoppedToast,
+  isThisMachineCatchingUp,
+} from "../lib/machineStatus";
+import {
+  connectedHeldSendStep,
+  heldSendFingerprint,
+  heldSendWentNowhere,
+  type HeldSend,
+} from "../lib/heldSend";
 import { isDesktopLocalConnectionTarget, isThisMachineTarget } from "../connection/desktopLocal";
 import { useEnvironmentDisconnectDelay } from "../hooks/useEnvironmentDisconnectDelay";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -618,6 +635,7 @@ import {
   useThreadStatus,
   useThreadHistory,
   useThreadShell,
+  useThreadShellsForProjectRefs,
   useThreadRefs,
   useThreadVisibleTurnItems,
   waitForThreadShell,
@@ -695,6 +713,7 @@ import {
 import { queuedRunActionsUnavailableReason } from "./chat/queuedRunSummary";
 import { useLinkedThreadPullRequest } from "./ThreadStatusIndicators";
 import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
+import { threadOpenDecision } from "./chat/openDecision";
 import { useStarOnGitHubNotice } from "./github/StarOnGitHubNotice";
 import { lifecycleDeliveryBannerItem } from "./chat/LifecycleDeliveryBanner";
 import {
@@ -812,11 +831,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
-import {
-  BackgroundWorkIcon,
-  BackgroundWorkLabel,
-  BackgroundWorkStopButton,
-} from "./chat/BackgroundWorkStrip";
+import { backgroundWorkBannerItem as buildBackgroundWorkBanner } from "./chat/backgroundWorkBanner";
 import { useAssetUrls } from "../assets/assetUrls";
 import { useOpenLink } from "../browser/useOpenLink";
 import {
@@ -857,7 +872,11 @@ import {
   MachineSendTargetContext,
   useMachineIdentity,
 } from "../studio/machineIdentity";
-import { isNestedSubagentThread } from "../studio/threadSubagents";
+import {
+  isNestedSubagentThread,
+  listedThreadDelegation,
+  waitedOnBackgroundTasks,
+} from "../studio/threadSubagents";
 import { isCoordinatorNamedThread } from "../studio/threadTitles";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -872,6 +891,11 @@ const PLAIN_CLICK = {
   stopPropagation: () => undefined,
 };
 
+/** Thread sends that ended without an answer, kept for the window's life (see `lib/sendIdentity.ts`). */
+const unconfirmedThreadSends = createUnconfirmedSends<{
+  readonly messageId: MessageId;
+  readonly commandId: CommandId;
+}>();
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_PROVIDER_MODELS: ServerProvider["models"] = [];
 const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
@@ -1816,6 +1840,7 @@ function chatActionErrorMessage(error: unknown): string {
 }
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
+const HELD_SEND_TOAST_ID = "chat-send-held";
 const EMPTY_HELD_TURN_DIFF_SUMMARIES: readonly never[] = [];
 const EMPTY_HELD_PROVIDER_SESSIONS: readonly never[] = [];
 const noopHeldTurnDiff = (_turnId: RunId, _filePath?: string) => {};
@@ -3122,6 +3147,9 @@ function useChatViewState(props: ChatViewProps) {
     [activeThread?.environmentId, activeThread?.projectId, activeThread],
   );
   const activeProject = useProject(activeProjectTarget);
+  const activeProjectDisplayTitle = activeProject
+    ? projectDisplayTitle(activeProject, activeProject.title)
+    : undefined;
   // A worker that runs out of room may continue where its coordinator runs.
   const activeCoordinatorThreadId = activeProject?.workspaceSettings?.coordinatorThreadId ?? null;
   const activeCoordinatorTarget = useMemo(
@@ -5026,7 +5054,7 @@ function useChatViewState(props: ChatViewProps) {
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
   const remoteOpenState = useRemoteOpenState(activeThread?.environmentId ?? environmentId);
   const showOpenInPicker = shouldShowOpenInPicker({
-    activeProjectName: activeProject?.title,
+    activeProjectName: activeProjectDisplayTitle,
     activeThreadEnvironmentId: activeThread?.environmentId ?? environmentId,
     primaryEnvironmentId,
     remoteOpenMode: remoteOpenState.mode,
@@ -5383,6 +5411,7 @@ function useChatViewState(props: ChatViewProps) {
     activePreviewState,
     activeProject,
     activeProjectCwd,
+    activeProjectDisplayTitle,
     activeProjectDefaultModelSelection,
     activeProjectIsScratch,
     continueElsewhereRef,
@@ -9321,6 +9350,23 @@ function useChatViewActions(
           ? presentation.title
           : `${presentation.title} · ${presentation.usage}`,
       description: presentation.objective,
+      // Why the provider's last check found the goal unmet; long reasons clamp
+      // to two lines with a toggle for the rest.
+      children:
+        presentation.lastCheck === null ? undefined : (
+          <div
+            data-testid="goal-last-check"
+            title={presentation.lastCheck}
+            className="pb-1 pl-[calc(var(--composer-banner-icon-column)+0.25rem)]"
+          >
+            <ExpandableText
+              className="text-muted-foreground text-xs leading-4"
+              collapsedClassName="line-clamp-2"
+              expandLabel="Show full reason"
+              text={presentation.lastCheck}
+            />
+          </div>
+        ),
       actions: isWorking ? undefined : (
         <>
           {presentation.canResume ? (
@@ -9344,32 +9390,54 @@ function useChatViewActions(
     };
   }, [activeGoal, activeThread, isWorking, sendStandaloneCommand]);
 
+  // An idle thread also waits on its children at work; the strip names and opens them.
+  // Only its project's shells are read, and only while its own run is over.
+  const delegationProjects = useMemo(
+    () =>
+      isWorking || activeThreadShell === null
+        ? []
+        : [
+            {
+              environmentId: activeThreadShell.environmentId,
+              projectId: activeThreadShell.projectId,
+            },
+          ],
+    [activeThreadShell, isWorking],
+  );
+  const delegationShells = useThreadShellsForProjectRefs(delegationProjects);
+  const delegationUnreachable = useUnreachableHosts();
+  const waitedOnTasks = useMemo(() => {
+    if (activeThreadShell === null || delegationShells.length === 0) return [];
+    const delegation = listedThreadDelegation({
+      threads: [activeThreadShell],
+      shells: delegationShells,
+      coordinatorIds: new Set(coordinatorThreadId ? [coordinatorThreadId] : []),
+      unreachable: delegationUnreachable,
+      nowMs: Date.parse(`${nowMinute}:00Z`),
+    });
+    const key = `${activeThreadShell.environmentId}:${activeThreadShell.id}`;
+    return waitedOnBackgroundTasks(delegation.get(key), activeBackgroundTasks);
+  }, [
+    activeBackgroundTasks,
+    activeThreadShell,
+    coordinatorThreadId,
+    delegationShells,
+    delegationUnreachable,
+    nowMinute,
+  ]);
   const backgroundWorkBannerItem = useMemo<ComposerBannerStackItem | null>(() => {
-    const presentation = presentPendingBackgroundWork(activeBackgroundTasks);
-    if (presentation === null || !activeThread) {
-      return null;
-    }
-    return {
-      id: `background-work:${activeThread.id}`,
-      variant: "default",
-      priority: "activity",
-      // A dev server can run for hours after the agent is done, so only work that
-      // will wake the agent pulses.
-      icon: <BackgroundWorkIcon kind={presentation.kind} running={presentation.waiting} />,
-      title: (
-        <BackgroundWorkLabel
-          presentation={presentation}
-          onOpenRelatedThread={onOpenRelatedThread}
-        />
-      ),
-      actions: (
-        <BackgroundWorkStopButton
-          stopping={isStoppingBackgroundWork}
-          disabled={!canOperateThread}
-          onStop={() => void handleStopBackgroundWork()}
-        />
-      ),
-    };
+    if (!activeThread) return null;
+    return buildBackgroundWorkBanner({
+      threadId: activeThread.id,
+      providerTasks: activeBackgroundTasks,
+      waitedOn: waitedOnTasks,
+      onOpenRelatedThread,
+      stop: {
+        stopping: isStoppingBackgroundWork,
+        disabled: !canOperateThread,
+        onStop: () => void handleStopBackgroundWork(),
+      },
+    });
   }, [
     activeBackgroundTasks,
     activeThread,
@@ -9377,6 +9445,7 @@ function useChatViewActions(
     handleStopBackgroundWork,
     isStoppingBackgroundWork,
     onOpenRelatedThread,
+    waitedOnTasks,
   ]);
   // A woken thread announces itself in the open view, not just the sidebar
   // pill. Dismissing marks the wake as seen (same acknowledgment as the
@@ -9407,7 +9476,7 @@ function useChatViewActions(
       priority: "urgent",
       icon: <MonitorIcon />,
       title: `The agent is waiting for ${title}`,
-      description: `Allow ${title} for SpecWithCode and its action continues by itself.`,
+      description: `Allow ${title} for Persi and its action continues by itself.`,
       children: <ComputerUsePermissionWaitNotice permission={computerUsePermissionWait} />,
     };
   }, [activeThread?.id, computerUsePermissionWait]);
@@ -10036,6 +10105,7 @@ export default function ChatView(props: ChatViewProps) {
     activePreviewState,
     activeProject,
     activeProjectCwd,
+    activeProjectDisplayTitle,
     activeProjectDefaultModelSelection,
     activeProjectScripts,
     activeProjectSettings,
@@ -10419,7 +10489,21 @@ export default function ChatView(props: ChatViewProps) {
       activeEnvironmentIsThisMachine && isThisMachineCatchingUp(activeEnvironmentConnectionPhase),
   });
   // The same rule that files the thread under Blocked, so the two never disagree.
-  const activeThreadBlocker = activeThreadShell ? threadBlocker(activeThreadShell) : null;
+  // A decision the report asked the person for stays in view while later
+  // turns run: a side question or a worker's wake does not answer it. It
+  // leaves when a report settles it or the person dismisses it here.
+  const activeOpenDecision = threadOpenDecision(activeThreadShell);
+  const activeThreadBlocker =
+    activeOpenDecision ?? (activeThreadShell ? threadBlocker(activeThreadShell) : null);
+  const openDecisionThreadId = activeThreadShell?.id ?? null;
+  const openDecisionEnvironmentId = activeThreadShell?.environmentId ?? null;
+  const dismissOpenDecision = useCallback(() => {
+    if (openDecisionThreadId === null || openDecisionEnvironmentId === null) return;
+    void updateThreadMetadata({
+      environmentId: openDecisionEnvironmentId,
+      input: { threadId: openDecisionThreadId, dismissReportBlocker: true },
+    });
+  }, [openDecisionEnvironmentId, openDecisionThreadId, updateThreadMetadata]);
   const {
     claudeShip,
     acknowledgeActiveThreadWoke,
@@ -11005,6 +11089,8 @@ export default function ChatView(props: ChatViewProps) {
                   continueLimitedOn(selection),
                 ),
           fallbackChoices: limitFallbackChoices,
+          // The last entry of the card's menu: any model, from the full picker.
+          onChooseAnyModel: () => composerRef.current?.openModelPicker(),
           waiting: limitWaiting,
           device:
             limitDeviceTarget === null
@@ -12730,6 +12816,32 @@ export default function ChatView(props: ChatViewProps) {
     return false;
   }
 
+  // A send pressed while this machine's server was out; it goes out once the
+  // connection is back (`lib/heldSend.ts`).
+  const [heldSend, setHeldSend] = useState<HeldSend<
+    ComposerDispatchMode,
+    ComposerSubmissionIntent
+  > | null>(null);
+  // Written together with the state, so the send handler reads the hold as it
+  // is now and not as it was at the last render.
+  const heldSendRef = useRef<HeldSend<ComposerDispatchMode, ComposerSubmissionIntent> | null>(null);
+  const updateHeldSend = useCallback(
+    (next: HeldSend<ComposerDispatchMode, ComposerSubmissionIntent> | null) => {
+      heldSendRef.current = next;
+      setHeldSend(next);
+    },
+    [],
+  );
+  const cancelHeldSend = useCallback(() => {
+    updateHeldSend(null);
+    toastManager.close(HELD_SEND_TOAST_ID);
+  }, [updateHeldSend]);
+  // A send that goes ahead replaces a held one: the person pressed Send
+  // themselves once this machine was back. Left in place, the hold would find
+  // the draft gone a second later and say the message was not sent.
+  const supersedeHeldSend = () => {
+    if (heldSendRef.current !== null) cancelHeldSend();
+  };
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -12855,7 +12967,12 @@ export default function ChatView(props: ChatViewProps) {
             promptRef,
             supportsAttachmentUploads,
             hasDirectAnnotation: Boolean(directAnnotation),
-            resetCursor: () => composerRef.current?.resetCursorState(),
+            resetCursor: (rest) =>
+              composerRef.current?.resetCursorState({
+                cursor: collapseExpandedComposerCursor(rest, rest.length),
+                prompt: rest,
+                detectTrigger: false,
+              }),
             reportError: (description) =>
               toastManager.add({ type: "error", title: "Project message not sent", description }),
           });
@@ -12905,6 +13022,36 @@ export default function ChatView(props: ChatViewProps) {
       });
       return;
     }
+    if (
+      activeEnvironmentUnavailableState?.isThisMachine === true &&
+      isThisMachineCatchingUp(activeEnvironmentUnavailableState.connection.phase) &&
+      !directAnnotation &&
+      !manualCodexCreditIntent
+    ) {
+      // This machine comes back by itself, so the send is held, not refused.
+      const alreadyHeld = heldSendRef.current !== null;
+      updateHeldSend({
+        threadKey: routeThreadKey,
+        fingerprint: heldSendFingerprint(
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        ),
+        dispatchMode,
+        submissionIntent,
+        heldAtMs: Date.now(),
+      });
+      if (!alreadyHeld) {
+        toastManager.add({
+          ...stackedThreadToast({
+            type: "info",
+            ...HELD_SEND_TOAST,
+            timeout: 0,
+            actionProps: { children: "Cancel", onClick: cancelHeldSend },
+          }),
+          id: HELD_SEND_TOAST_ID,
+        });
+      }
+      return;
+    }
     if (activeEnvironmentUnavailable) {
       const toastSlot = environmentUnavailableSendToastSlotRef.current;
       environmentUnavailableSendToastSlotRef.current =
@@ -12929,6 +13076,7 @@ export default function ChatView(props: ChatViewProps) {
         notifyDirectAnnotationAttached();
         return;
       }
+      supersedeHeldSend();
       // Whatever is in the composer answers the question in chat.
       const reply = planQuestionChatReply({
         draft: useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -12957,6 +13105,7 @@ export default function ChatView(props: ChatViewProps) {
       notifyDirectAnnotationAttached();
       return;
     }
+    supersedeHeldSend();
     const multipleModelSelections = sendCtx.multipleModelSelections;
     if (
       multipleModelSelections !== null &&
@@ -13507,7 +13656,23 @@ export default function ChatView(props: ChatViewProps) {
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
-    const messageIdForSend = newMessageId();
+    // A message whose last send got no answer goes out under the same ids when its words,
+    // files and context cards are the same, so a send that did land is answered by the
+    // host instead of delivered again (1681).
+    const sendIdentity = sendIdentityFor({
+      sends: unconfirmedThreadSends,
+      key: `${environmentId}:${threadIdForSend}`,
+      text: messageTextForSend,
+      carried: carriedKeys([
+        ...composerAttachmentsSnapshot.map((attachment) => ({ id: attachment.id })),
+        ...composerTerminalContextsSnapshot,
+        ...composerPreviewAnnotationsSnapshot,
+        ...composerReviewCommentsSnapshot,
+        ...composerThreadContextsSnapshot,
+      ]),
+      allocate: () => ({ messageId: newMessageId(), commandId: CommandId.make(randomUUID()) }),
+    });
+    const messageIdForSend = sendIdentity.ids.messageId;
     const messageCreatedAt = new Date().toISOString();
     const shouldQueueBehindActiveRun = queuesBehindActiveRun(phase, dispatchMode);
     const outgoingMessageText = formatOutgoingPrompt({
@@ -14192,7 +14357,7 @@ export default function ChatView(props: ChatViewProps) {
           ? scopeThreadRef(environmentId, threadIdForSend)
           : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
-      const commandIdForSend = CommandId.make(randomUUID());
+      const commandIdForSend = sendIdentity.ids.commandId;
       const startPromise = !creditIntentStillCurrent()
         ? settlePromise(async () => {
             throw new Error("Credit availability or the selected draft changed. Send again.");
@@ -14278,6 +14443,13 @@ export default function ChatView(props: ChatViewProps) {
         }
       }
       const startResult = await startPromise;
+      sendIdentity.settle(
+        startResult._tag === "Success"
+          ? "confirmed"
+          : isUnconfirmedSendFailure(squashAtomCommandFailure(startResult))
+            ? "unconfirmed"
+            : "refused",
+      );
       if (startResult._tag === "Failure") {
         failure = startResult;
       } else {
@@ -15289,6 +15461,90 @@ export default function ChatView(props: ChatViewProps) {
     promptRef.current = "";
     composerRef.current?.resetCursorState();
   };
+  // The held send goes out once this machine is back and the composer is free:
+  // the same readiness as the resend below, so `onSend` does not bail silently.
+  // The clock re-checks it every second, which also notices an edited draft.
+  const heldSendNowMs = useClockWhile(heldSend !== null, 1_000);
+  const heldSendComposerReady =
+    !isSendBusy &&
+    !isConnecting &&
+    !isRevertingCheckpoint &&
+    !threadDetailLoading &&
+    clientSettingsHydrated &&
+    !needsLoadBalancing &&
+    !activeEnvironmentUnavailable &&
+    !feedbackUploading;
+  useEffect(() => {
+    if (heldSend === null) return;
+    // Connected and still not ready after the full wait is not a machine that did not catch up.
+    const step = connectedHeldSendStep(heldSend, {
+      threadKey: routeThreadKey,
+      fingerprint: heldSendFingerprint(
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+      ),
+      phase: activeEnvironmentConnectionPhase,
+      // Every state in which `onSend` returns without a word is part of the
+      // readiness, so the hold waits for it. Right after a reconnect the
+      // providers and the draft's machine can still be loading.
+      composerReady:
+        heldSendComposerReady &&
+        Boolean(activeThread) &&
+        environmentChangeRef.current === null &&
+        !draftMachinePendingRef.current &&
+        composerRef.current?.getSendContext()?.providerAvailable === true &&
+        !sendInFlightRef.current &&
+        !feedbackUploadsInFlightRef.current.has(routeThreadKey) &&
+        readEnvironmentScope(environmentId, AuthOrchestrationOperateScope),
+      nowMs: heldSendNowMs,
+    });
+    // Another run of this effect already ended the hold.
+    if (step === "wait" || heldSendRef.current === null) return;
+    updateHeldSend(null);
+    toastManager.close(HELD_SEND_TOAST_ID);
+    if (step === "send") {
+      const held = heldSend;
+      void onSendRef.current(undefined, held.dispatchMode, held.submissionIntent).then(() => {
+        // A held send never ends without a word, whatever `onSend` decided.
+        if (
+          heldSendWentNowhere({
+            fingerprintHeld: held.fingerprint,
+            fingerprintNow: heldSendFingerprint(
+              useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+            ),
+            sendInFlight: sendInFlightRef.current,
+            heldAgain: heldSendRef.current !== null,
+          })
+        ) {
+          toastManager.add(
+            stackedThreadToast({ type: "warning", ...heldSendStoppedToast("not-ready") }),
+          );
+        }
+      });
+      return;
+    }
+    toastManager.add(stackedThreadToast({ type: "warning", ...heldSendStoppedToast(step) }));
+  }, [
+    activeEnvironmentConnectionPhase,
+    activeThread,
+    composerDraftTarget,
+    environmentId,
+    heldSend,
+    heldSendComposerReady,
+    heldSendNowMs,
+    onSendRef,
+    routeThreadKey,
+    updateHeldSend,
+  ]);
+  // Closing the thread view with a send still held: say it was not sent.
+  useEffect(
+    () => () => {
+      if (heldSendRef.current === null) return;
+      heldSendRef.current = null;
+      toastManager.close(HELD_SEND_TOAST_ID);
+      toastManager.add(stackedThreadToast({ type: "warning", ...heldSendStoppedToast("left") }));
+    },
+    [],
+  );
   // Resend once the cancelled dispatch has settled and the composer is free.
   // Every state that makes `onSend` bail and wait is part of the readiness
   // check, so the flag survives a reconnect, a reverting checkpoint, or a
@@ -15478,7 +15734,7 @@ export default function ChatView(props: ChatViewProps) {
     ) : renderedRightPanelSurface?.kind === "pull-request" && !supportsPullRequests ? (
       <PullRequestsUnavailableState
         title={tx("Pull requests unavailable")}
-        error="Update this environment's SpecWithCode server to browse pull requests."
+        error="Update this environment's Persi server to browse pull requests."
       />
     ) : renderedRightPanelSurface?.kind === "pull-request" ? (
       // No onClose: the surface tab's own X owns closing here, and a second X in the header
@@ -15574,7 +15830,7 @@ export default function ChatView(props: ChatViewProps) {
           }`}
           environmentId={activeThread.environmentId}
           cwd={activeWorkspaceRoot ?? ""}
-          projectName={activeProject?.title ?? ""}
+          projectName={activeProjectDisplayTitle ?? ""}
           threadRef={activeThreadTarget}
           composerDraftTarget={composerDraftTarget}
           keybindings={keybindings}
@@ -15616,7 +15872,7 @@ export default function ChatView(props: ChatViewProps) {
     environmentId: activeThread.environmentId,
     threadId: activeThread.id,
     ...(draftId ? { draftId } : {}),
-    activeProjectName: activeProject?.title,
+    activeProjectName: activeProjectDisplayTitle,
     activeProjectScripts: activeProject && !folderlessProject ? activeProjectScripts : undefined,
     chatFolder:
       activeProject &&
@@ -16143,7 +16399,15 @@ export default function ChatView(props: ChatViewProps) {
                     ) : null}
                   </ThreadHeaderLine>
                   {activeThreadBlocker !== null ? (
-                    <ThreadBlockerNote blocker={activeThreadBlocker} />
+                    <ThreadBlockerNote
+                      blocker={activeThreadBlocker}
+                      decision={activeOpenDecision !== null}
+                      onDismiss={
+                        activeOpenDecision !== null && canOperateThread && !transcriptOnly
+                          ? dismissOpenDecision
+                          : undefined
+                      }
+                    />
                   ) : null}
                 </ThreadProgressDock>
               ) : null}
@@ -16330,7 +16594,7 @@ export default function ChatView(props: ChatViewProps) {
                         <DraftHeroHeadline
                           draftId={draftId}
                           activeProjectRef={activeProjectTarget}
-                          activeProjectTitle={activeProject?.title ?? null}
+                          activeProjectTitle={activeProjectDisplayTitle ?? null}
                           disabled={
                             envLocked ||
                             isSendBusy ||

@@ -151,11 +151,14 @@ const exactly =
 /**
  * Agent output under `<state>/providers` that people open, reads only: the plans,
  * walkthroughs and screenshots Antigravity writes under its profile's
- * `antigravity-acp/brain/<session>/`, and a Codex instance's shadow home
- * transcripts. The rest of a profile (Google sign-ins, Codex `auth.json`) stays refused.
+ * `antigravity-acp/brain/<session>/` (Google's bundle) or
+ * `antigravity-cli/brain/<session>/` (the `agy` CLI; these names match
+ * `ANTIGRAVITY_DATA_FOLDERS` in `provider/antigravityAuthSupport.ts`), and a
+ * Codex instance's shadow home transcripts. The rest of a profile (Google sign-ins, Codex `auth.json`) stays refused.
  */
 const READABLE_PROVIDER_STATE_PATHS: ReadonlyArray<ReadonlyArray<SegmentMatch>> = [
   [exactly("antigravity"), anySegment, exactly("antigravity-acp"), exactly("brain")],
+  [exactly("antigravity"), anySegment, exactly("antigravity-cli"), exactly("brain")],
   [
     exactly("codex"),
     anySegment,

@@ -38,7 +38,7 @@ import { handoffActivity } from "../away/AwayPlanner.ts";
 import { gitText } from "../fleet/folderTransfer/git.ts";
 import { limitHandoffTrackState, MAX_FINGERPRINTS } from "../orchestration-v2/limitHandoffTrack.ts";
 import { providerUsageSummary } from "../usage/providerUsageSummary.ts";
-import { repositoryPathFor } from "./bundleGit.ts";
+import { originOf, repositoryPathFor } from "./bundleGit.ts";
 import {
   buildHandoffPlan,
   checkAnswer,
@@ -86,8 +86,14 @@ export interface HandoffPlanReadDeps {
       readonly shell: OrchestrationV2ThreadShell;
       readonly repositoryPath: string;
       readonly candidates: ReadonlyArray<string>;
+      /** The repository's canonical origin here; the machine answers for its checkout of it. */
+      readonly origin?: string | null | undefined;
     },
-  ) => Effect.Effect<ReadonlyArray<string>, { readonly message: string }>;
+  ) => Effect.Effect<
+    ReadonlyArray<string> | { readonly known: ReadonlyArray<string>; readonly parts: boolean },
+    /** `refused`: the machine answered that it cannot take this repository; the handoff would be refused too. */
+    { readonly message: string; readonly refused?: boolean | undefined }
+  >;
   readonly providers: Effect.Effect<ReadonlyArray<ServerProvider>>;
   readonly settings: Effect.Effect<ServerSettings | null>;
   /** The project's folder work as Sync lists it; null when this machine cannot read any. */
@@ -364,25 +370,38 @@ export const makeHandoffPlanRead =
             const check: HandoffTargetCheck = candidate.projectUnread
               ? { kind: "error", message: PROJECT_UNREAD }
               : (checks.get(shell.id) ?? { kind: "skipped" });
+            /** What the machine said when it would not take the thread's repository. */
+            let refusal: string | null = null;
             const measure =
               !input.measure || cwd === null || projectRoot === null || folder.broken !== null
                 ? null
                 : yield* Effect.tryPromise(async () => {
                     const repositoryPath = await repositoryPathFor(projectRoot, cwd);
+                    const origin = await originOf(cwd);
                     return measureTravel({
                       cwd,
                       threadId: shell.id,
                       operationId: NodeCrypto.randomUUID(),
                       known: (candidatesOf) =>
                         Effect.runPromise(
-                          deps.known(destination, {
-                            shell,
-                            repositoryPath,
-                            candidates: candidatesOf,
-                          }),
+                          deps
+                            .known(destination, {
+                              shell,
+                              repositoryPath,
+                              candidates: candidatesOf,
+                              origin,
+                            })
+                            .pipe(
+                              Effect.tapError((error) =>
+                                Effect.sync(() => {
+                                  if (error.refused === true) refusal = error.message;
+                                }),
+                              ),
+                            ),
                         ),
                     });
                   }).pipe(Effect.orElseSucceed(() => null));
+
             const track = requests.find((entry) => entry.candidate === candidate)?.track;
             const review = sourceReviewLock(shell);
             return {
@@ -401,6 +420,7 @@ export const makeHandoffPlanRead =
               trackAmbiguous: track?.ambiguous === true,
               check,
               measure,
+              refusal,
               usage: null,
             };
           }),

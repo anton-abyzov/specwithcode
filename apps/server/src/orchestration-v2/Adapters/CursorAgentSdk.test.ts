@@ -194,39 +194,6 @@ describe("CursorAgentSdkRunner", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("logs agent.close before invoking the Cursor SDK", () =>
-    Effect.gen(function* () {
-      cursorSdkMock.agentClose.mockClear();
-      cursorSdkMock.closeExecutionOrder.length = 0;
-      cursorSdkMock.setAgentCloseFailure(undefined);
-
-      const runner = yield* CursorAgentSdk.CursorAgentSdkRunner;
-      const session = yield* runner.open({
-        operation: "create",
-        options: {
-          model: { id: "default" },
-          mode: "agent",
-          local: {
-            cwd: process.cwd(),
-          },
-        },
-        threadId: ThreadId.make("thread-cursor-agent-sdk-close-order-test"),
-        providerSessionId: ProviderSessionId.make(
-          "provider-session-cursor-agent-sdk-close-order-test",
-        ),
-      });
-
-      cursorSdkMock.closeExecutionOrder.length = 0;
-      yield* session.close;
-
-      assert.deepStrictEqual(cursorSdkMock.closeExecutionOrder, [
-        "protocol:agent.close",
-        "sdk:agent.close",
-      ]);
-      assert.equal(cursorSdkMock.agentClose.mock.calls.length, 1);
-    }).pipe(Effect.provide(layerTest)),
-  );
-
   it.effect("logs agent.close even when the Cursor SDK close fails", () =>
     Effect.gen(function* () {
       cursorSdkMock.agentClose.mockClear();

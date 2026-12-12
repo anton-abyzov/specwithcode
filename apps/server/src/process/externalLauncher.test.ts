@@ -13,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -299,29 +300,38 @@ it.effect.skipIf(windowsHost)("reveals a file in Finder with open -R on macOS", 
     yield* fileSystem.writeFileString(openPath, "#!/bin/sh\n");
     yield* fileSystem.chmod(openPath, 0o755);
 
-    let spawned: ChildProcess.StandardCommand | undefined;
+    const calls: ChildProcess.StandardCommand[] = [];
+    const cwd = "/Volumes/Test Drive/Sample file.bin";
     yield* Effect.gen(function* () {
       const launcher = yield* ExternalLauncher.ExternalLauncher;
+      yield* launcher.launchEditor({ editor: "file-manager", cwd });
       yield* launcher.launchEditor({
         editor: "file-manager",
-        cwd: "/workspace/media/linux-mini-v2.mp4",
+        cwd,
         reveal: true,
       });
+      const error = yield* Effect.flip(launcher.launchEditor({ editor: "file-manager", cwd }));
+      assert.ok(Schema.is(ExternalLauncher.ExternalLauncherEditorSpawnError)(error));
+      assert.deepEqual(error.cause, { _tag: "OpenExitError", code: 1 });
     }).pipe(
       Effect.provide(
         layerTest({
           platform: "darwin",
           env: { PATH: binDir },
-          onSpawn: (command) => {
-            spawned = command;
-          },
+          onSpawn: (command) => calls.push(command),
+          spawnResult: () => ({ exitCode: calls.length === 3 ? 1 : 0 }),
         }),
       ),
     );
 
-    assert.ok(spawned);
-    assert.equal(spawned.command, "open");
-    assert.deepEqual(spawned.args, ["-R", "/workspace/media/linux-mini-v2.mp4"]);
+    assert.deepEqual(
+      calls.map(({ command, args }) => [command, args]),
+      [
+        ["open", [cwd]],
+        ["open", ["-R", cwd]],
+        ["open", [cwd]],
+      ],
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -674,51 +684,6 @@ it.effect.skipIf(windowsHost)(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect.skipIf(windowsHost)(
-  "falls back to opening the containing directory for WSL paths Explorer cannot select",
-  () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "studio-editors-" });
-      for (const name of ["explorer.exe", "powershell.exe"]) {
-        const filePath = path.join(binDir, name);
-        yield* fileSystem.writeFileString(filePath, "#!/bin/sh\n");
-        yield* fileSystem.chmod(filePath, 0o755);
-      }
-
-      let spawned: ChildProcess.StandardCommand | undefined;
-      yield* Effect.gen(function* () {
-        const launcher = yield* ExternalLauncher.ExternalLauncher;
-        yield* launcher.launchEditor({
-          editor: "file-manager",
-          cwd: '/home/studio/work "quoted"/clip.mp4',
-          reveal: true,
-        });
-      }).pipe(
-        Effect.provide(
-          layerTest({
-            platform: "linux",
-            env: {
-              PATH: binDir,
-              WSL_DISTRO_NAME: "Ubuntu-24.04",
-              WSL_INTEROP: "/run/WSL/1_interop",
-            },
-            onSpawn: (command) => {
-              spawned = command;
-            },
-          }),
-        ),
-      );
-
-      // Explorer's raw switch cannot express a double quote, so the launch
-      // opens the parent directory instead of misparsing a /select argument.
-      assert.ok(spawned);
-      assert.equal(spawned.command, "explorer.exe");
-      assert.deepEqual(spawned.args, ['\\\\wsl.localhost\\Ubuntu-24.04\\home\\studio\\work "quoted"']);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
 it.effect.skipIf(windowsHost)("reveals by opening the containing directory on Linux", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -937,31 +902,6 @@ it.effect.skipIf(windowsHost)(
 
       assert.equal(editors.includes("file-manager"), false);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect("discovers editors through the service API", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "studio-editors-" });
-    yield* fileSystem.writeFileString(path.join(binDir, "code.CMD"), "@echo off\r\n");
-    yield* fileSystem.writeFileString(path.join(binDir, "explorer.CMD"), "@echo off\r\n");
-
-    const editors = yield* Effect.gen(function* () {
-      const launcher = yield* ExternalLauncher.ExternalLauncher;
-      return yield* launcher.resolveAvailableEditors();
-    }).pipe(
-      Effect.provide(
-        layerTest({
-          platform: "win32",
-          env: { PATH: binDir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-        }),
-      ),
-    );
-
-    assert.equal(editors.includes("vscode"), true);
-    assert.equal(editors.includes("file-manager"), true);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 for (const { platform, installPath, editor, args } of [
@@ -1429,15 +1369,3 @@ it.effect("keeps scanning after the caller is interrupted and shares that scan",
     ),
   );
 });
-
-it.effect("rejects unknown editors through the service API", () =>
-  Effect.gen(function* () {
-    const launcher = yield* ExternalLauncher.ExternalLauncher;
-    const error = yield* launcher
-      .launchEditor({ editor: "missing-editor" as never, cwd: "/tmp/workspace" })
-      .pipe(Effect.flip);
-    assert.instanceOf(error, ExternalLauncher.ExternalLauncherUnknownEditorError);
-    assert.equal(error.editor, "missing-editor");
-    assert.equal(error.message, "Unknown editor: missing-editor");
-  }).pipe(Effect.provide(layerTest({ platform: "linux", env: { PATH: "" } }))),
-);

@@ -93,15 +93,33 @@ export class ProviderMaintenanceCommandError extends Data.TaggedError(
 )<{
   readonly message: string;
   readonly cause?: unknown;
+  /** Captured installer stderr/stdout when a staged or helper command threw. */
+  readonly output?: string | null;
   /** Refused only because a matching CLI process is running; a forced retry may proceed. */
   readonly inUse?: boolean;
 }> {}
 
+function extractCauseOutput(cause: unknown): string | null {
+  if (cause === null || typeof cause !== "object") {
+    return null;
+  }
+  const record = cause as { readonly stderr?: unknown; readonly stdout?: unknown };
+  const parts = [record.stderr, record.stdout].filter(
+    (part): part is string => typeof part === "string" && part.trim().length > 0,
+  );
+  if (parts.length === 0) {
+    return null;
+  }
+  return truncateText(parts.join("\n\n").trim(), UPDATE_OUTPUT_MAX_BYTES);
+}
+
 /** Maps an installer failure; only a `ProviderInUseError` refusal is marked `inUse`. */
 export function maintenanceCommandError(cause: unknown): ProviderMaintenanceCommandError {
+  const output = extractCauseOutput(cause);
   return new ProviderMaintenanceCommandError({
     message: cause instanceof Error ? cause.message : "Provider maintenance failed.",
     cause,
+    ...(output ? { output } : {}),
     ...(cause instanceof ProviderInUseError ? { inUse: true } : {}),
   });
 }
@@ -218,12 +236,45 @@ function commandOutput(result: ProviderMaintenanceCommandResult): string | null 
   return truncateText(output, UPDATE_OUTPUT_MAX_BYTES);
 }
 
+const FAILURE_SUMMARY_MAX_CHARS = 180;
+const DIAGNOSTIC_LINE_PATTERN =
+  /\b(?:npm error|ERR!|EACCES|ENOENT|ENOTEMPTY|EPERM|EEXIST|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|Error:|permission denied|command not found|not found|failed|cannot|unable to)\b/iu;
+const LOW_SIGNAL_LINE_PATTERN =
+  /^(?:npm (?:notice|warn)|added \d+ packages|up to date|changed \d+ packages|\s*$)/iu;
+
+/**
+ * Picks one concise diagnostic line from installer output so failure toasts
+ * explain why an update exited non-zero without dumping the full log.
+ */
+export function extractFailureSummary(output: string | null | undefined): string | null {
+  if (!output) {
+    return null;
+  }
+  const lines = output
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) {
+    return null;
+  }
+  const diagnostic =
+    lines.find((line) => DIAGNOSTIC_LINE_PATTERN.test(line)) ??
+    lines.find((line) => !LOW_SIGNAL_LINE_PATTERN.test(line)) ??
+    lines[0]!;
+  return diagnostic.length <= FAILURE_SUMMARY_MAX_CHARS
+    ? diagnostic
+    : `${diagnostic.slice(0, FAILURE_SUMMARY_MAX_CHARS - 1).trimEnd()}…`;
+}
+
 function failureMessage(result: ProviderMaintenanceCommandResult): string {
   if (result.timedOut) {
     return "Update timed out.";
   }
   if (result.exitCode !== null && result.exitCode !== 0) {
-    return `Update command exited with code ${result.exitCode}.`;
+    const summary = extractFailureSummary(commandOutput(result));
+    return summary
+      ? `Update command exited with code ${result.exitCode}: ${summary}`
+      : `Update command exited with code ${result.exitCode}.`;
   }
   return "Update command failed.";
 }
@@ -239,7 +290,7 @@ export function updatedMessage(verifiedProviders: ReadonlyArray<ServerProvider>)
  * else the binary the installer manages, never the installer (npm, brew) or
  * the bundled Node that runs a staged update.
  */
-export function checkedProviderBinary(
+function checkedProviderBinary(
   action:
     | Pick<ProviderMaintenanceCommandAction, "staged" | "idlePaths" | "executable">
     | null
@@ -256,8 +307,8 @@ function updaterLabel(
   return action.staged ? "The staged update" : action.executable;
 }
 
-/** Every update result names the binary SpecWithCode checked afterwards. */
-export function withCheckedBinary(message: string, binaryPath: string): string {
+/** Every update result names the binary Persi checked afterwards. */
+function withCheckedBinary(message: string, binaryPath: string): string {
   return binaryPath.trim() ? `${message} Checked ${binaryPath}.` : message;
 }
 
@@ -270,7 +321,7 @@ function isOutdatedProvider(provider: ServerProvider | undefined): boolean {
  * and still reads behind. Say which version it read, the latest, and that the
  * updater may have written another copy than the one this machine runs.
  */
-export function stillOutdatedMessage(
+function stillOutdatedMessage(
   verifiedProviders: ReadonlyArray<ServerProvider>,
   updater: string,
 ): string {
@@ -279,7 +330,7 @@ export function stillOutdatedMessage(
   const latest = outdated?.versionAdvisory?.latestVersion ?? null;
   const versions =
     current && latest ? ` The provider still runs ${current}; the latest is ${latest}.` : "";
-  return `The update command finished, but nothing changed.${versions} ${updater} may have updated a different copy than the one SpecWithCode runs. If it did, restart SpecWithCode to switch to it, or set the binary path in this provider's Runtime settings.`;
+  return `The update command finished, but nothing changed.${versions} ${updater} may have updated a different copy than the one Persi runs. If it did, restart Persi to switch to it, or set the binary path in this provider's Runtime settings.`;
 }
 
 function isStillInstalled(provider: ServerProvider): boolean {
@@ -437,8 +488,29 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
 
     const runProviderUpdate = Effect.fn("ProviderMaintenanceRunner.runProviderUpdate")(
       function* () {
-        const finish = (state: ServerProviderUpdateState) =>
-          setUpdateState(state).pipe(Effect.map((providers) => ({ providers })));
+        const finish = (state: ServerProviderUpdateState, loggedCommand: string = update.command) =>
+          (state.status === "failed" || state.status === "unchanged"
+            ? Effect.logWarning("Provider update did not succeed", {
+                provider,
+                instanceId,
+                status: state.status,
+                command: loggedCommand,
+                message: state.message,
+                inUse: state.inUse === true,
+                outputPreview: state.output ? truncateText(state.output, 1500) : null,
+              })
+            : state.status === "succeeded"
+              ? Effect.logInfo("Provider update succeeded", {
+                  provider,
+                  instanceId,
+                  command: loggedCommand,
+                  message: state.message,
+                })
+              : Effect.void
+          ).pipe(
+            Effect.andThen(setUpdateState(state)),
+            Effect.map((providers) => ({ providers })),
+          );
         const startedAtRef = yield* Ref.make<string | null>(null);
 
         const runCommandAndVerify = Effect.fn("ProviderMaintenanceRunner.runCommandAndVerify")(
@@ -506,7 +578,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                   message:
                     targetVersion !== undefined
                       ? "This version is no longer recommended or this installer cannot install a specific version. Refresh provider settings."
-                      : "The latest provider version is incompatible with this SpecWithCode release. Review provider settings.",
+                      : "The latest provider version is incompatible with this Persi release. Review provider settings.",
                 }),
               );
             }
@@ -541,6 +613,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                   message: failureMessage(result),
                   output: commandOutput(result),
                 }),
+                command.command,
               );
             }
 
@@ -577,7 +650,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 finishedAt,
                 message: withCheckedBinary(
                   couldNotVerify
-                    ? "Update command completed, but SpecWithCode could not verify the provider version."
+                    ? "Update command completed, but Persi could not verify the provider version."
                     : stillOutdated
                       ? stillOutdatedMessage(verifiedProviders, updaterLabel(command))
                       : updatedMessage(verifiedProviders),
@@ -585,6 +658,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 ),
                 output: commandOutput(result),
               }),
+              command.command,
             );
           },
         );
@@ -599,7 +673,10 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                 startedAt,
                 finishedAt: yield* nowIso,
                 message: failure instanceof Error ? failure.message : "Update command failed.",
-                output: null,
+                output:
+                  failure instanceof ProviderMaintenanceCommandError
+                    ? (failure.output ?? null)
+                    : null,
                 inUse: failure instanceof ProviderMaintenanceCommandError && failure.inUse === true,
               }),
             );

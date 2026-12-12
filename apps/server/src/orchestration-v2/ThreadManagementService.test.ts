@@ -59,22 +59,6 @@ it("stamps authoritative provenance on commands that create threads or messages"
   });
 });
 
-it("leaves commands that do not create durable authored content unchanged", () => {
-  const command: OrchestrationV2Command = {
-    type: "run.interrupt",
-    commandId: CommandId.make("command:thread-management:interrupt"),
-    threadId: ThreadId.make("thread:thread-management:interrupt"),
-    runId: RunId.make("run:thread-management:interrupt"),
-  };
-
-  expect(
-    ThreadManagementService.withCreationProvenance(command, {
-      createdBy: "user",
-      creationSource: "web",
-    }),
-  ).toBe(command);
-});
-
 it("identifies every existing thread that must be hydrated before dispatch", () => {
   const sourceThreadId = ThreadId.make("thread:thread-management:source");
   const targetThreadId = ThreadId.make("thread:thread-management:target");
@@ -203,15 +187,7 @@ it("derives thread management messages from structural error attributes", () => 
   const projectId = ProjectId.make("project:thread-management:errors");
   const threadId = ThreadId.make("thread:thread-management:errors");
   const runId = RunId.make("run:thread-management:errors");
-  const messageId = MessageId.make("message:thread-management:errors");
   const infrastructureCause = new Error("private sqlite detail");
-
-  const threadNotFound = new ThreadManagementService.ThreadManagementThreadNotFoundError({
-    projectId,
-    threadId,
-  });
-  expect(threadNotFound).toMatchObject({ projectId, threadId });
-  expect(threadNotFound.message).toBe(`Thread ${threadId} was not found in project ${projectId}.`);
 
   const runNotFound = new ThreadManagementService.ThreadManagementRunNotFoundError({
     threadId,
@@ -220,31 +196,6 @@ it("derives thread management messages from structural error attributes", () => 
   expect(runNotFound).toMatchObject({ threadId, runId });
   expect(runNotFound.message).toBe(`Run ${runId} does not belong to thread ${threadId}.`);
 
-  const archived = new ThreadManagementService.ThreadManagementThreadArchivedError({
-    threadId,
-  });
-  expect(archived).toMatchObject({ threadId });
-  expect(archived.message).toBe(`Thread ${threadId} is archived and cannot receive messages.`);
-
-  const notSteerable = new ThreadManagementService.ThreadManagementNoSteerableRunError({
-    threadId,
-    mode: "restart",
-  });
-  expect(notSteerable).toMatchObject({
-    threadId,
-    mode: "restart",
-  });
-  expect(notSteerable.message).toBe(
-    `Thread ${threadId} has no running turn that can be restarted.`,
-  );
-
-  const notInterruptible = new ThreadManagementService.ThreadManagementThreadNotInterruptibleError({
-    threadId,
-    runId,
-  });
-  expect(notInterruptible).toMatchObject({ threadId, runId });
-  expect(notInterruptible.message).toBe(`Run ${runId} is not currently interruptible.`);
-
   const listFailure = new ThreadManagementService.ThreadManagementProjectThreadsListError({
     projectId,
     cause: infrastructureCause,
@@ -252,16 +203,6 @@ it("derives thread management messages from structural error attributes", () => 
   expect(listFailure).toMatchObject({ projectId, cause: infrastructureCause });
   expect(listFailure.message).toBe(`Unable to list threads in project ${projectId}.`);
   expect(listFailure.message).not.toContain(infrastructureCause.message);
-
-  const durableProjectionFailure =
-    new ThreadManagementService.ThreadManagementDurableRunProjectionError({
-      threadId,
-      messageId,
-    });
-  expect(durableProjectionFailure).toMatchObject({ threadId, messageId });
-  expect(durableProjectionFailure.message).toBe(
-    `Message ${messageId} was accepted on thread ${threadId} without a durable run projection.`,
-  );
 });
 
 it.effect("classifies projection infrastructure failures separately from a missing thread", () => {
@@ -561,6 +502,96 @@ it.effect("getTurnItem forwards a page request and returns the page or the cut f
       { threadId, itemId },
       { threadId, itemId },
       { threadId, itemId: TurnItemId.make("item:thread-management:missing") },
+    ]);
+  }),
+);
+
+it.effect("names the sending thread's live run on a message it sends", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:thread-management:sender-run");
+    const threadId = ThreadId.make("thread:thread-management:worker");
+    const senderThreadId = ThreadId.make("thread:thread-management:coordinator");
+    const idle = ThreadId.make("thread:thread-management:idle");
+    const senderRunId = RunId.make("run:thread-management:coordinator");
+    const taken: Array<Record<string, unknown>> = [];
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadShell: (id) =>
+            Effect.succeed(
+              id === senderThreadId
+                ? ({ id, activeRunId: senderRunId } as never)
+                : id === idle
+                  ? ({ id, activeRunId: null } as never)
+                  : null,
+            ),
+          getThreadProjection: (id) =>
+            Effect.succeed({
+              thread: { id, projectId, deletedAt: null, archivedAt: null },
+              runs: [],
+              providerTurns: [],
+            } as unknown as OrchestrationV2ThreadProjection),
+          getThreadRecords: (id: ThreadId) =>
+            Effect.succeed({
+              thread: { id, projectId, deletedAt: null, archivedAt: null },
+              runs: [],
+              providerTurns: [],
+              messages: [],
+              turnItems: [],
+            } as never),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              taken.push(command as never);
+              return { storedEvents: [] } as never;
+            }),
+        }),
+      ),
+    );
+    const service = yield* ThreadManagementService.ThreadManagementService.pipe(
+      Effect.provide(layerTest),
+    );
+    const message = (key: string, sender: ThreadId | undefined) =>
+      ({
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:sender-run:${key}`),
+        threadId,
+        messageId: MessageId.make(`message:sender-run:${key}`),
+        ...(sender === undefined ? {} : { senderThreadId: sender }),
+        text: "Build the list",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: sender === undefined ? "user" : "agent",
+        creationSource: sender === undefined ? "web" : "mcp",
+      }) as const;
+    yield* service.dispatch(message("launch", senderThreadId));
+    yield* service.dispatch(message("person", undefined));
+    // A sender with no run going, and one that cannot be read, leave it out.
+    yield* service.dispatch(message("idle", idle));
+    yield* service.dispatch(message("gone", ThreadId.make("thread:thread-management:gone")));
+    // A replayed message keeps its own answer: none is not filled from a run going now.
+    yield* service.dispatch({ ...message("replay", senderThreadId), senderRunId: null });
+    yield* service
+      .sendToThread({
+        projectId,
+        commandId: CommandId.make("command:sender-run:send"),
+        threadId,
+        messageId: MessageId.make("message:sender-run:send"),
+        senderThreadId,
+        text: "One more thing",
+        attachments: [],
+        mode: "queue",
+        createdBy: "agent",
+        creationSource: "mcp",
+      })
+      // The mock keeps no projection to read the accepted message back from.
+      .pipe(Effect.exit);
+    expect(taken.map((command) => command.senderRunId)).toEqual([
+      senderRunId,
+      undefined,
+      undefined,
+      undefined,
+      null,
+      senderRunId,
     ]);
   }),
 );

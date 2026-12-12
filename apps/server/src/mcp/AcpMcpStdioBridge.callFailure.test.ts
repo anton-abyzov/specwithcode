@@ -30,7 +30,7 @@ describe("acp-mcp-call failures", () => {
     for (const code of ["EPERM", "EACCES"]) {
       expect(isConnectionBlocked(blocked(code))).toBe(true);
       const line = acpMcpCallFailureLine(blocked(code), ENDPOINT);
-      expect(line).toContain("sandbox blocked the connection to SpecWithCode on this machine");
+      expect(line).toContain("sandbox blocked the connection to Persi on this machine");
       expect(line).toContain("127.0.0.1:8319");
       expect(line).toContain("Restarting the session or the app does not change that");
       expect(line).toContain("outside the sandbox");
@@ -58,10 +58,10 @@ describe("acp-mcp-call failures", () => {
     );
     expect(
       acpMcpCallFailureLine(
-        new AcpMcpBridgeError("SpecWithCode MCP endpoint responded with HTTP 500."),
+        new AcpMcpBridgeError("Persi MCP endpoint responded with HTTP 500."),
         ENDPOINT,
       ),
-    ).toBe("acp-mcp-call failed: SpecWithCode MCP endpoint responded with HTTP 500.");
+    ).toBe("acp-mcp-call failed: Persi MCP endpoint responded with HTTP 500.");
     expect(acpMcpCallFailureLine("boom", ENDPOINT)).toBe("acp-mcp-call failed: boom.");
   });
 
@@ -94,7 +94,7 @@ describe("acp-mcp-call failures", () => {
     expect(process.exitCode).toBe(1);
     expect(stdout).toEqual([]);
     expect(stderr).toHaveLength(1);
-    expect(stderr[0]).toMatch(/sandbox blocked the connection to SpecWithCode on this machine/);
+    expect(stderr[0]).toMatch(/sandbox blocked the connection to Persi on this machine/);
     expect(stderr[0]?.trimEnd().split("\n")).toHaveLength(1);
   });
 });

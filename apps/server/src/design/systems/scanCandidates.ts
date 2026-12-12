@@ -587,7 +587,7 @@ const KNOWN_SYSTEMS: ReadonlyArray<{
 }> = [
   {
     key: "specwithcode-app-theme",
-    name: "SpecWithCode app theme",
+    name: "Persi app theme",
     marker: "packages/shared/src/themePalettes.ts",
     paths: ["packages/shared/src/themePalettes.ts", "apps/web/src/index.css"],
     upstream: { systemId: "weave", name: "Weave" },

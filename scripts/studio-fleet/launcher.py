@@ -252,3 +252,59 @@ def repoint_cli_alias(alias, rolled_back, original, written):
         return outcome in {'created', 'replaced'}
     except OSError:
         return False
+
+
+# The persi command: the same wrapper bytes under a third name, which `${0##*/}` turns into
+# `persi`. It is never required: a name held by another program is left alone and reported.
+PERSI_ALIAS = 'persi'
+
+
+class FollowingAlias:
+    """A launcher an update keeps beside the `specwithcode` alias with the same wrapper bytes,
+    under its own receipt key and backup file, so a rollback undoes exactly what it wrote. It
+    calls this module's functions directly; an update's own alias handling stays separate."""
+
+    def __init__(self, path, key, backup_name, owned):
+        self.path, self.key, self.backup_name, self.owned = path, key, backup_name, owned
+        self.planned = cli_alias_state(path, owned)[0] != 'foreign'
+        self.managed = False  # True once the update has written the launcher.
+        self.previous = None
+
+    def initial(self):
+        return {self.key: 'not-written-yet' if self.planned else 'foreign-left-untouched'}
+
+    def write(self, content, progress, backup):
+        """Creates or replaces the launcher; a failure is reported, never raised."""
+        if not self.planned:
+            return
+        report = {}
+        try:
+            outcome, self.previous = swap_cli_alias(self.path, content, self.owned, report=report)
+        except OSError:
+            outcome, self.previous = 'write-failed-left-as-is', None
+        if 'keptAside' in report:
+            progress[self.key + 'KeptAside'] = report['keptAside']
+        self.managed = outcome in {'created', 'replaced'}
+        progress[self.key] = outcome if self.managed or outcome in {'write-failed-left-as-is', 'foreign-kept-aside'} \
+            else 'changed-outside-left-untouched'
+        if self.previous is not None:
+            try:
+                (backup / self.backup_name).write_bytes(self.previous)
+            except OSError:
+                progress[self.key + 'Backup'] = 'not-written'
+
+    def verify(self, content, progress):
+        if self.managed and cli_alias_state(self.path, {content})[0] != 'owned':
+            progress[self.key] = 'changed-outside-left-untouched'
+
+    def restore(self, content, failure):
+        if not self.managed:
+            return
+        report = {}
+        failure[self.key] = restore_cli_alias(self.path, self.previous, content, report)
+        if 'keptAside' in report:
+            failure[self.key + 'KeptAside'] = report['keptAside']
+
+    def repoint(self, content, failure, progress):
+        if self.managed and repoint_cli_alias(self.path, failure.get(self.key), self.previous, content):
+            failure[self.key] = progress[self.key]

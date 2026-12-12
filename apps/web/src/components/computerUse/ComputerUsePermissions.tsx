@@ -46,7 +46,7 @@ export const COMPUTER_USE_PERMISSION_COPY: Record<
 const ALL_PERMISSIONS: readonly ComputerUsePermission[] = ["screen-recording", "accessibility"];
 const NONE_GRANTED: ComputerUsePermissions = { screenRecording: false, accessibility: false };
 
-/** True when this window is the SpecWithCode desktop app on a Mac that can report the permissions. */
+/** True when this window is the Persi desktop app on a Mac that can report the permissions. */
 export function computerUsePermissionsAvailable(): boolean {
   return typeof window !== "undefined" && window.desktopBridge?.getComputerUsePermissions != null;
 }
@@ -185,7 +185,7 @@ export function useComputerUsePermissions(enabled = true) {
               setResetError(
                 `Could not reset ${COMPUTER_USE_PERMISSION_COPY[permission].title}: ${
                   error instanceof Error ? error.message : String(error)
-                }. Remove SpecWithCode from the list with the minus button, then click Allow.`,
+                }. Remove Persi from the list with the minus button, then click Allow.`,
               );
             })
             .finally(() => void refreshSharedStatus());
@@ -248,7 +248,7 @@ export function ComputerUsePermissionChecklist({
                   <span>{copy.title}</span>
                   <span className="text-xs font-normal text-muted-foreground">
                     {state.requested.has(permission) && !granted
-                      ? "Turn on SpecWithCode in the list System Settings opened."
+                      ? "Turn on Persi in the list System Settings opened."
                       : copy.purpose}
                   </span>
                 </>
@@ -295,8 +295,8 @@ export function ComputerUsePermissionChecklist({
               className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
             >
               {state.resetDone.has(permission)
-                ? `Reset. Turn SpecWithCode on again in the ${COMPUTER_USE_PERMISSION_COPY[permission].title} list.`
-                : `SpecWithCode already on in the ${COMPUTER_USE_PERMISSION_COPY[permission].title} list? macOS is keeping that switch for another build of the app.`}
+                ? `Reset. Turn Persi on again in the ${COMPUTER_USE_PERMISSION_COPY[permission].title} list.`
+                : `Persi already on in the ${COMPUTER_USE_PERMISSION_COPY[permission].title} list? macOS is keeping that switch for another build of the app.`}
               {state.resetDone.has(permission) ? null : (
                 <button
                   type="button"
@@ -333,20 +333,19 @@ function RemoteHint({
   const machine = useEnvironment(environmentId)?.label ?? "that Mac";
   return (
     <p className="text-sm/relaxed text-muted-foreground">
-      On {machine}, open the SpecWithCode app and allow{" "}
-      {COMPUTER_USE_PERMISSION_COPY[permission].title} for it in System Settings &gt; Privacy &amp;
-      Security, then ask the agent to try again.
+      On {machine}, open the Persi app and allow {COMPUTER_USE_PERMISSION_COPY[permission].title}{" "}
+      for it in System Settings &gt; Privacy &amp; Security, then ask the agent to try again.
     </p>
   );
 }
 
 const RETRY_MESSAGE: Record<ComputerUsePermission, string> = {
-  "screen-recording": "Screen Recording is allowed for SpecWithCode now. Please try again.",
-  accessibility: "Accessibility is allowed for SpecWithCode now. Please try again.",
+  "screen-recording": "Screen Recording is allowed for Persi now. Please try again.",
+  accessibility: "Accessibility is allowed for Persi now. Please try again.",
 };
 
 /**
- * Shown under a `computer_*` tool that failed because SpecWithCode was missing
+ * Shown under a `computer_*` tool that failed because Persi was missing
  * a macOS permission. Allow fixes it on this Mac; once allowed, one click asks
  * the agent to try again.
  */
@@ -403,7 +402,7 @@ export function ComputerUsePermissionCard({
         title={`Computer use needs ${copy.title}`}
         reason={
           local && !granted
-            ? `${copy.purpose} macOS lets only you allow it for SpecWithCode. The agent stopped waiting, so allow it here, then ask the agent to try again.`
+            ? `${copy.purpose} macOS lets only you allow it for Persi. The agent stopped waiting, so allow it here, then ask the agent to try again.`
             : undefined
         }
       />
@@ -448,7 +447,7 @@ export function ComputerUsePermissionSetup({
     return (
       <p className="text-xs text-muted-foreground">
         macOS lets agents use the screen only after you allow Screen Recording and Accessibility for
-        SpecWithCode. Open the SpecWithCode app on {machine} to check them.
+        Persi. Open the Persi app on {machine} to check them.
       </p>
     );
   }
@@ -464,7 +463,7 @@ export function ComputerUsePermissionSetup({
 
 /**
  * Under the Connections `computer-use` row. Those entries are Codex's and
- * Claude Code's own helpers; agents in SpecWithCode use the app's computer use
+ * Claude Code's own helpers; agents in Persi use the app's computer use
  * whatever they say, and that only needs the two macOS permissions.
  */
 export function ComputerUseConnectionNote({ environmentId }: { environmentId: EnvironmentId }) {
@@ -472,8 +471,8 @@ export function ComputerUseConnectionNote({ environmentId }: { environmentId: En
     <div className="space-y-2 text-xs">
       <p className="text-muted-foreground">
         These entries are Codex&apos;s and Claude Code&apos;s own computer-use helpers, and they can
-        stay as they are. Agents in SpecWithCode, with any provider, use the app&apos;s built-in
-        computer use, which is on in Settings &gt; Agent computer access and only needs these macOS
+        stay as they are. Agents in Persi, with any provider, use the app&apos;s built-in computer
+        use, which is on in Settings &gt; Integrations &gt; Agent access and only needs these macOS
         permissions.
       </p>
       <ComputerUsePermissionSetup environmentId={environmentId} />

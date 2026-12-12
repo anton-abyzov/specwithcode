@@ -9,6 +9,7 @@ import {
 } from "@specweave-studio/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import { threadSearchMatchKey } from "@specweave-studio/client-runtime/state/thread-search";
+import { type FinderContentMatch, finderThreadKey, rankThreadsByMeaning } from "./finderSearch";
 import type { ContextMenuItem, EnvironmentId, ThreadId } from "@specweave-studio/contracts";
 import type {
   SidebarProjectSortOrder,
@@ -63,22 +64,27 @@ export function resolveSidebarRowAccessibility(input: {
   readonly statusLabel: string | null;
   readonly projectDisplayName: string | null;
   readonly isActive: boolean;
+  /** "Claude Code · account: Claude Work" when the row's provider icon carries the badge (1798). */
+  readonly accountLabel?: string | null;
 }): { readonly label: string; readonly current: "page" | undefined } {
   return {
     // The title is the row's identity and must lead when users scan tasks.
     // Only static context belongs here; nested action labels remain separate controls.
-    label: [input.title, input.statusLabel, input.projectDisplayName].filter(Boolean).join(", "),
+    label: [input.title, input.statusLabel, input.accountLabel, input.projectDisplayName]
+      .filter(Boolean)
+      .join(", "),
     current: input.isActive ? "page" : undefined,
   };
 }
 
-// Visible sidebar rows are prewarmed into the thread-detail cache so opening a
-// nearby thread usually reuses an already-hot subscription. Each prewarmed
-// thread holds a live, fully hydrated detail subscription (all messages and
-// activities, growing as agents work) for as long as the row stays visible,
-// so this limit is a direct renderer-heap and server-load multiplier — keep
-// it small; cold opens still render instantly from the cached snapshot.
-const SIDEBAR_THREAD_PREWARM_LIMIT = 3;
+// Sidebar rows are not prewarmed (1748). The first rows used to hold a full
+// thread-detail subscription each. With many sessions working the list
+// reorders several times a second, so those subscriptions were dropped and
+// rebuilt hundreds of times an hour, and every rebuild read the thread's
+// cached snapshot (tens of megabytes for a coordinator) back from disk and
+// subscribed again. On a busy machine that filled the window's memory until
+// it crashed and reloaded. A cold open still renders from the cached snapshot.
+export const SIDEBAR_THREAD_PREWARM_LIMIT = 0;
 // A small buffer keeps the next few rows warm without leasing every row that
 // content-visibility leaves mounted below the scroll viewport.
 const SIDEBAR_ROW_SUBSCRIPTION_OVERSCAN_PX = 160;
@@ -579,9 +585,7 @@ export function buildMultiSelectThreadContextMenuItems(input: {
 export function isSidebarSubagentThread(
   thread: Pick<SidebarThreadSummary, "lineage"> & Partial<Pick<SidebarThreadSummary, "source">>,
 ): boolean {
-  return (
-    thread.lineage.relationshipToParent === "subagent" || thread.source?.purpose === "advisor"
-  );
+  return thread.lineage.relationshipToParent === "subagent" || thread.source?.purpose === "advisor";
 }
 
 export function filterSidebarV2VisibleThreads<
@@ -1116,11 +1120,15 @@ export function searchSidebarThreads<
     readonly environmentId: EnvironmentId;
     readonly id: ThreadId;
     readonly title: string;
+    readonly createdAt?: string | undefined;
+    readonly updatedAt?: string | undefined;
+    readonly latestUserMessageAt?: string | null | undefined;
   } & Parameters<typeof threadPullRequestSearchTerms>[0],
 >(
   threads: readonly T[],
   query: string,
   contentMatchKeys: ReadonlySet<string> = EMPTY_CONTENT_MATCH_KEYS,
+  meaning?: { readonly now?: Date; readonly contentMatches: ReadonlyArray<FinderContentMatch> },
 ): T[] {
   const normalizedQuery = query.trim().toLowerCase();
   if (normalizedQuery.length === 0) return [];
@@ -1132,6 +1140,8 @@ export function searchSidebarThreads<
     );
     if (matchesTitle) {
       titleMatches.push(thread);
+    } else if (meaning) {
+      continue;
     } else if (
       contentMatchKeys.size > 0 &&
       contentMatchKeys.has(
@@ -1140,6 +1150,17 @@ export function searchSidebarThreads<
     ) {
       contentMatches.push(thread);
     }
+  }
+  if (meaning) {
+    // Exact title matches first, then meaning matches in finderSearch's order
+    // (server-ranked content matches keep the server's order).
+    const exact = new Set(
+      titleMatches.map((thread) => finderThreadKey(thread.environmentId, thread.id)),
+    );
+    return [
+      ...titleMatches,
+      ...rankThreadsByMeaning({ threads, query, ...meaning, exclude: exact }),
+    ];
   }
   return [...titleMatches, ...contentMatches];
 }

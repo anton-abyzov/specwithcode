@@ -19,6 +19,7 @@ public struct ComposerBar: View {
   let onMic: (() -> Void)?
   let isDictating: Bool
   private var attachmentControl: AnyView?
+  private var talk: (isTalking: Bool, action: () -> Void)?
   let onAcceptSuggestion: ((String) -> Void)?
 
   @FocusState private var ownFocus: Bool
@@ -76,6 +77,15 @@ public struct ComposerBar: View {
   public func attachmentControl<Control: View>(@ViewBuilder _ control: () -> Control) -> Self {
     var copy = self
     copy.attachmentControl = AnyView(control())
+    return copy
+  }
+
+  /// A live Talk button beside the mic (1719): one tap starts a conversation,
+  /// a second ends it. Dictation writes into the message; Talk speaks with Persi.
+  /// Hidden when `action` is nil.
+  public func talkControl(isTalking: Bool, action: (() -> Void)?) -> Self {
+    var copy = self
+    copy.talk = action.map { (isTalking, $0) }
     return copy
   }
 
@@ -145,6 +155,11 @@ public struct ComposerBar: View {
           .padding(.leading, onAttach == nil && attachmentControl == nil ? WeaveSpacing.s2 : 0)
           .frame(minHeight: WeaveSize.innerControl)
           .accessibilityLabel("Message")
+        if let talk {
+          WeaveIconButton(talk.isTalking ? "waveform.circle.fill" : "waveform", label: talk.isTalking ? "End live talk" : "Talk live with Persi", style: talk.isTalking ? .filled : .sunken, size: WeaveSize.innerControl, action: talk.action)
+            .frame(width: WeaveSize.innerControl, height: WeaveSize.innerControl)
+            .accessibilityIdentifier("composer.talk")
+        }
         // Always offered, so a message can be dictated in parts: new words go
         // in at the cursor and never replace what is already written.
         if let onMic {

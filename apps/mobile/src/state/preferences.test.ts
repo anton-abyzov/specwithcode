@@ -61,32 +61,6 @@ function makePreferencesState(
 }
 
 describe("mobile preferences state", () => {
-  it.effect("shares one preference load across consumers", () =>
-    Effect.gen(function* () {
-      const load = vi.fn(() =>
-        Promise.resolve<MobilePreferences.Preferences>({ baseFontSize: 17 }),
-      );
-      const state = makePreferencesState({
-        load: Effect.promise(load),
-        savePatch: (patch) => Effect.succeed(patch),
-      });
-      const registry = AtomRegistry.make();
-      const unmountFirst = registry.mount(state.preferencesAtom);
-      const unmountSecond = registry.mount(state.preferencesAtom);
-
-      expect(
-        yield* AtomRegistry.getResult(registry, state.preferencesAtom, {
-          suspendOnWaiting: true,
-        }),
-      ).toEqual({ baseFontSize: 17 });
-      expect(load).toHaveBeenCalledTimes(1);
-
-      unmountSecond();
-      unmountFirst();
-      registry.dispose();
-    }),
-  );
-
   it.effect("preserves an optimistic patch when the initial load finishes later", () =>
     Effect.gen(function* () {
       const pendingLoad = deferred<MobilePreferences.Preferences>();

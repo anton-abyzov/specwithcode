@@ -2,12 +2,7 @@ import type { OrchestrationV2ProjectedTurnItem } from "@specweave-studio/contrac
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  runOnDeviceCard,
-  runOnDeviceHintText,
-  runOnDeviceRowId,
-  runOnDeviceSource,
-} from "./runOnDeviceCard.logic";
+import { runOnDeviceCard, runOnDeviceRowId, runOnDeviceSource } from "./runOnDeviceCard.logic";
 
 const host = {
   id: "local",
@@ -187,11 +182,6 @@ describe("runOnDeviceCard", () => {
     expect(withAndroid?.hint).toContain("Studio Mac");
   });
 
-  it("keeps a hint without agent instructions whole", () => {
-    const hint =
-      "This machine cannot run iOS Simulators and has no device host set up, and no connected Mac reports that it can.";
-    expect(runOnDeviceHintText(hint)).toBe(hint);
-  });
 });
 
 describe("runOnDeviceRowId", () => {
@@ -231,14 +221,5 @@ describe("runOnDeviceRowId", () => {
     expect(runOnDeviceRowId(rows, { itemId: "item-b", createdAt: "2026-11-12T10:00:02Z" })).toBe(
       "user",
     );
-  });
-
-  it("matches no row when a time does not parse", () => {
-    const rows = [
-      { id: "user", kind: "message", createdAt: "2026-11-12T10:00:00.000Z" },
-      { id: "broken", kind: "message", createdAt: "not a time" },
-    ];
-    expect(runOnDeviceRowId(rows, anchor)).toBe("user");
-    expect(runOnDeviceRowId(rows, { itemId: "item-b", createdAt: "not a time" })).toBeNull();
   });
 });

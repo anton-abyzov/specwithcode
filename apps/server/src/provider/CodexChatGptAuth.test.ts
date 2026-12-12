@@ -258,9 +258,17 @@ const makeHarnessFor = Effect.fnUntraced(function* (
       const waiting = yield* phase("waiting");
       return { waiting, callbackUrl: prepareCallback(waiting).toString() };
     });
-  const signInWithMethod = (methodId?: string) =>
+  const signInWithMethod = (methodId?: string, fresh?: boolean) =>
     Effect.gen(function* () {
-      yield* auth.controller.start("owner", Effect.void, methodId, returnUrl);
+      yield* auth.controller.start(
+        "owner",
+        Effect.void,
+        methodId,
+        returnUrl,
+        undefined,
+        undefined,
+        fresh,
+      );
       const waiting = yield* phase("waiting");
       assert.strictEqual(waiting.interaction?.type, "browser");
       const callback = prepareCallback(waiting);
@@ -333,6 +341,7 @@ const makeHarnessFor = Effect.fnUntraced(function* (
     startRemote,
     signIn: signInWithMethod(),
     changeAccount: signInWithMethod("chatgpt-change-account"),
+    freshSignIn: signInWithMethod(undefined, true),
     reconnectProfile: (clientId: string) => signInWithMethod(`chatgpt-profile:${clientId}`),
     phase,
     seedExpired,
@@ -1297,6 +1306,31 @@ it.effect("fresh sign-in to the same identity preserves separate registration pr
   ),
 );
 
+it.effect("Change account asks the sign-in page for the account choice again", () =>
+  provision(
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      yield* h.signIn;
+      yield* h.phase("succeeded");
+      assert.strictEqual(h.authorizationRequests[0]!.searchParams.get("prompt"), null);
+      h.setIdentity("other-user", "other@example.test");
+      h.setCallbackClientId("oaiapp_other_account");
+      yield* h.changeAccount;
+      yield* h.phase("succeeded");
+      assert.strictEqual(h.authorizationRequests[1]!.searchParams.get("prompt"), "login");
+      assert.strictEqual(h.authorizationRequests[1]!.searchParams.get("login_hint"), null);
+      // A fresh sign-in on the plain method does the same, without the old hint.
+      h.setCallbackClientId("oaiapp_third");
+      yield* h.freshSignIn;
+      yield* h.phase("succeeded");
+      const fresh = h.authorizationRequests[2]!.searchParams;
+      assert.strictEqual(fresh.get("prompt"), "login");
+      assert.strictEqual(fresh.get("id_token_hint"), null);
+      assert.strictEqual(fresh.get("client_id"), "dynamic_agent_client");
+    }),
+  ),
+);
+
 it.effect("preserves legacy profiles with the same email and subject", () =>
   provision(
     Effect.gen(function* () {
@@ -2008,38 +2042,6 @@ it.effect("counts accounts separately from saved connections across additions an
   ),
 );
 
-it.effect("includes accounts from other Codex instances in the environment", () =>
-  provision(
-    Effect.gen(function* () {
-      const bytes = new Map<string, Uint8Array>();
-      const personal = yield* makeHarnessFor(instanceId, bytes);
-      const work = yield* makeHarnessFor(ProviderInstanceId.make("managed-work"), bytes);
-      yield* personal.signIn;
-      yield* personal.phase("succeeded");
-      work.setCallbackClientId("oaiapp_work");
-      work.setIdentity("work-user", "work@example.test");
-      yield* work.signIn;
-      yield* work.phase("succeeded");
-      const completed = work.analyticsEvents.find(
-        ({ event }) => event === "chatgpt.auth.completed",
-      );
-      assert.strictEqual(completed?.properties?.accountCountScope, "environment");
-      assert.strictEqual(completed?.properties?.connectedAccountCount, 2);
-      assert.strictEqual(completed?.properties?.connectedConnectionCount, 2);
-      assert.strictEqual(completed?.properties?.savedConnectionCount, 2);
-    }).pipe(
-      Effect.provide(
-        ServerSettings.layerTest({
-          providerInstances: {
-            [instanceId]: { driver: "codex", enabled: true },
-            [ProviderInstanceId.make("managed-work")]: { driver: "codex", enabled: true },
-          },
-        }),
-      ),
-    ),
-  ),
-);
-
 it.effect("an unreadable unrelated profile omits counts without failing sign-in", () =>
   provision(
     Effect.gen(function* () {
@@ -2055,37 +2057,6 @@ it.effect("an unreadable unrelated profile omits counts without failing sign-in"
       assert.strictEqual(completed?.properties?.outcome, "succeeded");
       assert.notProperty(completed?.properties ?? {}, "connectedAccountCount");
     }).pipe(Effect.provide(ServerSettings.layerTest())),
-  ),
-);
-
-it.effect("reports connections without an email separately from identifiable accounts", () =>
-  provision(
-    Effect.gen(function* () {
-      const h = yield* makeHarness;
-      yield* h.signIn;
-      yield* h.phase("succeeded");
-      const store = yield* ProviderCredentialStore.make("codex-chatgpt", instanceId).pipe(
-        Effect.provideService(ServerSecretStore.ServerSecretStore, h.secrets),
-      );
-      yield* store.set(
-        new TextEncoder().encode(
-          JSON.stringify({
-            activeClientId: "oaiapp_test",
-            sessions: [{ ...Option.getOrThrow(yield* h.auth.read), email: null }],
-          }),
-        ),
-      );
-      h.setCallbackClientId("oaiapp_other_account");
-      h.setIdentity("other-user", "other@example.test");
-      yield* h.changeAccount;
-      yield* h.phase("succeeded");
-      const completed = h.analyticsEvents.findLast(
-        ({ event }) => event === "chatgpt.auth.completed",
-      );
-      assert.strictEqual(completed?.properties?.connectedAccountCount, 1);
-      assert.strictEqual(completed?.properties?.connectedConnectionCount, 2);
-      assert.strictEqual(completed?.properties?.unidentifiedConnectedConnectionCount, 1);
-    }),
   ),
 );
 

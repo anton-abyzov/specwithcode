@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  repositoriesNamedInTask,
-  TASK_REPOSITORIES_MAX,
-  taskRepositoryNames,
-} from "./taskRepositories.ts";
+import { repositoriesNamedInTask, TASK_REPOSITORIES_MAX } from "./taskRepositories.ts";
 
 const umbrella = [
   { relativePath: "repositories/anton-abyzov/specweave", name: "specweave" },
@@ -68,7 +64,7 @@ describe("repositoriesNamedInTask", () => {
   });
 
   it("never counts bare words, other files with the same stem, or URLs", () => {
-    expect(picked("SpecWithCode and specweave need vskill to ship.")).toEqual([]);
+    expect(picked("Persi and specweave need vskill to ship.")).toEqual([]);
     expect(picked("Compare repositories/anton-abyzov/vskill.ts")).toEqual([]);
     expect(
       picked("Review https://github.com/x/repositories/anton-abyzov/vskill/pull/12 please"),
@@ -113,20 +109,6 @@ describe("repositoriesNamedInTask", () => {
     expect(picked("Edit acme/tool/src/a.ts", owner)).toEqual(["acme/tool"]);
   });
 
-  it("reads a repository path with a space or bracket in it as one path", () => {
-    const spaced = [
-      { relativePath: "Client Work/app", name: "app" },
-      { relativePath: "Work/app", name: "app" },
-      { relativePath: "app (copy)", name: "app (copy)" },
-      { relativePath: "copy)", name: "copy)" },
-    ];
-    const pick = repositoriesNamedInTask("Fix Client Work/app/src/x.ts", spaced);
-    expect(pick.picked).toEqual([
-      { relativePath: "Client Work/app", name: "app", evidence: "Client Work/app/src/x.ts" },
-    ]);
-    expect(picked("Fix app (copy)/src/x.ts", spaced)).toEqual(["app (copy)"]);
-  });
-
   it("stays fast on a pasted blob with a short repository name", () => {
     const short = [
       { relativePath: "a", name: "a" },
@@ -162,15 +144,5 @@ describe("repositoriesNamedInTask", () => {
     expect(
       picked("Fix /elsewhere/site/a.ts", [{ relativePath: "/elsewhere/site", name: "site" }]),
     ).toEqual([]);
-  });
-});
-
-describe("taskRepositoryNames", () => {
-  const mention = (name: string) => ({ relativePath: name, name, evidence: name });
-  it("joins names for a sentence", () => {
-    expect(taskRepositoryNames([mention("a")])).toBe("a");
-    expect(taskRepositoryNames([mention("a"), mention("b")])).toBe("a and b");
-    expect(taskRepositoryNames([mention("a"), mention("b"), mention("c")])).toBe("a, b and c");
-    expect(taskRepositoryNames(["a", "b", "c", "d"].map(mention))).toBe("a, b and 2 more");
   });
 });

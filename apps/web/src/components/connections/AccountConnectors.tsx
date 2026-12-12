@@ -1,6 +1,6 @@
 /**
  * The servers Claude Code on one machine gets from its claude.ai account, read
- * only: SpecWithCode repeats what Claude Code reports, with its source and time.
+ * only: Persi repeats what Claude Code reports, with its source and time.
  * They are added and removed at claude.ai, so there is no switch and no Remove.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -84,7 +84,7 @@ export function AccountConnectors({
       ? read.result
       : null;
   const note = !supported
-    ? tx("Update SpecWithCode on {machine} to see its claude.ai connectors.", { machine })
+    ? tx("Update Persi on {machine} to see its claude.ai connectors.", { machine })
     : !allowed
       ? tx("Your sign-in cannot read the tools on {machine}.", { machine })
       : read.kind === "idle"
@@ -141,7 +141,7 @@ export function AccountConnectors({
           </summary>
           <p className="text-xs text-muted-foreground">
             {tx(
-              "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them at claude.ai > Settings > Connectors. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.",
+              "Claude Code on {machine} gets these from the claude.ai account it is signed in to. Add or remove them in Claude's Settings > Connectors on claude.ai. Only Claude Code threads on {machine} use them; another machine can be signed in to another account.",
               { machine },
             )}
           </p>

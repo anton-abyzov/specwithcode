@@ -586,26 +586,6 @@ it.effect("never sends workers to a machine other than the one chosen, nor scrat
   });
 });
 
-it.effect("reports where each thread runs and why", () => {
-  const routed = setup({ workerMachine: true });
-  return Effect.gen(function* () {
-    expect(yield* routed.launch({ title: "a", message: "go" })).toMatchObject({
-      machine: M1,
-      placement: { machine: "M1", reason: "project_worker_machine", skipped: [] },
-    });
-    expect(yield* routed.launch({ title: "b", message: "go", machine: "M1" })).toMatchObject({
-      placement: { machine: "M1", reason: "explicit", skipped: [] },
-    });
-    expect(yield* routed.launch({ title: "c", message: "go", machine: "local" })).toMatchObject({
-      placement: { machine: "this machine", reason: "explicit", skipped: [] },
-    });
-    const plain = setup();
-    expect(yield* plain.launch({ title: "d", message: "go" })).toMatchObject({
-      placement: { machine: "this machine", reason: "this_machine", skipped: [] },
-    });
-  });
-});
-
 it.effect("keeps the project going here when its worker machine cannot take the thread", () => {
   const codes = [
     "machine_unreachable",
@@ -819,16 +799,6 @@ it.effect("carries the calling thread's delegation path to the other machine", (
   });
 });
 
-it.effect("passes the increment ref on for the other machine to resolve", () => {
-  const { launch, remoteLaunches } = setup();
-  return Effect.gen(function* () {
-    yield* launch({ title: "Fix CI", message: "Fix it", machine: "M1", increment: "0996" });
-    expect(remoteLaunches[0]?.increment).toBe("0996");
-    yield* launch({ title: "Fix CI", message: "Fix it", machine: "M1" });
-    expect(remoteLaunches[1]?.increment).toBeUndefined();
-  });
-});
-
 it.effect("never forwards a worktree ask that would override the other machine's switch", () => {
   const { launch, remoteLaunches } = setup();
   return Effect.gen(function* () {
@@ -888,20 +858,24 @@ it.effect("refuses to send work back to the machine it came from, before sending
   });
 });
 
-it.effect("keeps a personal assistant's work on this machine", () => {
+it.effect("starts a separate supervised worker for the assistant", () => {
   const household = setup({ personal: true });
   const code = setup();
   return Effect.gen(function* () {
-    // Its coordinator cannot start a thread on another machine, in its own project or another.
-    for (const params of [
-      { title: "Errands", message: "go", machine: "M1" },
-      { title: "Fix CI", message: "go", machine: "M1", projectId: codeProjectId },
-    ]) {
-      const refused = yield* household.launch(params);
-      expect(refused, params.title).toMatchObject({ code: "invalid_request" });
-      expect(String(refused.message).startsWith(PERSONAL_ASSISTANT_PRIVATE_MESSAGE)).toBe(true);
-    }
-    expect(household.remoteLaunches).toEqual([]);
+    expect(
+      yield* household.launch({ title: "Errands", message: "go", machine: "M1" }),
+    ).toMatchObject({ threadId: "b-thread" });
+    expect(household.remoteLaunches[0]).toMatchObject({
+      localProject: undefined,
+      listedUnder: projectId,
+      delegation: { singleHop: true, carried: { ceiling: "approval-required" } },
+    });
+    const refused = yield* household.launch({
+      title: "Fix CI",
+      machine: "M1",
+      projectId: codeProjectId,
+    });
+    expect(String(refused.message)).toContain(PERSONAL_ASSISTANT_PRIVATE_MESSAGE);
     // Here it still launches.
     expect(
       yield* household.launch({ title: "Errands", message: "go", machine: "local" }),

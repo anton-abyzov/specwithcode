@@ -43,8 +43,8 @@ export type CopyRoute = NonNullable<FolderCopyStatus["transport"]>["path"];
 /** The path line of the Sync and Add dialogs (1334 S-11). */
 export const COPY_ROUTE_TEXT: Readonly<Record<CopyRoute, string>> = {
   lan: "Over your local network",
-  connect: "Over SpecWithCode Connect",
-  mixed: "Partly over your local network, the rest over SpecWithCode Connect",
+  connect: "Over Persi Connect",
+  mixed: "Partly over your local network, the rest over Persi Connect",
 };
 
 /** The route a copy's status reports, once any file content has moved. */

@@ -306,10 +306,7 @@ it.effect("restoring a checkpoint removes a directory whose new .gitignore ignor
       );
       assert.isFalse(yield* fileSystem.exists(generated));
       assert.strictEqual(yield* fileSystem.readFileString(path.join(cache, ".gitignore")), "*\n");
-      assert.strictEqual(
-        yield* fileSystem.readFileString(path.join(cache, "entry.bin")),
-        "keep\n",
-      );
+      assert.strictEqual(yield* fileSystem.readFileString(path.join(cache, "entry.bin")), "keep\n");
       assert.strictEqual(yield* stagedPaths(root), "");
     }
   }).pipe(Effect.scoped, Effect.provide(layerGitRestore)),
@@ -374,10 +371,7 @@ it.effect("restoring a checkpoint keeps ignored files a turn's negation exposed"
         assert.isFalse(yield* fileSystem.exists(path.join(sub, ".gitignore")));
         assert.isTrue(yield* fileSystem.exists(path.join(local, ".gitignore")));
         assert.strictEqual(yield* fileSystem.readFileString(path.join(sub, "x.log")), "keep\n");
-        assert.strictEqual(
-          yield* fileSystem.readFileString(path.join(local, "x.log")),
-          "keep\n",
-        );
+        assert.strictEqual(yield* fileSystem.readFileString(path.join(local, "x.log")), "keep\n");
       } else {
         // Without a trusted record Revert cleans exactly as it did before: one pass, which
         // removes what the turn made visible, and what that pass exposes is only reported.
@@ -404,13 +398,7 @@ it.effect("restoring with a record keeps a force-staged file ignored before the 
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const driver = yield* GitVcsDriver.makeVcsDriverShape();
-    for (const mode of [
-      "turn",
-      "turn-intent",
-      "turn-legacy",
-      "unborn",
-      "unborn-legacy",
-    ] as const) {
+    for (const mode of ["turn", "turn-intent", "turn-legacy", "unborn", "unborn-legacy"] as const) {
       const unborn = mode.startsWith("unborn");
       const root = yield* makeRepository("studio-restore-force-staged-");
       yield* fileSystem.writeFileString(path.join(root, ".git", "info", "exclude"), "secret\n");
@@ -444,10 +432,7 @@ it.effect("restoring with a record keeps a force-staged file ignored before the 
         assert.isFalse(yield* fileSystem.exists(path.join(root, "secret")));
         assert.strictEqual(yield* stagedPaths(root), "");
       } else {
-        assert.strictEqual(
-          yield* fileSystem.readFileString(path.join(root, "secret")),
-          "keep\n",
-        );
+        assert.strictEqual(yield* fileSystem.readFileString(path.join(root, "secret")), "keep\n");
         assert.strictEqual(yield* stagedPaths(root), unborn ? "secret" : "");
       }
     }
@@ -464,13 +449,15 @@ const makeStageDuringRestoreLayer = (outside: { root: string }) =>
       return VcsProcess.VcsProcess.of({
         run: (input) =>
           input.args.includes("restore")
-            ? fileSystem.writeFileString(`${outside.root}/outside.txt`, "user edit\n").pipe(
-                Effect.orDie,
-                Effect.andThen(
-                  real.run({ ...input, args: ["-C", outside.root, "add", "outside.txt"] }),
-                ),
-                Effect.andThen(real.run(input)),
-              )
+            ? fileSystem
+                .writeFileString(`${outside.root}/outside.txt`, "user edit\n")
+                .pipe(
+                  Effect.orDie,
+                  Effect.andThen(
+                    real.run({ ...input, args: ["-C", outside.root, "add", "outside.txt"] }),
+                  ),
+                  Effect.andThen(real.run(input)),
+                )
             : real.run(input),
       });
     }),
@@ -516,16 +503,20 @@ const makeStageAfterRestoreLayer = (target: { cwd: string }) =>
       return VcsProcess.VcsProcess.of({
         run: (input) =>
           input.args.includes("restore")
-            ? real.run(input).pipe(
-                Effect.tap(() =>
-                  fileSystem.writeFileString(`${target.cwd}/late.txt`, "user\n").pipe(
-                    Effect.orDie,
-                    Effect.andThen(
-                      real.run({ ...input, args: ["-C", target.cwd, "add", "late.txt"] }),
-                    ),
+            ? real
+                .run(input)
+                .pipe(
+                  Effect.tap(() =>
+                    fileSystem
+                      .writeFileString(`${target.cwd}/late.txt`, "user\n")
+                      .pipe(
+                        Effect.orDie,
+                        Effect.andThen(
+                          real.run({ ...input, args: ["-C", target.cwd, "add", "late.txt"] }),
+                        ),
+                      ),
                   ),
-                ),
-              )
+                )
             : real.run(input),
       });
     }),
@@ -638,10 +629,7 @@ it.effect.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
         (yield* git(root, ["diff", "--cached", "--name-only"])).stdout,
         "outside.txt\nworkspace/secret\n",
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(makeStageDuringRestoreLayer(failedRestoreRepository)),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(makeStageDuringRestoreLayer(failedRestoreRepository))),
 );
 
 it.effect.skipIf(process.platform === "win32" || process.getuid?.() === 0)(

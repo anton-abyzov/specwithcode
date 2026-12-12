@@ -4,7 +4,6 @@ import {
   CLEAN_RESTART_ENV,
   cleanRestartArgs,
   cleanRestartEnvFile,
-  hasNoNewPrivileges,
   restartWithoutNoNewPrivileges,
 } from "./linuxCleanRestart.ts";
 
@@ -26,11 +25,6 @@ const input = (overrides: Partial<Parameters<typeof restartWithoutNoNewPrivilege
 });
 
 describe("restartWithoutNoNewPrivileges", () => {
-  it("reads the flag from the process status", () => {
-    expect(hasNoNewPrivileges(FLAGGED)).toBe(true);
-    expect(hasNoNewPrivileges(CLEAN)).toBe(false);
-  });
-
   it("starts a clean copy when relaunched with the flag", () => {
     const run = input();
     expect(restartWithoutNoNewPrivileges(run)).toBe(true);
@@ -112,12 +106,6 @@ describe("cleanRestartArgs", () => {
 });
 
 describe("cleanRestartEnvFile", () => {
-  it("quotes its own path too", () => {
-    expect(cleanRestartEnvFile({}, '/run/odd"dir/f.env')).toBe(
-      `${CLEAN_RESTART_ENV}="/run/odd\\"dir/f.env"\n`,
-    );
-  });
-
   it("quotes values literally and skips names systemd would refuse", () => {
     const file = cleanRestartEnvFile(
       { A: 'x "y" $HOME `z` \\n', _: "/bin/sh", "BAD=NAME": "x", [CLEAN_RESTART_ENV]: "old" },

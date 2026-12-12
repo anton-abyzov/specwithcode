@@ -142,7 +142,7 @@ const ACP_API_KEY_ENV_BY_PROVIDER: Readonly<Record<string, { env: string; label:
   google: { env: "GEMINI_API_KEY", label: "Gemini" },
 };
 
-/** The credential an ACP auth method takes through `_meta["api-key"]`, if SpecWithCode can store it. */
+/** The credential an ACP auth method takes through `_meta["api-key"]`, if Persi can store it. */
 export function acpApiKeyCredential(
   method: EffectAcpSchema.AuthMethod,
 ): { readonly provider: string; readonly env: string; readonly label: string } | undefined {
@@ -486,7 +486,7 @@ export function acpRegistryProbeFailure(
   if (refusal !== undefined)
     return new AcpRegistryOperationError({
       reason: "authentication_failed",
-      message: providerAccountRefusalMessage(refusal),
+      message: providerAccountRefusalMessage(refusal, detail),
       refusal,
       cause: error,
       ...(authMethods.length > 0 ? { authMethods } : {}),

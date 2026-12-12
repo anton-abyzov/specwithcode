@@ -1,3 +1,4 @@
+import { maskedAccountText } from "@specweave-studio/shared/accountIdentity";
 import type {
   EnvironmentId,
   UsageProviderKind,
@@ -62,7 +63,10 @@ export function subscriptionLabel(account: LimitAccount): string {
     group.driver === REGISTRY_DRIVER ? (account.displayName ?? group.label) : group.label;
   const plan = account.limits.planLabel?.trim() || account.plan?.trim();
   const machines = account.environments.map((environment) => environment.label).join(", ");
-  return [plan ? `${provider} ${plan}` : provider, machines || account.sourceLabel]
+  return [
+    plan ? `${maskedAccountText(provider) ?? "Account"} ${plan}` : maskedAccountText(provider),
+    machines || account.sourceLabel,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -253,7 +257,9 @@ export function SubscriptionsView({
     tokensLostAtReset(period, (from, to) => tokensSpent(period, from, to));
   const labelOf = (accountKey: string) => {
     const account = byKey.get(accountKey);
-    return account ? subscriptionLabel(account) : accountKey.replace(/^[^:]+:/, "");
+    return account
+      ? subscriptionLabel(account)
+      : (maskedAccountText(accountKey.replace(/^[^:]+:/, "")) ?? "Account");
   };
   const colorOf = (accountKey: string) => {
     const account = byKey.get(accountKey);

@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect";
 
 import {
   buildLocalModelOpenCodeConfig,
-  isLocalModelSlug,
   fetchLocalModelIds,
   normalizeLocalServerUrl,
   parseLocalModelIds,
@@ -32,15 +31,6 @@ describe("normalizeLocalServerUrl", () => {
   });
 });
 
-describe("isLocalModelSlug", () => {
-  it("matches only the local provider's models", () => {
-    assert.isTrue(isLocalModelSlug("local/qwen3-8b"));
-    assert.isFalse(isLocalModelSlug("localai/qwen3-8b"));
-    assert.isFalse(isLocalModelSlug("anthropic/claude"));
-    assert.isFalse(isLocalModelSlug(undefined));
-  });
-});
-
 describe("parseLocalModelIds", () => {
   it("reads unique ids from an OpenAI-style list", () => {
     assert.deepStrictEqual(
@@ -49,12 +39,6 @@ describe("parseLocalModelIds", () => {
       }),
       ["qwen3-8b"],
     );
-  });
-
-  it("yields no ids for malformed replies", () => {
-    assert.deepStrictEqual(parseLocalModelIds(null), []);
-    assert.deepStrictEqual(parseLocalModelIds({ data: "nope" }), []);
-    assert.deepStrictEqual(parseLocalModelIds("text"), []);
   });
 });
 

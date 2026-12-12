@@ -1,4 +1,5 @@
 import {
+  ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
@@ -120,6 +121,26 @@ describe("meterParts", () => {
 });
 
 describe("ModelPickerUsageBand", () => {
+  it("displays an Antigravity tier and fresh model buckets without inventing an account limit", () => {
+    const scoped = {
+      ...entry,
+      snapshot: {
+        ...entry.snapshot,
+        driver: ProviderDriverKind.make("antigravity"),
+        usageLimits: { checkedAt: iso(now), planLabel: "Example plan", windows: [windows[1]!] },
+      },
+    } satisfies ProviderInstanceEntry;
+    const html = renderToStaticMarkup(
+      <ModelPickerUsageBand
+        entry={scoped}
+        usage={usageIn({ kind: "unknown", reason: "noWindows" }, "No account-wide reading")}
+      />,
+    );
+    expect(html).toContain("Example plan");
+    expect(html).toContain(">36% left<");
+    expect(html).not.toContain("No account-wide reading");
+  });
+
   it("names each window with the shared window name, never Session", () => {
     const markup = renderToStaticMarkup(
       <ModelPickerUsageBand
@@ -134,7 +155,7 @@ describe("ModelPickerUsageBand", () => {
     expect(markup).toContain(">Fable weekly<");
     expect(markup).not.toContain("Session");
     expect(markup).not.toContain("Weekly · Fable");
-    expect(markup).toContain("Signed in as p••••t@example.com");
+    expect(markup).toContain("Signed in as p••••t@ex••••le.com");
   });
 
   it("offers Switch account on a Codex account, and says why when it is out of room", () => {

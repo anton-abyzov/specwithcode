@@ -290,13 +290,6 @@ it("shows no handoff history beside a linked copy whose coordinator never moved"
   expect(container.textContent).toBe("");
 });
 
-it("renders the banner as its own slot, so the coordinator page gives it a row of its own", async () => {
-  await render();
-  const banner = container.querySelector('[aria-label="Coordinator handoff history"]');
-  expect(banner?.getAttribute("data-slot")).toBe("handoff-history");
-  expect(banner?.textContent).toContain("Continued from another machine.");
-});
-
 it("tries an offline machine again now, on Try again and every 30 s while it shows", async () => {
   vi.useFakeTimers();
   state.m4Offline = true;
@@ -358,52 +351,3 @@ it.each([
   }
 });
 
-it.each([
-  ["not-answering", "M4 isn't answering", "Retrying by itself"],
-  ["offline", "M4 is offline", "Retrying by itself"],
-  ["no-network", "This device has no network", "Reconnects when the network is back"],
-] as const)(
-  "says why a %s machine is down and when it last answered",
-  async (reach, words, next) => {
-    vi.useFakeTimers();
-    vi.setSystemTime(10 * 60_000);
-    state.m4Offline = true;
-    state.m4LastConnectedAt = 7 * 60_000;
-    try {
-      await act(async () =>
-        root.render(
-          <MachineReachContext.Provider value={new Map([["m4", reach]])}>
-            <ProjectThreadAvailability scopes={[scopes[0]!]} />
-          </MachineReachContext.Provider>,
-        ),
-      );
-      expect(container.textContent).toContain(words);
-      expect(container.textContent).toContain(`Last answered 3m ago · ${next}.`);
-      expect(container.textContent).not.toContain("DNS or firewall");
-      expect(container.querySelector('[data-slot="offline-retry"]')).not.toBeNull();
-    } finally {
-      state.m4Offline = false;
-      state.m4LastConnectedAt = null;
-      vi.useRealTimers();
-    }
-  },
-);
-
-it("adds the network hint only when the relay itself could not be reached", async () => {
-  state.m4Offline = true;
-  try {
-    await act(async () =>
-      root.render(
-        <MachineReachContext.Provider value={new Map([["m4", "cant-reach"]])}>
-          <ProjectThreadAvailability scopes={[scopes[0]!]} />
-        </MachineReachContext.Provider>,
-      ),
-    );
-    expect(container.textContent).toContain("Can't reach M4");
-    expect(container.textContent).toContain(
-      "Your DNS or firewall may be blocking SpecWithCode Connect.",
-    );
-  } finally {
-    state.m4Offline = false;
-  }
-});

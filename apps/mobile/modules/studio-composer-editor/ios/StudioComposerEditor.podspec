@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name           = 'StudioComposerEditor'
   s.version        = '1.0.0'
-  s.summary        = 'Native attributed composer editor for SpecWithCode mobile.'
+  s.summary        = 'Native attributed composer editor for Persi mobile.'
   s.description    = 'UIKit-backed rich text composer with atomic skill and file tokens.'
   s.author         = 'Studio Tools'
   s.homepage       = 'https://studio.invalid'

@@ -1,8 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId, ProviderSetupError, type ProviderAuthState } from "@specweave-studio/contracts";
+import {
+  ProviderInstanceId,
+  ProviderSetupError,
+  type ProviderAuthState,
+} from "@specweave-studio/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import { backupAntigravityProfile } from "./antigravityAuthSupport.ts";
+import * as Path from "effect/Path";
+import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -13,6 +20,8 @@ import * as AcpErrors from "@specweave-studio/effect-acp/errors";
 import type * as AcpSchema from "@specweave-studio/effect-acp/compat";
 
 import {
+  ANTIGRAVITY_CLI_SIGN_IN_MESSAGE,
+  ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE,
   makeAntigravityAuth,
   type AntigravityAuth,
   type AntigravityAuthRuntime,
@@ -58,6 +67,9 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
     readonly supportsLogout?: boolean;
     readonly beforeInitialize?: Effect.Effect<void>;
     readonly forwardCallback?: Effect.Effect<void, ProviderSetupError>;
+    /** Record the profile backup and restore instead of touching a folder. */
+    readonly resetProfile?: boolean;
+    readonly launcher?: "bundle" | "cli";
   } = {},
 ) {
   const authenticated = yield* Deferred.make<void, AcpErrors.AcpError>();
@@ -119,6 +131,17 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
       catalog = [];
       events.push("catalog-cleared");
     }),
+    ...(options.resetProfile
+      ? {
+          resetProfile: Effect.sync(() => {
+            events.push("profile-reset");
+            return Effect.sync(() => {
+              events.push("profile-restore");
+            });
+          }),
+        }
+      : {}),
+    ...(options.launcher ? { launcher: options.launcher } : {}),
     forwardCallback: () =>
       options.forwardCallback ??
       Effect.sync(() => {
@@ -415,8 +438,9 @@ it.layer(NodeServices.layer)("AntigravityAuth", (it) => {
         "process-open",
         "initialize",
         "logout",
-        "catalog-cleared",
+        // The agent's process has exited before the sign-out is recorded.
         "process-close",
+        "catalog-cleared",
       ]);
       assert.deepEqual(harness.catalog(), []);
       yield* harness.auth.withProcess(Effect.void, Effect.void).pipe(Effect.scoped);
@@ -550,5 +574,139 @@ it.layer(NodeServices.layer)("AntigravityAuth", (it) => {
       assert.deepEqual(harness.events, ["process-open", "initialize", "process-close"]);
       assert.deepEqual(harness.catalog(), ["previous-account-model"]);
     }),
+  );
+  it.effect("Change account starts without the saved sign-in and restores it on failure", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ resetProfile: true, interactive: false });
+      yield* harness.auth.controller.start(
+        owner,
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+      yield* Deferred.fail(
+        harness.authenticated,
+        new AcpErrors.AcpRequestError({ method: "authenticate", code: -32000, errorMessage: "x" }),
+      );
+      yield* phase(harness.auth, "failed");
+      assert.deepEqual(harness.events.slice(0, 2), ["profile-reset", "process-open"]);
+      assert.include(harness.events, "profile-restore");
+    }),
+  );
+
+  it.effect("keeps the new sign-in, and a plain sign-in leaves the profile alone", () =>
+    Effect.gen(function* () {
+      const fresh = yield* makeHarness({ resetProfile: true, interactive: false });
+      yield* fresh.auth.controller.start(
+        owner,
+        Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+      yield* Deferred.succeed(fresh.authenticated, undefined);
+      yield* Deferred.succeed(fresh.discovered, undefined);
+      yield* phase(fresh.auth, "succeeded");
+      assert.include(fresh.events, "profile-reset");
+      assert.notInclude(fresh.events, "profile-restore");
+      const plain = yield* makeHarness({ resetProfile: true, interactive: false });
+      yield* plain.auth.controller.start(owner);
+      yield* Deferred.succeed(plain.authenticated, undefined);
+      yield* Deferred.succeed(plain.discovered, undefined);
+      yield* phase(plain.auth, "succeeded");
+      assert.notInclude(plain.events, "profile-reset");
+    }),
+  );
+
+  it.effect("signs out by moving the profile aside when the agent has no logout", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ resetProfile: true, supportsLogout: false });
+      const result = yield* harness.auth.controller.logout(Effect.void);
+      assert.equal(result.phase, "idle");
+      assert.include(harness.events, "profile-reset");
+      assert.notInclude(harness.events, "logout");
+      // The profile moves only after the agent's process has exited.
+      assert.isBelow(
+        harness.events.indexOf("process-close"),
+        harness.events.indexOf("profile-reset"),
+      );
+      assert.include(harness.events, "catalog-cleared");
+    }),
+  );
+
+  it.effect("under the CLI, sign-out never sends logout and never moves the profile", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ resetProfile: true, launcher: "cli" });
+      let sessionsStopped = false;
+      const result = yield* harness.auth.controller
+        .logout(
+          Effect.sync(() => {
+            sessionsStopped = true;
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.equal(result.detail, ANTIGRAVITY_CLI_SIGN_OUT_MESSAGE);
+      assert.include(result.detail, "Antigravity CLI and app");
+      assert.deepEqual(harness.events, []);
+      assert.isFalse(sessionsStopped);
+      assert.deepEqual(harness.catalog(), ["previous-account-model"]);
+    }),
+  );
+
+  it.effect("under the CLI, sign-in and Change account point to a terminal", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ resetProfile: true, launcher: "cli" });
+      for (const fresh of [false, true]) {
+        const error = yield* harness.auth.controller
+          .start(owner, Effect.void, undefined, undefined, undefined, undefined, fresh)
+          .pipe(Effect.flip);
+        assert.equal(error.detail, ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+        assert.include(error.detail, "Run `agy` once in a terminal");
+      }
+      const completed = yield* harness.auth.controller
+        .complete(owner, { flowId: "any", callbackUrl })
+        .pipe(Effect.flip);
+      assert.equal(completed.detail, ANTIGRAVITY_CLI_SIGN_IN_MESSAGE);
+      assert.deepEqual(harness.events, []);
+      const state = yield* harness.auth.controller
+        .subscribe(owner)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      assert.equal(state.phase, "idle");
+    }),
+  );
+
+  it.effect("backs the profile up owner-only and restores it unless a new token was written", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "antigravity-profile-" });
+      const profile = path.join(root, "providers", "antigravity", "abc");
+      yield* fs.makeDirectory(profile, { recursive: true });
+      yield* fs.writeFileString(path.join(profile, "token.json"), "old");
+      const input = { profile, backupRoot: path.join(root, "backups"), instanceId, at: "1" };
+      const restore = yield* backupAntigravityProfile(input);
+      assert.deepEqual(yield* fs.readDirectory(profile), []);
+      const saved = path.join(root, "backups", instanceId, "1", "antigravity-profile");
+      assert.strictEqual(yield* fs.readFileString(path.join(saved, "token.json")), "old");
+      assert.strictEqual(((yield* fs.stat(path.dirname(saved))).mode & 0o777).toString(8), "700");
+      // Starting the agent writes settings before any sign-in; that is no sign-in to keep.
+      yield* fs.makeDirectory(path.join(profile, "antigravity-acp"), { recursive: true });
+      yield* fs.writeFileString(path.join(profile, "antigravity-acp", "settings.json"), "{}");
+      yield* restore;
+      assert.strictEqual(yield* fs.readFileString(path.join(profile, "token.json")), "old");
+      // A sign-in that wrote a new token is never replaced by the backup.
+      const again = yield* backupAntigravityProfile({ ...input, at: "2" });
+      const token = path.join(profile, "antigravity-acp", "acp_token.json");
+      yield* fs.makeDirectory(path.dirname(token), { recursive: true });
+      yield* fs.writeFileString(token, "new");
+      yield* again;
+      assert.strictEqual(yield* fs.readFileString(token), "new");
+      assert.isFalse(yield* fs.exists(path.join(profile, "token.json")));
+    }).pipe(Effect.scoped),
   );
 });

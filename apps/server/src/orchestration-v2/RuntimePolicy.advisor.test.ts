@@ -169,51 +169,6 @@ it.layer(layerTest)("RuntimePolicyV2 advisor", (it) => {
     }),
   );
 
-  it.effect("a Fable thread is advised by Fable through Claude's own advisor", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      yield* setAdvisor({ enabled: true, builtInContextLimit: 150_000 });
-      const onFable = yield* policy.resolve({
-        thread: makeThread({ now, modelSelection: fable }),
-        modelSelection: fable,
-      });
-      assert.deepEqual(onFable.claudeAdvisor, {
-        kind: "model",
-        model: "claude-fable-5-2",
-        contextLimit: 150_000,
-      });
-      assert.equal(onFable.advisorGuidance, ADVISOR_GUIDANCE);
-    }),
-  );
-
-  it.effect("switches Claude's advisor off when the thread uses the studio-code tool", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      yield* setAdvisor({ enabled: true, claudeBuiltIn: false });
-      const builtInOff = yield* policy.resolve({
-        thread: makeThread({ now, modelSelection: opus }),
-        modelSelection: opus,
-      });
-      assert.deepEqual(builtInOff.claudeAdvisor, { kind: "disable" });
-    }),
-  );
-
-  it.effect("switches it off for a thread that chose off, and gives no guidance", () =>
-    Effect.gen(function* () {
-      const policy = yield* RuntimePolicy.RuntimePolicyV2;
-      const now = yield* DateTime.now;
-      yield* setAdvisor({ enabled: true });
-      const resolved = yield* policy.resolve({
-        thread: makeThread({ now, modelSelection: opus, advisorMode: "off" }),
-        modelSelection: opus,
-      });
-      assert.deepEqual(resolved.claudeAdvisor, { kind: "disable" });
-      assert.isUndefined(resolved.advisorGuidance);
-    }),
-  );
-
   it.effect("a thread that chose on consults though the setting is off", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;

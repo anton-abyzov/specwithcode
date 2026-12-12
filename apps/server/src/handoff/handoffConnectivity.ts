@@ -1,7 +1,7 @@
 /**
  * Whether this machine can show that it lost its own network (1128). Silent
  * peers alone cannot: a sleeping laptop is silent too. So before handoff mode
- * stops its own work it asks the SpecWithCode Connect relay this machine is
+ * stops its own work it asks the Persi Connect relay this machine is
  * linked to. Any HTTP answer, whatever its status, means the network works;
  * only a network error or a timeout reads as offline. Without a relay URL
  * nothing can be shown, so the answer is "unknown" and nothing is fenced.

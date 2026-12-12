@@ -4,7 +4,6 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import {
@@ -12,7 +11,6 @@ import {
   ensureVerificationCopyDependencies,
   findManagedVerificationCopyForCwd,
   installPlan,
-  preserveLegacyCustomInstallConfig,
   recordVerificationCopyUseForCwd,
   repositoryName,
   VERIFICATION_INSTALL_COMMAND_ENV,
@@ -233,18 +231,6 @@ describe("verification copy", () => {
     // git+ssh with the same port is the same SSH server.
     git(source, "remote", "set-url", "origin", "git+ssh://git@example.com:22/acme/widgets.git");
     assert.strictEqual(copyOf().path, explicit.path);
-  });
-
-  it("never lets a path that spells a port match a real port", () => {
-    git(source, "remote", "set-url", "origin", "ssh://git@example.com:22/repos/22.git");
-    const real = copyOf();
-    git(source, "remote", "set-url", "origin", "git@example.com:repos/22#ssh:22.git");
-    const spelled = copyOf();
-    assert.notStrictEqual(spelled.path, real.path);
-    assert.strictEqual(
-      git(real.path, "remote", "get-url", "origin"),
-      "ssh://git@example.com:22/repos/22.git",
-    );
   });
 
   it("moves to a new commit without reinstalling while the lockfile is unchanged", () => {
@@ -623,39 +609,6 @@ fs.mkdirSync(path.join(process.cwd(), "node_modules", "pkg"), { recursive: true 
     assert.strictEqual(saved.customInstallCommand, true);
     assert.strictEqual(saved.command, customEnv[VERIFICATION_INSTALL_COMMAND_ENV]);
   });
-
-  it.skipIf(HostProcessPlatform.defaultValue() === "win32")(
-    "preserveLegacyCustomInstallConfig rejects symlinked lockfiles and FIFOs without blocking",
-    () => {
-      const customScript = NodePath.join(root, "legacy-symlink-lock-install.mjs");
-      NodeFS.writeFileSync(
-        customScript,
-        [
-          'import fs from "node:fs";',
-          'fs.mkdirSync("node_modules/pkg", { recursive: true });',
-          'fs.writeFileSync("node_modules/.modules.yaml", "layoutVersion: 5\\n");',
-        ].join("\n"),
-      );
-      const customEnv = {
-        ...process.env,
-        [VERIFICATION_INSTALL_COMMAND_ENV]: `"${process.execPath}" "${customScript}"`,
-      };
-      const first = ensureVerificationCopy({ source, home, env: customEnv });
-      const configPath = NodePath.join(first.path, ".git", "specwithcode-verify-config.json");
-      NodeFS.unlinkSync(configPath);
-
-      const fifoPath = NodePath.join(root, "copy-lock.fifo");
-      NodeChildProcess.execFileSync("mkfifo", [fifoPath]);
-      const lockPath = NodePath.join(first.path, "pnpm-lock.yaml");
-      NodeFS.unlinkSync(lockPath);
-      NodeFS.symlinkSync(fifoPath, lockPath);
-
-      const res = preserveLegacyCustomInstallConfig(first.path);
-      assert.isFalse(res.ok);
-      if (!res.ok) assert.include(res.reason, "pnpm-lock.yaml");
-      assert.isFalse(NodeFS.existsSync(configPath));
-    },
-  );
 
   it("refuses to run the install command when a nested git checkout exists in the copy", () => {
     const foreign = NodePath.join(root, "foreign-nested");

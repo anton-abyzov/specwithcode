@@ -210,7 +210,43 @@ describe("usageBillingPicture", () => {
     expect(onlyScopedOrReset.byProvider.get("claude")?.allowance).toEqual({ kind: "notReported" });
   });
 
-  it("lists connected providers with no readable history and skips signed-out or disabled ones", () => {
+  it("counts the freshest reading per Copilot subscription, not one per route", () => {
+    const route = (id: string, plan: string, percent: number, minutes: number) => {
+      const p = provider(
+        "acpRegistry",
+        { status: "unknown" },
+        {
+          instanceId: id,
+          displayName: "GitHub Copilot",
+          windows: [window("premium_interactions", "Premium", percent)],
+          checkedAt: minutesAgo(minutes),
+        },
+      );
+      return {
+        ...p,
+        usageLimits: { ...p.usageLimits!, subscriptionKey: "copilot:sha256:" + plan },
+      };
+    };
+    const picture = usageBillingPicture(
+      presentations({
+        id: "a",
+        providers: [
+          route("one", "plan1", 100, 4),
+          route("two", "plan1", 20, 1),
+          route("three", "plan2", 70, 2),
+        ],
+      }),
+      null,
+      NOW,
+    );
+    expect(picture.byProvider.get("copilot")?.allowance).toMatchObject({
+      kind: "left",
+      accounts: 2,
+      leftPercent: 30,
+    });
+  });
+
+  it("recognises recorded agents and skips signed-out or disabled ones", () => {
     const picture = usageBillingPicture(
       presentations({
         id: "a",
@@ -236,7 +272,9 @@ describe("usageBillingPicture", () => {
       null,
       NOW,
     );
-    expect(picture.untracked).toEqual(["Gemini CLI", "GitHub Copilot"]);
+    expect(picture.untracked).toEqual([]);
+    expect(picture.byProvider.has("copilot")).toBe(true);
+    expect(picture.byProvider.has("gemini")).toBe(true);
     expect(picture.byProvider.has("grok")).toBe(false);
   });
 

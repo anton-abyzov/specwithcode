@@ -36,7 +36,7 @@ export function useOpenFeedback(): (kind: FeedbackKind) => void {
   );
 }
 
-/** Settings > About: Bug, Idea or Question, plus Discussions. */
+/** Settings > App > General > About: Bug, Idea or Question, plus Discussions. */
 export function SendFeedbackButton() {
   const tx = useTx();
   const openFeedback = useOpenFeedback();

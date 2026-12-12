@@ -119,7 +119,7 @@ export function judgeMachineCandidate(input: {
     case "identity_mismatch":
       return verdict("pair_again", "pair again, its identity changed");
     case "unsupported":
-      return verdict("update_needed", "update SpecWithCode there");
+      return verdict("update_needed", "update Persi there");
     case "ready":
     case "grant_expiring":
     // The grant is live but leaves this project out; the project match below says how.

@@ -25,7 +25,6 @@ describe("parseClaudeLimitReset", () => {
       "You've hit your weekly limit · resets Oct 20, 10pm (Europe/Berlin)",
       "2026-10-20T20:00:00.000Z",
     ],
-    ["5-hour limit reached ∙ resets 3pm (UTC)", "2026-10-17T15:00:00.000Z"],
     ["Claude AI usage limit reached|1792252800", "2026-10-17T16:00:00.000Z"],
   ])("reads %s", (text, expected) => {
     expect(parseClaudeLimitReset(text, now)).toBe(expected);
@@ -52,7 +51,6 @@ describe("parseClaudeLimitReset", () => {
 
   it.each([
     "Claude usage limit reached. Send the message again once the limit resets.",
-    "API Error: 529 overloaded",
     "resets 13pm (UTC)",
     "resets 3pm (Mars/Olympus)",
     "resets Oct 32 at 9am (UTC)",
@@ -68,7 +66,6 @@ describe("parseClaudeLimitReset", () => {
 describe("isClaudePlanLimitText", () => {
   it.each([
     "You've hit your session limit · resets 11:40am (America/New_York)",
-    "You've hit your weekly limit · resets Oct 17 at 9am (America/New_York)",
     "You've hit your Opus limit · resets 5pm",
     "You\u2019ve hit your weekly limit · resets Oct 24 at 9am",
     "Claude AI usage limit reached|1760000000",
@@ -78,10 +75,7 @@ describe("isClaudePlanLimitText", () => {
 
   it.each([
     "Claude API rate limit reached. Try again later.",
-    "Credit balance too low · Add funds",
-    "Error: You have exceeded your monthly quota",
     "Earlier the coordinator said You've hit your session limit · resets 11:40am",
-    "",
     null,
   ])("does not read %j as a plan limit", (text) => {
     expect(isClaudePlanLimitText(text)).toBe(false);

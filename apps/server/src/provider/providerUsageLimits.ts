@@ -280,9 +280,18 @@ export function scopedDenial(limits: ServerProviderUsageLimits, now: number): bo
       (window) =>
         windowModelScope(window) !== null &&
         window.usedPercent >= 100 &&
-        Date.parse(window.resetsAt ?? "") === at,
+        sameReset(Date.parse(window.resetsAt ?? ""), at),
     )
   );
+}
+
+/**
+ * The rejection's reset is a whole second (epoch seconds on the event) while
+ * a read gives the same window's reset to the millisecond, a little before or
+ * after it (01:59:59.672 for 02:00:00): they name one reset when within a minute.
+ */
+export function sameReset(a: number, b: number): boolean {
+  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 60_000;
 }
 
 /**
@@ -334,6 +343,9 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
     a.resetsAt === b.resetsAt &&
     a.windowDurationMins === b.windowDurationMins &&
     a.modelScope === b.modelScope &&
+    a.modelIds?.length === b.modelIds?.length &&
+    (a.modelIds === b.modelIds ||
+      a.modelIds?.every((id, index) => id === b.modelIds?.[index]) === true) &&
     a.used === b.used &&
     a.limit === b.limit &&
     a.unit === b.unit
@@ -353,10 +365,13 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
  */
 export function resolveUsageLimitsAfterProbe(input: {
   readonly driver?: ProviderDriverKind;
+  readonly openModelPreset?: string | undefined;
   readonly published: ServerProviderUsageLimits | undefined;
   readonly probed: ServerProviderUsageLimits | undefined;
 }): ServerProviderUsageLimits | undefined {
   const { published, probed } = input;
+  // A routed monetary balance belongs only to this read of the instance key.
+  if (input.openModelPreset === "deepseek") return probed;
   const invalidEvidence = probed?.unavailable?.invalidResponse
     ? probed.unavailable
     : published?.unavailable?.invalidResponse
@@ -432,8 +447,18 @@ export function resolveUsageLimitsAfterProbe(input: {
         const denialAt = Date.parse(observedAt);
         return Number.isFinite(denialAt) && probeAt > denialAt;
       });
+    // A Claude read with no 5-hour reading is complete for plans without that
+    // limit (Ultra), but cannot vouch for a 5-hour window the denied snapshot
+    // still shows: only plans that never had one clear on the weekly alone.
+    const dropsSession =
+      probed !== undefined &&
+      Number.isFinite(probeAt) &&
+      probed.windows.some((window) => window.id === "seven_day") &&
+      published.windows.some((seen) => seen.id === "five_hour" && isLiveWindow(seen, probeAt)) &&
+      !probed.windows.some((window) => window.id === "five_hour");
     const fullRead =
       Number.isFinite(fullAt) &&
+      !dropsSession &&
       denialObservations.every((observedAt) => fullAt > Date.parse(observedAt));
     // Once the denial's reported reset has passed, a valid later read with
     // room in every account-wide window replaces it even when it is not a

@@ -278,6 +278,12 @@ import {
   useSidebarView,
 } from "./sidebar/SidebarProjectTree";
 import { ThreadSearchMatchExcerpt } from "./ThreadSearchMatch";
+import {
+  FinderDictationButton,
+  FinderDictationStatus,
+  useFinderDictation,
+} from "./FinderDictation";
+import { finderContentLookupQuery, projectMemberKey, rankProjectsByMeaning } from "./finderSearch";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { providerIconIdentity } from "./chat/providerIconIdentity";
@@ -286,6 +292,8 @@ import { requestChatSettings } from "../studio/chatSettingsRequest";
 import { isScratchProject } from "@specweave-studio/client-runtime/state/projects";
 import {
   deriveProviderEntriesByEnvironment,
+  isProviderInstanceAmbiguous,
+  providerInstanceAccountLabel,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../providerInstances";
@@ -411,6 +419,21 @@ function WorkingDuration(props: { startedAt: string | null }) {
 
 function terminalProcessLabel(count: number): string {
   return `${count} terminal ${count === 1 ? "process" : "processes"} running`;
+}
+
+/**
+ * The row's provider icon hides from screen readers, so when it carries the
+ * account badge the row's own name says which harness and account it is (1798).
+ */
+function sidebarRowAccountLabel(
+  thread: SidebarThreadSummary,
+  providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>,
+): string | null {
+  const stack = resolveThreadProviderStack(thread);
+  const entry = providerEntryByInstanceId.get(stack[stack.length - 1]!) ?? null;
+  return entry !== null && shouldShowInstanceBadge(entry, providerEntryByInstanceId.values())
+    ? providerInstanceAccountLabel(entry)
+    : null;
 }
 
 function SidebarProviderStack(props: {
@@ -554,8 +577,9 @@ function SidebarThreadTooltip({
               iconClassName="size-3 shrink-0 grayscale opacity-60"
             />
             <div className="min-w-0 truncate text-foreground/75">
-              {showInstanceBadge && providerEntry
-                ? `${modelLabel} · ${providerEntry.displayName}`
+              {providerEntry &&
+              isProviderInstanceAmbiguous(providerEntry, providerEntryByInstanceId.values())
+                ? `${modelLabel} · ${providerInstanceAccountLabel(providerEntry)}`
                 : modelLabel}
             </div>
           </div>
@@ -1694,6 +1718,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
     statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
+    accountLabel: sidebarRowAccountLabel(thread, props.providerEntryByInstanceId),
   });
 
   const title =
@@ -2282,6 +2307,7 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
+    accountLabel: sidebarRowAccountLabel(thread, props.providerEntryByInstanceId),
   });
   const threadRef = useMemo(
     () => scopeThreadRef(thread.environmentId, thread.id),
@@ -2418,7 +2444,7 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
 export default function Sidebar() {
   const catalogProjects = useProjects();
   const allProjects = useSidebarProjects(catalogProjects);
-  // A hidden personal assistant (Settings → General) and its chats are left out
+  // A hidden personal assistant (Settings → Persi) and its chats are left out
   // of the lists, including the unscoped inbox.
   const aideEnabled = useAideEnabled();
   const projects = useMemo(
@@ -2601,7 +2627,7 @@ export default function Sidebar() {
   );
   const projectGroupsRef = useRef(projectGroups);
   projectGroupsRef.current = projectGroups;
-  // Percy is a link of its own above the project tree, never one of its rows.
+  // Persi is a link of its own above the project tree, never one of its rows.
   const assistantLinks = useMemo(
     () => legacySidebarAssistantLinks(projectGroups, primaryEnvironmentId),
     [primaryEnvironmentId, projectGroups],
@@ -2699,16 +2725,50 @@ export default function Sidebar() {
   // row, not a searchable entry: it heads the list while the query is empty and
   // drops out while filtering, so it can't outrank a project match under
   // autoHighlight and no-hit queries reach the empty state.
-  const filteredProjectScopeItems = useMemo(
-    () =>
-      filterSidebarProjectScopeItems({
-        items: menuProjectScopeItems,
-        query: projectScopeMenuState.query,
-        matches: (item, query) =>
-          projectScopeFilter.contains(item, query, (candidate) => candidate.label),
-      }),
-    [projectScopeFilter, menuProjectScopeItems, projectScopeMenuState.query],
+  const projectScopeSearchInputRef = useRef<HTMLInputElement>(null);
+  const projectScopeDictation = useFinderDictation({
+    inputRef: projectScopeSearchInputRef,
+    onChange: (query) => dispatchProjectScopeMenu({ type: "query-changed", query }),
+    open: projectScopeMenuState.open,
+    scope: "sidebar-project-scope",
+  });
+  // "Projects from related work": the projects whose threads the query reaches.
+  const projectScopeSearchEnvironmentIds = useConnectedEnvironmentIds();
+  const projectScopeThreadSearch = useThreadSearch(
+    projectScopeSearchEnvironmentIds,
+    projectScopeMenuState.open ? finderContentLookupQuery(projectScopeMenuState.query) : "",
   );
+  const filteredProjectScopeItems = useMemo(() => {
+    const exact = filterSidebarProjectScopeItems({
+      items: menuProjectScopeItems,
+      query: projectScopeMenuState.query,
+      matches: (item, query) =>
+        projectScopeFilter.contains(item, query, (candidate) => candidate.label),
+    });
+    if (projectScopeMenuState.query.trim().length === 0) return exact;
+    const listed = new Set(exact);
+    const byMeaning = rankProjectsByMeaning({
+      projects: menuProjectScopeItems,
+      query: projectScopeMenuState.query,
+      name: (item) => item.label,
+      memberKeys: (item) =>
+        (projectGroupByScopeKey.get(item.value)?.memberProjects ?? []).map((member) =>
+          projectMemberKey(member.environmentId, member.id),
+        ),
+      contentMatches: projectScopeThreadSearch.matches,
+      // "yesterday": projects with a thread active then, before or without a server answer.
+      threads,
+      exclude: (item) => item.value === "all" || item.unavailable !== undefined || listed.has(item),
+    });
+    return [...exact, ...byMeaning];
+  }, [
+    projectScopeFilter,
+    menuProjectScopeItems,
+    projectScopeMenuState.query,
+    projectGroupByScopeKey,
+    projectScopeThreadSearch.matches,
+    threads,
+  ]);
   const scopedProjectGroup = useMemo(
     () =>
       projectScopeKey === null
@@ -2962,6 +3022,15 @@ export default function Sidebar() {
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const [activeSearchResultIndex, setActiveSearchResultIndex] = useState(0);
+  const threadSearchDictation = useFinderDictation({
+    inputRef: threadSearchInputRef,
+    onChange: (value) => {
+      setThreadSearchQuery(value);
+      setActiveSearchResultIndex(0);
+    },
+    open: true,
+    scope: "sidebar-thread-search",
+  });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const searchableThreads = useMemo(
     () => [
@@ -2987,8 +3056,11 @@ export default function Sidebar() {
         searchableThreads,
         threadSearchQuery,
         new Set(threadSearchMatchByKey.keys()),
+        // Spoken sentences and paraphrases: meaning matches after exact ones,
+        // server-ranked content matches in the server's order.
+        { contentMatches: threadSearch.matches },
       ),
-    [searchableThreads, threadSearchQuery, threadSearchMatchByKey],
+    [searchableThreads, threadSearchQuery, threadSearchMatchByKey, threadSearch.matches],
   );
   const threadSearchResultOrderKey = threadSearchResults
     .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)))
@@ -3289,10 +3361,13 @@ export default function Sidebar() {
     [clearSelection, isMobile, router, setOpenMobile],
   );
 
+  const cancelThreadSearchDictation = threadSearchDictation.cancel;
+  // Clearing the search or picking a result closes the finder: the microphone goes off with it.
   const clearThreadSearch = useCallback(() => {
+    cancelThreadSearchDictation();
     setThreadSearchQuery("");
     setActiveSearchResultIndex(0);
-  }, []);
+  }, [cancelThreadSearchDictation]);
   const selectThreadSearchResult = useCallback(
     (thread: EnvironmentThreadShell) => {
       clearThreadSearch();
@@ -5246,6 +5321,10 @@ export default function Sidebar() {
                     className="max-w-[min(18rem,var(--available-width))] overflow-hidden"
                   >
                     <ComboboxSearchInput
+                      ref={projectScopeSearchInputRef}
+                      accessory={
+                        <FinderDictationButton dictation={projectScopeDictation} label="projects" />
+                      }
                       aria-label="Search projects"
                       placeholder="Search projects..."
                       value={projectScopeMenuState.query}
@@ -5273,6 +5352,7 @@ export default function Sidebar() {
                         })
                       }
                     />
+                    <FinderDictationStatus dictation={projectScopeDictation} />
                     <ComboboxEmpty>No matching projects.</ComboboxEmpty>
                     <ComboboxList>
                       {(item: (typeof projectScopeItems)[number]) => {
@@ -5370,6 +5450,10 @@ export default function Sidebar() {
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+              searchAccessory={
+                <FinderDictationButton dictation={threadSearchDictation} label="threads" />
+              }
+              searchStatus={<FinderDictationStatus dictation={threadSearchDictation} />}
             />
           </SidebarGroup>
         }

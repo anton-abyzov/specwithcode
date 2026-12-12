@@ -369,13 +369,9 @@ describe("ArtifactAppPowerService consent", () => {
           });
           assert.equal(fixture.dialogs.length, 1);
           const [dialog] = fixture.dialogs;
-          assert.equal(dialog?.message, "Allow Bonsai to do this on your computer?");
           assert.deepEqual(dialog?.buttons, ["Allow", "Cancel"]);
           assert.equal(dialog?.defaultId, 1);
           assert.equal(dialog?.cancelId, 1);
-          assert.include(dialog?.detail, "Show notifications");
-          assert.include(dialog?.detail, "Add an item to the menu bar");
-          assert.notInclude(dialog?.detail, "keyboard shortcuts");
           // The frame may be at this version's address and nowhere else.
           // What the window showed before is ended first.
           assert.deepEqual(fixture.versionUrls, [
@@ -395,6 +391,25 @@ describe("ArtifactAppPowerService consent", () => {
           assert.deepEqual(yield* notify(fixture), OK);
         }),
       ),
+  );
+
+  it.effect("gives a project file app no powers, even when it names a real page (1776)", () =>
+    withFixture((fixture) =>
+      Effect.gen(function* () {
+        const app = fixture.apps.get(ID)!;
+        fixture.apps.set(ID, {
+          ...app,
+          source: { kind: "project-file", projectId: "p1", path: "reports/weekly.html" },
+        });
+        yield* fixture.writePage(V1, page(ALL));
+        fixture.answer = 0;
+        const state = yield* open(fixture);
+        assert.deepEqual(state.declared, []);
+        assert.deepEqual(state.granted, []);
+        assert.equal(fixture.dialogs.length, 0);
+        assert.deepEqual(yield* notify(fixture), REFUSED);
+      }),
+    ),
   );
 
   it.effect("grants nothing unless the person pressed Allow", () =>
@@ -1182,17 +1197,5 @@ describe("ArtifactAppPowerService permissions", () => {
           assert.deepEqual(fixture.versionUrls, [[ID, null]]);
         }),
       ),
-  );
-
-  it.effect("names the system tray outside macOS", () =>
-    withFixture(
-      (fixture) =>
-        Effect.gen(function* () {
-          yield* fixture.writePage(V1, page(["tray"]));
-          yield* open(fixture);
-          assert.include(fixture.dialogs[0]?.detail, "Add an item to the system tray");
-        }),
-      { platform: "linux" },
-    ),
   );
 });

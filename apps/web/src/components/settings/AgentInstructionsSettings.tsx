@@ -1,5 +1,5 @@
 import { useTx } from "../../i18n";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import {
   AGENT_INSTRUCTIONS_MAX_LENGTH,
   ClaudeWorkflowMode,
@@ -231,7 +231,7 @@ function InstructionEditor({
           />
           <p className="text-sm text-muted-foreground">
             {tx(
-              "SpecWithCode adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.",
+              "Persi adds its own rules (response style, safety and orchestration) after these; editing or clearing this text never removes them. Native project instructions remain included. These reach every coordinator and worker on Claude Code, Codex, Grok Build, OpenCode and ACP agents, and Claude workflow workers. New sessions and resumed turns use the saved rules; running workers keep their launch context.",
             )}
           </p>
           <details className="rounded-md border border-border px-3 py-2">
@@ -266,7 +266,10 @@ function InstructionEditor({
   );
 }
 
-export function AgentInstructionsSettings() {
+/** `modelSections`: the default and text generation models, which the Agents page shows. */
+export function AgentInstructionsSettings({
+  modelSections = null,
+}: { readonly modelSections?: ReactNode } = {}) {
   const tx = useTx();
   const { targets, connectedEnvironments } = useSettingsScope();
   const previews = agentInstructionPreviews(targets, connectedEnvironments);
@@ -286,6 +289,7 @@ export function AgentInstructionsSettings() {
           {tx("Connect a selected environment to edit agent instructions.")}
         </p>
       )}
+      {modelSections}
       <ResponseStyleSettings />
       <ClaudeWorkflowSettings />
     </SettingsPageContainer>

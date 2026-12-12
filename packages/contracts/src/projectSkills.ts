@@ -135,6 +135,11 @@ export const ProjectSkillLock = Schema.Struct({
    * The lock says nothing about a copy of the same name that is not listed.
    */
   lockedPaths: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  /**
+   * False when the skill declares no version and vskill recorded a
+   * placeholder in `version`. Absent: declared, or an older vskill or app.
+   */
+  versionDeclared: Schema.optional(Schema.Boolean),
 });
 export type ProjectSkillLock = typeof ProjectSkillLock.Type;
 

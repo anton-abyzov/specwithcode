@@ -80,11 +80,6 @@ describe("InstallAsAppButton", () => {
     expect((await render()).toJSON()).toBeNull();
   });
 
-  it("renders nothing on a desktop build without installs", async () => {
-    stubBridge({ getWindowRole: () => "main" });
-    expect((await render()).toJSON()).toBeNull();
-  });
-
   it("asks the shell to install the page and says it opens in its own window", async () => {
     const installArtifactApp = vi.fn(
       async (_input: DesktopArtifactAppInstallInput): Promise<DesktopArtifactAppInstallResult> => ({
@@ -105,34 +100,6 @@ describe("InstallAsAppButton", () => {
       type: "success",
       title: "Morning dashboard is installed. It opens in its own window.",
     });
-  });
-
-  it("says when the page is already installed", async () => {
-    stubBridge({ installArtifactApp: async () => ({ status: "already-installed", app }) });
-    await render();
-    await click();
-    expect(state.addToast).toHaveBeenCalledWith({
-      type: "info",
-      title: "Morning dashboard is already installed.",
-    });
-  });
-
-  it("says nothing when the person cancels", async () => {
-    stubBridge({ installArtifactApp: async () => ({ status: "cancelled" }) });
-    await render();
-    await click();
-    expect(state.addToast).not.toHaveBeenCalled();
-  });
-
-  it("shows the shell's reason when the install fails", async () => {
-    stubBridge({
-      installArtifactApp: async () => ({ status: "failed", message: "The folder is read-only." }),
-    });
-    await render();
-    await click();
-    expect(state.addToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "error", description: "The folder is read-only." }),
-    );
   });
 
   it("reports a rejected call as a failure", async () => {

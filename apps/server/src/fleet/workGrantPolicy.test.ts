@@ -78,6 +78,60 @@ describe("work grant policy", () => {
     expect(delegationRefusal(refused, labels, M1)).toContain("M4MAX → M3 → M1");
   });
 
+  it("explains the extra hop when a return shortened the displayed route", () => {
+    const back = outgoingDelegation({
+      localEnvironmentId: M4,
+      targetEnvironmentId: M3,
+      origin: { coordinatorEnvironmentId: M3, path: [M3], hops: 1 },
+      returnToOrigin: true,
+    });
+    if (!back.ok) throw new Error("Expected a return");
+    const sent = outgoingDelegation({
+      localEnvironmentId: M3,
+      targetEnvironmentId: M1,
+      origin: { coordinatorEnvironmentId: M4, ...back.delegation },
+    });
+    if (!sent.ok) throw new Error("Expected a launch attempt");
+    const result = checkIncomingDelegation({
+      ownEnvironmentId: M1,
+      coordinatorEnvironmentId: M3,
+      delegation: sent.delegation,
+      hopLimit: 2,
+    });
+    if (result.ok) throw new Error("Expected the third hop to be refused");
+    const message = delegationRefusal(result, labels, M1);
+    expect(message).toContain("M4MAX → M3 → M1");
+    expect(message).toContain("3 hops in total");
+    expect(message).toContain("limit for this launch is 2");
+    expect(message).toContain("omits 1 earlier hop");
+  });
+
+  it("keeps a single-hop worker on its destination even with an owner grant", () => {
+    const admitted = checkIncomingDelegation({
+      ownEnvironmentId: M3,
+      coordinatorEnvironmentId: M4,
+      delegation: { path: [M4], hops: 1, singleHop: true },
+      hopLimit: 2,
+    });
+    expect(admitted.ok).toBe(true);
+    if (!admitted.ok) throw new Error("Expected a first hop");
+    expect(
+      outgoingDelegation({
+        localEnvironmentId: M3,
+        targetEnvironmentId: M1,
+        origin: admitted.origin,
+      }),
+    ).toMatchObject({ ok: false, code: "delegation_limit" });
+    expect(
+      checkIncomingDelegation({
+        ownEnvironmentId: M1,
+        coordinatorEnvironmentId: M3,
+        delegation: { path: [M4, M3], hops: 2, singleHop: true },
+        hopLimit: 2,
+      }),
+    ).toMatchObject({ ok: false, code: "delegation_limit" });
+  });
+
   it("ends the path with the machine whose grant sent it, whatever the sender claims", () => {
     const checked = checkIncomingDelegation({
       ownEnvironmentId: M1,
@@ -103,13 +157,6 @@ describe("work grant policy", () => {
     expect(loop).toMatchObject({ ok: false, code: "delegation_cycle", path: [M4, M3, M4] });
   });
 
-  it("keeps different projects coordinating on each other's machines allowed", () => {
-    // M3's own thread (no origin) starting work on M4 is not a cycle, even though M4 uses M3.
-    expect(
-      outgoingDelegation({ localEnvironmentId: M3, targetEnvironmentId: M4, origin: undefined }).ok,
-    ).toBe(true);
-  });
-
   it("lets the owner's work go straight back to the machine that sent it, and nowhere further", () => {
     const self = { owner: "self" as const, revoked: false };
     const origin = { coordinatorEnvironmentId: M4, path: [M4], hops: 1 };
@@ -129,6 +176,14 @@ describe("work grant policy", () => {
       mayReturnToOrigin({
         grant: { owner: "self", revoked: true },
         origin,
+        targetEnvironmentId: M4,
+      }),
+    ).toBe(false);
+    // Work that stays on this machine does not reach the machine that sent it either.
+    expect(
+      mayReturnToOrigin({
+        grant: self,
+        origin: { ...origin, singleHop: true },
         targetEnvironmentId: M4,
       }),
     ).toBe(false);
@@ -238,8 +293,6 @@ describe("two coordinators on one linked project, granting each other", () => {
       logicalProject: { members: [{ environmentId: M4 }, { environmentId: Minis }] },
     },
   };
-  // The same repository checked out on Minis without a link is a different project.
-  const independent = { id: "easychamp-minis", workspaceSettings: { logicalProject: null } };
   const selfLimit = 2;
 
   it("lets each coordinator start its own work on the other machine", () => {
@@ -303,11 +356,5 @@ describe("two coordinators on one linked project, granting each other", () => {
         hopLimit: selfLimit,
       }),
     ).toMatchObject({ ok: false, code: "delegation_limit", hops: 3 });
-  });
-
-  it("covers only the linked project, never an unlinked checkout of the same repository", () => {
-    expect(projectInGrant({ kind: "linked" }, M4, independent)).toBe(false);
-    expect(projectInGrant({ kind: "linked" }, Minis, independent)).toBe(false);
-    expect(projectInGrant({ kind: "linked" }, M3, linked)).toBe(false);
   });
 });

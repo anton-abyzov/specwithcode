@@ -1,4 +1,4 @@
-import { SearchIcon } from "lucide-react";
+import { ChevronRightIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import type { NativeTool } from "@specweave-studio/contracts";
 
@@ -7,12 +7,18 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toolLabels } from "./ConnectionMatrix";
 import {
+  collapsedServerGroups,
   filterServerRows,
+  filterServerRowsByState,
   SERVER_LIST_SEARCH_ABOVE,
+  SERVER_ROW_GROUPS,
+  serverRowGroup,
   serverRowSteps,
   type ServerKind,
   type ServerListRow,
   type ServerRowAction,
+  type ServerRowGroup,
+  type ServerStateFilter,
 } from "./serverRows";
 import "./connections.css";
 
@@ -29,9 +35,25 @@ const ACTIONS: ReadonlyArray<{ readonly id: ServerRowAction; readonly label: str
   { id: "remove", label: "Remove" },
 ];
 
+const GROUP_TITLE: Record<ServerRowGroup, string> = {
+  own: "Added by you",
+  project: "This project",
+  plugin: "From plugins",
+  folder: "Only in other folders",
+};
+
+const STATE_FILTERS: ReadonlyArray<{ readonly id: ServerStateFilter; readonly label: string }> = [
+  { id: "all", label: "All" },
+  { id: "added", label: "Added" },
+  { id: "off", label: "Off" },
+];
+
+/** How many names a collapsed group's header previews. */
+const PREVIEW_NAMES = 4;
+
 const toolLabel = (tool: NativeTool) => toolLabels[tool];
 
-/** Where the entries SpecWithCode does not edit come from, one line per source. */
+/** Where the entries Persi does not edit come from, one line per source. */
 function originLines(row: ServerListRow, tx: ReturnType<typeof useTx>): ReadonlyArray<string> {
   const lines = new Set<string>();
   for (const entry of row.entries) {
@@ -55,9 +77,85 @@ function originLines(row: ServerListRow, tx: ReturnType<typeof useTx>): Readonly
   return [...lines];
 }
 
+/** One server on one or two lines: what it is and the edits that reach every tool at once. */
+function ServerRow({
+  row,
+  busy,
+  onAct,
+}: {
+  readonly row: ServerListRow;
+  readonly busy: boolean;
+  readonly onAct?: ((row: ServerListRow, action: ServerRowAction) => void) | undefined;
+}) {
+  const tx = useTx();
+  const manualEnable = row.entries.filter(
+    (entry) => entry.editable && entry.state === "disabled" && !entry.canTurnOn,
+  );
+  const actions = onAct
+    ? ACTIONS.filter((action) => serverRowSteps(row, action.id).length > 0)
+    : [];
+  const details = [
+    tx(KIND_LABEL[row.kind]),
+    ...originLines(row, tx),
+    ...manualEnable.map((entry) => tx("Turn it on in {tool}.", { tool: toolLabel(entry.tool) })),
+  ];
+  return (
+    <li
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2"
+      data-testid="server-row"
+    >
+      <div className="min-w-44 flex-1 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <span className="font-medium [overflow-wrap:anywhere]">{row.name}</span>
+          {row.off ? <Badge variant="outline">{tx("Off")}</Badge> : null}
+          {row.thisProject ? <Badge variant="info">{tx("This project")}</Badge> : null}
+          <ul className="flex flex-wrap gap-1" aria-label={tx("AI tools that have it")}>
+            {row.entries.map((entry) => (
+              <li key={entry.tool}>
+                <Badge variant="secondary">
+                  {entry.state === "disabled" && !row.off
+                    ? tx("{tool}, off", { tool: toolLabel(entry.tool) })
+                    : entry.state === "invalid"
+                      ? tx("{tool}, broken entry", { tool: toolLabel(entry.tool) })
+                      : toolLabel(entry.tool)}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {details.map((line, index) => (
+            <span key={line}>
+              {index > 0 ? <span aria-hidden> · </span> : null}
+              {line}
+            </span>
+          ))}
+        </p>
+      </div>
+      {actions.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {actions.map((action) => (
+            <Button
+              key={action.id}
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              aria-label={`${tx(action.label)}: ${row.name}`}
+              onClick={() => onAct?.(row, action.id)}
+            >
+              {tx(action.label)}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
 /**
- * One row per server on the machine: its kind, the tools that have it and the
- * edits that reach every one of those tools at once.
+ * The servers on the machine, grouped by where they come from: the owner's own
+ * first, then the project's, then plugins and other folders, which start
+ * collapsed on a long list because Persi does not edit them.
  */
 export function ServerList({
   rows,
@@ -75,6 +173,9 @@ export function ServerList({
 }) {
   const tx = useTx();
   const [query, setQuery] = useState("");
+  const [state, setState] = useState<ServerStateFilter>("all");
+  // Groups the person opened (true) or closed (false); the rest follow collapsedServerGroups.
+  const [chosen, setChosen] = useState<ReadonlyMap<ServerRowGroup, boolean>>(new Map());
   if (rows.length === 0)
     return (
       <div
@@ -89,96 +190,110 @@ export function ServerList({
         ) : null}
       </div>
     );
-  const shown = filterServerRows(rows, query, toolLabel);
+  const searching = query.trim() !== "";
+  const narrowed = searching || state !== "all";
+  const shown = filterServerRowsByState(filterServerRows(rows, query, toolLabel), state);
+  const offCount = rows.filter((row) => row.off).length;
+  const counts: Record<ServerStateFilter, number> = {
+    all: rows.length,
+    added: rows.length - offCount,
+    off: offCount,
+  };
+  const startCollapsed = collapsedServerGroups(rows);
+  const groups = SERVER_ROW_GROUPS.map((group) => ({
+    group,
+    rows: shown.filter((row) => serverRowGroup(row) === group),
+  })).filter((entry) => entry.rows.length > 0);
+  // Headers only when the full list has more than one source.
+  const headed = new Set(rows.map(serverRowGroup)).size > 1;
+  // A search or filter shows every match, so headers do not collapse while one is on.
+  const isOpen = (group: ServerRowGroup) =>
+    !headed || narrowed || (chosen.get(group) ?? !startCollapsed.has(group));
+  const toggle = (group: ServerRowGroup) =>
+    setChosen((current) => new Map(current).set(group, !isOpen(group)));
+  const toolbar = rows.length > SERVER_LIST_SEARCH_ABOVE || query !== "" || state !== "all";
   return (
     <div className="space-y-2" data-testid="server-list">
-      {rows.length > SERVER_LIST_SEARCH_ABOVE || query !== "" ? (
-        <label className="connection-search">
-          <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
-          <input
-            type="search"
-            value={query}
-            placeholder={tx("Search servers")}
-            aria-label={tx("Search servers")}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+      {toolbar ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="connection-search">
+            <SearchIcon aria-hidden className="size-3.5 text-muted-foreground" />
+            <input
+              type="search"
+              value={query}
+              placeholder={tx("Search servers")}
+              aria-label={tx("Search servers")}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          {offCount > 0 || state !== "all" ? (
+            <div className="connection-chips" role="group" aria-label={tx("Show servers")}>
+              {STATE_FILTERS.map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  className="connection-chip"
+                  aria-pressed={state === filter.id}
+                  onClick={() => setState(filter.id)}
+                >
+                  {tx(filter.label)}
+                  <span className="connection-chip-count">{counts[filter.id]}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
       ) : null}
       {shown.length === 0 ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {tx("No server matches the search.")}
+          {searching ? tx("No server matches the search.") : tx("No server matches this filter.")}
         </p>
       ) : (
-        <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
-          {shown.map((row) => {
-            const origins = originLines(row, tx);
-            const manualEnable = row.entries.filter(
-              (entry) => entry.editable && entry.state === "disabled" && !entry.canTurnOn,
-            );
-            const actions = onAct
-              ? ACTIONS.filter((action) => serverRowSteps(row, action.id).length > 0)
-              : [];
+        <div className="divide-y divide-border/60 rounded-lg border border-border/60">
+          {groups.map(({ group, rows: groupRows }) => {
+            const open = isOpen(group);
             return (
-              <li
-                key={row.name}
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
-                data-testid="server-row"
-              >
-                <div className="min-w-44 flex-1 space-y-1">
-                  <p className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-medium [overflow-wrap:anywhere]">{row.name}</span>
-                    {row.off ? (
-                      <Badge variant="outline">{tx("Off")}</Badge>
-                    ) : (
-                      <Badge variant="outline">{tx("Added")}</Badge>
+              <section key={group} data-testid="server-group" data-group={group}>
+                {headed && narrowed ? (
+                  <h4 className="flex min-w-0 items-center gap-2 bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+                    <span className="shrink-0 text-foreground">{tx(GROUP_TITLE[group])}</span>
+                    <span className="shrink-0 tabular-nums">{groupRows.length}</span>
+                  </h4>
+                ) : headed ? (
+                  <button
+                    type="button"
+                    className="flex w-full min-w-0 items-center gap-2 bg-muted/40 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-ring"
+                    aria-expanded={open}
+                    onClick={() => toggle(group)}
+                  >
+                    <ChevronRightIcon
+                      aria-hidden
+                      className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+                    />
+                    <span className="shrink-0 text-foreground">{tx(GROUP_TITLE[group])}</span>
+                    <span className="shrink-0 tabular-nums">{groupRows.length}</span>
+                    {open ? null : (
+                      <span className="min-w-0 truncate font-normal">
+                        {groupRows
+                          .slice(0, PREVIEW_NAMES)
+                          .map((row) => row.name)
+                          .join(", ")}
+                        {groupRows.length > PREVIEW_NAMES ? ", …" : ""}
+                      </span>
                     )}
-                    {row.thisProject ? <Badge variant="info">{tx("This project")}</Badge> : null}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{tx(KIND_LABEL[row.kind])}</p>
-                  <ul className="flex flex-wrap gap-1" aria-label={tx("AI tools that have it")}>
-                    {row.entries.map((entry) => (
-                      <li key={entry.tool}>
-                        <Badge variant="outline">
-                          {entry.state === "disabled" && !row.off
-                            ? tx("{tool}, off", { tool: toolLabel(entry.tool) })
-                            : entry.state === "invalid"
-                              ? tx("{tool}, broken entry", { tool: toolLabel(entry.tool) })
-                              : toolLabel(entry.tool)}
-                        </Badge>
-                      </li>
+                  </button>
+                ) : null}
+                {open ? (
+                  <ul className="divide-y divide-border/60 border-t border-border/60 first:border-t-0">
+                    {groupRows.map((row) => (
+                      <ServerRow key={row.name} row={row} busy={busy} onAct={onAct} />
                     ))}
                   </ul>
-                  {manualEnable.map((entry) => (
-                    <p key={entry.tool} className="text-xs text-muted-foreground">
-                      {tx("Turn it on in {tool}.", { tool: toolLabel(entry.tool) })}
-                    </p>
-                  ))}
-                  {origins.map((line) => (
-                    <p key={line} className="text-xs text-muted-foreground">
-                      {line}
-                    </p>
-                  ))}
-                </div>
-                {actions.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {actions.map((action) => (
-                      <Button
-                        key={action.id}
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        aria-label={`${tx(action.label)}: ${row.name}`}
-                        onClick={() => onAct?.(row, action.id)}
-                      >
-                        {tx(action.label)}
-                      </Button>
-                    ))}
-                  </div>
                 ) : null}
-              </li>
+              </section>
             );
           })}
-        </ul>
+        </div>
       )}
     </div>
   );

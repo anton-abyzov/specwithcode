@@ -26,4 +26,9 @@ export const providerSignInRu: PhraseCatalog = {
   "Checked: sign-in failed.": "Проверено: войти не удалось.",
   "Checked: sign-in could not be verified.": "Проверено: вход не удалось подтвердить.",
   "Checked: not signed in yet.": "Проверено: вход ещё не выполнен.",
+  "Check {account} sign-in": "Проверить вход в {account}",
+  "Check sign-in": "Проверить вход",
+  "Checking your {account} sign-in on {environmentLabel}…":
+    "Проверяем ваш вход в {account} на {environmentLabel}…",
+  "Checking the sign-in on {environmentLabel}…": "Проверяем вход на {environmentLabel}…",
 };

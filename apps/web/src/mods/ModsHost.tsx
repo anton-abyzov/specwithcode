@@ -248,8 +248,7 @@ function ModFrame({ environmentId, mod }: { environmentId: EnvironmentId; mod: M
             if (!current.supported) {
               respond(message.requestId, {
                 ok: false,
-                error:
-                  "This SpecWithCode service predates SpecWeave access for mods. Update it first.",
+                error: "This Persi service predates SpecWeave access for mods. Update it first.",
               });
             } else if (current.data !== null) {
               respond(message.requestId, { ok: true, value: current.data });
@@ -326,7 +325,7 @@ function ModFrame({ environmentId, mod }: { environmentId: EnvironmentId; mod: M
   return (
     <iframe
       ref={frameRef}
-      title={`SpecWithCode mod ${name}`}
+      title={`Persi mod ${name}`}
       sandbox={MOD_FRAME_SANDBOX}
       srcDoc={srcDoc}
       onLoad={() => {

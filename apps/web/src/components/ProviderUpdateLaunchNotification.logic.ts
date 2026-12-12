@@ -261,7 +261,7 @@ export function shouldShowPrimaryProviderUpdateToast(view: ProviderUpdateToastVi
   return view.phase !== "running";
 }
 
-function getProviderUpdateRunningToastView(providerCount: number): ProviderUpdateToastView {
+export function getProviderUpdateRunningToastView(providerCount: number): ProviderUpdateToastView {
   return {
     phase: "running",
     type: "loading",
@@ -280,6 +280,29 @@ export function getProviderUpdateRejectedToastView(
     title: providerCount === 1 ? "Provider update failed" : "Provider updates failed",
     description: message,
   };
+}
+
+/**
+ * Strips terminal `updateState` snapshots that finished before `dispatchedAtIso`
+ * so a newly clicked Update never trips over an earlier attempt's failed toast
+ * before the server pushes the new `running` state.
+ */
+export function filterFreshProviderUpdateSnapshots(
+  providers: ReadonlyArray<ServerProvider>,
+  dispatchedAtIso: string,
+): ServerProvider[] {
+  return providers.map((provider) => {
+    const state = provider.updateState;
+    if (!state || state.status === "queued" || state.status === "running" || state.status === "idle") {
+      return provider;
+    }
+    const timestamp = state.finishedAt ?? state.startedAt;
+    if (timestamp && timestamp < dispatchedAtIso) {
+      const { updateState: _stale, ...rest } = provider;
+      return rest;
+    }
+    return provider;
+  });
 }
 
 export function getProviderUpdateProgressToastView(input: {
@@ -603,11 +626,34 @@ function getInUseProviderUpdateTitle(providers: ReadonlyArray<ServerProvider>): 
   return `${formatProviderList(providers)} ${providers.length === 1 ? "is" : "are"} running`;
 }
 
+function firstDiagnosticOutputLine(output: string | null | undefined): string | null {
+  if (!output) return null;
+  const lines = output
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return null;
+  const line =
+    lines.find((entry) =>
+      /\b(?:npm error|ERR!|EACCES|ENOENT|ENOTEMPTY|EPERM|Error:|permission denied|not found|failed)\b/iu.test(
+        entry,
+      ),
+    ) ?? lines[0]!;
+  return line.length <= 160 ? line : `${line.slice(0, 159).trimEnd()}…`;
+}
+
 function getFailedProviderUpdateDescription(providers: ReadonlyArray<ServerProvider>): string {
   if (providers.length === 1) {
     const provider = providers[0]!;
-    if (provider.updateState?.message) {
-      return provider.updateState.message;
+    const message = provider.updateState?.message;
+    if (message) {
+      if (/^Update command exited with code \d+\.$/u.test(message)) {
+        const detail = firstDiagnosticOutputLine(provider.updateState?.output);
+        if (detail) {
+          return `${message.slice(0, -1)}: ${detail}`;
+        }
+      }
+      return message;
     }
   }
   const inUse = providers.filter(isProviderUpdateBlockedInUse);

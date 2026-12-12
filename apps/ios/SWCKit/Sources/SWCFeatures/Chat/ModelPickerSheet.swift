@@ -80,7 +80,7 @@ struct ModelPickerSheet: View {
               if model.isPicked {
                 Image(systemName: "checkmark")
                   .font(.system(size: 15, weight: .semibold))
-                  .foregroundStyle(Color.weave.iris)
+                  .foregroundStyle(Color.weave.gold)
                   .accessibilityHidden(true)
               }
             }
@@ -226,7 +226,7 @@ struct ModelPickerSheet: View {
         if isSelected {
           Image(systemName: "checkmark")
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Color.weave.iris)
+            .foregroundStyle(Color.weave.gold)
             .accessibilityHidden(true)
         }
       }
@@ -248,7 +248,7 @@ struct ModelPickerSheet: View {
       guard let lower = AttributedString.Index(range.lowerBound, within: attributed),
             let upper = AttributedString.Index(range.upperBound, within: attributed) else { continue }
       attributed[lower..<upper].font = .weave(role, weight: .bold)
-      attributed[lower..<upper].foregroundColor = Color.weave.iris
+      attributed[lower..<upper].foregroundColor = Color.weave.gold
     }
     return attributed
   }

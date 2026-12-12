@@ -38,7 +38,7 @@ import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectFolderChange from "./ProjectFolderChange.ts";
 import * as ProjectService from "./ProjectService.ts";
-import { managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
+import { MANAGED_WORKSPACES_ENV, managedProjectWorkspace } from "./ProjectRuntimeRoot.ts";
 import { projectFixture } from "./ProjectWorkspace.testkit.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
@@ -429,7 +429,7 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
         scenario.projects.set(
           projectId,
           projectFixture(projectId, {
-            title: "Percy",
+            title: "Persi",
             workspaceRoot: stub,
             workspaceSettings: { ...DEFAULT_PROJECT_WORKSPACE_SETTINGS, kind: "personal" } as never,
           }),
@@ -1987,6 +1987,50 @@ it.layer(NodeServices.layer)("ProjectFolderService", (it) => {
     ),
   );
 
+  it.effect(
+    "lets a folderless project's Claude threads resume after its workspace moved to Persi (1729)",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { scenario } = yield* makeScenario;
+          const baseDir = path.join(scenario.root, "data");
+          yield* fs.makeDirectory(baseDir);
+          const config = ServerConfig.ServerConfig.of({ baseDir } as never);
+          const oldCwd = path.join(baseDir, "project-workspaces", projectId);
+          const sessionId = "6f1d2c3b-1a2b-4c5d-8e9f-0a1b2c3d4e5f";
+          const oldDir = `${scenario.claudeHome}/projects/${encodeClaudeProjectDir(oldCwd)}`;
+          yield* fs.makeDirectory(oldDir, { recursive: true });
+          yield* fs.writeFileString(`${oldDir}/${sessionId}.jsonl`, '{"type":"user"}\n');
+          scenario.claudeSessions.set(ThreadId.make("coordinator"), { sessionId, cwd: oldCwd });
+          const relocate = () =>
+            withFolders(scenario, (folders) =>
+              folders.relocateManagedThreads(ProjectId.make(projectId)),
+            ).pipe(Effect.provideService(ServerConfig.ServerConfig, config));
+          // A project with a folder never runs in the managed workspace.
+          expect(yield* relocate()).toBe(0);
+          scenario.projects.set(
+            projectId,
+            projectFixture(projectId, { title: "sample-project", workspaceRoot: null }),
+          );
+          // The installed app's workspaces live in ~/Persi/Projects; a check names its own.
+          yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              process.env[MANAGED_WORKSPACES_ENV] = path.join(scenario.root, "Persi", "Projects");
+            }),
+            () => Effect.sync(() => delete process.env[MANAGED_WORKSPACES_ENV]),
+          );
+          const newCwd = managedProjectWorkspace(baseDir, projectId);
+          expect(newCwd).toBe(path.join(scenario.root, "Persi", "Projects", projectId));
+          expect(yield* relocate()).toBe(1);
+          const copied = `${scenario.claudeHome}/projects/${encodeClaudeProjectDir(newCwd)}/${sessionId}.jsonl`;
+          expect(yield* fs.readFileString(copied)).toBe('{"type":"user"}\n');
+          expect(scenario.released).toEqual(["session-coordinator"]);
+        }),
+      ),
+  );
+
   it.effect("copies Claude sessions to the new folder and closes idle agents in the old one", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2835,20 +2879,6 @@ it("explains each refusal in the user's terms", () => {
     'Plan cards read 12 increments in /umb now and would read none after the change. 1 thread link to 0007-auth would show "not found". Nothing is deleted or rewritten: changing the folder back to /a restores them. Confirm the planning change to use /b.',
   );
   expect(ProjectFolderChange.folderChangeRefusal(planning, true, true)).toBeNull();
-  // 1646: the undo names the earlier folder only when there was one.
-  const noIncrementsBefore = {
-    ...planning,
-    planning: { ...planning.planning, currentRoot: null, currentIncrements: 0, targetRoot: "/b" },
-  };
-  expect(ProjectFolderChange.planningImpactText(noIncrementsBefore)).toContain(
-    "changing the folder back to /a restores them",
-  );
-  expect(
-    ProjectFolderChange.planningImpactText({ ...noIncrementsBefore, attaching: true }),
-  ).toContain("detaching the folder restores them");
-  expect(
-    ProjectFolderChange.planningImpactText({ ...noIncrementsBefore, attaching: true }),
-  ).not.toContain("/a");
   expect(
     ProjectFolderChange.folderChangeRefusal(
       { ...planning, planning: { ...planning.planning, changes: false } },

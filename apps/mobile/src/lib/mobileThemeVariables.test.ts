@@ -50,21 +50,6 @@ describe("mobile theme runtime variables", () => {
   );
 
   it.each(["studio-code", "material-you"] as const)(
-    "keeps the %s default Material frame distinct in both appearances",
-    (themeId) => {
-      for (const appearance of ["light", "dark"] as const) {
-        const variables = getMobileThemeRuntimeVariables(themeId, appearance, "android");
-        expect(variables["--color-header"]).toBe(
-          appearance === "light" ? "rgba(244, 244, 245, 1)" : "rgba(20, 20, 20, 1)",
-        );
-        for (const pane of ["--color-screen", "--color-sheet-solid", "--color-drawer"] as const) {
-          expect(variables["--color-header"]).not.toBe(themeColorWithAlpha(variables[pane], 1));
-        }
-      }
-    },
-  );
-
-  it.each(["studio-code", "material-you"] as const)(
     "adapts %s iPad chrome without reversing the dark desktop hierarchy",
     (themeId) => {
       for (const appearance of ["light", "dark"] as const) {

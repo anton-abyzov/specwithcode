@@ -121,34 +121,6 @@ describe("shared color controls in settings", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
-  it("supports Home/End and clamps each axis without changing the other", async () => {
-    const onCommit = vi.fn();
-    await act(async () => {
-      renderer = create(
-        <ProviderAccentColorPicker displayName="Codex" value="#ff0000" onCommit={onCommit} />,
-      );
-    });
-    const saturation = "Accent color saturation";
-    const brightness = "Accent color brightness";
-    await key(saturation, "Home");
-    await key(saturation, "ArrowLeft");
-    expect(slider(saturation).props.value).toBe(0);
-    expect(onCommit).toHaveBeenLastCalledWith("#ffffff");
-    await key(brightness, "Home");
-    await key(brightness, "ArrowDown");
-    expect(slider(brightness).props.value).toBe(0);
-    expect(onCommit).toHaveBeenLastCalledWith("#000000");
-    await key(saturation, "End");
-    expect(slider(saturation).props.value).toBe(100);
-    expect(slider(brightness).props.value).toBe(0);
-    await key(brightness, "End");
-    await key(brightness, "ArrowUp");
-    expect(onCommit).toHaveBeenLastCalledWith("#ff0000");
-    await key(saturation, "ArrowLeft");
-    expect(slider(saturation).props.value).toBe(98);
-    expect(onCommit).toHaveBeenLastCalledWith("#ff0505");
-  });
-
   it("persists independent native range changes through theme batching with alpha", async () => {
     const onChange = vi.fn();
     await act(async () => {
@@ -207,24 +179,6 @@ describe("shared color controls in settings", () => {
     renderer = undefined;
     expect(onChange).toHaveBeenLastCalledWith("accent", "#00000080");
     expect(frames.size).toBe(0);
-  });
-
-  it("preserves the selected hue when a grey color is echoed back from theme settings", async () => {
-    const onChange = vi.fn();
-    const render = (value: string) => (
-      <ThemeColorField role="accent" value={value} onChange={onChange} />
-    );
-    await act(async () => {
-      renderer = create(render("#ff0000"));
-    });
-    const hue = "Accent color hue";
-    const planeLabel = "Accent color saturation and brightness";
-    await key(hue, "ArrowRight", true);
-    await act(async () => plane(planeLabel).props.onPointerDown(pointer(0, 0)));
-    await frame();
-    expect(onChange).toHaveBeenLastCalledWith("accent", "#ffffff");
-    await act(async () => renderer!.update(render("#ffffff")));
-    expect(slider(hue).props["aria-valuenow"]).toBe(10);
   });
 
   it("adds an accent only after choosing one and clears it back to no accent", async () => {

@@ -498,7 +498,7 @@ describe("when the other machine does not take an extra", () => {
     commit(f.a, "app.ts", "export const a = 2;\n");
     const refs = allRefs(f.a);
     for (const [stays, message] of [
-      ["needs-update", "M5 runs a SpecWithCode from before Sync."],
+      ["needs-update", "M5 runs a Persi from before Sync."],
       ["refused", "M5: no work grant for App"],
       ["unreachable", "M5 did not answer."],
     ] as const) {

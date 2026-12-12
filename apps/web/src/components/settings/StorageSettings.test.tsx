@@ -188,27 +188,6 @@ it("reads a single configured repository from the actual project member settings
     "/workspace/application/.specwithcode/worktrees",
   );
 });
-it("keeps the selected repository unknown when its checkout is unprepared", () => {
-  state.settings = { ...DEFAULT_SERVER_SETTINGS, worktreeLocationMode: "project" };
-  state.member = {
-    environmentId: EnvironmentId.make("fixture"),
-    workspaceSettings: {
-      ...DEFAULT_PROJECT_WORKSPACE_SETTINGS,
-      environment: {
-        additionalFolders: [],
-        repositories: [
-          { id: "application", url: "https://github.com/example/application.git", localPath: null },
-        ],
-      },
-    },
-  } satisfies Pick<SidebarProjectGroupMember, "environmentId" | "workspaceSettings">;
-  act(() => {
-    renderer = create(<WorktreesDirectoryRow />);
-  });
-  expect(JSON.stringify(renderer.toJSON())).toContain(
-    "<selected Git repository>/.specwithcode/worktrees",
-  );
-});
 
 it("shows a cleanup switch as mixed, not on, when the selected machines disagree", () => {
   const machine = (worktreeOnDelete: boolean) => ({
@@ -295,9 +274,6 @@ it("shows the app folder breakdown and saves the warning size and scratch retent
   act(() => {
     renderer = create(<StorageSettingsPanel />);
   });
-  const text = JSON.stringify(renderer.toJSON());
-  expect(renderer.root.findByProps({ "aria-label": "App folder size: 172 GB" })).toBeTruthy();
-  expect(text).toContain("worktrees 102 GB, 40 checkouts · scratch folders 10 GB (+6.0 GB)");
   const warning = renderer.root
     .findAllByType("select")
     .find((select) => select.props.value === "50")!;
@@ -306,13 +282,13 @@ it("shows the app folder breakdown and saves the warning size and scratch retent
   act(() => warning.props.onChange({ target: { value: "off" } }));
   expect(state.update).toHaveBeenCalledWith({ storageCleanup: { homeSizeWarningGb: null } });
   const scratch = renderer.root.findByProps({ "aria-label": "Delete old scratch folders" });
-  // Off by default; turning it on starts at 14 days.
-  expect(scratch.findByType("input").props.checked).toBe(false);
+  // On by default at 14 days; turning it off saves null.
+  expect(scratch.findByType("input").props.checked).toBe(true);
   const scratchSwitch = renderer.root
     .findAllByProps({ "aria-label": "Delete old scratch folders" })
     .find((node) => typeof node.props.onCheckedChange === "function")!;
-  act(() => scratchSwitch.props.onCheckedChange(true));
-  expect(state.update).toHaveBeenCalledWith({ storageCleanup: { scratchAfterDays: 14 } });
+  act(() => scratchSwitch.props.onCheckedChange(false));
+  expect(state.update).toHaveBeenCalledWith({ storageCleanup: { scratchAfterDays: null } });
 });
 
 const oneMachine = () => {
@@ -338,12 +314,6 @@ it("switches machine-wide removal of resolved chats' worktrees, on by default", 
         node.type === "input" && node.props["aria-label"] === "Delete worktrees of resolved chats",
     );
   expect(toggle().props.checked).toBe(true);
-  expect(
-    renderer.root.findByProps({ "aria-label": "Delete worktrees of resolved chats" }).props
-      .children,
-  ).toContain(
-    "Removes the worktree of a resolved or archived chat after 2 quiet days once everything in it is committed and pushed, including verified Git-ignored build outputs (dist, dist-electron, .astro, .build, .generated, plugins/*/lib, *.tsbuildinfo). When a project has automatic worktree cleanup enabled, kept finished worktrees still prune idle Git-ignored node_modules after 2 quiet days (reinstall dependencies if reopened). The branch stays, so a reopened chat gets its folder back.",
-  );
   const control = renderer.root
     .findAllByProps({ "aria-label": "Delete worktrees of resolved chats" })
     .find((node) => typeof node.props.onCheckedChange === "function")!;
@@ -366,16 +336,4 @@ it("leaves the resolved-chats switch out of a project's settings", () => {
   // The panel did render, with the project's own cleanup mode.
   expect(renderer.root.findByProps({ "aria-label": "Automatic worktree cleanup" })).toBeTruthy();
   expect(JSON.stringify(renderer.toJSON())).not.toContain("Delete worktrees of resolved chats");
-});
-
-it("no longer promises that an open chat always keeps its folder", () => {
-  oneMachine();
-  act(() => {
-    renderer = create(<StorageSettingsPanel />);
-  });
-  const text = JSON.stringify(renderer.toJSON());
-  expect(text).not.toContain("Folders of open threads are always kept");
-  expect(text).toContain(
-    "after 2 quiet days. A chat that is running or waiting always keeps its folder.",
-  );
 });

@@ -1,7 +1,7 @@
 /**
  * The name an installed page gets in Finder, the Start menu or the app
  * launcher. It is a file name on every OS, so it is sanitized for every OS at
- * once, and it must never pass for SpecWithCode, the operating system or
+ * once, and it must never pass for Persi under any of its names, the OS or
  * another app: a look-alike gets " (Page)" so the person can tell them apart.
  */
 
@@ -12,6 +12,8 @@ export const ARTIFACT_APP_LOOKALIKE_SUFFIX = " (Page)";
 const ARTIFACT_APP_COUNTER_MAX = 99;
 
 export const ARTIFACT_APP_RESERVED_NAMES: ReadonlyArray<string> = [
+  "Persi",
+  "Persi Dev",
   "SpecWithCode",
   "SpecWithCode Dev",
   "Apple",

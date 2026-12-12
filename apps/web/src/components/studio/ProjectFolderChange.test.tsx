@@ -94,7 +94,16 @@ const umbrellaLayout = {
 } as const;
 const button = (name: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === name)!;
+/** Opens the path box behind Change… or Attach folder… when it is closed (1700). */
+async function openForm() {
+  if (container.querySelector('[aria-label="New project folder"]')) return;
+  const opener = [...container.querySelectorAll("button")].find(
+    (b) => b.textContent === "Change…" || b.textContent === "Attach folder…",
+  );
+  if (opener) await act(async () => opener.click());
+}
 async function typeFolder(value: string) {
+  await openForm();
   const input = container.querySelector<HTMLInputElement>('[aria-label="New project folder"]')!;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   await act(async () => {
@@ -109,18 +118,14 @@ async function click(name: string) {
 }
 
 describe("ProjectFolderChange", () => {
-  it("says a repository's threads keep running in place when moving up to the umbrella", async () => {
-    state.folderCheck.mockResolvedValue({
-      _tag: "Success",
-      value: check({ keptInPlaceCount: 13, currentRoot: "/umb/repositories/specweave" }),
-    });
-    render();
-    await typeFolder(parent);
-    await click("Check");
-    expect(container.textContent).toContain(
-      "14 threads stay in the project. 13 threads keep running in /umb/repositories/specweave",
+  it("opens the path box at once when a deep link asks for it", () => {
+    act(() =>
+      root.render(
+        <ProjectFolderChange project={project} disabled={false} onChanged={onChanged} startOpen />,
+      ),
     );
-    expect(container.textContent).not.toContain("move with the project");
+    expect(container.querySelector('[aria-label="New project folder"]')).not.toBeNull();
+    expect(button("Close")).toBeDefined();
   });
 
   it("re-points sample-project to the repository root after the user confirms the folder", async () => {
@@ -137,7 +142,9 @@ describe("ProjectFolderChange", () => {
       "The current folder has no Git remote; the new one is github.com/sample-project/sample-project. The current folder is inside the new one.",
     );
     expect(container.textContent).toContain("14 threads move with the project");
-    expect(container.textContent).not.toMatch(/Import SpecWeave|workspace/u);
+    expect(container.querySelector('[aria-label="Folder check"]')?.textContent).not.toMatch(
+      /Import SpecWeave|workspace/u,
+    );
     expect(button("Change folder").disabled).toBe(true);
 
     await act(async () => {
@@ -174,7 +181,7 @@ describe("ProjectFolderChange", () => {
         />,
       ),
     );
-    expect(container.textContent).toContain("This project has no folder yet.");
+    expect(container.textContent).toContain("A folder is optional.");
     expect(container.textContent).toContain("No folder");
     await typeFolder(parent);
     await click("Check");
@@ -579,6 +586,7 @@ describe("ProjectFolderChange", () => {
 
   it("says why the folder is locked while the settings form has unsaved edits", async () => {
     render("Save or discard your unsaved changes to change the folder.");
+    await openForm();
     expect(container.querySelector("[data-folder-blocked]")?.textContent).toBe(
       "Save or discard your unsaved changes to change the folder.",
     );
@@ -615,24 +623,6 @@ describe("ProjectFolderChange", () => {
     expect(done).not.toContain("Its threads run there");
   });
 
-  it("names rebound checkouts in the result when the threads move", async () => {
-    state.folderCheck.mockResolvedValue({
-      _tag: "Success",
-      value: check({ sameRepository: true, reboundWorktreeCount: 2 }),
-    });
-    state.changeFolder.mockResolvedValue({ _tag: "Success", value: {} });
-    render();
-    await typeFolder(parent);
-    await click("Check");
-    await click("Change folder");
-    const done = container.querySelector('[data-tone="ok"]')?.textContent ?? "";
-    expect(done).toContain("Its threads run there from their next turn.");
-    expect(done).toContain(
-      "2 thread checkouts inside the old folder now point at the same place in the new one.",
-    );
-    expect(done).not.toContain("kept threads");
-  });
-
   it("shows a refused folder as an error and keeps the change disabled", async () => {
     state.folderCheck.mockResolvedValue({
       _tag: "Success",
@@ -653,72 +643,6 @@ describe("ProjectFolderChange", () => {
     expect(button("Change folder").disabled).toBe(true);
   });
 
-  it("warns about other projects inside or around the folder, deleted ones included", async () => {
-    const other = (n: number, patch: { relation?: "inside" | "contains"; deleted?: boolean }) => ({
-      id: `p${n}`,
-      title: `Repo ${n}`,
-      workspaceRoot: `${parent}/repositories/sample-project/repo-${n}`,
-      relation: "inside" as const,
-      deleted: false,
-      ...patch,
-    });
-    state.folderCheck.mockResolvedValue({
-      _tag: "Success",
-      value: check({
-        sameRepository: true,
-        nestedProjects: [
-          other(1, {}),
-          other(2, { deleted: true }),
-          other(3, { relation: "contains" }),
-          other(4, {}),
-          other(5, {}),
-          other(6, {}),
-        ],
-      } as unknown as Partial<ProjectFolderCheck>),
-    });
-    render();
-    await typeFolder(parent);
-    await click("Check");
-    const line = container.querySelector("[data-folder-nested-projects]")?.textContent ?? "";
-    expect(line).toContain(
-      '"Repo 1" (inside the new folder), "Repo 2" (inside the new folder, deleted), "Repo 3" (contains it)',
-    );
-    expect(line).toContain('"Repo 5" (inside the new folder) and 1 more.');
-    expect(line).not.toContain("Repo 6");
-    expect(line).toContain(
-      "A deleted project's threads, memory and routines do not come back with this change.",
-    );
-    expect(button("Change folder").disabled).toBe(false);
-  });
-
-  it("says an empty new folder leaves the code behind and labels archived overlaps", async () => {
-    state.folderCheck.mockResolvedValue({
-      _tag: "Success",
-      value: check({
-        sameRepository: false,
-        targetEmpty: true,
-        nestedProjects: [
-          {
-            id: "p9",
-            title: "Projects",
-            workspaceRoot: "/Users/test/Projects",
-            relation: "contains",
-            deleted: false,
-            archived: true,
-          },
-        ],
-      } as unknown as Partial<ProjectFolderCheck>),
-    });
-    render();
-    await typeFolder(parent);
-    await click("Check");
-    const empty = container.querySelector("[data-folder-empty-target]")?.textContent ?? "";
-    expect(empty).toContain("The new folder is empty. Changing the folder moves no files");
-    expect(empty).toContain("including uncommitted work, stays there");
-    expect(container.querySelector("[data-folder-nested-projects]")?.textContent).toContain(
-      '"Projects" (contains it, archived)',
-    );
-  });
   it("says what the new folder holds and offers, unticked, to flip a switch that differs", async () => {
     const onSwitch = vi.fn();
     state.folderCheck.mockResolvedValue({

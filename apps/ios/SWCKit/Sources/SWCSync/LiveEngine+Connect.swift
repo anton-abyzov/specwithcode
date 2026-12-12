@@ -2,7 +2,7 @@ import Foundation
 import os
 import SWCTransport
 
-/// The relay client and credentials behind SpecWithCode Connect.
+/// The relay client and credentials behind Persi Connect.
 @MainActor
 public final class ConnectRuntime {
   public let account: any ConnectAccount
@@ -10,6 +10,11 @@ public final class ConnectRuntime {
   let authorizer: ConnectAuthorizer
   /// Identifies this phone to the relay; kept across launches.
   let deviceId: String
+  /// Shared by every install on this phone, so the desktop groups them (1790).
+  /// Sent only at registration. Read again until the Keychain has one, since
+  /// a launch before first unlock cannot read it.
+  let phoneIdentityStore: any PhoneIdentityStore
+  private var cachedPhoneIdentity: String?
   /// The four characters machines show beside this phone (1406), from its DPoP key.
   var shortID: String?
   var checkedAt: [String: Date] = [:]
@@ -48,6 +53,13 @@ public final class ConnectRuntime {
   var lastUnconfirmed: (at: Date, generation: Int)?
   var rejectionRetryInterval: TimeInterval = 30
 
+  /// The phone hint, or nil while the Keychain has none to share.
+  func phoneIdentity() -> String? {
+    if let cachedPhoneIdentity { return cachedPhoneIdentity }
+    cachedPhoneIdentity = phoneIdentityStore.phoneIdentity()
+    return cachedPhoneIdentity
+  }
+
   /// Stops refusal handling: a sign-out or sign-in makes pending checks stale.
   func endRejectionHandling() {
     signInGeneration += 1
@@ -83,6 +95,8 @@ public final class ConnectRuntime {
     keys: any DpopKeyStore = KeychainDpopKeyStore(),
     transport: any HTTPTransport = URLSessionHTTPTransport(),
     http: MachineHTTP = MachineHTTP(),
+    voiceStore: any VoiceCredentialStore = KeychainVoiceCredentialStore(),
+    phoneIdentityStore: any PhoneIdentityStore = KeychainPhoneIdentityStore(),
     defaults: UserDefaults = .standard
   ) {
     self.account = account
@@ -92,9 +106,21 @@ public final class ConnectRuntime {
     let bridge = ConnectSessionBridge { [account] refresh in try await account.sessionToken(refresh: refresh) }
     let deviceId = Self.deviceId(defaults)
     self.deviceId = deviceId
+    self.phoneIdentityStore = phoneIdentityStore
     relay = RelayClient(config: account.config, session: bridge, keys: keys, transport: transport, deviceId: deviceId)
     authorizer = ConnectAuthorizer(relay: relay, credentials: credentials, http: http, deviceId: deviceId, clientLabel: clientLabel)
+    self.voiceStore = voiceStore
+    voice = VoiceCredentialProvider(store: voiceStore, minter: ConnectVoiceMinter(relay: relay, http: http, deviceId: deviceId, clientLabel: clientLabel))
   }
+
+  /// The locked-phone voice logins, one per machine (1690 AC-02).
+  let voiceStore: any VoiceCredentialStore
+  let voice: VoiceCredentialProvider
+
+  /// The voice-only login's authorizer. It signs with the full session's
+  /// device key, so a machine sees one device and keeps the same live
+  /// session when a Watch session moves to the voice-only login (1795 D-02).
+  var lockedVoiceAuthorizer: VoiceConnectAuthorizer { VoiceConnectAuthorizer(store: voiceStore, keys: relay.keys) }
 
   static let deviceIdKey = "SWCConnectDeviceId"
   static let removedKey = "SWCConnectPhoneRemoved"
@@ -503,6 +529,7 @@ extension LiveEngine {
       await dropConnectRoute(record)
     }
     await connect.authorizer.forget(Array(machines.keys))
+    forgetLockedVoice(Array(machines.keys))
     await connect.relay.reset()
     connect.checkedAt = [:]
     connect.lastRefresh = nil

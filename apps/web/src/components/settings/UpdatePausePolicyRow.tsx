@@ -78,10 +78,9 @@ export function UpdatePausePolicyView(props: UpdatePausePolicyViewProps) {
         <span className="font-medium">{tx("Pause running work for updates")}</span>
         <p className="text-muted-foreground">
           {props.unsupported
-            ? tx(
-                "{machine} runs a SpecWithCode version without this setting. Update {machine} first.",
-                { machine: props.machineLabel },
-              )
+            ? tx("{machine} runs a Persi version without this setting. Update {machine} first.", {
+                machine: props.machineLabel,
+              })
             : props.checked && effective
               ? tx(onDescription(props.os))
               : tx(offDescription(props.os), { machine: props.machineLabel })}
@@ -89,7 +88,7 @@ export function UpdatePausePolicyView(props: UpdatePausePolicyViewProps) {
         {props.continuationOff && !props.unsupported && (
           <p role="note" className="border-l-2 border-border pl-2 text-muted-foreground">
             {tx(
-              "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > General.",
+              "Has no effect on {machine} while “Continue threads after restarts” is off there: paused turns would not continue, so updates wait for quiet. Turn that on in Settings > Machines > Updates.",
               { machine: props.machineLabel },
             )}
           </p>
@@ -187,10 +186,9 @@ export function UpdatePausePolicyRow({
           type: "error",
           title: tx("Could not save update settings"),
           description: unknownThere
-            ? tx(
-                "{machine} runs a SpecWithCode version without this setting. Update {machine} first.",
-                { machine: label },
-              )
+            ? tx("{machine} runs a Persi version without this setting. Update {machine} first.", {
+                machine: label,
+              })
             : // The machine may have applied it and only the reply was lost.
               tx(
                 "The change could not be confirmed on {machine}. The switch shows what {machine} reports.",

@@ -14,6 +14,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { BRAND_ASSET_PATHS, DEVELOPMENT_PUBLIC_ICON_OVERRIDES } from "./lib/brand-assets.ts";
+import { readBrandGeneratorLock } from "./lib/brand-generator-lock.ts";
 import { encodePngIco, readPngDimensions, WINDOWS_ICON_SIZES } from "./lib/icon-export.ts";
 
 const DESIGN_GENERATION = 26;
@@ -716,6 +717,17 @@ const isCurrent = Effect.fn("iconExport.isCurrent")(function* (
 });
 
 export const exportBrandIcons = Effect.fn("exportBrandIcons")(function* (checkOnly: boolean) {
+  // While the lock is set the committed production icons are the Persi kit's, which these
+  // generators cannot draw: a write would replace them and a comparison would call them stale.
+  const lock = readBrandGeneratorLock();
+  if (lock !== undefined) {
+    if (!checkOnly) {
+      return yield* Effect.die(new Error(`Refusing to write icons: ${lock}`));
+    }
+    yield* Console.log(`Nothing compared, the icon generators are locked: ${lock}`);
+    return;
+  }
+
   const fs = yield* FileSystem.FileSystem;
   const repositoryRoot = yield* RepositoryRoot;
   const tool = yield* resolveIconComposerTool();

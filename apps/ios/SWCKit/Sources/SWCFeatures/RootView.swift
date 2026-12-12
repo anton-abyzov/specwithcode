@@ -78,7 +78,7 @@ private struct AppScreens: View {
       router.applyRestore(in: model)
       router.settleAideSeat(in: model)
     }
-    // A linked Percy's open chat stays on the seat it shows (see `settleAideSeat`).
+    // A linked Persi's open chat stays on the seat it shows (see `settleAideSeat`).
     .onChange(of: model.aideSeats) { router.settleAideSeat(in: model) }
   }
 
@@ -169,7 +169,7 @@ private struct RootContent: View {
       // A machine still on its first attempt is connecting, not offline.
       LoadingView()
     } else if !model.allMachinesLoaded {
-      // An offline machine may hold Percy and the projects.
+      // An offline machine may hold Persi and the projects.
       OfflineMachinesView()
     } else {
       SetUpAideView()
@@ -235,7 +235,7 @@ private struct LoadingView: View {
         .weaveFont(.callout)
         .foregroundStyle(Color.weave.muted)
       if model.connect != nil {
-        WeaveButton("SpecWithCode Connect", kind: .secondary) { router.sheet = .globalSettings }
+        WeaveButton("Persi Connect", kind: .secondary) { router.sheet = .globalSettings }
       }
       WeaveButton("Machines", kind: .secondary) { router.push(.machines) }
       WeaveButton("Settings", kind: .ghost) { router.sheet = .globalSettings }
@@ -246,7 +246,7 @@ private struct LoadingView: View {
   }
 }
 
-/// Shown when machines are paired, none of them shows Percy or a project, and
+/// Shown when machines are paired, none of them shows Persi or a project, and
 /// at least one is offline, so they may be on that machine.
 private struct OfflineMachinesView: View {
   @Environment(AppModel.self) private var model
@@ -258,8 +258,8 @@ private struct OfflineMachinesView: View {
         EmptyState(
           systemName: "wifi.slash",
           title: title,
-          message: "Percy and your projects appear when \(offline.count == 1 ? "it reconnects" : "they reconnect").",
-          actionTitle: model.connect != nil ? "SpecWithCode Connect" : offline.contains(where: \.canRetryConnection) ? "Reconnect" : nil,
+          message: "Persi and your projects appear when \(offline.count == 1 ? "it reconnects" : "they reconnect").",
+          actionTitle: model.connect != nil ? "Persi Connect" : offline.contains(where: \.canRetryConnection) ? "Reconnect" : nil,
           action: model.connect != nil ? { router.sheet = .globalSettings } : reconnect
         )
         if model.connect != nil, offline.contains(where: \.canRetryConnection) {
@@ -274,7 +274,7 @@ private struct OfflineMachinesView: View {
       ScreenHeader {
         MenuButton()
       } center: {
-        HeaderTitle(title: "SpecWithCode")
+        HeaderTitle(title: "Persi")
       } trailing: {
         EmptyView()
       }
@@ -295,7 +295,7 @@ private struct OfflineMachinesView: View {
   }
 }
 
-/// Shown when every paired machine is online and none has Percy or a project yet.
+/// Shown when every paired machine is online and none has Persi or a project yet.
 private struct SetUpAideView: View {
   @Environment(AppModel.self) private var model
   @Environment(AppRouter.self) private var router
@@ -305,9 +305,9 @@ private struct SetUpAideView: View {
     ScrollView {
       EmptyState(
         systemName: WeaveLucide.assistantSystemName,
-        title: "Set up Percy",
-        message: "Percy is your personal assistant. It answers questions and starts work in your projects on \(machineName).",
-        actionTitle: working ? nil : "Set up Percy",
+        title: "Set up Persi",
+        message: "Persi is your personal assistant. It answers questions and starts work in your projects on \(machineName).",
+        actionTitle: working ? nil : "Set up Persi",
         action: working ? nil : { setUp() }
       )
       .padding(.top, WeaveSpacing.s8 * 2)
@@ -315,21 +315,21 @@ private struct SetUpAideView: View {
       if working {
         ProgressView()
           .padding(.top, WeaveSpacing.s4)
-          .accessibilityLabel("Setting up Percy")
+          .accessibilityLabel("Setting up Persi")
       }
     }
     .screenChrome {
       ScreenHeader {
         MenuButton()
       } center: {
-        HeaderTitle(title: "SpecWithCode")
+        HeaderTitle(title: "Persi")
       } trailing: {
         EmptyView()
       }
     }
   }
 
-  /// Percy goes on the machine with the lowest environment id, the same one
+  /// Persi goes on the machine with the lowest environment id, the same one
   /// every client picks.
   private var machineName: String {
     model.machines.min { $0.id < $1.id }?.displayName ?? "your machine"

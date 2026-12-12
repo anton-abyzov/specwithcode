@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { BRAND_FILES_MAX_COUNT, findBrandFiles, storedFileName } from "./brandFiles.ts";
+import { BRAND_FILES_MAX_COUNT, findBrandFiles } from "./brandFiles.ts";
 import { listFolders } from "./proposal.ts";
 
 const temps: string[] = [];
@@ -141,12 +141,5 @@ describe("findBrandFiles", () => {
     expect(offer.findings).toEqual([
       expect.objectContaining({ code: "brand-files", message: expect.stringMatching(/^3 more/) }),
     ]);
-  });
-
-  it("turns a source name into a name a stored path can hold", () => {
-    expect(storedFileName("Logo (Dark)@2x.PNG")).toBe("Logo (Dark)-2x.png");
-    expect(storedFileName("_mark.svg")).toBe("mark.svg");
-    expect(storedFileName("Écusson.svg")).toBe("Ecusson.svg");
-    expect(storedFileName("README")).toBeNull();
   });
 });

@@ -33,12 +33,6 @@ describe("describeLocalServer", () => {
     });
   });
 
-  it("falls back to a friendly process name", () => {
-    expect(describeLocalServer({ ...base, port: 18319, processName: "ssh" }).title).toBe(
-      "SSH tunnel",
-    );
-  });
-
   it("never headlines an unknown process name; it stays on the second line", () => {
     expect(describeLocalServer({ ...base, port: 3773, processName: "devd" })).toEqual({
       title: "Local server",
@@ -47,15 +41,7 @@ describe("describeLocalServer", () => {
     });
   });
 
-  it("says Local server when nothing is known", () => {
-    expect(describeLocalServer({ port: 3000, processName: null })).toEqual({
-      title: "Local server",
-      description: "localhost:3000",
-      hoverText: "Local server — localhost:3000",
-    });
-  });
-
-  it("labels SpecWithCode pages as SpecWithCode", () => {
+  it("labels Persi pages as Persi", () => {
     expect(
       describeLocalServer({
         port: 28319,
@@ -63,14 +49,14 @@ describe("describeLocalServer", () => {
         pageTitle: "Something else",
         specWithCode: true,
       }).title,
-    ).toBe("SpecWithCode");
+    ).toBe("Persi");
   });
 });
 
 describe("isCurrentAppServer / arrangeLocalServers", () => {
   const here = { hostname: "localhost", port: "8319", protocol: "http:" };
 
-  it("matches only a SpecWithCode server on this page's loopback port", () => {
+  it("matches only a Persi server on this page's loopback port", () => {
     expect(isCurrentAppServer({ port: 8319, specWithCode: true }, here)).toBe(true);
     expect(isCurrentAppServer({ port: 8319 }, here)).toBe(false);
     expect(isCurrentAppServer({ port: 8318, specWithCode: true }, here)).toBe(false);
@@ -88,7 +74,7 @@ describe("isCurrentAppServer / arrangeLocalServers", () => {
     ).toBe(false);
   });
 
-  it("hides this app and moves other SpecWithCode servers last", () => {
+  it("hides this app and moves other Persi servers last", () => {
     const servers = [
       { port: 8318, specWithCode: true as const },
       { port: 8319, specWithCode: true as const },

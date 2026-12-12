@@ -11,7 +11,7 @@ import { StudioConnectProfilePage } from "../cloud/StudioConnectProfilePage";
 const USER_PROFILE_CUSTOM_PAGES = [
   {
     path: "studio-connect",
-    label: "SpecWithCode Connect",
+    label: "Persi Connect",
     icon: "globe",
     content: <StudioConnectProfilePage />,
   },

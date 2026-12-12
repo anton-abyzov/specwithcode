@@ -3,7 +3,7 @@ import type { ProviderInstanceId, ThreadId } from "@specweave-studio/contracts";
 import * as McpProviderSession from "./McpProviderSession.ts";
 
 /**
- * Whether an agent running inside a SpecWithCode thread may still change
+ * Whether an agent running inside a Persi thread may still change
  * things through its MCP credential, and if not, what it should do instead.
  *
  * The credential alone proves which thread and provider instance the caller
@@ -89,7 +89,7 @@ export function callerLiveness(input: CallerLivenessInput): CallerLiveness {
   if (!McpProviderSession.isLiveMcpProviderSession(caller)) {
     return {
       live: false,
-      message: `This MCP session of thread ${thread.id} is no longer attached to SpecWithCode (the app restarted, or the session was released after being idle), so it can only read. Retrying will not help: the thread's next message attaches a new session with working tools.`,
+      message: `This MCP session of thread ${thread.id} is no longer attached to Persi (the app restarted, or the session was released after being idle), so it can only read. Retrying will not help: the thread's next message attaches a new session with working tools.`,
     };
   }
   return { live: true, turn: "between_turns" };

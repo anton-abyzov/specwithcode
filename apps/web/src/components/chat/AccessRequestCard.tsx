@@ -483,7 +483,7 @@ function PermissionButtons(props: {
             ? tx(
                 "Drag the item into the Full Disk Access list and turn it on. This card closes by itself once agents can read the files.",
               )
-            : tx("macOS asks you, not SpecWithCode, so this is a switch in System Settings.")}{" "}
+            : tx("macOS asks you, not Persi, so this is a switch in System Settings.")}{" "}
         <a
           className="underline underline-offset-2"
           href={FULL_DISK_ACCESS_DOCS_URL}

@@ -1,23 +1,6 @@
 import { TrackCodexSpeed } from "./TrackCodexSpeed";
 import { projectThreadModel } from "@specweave-studio/shared/projectSettings";
 import {
-  DndContext,
-  type DragEndEvent,
-  KeyboardSensor,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import {
   MAX_LANE_MODELS,
   MODEL_TRACK_LABELS,
   type ModelLanes,
@@ -68,9 +51,10 @@ import {
 } from "@specweave-studio/shared/modelTracks";
 import { modelFamily } from "@specweave-studio/shared/modelVendor";
 import type { UsageUnknownReason } from "@specweave-studio/shared/providerFallback";
-import { Code2Icon, GripVerticalIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, Code2Icon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { useMixedSwitch } from "./useMixedSwitch";
 import { useTx } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
@@ -94,16 +78,27 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { clock } from "./FallbackOrderList";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
+  announceOrderMove,
+  SortableOrderList,
+  SortableOrderRow,
+  useOrderSave,
+} from "./SortableOrderList";
+import {
   PolicyTooltip,
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
   useRelativeTimeTick,
 } from "./settingsLayout";
-import { ADVERSARIAL_REVIEW_TIME_NOTE, SLOWER_WORK_NOTE_LABEL } from "./slowerWorkNotes";
+import {
+  ADVERSARIAL_REVIEW_TIME_NOTE,
+  AUTO_REVIEW_COVERAGE_NOTE,
+  SLOWER_WORK_NOTE_LABEL,
+} from "./slowerWorkNotes";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+import { useProjectPartMode } from "./projectPartMode";
 
 /** A source's mark: its bundled logo, its registry icon, or its initials. */
 function SourceIcon({
@@ -162,10 +157,14 @@ const SOURCE_REFUSALS: Record<SourceMoveRefusal, string> = {
   "into-held": "Sources picked automatically stay above the ones that are not.",
 };
 
-function statusChip(
-  status: SourceStatus,
-  tx: Tx,
-): { readonly label: string; readonly variant: "success" | "warning" | "outline" } {
+/** A chip, and for a spent source that still runs its included models, the note that says so. */
+interface StatusChip {
+  readonly label: string;
+  readonly variant: "success" | "warning" | "outline";
+  readonly note?: string | undefined;
+}
+
+function statusChip(status: SourceStatus, tx: Tx, nowMs: number): StatusChip {
   switch (status.state) {
     case "ready":
       return { label: tx("Ready"), variant: "success" };
@@ -174,8 +173,9 @@ function statusChip(
         label:
           status.until === null
             ? tx("Limit reached")
-            : `${tx("Limit until")} ${clock(status.until)}`,
+            : `${tx("Limit until")} ${clock(status.until, nowMs)}`,
         variant: "warning",
+        note: status.stillRuns ? tx("included models still run") : undefined,
       };
     case "sign-in":
       return { label: tx("Sign in"), variant: "warning" };
@@ -184,6 +184,20 @@ function statusChip(
     case "not-ready":
       return { label: tx("Not ready"), variant: "outline" };
   }
+}
+
+/** The chip's words with its note, for labels and tooltips. */
+const chipText = (chip: StatusChip) => (chip.note ? `${chip.label}, ${chip.note}` : chip.label);
+
+/** The chip, its note on hover and read out after the label. */
+function StatusBadge(props: { readonly chip: StatusChip }) {
+  const { chip } = props;
+  return (
+    <Badge variant={chip.variant} size="sm" title={chip.note}>
+      {chip.label}
+      {chip.note ? <span className="sr-only">{`, ${chip.note}`}</span> : null}
+    </Badge>
+  );
 }
 
 /** What the top entry of each track is for; the entries under it are its fallbacks. */
@@ -297,13 +311,13 @@ export function TrackEffortSelect(props: {
     >
       <SelectTrigger size="xs" className="w-auto min-w-0" aria-label={props.label}>
         <SelectValue>
-          {descriptor.options.find((choice) => choice.id === value)?.label ?? effortLabel(value)}
+          {levelLabel(descriptor.options.find((choice) => choice.id === value) ?? { id: value })}
         </SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         {descriptor.options.map((choice) => (
           <SelectItem key={choice.id} value={choice.id}>
-            {choice.label}
+            {levelLabel(choice)}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -312,12 +326,30 @@ export function TrackEffortSelect(props: {
 }
 
 /**
+ * An effort level's name as every track row shows it. GitHub Copilot and other
+ * ACP agents name a level by its id ("xhigh"); those read as the shared ladder
+ * names ("Extra High"), so one level reads the same on every row (1807). A
+ * level a source names in its own words keeps them.
+ */
+function levelLabel(choice: { readonly id: string; readonly label?: string }): string {
+  const own = choice.label?.trim();
+  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return own === undefined || own.length === 0 || plain(own) === plain(choice.id)
+    ? effortLabel(choice.id)
+    : own;
+}
+
+/**
  * Ultracode for the threads that start on one track entry, saved in the
  * entry's options beside its effort. Shown only where the entry's own source
- * lists the model with the switch (Claude Code models with Extra High); off
- * removes the option, so such a thread follows the Claude workflow mode.
+ * lists the model with the switch (Claude Code models with Extra High), on
+ * every track: a review picked from the Review order launches with its row's
+ * options too, fitted to the model that runs (1807). Off removes the option,
+ * so such a thread follows the Claude workflow mode.
  */
 export function TrackUltracodeToggle(props: {
+  /** Review rows say which reviews take the switch. */
+  readonly track?: ModelTrack;
   readonly selection: ModelSelection | null;
   readonly providers: ReadonlyArray<ServerProvider>;
   /** Where the row runs (`TrackRow.sources`): a saved row can run on a newer release of its family. */
@@ -368,9 +400,13 @@ export function TrackUltracodeToggle(props: {
         }
       />
       <TooltipPopup>
-        {tx(
-          "Threads that start on this model run multi-agent workflows on every task. Uses more of your Claude limit. Each thread can still change its own.",
-        )}
+        {props.track === "review"
+          ? tx(
+              "Reviews this row runs use multi-agent workflows on every task. Uses more of your Claude limit. A review that names its model keeps its own.",
+            )
+          : tx(
+              "Threads that start on this model run multi-agent workflows on every task. Uses more of your Claude limit. Each thread can still change its own.",
+            )}
       </TooltipPopup>
     </Tooltip>
   );
@@ -413,78 +449,6 @@ function orList(names: ReadonlyArray<string>, tx: Tx): string {
   return `${names.slice(0, -1).join(", ")} ${tx("or")} ${names[names.length - 1]}`;
 }
 
-/** A grip, a position and the row's content; the grip also reorders by keyboard. */
-function SortableRow(props: {
-  readonly id: string;
-  readonly position: number;
-  readonly label: string;
-  readonly locked?: boolean;
-  readonly children: ReactNode;
-}) {
-  const tx = useTx();
-  const sortable = useSortable({ id: props.id, disabled: props.locked === true });
-  return (
-    <li
-      ref={sortable.setNodeRef}
-      style={{
-        transform: CSS.Translate.toString(sortable.transform),
-        transition: sortable.transition,
-      }}
-      className={cn(
-        "flex items-center gap-2 border-b border-border/70 px-3 py-2 last:border-b-0",
-        sortable.isDragging && "relative z-10 rounded-md bg-background shadow-md",
-      )}
-    >
-      <button
-        type="button"
-        ref={sortable.setActivatorNodeRef}
-        {...sortable.attributes}
-        {...sortable.listeners}
-        disabled={props.locked === true}
-        aria-label={`${tx("Reorder")} ${props.label}, ${tx("position")} ${props.position}`}
-        className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
-      >
-        <GripVerticalIcon className="size-3.5" />
-      </button>
-      <span className="w-4 shrink-0 text-xs text-muted-foreground tabular-nums">
-        {props.position}
-      </span>
-      {props.children}
-    </li>
-  );
-}
-
-function SortableList(props: {
-  readonly label: string;
-  readonly ids: ReadonlyArray<string>;
-  readonly onMove: (from: number, to: number) => void;
-  readonly children: ReactNode;
-}) {
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const onDragEnd = (event: DragEndEvent) => {
-    const from = props.ids.indexOf(String(event.active.id));
-    const to = event.over === null ? -1 : props.ids.indexOf(String(event.over.id));
-    if (from !== -1 && to !== -1 && from !== to) props.onMove(from, to);
-  };
-  return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      modifiers={[restrictToVerticalAxis, restrictToParentElement]}
-      onDragEnd={onDragEnd}
-    >
-      <SortableContext items={[...props.ids]} strategy={verticalListSortingStrategy}>
-        <ol aria-label={props.label} className="flex flex-col">
-          {props.children}
-        </ol>
-      </SortableContext>
-    </DndContext>
-  );
-}
-
 function Card(props: {
   readonly id: string;
   readonly title: string;
@@ -520,6 +484,163 @@ const Note = (props: { readonly tone?: "warning"; readonly children: ReactNode }
   </p>
 );
 
+const DOT: Record<"success" | "warning" | "outline", string> = {
+  success: "bg-success",
+  warning: "bg-warning",
+  outline: "bg-muted-foreground/50",
+};
+
+/**
+ * Where a model runs, kept to one line (1709): the first source with its
+ * status, then the rest as small icons with a status dot. Expanded, the chain
+ * is a list that reorders like the tracks, where moving a source to the top
+ * runs the model there first.
+ */
+/** A held source, or one Review never runs on (an open-model route), is not moved to first in a row. */
+function neverFirst(source: TrackSource, track: ModelTrack): boolean {
+  return source.hold !== null || (track === "review" && !source.used);
+}
+
+function TrackRouteChain(props: {
+  readonly row: TrackRow;
+  readonly track: ModelTrack;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly onReorder: (from: number, to: number) => void;
+  readonly sourceName: (provider: ServerProvider) => string;
+  readonly note: string | null;
+  /** The page changes several machines that differ: nothing moves. */
+  readonly locked?: boolean;
+  readonly nowMs: number;
+}) {
+  const tx = useTx();
+  const { row } = props;
+  if (row.sources.length === 0) {
+    return (
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        <Badge variant="outline" size="sm">
+          {tx("Not installed")}
+        </Badge>{" "}
+        {tx("No source on this machine lists it.")}
+      </p>
+    );
+  }
+  const chip = (source: TrackSource): StatusChip =>
+    source.used && source.usage !== null && source.status.state === "ready"
+      ? { label: tx("Usage unknown"), variant: "outline" }
+      : statusChip(source.status, tx, props.nowMs);
+  const [first, ...rest] = row.sources;
+  const firstChip = chip(first!);
+  const hold = holdNote(first!, props.track, tx);
+  const chainLabel = row.sources
+    .map((source) => `${props.sourceName(source.provider)} ${chipText(chip(source))}`)
+    .join(` ${tx("then")} `);
+  return (
+    <div className="mt-0.5 min-w-0">
+      <div
+        className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+        aria-label={`${tx("Sources for")} ${row.name}: ${chainLabel}`}
+      >
+        <SourceIcon provider={first!.provider} name={props.sourceName(first!.provider)} />
+        <span className="truncate text-foreground">{props.sourceName(first!.provider)}</span>
+        <StatusBadge chip={firstChip} />
+        {hold !== null ? (
+          <Badge variant="warning" size="sm">
+            {hold}
+          </Badge>
+        ) : null}
+        {rest.length > 0 ? (
+          <button
+            type="button"
+            onClick={props.onToggle}
+            aria-expanded={props.expanded}
+            aria-label={tx("Show the {count} other sources for {name}", {
+              count: rest.length,
+              name: row.name,
+            })}
+            className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring outline-none"
+            data-route-chain-toggle=""
+          >
+            {rest.map((source) => {
+              const name = props.sourceName(source.provider);
+              return (
+                <Tooltip key={source.provider.instanceId}>
+                  <TooltipTrigger render={<span className="relative flex" />}>
+                    <span aria-hidden>→</span>
+                    <SourceIcon provider={source.provider} name={name} />
+                    <span
+                      className={cn(
+                        "absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-background",
+                        DOT[chip(source).variant],
+                      )}
+                    />
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">{`${name}: ${chipText(chip(source))}`}</TooltipPopup>
+                </Tooltip>
+              );
+            })}
+            <ChevronDownIcon
+              className={cn("size-3 transition-transform", props.expanded && "rotate-180")}
+            />
+          </button>
+        ) : null}
+      </div>
+      {props.expanded ? (
+        <div className="mt-1.5 rounded-md border border-border/70 bg-muted/30">
+          <SortableOrderList
+            compact
+            label={`${tx("Sources for")} ${row.name}`}
+            ids={row.sources.map((source) => source.provider.instanceId)}
+            labels={
+              new Map(
+                row.sources.map(
+                  (source) =>
+                    [
+                      source.provider.instanceId as string,
+                      props.sourceName(source.provider),
+                    ] as const,
+                ),
+              )
+            }
+            onMove={props.onReorder}
+          >
+            {row.sources.map((source, at) => {
+              const status = chip(source);
+              const sourceHold = holdNote(source, props.track, tx);
+              return (
+                <SortableOrderRow
+                  key={source.provider.instanceId}
+                  id={source.provider.instanceId}
+                  position={at + 1}
+                  locked={
+                    row.selection === null ||
+                    props.locked === true ||
+                    neverFirst(source, props.track)
+                  }
+                >
+                  <SourceIcon provider={source.provider} name={props.sourceName(source.provider)} />
+                  <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                    {props.sourceName(source.provider)}
+                  </span>
+                  <StatusBadge chip={status} />
+                  {sourceHold !== null ? (
+                    <Badge variant="warning" size="sm">
+                      {sourceHold}
+                    </Badge>
+                  ) : null}
+                </SortableOrderRow>
+              );
+            })}
+          </SortableOrderList>
+          {props.note !== null ? (
+            <p className="px-3 py-1.5 text-xs text-muted-foreground">{props.note}</p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function TrackCard(props: {
   readonly track: ModelTrack;
   readonly saved: ReadonlyArray<ModelSelection>;
@@ -539,10 +660,13 @@ function TrackCard(props: {
   /** Review: read a source's usage again. */
   readonly onCheckUsage?: (provider: ServerProvider) => void;
   readonly onSave: (models: ReadonlyArray<ModelSelection>) => void;
+  /** A project's part: no "Use the built-in order", since the part's own reset follows global again. */
+  readonly projectPart?: boolean;
 }) {
   const tx = useTx();
   const { track, saved, providers } = props;
   const [refusal, setRefusal] = useState<TrackEntryRefusal | null>(null);
+  const { save, undoTo } = useOrderSave(props.onSave);
   const rows = describeTrack({
     track,
     saved,
@@ -573,21 +697,56 @@ function TrackCard(props: {
       reason === null
         ? trackEntrySource({ entry: selection, providers, sourceOrder: props.sourceOrder })
         : null;
-    if (entry !== null) props.onSave(addTrackEntry({ track, entries: current, providers, entry }));
+    if (entry !== null) save(addTrackEntry({ track, entries: current, providers, entry }));
   };
   const move = (from: number, to: number) => {
     const result = moveTrackEntry({ track, entries: current, providers, from, to });
     if ("refused" in result) return setRefusal(result.refused);
     setRefusal(null);
-    props.onSave(result.entries);
+    // Undo puts back what was saved, so a built-in track stays built-in.
+    save(result.entries);
+    announceOrderMove({
+      name: movable[from]?.name ?? "",
+      position: to + 1,
+      undo: undoTo(saved),
+      tx,
+    });
   };
+  // Which source a model runs on first: the entry names it; the others follow
+  // the Sources order, so only a new first source is saved.
+  const runFirstOn = (row: TrackRow, index: number, source: TrackSource) => {
+    if (row.selection === null) return;
+    const was = providers.find((entry) => entry.instanceId === row.selection?.instanceId);
+    const { options, ...rest } = row.selection;
+    const selection: ModelSelection = {
+      ...rest,
+      instanceId: source.provider.instanceId,
+      model: source.slug,
+      ...(options !== undefined && was?.driver === source.provider.driver ? { options } : {}),
+    } as ModelSelection;
+    saveRow(row, index, selection, "source");
+    announceOrderMove({
+      name: props.sourceName(source.provider),
+      position: 1,
+      undo: undoTo(saved),
+      tx,
+    });
+  };
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [chainNote, setChainNote] = useState<string | null>(null);
   const unlisted = rows.filter((row) => row.selection === null);
   // One row's options changed (its effort, its Ultracode). A built-in track
   // saves every built-in entry as it is, with only this row different.
-  const saveRow = (row: TrackRow, index: number, selection: ModelSelection) =>
-    props.onSave(
+  // "source" also moves the row to another source; otherwise only its options change.
+  const saveRow = (
+    row: TrackRow,
+    index: number,
+    selection: ModelSelection,
+    change: "options" | "source" = "options",
+  ) =>
+    save(
       row.builtIn
-        ? savedBuiltInTrack({ rows, at: index, selection })
+        ? savedBuiltInTrack({ rows, at: index, selection, replaceSource: change === "source" })
         : current.map((entry, at) => (at === movable.indexOf(row) ? selection : entry)),
     );
 
@@ -598,14 +757,18 @@ function TrackCard(props: {
       hint={tx(TRACK_HINTS[track])}
       control={props.control}
     >
-      <SortableList label={`${title} ${tx("order")}`} ids={movable.map(key)} onMove={move}>
+      <SortableOrderList
+        label={`${title} ${tx("order")}`}
+        ids={movable.map(key)}
+        labels={new Map(rows.map((row) => [key(row), row.name] as const))}
+        onMove={move}
+      >
         {rows.map((row, index) => (
-          <SortableRow
+          <SortableOrderRow
             key={key(row)}
             id={key(row)}
             position={index + 1}
-            label={row.name}
-            locked={row.selection === null}
+            locked={row.selection === null || props.mixed}
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -646,53 +809,44 @@ function TrackCard(props: {
                   </Badge>
                 ) : null}
               </div>
-              <ul
-                aria-label={`${tx("Sources for")} ${row.name}`}
-                className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
-              >
-                {row.sources.length === 0 ? (
-                  <li>
-                    <Badge variant="outline" size="sm">
-                      {tx("Not installed")}
-                    </Badge>{" "}
-                    {tx("No source on this machine lists it.")}
-                  </li>
-                ) : (
-                  row.sources.map((source, at) => {
-                    const chip = statusChip(source.status, tx);
-                    const hold = holdNote(source, track, tx);
-                    return (
-                      <li
-                        key={source.provider.instanceId}
-                        className="flex min-w-0 flex-wrap items-center gap-1"
-                      >
-                        {at > 0 && source.used ? <span aria-hidden>{tx("then")}</span> : null}
-                        <SourceIcon
-                          provider={source.provider}
-                          name={props.sourceName(source.provider)}
-                        />
-                        <span className="text-foreground">{props.sourceName(source.provider)}</span>
-                        {source.used ? (
-                          source.usage !== null && source.status.state === "ready" ? (
-                            <Badge variant="info" size="sm">
-                              {tx("Usage unknown")}
-                            </Badge>
-                          ) : (
-                            <Badge variant={chip.variant} size="sm">
-                              {chip.label}
-                            </Badge>
-                          )
-                        ) : null}
-                        {hold !== null ? (
-                          <Badge variant="warning" size="sm">
-                            {hold}
-                          </Badge>
-                        ) : null}
-                      </li>
+              <TrackRouteChain
+                row={row}
+                track={track}
+                expanded={expanded === key(row)}
+                onToggle={() => {
+                  setChainNote(null);
+                  setExpanded((open) => (open === key(row) ? null : key(row)));
+                }}
+                sourceName={props.sourceName}
+                note={expanded === key(row) ? chainNote : null}
+                locked={props.mixed}
+                nowMs={props.nowMs}
+                onReorder={(from, to) => {
+                  const arranged = [...row.sources];
+                  const [moved] = arranged.splice(from, 1);
+                  if (moved) arranged.splice(to, 0, moved);
+                  const first = arranged[0];
+                  if (!first || first === row.sources[0]) {
+                    setChainNote(
+                      tx(
+                        "Only the first source is kept for a model; the others follow the Sources order below.",
+                      ),
                     );
-                  })
-                )}
-              </ul>
+                    return;
+                  }
+                  // A held source never runs by itself; Sources below names it on purpose.
+                  if (neverFirst(first, track)) {
+                    setChainNote(
+                      tx(
+                        "This source never runs first by itself here: it is billed per use, its billing is unknown, or this track does not run on it.",
+                      ),
+                    );
+                    return;
+                  }
+                  setChainNote(null);
+                  runFirstOn(row, index, first);
+                }}
+              />
               <UsageUnknownNote
                 sources={row.sources}
                 nowMs={props.nowMs}
@@ -700,17 +854,16 @@ function TrackCard(props: {
                 onCheckUsage={props.onCheckUsage}
               />
             </div>
-            {/* A review launch takes only the model and effort from its row. */}
-            {track === "review" ? null : (
-              <TrackUltracodeToggle
-                selection={row.selection}
-                providers={providers}
-                sources={row.sources}
-                name={row.name}
-                disabled={props.mixed}
-                onChange={(selection) => saveRow(row, index, selection)}
-              />
-            )}
+            {/* The same controls on every track: a review launches with its row's options (1807). */}
+            <TrackUltracodeToggle
+              track={track}
+              selection={row.selection}
+              providers={providers}
+              sources={row.sources}
+              name={row.name}
+              disabled={props.mixed}
+              onChange={(selection) => saveRow(row, index, selection)}
+            />
             <TrackEffortSelect
               selection={row.selection}
               effort={row.effort}
@@ -734,28 +887,28 @@ function TrackCard(props: {
                 variant="ghost-muted"
                 size="icon-xs"
                 aria-label={`${tx("Remove")} ${row.name}`}
-                onClick={() => props.onSave(current.filter((_, at) => at !== movable.indexOf(row)))}
+                onClick={() => save(current.filter((_, at) => at !== movable.indexOf(row)))}
               >
                 <XIcon className="size-3" />
               </Button>
             ) : null}
-          </SortableRow>
+          </SortableOrderRow>
         ))}
-      </SortableList>
+      </SortableOrderList>
       <div className="flex flex-wrap items-center gap-2 border-t border-border/70 px-3 py-2">
         {props.picker(add, props.mixed || current.length >= MAX_LANE_MODELS)}
-        {saved.length > 0 ? (
-          <Button type="button" size="xs" variant="outline" onClick={() => props.onSave([])}>
+        {props.projectPart ? null : saved.length > 0 ? (
+          <Button type="button" size="xs" variant="outline" onClick={() => save([])}>
             {tx("Use the built-in order")}
           </Button>
         ) : (
           <span className="text-xs text-muted-foreground">
-            {tx("Built-in order. Drag to make it yours.")}
+            {tx("Built-in order. Drag, or use ⌥↑ and ⌥↓, to make it yours.")}
           </span>
         )}
       </div>
       {refusal !== null ? <Note tone="warning">{tx(TRACK_ENTRY_REFUSALS[refusal])}</Note> : null}
-      {saved.length === 0 && unlisted.length > 0 ? (
+      {!props.projectPart && saved.length === 0 && unlisted.length > 0 ? (
         <Note>
           {`${tx("Changing this list saves it as yours without")} ${unlisted
             .map((row) => row.name)
@@ -902,15 +1055,25 @@ function SourcesCard(props: {
   readonly saved: boolean;
   readonly sourceName: (provider: ServerProvider) => string;
   readonly onSave: (order: ReadonlyArray<ProviderInstanceId>) => void;
+  readonly nowMs: number;
 }) {
   const tx = useTx();
   const [refusal, setRefusal] = useState<SourceMoveRefusal | null>(null);
   const { rows } = props;
+  const { save, undoTo } = useOrderSave(props.onSave);
   const move = (from: number, to: number) => {
     const result = moveSource(rows, from, to, props.order);
     if ("refused" in result) return setRefusal(result.refused);
     setRefusal(null);
-    props.onSave(result.order);
+    const before = props.order;
+    save(result.order);
+    const moved = rows[from];
+    announceOrderMove({
+      name: moved ? props.sourceName(moved.provider) : "",
+      position: to + 1,
+      undo: undoTo(before),
+      tx,
+    });
   };
   return (
     <Card
@@ -918,37 +1081,45 @@ function SourcesCard(props: {
       title={tx("Sources")}
       hint={tx("Where a model runs, first to last. A model's own harness comes first.")}
     >
-      <SortableList
+      <SortableOrderList
         label={tx("Sources order")}
         ids={rows.map((row) => row.provider.instanceId)}
+        labels={
+          new Map(
+            rows.map(
+              (row) => [row.provider.instanceId as string, props.sourceName(row.provider)] as const,
+            ),
+          )
+        }
         onMove={move}
       >
         {rows.map((row, index) => {
-          const chip = statusChip(row.status, tx);
+          const chip = statusChip(row.status, tx, props.nowMs);
           const name = props.sourceName(row.provider);
           return (
-            <SortableRow
+            <SortableOrderRow
               key={row.provider.instanceId}
               id={row.provider.instanceId}
               position={index + 1}
-              label={name}
               locked={row.hold !== null}
             >
               <SourceIcon provider={row.provider} name={name} />
               <div className="min-w-0 flex-1">
                 <span className="truncate text-sm font-medium">{name}</span>
-                <p className="text-xs text-muted-foreground">{sourceKind(row, tx)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {chip.note ? `${sourceKind(row, tx)} · ${chip.note}` : sourceKind(row, tx)}
+                </p>
               </div>
-              <Badge variant={chip.variant} size="sm">
+              <Badge variant={chip.variant} size="sm" title={chip.note}>
                 {chip.label}
               </Badge>
-            </SortableRow>
+            </SortableOrderRow>
           );
         })}
-      </SortableList>
+      </SortableOrderList>
       {props.saved ? (
         <div className="border-t border-border/70 px-3 py-2">
-          <Button type="button" size="xs" variant="outline" onClick={() => props.onSave([])}>
+          <Button type="button" size="xs" variant="outline" onClick={() => save([])}>
             {tx("Use the built-in order")}
           </Button>
         </div>
@@ -992,11 +1163,17 @@ export function ModelTracksSettings(
   const nowMs = useRelativeTimeTick(60_000);
   const mixedLanes = useScopedSettingsMixed(["modelLanes"]);
   const mixedReview = useScopedSettingsMixed(["adversarialReview"]);
+  const reviewAutoWords = useMixedSwitch(
+    (candidate) => candidate.adversarialReview?.autoOnFeatureComplete === true,
+  );
 
   const review = settings.adversarialReview;
   const sourceOrder = settings.defaultModelProviders ?? [];
   // The same lists the first-run Models block reads (`modelTrackLists` fits them).
   const saved = savedModelTracks(settings);
+  // Inside a project's model part (1733) a save goes to every machine and the
+  // part around the card resets it, so the card has no reset or lock of its own.
+  const projectPart = useProjectPartMode() !== null;
   const save = (track: ModelTrack, models: ReadonlyArray<ModelSelection>) =>
     track === "review"
       ? updateSettings({ adversarialReview: { reviewers: [...models] } })
@@ -1108,6 +1285,7 @@ export function ModelTracksSettings(
           sourceName={sourceName}
           nowMs={nowMs}
           mixed={track === "review" ? mixedReview : mixedLanes}
+          projectPart={projectPart}
           picker={picker(track)}
           onSave={(models) => save(track, models)}
           {...(track === "review"
@@ -1134,15 +1312,16 @@ export function ModelTracksSettings(
               <span className="flex items-center gap-1">
                 <label
                   className="flex items-center gap-2 text-xs text-muted-foreground"
-                  title={tx(
+                  title={`${tx(
                     "When a thread you started finishes and every task of its increment is done or skipped, a model from another family reviews the work in a new thread, once per increment. Applies to this machine's projects unless a project overrides it. Reviews you or an agent ask for, and the review at increment close, run either way.",
-                  )}
+                  )} ${tx(AUTO_REVIEW_COVERAGE_NOTE)}`}
                 >
                   {tx("Review each finished increment")}
                   <Switch
                     size="sm"
-                    mixed={mixedReview}
-                    checked={review.autoOnFeatureComplete}
+                    mixed={reviewAutoWords !== null}
+                    mixedWords={reviewAutoWords}
+                    checked={reviewAutoWords !== null ? false : review.autoOnFeatureComplete}
                     aria-label={tx("Review each finished increment automatically")}
                     onCheckedChange={(checked) =>
                       updateSettings({ adversarialReview: { autoOnFeatureComplete: checked } })
@@ -1168,6 +1347,7 @@ export function ModelTracksSettings(
           saved={sourceOrder.length > 0}
           sourceName={sourceName}
           onSave={(order) => updateSettings({ defaultModelProviders: [...order] })}
+          nowMs={nowMs}
         />
       )}
     </div>
