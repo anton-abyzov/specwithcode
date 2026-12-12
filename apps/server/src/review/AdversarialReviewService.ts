@@ -38,7 +38,7 @@ import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailur
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { usageLimitHeldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { projectCompatibleProviders } from "../project/ProjectProviderCompatibility.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
@@ -171,7 +171,7 @@ const make = Effect.gen(function* () {
     nowMs: number,
   ) {
     const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-    for (const instanceId of yield* usageLimitHeldInstances(nowMs)) limited.add(instanceId);
+    for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
     return limited;
   });
 
