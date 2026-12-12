@@ -165,3 +165,54 @@ describe("stripServerConfigForCache", () => {
     expect(stripServerConfigForCache(stripped)).toBe(stripped);
   });
 });
+
+it("shares unchanged catalogs across quota refreshes but keeps new workspace metadata and edits", () => {
+  const skills = [{ name: "build", description: "first" }];
+  const previous = config([
+    {
+      ...provider("gemini"),
+      ...{
+        models: [{ id: "a" }],
+        skills,
+        workspaceSnapshots: [
+          { cwd: "/a", skills, checkedAt: "before", slashCommands: [] },
+          { cwd: "/b", skills, checkedAt: "before", slashCommands: [] },
+        ],
+      },
+    },
+  ]);
+  const fresh = config([
+    {
+      ...provider("gemini"),
+      ...{
+        models: [{ id: "a" }],
+        skills: structuredClone(skills),
+        workspaceSnapshots: [
+          {
+            cwd: "/b",
+            skills: [{ name: "build", description: "edited" }],
+            checkedAt: "after",
+            slashCommands: [],
+          },
+          { cwd: "/a", skills: structuredClone(skills), checkedAt: "after", slashCommands: [] },
+        ],
+      },
+    },
+  ]);
+  const next = Option.getOrThrow(
+    applyServerConfigProjection(
+      Option.some({
+        config: previous,
+        latestEvent: { type: "snapshot", version: 1, config: previous },
+        source: "live",
+      }),
+      { type: "providerStatuses", version: 1, payload: { providers: fresh.providers } },
+    ),
+  );
+  const result = next.config.providers[0]!;
+  expect(result.models).toBe(previous.providers[0]!.models);
+  expect(result.skills).toBe(skills);
+  expect(result.workspaceSnapshots?.[0]?.skills[0]?.description).toBe("edited");
+  expect(result.workspaceSnapshots?.[1]?.skills).toBe(skills);
+  expect(result.workspaceSnapshots?.[1]?.checkedAt).toBe("after");
+});
