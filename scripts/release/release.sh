@@ -722,9 +722,11 @@ stage_server() {
   out="$STAGE/server/$SHA12-$(date +%s)"
   ensure_dir "$STAGE/server"
   # The suite never needs the release's GitHub token, and gh-backed tests read it before their fakes.
+  # The two release shards now approach an hour on the signing Mac.
+  # Keep a hard deadline inside the 240-minute workflow budget.
   x server-shards -C "$TEST" -- env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
     CI=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    node scripts/release/test-sharded.mjs --shards "$SERVER_SHARDS" --out "$out" ${extra[@]+"${extra[@]}"} || rc=$?
+    node scripts/release/test-sharded.mjs --shards "$SERVER_SHARDS" --timeout-minutes 100 --out "$out" ${extra[@]+"${extra[@]}"} || rc=$?
   if [ "$MODE" = dry ]; then
     say "    server-retry: (in $TEST) when at most $RETRY_MAX_FILES files failed and no shard crashed or timed out, only those, once, as one shard: test-sharded.mjs --shards 1 --out $out/retry-1 -- FILE..."
   fi
