@@ -1,6 +1,7 @@
 import { siblingPullRequestUrl } from "@specweave-studio/shared/changeRequestUrl";
 import {
   CommandId,
+  type ProjectId,
   PullRequestUnavailableError,
   type PullRequestSummary,
   type ThreadId,
@@ -173,8 +174,28 @@ export const make = Effect.gen(function* () {
   // A paused host refuses every read without asking it, so the sweep leaves its pull requests
   // due until the pause ends rather than failing each of them every minute.
   const pausedUntil = new Map<string, number>();
+  // A missing PR can be private to another account. Keep the link and retry it
+  // under the same project's credential at increasing intervals.
+  const missingSummaries = new Map<
+    string,
+    {
+      readonly projectId: ProjectId;
+      readonly linkedAt: ReadonlyMap<ThreadId, string>;
+      readonly generation: number | undefined;
+      readonly delayMs: number;
+      readonly retryAt: number;
+    }
+  >();
 
   const isDue = (key: string, entries: ReadonlyArray<LinkEntry>, nowMs: number): boolean => {
+    const missing = missingSummaries.get(key);
+    // A failed request stays queued. Only a newer refresh bypasses this delay.
+    if (
+      missing !== undefined &&
+      missing.generation === requested.get(key) &&
+      nowMs < missing.retryAt
+    )
+      return false;
     if (requested.has(key) || retryStacks.has(key)) return true;
     if (entries.some((entry) => entry.link.snapshot === null)) return true;
     if (entries.every((entry) => entry.link.snapshot?.state === "merged")) return false;
@@ -210,6 +231,10 @@ export const make = Effect.gen(function* () {
     for (const key of lastSyncedAt.keys()) if (!groups.has(key)) lastSyncedAt.delete(key);
     for (const key of retryStacks) if (!groups.has(key)) retryStacks.delete(key);
     for (const key of requested.keys()) if (!groups.has(key)) requested.delete(key);
+    for (const [key, missing] of missingSummaries) {
+      if (groups.get(key)?.[0]?.thread.projectId !== missing.projectId)
+        missingSummaries.delete(key);
+    }
 
     // Layers auto-linked this sweep, so two links of one thread that share a
     // stack do not both try to add the same sibling.
@@ -285,7 +310,29 @@ export const make = Effect.gen(function* () {
       };
       const generation = requested.get(key);
       if (generation !== undefined) yield* pullRequests.invalidate({ reference: ref });
-      const summary = yield* pullRequests.summary(ref, { recoverTransientFailure: false });
+      const summary = yield* pullRequests.summary(ref, { recoverTransientFailure: false }).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (error.reason !== "not-found") {
+              missingSummaries.delete(key);
+              return;
+            }
+            const previous = missingSummaries.get(key);
+            const delayMs =
+              previous === undefined
+                ? 60_000
+                : Math.min(previous.delayMs * 2, SLOW_SYNC_INTERVAL_MS);
+            missingSummaries.set(key, {
+              projectId: ref.projectId,
+              linkedAt: new Map(entries.map(({ thread, link }) => [thread.id, link.linkedAt])),
+              generation,
+              delayMs,
+              retryAt: nowMs + delayMs,
+            });
+          }),
+        ),
+      );
+      missingSummaries.delete(key);
       const fields = snapshotFieldsOf(summary);
       const needsStack =
         generation !== undefined ||
@@ -437,9 +484,13 @@ export const make = Effect.gen(function* () {
         switch (event.type) {
           case "thread.pull-request-synced":
             return Effect.forEach(
-              visibleThreadPullRequests(event.payload.pullRequests ?? []).filter(
-                (link) => link.snapshot === null,
-              ),
+              visibleThreadPullRequests(event.payload.pullRequests ?? []).filter((link) => {
+                if (link.snapshot !== null) return false;
+                // A sibling's update repeats the whole list. Only a new link
+                // should break an existing delay for a missing summary.
+                const missing = missingSummaries.get(threadPullRequestKeyOf(link));
+                return missing?.linkedAt.get(event.threadId) !== link.linkedAt;
+              }),
               requestSync,
               { discard: true },
             );

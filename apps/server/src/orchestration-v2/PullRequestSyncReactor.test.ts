@@ -40,7 +40,7 @@ import { awaitGateOpen, makeGatedHold } from "../serviceUpdate/UpdateInstallGate
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as PullRequestSyncReactor from "./PullRequestSyncReactor.ts";
-import type { PullRequestTestThread } from "./testkit/pullRequestFixtures.ts";
+import { type PullRequestTestThread, v2PullRequestThread } from "./testkit/pullRequestFixtures.ts";
 
 const NOW = "2026-08-28T12:00:00.000Z";
 const PROJECT_ID = ProjectId.make("sync-project");
@@ -143,6 +143,14 @@ function makeSnapshot(
     threads,
     updatedAt: NOW,
   };
+}
+
+function missingSummary() {
+  return new PullRequestOperationError({
+    operation: "summary",
+    reason: "not-found",
+    detail: "missing",
+  });
 }
 
 function makeSummary(
@@ -909,12 +917,16 @@ describe("PullRequestSyncReactor", () => {
         });
 
         yield* Effect.gen(function* () {
-          yield* startAndSweep(fixture);
+          const reactor = yield* startAndSweep(fixture);
 
           assert.deepStrictEqual(
             (yield* Ref.get(fixture.syncCommands)).map((command) => command.number),
             [8],
           );
+          yield* sweepAgain(fixture, reactor);
+          yield* sweepAgain(fixture, reactor);
+          const calls = yield* Ref.get(fixture.summaryCalls);
+          assert.strictEqual(calls.filter((call) => call.number === 7).length, 3);
         }).pipe(Effect.provide(fixture.layer));
       }),
     ),
@@ -949,6 +961,166 @@ describe("PullRequestSyncReactor", () => {
       }),
     );
   });
+
+  it.effect("backs off missing summaries without slowing other reads or hiding recovery", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const reads: number[] = [];
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([
+            makeThread("missing", { pullRequests: [makeLink(7)] }),
+            makeThread("healthy", { pullRequests: [makeLink(8, { state: "open" })] }),
+          ]),
+          summary: (input) =>
+            Effect.gen(function* () {
+              if (input.number === 7) {
+                const minute = ((yield* Clock.currentTimeMillis) - Date.parse(NOW)) / 60_000;
+                reads.push(minute);
+                if (minute < 60) {
+                  return yield* missingSummary();
+                }
+              }
+              return makeSummary(input);
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const reactor = yield* startAndSweep(fixture);
+          for (let i = 1; i < 60; i++) yield* sweepAgain(fixture, reactor);
+          const calls = yield* Ref.get(fixture.summaryCalls);
+          assert.strictEqual(calls.filter((call) => call.number === 8).length, 60);
+          assert.deepStrictEqual(reads, [0, 1, 3, 7, 15, 30, 45]);
+          yield* sweepAgain(fixture, reactor);
+          yield* sweepAgain(fixture, reactor);
+          assert.deepStrictEqual(reads.slice(-2), [60, 61]);
+          assert.strictEqual((yield* Ref.get(fixture.syncCommands)).at(-1)?.number, 7);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
+  );
+
+  it.effect("lets a newer refresh through a missing result, once per request", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const reading = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const link = makeLink(7, { state: "open" });
+        let calls = 0;
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([]),
+          summary: (input) =>
+            Effect.gen(function* () {
+              calls++;
+              if (calls === 1) {
+                yield* Deferred.succeed(reading, undefined);
+                yield* Deferred.await(release);
+              }
+              if (calls <= 2) {
+                return yield* missingSummary();
+              }
+              return makeSummary(input);
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const reactor = yield* startAndSweep(fixture);
+          yield* Ref.set(
+            fixture.snapshots,
+            makeSnapshot([makeThread("link", { pullRequests: [link] })]),
+          );
+          yield* reactor.requestSync(link);
+          yield* Deferred.await(reading);
+          yield* reactor.requestSync(link);
+          yield* Deferred.succeed(release, undefined);
+          yield* reactor.drain;
+          assert.strictEqual(calls, 2);
+          yield* Queue.take(fixture.snapshotReads);
+          yield* Queue.take(fixture.snapshotReads);
+          yield* sweepAgain(fixture, reactor);
+          assert.strictEqual(calls, 2);
+          yield* reactor.requestSync(link);
+          yield* reactor.drain;
+          assert.strictEqual(calls, 3);
+          yield* Queue.take(fixture.snapshotReads);
+          yield* sweepAgain(fixture, reactor);
+          assert.strictEqual(calls, 4);
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
+  );
+
+  it.effect("syncs a newly added link without retrying its missing sibling", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const thread = makeThread("links", { pullRequests: [makeLink(7)] });
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([thread]),
+          summary: (input) =>
+            input.number === 7 ? Effect.fail(missingSummary()) : Effect.succeed(makeSummary(input)),
+        });
+        yield* Effect.gen(function* () {
+          const reactor = yield* startAndSweep(fixture);
+          const updated = { ...thread, pullRequests: [...thread.pullRequests, makeLink(8)] };
+          yield* Ref.set(fixture.snapshots, makeSnapshot([updated]));
+          yield* Queue.offer(fixture.domainEvents, {
+            id: EventId.make("event:new-sibling"),
+            type: "thread.pull-request-synced",
+            threadId: thread.id,
+            occurredAt: DateTime.makeUnsafe(NOW),
+            payload: { ...v2PullRequestThread(updated), lastVisitedAt: null },
+          });
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.summaryCalls)).map((ref) => ref.number),
+            [7, 8],
+          );
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
+  );
+
+  it.effect("forgets a missing result when the project changes or the link disappears", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const thread = makeThread("first", { pullRequests: [makeLink(7)] });
+        const other = makeThread("other", {
+          projectId: ProjectId.make("other-project"),
+          pullRequests: [makeLink(7)],
+        });
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([thread]),
+          summary: () => Effect.fail(missingSummary()),
+        });
+        yield* Effect.gen(function* () {
+          const reactor = yield* startAndSweep(fixture);
+          yield* sweepAgain(fixture, reactor);
+          yield* Ref.set(fixture.snapshots, makeSnapshot([other]));
+          yield* sweepAgain(fixture, reactor);
+          yield* sweepAgain(fixture, reactor);
+          yield* sweepAgain(fixture, reactor);
+          yield* sweepAgain(fixture, reactor);
+          yield* Ref.set(fixture.snapshots, makeSnapshot([]));
+          yield* sweepAgain(fixture, reactor);
+          yield* Ref.set(fixture.snapshots, makeSnapshot([other]));
+          yield* sweepAgain(fixture, reactor);
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.summaryCalls)).map((ref) => ref.projectId),
+            [
+              PROJECT_ID,
+              PROJECT_ID,
+              other.projectId,
+              other.projectId,
+              other.projectId,
+              other.projectId,
+            ],
+          );
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
+  );
 
   it.effect("leaves a rate limited host unread until its pause ends", () => {
     const skips: Array<ReadonlyArray<unknown>> = [];
