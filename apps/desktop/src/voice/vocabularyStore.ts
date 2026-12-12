@@ -7,6 +7,7 @@ import {
   encodeStoredVocabulary,
   formatVocabulary,
   parseVocabulary,
+  watchLiveEnabled,
   type VocabularyTerm,
 } from "./vocabulary.ts";
 
@@ -29,18 +30,24 @@ export class VoiceVocabularyStore {
 
   async read() {
     // A hand edit made while the app is open shows up in the editor.
-    this.cached = null;
-    const terms = await this.terms();
-    return { text: formatVocabulary(terms), count: terms.length, refused: 0 };
+    const json = await NodeFSP.readFile(this.path, "utf8").catch(() => "");
+    const terms = decodeStoredVocabulary(json);
+    this.cached = terms;
+    return {
+      text: formatVocabulary(terms),
+      count: terms.length,
+      refused: 0,
+      watchLive: watchLiveEnabled(json),
+    };
   }
 
-  async save(text: string) {
+  async save(text: string, watchLive = false) {
     const { terms, refused } = parseVocabulary(text);
     await NodeFSP.mkdir(NodePath.dirname(this.path), { recursive: true, mode: 0o700 });
     const partial = `${this.path}.saving`;
-    await NodeFSP.writeFile(partial, encodeStoredVocabulary(terms), { mode: 0o600 });
+    await NodeFSP.writeFile(partial, encodeStoredVocabulary(terms, watchLive), { mode: 0o600 });
     await NodeFSP.rename(partial, this.path);
     this.cached = terms;
-    return { text: formatVocabulary(terms), count: terms.length, refused };
+    return { text: formatVocabulary(terms), count: terms.length, refused, watchLive };
   }
 }
