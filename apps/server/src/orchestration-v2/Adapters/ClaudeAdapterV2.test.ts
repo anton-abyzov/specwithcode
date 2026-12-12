@@ -362,6 +362,33 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
         ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(policy, {}, {}),
       );
     });
+
+    it("gives the session one advisor tool: Claude's own bans the studio-code one", () => {
+      const builtIn = advisorOptions({
+        claudeAdvisor: { kind: "model", model: "claude-fable-5-2" },
+        withStudioTools: true,
+      });
+      assert.include(builtIn.disallowedTools ?? [], ClaudeAdapterV2.CLAUDE_STUDIO_ADVISOR_TOOL);
+      const studio = advisorOptions({ claudeAdvisor: { kind: "disable" }, withStudioTools: true });
+      assert.notInclude(studio.disallowedTools ?? [], ClaudeAdapterV2.CLAUDE_STUDIO_ADVISOR_TOOL);
+      assert.notInclude(
+        advisorOptions({ withStudioTools: true }).disallowedTools ?? [],
+        ClaudeAdapterV2.CLAUDE_STUDIO_ADVISOR_TOOL,
+      );
+      // The process key carries the same ban, so a route flip reopens the process.
+      assert.deepEqual(
+        ClaudeAdapterV2.claudeSessionDisallowedTools(["Bash"], {
+          kind: "model",
+          model: "claude-fable-5-2",
+        }),
+        ["Bash", ClaudeAdapterV2.CLAUDE_STUDIO_ADVISOR_TOOL],
+      );
+      assert.deepEqual(
+        ClaudeAdapterV2.claudeSessionDisallowedTools(["Bash"], { kind: "disable" }),
+        ["Bash"],
+      );
+      assert.isUndefined(ClaudeAdapterV2.claudeSessionDisallowedTools(undefined, undefined));
+    });
   });
 
   it("makeClaudeQueryOptions sends the thread's Ultracode toggle beside its effort", () => {

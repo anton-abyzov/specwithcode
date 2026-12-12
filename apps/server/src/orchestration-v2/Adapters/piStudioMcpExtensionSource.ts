@@ -363,9 +363,6 @@ export default async function studioMcpExtension(pi: ExtensionAPI) {
           label: name,
           description,
           promptSnippet: description.split("\\n")[0] ?? name,
-          promptGuidelines: [
-            \`Use \${registeredName} from the studio-code MCP server when the user asks for Persi orchestration that this tool covers.\`,
-          ],
           parameters: jsonSchemaToTypebox(tool.inputSchema),
           async execute(_toolCallId, params, signal) {
             const result = await client.callTool(
