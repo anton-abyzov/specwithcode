@@ -3,6 +3,7 @@ import {
   type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
 } from "@specweave-studio/contracts";
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
 import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -176,7 +177,7 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
 
   if (claims.type === "audio" || claims.type === "video") {
     const kind = claims.type;
-    if (!claims.consent || process.platform !== "darwin") {
+    if (!claims.consent || (yield* HostProcessPlatform) !== "darwin") {
       return { ok: false, status: 403, detail: "Recorded input unavailable." } as const;
     }
     return yield* Effect.scoped(

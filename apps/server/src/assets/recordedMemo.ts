@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
+// @effect-diagnostics nodeBuiltinImport:off - One private duplex stdio session owns the process and its abort handler.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeReadline from "node:readline";
 import { splitMemo } from "./memoVideo.ts";
 
 const model = "gpt-6.3-astra";
@@ -25,12 +26,12 @@ export async function analyzeMemo(
   const media =
     kind === "video" ? await splitMemo(directory, file, signal) : { audio: file, frames: [] };
   signal.throwIfAborted();
-  const child = spawn(
+  const child = NodeChildProcess.spawn(
     binary,
     ["app-server", "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"'],
     { cwd: directory, env: memoEnvironment(process.env), stdio: ["pipe", "pipe", "ignore"] },
   );
-  const lines = createInterface({ input: child.stdout });
+  const lines = NodeReadline.createInterface({ input: child.stdout });
   const failed = new Error("Subscription audio unavailable");
   const stop = () => {
     lines.close();

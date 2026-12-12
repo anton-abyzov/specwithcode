@@ -1,6 +1,7 @@
-import { execFile } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
+// @effect-diagnostics nodeBuiltinImport:off - AVFoundation helper uses an abortable execFile with a hard timeout.
+import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
 // AVFoundation reads the original movie locally. Avoid a shell, user paths in
 // source, and a dependency on a globally installed ffmpeg.
@@ -35,14 +36,14 @@ guard export.status == .completed else { exit(1) }
 `;
 
 export async function splitMemo(directory: string, file: string, signal: AbortSignal) {
-  await promisify(execFile)("/usr/bin/swift", ["-e", split, file], {
+  await NodeUtil.promisify(NodeChildProcess.execFile)("/usr/bin/swift", ["-e", split, file], {
     cwd: directory,
     signal,
     timeout: 45000,
     env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME },
   });
   return {
-    audio: join(directory, "track.m4a"),
-    frames: Array.from({ length: 8 }, (_, i) => join(directory, `frame-${i}.jpg`)),
+    audio: NodePath.join(directory, "track.m4a"),
+    frames: Array.from({ length: 8 }, (_, i) => NodePath.join(directory, `frame-${i}.jpg`)),
   };
 }

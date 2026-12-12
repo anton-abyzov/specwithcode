@@ -1,7 +1,10 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { expect, it } from "vite-plus/test";
+// @effect-diagnostics nodeBuiltinImport:off - Runs a disposable native app-server fixture.
+import { HostProcessPlatform } from "@specweave-studio/shared/hostProcess";
+import * as Effect from "effect/Effect";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { expect, it } from "@effect/vitest";
 import { analyzeMemo, memoEnvironment } from "./recordedMemo.ts";
 
 it("only passes the subscription client environment", () => {
@@ -18,16 +21,17 @@ it("only passes the subscription client environment", () => {
   ).toEqual({ HOME: "home" });
 });
 
-it.skipIf(process.platform === "win32")(
-  "checks account and modality before sending native audio on an ephemeral turn",
-  async () => {
-    const dir = await mkdtemp(join(tmpdir(), "memo-test-"));
-    try {
-      const binary = join(dir, "client");
-      for (const mode of ["ok", "apiKey", "text", "error"]) {
-        await writeFile(
-          binary,
-          `#!/usr/bin/env node
+it.effect("checks account and modality before sending native audio on an ephemeral turn", () =>
+  Effect.gen(function* () {
+    if ((yield* HostProcessPlatform) === "win32") return;
+    yield* Effect.promise(async () => {
+      const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "memo-test-"));
+      try {
+        const binary = NodePath.join(dir, "client");
+        for (const mode of ["ok", "apiKey", "text", "error"]) {
+          await NodeFSP.writeFile(
+            binary,
+            `#!/usr/bin/env node
 const mode=${JSON.stringify(mode)};
 const emit=msg=>console.log(JSON.stringify(msg));
 require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
@@ -48,15 +52,16 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
    emit({method:"turn/completed",params:{threadId:"t",turn:{status:mode==="error"?"failed":"completed"}}});
  }
 });`,
-          { mode: 0o700 },
-        );
-        const call = analyzeMemo(binary, dir, "original.m4a", "audio", AbortSignal.timeout(3000));
-        if (mode === "ok")
-          await expect(call).resolves.toEqual({ answer: "ok", request: "review me" });
-        else await expect(call).rejects.toThrow("Subscription audio unavailable");
+            { mode: 0o700 },
+          );
+          const call = analyzeMemo(binary, dir, "original.m4a", "audio", AbortSignal.timeout(3000));
+          if (mode === "ok")
+            await expect(call).resolves.toEqual({ answer: "ok", request: "review me" });
+          else await expect(call).rejects.toThrow("Subscription audio unavailable");
+        }
+      } finally {
+        await NodeFSP.rm(dir, { recursive: true, force: true });
       }
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
+    });
+  }),
 );
