@@ -150,7 +150,7 @@ export function UsageProviderSettings({
         <SettingsRow
           id="cursor-keychain-usage"
           title="Cursor account usage"
-          description="Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on."
+          description="Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned."
           control={
             <Switch
               aria-label={tx("Cursor account usage")}

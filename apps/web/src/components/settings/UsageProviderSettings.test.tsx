@@ -171,6 +171,9 @@ const bodyButton = (text: string) =>
 it("warns before turning Cursor account usage on, and Cancel leaves it off", async () => {
   await render([]);
   expect(container.textContent).not.toContain("Keychain");
+  expect(container.textContent).toContain(
+    "Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.",
+  );
   await act(async () => cursorSwitch()!.click());
   expect(document.body.textContent).toContain("Turn on Cursor account usage?");
   expect(document.body.textContent).toContain(

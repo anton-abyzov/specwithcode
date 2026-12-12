@@ -553,8 +553,8 @@ export const ru: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "Отправляет каждую синхронизацию в origin в refs/specwithcode/handoff, включая незакоммиченные и неотслеживаемые файлы. Для переноса это не нужно. Ваши ветки никогда не отправляются.",
   Query: "Запрос",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "Показывает лимиты плана и историю Cursor, читая вход в Cursor на этой машине. У Cursor нет публичного API использования, поэтому это выключено, пока вы не включите.",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "Показывает лимиты плана и историю Cursor, читая вход в Cursor на этой машине. По умолчанию выключено: у Cursor нет публичного API использования, и Cursor заявляет, что вызов его закрытых эндпоинтов нарушает условия и может привести к блокировке аккаунта.",
   "Turn on Cursor account usage?": "Включить использование аккаунта Cursor?",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "У Cursor нет публичного API использования. Приложение читает ваш вход в Cursor и вызывает закрытые эндпоинты Cursor. По словам Cursor, это нарушает его условия и может привести к блокировке аккаунта.",

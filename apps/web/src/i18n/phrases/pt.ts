@@ -556,8 +556,8 @@ export const pt: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "Envia cada sincronização para o origin em refs/specwithcode/handoff, incluindo arquivos não commitados e não rastreados. Mover não precisa disso. Suas branches nunca são enviadas.",
   Query: "Consulta",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "Mostra os limites do plano e o histórico do Cursor lendo o login do Cursor desta máquina. O Cursor não tem uma API pública de uso, então isso fica desligado até você ligar.",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "Mostra os limites do plano e o histórico do Cursor lendo o login do Cursor desta máquina. Desligado por padrão: o Cursor não tem uma API pública de uso e diz que chamar seus endpoints privados viola os termos e pode fazer sua conta ser banida.",
   "Turn on Cursor account usage?": "Ligar o uso da conta do Cursor?",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "O Cursor não tem uma API pública de uso. O app lê seu login do Cursor e chama endpoints privados do Cursor, o que, segundo o Cursor, viola os termos e pode fazer sua conta ser banida.",

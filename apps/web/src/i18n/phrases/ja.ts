@@ -553,8 +553,8 @@ export const ja: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "各同期を origin の refs/specwithcode/handoff にプッシュします。未コミットや未追跡のファイルも含みます。移動には不要です。あなたのブランチがプッシュされることはありません。",
   Query: "クエリ",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "このマシンの Cursor のサインイン情報を読み取り、Cursor のプランの上限と履歴を表示します。Cursor には公開の使用量 API がないため、オンにするまではオフのままです。",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "このマシンの Cursor のサインイン情報を読み取り、Cursor のプランの上限と履歴を表示します。既定ではオフです。Cursor には公開の使用量 API がなく、非公開エンドポイントの呼び出しは利用規約違反でアカウント停止につながる可能性があるとしています。",
   "Turn on Cursor account usage?": "Cursor アカウントの使用量をオンにしますか？",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor には公開の使用量 API がありません。アプリはあなたの Cursor のサインイン情報を読み取り、Cursor の非公開エンドポイントを呼び出します。Cursor はこれが利用規約違反であり、アカウント停止につながる可能性があるとしています。",

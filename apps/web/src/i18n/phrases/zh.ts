@@ -538,8 +538,8 @@ export const zh: PhraseCatalog = {
   "Pushes each sync to origin under refs/specwithcode/handoff, including uncommitted and untracked files. Moves don't need it. Your branches are never pushed.":
     "将每次同步推送到 origin 的 refs/specwithcode/handoff 下，包括未提交和未跟踪的文件。迁移不需要它。你的分支永远不会被推送。",
   Query: "查询",
-  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Cursor has no public usage API, so this stays off until you turn it on.":
-    "读取这台机器上的 Cursor 登录，以显示 Cursor 套餐限制和历史。Cursor 没有公开的用量 API，因此在你开启之前保持关闭。",
+  "Show Cursor plan limits and history by reading this machine's Cursor sign-in. Off by default: Cursor has no public usage API and says calling its private endpoints breaks its terms and can get your account banned.":
+    "读取这台机器上的 Cursor 登录，以显示 Cursor 套餐限制和历史。默认关闭：Cursor 没有公开的用量 API，且表示调用其私有接口违反其条款，可能导致你的账户被封禁。",
   "Turn on Cursor account usage?": "开启 Cursor 账户用量？",
   "Cursor has no public usage API. The app reads your Cursor sign-in and calls Cursor's private endpoints, which Cursor says breaks its terms and can get your account banned.":
     "Cursor 没有公开的用量 API。应用会读取你的 Cursor 登录并调用 Cursor 的私有接口，Cursor 表示这违反其条款，可能导致你的账户被封禁。",
