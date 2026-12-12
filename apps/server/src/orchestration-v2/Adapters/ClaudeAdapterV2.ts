@@ -8,6 +8,7 @@ import { stringifyJson } from "../../json.ts";
 import { sha256 } from "../../nodeCrypto.ts";
 import { makeProjectContextHooks } from "../../project/ProjectContextHooks.ts";
 import { makeSubagentLaunchHooks } from "./ClaudeSubagentLaunchHook.ts";
+import { withClaudeSafetyHook } from "./ClaudeSafetyHook.ts";
 import { CLAUDE_SHELL_TOOLS, makeNoShellHooks } from "./ClaudeNoShellHook.ts";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { outageProgress } from "../SubagentSettlement.ts";
@@ -8995,7 +8996,9 @@ export function makeClaudeAdapterV2(
                   turnInput.runtimePolicy.noShell,
                   subagentLaunchHooks(
                     turnInput.threadId,
-                    projectContextHooks.hooks(nativeThreadId, queryOptions.hooks),
+                    withClaudeSafetyHook(
+                      projectContextHooks.hooks(nativeThreadId, queryOptions.hooks),
+                    ),
                     // The run a launch belongs to, for the per-run subagent cap.
                     () => {
                       const turn = Effect.runSync(Ref.get(activeTurn));
