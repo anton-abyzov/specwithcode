@@ -66,6 +66,8 @@ import {
   limitRecommendedChoice,
   recommendedLimitChoice,
 } from "./chat/limitCardChoices";
+import { reviewConstrainedRule } from "@specweave-studio/shared/reviewPolicy";
+import { MONTHLY_QUOTA_NOTICE } from "@specweave-studio/shared/usageLimitReply";
 import { isReviewWork } from "@specweave-studio/shared/dailyContinuation";
 import {
   accountChangeAutoContinues,
@@ -9768,6 +9770,20 @@ function useChatViewActions(
       }),
     [feedbackSubmissions, routeThreadKey, setFeedbackSubmissionsByThreadKey],
   );
+  // The failed run owns its limit even if the person has since picked a different model.
+  const stoppedLimitRun =
+    serverRuntime?.lastErrorClass === "usage_limit"
+      ? serverProjection?.runs.find(
+          (run) => run.id === activeThreadShell?.latestRun?.runId && run.status === "failed",
+        )
+      : undefined;
+  const limitProvider = providerStatuses.find(
+    (provider) => provider.instanceId === stoppedLimitRun?.providerInstanceId,
+  );
+  const changedSinceLimit =
+    stoppedLimitRun != null &&
+    (activeThreadShell?.providerInstanceId !== stoppedLimitRun.providerInstanceId ||
+      activeThreadShell.modelSelection.model !== stoppedLimitRun.modelSelection.model);
   // The provider the stopped thread can continue on: the project's fallback,
   // its default model, or any other ready provider.
   const limitFallbackResolved =
@@ -9782,7 +9798,11 @@ function useChatViewActions(
           currentInstanceId: activeThreadShell.providerInstanceId,
           currentModel: activeThreadShell.modelSelection.model,
           currentOptions: activeThreadShell.modelSelection.options,
-          rule: activeProjectSettings.settings,
+          rule: reviewConstrainedRule(
+            activeProjectSettings.settings,
+            activeThreadShell.routing,
+            providerStatuses,
+          ),
           nowMs: renderNowMs,
           // The worker's own cutoff and review reading: the card never promises
           // a move the server declines (1579).
@@ -9977,6 +9997,8 @@ function useChatViewActions(
     limitFallbackProvider,
     limitFallbackRecommended,
     limitFallbackSelection,
+    limitProvider,
+    changedSinceLimit,
     limitRestart,
     limitRule,
     limitStopped,
@@ -10576,6 +10598,8 @@ export default function ChatView(props: ChatViewProps) {
     limitFallbackProvider,
     limitFallbackRecommended,
     limitFallbackSelection,
+    limitProvider,
+    changedSinceLimit,
     limitRestart,
     limitRule,
     limitStopped,
@@ -10992,19 +11016,16 @@ export default function ChatView(props: ChatViewProps) {
     usageLimitRecoveryBannerItem,
     limitStopped && activeThreadShell?.latestRun
       ? {
-          provider:
-            providerStatuses.find(
-              (provider) => provider.instanceId === activeThreadShell.providerInstanceId,
-            ) ?? null,
-          canCheck: providerStatuses.some(
-            (provider) =>
-              provider.instanceId === activeThreadShell.providerInstanceId &&
-              provider.driver === "codex",
-          ),
+          provider: limitProvider
+            ? { ...limitProvider, displayName: resolveProviderInstanceDisplayName(limitProvider) }
+            : null,
+          estimatedMonthlyReset:
+            serverRuntime?.lastError === MONTHLY_QUOTA_NOTICE &&
+            serverRuntime.usageLimitResetAt != null,
+          canCheck: !changedSinceLimit && limitProvider?.driver === "codex",
           credits: (() => {
-            const provider = providerStatuses.find(
-              (p) => p.instanceId === activeThreadShell.providerInstanceId,
-            );
+            const provider = limitProvider;
+            if (changedSinceLimit) return null;
             if (
               !activeThread ||
               provider?.driver !== "codex" ||
@@ -11022,10 +11043,8 @@ export default function ChatView(props: ChatViewProps) {
           })(),
           creditsExhausted: isApiCreditExhaustedMessage(serverRuntime?.lastError),
           apiCredits: (() => {
-            const current = providerStatuses.find(
-              (p) => p.instanceId === activeThreadShell.providerInstanceId,
-            );
-            if (!activeThread || current === undefined) return null;
+            const current = limitProvider;
+            if (changedSinceLimit || !activeThread || current === undefined) return null;
             const targets = resolveApiCreditSelections({
               providers: providerStatuses,
               current: activeThreadShell.modelSelection,
@@ -11082,7 +11101,9 @@ export default function ChatView(props: ChatViewProps) {
                     limitFallbackProvider.models.find(
                       (model) => model.slug === limitFallbackSelection.model,
                     )?.name ?? limitFallbackSelection.model,
-                  automatic: activeProjectSettings.settings.providerLimitAction === "switch",
+                  automatic:
+                    !changedSinceLimit &&
+                    activeProjectSettings.settings.providerLimitAction === "switch",
                   onContinue: () => continueLimitedOn(limitFallbackSelection),
                 }
               : limitRecommendedChoice(limitFallbackRecommended, providerStatuses, (selection) =>

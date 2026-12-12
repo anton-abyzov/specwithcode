@@ -27,14 +27,18 @@ import { usageLimitReplyFailure } from "./Adapters/acpLimitReply.ts";
 import {
   LIMIT_FALLBACK_MESSAGE_PREFIX,
   makeSweep,
+  providerLimitStep,
   ProviderFallbackEnv,
   unreportedLimitStops,
 } from "./ProviderFallbackWorker.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { fallbackPolicyTestLayer } from "./providerFallbackPolicyTestHelpers.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import { usageLimitHeldInstances } from "./UnopenableHolds.ts";
-import { resolveProviderFallback } from "@specweave-studio/shared/providerFallback";
+import { heldLimitSources, usageLimitHeldInstances } from "./UnopenableHolds.ts";
+import {
+  fallbackSelectionKey,
+  resolveProviderFallback,
+} from "@specweave-studio/shared/providerFallback";
 
 /**
  * The 2026-10-21 incident: the specweave coordinator stopped on Codex's
@@ -124,16 +128,17 @@ function harness(
   records?: (
     filter: { readonly turnItemRunIds?: ReadonlyArray<string | null> | undefined } | undefined,
   ) => unknown,
+  settings: Parameters<typeof fallbackPolicyTestLayer>[0] = {
+    ...DEFAULT_SERVER_SETTINGS,
+    threadModelMode: "model",
+    providerLimitAction: "switch",
+  },
 ) {
   let threads: ReadonlyArray<Thread> = [];
   const dispatched: OrchestrationV2ServerCommand[] = [];
   const deps = Layer.mergeAll(
     Layer.mock(Projects.ProjectService)({ getById: () => Effect.succeed(Option.some(project)) }),
-    fallbackPolicyTestLayer({
-      ...DEFAULT_SERVER_SETTINGS,
-      threadModelMode: "model" as const,
-      providerLimitAction: "switch",
-    }),
+    fallbackPolicyTestLayer(settings),
     Layer.mock(Providers.ProviderRegistry)({
       getProviders: Effect.succeed(providers),
       refreshInstance: () => Effect.succeed([]),
@@ -189,6 +194,123 @@ function harness(
 }
 
 describe("a Copilot quota reply in the fallback chain", () => {
+  it.effect("keeps a Google review on the Review source order after a monthly refusal", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const neon = "gemini-4-neon";
+      const source = withWindow(
+        {
+          ...provider("acpRegistry_github_copilot_2", "acpRegistry", now),
+          iconUrl: copilot.iconUrl!,
+        },
+        neon,
+        1,
+      );
+      const agy = withWindow(provider("antigravity", "antigravity", now), neon, 7);
+      const grok = withWindow(provider("grok", "grok", now), neon, 16);
+      const paid = withWindow(provider("acpRegistry_gemini_cli", "acpRegistry", now), neon, 0);
+      const selection = { instanceId: source.instanceId, model: neon };
+      const failure = usageLimitReplyFailure(COPILOT_QUOTA_REPLY, now)!;
+      const thread = {
+        ...stopped(workerId, source.instanceId, "review", failure.resetAt ?? null, failure.message),
+        modelSelection: selection,
+        routing: {
+          taskClass: "review",
+          confidence: "high",
+          moved: false,
+          tier: null,
+          selection,
+          baseline: { instanceId: claudeId, model: "claude-opus-5-5" },
+          escalation: null,
+          billing: "unknown",
+          reason: "Independent review",
+          signals: [],
+          reviewFamily: "google",
+          decidedAt: source.checkedAt,
+        } as const,
+      };
+      const rule = {
+        ...DEFAULT_SERVER_SETTINGS,
+        threadModelMode: "tracks" as const,
+        providerLimitAction: "switch" as const,
+        adversarialReview: { ...DEFAULT_SERVER_SETTINGS.adversarialReview, reviewers: [selection] },
+      };
+      const options = { resetAttempted: false };
+      const providers = [source, paid, grok, agy, claudeReady];
+      const continuation = (instanceId: string) => ({
+        type: "switch",
+        command: {
+          manualContinuationOfRunId: "review",
+          modelSelection: { instanceId, model: neon },
+        },
+      });
+      const { sweep, setThreads, dispatched } = yield* harness(providers, undefined, rule);
+      setThreads([thread]);
+      yield* sweep();
+      expect(dispatched).toMatchObject([continuation("antigravity").command]);
+      expect((yield* heldLimitSources(now)).has(fallbackSelectionKey(selection))).toBe(true);
+      expect((yield* usageLimitHeldInstances(now)).has(source.instanceId)).toBe(false);
+      expect(
+        providerLimitStep(
+          thread,
+          [source, paid, { ...agy, usageLimits: undefined }, grok],
+          rule,
+          now,
+          options,
+        ),
+      ).toMatchObject(continuation("antigravity"));
+      expect(
+        providerLimitStep(
+          thread,
+          [source, paid, agy],
+          {
+            ...rule,
+            adversarialReview: {
+              ...rule.adversarialReview,
+              reviewers: [{ instanceId: claudeId, model: "claude-opus-5-5" }],
+            },
+          },
+          now,
+          options,
+        ),
+      ).toMatchObject(continuation("antigravity"));
+      expect(
+        providerLimitStep(thread, providers, rule, now, { ...options, parked: true }),
+      ).toBeNull();
+      expect(
+        providerLimitStep(thread, providers, rule, now, {
+          ...options,
+          stoppedRun: {
+            providerInstanceId: agy.instanceId,
+            modelSelection: { ...selection, instanceId: agy.instanceId },
+          },
+        }),
+      ).toBeNull();
+      expect(
+        providerLimitStep(
+          thread,
+          providers,
+          { ...rule, defaultModelProviders: [grok.instanceId] },
+          now,
+          options,
+        ),
+      ).toMatchObject(continuation("grok"));
+      expect(
+        providerLimitStep(thread, providers, rule, now, {
+          ...options,
+          failedTargets: new Set([
+            fallbackSelectionKey({ instanceId: agy.instanceId, model: neon }),
+          ]),
+        }),
+      ).toMatchObject(continuation("grok"));
+      expect(providerLimitStep(thread, [source, paid, claudeReady], rule, now, options)).toBeNull();
+      for (const providerLimitAction of ["ask", "wait"] as const)
+        expect(
+          providerLimitStep(thread, providers, { ...rule, providerLimitAction }, now, options),
+        ).toBeNull();
+    }),
+  );
+
   it.effect("moves on from Copilot to a third provider and keeps others off it", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(now);

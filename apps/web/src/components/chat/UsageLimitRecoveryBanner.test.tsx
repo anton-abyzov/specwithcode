@@ -227,9 +227,35 @@ it("offers to continue the stopped turn with another ready provider", async () =
       </>,
     ),
   );
-  expect(text()).toContain("Continuing with Codex by project rule");
+  expect(text()).toContain("The project will try Codex if available");
 });
 const text = () => (renderer!.toJSON() as unknown as string[] | string).toString();
+it("names the stopped Copilot account and distinguishes a monthly estimate from the next switch", async () => {
+  const item = usageLimitRecoveryBannerItem({
+    ...props,
+    provider: {
+      driver: ProviderDriverKind.make("acpRegistry"),
+      displayName: "Work",
+      acpRegistryAgentId: "github-copilot-cli",
+    },
+    estimatedMonthlyReset: true,
+    recovery: { ...recovery, autoResume: true },
+    fallback: {
+      label: "Antigravity",
+      model: "Gemini 4 Neon",
+      automatic: true,
+      onContinue: vi.fn(),
+    },
+    onChange: vi.fn(),
+  });
+  expect(item.title).toContain("GitHub Copilot · Work");
+  await act(() => {
+    renderer = create(<>{item.description}</>);
+  });
+  expect(text()).toContain("Estimated monthly reset");
+  expect(text()).toContain("Antigravity");
+  expect(text()).not.toContain("continues by itself at the reset");
+});
 it("counts down to a close reset and says the thread waits instead of switching", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(Date.parse("2026-10-10T12:00:00.000Z"));
@@ -249,7 +275,7 @@ it("counts down to a close reset and says the thread waits instead of switching"
   });
   expect(text()).toContain("Resets in 20 min");
   expect(text()).toContain("waits and resumes here instead of switching");
-  expect(text()).not.toContain("Continuing with Codex");
+  expect(text()).not.toContain("will try Codex");
   for (let step = 0; step < 10; step += 1) {
     await act(async () => {
       vi.advanceTimersByTime(30_000);

@@ -12,6 +12,7 @@ import {
   reviewDelegationOrder,
   reviewDelegationTarget,
 } from "./reviewDelegation.ts";
+import { fallbackSelectionKey } from "@specweave-studio/shared/providerFallback";
 import { staleReviewerInstances } from "./reviewerUsageRefresh.ts";
 
 const now = Date.parse("2026-11-13T21:00:00.000Z");
@@ -74,6 +75,26 @@ const base = {
 };
 
 describe("reviewDelegationTarget", () => {
+  it("skips only the refused reviewer source despite a healthy account reading", () => {
+    const model = "gemini-4-neon";
+    const first = sel("copilot_work", model);
+    const other = sel("antigravity", model);
+    const input = {
+      ...base,
+      providers: [
+        claude,
+        provider("copilot_work", "acpRegistry", [model], 3),
+        provider("antigravity", "antigravity", [model], 7),
+      ],
+      reviewers: [first],
+      policy: null,
+    };
+    expect(reviewDelegationTarget(input)).toMatchObject({ selection: first });
+    expect(
+      reviewDelegationTarget({ ...input, heldSelections: new Set([fallbackSelectionKey(first)]) }),
+    ).toMatchObject({ selection: other, skipped: [{ reason: "at its usage limit" }] });
+  });
+
   it("picks another family from the reviewer order, never the author's", () => {
     const decision = reviewDelegationTarget({
       ...base,
@@ -208,6 +229,16 @@ describe("reviewDelegationOrder", () => {
     expect(order.map((entry) => entry.instanceId)).toEqual(["codex"]);
     expect(
       staleReviewerInstances({ providers: input.providers, candidates: order, author, nowMs: now }),
+    ).toEqual(["codex"]);
+    const candidates = reviewDelegationOrder({ ...input, policy: null });
+    expect(
+      staleReviewerInstances({
+        providers: input.providers,
+        candidates,
+        author,
+        nowMs: now,
+        heldSelections: new Set([fallbackSelectionKey(candidates[0]!)]),
+      }),
     ).toEqual(["codex"]);
     // Without a policy the fresh first reviewer ends the pick: nothing is read.
     expect(

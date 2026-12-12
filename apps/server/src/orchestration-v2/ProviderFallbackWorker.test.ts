@@ -2085,6 +2085,8 @@ describe("sweep switch path with a stale fallback read", () => {
         refreshInstance: (id) =>
           Effect.gen(function* () {
             state.refreshed.push(id);
+            // A real usage probe never finishes at the instant the sweep started.
+            yield* TestClock.adjust("1 millis");
             const at = DateTime.toEpochMillis(yield* DateTime.now);
             state.providers = state.providers.map((entry) =>
               entry.instanceId === id ? fresh(at) : entry,

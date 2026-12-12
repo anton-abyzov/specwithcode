@@ -38,7 +38,7 @@ import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailur
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
+import { heldInstances, heldLimitSources } from "../orchestration-v2/UnopenableHolds.ts";
 import { projectCompatibleProviders } from "../project/ProjectProviderCompatibility.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ThreadIncrementProgressService from "../project/ThreadIncrementProgressService.ts";
@@ -314,6 +314,7 @@ const make = Effect.gen(function* () {
       sourceOrder: settings.defaultModelProviders,
       nowMs,
       limitedInstanceIds: yield* limitedInstances(nowMs),
+      heldSelections: yield* heldLimitSources(nowMs),
     });
     const skipped: ReadonlyArray<AdversarialReviewSkip> = resolution.skipped;
     if (resolution.reviewer === null) {

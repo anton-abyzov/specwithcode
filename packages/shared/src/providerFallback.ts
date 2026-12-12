@@ -1064,7 +1064,18 @@ function resolveProviderFallbackPass(input: {
         allow(entry.selection),
     )?.selection;
   if (input.rule.threadModelMode === "tracks") {
-    if (input.currentModel !== undefined) {
+    // A review row already includes its same-model alternatives in Sources
+    // order, then the maker's harness. A generic account search here used
+    // registry order instead and lost the row's effort.
+    // A caller can also pin a reviewer outside the track. Keep looking
+    // for that model on other subscriptions before changing models.
+    const reviewers = input.rule.adversarialReview?.reviewers ?? [];
+    const currentModel = input.currentModel;
+    const onReviewTrack =
+      input.review === true &&
+      currentModel !== undefined &&
+      reviewers.some((row) => isSameModel({ slug: row.model }, { slug: currentModel }));
+    if (!onReviewTrack && input.currentModel !== undefined) {
       const same = resolveSameModelElsewhere({
         providers: input.providers,
         current: {
@@ -1083,7 +1094,6 @@ function resolveProviderFallbackPass(input: {
       if (same !== null) return same;
     }
     if (input.review === true) {
-      const reviewers = input.rule.adversarialReview?.reviewers ?? [];
       const explicitlyNamed = namedReviewSourceKeys(reviewers, input.providers);
       const order = reviewerChain({
         providers: input.providers,
@@ -1095,6 +1105,7 @@ function resolveProviderFallbackPass(input: {
         const provider = input.providers.find((item) => item.instanceId === selection.instanceId);
         return (
           provider !== undefined &&
+          !isPaidModelOn(provider, selection.model) &&
           (explicitlyNamed.has(fallbackSelectionKey(selection)) ||
             !isHeldSource(provider, selection.model))
         );
