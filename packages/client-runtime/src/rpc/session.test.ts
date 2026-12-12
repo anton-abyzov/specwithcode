@@ -295,7 +295,11 @@ describe("RpcSessionFactory", () => {
       const socket = yield* awaitSocket(sockets);
 
       expect(socket.url).toBe(PREPARED.socketUrl);
+      const opening = yield* Effect.forkChild(session.opened!);
+      expect(opening.pollUnsafe()).toBeUndefined();
       socket.open();
+      yield* Fiber.join(opening);
+      expect(readyFiber.pollUnsafe()).toBeUndefined();
       yield* completeInitialConfig(socket);
       yield* Fiber.join(readyFiber);
 
