@@ -3902,11 +3902,13 @@ const inferredWebSocketLayer = Layer.unwrap(
               Layer.provide(AgentSessionScanner.layer),
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-              // One server-lifetime service means clients share the same PR caches, and a WS
-              // mutation invalidates the HTTP diff cache that every client reads from.
-              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
-              // WS handlers are built per connection, outside the server route layer.
-              Layer.provide(Layer.succeed(SnapshotService.SnapshotService, snapshots)),
+              // Share server-lifetime services across connections in one of pipe's 20 steps.
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PullRequestService.PullRequestService, pullRequests),
+                  Layer.succeed(SnapshotService.SnapshotService, snapshots),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
