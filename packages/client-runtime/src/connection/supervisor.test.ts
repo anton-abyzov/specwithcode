@@ -875,6 +875,58 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("keeps an open relay waiting for delayed config on reconnect", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepare: (_, target) => Effect.succeed({ ...PREPARED_CONNECTION, target }),
+        ready: (attempt) => (attempt === 2 ? Effect.sleep("38 seconds") : Effect.void),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(
+        {
+          ...RELAY_ENTRY,
+          alternateRoutes: [LAN_ROUTE],
+        },
+        { initiallyDesired: true },
+      ).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* harness.closeLatestSession();
+      yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+      yield* TestClock.adjust("34 seconds");
+      expect((yield* SubscriptionRef.get(supervisor.state)).stage).toBe("synchronizing");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+      yield* TestClock.adjust("7 seconds");
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "connected",
+        lostAt: null,
+        lastFailure: null,
+      });
+      expect(yield* Ref.get(harness.sessionCount)).toBe(2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("bounds the extra wait for an open relay that never sends config", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepare: (_, target) => Effect.succeed({ ...PREPARED_CONNECTION, target }),
+        ready: () => Effect.never,
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(supervisor.state, (state) => state.stage === "synchronizing");
+      yield* TestClock.adjust("44 seconds");
+      expect(yield* Ref.get(harness.releaseCount)).toBe(0);
+      yield* TestClock.adjust("1 second");
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "backoff",
+        lastFailure: { reason: "timeout" },
+      });
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("retries when a session never becomes ready", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({

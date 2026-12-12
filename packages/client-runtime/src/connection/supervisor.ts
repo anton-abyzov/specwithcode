@@ -979,7 +979,25 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             ),
           Duration.zero,
         ),
-      ).pipe(Effect.as<EstablishmentEvent>({ _tag: "TimedOut" })),
+      ).pipe(
+        Effect.andThen(
+          Effect.gen(function* () {
+            // A busy relay peer can take the whole setup budget to send its
+            // first config. Give an already open socket one more window instead
+            // of restarting the subscription. Only session.ready admits the peer.
+            const current = yield* SubscriptionRef.get(state);
+            const route = yield* SubscriptionRef.get(prepared);
+            if (
+              current.stage === "synchronizing" &&
+              Option.isSome(route) &&
+              route.value.target._tag === "RelayConnectionTarget"
+            ) {
+              yield* Effect.sleep("30 seconds");
+            }
+          }),
+        ),
+        Effect.as<EstablishmentEvent>({ _tag: "TimedOut" }),
+      ),
     ]);
 
     if (establishment._tag === "Interrupted") {
