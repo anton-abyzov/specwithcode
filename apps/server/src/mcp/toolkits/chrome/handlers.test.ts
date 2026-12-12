@@ -1,3 +1,5 @@
+import { vi } from "vite-plus/test";
+import { BrowserRelayError } from "../../../browserExtension/relayHub.ts";
 import * as TestClock from "effect/testing/TestClock";
 // @effect-diagnostics globalDate:off -- drives the chrome_* handlers with a fake extension and a fake fleet.
 import { TeamRules, teamRulesOf } from "../../../teamRules/TeamRules.ts";
@@ -884,3 +886,42 @@ describe("payment actions", () => {
     }),
   );
 });
+
+it.effect(
+  "holds remote page failures before fleet error mapping and preserves tab and access errors",
+  () =>
+    Effect.gen(function* () {
+      for (const code of [
+        "page_error",
+        "timeout",
+        "tab_not_found",
+        "not_connected",
+        "needs_approval",
+      ] as const) {
+        const cards = cardThreads();
+        const b = machineB();
+        const a = machineA(b, false, cards.layer);
+        yield* a.call(code, "chrome_open", { url: "https://shop.test/" });
+        const probe = vi
+          .spyOn(ChromeTools.prototype, "evaluateExpression")
+          .mockRejectedValueOnce(new BrowserRelayError(code, "fixture failure"));
+        try {
+          const result = yield* a.exit(code, "chrome_click", { ref: "e1" });
+          expect(Exit.isFailure(result)).toBe(true);
+          expect(probe).toHaveBeenCalledOnce();
+          expect(clicksOf(b.chrome)).toBe(0);
+          expect(b.calls.at(-1)!.arguments.action).toBe("chrome_evaluate");
+          if (code === "page_error" || code === "timeout") {
+            expect(cards.recorded).toHaveLength(1);
+            expect(cards.recorded[0]!.requestId).toMatch(/^payment:/);
+            expect(cards.recorded[0]!.questions[0]!.question).toContain("could not read");
+          } else {
+            expect(cards.recorded).toHaveLength(0);
+            expect(JSON.stringify(result)).toContain("fixture failure");
+          }
+        } finally {
+          probe.mockRestore();
+        }
+      }
+    }),
+);
