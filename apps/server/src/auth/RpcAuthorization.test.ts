@@ -177,6 +177,9 @@ describe("RPC authorization scopes", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.artifactSnapshotsList)).toBe(
       AuthFilesystemReadScope,
     );
+    expect(requiredScopeForRpcMethod(WS_METHODS.artifactSnapshotsOpen)).toBe(
+      AuthFilesystemReadScope,
+    );
     expect(requiredScopeForRpcMethod(WS_METHODS.artifactSnapshotsRead)).toBe(
       AuthFilesystemReadScope,
     );

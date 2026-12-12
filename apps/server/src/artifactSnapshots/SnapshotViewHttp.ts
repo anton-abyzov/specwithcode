@@ -48,6 +48,8 @@ const refusal = (status: number) =>
   HttpServerResponse.text(status === 403 ? "Open the snapshot viewer." : "Snapshot unavailable.", {
     status,
     headers: {
+      ...(status === 405 ? { allow: "GET" } : {}),
+      "x-content-type-options": "nosniff",
       "cache-control": "private, no-store",
       vary: "Sec-Fetch-Dest",
       "referrer-policy": "no-referrer",
@@ -89,6 +91,7 @@ export const layer = Layer.unwrap(
             {
               status: 302,
               headers: {
+                "x-content-type-options": "nosniff",
                 "cache-control": "private, no-store",
                 vary: "Sec-Fetch-Dest",
                 "referrer-policy": "no-referrer",

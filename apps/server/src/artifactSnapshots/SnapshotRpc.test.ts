@@ -129,6 +129,7 @@ describe("artifact snapshot RPCs (1747 AC-03)", () => {
   );
 
   it.effect.each([
+    { name: "an MCP agent", answeredBy: sessionOf({ subject: "mcp-client" }) },
     { name: "the command line", answeredBy: sessionOf({ subject: "local-cli-owner" }) },
     {
       name: "the app's session arriving from elsewhere",

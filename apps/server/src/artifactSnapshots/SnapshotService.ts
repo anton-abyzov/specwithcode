@@ -79,6 +79,8 @@ export const replaceHomePaths = (
     spellings.add(forward);
     spellings.add(encodeURI(forward));
     spellings.add(encodeURI(trimmed));
+    spellings.add(encodeURIComponent(trimmed));
+    spellings.add(encodeURIComponent(forward));
     if (trimmed.includes("\\")) spellings.add(trimmed.replaceAll("\\", "\\\\"));
   }
   let replaced = 0;
@@ -86,7 +88,8 @@ export const replaceHomePaths = (
   // Longest first, so an escaped spelling is not cut by its shorter form.
   for (const spelling of [...spellings].toSorted((a, b) => b.length - a.length)) {
     const escaped = spelling.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    result = result.replace(new RegExp(`${escaped}(?![A-Za-z0-9._-])`, "g"), () => {
+    const flags = /^[a-z](?:%3a|:)/i.test(spelling) || /%2f/i.test(spelling) ? "gi" : "g";
+    result = result.replace(new RegExp(`${escaped}(?![A-Za-z0-9._-])`, flags), () => {
       replaced += 1;
       return "~";
     });

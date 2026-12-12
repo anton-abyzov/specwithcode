@@ -109,6 +109,15 @@ const storedPage = (state: ServerConfig.ServerConfig["Service"], id: string) =>
   });
 
 describe("SnapshotService", () => {
+  it("removes fully encoded home paths and Windows drive variants", () => {
+    expect(
+      SnapshotService.replaceHomePaths(
+        "%2FUsers%2FAnn%20Lee%2Fpic c:\\Users\\Ann\\pic c%3a%5cUsers%5cAnn%5cpic",
+        ["/Users/Ann Lee", "C:\\Users\\Ann"],
+      ),
+    ).toEqual({ html: "~%2Fpic ~\\pic ~%5cpic", replaced: 3 });
+  });
+
   it("scrubs encoded and forward-slash home paths before storage", () => {
     expect(
       SnapshotService.replaceHomePaths("file:///Users/Ann%20Lee/a file:///C:/Users/Ann%20Lee/b", [
