@@ -256,6 +256,25 @@ it("names the stopped Copilot account and distinguishes a monthly estimate from 
   expect(text()).toContain("Antigravity");
   expect(text()).not.toContain("continues by itself at the reset");
 });
+it("keeps the reset visible without suggesting a return after a manual pick", async () => {
+  const item = usageLimitRecoveryBannerItem({
+    ...props,
+    changedSinceLimit: true,
+    recovery: { ...recovery, autoResume: true },
+    estimatedMonthlyReset: true,
+    waiting: true,
+    fallback: { label: "Work", model: "Gemini 4 Neon", automatic: true, onContinue: vi.fn() },
+    onChange: vi.fn(),
+  });
+  await act(() => {
+    renderer = create(<>{item.description}</>);
+  });
+  expect(text()).toContain("Estimated monthly reset");
+  expect(text()).not.toMatch(/waits and resumes|continues by itself|will try/);
+  await act(() => renderer!.update(<>{item.actions}</>));
+  expect(rendered()).not.toContain("Continue with Work");
+});
+
 it("counts down to a close reset and says the thread waits instead of switching", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(Date.parse("2026-10-10T12:00:00.000Z"));

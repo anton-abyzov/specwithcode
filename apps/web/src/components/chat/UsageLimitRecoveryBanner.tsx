@@ -67,6 +67,8 @@ type RecoveryProps = {
   /** Whose limit stopped the turn. */
   provider?: BannerProvider | null;
   estimatedMonthlyReset?: boolean;
+  /** The person already picked a new account or model after this stop. */
+  changedSinceLimit?: boolean;
   canCheck?: boolean;
   credits?: CreditRecoveryProps | null;
   /** API accounts the stopped turn can continue on, or the way to add one. */
@@ -280,8 +282,12 @@ export function usageLimitRecoveryBannerItem(props: RecoveryProps): ComposerBann
     : props.credits
       ? t("limit.title.included")
       : t("limit.title.usage");
+  const fallback = props.changedSinceLimit ? null : props.fallback;
   const autoContinuing =
-    recovery?.runId === runId && recovery.resetAt === resetAt && recovery.autoResume;
+    !props.changedSinceLimit &&
+    recovery?.runId === runId &&
+    recovery.resetAt === resetAt &&
+    recovery.autoResume;
   return {
     id: `usage-limit-recovery:${runId}`,
     variant: "warning",
@@ -294,13 +300,13 @@ export function usageLimitRecoveryBannerItem(props: RecoveryProps): ComposerBann
       <ResetCountdown
         resetAt={resetAt}
         estimatedMonthlyReset={props.estimatedMonthlyReset}
-        waiting={props.waiting === true}
+        waiting={!props.changedSinceLimit && props.waiting === true}
         autoContinuing={autoContinuing}
-        automaticLabel={props.fallback?.automatic ? props.fallback.label : null}
+        automaticLabel={fallback?.automatic ? fallback.label : null}
       />
     ),
     // The auto-continue checkbox always shows; without a reset time it says why it is off.
-    actions: <RecoveryActions key={`${runId}:${resetAt}`} {...props} />,
+    actions: <RecoveryActions key={`${runId}:${resetAt}`} {...props} fallback={fallback ?? null} />,
     // Up to four buttons plus a status line: beside the title they squeezed it to 0 px.
     actionsLayout: "wrap-below",
   };

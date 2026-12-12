@@ -55,14 +55,6 @@ export function lockedRule<R extends ProviderFallbackRule>(
   const lock = lockOf(routing);
   const authorFamily = lock === null ? routing?.reviewAuthorFamily : undefined;
   if (lock === null && authorFamily === undefined) return constrained;
-  const authorModels =
-    authorFamily === undefined
-      ? []
-      : providers.flatMap((provider) =>
-          provider.models
-            .map((model) => ({ instanceId: provider.instanceId, model: model.slug }))
-            .filter((selection) => selectionFamily(providers, selection) === authorFamily),
-        );
   const named = [
     rule.providerLimitFallbackModelSelection,
     rule.defaultModelSelection,
@@ -77,11 +69,7 @@ export function lockedRule<R extends ProviderFallbackRule>(
   );
   return {
     ...constrained,
-    providerLimitExcludedModels: [
-      ...(constrained.providerLimitExcludedModels ?? []),
-      ...authorModels,
-      ...named,
-    ],
+    providerLimitExcludedModels: [...(constrained.providerLimitExcludedModels ?? []), ...named],
   };
 }
 

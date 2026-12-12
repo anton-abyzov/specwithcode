@@ -9770,13 +9770,14 @@ function useChatViewActions(
       }),
     [feedbackSubmissions, routeThreadKey, setFeedbackSubmissionsByThreadKey],
   );
+  const limitStopped =
+    serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit";
   // The failed run owns its limit even if the person has since picked a different model.
-  const stoppedLimitRun =
-    serverRuntime?.lastErrorClass === "usage_limit"
-      ? serverProjection?.runs.find(
-          (run) => run.id === activeThreadShell?.latestRun?.runId && run.status === "failed",
-        )
-      : undefined;
+  const stoppedLimitRun = limitStopped
+    ? serverProjection?.runs.find(
+        (run) => run.id === activeThreadShell?.latestRun?.runId && run.status === "failed",
+      )
+    : undefined;
   const limitProvider = providerStatuses.find(
     (provider) => provider.instanceId === stoppedLimitRun?.providerInstanceId,
   );
@@ -9784,25 +9785,30 @@ function useChatViewActions(
     stoppedLimitRun != null &&
     (activeThreadShell?.providerInstanceId !== stoppedLimitRun.providerInstanceId ||
       activeThreadShell.modelSelection.model !== stoppedLimitRun.modelSelection.model);
+  const limitSource = stoppedLimitRun ?? activeThreadShell;
+  const recoveryRule = limitStopped
+    ? reviewConstrainedRule(
+        activeProjectSettings.settings,
+        activeThreadShell?.routing,
+        providerStatuses,
+      )
+    : activeProjectSettings.settings;
   // The provider the stopped thread can continue on: the project's fallback,
   // its default model, or any other ready provider.
   const limitFallbackResolved =
-    serverRuntime?.status === "failed" &&
-    serverRuntime.lastErrorClass === "usage_limit" &&
+    limitStopped &&
     activeThreadShell &&
+    limitSource &&
     resumableRunId !== null &&
     supportsProviderSwitchingViaHandoff &&
+    !changedSinceLimit &&
     activeProjectSettings.settings.providerLimitAction !== "wait"
       ? resolveProviderFallback({
           providers: providerStatuses,
-          currentInstanceId: activeThreadShell.providerInstanceId,
-          currentModel: activeThreadShell.modelSelection.model,
-          currentOptions: activeThreadShell.modelSelection.options,
-          rule: reviewConstrainedRule(
-            activeProjectSettings.settings,
-            activeThreadShell.routing,
-            providerStatuses,
-          ),
+          currentInstanceId: limitSource.providerInstanceId,
+          currentModel: limitSource.modelSelection.model,
+          currentOptions: limitSource.modelSelection.options,
+          rule: recoveryRule,
           nowMs: renderNowMs,
           // The worker's own cutoff and review reading: the card never promises
           // a move the server declines (1579).
@@ -9830,25 +9836,25 @@ function useChatViewActions(
   // usage was not read: the start's own admission check still applies.
   // A Complex thread on Tracks lists the Daily track too (1579).
   const limitFallbackOrder =
-    serverRuntime?.status === "failed" &&
-    serverRuntime.lastErrorClass === "usage_limit" &&
+    limitStopped &&
     activeThreadShell &&
+    limitSource &&
     resumableRunId !== null &&
     supportsProviderSwitchingViaHandoff
       ? limitCardOrder({
           providers: providerStatuses,
-          currentInstanceId: activeThreadShell.providerInstanceId,
-          currentModel: activeThreadShell.modelSelection.model,
+          currentInstanceId: limitSource.providerInstanceId,
+          currentModel: limitSource.modelSelection.model,
           lane: activeThreadShell.routing?.lane,
           review: isReviewWork(activeThreadShell),
-          rule: activeProjectSettings.settings,
+          rule: recoveryRule,
           nowMs: renderNowMs,
           belowPercent: 100,
         })
       : [];
   // With no automatic fallback the card still preselects one: never a silent wait (1579).
   const limitFallbackRecommended =
-    limitFallbackSelection === null
+    limitFallbackSelection === null && !changedSinceLimit
       ? (recommendedLimitChoice(limitFallbackOrder, canSelectManualFallback, {
           providers: providerStatuses,
           review: activeThreadShell != null && isReviewWork(activeThreadShell),
@@ -9872,8 +9878,6 @@ function useChatViewActions(
         })
       : null;
   const limitRule = activeProjectSettings.settings;
-  const limitStopped =
-    serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit";
   // The reset is within the project's wait and the rule would otherwise act by
   // itself: the server holds the switch and resumes the thread at the reset.
   const limitWaiting =
@@ -10982,6 +10986,9 @@ export default function ChatView(props: ChatViewProps) {
       const primary = limitFallbackSelection ?? limitFallbackRecommended;
       if (
         entry.unavailable === "current" ||
+        (changedSinceLimit &&
+          entry.selection.instanceId === activeThreadShell?.providerInstanceId &&
+          entry.selection.model === activeThreadShell?.modelSelection.model) ||
         (primary !== null &&
           entry.selection.instanceId === primary.instanceId &&
           entry.selection.model === primary.model)
@@ -11019,6 +11026,7 @@ export default function ChatView(props: ChatViewProps) {
           provider: limitProvider
             ? { ...limitProvider, displayName: resolveProviderInstanceDisplayName(limitProvider) }
             : null,
+          changedSinceLimit,
           estimatedMonthlyReset:
             serverRuntime?.lastError === MONTHLY_QUOTA_NOTICE &&
             serverRuntime.usageLimitResetAt != null,
@@ -11101,9 +11109,7 @@ export default function ChatView(props: ChatViewProps) {
                     limitFallbackProvider.models.find(
                       (model) => model.slug === limitFallbackSelection.model,
                     )?.name ?? limitFallbackSelection.model,
-                  automatic:
-                    !changedSinceLimit &&
-                    activeProjectSettings.settings.providerLimitAction === "switch",
+                  automatic: activeProjectSettings.settings.providerLimitAction === "switch",
                   onContinue: () => continueLimitedOn(limitFallbackSelection),
                 }
               : limitRecommendedChoice(limitFallbackRecommended, providerStatuses, (selection) =>

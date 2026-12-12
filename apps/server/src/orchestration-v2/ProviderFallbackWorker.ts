@@ -2272,20 +2272,21 @@ export const makeSweep = Effect.gen(function* () {
       };
       // A parked chain moves to no other machine by itself either: its card's
       // "Continue on" is the one way on (1460 D-04).
+      const handoffAt = DateTime.toEpochMillis(yield* DateTime.now);
       const trigger =
         options.parked && stoppedOnLimit(thread)
           ? null
-          : triggerFor(thread, providersFor(thread), resolved, step?.type ?? null, now);
+          : triggerFor(thread, providersFor(thread), resolved, step?.type ?? null, handoffAt);
       // Asked before each target. A Stop made during the fleet probe or an
       // earlier attempt holds the move: no orchestrator check sits behind it,
       // so it reads afresh, and an unread Stop holds too.
       const admitHandoff = withCurrentPolicy(thread, (current, rule, currentProject) =>
         Effect.gen(function* () {
           if (yield* stopHoldsThread(current, true)) return false;
-          const at = DateTime.toEpochMillis(yield* DateTime.now);
           // The sign-ins are read again too: one that reset here while a machine
           // answered keeps the thread (1390 AC-37).
           yield* rereadProviders;
+          const at = DateTime.toEpochMillis(yield* DateTime.now);
           const own = teamRulesFilterProviders(
             yield* teamRulesForFolder(current.worktreePath ?? currentProject.workspaceRoot),
             providersFor(current, currentProject),
@@ -2322,7 +2323,7 @@ export const makeSweep = Effect.gen(function* () {
           trigger,
           providers: providersFor(thread),
           projectTitle: project.title,
-          nowMs: now,
+          nowMs: handoffAt,
           admit: admitHandoff,
         })) === "handled"
       )

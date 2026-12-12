@@ -258,6 +258,33 @@ describe("a Copilot quota reply in the fallback chain", () => {
       setThreads([thread]);
       yield* sweep();
       expect(dispatched).toMatchObject([continuation("antigravity").command]);
+      // Built-in rows are expanded from the catalog, even with no saved rows.
+      const withReviewers = (reviewers: typeof rule.adversarialReview.reviewers) => ({
+        ...rule,
+        adversarialReview: { ...rule.adversarialReview, reviewers },
+      });
+      expect(providerLimitStep(thread, providers, withReviewers([]), now, options)).toMatchObject(
+        continuation("antigravity"),
+      );
+      // An earlier row has recovered, but an alternate for the running model
+      // still comes first. This review excludes only the author's family.
+      const { reviewFamily: _lock, ...routing } = thread.routing;
+      const unlocked = {
+        ...thread,
+        routing: { ...routing, baseline: astra, reviewAuthorFamily: "openai" as const },
+      };
+      expect(
+        providerLimitStep(unlocked, providers, withReviewers([author, selection]), now, options),
+      ).toMatchObject(continuation("antigravity"));
+      expect(
+        providerLimitStep(
+          unlocked,
+          [source, ...outsideFamily],
+          withReviewers([author, selection]),
+          now,
+          options,
+        ),
+      ).toMatchObject({ command: { modelSelection: author } });
       expect((yield* heldLimitSources(now)).has(fallbackSelectionKey(selection))).toBe(true);
       expect((yield* usageLimitHeldInstances(now)).has(source.instanceId)).toBe(false);
       expect(
