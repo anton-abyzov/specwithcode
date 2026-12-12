@@ -28,8 +28,9 @@ import {
 import { HostProcessEnvironment } from "@specweave-studio/shared/hostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@specweave-studio/shared/nodeRuntime";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous error mapper checks whether a spawn ENOENT came from a missing cwd.
-import { existsSync } from "node:fs";
+import * as NodeFS from "node:fs";
 
+import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -247,7 +248,7 @@ function acpRegistryMissingCommand(
   cwd: string | undefined,
 ): EffectAcpErrors.AcpError {
   if (!isAcpSpawnError(error) || !isCommandMissingCause(error.cause)) return error;
-  if (cwd !== undefined && !existsSync(cwd)) return error;
+  if (cwd !== undefined && !NodeFS.existsSync(cwd)) return error;
   return new EffectAcpErrors.AcpSpawnError({
     ...(error.command === undefined ? {} : { command: error.command }),
     cause: new ProviderSetupError({
@@ -404,7 +405,7 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
           catch: (cause) => new EffectAcpErrors.AcpSpawnError({ command: spawn.command, cause }),
         });
         spawn = withDisabledMcpServers(spawn, Object.keys(failures));
-        const since = Date.now();
+        const since = yield* Clock.currentTimeMillis;
         // Registered before the child scope so its process has closed and flushed the log.
         yield* Effect.addFinalizer(() =>
           Effect.promise(async () => {

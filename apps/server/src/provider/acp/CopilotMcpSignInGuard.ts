@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Copilot owns these machine-local config and process logs.
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
-import { randomUUID } from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeCrypto from "node:crypto";
 import { redactDiagnosticText } from "@specweave-studio/shared/crashReport";
 import type { AcpRegistrySettings } from "@specweave-studio/contracts";
 import { COPILOT_USAGE_AGENT_ID, resolveCopilotHome } from "../copilotUsageLimits.ts";
@@ -13,9 +13,9 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 export function copilotHome(env: NodeJS.ProcessEnv, cwd: string) {
-  return path.resolve(
+  return NodePath.resolve(
     cwd,
-    resolveCopilotHome({ instanceEnvironment: {}, processEnvironment: env }, path),
+    resolveCopilotHome({ instanceEnvironment: {}, processEnvironment: env }, NodePath),
   );
 }
 
@@ -23,7 +23,7 @@ export function isCopilotStart(settings: AcpRegistrySettings, resolved: Resolved
   return (
     resolved.agent?.id === COPILOT_USAGE_AGENT_ID ||
     (settings.source === "local"
-      ? /^copilot(?:\.(?:exe|cmd|bat))?$/iu.test(path.basename(settings.commandPath))
+      ? /^copilot(?:\.(?:exe|cmd|bat))?$/iu.test(NodePath.basename(settings.commandPath))
       : settings.agentId === COPILOT_USAGE_AGENT_ID)
   );
 }
@@ -31,12 +31,12 @@ export function isCopilotStart(settings: AcpRegistrySettings, resolved: Resolved
 export async function copilotRemoteMcpServerNames(home: string, cwd: string): Promise<string[]> {
   const names = new Set<string>();
   for (const file of [
-    path.join(home, "mcp-config.json"),
-    path.join(cwd, ".mcp.json"),
-    path.join(cwd, ".github", "mcp.json"),
+    NodePath.join(home, "mcp-config.json"),
+    NodePath.join(cwd, ".mcp.json"),
+    NodePath.join(cwd, ".github", "mcp.json"),
   ]) {
     try {
-      const config: unknown = JSON.parse(await fs.readFile(file, "utf8"));
+      const config: unknown = JSON.parse(await NodeFSP.readFile(file, "utf8"));
       if (!object(config)) continue;
       const servers = config.mcpServers ?? config.servers;
       if (!object(servers)) continue;
@@ -107,20 +107,20 @@ export async function readCopilotSessionSignInFailures(
   sessionId: string,
   since: number,
 ): Promise<Failures> {
-  const logs = path.join(home, "logs");
+  const logs = NodePath.join(home, "logs");
   const result: Failures = Object.create(null);
   if (!sessionId) return result;
   const session = new RegExp(
     "(?<![\\w-])" + sessionId.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "(?![\\w-])",
     "u",
   );
-  for (const file of await fs.readdir(logs, { withFileTypes: true }).catch(() => [])) {
+  for (const file of await NodeFSP.readdir(logs, { withFileTypes: true }).catch(() => [])) {
     if (!file.isFile() || !/^process-.*\.log$/u.test(file.name)) continue;
-    const filename = path.join(logs, file.name);
+    const filename = NodePath.join(logs, file.name);
     try {
-      const stat = await fs.stat(filename);
+      const stat = await NodeFSP.stat(filename);
       if (stat.mtimeMs < since || (stat.birthtimeMs > 0 && stat.birthtimeMs < since - 2)) continue;
-      const handle = await fs.open(filename);
+      const handle = await NodeFSP.open(filename);
       const found: Failures = Object.create(null);
       let matches = false;
       try {
@@ -154,10 +154,10 @@ export async function readCopilotSessionSignInFailures(
   return result;
 }
 
-const stateFile = (dir: string) => path.join(dir, "copilot-mcp-sign-in.json");
+const stateFile = (dir: string) => NodePath.join(dir, "copilot-mcp-sign-in.json");
 async function readState(dir: string): Promise<Record<string, Failures>> {
   try {
-    const value: unknown = JSON.parse(await fs.readFile(stateFile(dir), "utf8"));
+    const value: unknown = JSON.parse(await NodeFSP.readFile(stateFile(dir), "utf8"));
     if (!object(value)) throw new Error("Invalid Copilot sign-in records");
     const state: Record<string, Failures> = Object.create(null);
     for (const [home, entries] of Object.entries(value)) {
@@ -191,13 +191,13 @@ export function updateCopilotFailures(dir: string, home: string, change: Failure
         if (!rows[name] || rows[name].failedAt <= row.failedAt) rows[name] = row;
       }
     if (!Object.keys(rows).length) delete state[home];
-    const tmp = stateFile(dir) + "." + randomUUID();
-    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    const tmp = stateFile(dir) + "." + NodeCrypto.randomUUID();
+    await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
     try {
-      await fs.writeFile(tmp, JSON.stringify(state), { mode: 0o600, flag: "wx" });
-      await fs.rename(tmp, stateFile(dir));
+      await NodeFSP.writeFile(tmp, JSON.stringify(state), { mode: 0o600, flag: "wx" });
+      await NodeFSP.rename(tmp, stateFile(dir));
     } finally {
-      await fs.rm(tmp, { force: true });
+      await NodeFSP.rm(tmp, { force: true });
     }
   });
   pending = next.catch(() => {});

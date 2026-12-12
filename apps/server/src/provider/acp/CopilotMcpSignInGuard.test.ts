@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - isolated Copilot fixtures.
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
-import * as os from "node:os";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeOS from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   copilotRemoteMcpServerNames,
@@ -14,15 +14,15 @@ import {
 describe("Copilot MCP sign-in guard", () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await fs.mkdtemp(path.join(os.tmpdir(), "copilot-mcp-"));
+    dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "copilot-mcp-"));
   });
   afterEach(async () => {
-    await fs.rm(dir, { recursive: true, force: true });
+    await NodeFSP.rm(dir, { recursive: true, force: true });
   });
   it("discovers remote names across malformed and valid configs and skips Authorization headers", async () => {
-    await fs.mkdir(path.join(dir, ".github"));
-    await fs.writeFile(
-      path.join(dir, "mcp-config.json"),
+    await NodeFSP.mkdir(NodePath.join(dir, ".github"));
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "mcp-config.json"),
       JSON.stringify({
         mcpServers: {
           one: { type: "http" },
@@ -31,9 +31,9 @@ describe("Copilot MCP sign-in guard", () => {
         },
       }),
     );
-    await fs.writeFile(path.join(dir, ".mcp.json"), "{");
-    await fs.writeFile(
-      path.join(dir, ".github/mcp.json"),
+    await NodeFSP.writeFile(NodePath.join(dir, ".mcp.json"), "{");
+    await NodeFSP.writeFile(
+      NodePath.join(dir, ".github/mcp.json"),
       JSON.stringify({ mcpServers: { one: { type: "sse" }, two: { url: "url" } } }),
     );
     expect(await copilotRemoteMcpServerNames(dir, dir)).toEqual(["one", "two"]);
@@ -48,19 +48,19 @@ describe("Copilot MCP sign-in guard", () => {
     ]);
   });
   it("records all three errors only from the matching process log and keeps the reason on one line", async () => {
-    const logs = path.join(dir, "logs");
-    await fs.mkdir(logs);
+    const logs = NodePath.join(dir, "logs");
+    await NodeFSP.mkdir(logs);
     const lines = [
       "MCP OAuth login did not complete",
       "could not start MCP OAuth login",
       "MCP OAuth authorization failed",
     ].map((msg, i) => msg + " " + JSON.stringify({ server_name: "server" + i, error: "one\ntwo" }));
-    await fs.writeFile(
-      path.join(logs, "process-1.log"),
+    await NodeFSP.writeFile(
+      NodePath.join(logs, "process-1.log"),
       ["sessionId=session-1", ...lines].join("\n"),
     );
-    await fs.writeFile(
-      path.join(logs, "process-2.log"),
+    await NodeFSP.writeFile(
+      NodePath.join(logs, "process-2.log"),
       "sessionId=session-10\n" + lines[0]!.replace("server0", "other"),
     );
     const failures = await readCopilotSessionSignInFailures(dir, "session-1", 0);
