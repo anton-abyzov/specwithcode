@@ -181,22 +181,16 @@ export const make = Effect.gen(function* () {
     {
       readonly projectId: ProjectId;
       readonly linkedAt: ReadonlyMap<ThreadId, string>;
-      readonly generation: number | undefined;
       readonly delayMs: number;
       readonly retryAt: number;
     }
   >();
 
   const isDue = (key: string, entries: ReadonlyArray<LinkEntry>, nowMs: number): boolean => {
+    if (requested.has(key)) return true;
     const missing = missingSummaries.get(key);
-    // A failed request stays queued. Only a newer refresh bypasses this delay.
-    if (
-      missing !== undefined &&
-      missing.generation === requested.get(key) &&
-      nowMs < missing.retryAt
-    )
-      return false;
-    if (requested.has(key) || retryStacks.has(key)) return true;
+    if (missing !== undefined && nowMs < missing.retryAt) return false;
+    if (retryStacks.has(key)) return true;
     if (entries.some((entry) => entry.link.snapshot === null)) return true;
     if (entries.every((entry) => entry.link.snapshot?.state === "merged")) return false;
     if (entries.some((entry) => entry.link.snapshot?.state === "open" && isUnsettled(entry.thread)))
@@ -317,6 +311,9 @@ export const make = Effect.gen(function* () {
               missingSummaries.delete(key);
               return;
             }
+            // The explicit read already invalidated the cache. Leave retries to
+            // the periodic sweep, but keep a refresh queued during this read.
+            if (requested.get(key) === generation) requested.delete(key);
             const previous = missingSummaries.get(key);
             const delayMs =
               previous === undefined
@@ -325,7 +322,6 @@ export const make = Effect.gen(function* () {
             missingSummaries.set(key, {
               projectId: ref.projectId,
               linkedAt: new Map(entries.map(({ thread, link }) => [thread.id, link.linkedAt])),
-              generation,
               delayMs,
               retryAt: nowMs + delayMs,
             });

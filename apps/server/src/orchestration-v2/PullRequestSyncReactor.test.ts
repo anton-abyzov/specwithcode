@@ -1049,7 +1049,45 @@ describe("PullRequestSyncReactor", () => {
     ),
   );
 
-  it.effect("syncs a newly added link without retrying its missing sibling", () =>
+  it.effect(
+    "consumes a missing refresh before automatic retries and leaves merged links idle",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(Date.parse(NOW));
+          const invalidations: number[] = [];
+          const links = [makeLink(7), makeLink(8, { state: "merged" })];
+          const fixture = yield* makeHarness({
+            snapshot: makeSnapshot([]),
+            summary: () => Effect.fail(missingSummary()),
+            invalidate: ({ reference }) =>
+              Effect.sync(() => {
+                invalidations.push(reference?.number ?? -1);
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const reactor = yield* startAndSweep(fixture);
+            yield* Ref.set(
+              fixture.snapshots,
+              makeSnapshot([makeThread("links", { pullRequests: links })]),
+            );
+            for (const link of links) {
+              yield* reactor.requestSync(link);
+              yield* Queue.take(fixture.snapshotReads);
+              yield* reactor.drain;
+            }
+            for (let minute = 1; minute <= 3; minute++) yield* sweepAgain(fixture, reactor);
+            assert.deepStrictEqual(invalidations, [7, 8]);
+            assert.deepStrictEqual(
+              (yield* Ref.get(fixture.summaryCalls)).map((ref) => ref.number),
+              [7, 8, 7, 7],
+            );
+          }).pipe(Effect.provide(fixture.layer));
+        }),
+      ),
+  );
+
+  it.effect("syncs a new or re-linked request without retrying its missing sibling", () =>
     Effect.scoped(
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse(NOW));
@@ -1075,6 +1113,24 @@ describe("PullRequestSyncReactor", () => {
           assert.deepStrictEqual(
             (yield* Ref.get(fixture.summaryCalls)).map((ref) => ref.number),
             [7, 8],
+          );
+          const relinked = {
+            ...thread,
+            pullRequests: [makeLink(7, null, { linkedAt: NOW }), makeLink(8, { state: "open" })],
+          };
+          yield* Ref.set(fixture.snapshots, makeSnapshot([relinked]));
+          yield* Queue.offer(fixture.domainEvents, {
+            id: EventId.make("event:relinked"),
+            type: "thread.pull-request-synced",
+            threadId: thread.id,
+            occurredAt: DateTime.makeUnsafe(NOW),
+            payload: { ...v2PullRequestThread(relinked), lastVisitedAt: null },
+          });
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
+          assert.deepStrictEqual(
+            (yield* Ref.get(fixture.summaryCalls)).map((ref) => ref.number),
+            [7, 8, 7],
           );
         }).pipe(Effect.provide(fixture.layer));
       }),
