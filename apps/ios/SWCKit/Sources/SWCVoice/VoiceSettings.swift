@@ -63,8 +63,7 @@ public final class VoiceSettings {
 
   public static let consentLine = "GPT-Live sends what you say to OpenAI, on your own OpenAI key saved on your computer. Built-in keeps speech on this iPhone when your language allows."
   public static let lockedSubtitle = "Anyone who can use Persi from your Lock Screen or paired Watch can ask about your work and request actions. Your usual approvals still require a tap."
-  /// Under Talk while locked (1795 AC-04): why the app keeps running during a Watch session.
-  public static let watchKeepAliveLine = "While you talk on Apple Watch, Persi keeps running on this iPhone, also when it is locked."
+  public static let watchPauseLine = "If your iPhone pauses a conversation in the background, start it again on your Apple Watch."
   public static let noSpend = "Shown once your computer counts it"
   public static let notYetLine = "GPT-Live and Talk while locked arrive with a Persi update on your computer."
 

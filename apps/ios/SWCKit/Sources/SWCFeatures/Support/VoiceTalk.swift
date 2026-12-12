@@ -184,8 +184,7 @@ public final class VoiceTalk {
       )
       _ = try await turn.start(request)
     } catch {
-      // The live turn never ran: hand the audio session back (and to a
-      // Watch session's keep-alive, 1795 AC-04) before built-in voice runs.
+      // Give the audio session back before built-in voice runs.
       #if os(iOS)
       try? VoiceAudioPolicy.apply(.idle)
       #endif
