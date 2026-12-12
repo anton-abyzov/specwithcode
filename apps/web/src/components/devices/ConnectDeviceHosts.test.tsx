@@ -19,6 +19,9 @@ const world = vi.hoisted(() => {
     /** The waiting list of a second machine, for a change of primary machine. */
     otherPending: [] as ConnectDeviceRequest[],
     primary: "env-m4",
+    target: "here" as string | null,
+    owner: true,
+    canApprove: true,
     /** A machine whose list cannot be read, and one whose answer is held back. */
     failing: null as string | null,
     held: null as { environmentId: string; release: Promise<void> } | null,
@@ -48,6 +51,20 @@ const world = vi.hoisted(() => {
     },
   };
 });
+
+vi.mock("../../lib/backgroundActivityReporter", async (original) => ({
+  ...(await original<typeof import("../../lib/backgroundActivityReporter")>()),
+  backgroundActivityClientId: () => "here",
+  appClientId: (id: string) => id,
+}));
+vi.mock("../../threadNotifications", () => ({ isNotificationOwner: () => world.state.owner }));
+vi.mock("../../notificationTarget", async (original) => ({
+  ...(await original<typeof import("../../notificationTarget")>()),
+  readNotificationTarget: async () => ({
+    status: world.state.target === "unknown" ? "unknown" : "known",
+    target: world.state.target === null ? null : { clientId: world.state.target },
+  }),
+}));
 
 // 1724: the "Approve from" button reads this machine's fleet; its own test covers it.
 vi.mock("./ApproveFromFleetMachine", () => ({ ApproveFromFleetMachine: () => null }));
@@ -97,7 +114,7 @@ vi.mock("../../studio/connectDevices", async () => {
     pending: [...(environmentId === "env-m4" ? world.state.pending : world.state.otherPending)],
     needsReview: false,
     notices: [],
-    canApprove: true,
+    canApprove: world.state.canApprove,
     canRepair: true,
     ...(environmentId === "env-m4" && world.state.machineLater !== undefined
       ? { later: [...world.state.machineLater] }
@@ -111,12 +128,13 @@ vi.mock("../../studio/connectDevices", async () => {
         if (world.state.held?.environmentId === environmentId) await world.state.held.release;
         return snapshot(environmentId);
       },
-      approve: async (_environmentId: string, code: string) => {
+      approve: async (environmentId: string, code: string) => {
+        const list = environmentId === "env-m4" ? "pending" : "otherPending";
         const id = CODES[code.replace(/[\s-]/g, "").toUpperCase()];
-        const match = world.state.pending.find((request) => request.id === id);
+        const match = world.state[list].find((request) => request.id === id);
         if (match === undefined) return { status: "not-found" };
         world.state.log.push(`approve ${match.id}`);
-        world.state.pending = world.state.pending.filter((request) => request.id !== match.id);
+        world.state[list] = world.state[list].filter((request) => request.id !== match.id);
         const device: ConnectDevice = {
           key: `jkt:${match.id}`,
           kind: match.kind,
@@ -132,9 +150,9 @@ vi.mock("../../studio/connectDevices", async () => {
         };
         return { status: "approved", device };
       },
-      later: async (_environmentId: string, requests: ReadonlyArray<string>) => {
+      later: async (environmentId: string, requests: ReadonlyArray<string>) => {
         if (world.state.laterFails) throw new Error("offline");
-        world.state.log.push(`later ${requests.join(" ")}`);
+        world.state.log.push(`later ${environmentId} ${requests.join(" ")}`);
         // The machine keeps the device of each request that still waits.
         const devices = world.state.pending.flatMap((request) =>
           requests.includes(request.id) && request.device ? [request.device] : [],
@@ -153,6 +171,7 @@ vi.mock("../../studio/connectDevices", async () => {
 });
 
 import {
+  RemoteWaitingDevices,
   DeviceApprovalNoticesHost,
   DeviceApprovalPromptHost,
   DeviceWaitingForApprovalHost,
@@ -171,7 +190,7 @@ const phone = (id: string, shortId: string, askedAt: string): ConnectDeviceReque
   shortId,
   device: `reference-of-${id}`,
   askedAt,
-  expiresAt: "2026-11-19T06:30:00.000Z",
+  expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
 });
 const first = phone("request-a", "TSKR", "2026-11-19T06:00:00.000Z");
 const second = phone("request-b", "9229", "2026-11-19T06:01:00.000Z");
@@ -225,6 +244,11 @@ const type = async (code: string) => {
 };
 
 beforeEach(() => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  world.state.target = "here";
+  world.state.owner = true;
+  world.state.canApprove = true;
   world.state.pending = [];
   world.state.otherPending = [];
   world.state.primary = "env-m4";
@@ -239,7 +263,10 @@ beforeEach(() => {
   // An empty list, not a cleared one: with nothing stored the store reads its session copy.
   localStorage.setItem("specwithcode:connect-device-later", "{}");
 });
-afterEach(unmount);
+afterEach(async () => {
+  await unmount();
+  vi.restoreAllMocks();
+});
 
 describe("a new device opens the pop-up for itself, not for the ones put off", () => {
   /** A was put off with Later, then B asked: the pop-up is back with B only. */
@@ -406,10 +433,10 @@ describe("Later kept by the machine (1447)", () => {
     world.state.pending = [first];
     await mount(() => <DeviceApprovalPromptHost />);
     expect(prompt()!.querySelector("[data-device-approval-count]")!.textContent).toBe(
-      "Deny turns it away for a day. Later hides it in every window of this machine.",
+      "Deny turns it away for a day. Later hides this request for m4 across devices.",
     );
     await press("Later");
-    expect(world.state.log).toEqual(["later request-a"]);
+    expect(world.state.log).toEqual(["later env-m4 request-a"]);
     expect(prompt()).toBeNull();
     // Another window of the same machine: nothing in its own storage.
     await unmount();
@@ -487,15 +514,21 @@ describe("a device waiting on another machine this window is allowed on (1517 AC
     world.state.environments = [
       { environmentId: "env-m5", label: "m5", connection: { phase: "connected" } },
     ];
-    // Requests on env-m5 are approved through the same fake as env-m4's.
+    // Only the requested machine may consume its pending request.
     world.state.otherPending = [first];
-    world.state.pending = [first];
+    world.state.pending = [second];
     await mount(() => <DeviceApprovalNoticesHost />);
     expect(prompt()!.textContent).toContain("A new device wants to use m5");
     expect(rows()).toEqual(["request-a"]);
+    await type("P4R-T9W");
+    await press("Allow");
+    expect(world.state.log).toEqual([]);
+    expect(prompt()?.textContent).toContain("asked for m5");
     await type("K7Q-X2M");
     await press("Allow");
     expect(world.state.log).toEqual(["approve request-a"]);
+    expect(world.state.pending).toEqual([second]);
+    expect(world.state.otherPending).toEqual([]);
   });
 
   it("stays away from a machine this window waits on itself", async () => {
@@ -509,5 +542,130 @@ describe("a device waiting on another machine this window is allowed on (1517 AC
     world.state.otherPending = [first];
     await mount(() => <DeviceApprovalNoticesHost />);
     expect(prompt()).toBeNull();
+  });
+});
+
+describe("one active approval surface", () => {
+  const remote = () => {
+    world.state.environments = [
+      { environmentId: "env-m5", label: "m5", connection: { phase: "connected" } },
+    ];
+    world.state.otherPending = [first];
+  };
+
+  it("only interrupts on the selected allowed window, and drops a failed list", async () => {
+    remote();
+    world.state.target = "elsewhere";
+    await mount(() => <DeviceApprovalNoticesHost />);
+    expect(prompt()).toBeNull();
+    for (const target of [null, "unknown"]) {
+      world.state.target = target;
+      await machineChanged();
+      expect(prompt()).toBeNull();
+    }
+    world.state.target = "here";
+    world.state.owner = false;
+    await machineChanged();
+    expect(prompt()).toBeNull();
+    world.state.owner = true;
+    world.state.canApprove = false;
+    await machineChanged();
+    expect(prompt()).toBeNull();
+    world.state.canApprove = true;
+    await machineChanged();
+    expect(prompt()?.textContent).toContain("code for m5");
+    world.state.failing = "env-m5";
+    await machineChanged();
+    expect(prompt()).toBeNull();
+    expect(world.state.log).toEqual([]);
+  });
+
+  it("respects Later recorded by the remote host on the next read", async () => {
+    world.state.primary = "env-m5";
+    world.state.environments = [
+      { environmentId: "env-m4", label: "m4", connection: { phase: "connected" } },
+    ];
+    world.state.pending = [first];
+    world.state.machineLater = [];
+    await mount(() => <DeviceApprovalNoticesHost />);
+    expect(rows()).toEqual([first.id]);
+    world.state.machineLater = [first.device!];
+    await machineChanged();
+    expect(prompt()).toBeNull();
+    expect(world.state.log).toEqual([]);
+  });
+
+  it("keeps remote requests discoverable in Settings without an interrupt", async () => {
+    remote();
+    world.state.target = "elsewhere";
+    await mount(() => (
+      <>
+        <DeviceApprovalNoticesHost />
+        <RemoteWaitingDevices />
+      </>
+    ));
+    expect(prompt()).toBeNull();
+    expect(document.querySelector("[data-connect-devices-waiting]")?.textContent).toContain(
+      "code for m5",
+    );
+    world.state.canApprove = false;
+    await machineChanged();
+    expect(document.querySelector("[data-connect-devices-waiting]")).toBeNull();
+    expect(world.state.log).toEqual([]);
+  });
+
+  it("does not stack or dismiss a second host even for identical request IDs", async () => {
+    remote();
+    world.state.pending = [first];
+    world.state.machineLater = [];
+    await mount(() => (
+      <>
+        <DeviceApprovalPromptHost />
+        <DeviceApprovalNoticesHost />
+      </>
+    ));
+    expect(rows()).toEqual([first.id]);
+    expect(prompt()?.textContent).toContain("code for m4");
+    await press("Later");
+    expect(world.state.log).toEqual(["later env-m4 request-a"]);
+    await machineChanged();
+    expect(prompt()).toBeNull();
+    expect(world.state.otherPending).toEqual([first]);
+  });
+
+  it("keeps the active host and dialog when two lists change together", async () => {
+    remote();
+    await mount(() => (
+      <>
+        <DeviceApprovalPromptHost />
+        <DeviceApprovalNoticesHost />
+      </>
+    ));
+    const active = prompt();
+    expect(active?.textContent).toContain("code for m5");
+    world.state.pending = [first];
+    world.state.otherPending = [first, second];
+    await machineChanged();
+    expect(prompt() === active).toBe(true);
+    expect(rows()).toEqual([first.id, second.id]);
+    expect(prompt()?.textContent).toContain("code for m5");
+  });
+
+  it("excludes expired requests and clears input on replacement or loss of focus", async () => {
+    world.state.pending = [{ ...first, expiresAt: new Date(0).toISOString() }];
+    await mount(() => <DeviceApprovalPromptHost />);
+    expect(prompt()).toBeNull();
+    world.state.pending = [first];
+    await machineChanged();
+    await type("ABC");
+    world.state.pending = [second];
+    await machineChanged();
+    expect(prompt()?.querySelector("input")?.value).toBe("");
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(prompt()).toBeNull();
+    expect(world.state.log).toEqual([]);
   });
 });

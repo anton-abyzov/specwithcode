@@ -24,4 +24,13 @@ export const allowedDevicesPt: PhraseCatalog = {
   "{count} need a check": "{count} precisam de verificação",
   "Remove {device}": "Remover {device}",
   "No Hetzner token on this machine yet.": "Ainda não há token da Hetzner nesta máquina.",
+  "On {device}, find the code for {machine}": "Em {device}, procure o código para {machine}",
+  "Use the code for {machine} on the device you want to allow":
+    "Use o código de {machine} exibido no dispositivo que você quer autorizar",
+  "Each machine needs its own approval. Review other requests in Settings > Machines.":
+    "Cada máquina exige uma aprovação separada. Veja as outras solicitações em Configurações > Máquinas.",
+  "Later hides this request for {machine} across devices.":
+    "“Depois” oculta esta solicitação para {machine} em todos os dispositivos.",
+  "Hidden here only. Could not save Later on {machine}.":
+    "A solicitação foi ocultada apenas aqui. Não foi possível salvar “Depois” em {machine}.",
 };

@@ -5161,7 +5161,6 @@ export const zh: PhraseCatalog = {
   "Try again.": "请重试。",
   "Turning away…": "正在拒绝…",
   "6 characters": "6 个字符",
-  "Type the code shown on {device}": "输入 {device} 上显示的代码",
   "another device": "另一台设备",
   "the update": "更新",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -5824,7 +5823,6 @@ export const zh: PhraseCatalog = {
     "代码显示在将 {machine} 列为等待批准的位置。",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "每台设备都会在将 {machine} 列为等待批准的位置显示其代码。在 iPhone 上，请查看屏幕顶部或 {machine} 上的聊天。",
-  "Later hides it in every window of this machine.": "“稍后”会在这台机器的所有窗口中隐藏它。",
   // Quick guides on Overview.
   "Plan an increment": "规划一个增量",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

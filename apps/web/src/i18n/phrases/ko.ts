@@ -5310,7 +5310,6 @@ export const ko: PhraseCatalog = {
   "Try again.": "다시 시도하세요.",
   "Turning away…": "거부 중…",
   "6 characters": "6자",
-  "Type the code shown on {device}": "{device}에 표시된 코드를 입력하세요",
   "another device": "다른 기기",
   "the update": "업데이트",
   "{coordinatorLabel} receives a key to {hereLabel} for a year: terminals, files, settings and sign-ins, plus access, updates and skills. Its work is capped at {cap}. Project limits stay in force. Each secret transfer asks first, on {coordinatorLabel}.":
@@ -6010,7 +6009,6 @@ export const ko: PhraseCatalog = {
     "코드는 {machine}이(가) 승인 대기 중으로 표시된 곳에 있습니다.",
   "Each device shows its code where it lists {machine} as waiting for approval. On an iPhone, look at the top of the screen or in a chat on {machine}.":
     "각 기기는 {machine}이(가) 승인 대기 중으로 표시된 곳에 코드를 보여 줍니다. iPhone에서는 화면 상단이나 {machine}의 채팅을 확인하세요.",
-  "Later hides it in every window of this machine.": "“나중에”는 이 머신의 모든 창에서 숨깁니다.",
   // Quick guides on Overview.
   "Plan an increment": "증분 계획하기",
   "Open your project's Board and select Set up SpecWeave if needed. Ask the coordinator to plan one feature. The increment records what to build, how to check it, and the tasks.":

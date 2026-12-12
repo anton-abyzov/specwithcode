@@ -24,4 +24,13 @@ export const allowedDevicesZh: PhraseCatalog = {
   "{count} need a check": "{count} 台需要检查",
   "Remove {device}": "移除 {device}",
   "No Hetzner token on this machine yet.": "这台机器上还没有 Hetzner 令牌。",
+  "On {device}, find the code for {machine}": "在 {device} 上查找 {machine} 的代码",
+  "Use the code for {machine} on the device you want to allow":
+    "请输入要允许的设备上显示的 {machine} 的代码",
+  "Each machine needs its own approval. Review other requests in Settings > Machines.":
+    "每台机器都需要单独批准。请在“设置 > 机器”中查看其他请求。",
+  "Later hides this request for {machine} across devices.":
+    "选择“稍后”会在所有设备上隐藏此访问 {machine} 的请求。",
+  "Hidden here only. Could not save Later on {machine}.":
+    "仅在此处隐藏。无法在 {machine} 上保存“稍后”选项。",
 };
