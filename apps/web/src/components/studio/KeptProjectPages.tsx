@@ -1,5 +1,6 @@
 import { Activity, type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { PageReaders, usePageReaders } from "../../state/pageRetention";
 import { PageHiddenContext } from "../../state/shownPage";
 import { createPagePopups, type PagePopups, PagePopupsContext } from "../ui/pagePopups";
 
@@ -104,10 +105,25 @@ export function KeptProjectPages({
   // hidden. The shown page comes first, so lookups by ID such as the composer's
   // `#project-prompt` find it before a hidden page's copy.
   return [shown, ...hidden].map((entry) => (
-    <Activity key={entry.key} mode={entry === shown ? "visible" : "hidden"}>
-      <PageHiddenContext value={entry !== shown}>
-        <PagePopupsContext value={popupsOf(entry.key)}>{entry.page}</PagePopupsContext>
-      </PageHiddenContext>
-    </Activity>
+    <ProjectPage key={entry.key} hidden={entry !== shown} popups={popupsOf(entry.key)}>
+      {entry.page}
+    </ProjectPage>
   ));
+}
+
+function ProjectPage({ hidden, popups, children }: {
+  hidden: boolean;
+  popups: PagePopups;
+  children: ReactElement;
+}) {
+  const readers = usePageReaders(hidden);
+  return (
+    <PageReaders value={readers}>
+      <Activity mode={hidden ? "hidden" : "visible"}>
+        <PageHiddenContext value={hidden}>
+          <PagePopupsContext value={popups}>{children}</PagePopupsContext>
+        </PageHiddenContext>
+      </Activity>
+    </PageReaders>
+  );
 }

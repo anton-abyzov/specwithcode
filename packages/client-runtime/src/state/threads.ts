@@ -1200,10 +1200,17 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   // Cache definitions must outlive collectible live-atom definitions. The
   // registry retains these nodes without retaining environment or RPC scopes.
   const resumeFamily = Atom.family((key: string) =>
-    Atom.make((): ThreadResumeCache => ({
-      snapshot: undefined,
-      owner: undefined,
-    })).pipe(
+    Atom.make((get): ThreadResumeCache => {
+      const resume: ThreadResumeCache = { snapshot: undefined, owner: undefined };
+      const registry = get.registry;
+      // The cap's index must not keep expired snapshots alive. A replacement
+      // for the same key may already own the slot when this atom is disposed.
+      get.addFinalizer(() => {
+        const retained = retainedByRegistry.get(registry);
+        if (retained?.get(key) === resume) retained.delete(key);
+      });
+      return resume;
+    }).pipe(
       Atom.setIdleTTL(THREAD_SNAPSHOT_IDLE_TTL_MS),
       Atom.withLabel(`environment-thread-resume:${key}`),
     ),
@@ -1238,6 +1245,19 @@ export function createEnvironmentThreadStateAtoms<R, E>(
   });
 
   return {
+    // Inspect only existing entries. Reading an atom here could start a subscription.
+    retentionCounts(registry: AtomRegistry.AtomRegistry) {
+      let mounted = 0;
+      let idle = 0;
+      const retained = retainedByRegistry.get(registry);
+      if (retained) {
+        for (const entry of retained.values()) {
+          if (entry.owner !== undefined) mounted++;
+          else if (entry.snapshot !== undefined) idle++;
+        }
+      }
+      return { mounted, idle };
+    },
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
   };

@@ -4,6 +4,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { hiddenPageCounts, useProjectionReader } from "../../state/pageRetention";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { whiteboardRequestOf, type WhiteboardRequest } from "../office/whiteboard/quickWhiteboard";
 import { KEPT_PROJECT_PAGES_HIDDEN_EVICT_MS, KeptProjectPages } from "./KeptProjectPages";
@@ -36,6 +37,8 @@ function Page({
   selected: string;
   select: (id: string) => void;
 }) {
+  useProjectionReader(name);
+  useProjectionReader(name);
   useEffect(() => {
     if (selected !== "host") select("host");
   }, [selected, select]);
@@ -62,6 +65,18 @@ async function show(name: string, selected: string, select: (id: string) => void
 }
 
 describe("kept project pages", () => {
+  it("counts distinct hidden thread readers and releases them with their pages", async () => {
+    const select = vi.fn();
+    await show("a", "host", select);
+    expect(hiddenPageCounts()).toEqual({ hiddenPages: 0, hiddenThreads: 0 });
+    await show("b", "host", select);
+    expect(hiddenPageCounts()).toEqual({ hiddenPages: 1, hiddenThreads: 1 });
+    await show("c", "host", select);
+    expect(hiddenPageCounts()).toEqual({ hiddenPages: 1, hiddenThreads: 1 });
+    await act(async () => root.render(null));
+    expect(hiddenPageCounts()).toEqual({ hiddenPages: 0, hiddenThreads: 0 });
+  });
+
   it("closes a popup of the page left without rendering it with the props it was entered with", async () => {
     const selectA = vi.fn();
     // Entered from a link to a subagent; its effect moves the selection to the host.
