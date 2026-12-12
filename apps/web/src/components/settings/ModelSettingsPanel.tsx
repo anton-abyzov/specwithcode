@@ -71,10 +71,6 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
         }
       >
         <ModelProviderStrip environment={environment} />
-        {/* Project settings > Models links here when the machines' global setups differ (1733). */}
-        <SettingsSearchTarget id="shared-model-setup">
-          <SharedModelSetupCard environmentId={environmentId} />
-        </SettingsSearchTarget>
         {canWriteSettings ? (
           <ReplaceModelControls
             environmentId={environmentId}
@@ -83,6 +79,10 @@ export function ModelSettingsPanel(props: { readonly environment: EnvironmentPre
           />
         ) : null}
         <ModelTracksSettings />
+        {/* Project settings > Models links here when the machines' global setups differ (1733). */}
+        <SettingsSearchTarget id="shared-model-setup" className="[&:not(:empty)]:mt-4">
+          <SharedModelSetupCard environmentId={environmentId} />
+        </SettingsSearchTarget>
       </SettingsSection>
       {canManageProviders ? (
         <AddOpenModelDialog
