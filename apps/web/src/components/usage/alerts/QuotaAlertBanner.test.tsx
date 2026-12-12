@@ -1,4 +1,9 @@
-import { quotaAlerts, visibleQuotaAlerts } from "@specweave-studio/shared/quotaAlerts";
+import {
+  type QuotaAlert,
+  quotaAlertDismissals,
+  quotaAlerts,
+  visibleQuotaAlerts,
+} from "@specweave-studio/shared/quotaAlerts";
 import { act } from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { create } from "react-test-renderer";
@@ -6,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   QuotaAlertBanner,
+  alertFamily,
   alertIdentity,
   alertLabel,
   identityTip,
@@ -72,6 +78,31 @@ describe("QuotaAlertBanner", () => {
     expect(running).not.toContain("Use it for new worker threads until it resets");
   });
 
+  it("keeps Grok Build and its Cursor account apart, Claude and Claude Agent together (1755)", () => {
+    const line = (driver: string) => ({
+      ...quotaAlerts([account("k", 9 * HOUR, 62)], [], now)[0]!,
+      driver,
+    });
+    expect(alertFamily(undefined, line("grok"))).not.toBe(alertFamily(undefined, line("cursor")));
+    expect(alertFamily(undefined, line("claudeAgent"))).toBe(
+      alertFamily(undefined, line("claude")),
+    );
+  });
+
+  it("links to the subscriptions from a running boost with no line left (1755)", () => {
+    const html = renderToStaticMarkup(
+      <QuotaAlertBanner
+        alerts={[]}
+        labelOf={() => "Codex Pro"}
+        now={now}
+        onOpen={() => undefined}
+        onDismiss={() => undefined}
+        boosts={[{ accountKey: "codex:a@x.dev", label: "Codex Pro", until: now + HOUR }]}
+      />,
+    );
+    expect(html).toContain("See subscriptions");
+  });
+
   it("names a plan once, without repeating the provider", () => {
     expect(planLabel("Claude", "Claude Ultra Subscription")).toBe("Claude Ultra");
     expect(planLabel("Codex", "Pro")).toBe("Codex Pro");
@@ -86,23 +117,27 @@ describe("QuotaAlertBanner", () => {
     expect(planLabel("Codex", "Pro subscription")).toBe("Codex Pro");
   });
 
-  it("shows the two soonest and counts the rest", () => {
+  it("shows one card per subscription, the three soonest, and counts the rest (1755)", () => {
     const alerts = quotaAlerts(
       [
         account("codex:a@x.dev", 9 * HOUR, 62),
         account("codex:b@x.dev", 3 * HOUR, 80),
         account("codex:c@x.dev", 20 * HOUR, 45),
+        account("codex:d@x.dev", 30 * HOUR, 40),
       ],
       [],
       now,
     );
     const html = render(alerts);
     expect(html.indexOf("80%")).toBeLessThan(html.indexOf("62%"));
-    expect(html).not.toContain("45%");
+    expect(html.indexOf("62%")).toBeLessThan(html.indexOf("45%"));
+    expect(html).not.toContain("40%");
     expect(html).toContain("and 1 more subscription");
+    expect(html.match(/data-quota-alert-subscription=/g)).toHaveLength(3);
+    expect(html.match(/data-quota-alert-dismiss=/g)).toHaveLength(3);
   });
 
-  it("hides every line, the counted ones too, with one click (1697)", () => {
+  it("hides one subscription's lines with its own button, the others stay (1755)", () => {
     const alerts = quotaAlerts(
       [
         account("codex:a@x.dev", 9 * HOUR, 62),
@@ -112,27 +147,40 @@ describe("QuotaAlertBanner", () => {
       [],
       now,
     );
-    let dismissed: readonly unknown[] = [];
+    let dismissed: readonly QuotaAlert[] = [];
     let tree: ReturnType<typeof create> | undefined;
     act(() => {
       tree = create(
         <QuotaAlertBanner
           alerts={alerts}
           labelOf={() => "Codex Pro"}
+          // Two lines of one login share a card.
+          subscriptionOf={(alert) =>
+            alert.accountKey === "codex:c@x.dev" ? "codex:a@x.dev" : alert.accountKey
+          }
           now={now}
           onOpen={() => undefined}
-          onDismiss={(all) => {
-            dismissed = all;
+          onDismiss={(some) => {
+            dismissed = some;
           }}
         />,
       );
     });
-    const button = tree!.root.findByProps({ "data-quota-alert-dismiss": "" });
-    expect(button.props.title).toBe("Hide until these reset");
-    act(() => button.props.onClick());
-    expect(dismissed).toHaveLength(3);
-    const saved = Object.fromEntries(alerts.map((alert) => [alert.key, alert.periodEnd]));
-    expect(visibleQuotaAlerts(alerts, saved)).toEqual([]);
+    const buttons = tree!.root.findAll(
+      (node) => node.type === "button" && node.props["data-quota-alert-dismiss"] === "",
+    );
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]!.props["aria-label"]).toBe("Hide Codex Pro until it changes");
+    // The first card is b (soonest); the second holds a and c.
+    act(() => buttons[1]!.props.onClick());
+    expect(dismissed.map((alert) => alert.accountKey).toSorted()).toEqual([
+      "codex:a@x.dev",
+      "codex:c@x.dev",
+    ]);
+    const saved = quotaAlertDismissals(dismissed);
+    expect(visibleQuotaAlerts(alerts, saved).map((alert) => alert.accountKey)).toEqual([
+      "codex:b@x.dev",
+    ]);
   });
 
   it("renders nothing with no alert, or once every alert is dismissed for its period", () => {

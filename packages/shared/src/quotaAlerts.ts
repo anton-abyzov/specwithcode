@@ -127,6 +127,8 @@ export interface QuotaAlertAccount {
   } | null;
   /** The provider keeps running ordinary turns with an account-wide window spent (Copilot's included models). */
   readonly stillRuns?: boolean;
+  /** When the machine read these windows; a spent line read long ago says so. */
+  readonly checkedAt?: number | null;
 }
 
 /** A period the provider ended before its announced time, from the reset ledger. */
@@ -172,7 +174,7 @@ export interface QuotaAlert {
   readonly leftPercent?: number;
   /** Banked resets about to expire. */
   readonly count?: number;
-  /** When the banked-reset balance was read. */
+  /** When the banked-reset balance, or the spent window, was read. */
   readonly checkedAt?: number;
   /** A spent limit on one model family, so other models still run. */
   readonly scoped?: boolean;
@@ -456,6 +458,7 @@ export function quotaAlerts(
         leftPercent: 0,
         ...(spent.scoped === true ? { scoped: true } : {}),
         ...(spent.scoped !== true && account.stillRuns === true ? { stillRuns: true } : {}),
+        ...(account.checkedAt != null ? { checkedAt: account.checkedAt } : {}),
       });
     }
   }
@@ -543,6 +546,9 @@ export function visibleQuotaAlerts(
   );
 }
 
+/** Two resets within a minute are one: a rejection gives whole seconds, a read milliseconds. */
+const SAME_RESET_MS = 60_000;
+
 /** A balance read over an hour ago may have changed since: say when it was read. */
 const STALE_READ_MS = 60 * 60_000;
 const staleRead = (checkedAt: number | undefined, now: number): string =>
@@ -597,8 +603,11 @@ export function mergeSameAccountAlerts(
         ? alert
         : best,
     );
+    // The newest reading says how old the line is.
+    const readAt = Math.max(...members.map((alert) => alert.checkedAt ?? -Infinity));
     return {
       ...latest,
+      ...(Number.isFinite(readAt) ? { checkedAt: readAt } : {}),
       machines: [...new Set(members.flatMap((alert) => alert.machines))],
       mergedKeys: members
         .filter((alert) => alert !== latest)
@@ -678,7 +687,7 @@ export function describeQuotaAlert(
       const what = /requests$/i.test(named) ? named : `${named} limit`;
       return `${where}: ${what} used up, back in ${inTime}${
         alert.stillRuns === true ? "; included models still run" : ""
-      }`;
+      }${staleRead(alert.checkedAt, now)}`;
     }
     case "expectedReset":
       return `${quotaAlertSubject({ machines: [] }, label, identity)} reset expected today: ${left}% left${
@@ -687,4 +696,67 @@ export function describeQuotaAlert(
           : ` on ${machineList(alert.machines)}`
       } will be replaced`;
   }
+}
+
+/**
+ * Spent lines a newer period of the same login has answered (1755): another
+ * online reading, under another account key (another driver or machine), whose
+ * same window has room and resets over a minute after the spent one does, so a
+ * reset (early, banked or the period's own) started it over. A machine that keeps
+ * republishing an old snapshot then no longer says "used up" over a fresh read.
+ * A reading's `checkedAt` alone proves nothing: the server stamps it on sparse
+ * updates that carry old windows along. `foldKeyOf` names the login an account
+ * key belongs to, or null when unknown.
+ */
+export function dropSupersededSpentAlerts(
+  alerts: readonly QuotaAlert[],
+  accounts: readonly QuotaAlertAccount[],
+  foldKeyOf: (accountKey: string) => string | null,
+): QuotaAlert[] {
+  return alerts.filter((alert) => {
+    if (alert.kind !== "spent" || alert.windowResetsAt === undefined) return true;
+    const login = foldKeyOf(alert.accountKey);
+    if (login === null) return true;
+    const spentUntil = alert.windowResetsAt;
+    return !accounts.some(
+      (account) =>
+        !account.offline &&
+        account.accountKey !== null &&
+        account.accountKey !== alert.accountKey &&
+        foldKeyOf(account.accountKey) === login &&
+        account.windows.some(
+          (window) =>
+            (window.id === alert.windowId || window.title === alert.windowTitle) &&
+            (window.scoped === true) === (alert.scoped === true) &&
+            window.spent !== true &&
+            window.resetsAt !== null &&
+            window.resetsAt - spentUntil > SAME_RESET_MS,
+        ),
+    );
+  });
+}
+
+/** One subscription's lines, in the order the first of them came. */
+export interface QuotaAlertGroup {
+  readonly key: string;
+  readonly alerts: readonly QuotaAlert[];
+}
+
+/**
+ * The lines grouped by subscription (1755), so each can be dismissed on its
+ * own. `subscriptionOf` names the subscription a line is about; a line it
+ * cannot name stands alone under its account key.
+ */
+export function groupQuotaAlertsBySubscription(
+  alerts: readonly QuotaAlert[],
+  subscriptionOf: (alert: QuotaAlert) => string | null,
+): QuotaAlertGroup[] {
+  const groups = new Map<string, QuotaAlert[]>();
+  for (const alert of alerts) {
+    const key = subscriptionOf(alert) ?? `account|${alert.accountKey}`;
+    const members = groups.get(key);
+    if (members === undefined) groups.set(key, [alert]);
+    else members.push(alert);
+  }
+  return [...groups].map(([key, members]) => ({ key, alerts: members }));
 }
