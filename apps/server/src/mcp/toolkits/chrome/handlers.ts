@@ -201,8 +201,8 @@ const withoutMachine = (input: Record<string, unknown>) => {
   return rest;
 };
 
-/** Sends one chrome_* call to `machine` for the calling thread and checks the answer. */
-const forward = <N extends ChromeToolName>(
+/** Sends one chrome_* call to `machine` for the calling thread. Decode the reply at the caller. */
+const sendToPeer = <N extends ChromeToolName>(
   machine: OrchestratorMcpMachineRef,
   threadId: string,
   action: N,
@@ -262,6 +262,35 @@ const forward = <N extends ChromeToolName>(
             : error,
         ),
       );
+    return answer;
+  });
+
+const forward = <N extends ChromeToolName>(
+  machine: OrchestratorMcpMachineRef,
+  threadId: string,
+  action: N,
+  input: Record<string, unknown>,
+  timeoutMs = REMOTE_TIMEOUT_MS,
+  approvedCloudAction?: string,
+) =>
+  Effect.gen(function* () {
+    const answer = yield* sendToPeer(
+      machine,
+      threadId,
+      action,
+      input,
+      timeoutMs,
+      approvedCloudAction,
+    );
+    return yield* readPeerAnswer(machine, action, answer);
+  });
+
+const readPeerAnswer = <N extends ChromeToolName>(
+  machine: OrchestratorMcpMachineRef,
+  action: N,
+  answer: unknown,
+) =>
+  Effect.gen(function* () {
     const decoded: unknown = yield* decodeAnswer[action](answer).pipe(
       Effect.mapError(
         () =>
@@ -511,7 +540,14 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
           const page = yield* Effect.gen(function* () {
             if (target.kind === "local")
               return yield* runLocal(threadId, "chrome_evaluate", probeInput);
-            return yield* forward(target.machine, threadId, "chrome_evaluate", probeInput);
+            const answer = yield* sendToPeer(
+              target.machine,
+              threadId,
+              "chrome_evaluate",
+              probeInput,
+            );
+            if (answer.paymentProbeUnavailable === true) return null;
+            return yield* readPeerAnswer(target.machine, "chrome_evaluate", answer);
           }).pipe(
             Effect.catch((error) =>
               isChromeFailure(error) && (error.code === "page_error" || error.code === "timeout")
@@ -663,9 +699,19 @@ const peer = (payload: ChromePeerInput) =>
           await extension.hub.stopThreadsWithPrefix(`peer:${payload.caller.environmentId}:`);
       }),
     );
+    // Preserve only the fixed probe's unreadable-page result before the
+    // fleet transport collapses Chrome error codes. Never classify by text.
     const result = yield* runLocal(key, payload.action, input, payload.approvedCloudAction).pipe(
       Effect.ensuring(stillAllowed),
+      Effect.catch((error) =>
+        payload.action === "chrome_evaluate" &&
+        payload.input.expression === PAYMENT_PROBE &&
+        (error.code === "page_error" || error.code === "timeout")
+          ? Effect.succeed(null)
+          : Effect.fail(error),
+      ),
     );
+    if (result === null) return { paymentProbeUnavailable: true };
     if (
       payload.action === "chrome_screenshot" &&
       (result as Answer<"chrome_screenshot">).screenshot.data.length > MAX_PEER_SCREENSHOT_CHARS
