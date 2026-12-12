@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - paths on this machine, and transfer ids.
+import { parseJson, stringifyJson } from "../../../json.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
@@ -841,12 +842,35 @@ export const layer = McpToolAccess.toLayer(FileTransferToolkit, {
           control(input.request),
         ),
       );
-      return { answer: JSON.stringify(answer) };
+      return { answer: stringifyJson(answer) };
     }),
   ),
   studio_file_chunk: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
       const { offers, caller, config } = yield* offerCaller;
+      if (input.offerId.startsWith("small:") && input.data !== undefined) {
+        const data = input.data;
+        if (data.length > 4 * 1024 * 1024) return yield* invalid("Oversized file batch.");
+        const receipt = yield* io(async () =>
+          endpoint(
+            {
+              roots: caller.roots,
+              baseDir: config.baseDir,
+              stateDir: config.stateDir,
+              owner: caller.coordinatorEnvironmentId,
+              canChoose: caller.mayCarrySecrets,
+            },
+            {
+              action: "writeSmall",
+              id: input.offerId.slice(6),
+              batch: parseJson(
+                data,
+              ) as import("../../../fleet/fileTransfer/bulkFiles.ts").SmallItem[],
+            },
+          ),
+        );
+        return { data: stringifyJson(receipt), last: false, path: null };
+      }
       if (input.offerId.startsWith("bulk:") && input.data !== undefined) {
         const data = input.data;
         yield* io(() =>

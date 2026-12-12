@@ -6,7 +6,13 @@ import { OrchestratorMcpFailure } from "@specweave-studio/contracts";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import { CHUNK_BYTES, FileTransferRefusal, expandHome } from "./files.ts";
-import { hashText, type BulkAnswer, type BulkRequest, type Entry } from "./bulkFiles.ts";
+import {
+  hashText,
+  type BulkAnswer,
+  type BulkRequest,
+  type Entry,
+  type SmallItem,
+} from "./bulkFiles.ts";
 
 export type TransferArgs = {
   threadId: string;
@@ -107,14 +113,14 @@ export function runBulk(
   const id = transferKey(args);
   const source = args.direction === "send" ? local : remote;
   const destination = args.direction === "send" ? remote : local;
-  const started = Date.now();
+  const started = performance.now();
   let moved = 0,
     lastSave = 0,
     target = "";
   const update = (n: number) => {
     moved += n;
     p.bytesDone += n;
-    p.bytesPerSecond = Math.round((1000 * moved) / Math.max(1, Date.now() - started));
+    p.bytesPerSecond = Math.round((1000 * moved) / Math.max(1, performance.now() - started));
   };
   const save = (complete = false) =>
     Effect.tryPromise({
@@ -191,9 +197,9 @@ export function runBulk(
               }),
             { concurrency: 4, discard: true },
           );
-          if (Date.now() - lastSave > 5000) {
+          if (performance.now() - lastSave > 5000) {
             yield* save();
-            lastSave = Date.now();
+            lastSave = performance.now();
           }
         }
         const finished = yield* ask(destination, { action: "finish" });
@@ -201,6 +207,55 @@ export function runBulk(
         p.copied++;
       }
       p.filesDone++;
+      yield* save();
+    });
+  const small = (items: SmallItem[]) =>
+    Effect.gen(function* () {
+      p.currentFile = items[0]!.entry.relative;
+      let batch = items;
+      for (const action of ["hashSmall", "checkSmall", "readSmall", "writeSmall"] as const) {
+        if (!batch.length) break;
+        const answer = yield* ask(
+          action === "hashSmall" || action === "readSmall" ? source : destination,
+          { action, batch },
+        );
+        if (!answer.batch || answer.batch.length !== batch.length)
+          return yield* invalid("Invalid batch receipt.");
+        const next: SmallItem[] = [];
+        for (const [i, original] of batch.entries()) {
+          const reply = answer.batch[i]!;
+          const { entry, offset } = original;
+          if (reply.offset !== offset) return yield* invalid("Unexpected batch order.");
+          if (reply.error) {
+            issue(entry, reply.error, /secret|credential/iu.test(reply.error));
+            continue;
+          }
+          if (action === "checkSmall" && reply.verified) {
+            p.alreadyThere++;
+            p.bytesDone += entry.size;
+            p.filesDone++;
+            continue;
+          }
+          if (action === "writeSmall") {
+            if (!reply.verified) return yield* invalid("Batch was not verified.");
+            p.copied++;
+            p.filesDone++;
+            update(entry.size);
+            continue;
+          }
+          if (action === "hashSmall") {
+            if (!reply.digest || !/^[a-f0-9]{64}$/u.test(reply.digest))
+              return yield* invalid("Missing batch digest.");
+            original.digest = reply.digest;
+          }
+          if (action === "readSmall") {
+            if (typeof reply.data !== "string") return yield* invalid("Missing batch data.");
+            original.data = reply.data;
+          }
+          next.push(original);
+        }
+        batch = next;
+      }
       yield* save();
     });
   const transfer = Effect.gen(function* () {
@@ -242,7 +297,26 @@ export function runBulk(
     });
     if (!dest.path) return yield* invalid("Missing destination.");
     target = dest.path;
-    for (const [offset, entry] of entries.entries()) {
+    for (let offset = 0; offset < entries.length; offset++) {
+      const entry = entries[offset]!;
+      if (scan.directory && entry.kind === "file" && entry.size < 256 * 1024) {
+        const batch: SmallItem[] = [];
+        let bytes = 0;
+        for (let i = offset; i < entries.length && batch.length < 64; i++) {
+          const candidate = entries[i]!;
+          if (
+            candidate.kind !== "file" ||
+            candidate.size >= 256 * 1024 ||
+            bytes + candidate.size > CHUNK_BYTES
+          )
+            break;
+          bytes += candidate.size;
+          batch.push({ entry: candidate, offset: i });
+        }
+        yield* small(batch);
+        offset += batch.length - 1;
+        continue;
+      }
       yield* move(entry, offset).pipe(
         Effect.catch((error) => {
           if (error.code !== "invalid_request") return Effect.fail(error);

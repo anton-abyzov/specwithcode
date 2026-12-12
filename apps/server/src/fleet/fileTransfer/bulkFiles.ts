@@ -152,16 +152,33 @@ export class ResumableIncoming {
   private readonly waiting = new Set<number>();
   private closed = false;
   private serial = Promise.resolve();
+  readonly final: string;
+  readonly size: number;
+  next: number;
+  private readonly partial: string;
+  private readonly sidecar: string;
+  private readonly handle: Fs.FileHandle;
+  private readonly identity: string;
+  private readonly parent: { dev: number; ino: number };
   private constructor(
-    readonly final: string,
-    private partial: string,
-    private sidecar: string,
-    private handle: Fs.FileHandle,
-    private identity: string,
-    readonly size: number,
-    public next: number,
-    private readonly parent: { dev: number; ino: number },
-  ) {}
+    final: string,
+    partial: string,
+    sidecar: string,
+    handle: Fs.FileHandle,
+    identity: string,
+    size: number,
+    next: number,
+    parent: { dev: number; ino: number },
+  ) {
+    this.final = final;
+    this.partial = partial;
+    this.sidecar = sidecar;
+    this.handle = handle;
+    this.identity = identity;
+    this.size = size;
+    this.next = next;
+    this.parent = parent;
+  }
 
   static async open(final: string, key: string, size: number, mtime: number, digest: string) {
     if (
@@ -358,8 +375,21 @@ export class ResumableIncoming {
   }
 }
 
+export type SmallItem = {
+  entry: Entry;
+  offset: number;
+  digest?: string;
+  data?: string;
+  verified?: boolean;
+  error?: string;
+};
 export type BulkRequest = {
+  batch?: SmallItem[];
   action:
+    | "hashSmall"
+    | "checkSmall"
+    | "readSmall"
+    | "writeSmall"
     | "probe"
     | "scan"
     | "list"
@@ -384,6 +414,7 @@ export type BulkRequest = {
   ticket?: string;
 };
 export type BulkAnswer = {
+  batch?: SmallItem[];
   bulk?: boolean;
   ticket?: string;
   entries?: Entry[];
@@ -442,7 +473,10 @@ export class BulkOffers {
     const key = scope.owner + "\0" + id;
     const roots = hashText(JSON.stringify([scope.canChoose, [...scope.roots].sort()]));
     for (const [k, v] of this.sessions) {
-      if (Date.now() - v.touched > 3600000 && (!v.pending || v.pending.answer || v.pending.error)) {
+      if (
+        performance.now() - v.touched > 3600000 &&
+        (!v.pending || v.pending.answer || v.pending.error)
+      ) {
         this.sessions.delete(k);
         await v.incoming?.close();
       }
@@ -453,13 +487,13 @@ export class BulkOffers {
         return { ticket: session.pending.ticket };
       if (session?.incoming) await session.incoming.close();
       if (!session && this.sessions.size >= 64) fail("Too many transfers.");
-      session = { owner: scope.owner, roots, touched: Date.now() };
+      session = { owner: scope.owner, roots, touched: performance.now() };
       this.sessions.set(key, session);
     }
     if (!session || session.roots !== roots)
       fail("Transfer expired or grant changed. Resume the job.");
     const job = session;
-    job.touched = Date.now();
+    job.touched = performance.now();
     if (action === "status") {
       const p = job.pending;
       if (!p || p.ticket !== request.ticket) fail("Unknown progress request.");
@@ -487,6 +521,79 @@ export class BulkOffers {
   }
   private async execute(scope: BulkScope, job: Session, r: BulkRequest): Promise<BulkAnswer> {
     switch (r.action) {
+      case "hashSmall":
+      case "checkSmall":
+      case "readSmall":
+      case "writeSmall": {
+        if (!Array.isArray(r.batch) || r.batch.length > 64) fail("Invalid small file batch.");
+        let bytes = 0;
+        const batch: SmallItem[] = [];
+        for (const item of r.batch) {
+          const entry = validateEntry(item.entry);
+          bytes += entry.size;
+          if (entry.kind !== "file" || entry.size >= 256 * 1024 || bytes > CHUNK_BYTES)
+            fail("Invalid batch size.");
+          const result: SmallItem = { entry, offset: item.offset };
+          batch.push(result);
+          try {
+            if (r.action === "hashSmall" || r.action === "readSmall") {
+              const pin = job.source?.entries[item.offset]?.pin;
+              if (
+                !pin ||
+                pin.size !== entry.size ||
+                job.source?.entries[item.offset]?.relative !== entry.relative
+              )
+                fail("Source entry changed.");
+              await allowed(scope, pin.real);
+              if (r.action === "hashSmall") result.digest = await checkedHash(pin);
+              else {
+                if (!item.digest || (await checkedHash(pin)) !== item.digest)
+                  fail("Source changed during transfer.");
+                const data = await readPinned(pin, 0);
+                if (Crypto.createHash("sha256").update(data).digest("hex") !== item.digest)
+                  fail("Source changed during transfer.");
+                result.data = data.toString("base64");
+              }
+            } else {
+              if (!job.base || !job.directory || !item.digest) fail("Missing batch destination.");
+              const path = Path.join(job.base, ...entry.relative.split("/"));
+              const permitted = job.explicit
+                ? scope
+                : { ...scope, roots: [Path.join(inboxFolder(scope.stateDir), r.id)] };
+              const prepared = await prepareEntry(permitted, path, false, entry.size, item.digest);
+              result.verified = prepared.verified;
+              if (!prepared.verified && r.action === "writeSmall") {
+                if (typeof item.data !== "string" || item.data.length > 350000)
+                  fail("Missing batch data.");
+                const data = Buffer.from(item.data, "base64");
+                if (
+                  data.length !== entry.size ||
+                  Crypto.createHash("sha256").update(data).digest("hex") !== item.digest
+                )
+                  fail("Invalid batch digest.");
+                const incoming = await ResumableIncoming.open(
+                  prepared.final,
+                  scope.owner + ":" + r.id,
+                  entry.size,
+                  entry.mtime,
+                  item.digest,
+                );
+                try {
+                  if (data.length) await incoming.write(0, data);
+                  await incoming.finish(item.digest);
+                  result.verified = true;
+                } finally {
+                  await incoming.close(true);
+                }
+              }
+            }
+          } catch (error) {
+            result.error =
+              error instanceof FileTransferRefusal ? error.message : "File I/O failed.";
+          }
+        }
+        return { batch };
+      }
       case "scan": {
         if (!r.path) fail("Missing source.");
         job.source = await walkFolder(scope, r.path);

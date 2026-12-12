@@ -1,3 +1,4 @@
+import { parseJson, stringifyJson } from "../../../json.ts";
 import {
   OrchestratorMcpFailure,
   type OrchestratorMcpMachineRef,
@@ -22,22 +23,30 @@ export function endpoint(scope: BulkScope, request: BulkRequest) {
   return instance.call(scope, request);
 }
 export function control(request: string): BulkRequest {
-  const parsed = JSON.parse(request) as BulkRequest;
-  if (parsed.action === "write" || parsed.data !== undefined)
+  const parsed = parseJson(request) as BulkRequest;
+  if (
+    parsed.action === "write" ||
+    parsed.action === "writeSmall" ||
+    parsed.data !== undefined ||
+    parsed.batch?.some((item) => item.data !== undefined)
+  )
     throw new FileTransferRefusal("Use the file chunk channel for bytes.");
   return parsed;
 }
 
 export function bulkRemote(remote: RemoteWorkersShape, machine: OrchestratorMcpMachineRef) {
   return (request: BulkRequest): Effect.Effect<BulkAnswer, OrchestratorMcpFailure> => {
-    const write = request.action === "write";
+    const batch = request.action === "writeSmall";
+    const write = request.action === "write" || batch;
     return remote
       .proxy({
         machine,
         tool: write ? "studio_file_chunk" : "studio_file_bulk",
         arguments: write
-          ? { offerId: "bulk:" + request.id, index: request.index, data: request.data }
-          : { request: JSON.stringify(request) },
+          ? batch
+            ? { offerId: "small:" + request.id, index: 0, data: stringifyJson(request.batch) }
+            : { offerId: "bulk:" + request.id, index: request.index, data: request.data }
+          : { request: stringifyJson(request) },
         timeoutMs: 60000,
       })
       .pipe(
@@ -57,9 +66,9 @@ export function bulkRemote(remote: RemoteWorkersShape, machine: OrchestratorMcpM
               if (write) {
                 if ((value as { last?: boolean })?.last !== false)
                   throw new FileTransferRefusal("No receipt.");
-                return {};
+                return batch ? (parseJson((value as { data: string }).data) as BulkAnswer) : {};
               }
-              const parsed = JSON.parse((value as { answer: string }).answer);
+              const parsed = parseJson((value as { answer: string }).answer);
               if (!parsed || typeof parsed !== "object")
                 throw new FileTransferRefusal("No receipt.");
               return parsed as BulkAnswer;
