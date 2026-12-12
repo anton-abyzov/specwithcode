@@ -69,7 +69,7 @@ curl -fsSL https://specwithcode.com/install.sh | bash
 <tr>
 <td width="42%" valign="top">
 <h3>Review by another model family</h3>
-<p>Start a review from the thread menu, or let one start when an increment finishes (off by default). A reviewer from the author's own model family is refused when the app can tell the family.</p>
+<p>Start a review from the thread menu, or let one start when an increment finishes (off by default). A reviewer from the author's own model family is refused when the app can tell the family. Open the sparkles in the thread header to see which models worked and reviewed, and which skills they used.</p>
 <p><a href="docs/studio/adversarial-review.md">Docs</a></p>
 </td>
 <td width="58%">
