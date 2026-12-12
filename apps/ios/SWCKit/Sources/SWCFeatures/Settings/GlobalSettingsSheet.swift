@@ -335,12 +335,16 @@ struct VoiceSettingsCard: View {
   @Environment(AppModel.self) private var model
   @State private var settings = VoiceSettings.shared
   @State private var sampleReplyRpc = SampleReplyVoiceRpc()
+  @State private var request = 0
+  @State private var checking = false
+  @State private var guidance: String?
+  @State private var showGuidance = false
   var source: (any VoiceStatusSource)?
   /// Mints the voice login when "Talk while locked" goes on, drops it when off.
   var lockedChanged: () -> Void = {}
 
   var body: some View {
-    GroupedCard(label: "Voice", footer: settings.gptLiveReady && settings.lockedPhoneReady ? VoiceSettings.consentLine : "\(VoiceSettings.consentLine) \(VoiceSettings.notYetLine)") {
+    GroupedCard(label: "Voice", footer: VoiceSettings.consentLine) {
       WeaveRow("Engine", stacksTrailing: true) {
         WeaveRowSymbol("waveform")
       } trailing: {
@@ -400,16 +404,45 @@ struct VoiceSettingsCard: View {
         .accessibilityIdentifier("settings.voice.spend")
       WeaveToggleRow(
         "Talk while locked",
-        subtitle: "\(VoiceSettings.lockedSubtitle)\n\(VoiceSettings.watchPauseLine)",
+        subtitle: [checking ? "Checking your Mac…" : nil, VoiceSettings.lockedSubtitle, VoiceSettings.watchPauseLine]
+          .compactMap { $0 }.joined(separator: "\n"),
         symbol: "iphone",
-        // Shown as it is even when the Mac could not be asked: a failed call
-        // keeps the switch (1795 AC-02), so it must not read as off.
-        isOn: settings.lockedPhoneReady ? $settings.worksWhenLocked : .constant(settings.worksWhenLocked)
+        isOn: Binding(get: { settings.worksWhenLocked }, set: { wanted in
+          guidance = nil
+          if !wanted {
+            settings.worksWhenLocked = false
+          } else if !checking {
+            checking = true
+            request += 1
+          }
+        })
       )
-      .disabled(!settings.lockedPhoneReady)
       .accessibilityIdentifier("settings.voice.locked")
     }
-    .task { if let source { await settings.refresh(from: source) } }
+    .task(id: request) {
+      guard checking else {
+        await settings.refresh(from: source)
+        return
+      }
+      defer { checking = false }
+      await VoiceTalk.shared.pickVoiceMachine(model)
+      guard !Task.isCancelled else { return }
+      let host = VoiceTalk.voiceMachine(model, locked: false)
+      let current = VoiceTalk.machineRoute(model).map { RpcVoiceStatusSource(rpc: $0) }
+      let result = await settings.enableLockedVoice(from: current) {
+        host != nil && host == VoiceTalk.voiceMachine(model, locked: false)
+      }
+      guard !Task.isCancelled else { return }
+      if result != .allowed {
+        guidance = result.guidance
+        showGuidance = true
+      }
+    }
+    .alert("Talk while locked", isPresented: $showGuidance) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(guidance ?? "")
+    }
     .onChange(of: settings.worksWhenLocked) { lockedChanged() }
   }
 

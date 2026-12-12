@@ -128,6 +128,20 @@ import SWCWire
     #expect(!settings.worksWhenLocked, "An explicit answer counts whatever its values")
   }
 
+  @Test func aTapRechecksPermissionEvenWhenTheLastAnswerWasOff() async {
+    let settings = VoiceSettings(defaults: defaults())
+    let off = FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: false))
+    let on = FixedStatus(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
+    #expect(await settings.enableLockedVoice(from: off) { true } == .needsPermission)
+    #expect(await settings.enableLockedVoice(from: on) { true } == .allowed)
+    #expect(settings.worksWhenLocked)
+    settings.worksWhenLocked = false
+    #expect(await settings.enableLockedVoice(from: FailingStatus()) { true } == .unavailable)
+    #expect(await settings.enableLockedVoice(from: nil) { true } == .unavailable)
+    #expect(await settings.enableLockedVoice(from: on) { false } == .unavailable)
+    #expect(!settings.worksWhenLocked)
+  }
+
   @Test func noSourceReadsAsUnavailable() async {
     let settings = VoiceSettings(defaults: defaults())
     settings.apply(VoiceStatus(liveKeySaved: true, liveAvailable: true, lockedPhoneVoice: true))
