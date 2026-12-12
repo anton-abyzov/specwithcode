@@ -538,26 +538,26 @@ const ownerOnlyRpcMessage = (method: string) =>
   method === WS_METHODS.clearCopilotSignInFailure
     ? "Only this machine's owner can retry Copilot sign-in."
     : method === WS_METHODS.awayDecideAccess
-    ? "Only this machine's owner can approve access here."
-    : method === WS_METHODS.machineHandoffCopySealedSecrets
-      ? "Only a person running the copy can send this machine's secret files."
-      : method === WS_METHODS.projectsCoordinatorMessages
-        ? "Only this machine's owner can read the messages between its coordinators."
-        : method === WS_METHODS.projectsAssistantReachPropose
-          ? "Only this machine's owner can raise the assistant's all-projects card."
-          : method === WS_METHODS.modsApprove
-            ? "Only a person using this machine can approve a mod."
-            : ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS.includes(method)
-              ? "Only a person using this machine can open, make, delete or copy a snapshot."
-              : SIGN_IN_VIEW_RPC_METHODS.includes(method)
-                ? "Only this machine's owner can open or drive a sign-in view here."
-                : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
-                  ? "Only a person on this machine can change what it shares with a team."
-                  : PERSONAL_DATA_RPC_METHODS.includes(method)
-                    ? "Only this machine's owner can see or change personal data access here."
-                    : VOICE_OWNER_RPC_METHODS.includes(method)
-                      ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
-                      : "Only this machine's owner can start, stop or change Away here.";
+      ? "Only this machine's owner can approve access here."
+      : method === WS_METHODS.machineHandoffCopySealedSecrets
+        ? "Only a person running the copy can send this machine's secret files."
+        : method === WS_METHODS.projectsCoordinatorMessages
+          ? "Only this machine's owner can read the messages between its coordinators."
+          : method === WS_METHODS.projectsAssistantReachPropose
+            ? "Only this machine's owner can raise the assistant's all-projects card."
+            : method === WS_METHODS.modsApprove
+              ? "Only a person using this machine can approve a mod."
+              : ARTIFACT_SNAPSHOT_PERSON_RPC_METHODS.includes(method)
+                ? "Only a person using this machine can open, make, delete or copy a snapshot."
+                : SIGN_IN_VIEW_RPC_METHODS.includes(method)
+                  ? "Only this machine's owner can open or drive a sign-in view here."
+                  : TEAM_USAGE_OWNER_RPC_METHODS.includes(method)
+                    ? "Only a person on this machine can change what it shares with a team."
+                    : PERSONAL_DATA_RPC_METHODS.includes(method)
+                      ? "Only this machine's owner can see or change personal data access here."
+                      : VOICE_OWNER_RPC_METHODS.includes(method)
+                        ? "Only this machine's owner can talk to its Persi by voice or change its voice settings."
+                        : "Only this machine's owner can start, stop or change Away here.";
 
 export const refusesOwnerOnlyRpc = (method: string, principal: AuthPrincipal | undefined) =>
   principal?.kind === "coordinator" && OWNER_ONLY_RPC_METHODS.has(method);

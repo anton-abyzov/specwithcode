@@ -534,7 +534,7 @@ describe("ACP Registry probe", () => {
           cwd,
           environment: { COPILOT_HOME: cwd },
         }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog));
-        expect(result.ready).toBe(true);
+        expect(result.probe.ready).toBe(true);
       }
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );

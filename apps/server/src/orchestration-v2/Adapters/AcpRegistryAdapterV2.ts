@@ -397,10 +397,7 @@ function makeAcpRegistryRuntime(options: AcpRegistryAdapterV2Options) {
       let sessionId: string | undefined;
       const guarded = isCopilotStart(options.settings, resolved);
       if (guarded) {
-        const home = copilotHome(
-          { ...options.environment, ...spawn.env },
-          spawn.cwd ?? input.cwd,
-        );
+        const home = copilotHome({ ...options.environment, ...spawn.env }, spawn.cwd ?? input.cwd);
         const stateDir = options.serverConfig.stateDir;
         const failures = yield* Effect.tryPromise({
           try: () => readCopilotFailures(stateDir, home),
