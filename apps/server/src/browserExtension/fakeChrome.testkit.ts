@@ -31,6 +31,7 @@ export interface FakeChrome {
   /** CDP method -> runs before the fake answers it, with the tab it targets. */
   readonly before: Map<string, (tab: FakeTab | undefined) => void>;
   /** What the element a click targets reads as; null is an element the guard ignores. */
+  paymentProbe?: unknown;
   target: { label: string; context: string; url: string } | null;
   /** The size of the element a click aims at; 0 by 0 makes the click a DOM click. */
   box: { width: number; height: number };
@@ -166,6 +167,17 @@ export function connectFake(
           }
           if (method === "Runtime.evaluate") {
             const expression = String(args.expression);
+            if (expression.includes("swc-payment-check"))
+              return reply(message.id, {
+                result: {
+                  result: {
+                    value:
+                      fake.paymentProbe === undefined
+                        ? { origin: "https://example.com", documentId: 1, payment: false }
+                        : fake.paymentProbe,
+                  },
+                },
+              });
             if (expression === "document.readyState")
               return reply(message.id, { result: { result: { value: "complete" } } });
             if (expression === "({ title: document.title, url: location.href })")

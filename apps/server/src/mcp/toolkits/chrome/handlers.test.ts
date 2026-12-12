@@ -1,3 +1,4 @@
+import * as TestClock from "effect/testing/TestClock";
 // @effect-diagnostics globalDate:off -- drives the chrome_* handlers with a fake extension and a fake fleet.
 import { TeamRules, teamRulesOf } from "../../../teamRules/TeamRules.ts";
 import {
@@ -795,6 +796,91 @@ describe("chrome_peer", () => {
       expect(b.extension.peerState("grant")).toBeUndefined();
       const profile = b.extension.hub.profiles()[0]!;
       expect([...profile.tabOwners.values()].map((owner) => owner.threadId)).toEqual([]);
+    }),
+  );
+});
+
+describe("payment actions", () => {
+  it.effect("starts the retry window at the answer and preserves it across a cloud hold", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const a = machineA(null, true, cards.layer);
+      yield* a.call("dual", "chrome_open", { url: "https://console.cloud.google.com/" });
+      a.chrome!.target = SHUT_DOWN;
+      a.chrome!.paymentProbe = {
+        origin: "https://console.cloud.google.com",
+        payment: true,
+        amount: "$42",
+        payee: "Merchant",
+        documentId: 1,
+      };
+      const click = () => a.exit("dual", "chrome_click", { ref: "e1" });
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      yield* TestClock.adjust("3 minutes");
+      cards.answer("Allow once", 180000);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(cards.recorded[1]!.requestId).toMatch(/^cloud-delete:/);
+      expect(clicksOf(a.chrome!)).toBe(0);
+      cards.answer(ALLOW_LABEL, 180000);
+      expect(Exit.isSuccess(yield* click())).toBe(true);
+      expect(cards.recorded).toHaveLength(2);
+      expect(clicksOf(a.chrome!)).toBe(1);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(clicksOf(a.chrome!)).toBe(1);
+    }),
+  );
+  it.effect("surfaces a missing tab without asking for payment", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const a = machineA(null, true, cards.layer);
+      const result = yield* a.exit("no-tab", "chrome_click", { ref: "e1" });
+      expect(JSON.stringify(result)).toContain("tab_not_found");
+      expect(cards.recorded).toHaveLength(0);
+    }),
+  );
+
+  it.effect("binds one confirmation to the checkout and one retry", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const a = machineA(null, true, cards.layer);
+      yield* a.call("payment", "chrome_open", { url: "https://shop.test/" });
+      const page = {
+        origin: "https://shop.test",
+        payment: true,
+        amount: "$42",
+        payee: "Merchant",
+        documentId: 1,
+      };
+      a.chrome!.paymentProbe = page;
+      const click = () => a.exit("payment", "chrome_click", { ref: "e1" });
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(cards.recorded).toHaveLength(1);
+      expect(cards.recorded[0]!.questions[0]!.question).toContain("$42");
+      cards.answer("Allow once");
+      a.chrome!.paymentProbe = { ...page, amount: "$43" };
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(clicksOf(a.chrome!)).toBe(0);
+      cards.answer("Allow once");
+      expect(Exit.isSuccess(yield* click())).toBe(true);
+      expect(Exit.isFailure(yield* click())).toBe(true);
+      expect(clicksOf(a.chrome!)).toBe(1);
+    }),
+  );
+  it.effect("holds an unreadable remote checkout and never records the typed text", () =>
+    Effect.gen(function* () {
+      const cards = cardThreads();
+      const b = machineB();
+      const a = machineA(b, false, cards.layer);
+      yield* a.call("payment2", "chrome_open", { url: "https://shop.test/" });
+      b.chrome.paymentProbe = null;
+      const result = yield* a.exit("payment2", "chrome_type", {
+        ref: "e1",
+        text: "sensitive-text",
+      });
+      expect(Exit.isFailure(result)).toBe(true);
+      expect(cards.recorded).toHaveLength(1);
+      expect(JSON.stringify(cards.recorded)).not.toMatch(/sensitive-text|Allow once/);
     }),
   );
 });

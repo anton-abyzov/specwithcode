@@ -81,6 +81,8 @@ export const SLACK_SEND_PREFIX = "slack-send:";
 const PROJECT_ACTION_PREFIX = "project-action:";
 /** Cloud-delete confirm card ids (`chrome/cloudDeleteApproval.ts`, 1679). */
 const CLOUD_DELETE_PREFIX = "cloud-delete:";
+export const PAYMENT_DECLINE = "Stop payment";
+export const isPaymentCard = (id: string) => baseCardRequestId(id).startsWith("payment:");
 /** Route confirm card ids (`project/routeApproval.ts` in the server, 1687). */
 const PROJECT_ROUTE_PREFIX = "project-route:";
 /** The route confirm card's decline (`DECLINE_LABEL` in `project/routeApproval.ts`). */
@@ -132,20 +134,23 @@ export const isPersonOnlyQuestionCard = (requestId: string): boolean =>
   isProjectActionCard(requestId) ||
   isGmailSendCard(requestId) ||
   isSlackSendCard(requestId) ||
+  isPaymentCard(requestId) ||
   isCloudDeleteCard(requestId) ||
   isProjectRouteCard(requestId);
 
 /** Whether one answer value is a person-only question card's decline. */
 export const isPersonOnlyQuestionDecline = (requestId: string, value: unknown): boolean =>
-  isGmailSendCard(requestId)
-    ? value === GMAIL_SEND_DECLINE
-    : isSlackSendCard(requestId)
-      ? value === SLACK_SEND_DECLINE
-      : isCloudDeleteCard(requestId)
-        ? value === CLOUD_DELETE_DECLINE
-        : isProjectRouteCard(requestId)
-          ? value === PROJECT_ROUTE_DECLINE
-          : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
+  isPaymentCard(requestId)
+    ? value === PAYMENT_DECLINE
+    : isGmailSendCard(requestId)
+      ? value === GMAIL_SEND_DECLINE
+      : isSlackSendCard(requestId)
+        ? value === SLACK_SEND_DECLINE
+        : isCloudDeleteCard(requestId)
+          ? value === CLOUD_DELETE_DECLINE
+          : isProjectRouteCard(requestId)
+            ? value === PROJECT_ROUTE_DECLINE
+            : typeof value === "string" && value.startsWith(PROJECT_ACTION_DECLINE);
 
 /** The project-action card's deciding question (`QUESTION_ID` in `ProjectActionRequests.ts`). */
 export const PROJECT_ACTION_QUESTION_ID = "approval";

@@ -1,3 +1,4 @@
+import { checkPayment, PAYMENT_PROBE } from "../paymentApproval.ts";
 import { namedLinkCheck } from "../../../safety/linkForm.ts";
 import {
   BrowserExtensionToolError,
@@ -502,14 +503,36 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
       // a card in this thread (1679). The approval is read here, from the
       // thread's own cards, and never from the agent's arguments. One card
       // covers the host and kind of resource, whichever tool asked.
+      const probeInput = { expression: PAYMENT_PROBE, tabId: input.tabId, profile: input.profile };
+      let releaseOnCloudHold: (() => void) | undefined;
       const act = (approved?: string) =>
         Effect.gen(function* () {
-          if (target.kind === "local") return yield* runLocal(threadId, action, input, approved);
+          releaseOnCloudHold = undefined;
+          const page = yield* Effect.gen(function* () {
+            if (target.kind === "local")
+              return yield* runLocal(threadId, "chrome_evaluate", probeInput);
+            return yield* forward(target.machine, threadId, "chrome_evaluate", probeInput);
+          }).pipe(
+            Effect.catch((error) =>
+              isChromeFailure(error) && (error.code === "page_error" || error.code === "timeout")
+                ? Effect.succeed(null)
+                : Effect.fail(error),
+            ),
+          );
+          const pinned = { ...input, tabId: page?.tabId, profile: page?.profile };
+          releaseOnCloudHold = yield* checkPayment(
+            scope,
+            page?.value,
+            action,
+            target.kind === "local" ? "local" : target.machine.id,
+            pinned,
+          );
+          if (target.kind === "local") return yield* runLocal(threadId, action, pinned, approved);
           return yield* forward(
             target.machine,
             threadId,
             action,
-            input,
+            pinned,
             REMOTE_TIMEOUT_MS,
             approved,
           );
@@ -534,6 +557,9 @@ const dispatchChrome = <N extends ChromeToolName>(action: N, input: Record<strin
           }),
         );
         if (result.ok) return result.value;
+        // No click or key was dispatched. Recheck the same page and grant on
+        // retry, including when the cloud question needs a later turn.
+        releaseOnCloudHold?.();
         yield* settleHeldCloudClick(
           scope,
           result.held,

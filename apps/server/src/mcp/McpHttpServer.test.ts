@@ -1,3 +1,4 @@
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { expect, it } from "@effect/vitest";
@@ -882,7 +883,11 @@ it.effect("registers annotated tools and preserves authenticated request context
             event.request.operation === "snapshot"
               ? snapshotResult
               : event.request.operation === "evaluate"
-                ? ["Connect", "Continue"]
+                ? (event.request.input as { expression: string }).expression.includes(
+                    "swc-payment-check",
+                  )
+                  ? { origin: "http://example.test", documentId: 1, payment: false }
+                  : ["Connect", "Continue"]
                 : event.request.operation === "press"
                   ? undefined
                   : {
@@ -1178,3 +1183,67 @@ it.effect("admits provider and OAuth client credentials and points only clients 
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
+
+it.effect("holds preview checkout actions before forwarding them, even in Full access", () => {
+  const cards: string[] = [];
+  const checkout = Layer.mock(ThreadManagement.ThreadManagementService)({
+    getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+    getThreadRecords: () =>
+      Effect.succeed({
+        runs: [
+          {
+            id: "run",
+            status: "running",
+            ordinal: 1,
+            rootNodeId: "root",
+            providerInstanceId: "codex",
+          },
+        ],
+        runtimeRequests: [],
+      } as never),
+    dispatch: (command) =>
+      Effect.sync(() => {
+        if (command.type === "user_input_request.record") cards.push(command.requestId);
+        return undefined as never;
+      }),
+  });
+  const layer = McpHttpServer.layerPreviewToolkit.pipe(
+    Layer.provideMerge(McpServer.McpServer.layer),
+    Layer.provideMerge(checkout),
+    Layer.provideMerge(McpToolAccessTestkit.noProjectsLayer),
+    Layer.provideMerge(PreviewAutomationBroker.layer),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "payment-review-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const inputs = yield* serveSnapshots("checkout-test", {
+        origin: "https://shop.test",
+        documentId: 1,
+        payment: true,
+        amount: "$5",
+        payee: "Example",
+      });
+      for (const request of [
+        { name: "preview_click", arguments: { tabId, x: 10, y: 10 } },
+        { name: "preview_type", arguments: { tabId, text: "private" } },
+        { name: "preview_press", arguments: { tabId, key: "Enter" } },
+        { name: "preview_evaluate", arguments: { tabId, expression: "buttons()" } },
+      ]) {
+        const result = yield* server
+          .callTool(request)
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+        expect(result.isError).toBe(true);
+      }
+      expect(cards).toHaveLength(4);
+      expect(cards.every((id) => id.startsWith("payment:"))).toBe(true);
+      expect(inputs).toHaveLength(4);
+      for (const input of inputs)
+        expect(input).toMatchObject({ expression: expect.stringContaining("swc-payment-check") });
+    }),
+  ).pipe(Effect.provide(layer));
+});
