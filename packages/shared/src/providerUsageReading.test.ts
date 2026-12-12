@@ -536,13 +536,13 @@ describe("providerUsageReading", () => {
 });
 
 it("pools Copilot routes by subscription and keeps other plans separate", () => {
-  const route = (id: string, key: string, usedPercent: number, minutes: number) =>
+  const route = (id: string, key: string, usedPercent: number, checkedAt: string) =>
     provider(
       id,
       "acpRegistry",
       {
         subscriptionKey: "copilot:sha256:" + key,
-        checkedAt: new Date(now - minutes * 60000).toISOString(),
+        checkedAt,
         windows: [
           {
             id: "premium_interactions",
@@ -563,9 +563,9 @@ it("pools Copilot routes by subscription and keeps other plans separate", () => 
           entry: { target: { label: "Laptop" } },
           serverConfig: {
             providers: [
-              route("one", "a", 100, 3),
-              route("two", "a", 70, 1),
-              route("three", "b", 30, 2),
+              route("one", "a", 100, "2026-12-11T17:57:00.000Z"),
+              route("two", "a", 70, "2026-12-11T17:59:00.000Z"),
+              route("three", "b", 30, checkedAt),
             ],
           },
         },
