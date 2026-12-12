@@ -1,19 +1,11 @@
-import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import test from "node:test";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as NodeTest from "node:test";
 import {
   FIXTURE_MANIFEST_SHA256,
   STUDIO_ASSERTION_HELPERS,
@@ -22,6 +14,16 @@ import {
   validateFixtureManifest,
   verifyFixtureTree,
 } from "./fixture-preservation-audit.mjs";
+
+const assert = NodeAssert;
+const { execFileSync } = NodeChildProcess;
+const { createHash } = NodeCrypto;
+const { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } =
+  NodeFS;
+const { tmpdir } = NodeOS;
+const { dirname, join, resolve } = NodePath;
+const { fileURLToPath } = NodeURL;
+const { test } = NodeTest;
 
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const manifestPath = "scripts/studio-toolchain/reviewed-fixture-migrations.json";

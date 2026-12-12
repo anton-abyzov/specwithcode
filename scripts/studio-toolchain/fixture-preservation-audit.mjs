@@ -1,8 +1,14 @@
-import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+const assert = NodeAssert;
+const { execFileSync } = NodeChildProcess;
+const { createHash } = NodeCrypto;
+const { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } = NodeFS;
+const { join, resolve } = NodePath;
 
 export const FIXTURE_UPSTREAM = "10f39eb9ac80c9a4b7f5097575dd2addc3b6f631";
 export const FIXTURE_REVIEW_COMMITS = Object.freeze([
