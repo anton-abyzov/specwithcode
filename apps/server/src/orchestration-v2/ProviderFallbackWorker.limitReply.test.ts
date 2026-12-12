@@ -346,7 +346,14 @@ describe("a Copilot quota reply in the fallback chain", () => {
         ...rule,
         adversarialReview: {
           ...rule.adversarialReview,
-          reviewers: [selection, other, author, astra],
+          reviewers: [
+            selection,
+            other,
+            { instanceId: paid.instanceId, model: neon },
+            { instanceId: grok.instanceId, model: neon },
+            author,
+            astra,
+          ],
         },
       };
       const locked = [
