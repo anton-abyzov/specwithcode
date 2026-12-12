@@ -2359,6 +2359,59 @@ describe("sweep switch path down the fallback order", () => {
     return { ...codex, instanceId: id, usageLimits: { ...codex.usageLimits!, windows } };
   };
 
+  itEffect.effect("leaves idle and failed advisor children to the consult", () =>
+    Effect.gen(function* () {
+      const reads: string[] = [];
+      const children = [idle, limited, { ...limited, lastErrorClass: "provider_error" }].map(
+        (thread, i) => ({
+          ...thread,
+          id: ThreadId.make("advisor-" + i),
+          purpose: "advisor",
+          projectId: legacyProject.id,
+        }),
+      );
+      const deps = Layer.mergeAll(
+        Layer.mock(Projects.ProjectService)({
+          getById: (id) => {
+            reads.push(id);
+            return Effect.succeed(Option.some(legacyProject));
+          },
+        }),
+        fallbackPolicyTestLayer(settings),
+        Layer.mock(Providers.ProviderRegistry)({
+          getProviders: Effect.succeed([
+            withUsage(provider(claudeId, "claudeAgent", stoppedAt), 100),
+            codexWithRoom(codexId, stoppedAt),
+          ]),
+        }),
+        Layer.mock(Instances.ProviderInstanceRegistry)({
+          getInstance: () => Effect.succeed(undefined),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getShellSnapshot: () => Effect.succeed({ threads: children } as never),
+          getThreadRecords: (threadId, fields) => {
+            if (fields.some((field) => field === "turnItems")) reads.push(threadId);
+            return Effect.fail(
+              new ProjectionStore.ProjectionStoreThreadNotFoundError({ threadId }),
+            );
+          },
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          dispatch: (command) => {
+            reads.push(command.type);
+            return Effect.succeed({ sequence: 1, storedEvents: [] });
+          },
+        }),
+      );
+      yield* TestClock.setTime(stoppedAt + 30000);
+      yield* Effect.flatMap(makeSweep, (sweep) => sweep()).pipe(
+        Effect.provide(deps),
+        Effect.provideService(ProviderFallbackEnv, {}),
+      );
+      expect(reads).toEqual([]);
+    }),
+  );
+
   itEffect.effect("tries the next model in the order after a failed dispatch", () =>
     Effect.gen(function* () {
       const state = {

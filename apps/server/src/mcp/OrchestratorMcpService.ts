@@ -10,6 +10,9 @@ import {
 import { openDecisionOf } from "../orchestration-v2/openDecisionNote.ts";
 import { simulatedUsageLimitInstances } from "../orchestration-v2/ProviderFailure.ts";
 import { ProviderFallbackEnv } from "../orchestration-v2/ProviderFallbackWorker.ts";
+import { fallbackSelectionKey } from "@specweave-studio/shared/providerFallback";
+import { accountInGrant } from "../fleet/workGrantPolicy.ts";
+import { advisorHolds } from "../orchestration-v2/AdvisorFallback.ts";
 import { heldInstances } from "../orchestration-v2/UnopenableHolds.ts";
 import { readIncrementReviewPolicy } from "../review/incrementReview.ts";
 import { readBranchReviewRounds } from "../review/reviewBranch.ts";
@@ -2634,14 +2637,21 @@ const make = Effect.gen(function* () {
       };
       // A restart cut the child's run and its continuation has not settled, or
       // the child started working again after this read.
-      const heldForRestart =
+      // Wait for the parent projection before accepting an advisor failure.
+      // A limit continuation may already be starting in that same child.
+      const heldForContinuation =
         task.result === null &&
         progress.state === "result_available" &&
-        (yield* threadManagement
-          .delegatedTaskResultPending(task.childThreadId)
-          .pipe(Effect.mapError(threadManagementFailure)));
+        ((task.purpose === "advisor" && progress.resultRun?.status === "failed") ||
+          (yield* threadManagement
+            .delegatedTaskResultPending(task.childThreadId)
+            .pipe(Effect.mapError(threadManagementFailure))));
       const workState =
-        task.result !== null ? "result_available" : heldForRestart ? "working" : progress.state;
+        task.result !== null
+          ? "result_available"
+          : heldForContinuation
+            ? "working"
+            : progress.state;
       const status =
         task.result !== null
           ? taskStatusForRun(
@@ -2698,6 +2708,10 @@ const make = Effect.gen(function* () {
         childQuestionsGoToLead(scope.thread.threadId, leadProject.value)
           ? childQuestions
           : [];
+      const advisorSelection =
+        task.purpose === "advisor"
+          ? ThreadManagementService.latestRun(childControls)?.modelSelection
+          : undefined;
       const response = {
         taskId: task.id,
         childThreadId: task.childThreadId,
@@ -2711,8 +2725,8 @@ const make = Effect.gen(function* () {
         workState,
         hasPendingChildRuns: hasPendingChildRuns(childProjection, childRun),
         ...heldQueuedMessagesField(childControls.runs),
-        providerInstanceId: task.providerInstanceId,
-        model: task.model,
+        providerInstanceId: advisorSelection?.instanceId ?? task.providerInstanceId,
+        model: advisorSelection?.model ?? task.model,
         ...effortField(childControls.thread.modelSelection),
         ...(task.routing ? { routing: task.routing } : {}),
         summary: derivedResult,
@@ -3000,8 +3014,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { scope, parent, project, providers } = input.context;
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-        const limited = new Set<string>(simulatedUsageLimitInstances(yield* ProviderFallbackEnv));
-        for (const instanceId of yield* heldInstances(nowMs)) limited.add(instanceId);
+        const { heldSelections, limitedInstanceIds: limited } = yield* advisorHolds(nowMs);
+        const work = yield* workGrantOf({ scope, caller: parent.thread });
+        if (work) {
+          yield* refuseRevoked(work);
+          for (const provider of providers)
+            if (!accountInGrant(work.grant.accounts, provider.instanceId))
+              limited.add(provider.instanceId);
+        }
         // The child runs approval-required in the caller's checkout. An
         // advisor is a delegate worker: the narrow mode does not thin its pick.
         const runnable = projectCompatibleProviders({
@@ -3011,60 +3031,61 @@ const make = Effect.gen(function* () {
           cwd: parent.thread.worktreePath ?? project.workspaceRoot,
           runtimePolicy: { runtimeMode: "approval-required", interactionMode: "default" },
         });
-        const resolution = resolveAdvisor({
-          providers: runnable,
-          model: effective.advisor.model,
-          lanes: effective.modelLanes,
-          sourceOrder: effective.defaultModelProviders,
-          excludedModels: effective.providerLimitExcludedModels,
-          thread: parent.thread.modelSelection,
-          nowMs,
-          limitedInstanceIds: limited,
-        });
-        const found = advisorFromResolution(resolution, label(providers));
-        if (found.kind === "refused") return found;
-        // Work another machine started here uses only the sign-ins its grant allows.
-        const work = yield* workGrantOf({ scope, caller: parent.thread });
-        const outsideGrant = yield* assertAccountInGrant(work, found.value.instanceId).pipe(
-          Effect.as(null),
-          Effect.catch((error) => Effect.succeed(error.message)),
-        );
-        if (outsideGrant !== null) return noAdvisor(outsideGrant);
-        // The entry's saved effort travels with it.
-        const target = yield* reviewerTarget({
-          parent,
-          providers,
-          selection: found.value,
-          effort: undefined,
-          deep: false,
-        }).pipe(
-          Effect.map((resolved) => ({ ok: true as const, selection: resolved.modelSelection })),
-          Effect.catch((error) => Effect.succeed({ ok: false as const, message: error.message })),
-        );
-        if (!target.ok) return noAdvisor(target.message);
-        // resolveAdvisor already skips the thread's model; resolving the
-        // target can still land on it (an alias), and a model never advises itself.
-        const providerOf = (instanceId: string) =>
-          providers.find((provider) => provider.instanceId === instanceId);
-        if (
-          isSameModel(
-            describeModel(
-              providerOf(parent.thread.modelSelection.instanceId),
-              parent.thread.modelSelection.model,
-            ),
-            describeModel(providerOf(target.selection.instanceId), target.selection.model),
-          )
-        )
-          return noAdvisor(
-            `${reviewerLabel(providers, target.selection)} is the model this thread runs on, and a model does not advise itself, so nothing was started.`,
+        let rejected: string | undefined;
+        while (true) {
+          const resolution = resolveAdvisor({
+            providers: runnable,
+            model: effective.advisor.model,
+            heldSelections,
+            lanes: effective.modelLanes,
+            sourceOrder: effective.defaultModelProviders,
+            excludedModels: effective.providerLimitExcludedModels,
+            thread: parent.thread.modelSelection,
+            nowMs,
+            limitedInstanceIds: limited,
+          });
+          const found = advisorFromResolution(resolution, label(providers));
+          if (found.kind === "refused") return rejected ? noAdvisor(rejected) : found;
+          heldSelections.add(fallbackSelectionKey(found.value));
+          // The entry's saved effort travels with it.
+          const target = yield* reviewerTarget({
+            parent,
+            providers,
+            selection: found.value,
+            effort: undefined,
+            deep: false,
+          }).pipe(
+            Effect.map((resolved) => ({ ok: true as const, selection: resolved.modelSelection })),
+            Effect.catch((error) => Effect.succeed({ ok: false as const, message: error.message })),
           );
-        return {
-          kind: "ok",
-          value: {
-            selection: target.selection,
-            label: reviewerLabel(providers, target.selection),
-          } satisfies AdvisorPick,
-        } as const;
+          if (!target.ok) {
+            rejected ??= target.message;
+            continue;
+          }
+          // resolveAdvisor already skips the thread's model; resolving the
+          // target can still land on it (an alias), and a model never advises itself.
+          const providerOf = (instanceId: string) =>
+            providers.find((provider) => provider.instanceId === instanceId);
+          if (
+            isSameModel(
+              describeModel(
+                providerOf(parent.thread.modelSelection.instanceId),
+                parent.thread.modelSelection.model,
+              ),
+              describeModel(providerOf(target.selection.instanceId), target.selection.model),
+            )
+          ) {
+            rejected ??= `${reviewerLabel(providers, target.selection)} is the model this thread runs on, and a model does not advise itself, so nothing was started.`;
+            continue;
+          }
+          return {
+            kind: "ok",
+            value: {
+              selection: target.selection,
+              label: reviewerLabel(providers, target.selection),
+            } satisfies AdvisorPick,
+          } as const;
+        }
       });
     const buildBrief = (
       input: AdvisorCaller<Context>,
@@ -3242,12 +3263,13 @@ const make = Effect.gen(function* () {
       );
     const blocked = (childThreadId: ThreadId) =>
       threadManagement.getThreadShell(childThreadId).pipe(
-        Effect.map(
-          (shell) =>
-            shell !== null && shell.deletedAt === null && shell.pendingRuntimeRequest !== null,
+        Effect.map((shell) =>
+          shell !== null && shell.deletedAt === null && shell.pendingRuntimeRequest !== null
+            ? shell.modelSelection
+            : null,
         ),
-        Effect.catch(() => Effect.succeed(false)),
-        Effect.catchCause(() => Effect.succeed(false)),
+        Effect.catch(() => Effect.succeed(null)),
+        Effect.catchCause(() => Effect.succeed(null)),
       );
     /**
      * A child that asked for an approval or an answer nobody gives an

@@ -28,6 +28,7 @@ import {
   type ExcludedFallbackModel,
   type FallbackOrderUnavailable,
   isGeminiSpendProvider,
+  isPaidModelOn,
   isPerTokenProvider,
   isUnknownBillingAgent,
 } from "./providerFallback.ts";
@@ -150,6 +151,9 @@ export function resolveAdvisor(
     readonly thread: ModelSelection;
     readonly excludedModels?: ReadonlyArray<ExcludedFallbackModel> | undefined;
     readonly nowMs: number;
+    /** A runtime refusal does not authorize switching to metered billing. */
+    readonly automaticRetry?: boolean;
+    readonly heldSelections?: ReadonlySet<string> | undefined;
     readonly limitedInstanceIds?: ReadonlySet<string> | undefined;
   },
 ): AdvisorResolution {
@@ -177,15 +181,19 @@ export function resolveAdvisor(
     const sameModel =
       entry.unavailable === "current" ||
       isSameModel(threadNames, describeModel(provider, entry.selection.model));
-    const unnamedSpend = !named.has(key) && isGeminiSpendProvider(provider);
+    const unnamedSpend =
+      (!named.has(key) && isGeminiSpendProvider(provider)) ||
+      (input.automaticRetry && isPaidModelOn(provider, entry.selection.model));
     const unconsented = !named.has(key) && isUnknownBillingAgent(provider, entry.selection.model);
-    const reason: AdvisorSkipReason | null = sameModel
-      ? "same-model"
-      : unnamedSpend
-        ? "per-token"
-        : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
-          ? "unknown-billing"
-          : entry.unavailable;
+    const reason: AdvisorSkipReason | null = input.heldSelections?.has(key)
+      ? "limited"
+      : sameModel
+        ? "same-model"
+        : unnamedSpend
+          ? "per-token"
+          : unconsented && (entry.unavailable === null || entry.unavailable === "unverified")
+            ? "unknown-billing"
+            : entry.unavailable;
     if (reason === null || (reason === "unverified" && usageNeverRead(provider)))
       return { advisor: entry.selection, skipped };
     if (reason === "unverified" && unverified === null) unverified = entry.selection;
